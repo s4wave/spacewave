@@ -81,6 +81,10 @@ type Config struct {
 	// Token returns the OAuth access token each request carries. Nil sends
 	// none, for an HTTPClient that authorizes its requests itself.
 	Token func(ctx context.Context) (string, error)
+	// Unauthorized, when set, is called with the access token of a request
+	// Drive answered 401, so Token refreshes it. The client then retries the
+	// call, which ends when the refresh fails.
+	Unauthorized func(accessToken string)
 	// Endpoint is the API base URL. Empty uses DefaultEndpoint.
 	Endpoint string
 	// HTTPClient sends the requests. Nil uses http.DefaultClient.
@@ -101,6 +105,8 @@ type Client struct {
 	http *http.Client
 	// token authorizes the requests when set.
 	token func(ctx context.Context) (string, error)
+	// unauthorized drops a refused access token when set.
+	unauthorized func(accessToken string)
 	// pacer spaces the calls of the client's credential.
 	pacer *rate.Limiter
 	// filesURL and uploadURL are the files and upload collection URLs.
@@ -144,17 +150,18 @@ func NewClient(conf Config) (*Client, error) {
 		httpClient = http.DefaultClient
 	}
 	c := &Client{
-		http:        httpClient,
-		token:       conf.Token,
-		pacer:       pacerFor(conf.Credential),
-		filesURL:    endpoint + "/drive/v3/files",
-		uploadURL:   endpoint + "/upload/drive/v3/files",
-		chunkSize:   chunk,
-		minBackoff:  cmpOr(conf.MinBackoff, DefaultMinBackoff),
-		maxBackoff:  cmpOr(conf.MaxBackoff, DefaultMaxBackoff),
-		maxAttempts: cmpOr(conf.MaxAttempts, DefaultMaxAttempts),
-		folders:     map[string]*folder{"": {id: conf.RootFolderID}},
-		lookups:     make(map[string]*folderLookup),
+		http:         httpClient,
+		token:        conf.Token,
+		unauthorized: conf.Unauthorized,
+		pacer:        pacerFor(conf.Credential),
+		filesURL:     endpoint + "/drive/v3/files",
+		uploadURL:    endpoint + "/upload/drive/v3/files",
+		chunkSize:    chunk,
+		minBackoff:   cmpOr(conf.MinBackoff, DefaultMinBackoff),
+		maxBackoff:   cmpOr(conf.MaxBackoff, DefaultMaxBackoff),
+		maxAttempts:  cmpOr(conf.MaxAttempts, DefaultMaxAttempts),
+		folders:      map[string]*folder{"": {id: conf.RootFolderID}},
+		lookups:      make(map[string]*folderLookup),
 	}
 	return c, nil
 }

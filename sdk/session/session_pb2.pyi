@@ -2,11 +2,13 @@ import datetime
 
 from core.account.settings import settings_pb2 as _settings_pb2
 from core.pairing import pairing_pb2 as _pairing_pb2
+from core.provider import provider_pb2 as _provider_pb2
 from core.provider.transfer import transfer_pb2 as _transfer_pb2
 from core.session import session_pb2 as _session_pb2
 from core.sobject import sobject_pb2 as _sobject_pb2
 from core.space import space_pb2 as _space_pb2
 from db.block.store.s3 import s3_pb2 as _s3_pb2
+from sdk.provider.spacewave import spacewave_pb2 as _spacewave_pb2
 from net.hash import hash_pb2 as _hash_pb2
 from sdk.plugin.approval import approval_pb2 as _approval_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
@@ -174,18 +176,20 @@ class GetSessionInfoRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class GetSessionInfoResponse(_message.Message):
-    __slots__ = ("session_ref", "peer_id", "crypto_info", "username", "signing_peer_id")
+    __slots__ = ("session_ref", "peer_id", "crypto_info", "username", "signing_peer_id", "capabilities")
     SESSION_REF_FIELD_NUMBER: _ClassVar[int]
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     CRYPTO_INFO_FIELD_NUMBER: _ClassVar[int]
     USERNAME_FIELD_NUMBER: _ClassVar[int]
     SIGNING_PEER_ID_FIELD_NUMBER: _ClassVar[int]
+    CAPABILITIES_FIELD_NUMBER: _ClassVar[int]
     session_ref: _session_pb2.SessionRef
     peer_id: str
     crypto_info: SessionCryptoInfo
     username: str
     signing_peer_id: str
-    def __init__(self, session_ref: _Optional[_Union[_session_pb2.SessionRef, _Mapping]] = ..., peer_id: _Optional[str] = ..., crypto_info: _Optional[_Union[SessionCryptoInfo, _Mapping]] = ..., username: _Optional[str] = ..., signing_peer_id: _Optional[str] = ...) -> None: ...
+    capabilities: _provider_pb2.ProviderCapabilities
+    def __init__(self, session_ref: _Optional[_Union[_session_pb2.SessionRef, _Mapping]] = ..., peer_id: _Optional[str] = ..., crypto_info: _Optional[_Union[SessionCryptoInfo, _Mapping]] = ..., username: _Optional[str] = ..., signing_peer_id: _Optional[str] = ..., capabilities: _Optional[_Union[_provider_pb2.ProviderCapabilities, _Mapping]] = ...) -> None: ...
 
 class SessionCryptoInfo(_message.Message):
     __slots__ = ("key_type", "public_key_base58", "space_count", "total_storage_bytes", "public_key_pem")
@@ -786,28 +790,6 @@ class CancelTransferResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
-class WatchPairedDevicesRequest(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
-class WatchPairedDevicesResponse(_message.Message):
-    __slots__ = ("paired_devices", "online_peer_ids")
-    PAIRED_DEVICES_FIELD_NUMBER: _ClassVar[int]
-    ONLINE_PEER_IDS_FIELD_NUMBER: _ClassVar[int]
-    paired_devices: _containers.RepeatedCompositeFieldContainer[_settings_pb2.PairedDevice]
-    online_peer_ids: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, paired_devices: _Optional[_Iterable[_Union[_settings_pb2.PairedDevice, _Mapping]]] = ..., online_peer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
-
-class UnlinkDeviceRequest(_message.Message):
-    __slots__ = ("peer_id",)
-    PEER_ID_FIELD_NUMBER: _ClassVar[int]
-    peer_id: str
-    def __init__(self, peer_id: _Optional[str] = ...) -> None: ...
-
-class UnlinkDeviceResponse(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
-
 class WatchPairingStatusRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
@@ -1148,16 +1130,22 @@ class CheckStorageBackendResponse(_message.Message):
     def __init__(self, result: _Optional[_Union[_s3_pb2.CheckResult, _Mapping]] = ...) -> None: ...
 
 class AddStorageBackendRequest(_message.Message):
-    __slots__ = ("display_name", "s3", "credentials", "set_default")
+    __slots__ = ("display_name", "s3", "credentials", "set_default", "gdrive", "gdrive_create_folder", "reuse_credential_backend_id")
     DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
     S3_FIELD_NUMBER: _ClassVar[int]
     CREDENTIALS_FIELD_NUMBER: _ClassVar[int]
     SET_DEFAULT_FIELD_NUMBER: _ClassVar[int]
+    GDRIVE_FIELD_NUMBER: _ClassVar[int]
+    GDRIVE_CREATE_FOLDER_FIELD_NUMBER: _ClassVar[int]
+    REUSE_CREDENTIAL_BACKEND_ID_FIELD_NUMBER: _ClassVar[int]
     display_name: str
     s3: _settings_pb2.S3Location
     credentials: _s3_pb2.Credentials
     set_default: bool
-    def __init__(self, display_name: _Optional[str] = ..., s3: _Optional[_Union[_settings_pb2.S3Location, _Mapping]] = ..., credentials: _Optional[_Union[_s3_pb2.Credentials, _Mapping]] = ..., set_default: _Optional[bool] = ...) -> None: ...
+    gdrive: _settings_pb2.GdriveLocation
+    gdrive_create_folder: str
+    reuse_credential_backend_id: str
+    def __init__(self, display_name: _Optional[str] = ..., s3: _Optional[_Union[_settings_pb2.S3Location, _Mapping]] = ..., credentials: _Optional[_Union[_s3_pb2.Credentials, _Mapping]] = ..., set_default: _Optional[bool] = ..., gdrive: _Optional[_Union[_settings_pb2.GdriveLocation, _Mapping]] = ..., gdrive_create_folder: _Optional[str] = ..., reuse_credential_backend_id: _Optional[str] = ...) -> None: ...
 
 class AddStorageBackendResponse(_message.Message):
     __slots__ = ("storage_backend_id", "check")
@@ -1242,3 +1230,59 @@ class MoveSpaceStorageResponse(_message.Message):
     pending_bytes: int
     upload_error: str
     def __init__(self, phase: _Optional[_Union[MoveSpaceStoragePhase, str]] = ..., blocks_fetched: _Optional[int] = ..., blocks_total: _Optional[int] = ..., pending_blocks: _Optional[int] = ..., pending_bytes: _Optional[int] = ..., upload_error: _Optional[str] = ...) -> None: ...
+
+class SetDisplayNameRequest(_message.Message):
+    __slots__ = ("display_name",)
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    display_name: str
+    def __init__(self, display_name: _Optional[str] = ...) -> None: ...
+
+class SetDisplayNameResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class WatchDisplayNameRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class WatchDisplayNameResponse(_message.Message):
+    __slots__ = ("display_name",)
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    display_name: str
+    def __init__(self, display_name: _Optional[str] = ...) -> None: ...
+
+class LocalSpaceLinkCompletion(_message.Message):
+    __slots__ = ("provider_id", "resource_id", "session_peer_id", "session_type", "invite", "nonce")
+    PROVIDER_ID_FIELD_NUMBER: _ClassVar[int]
+    RESOURCE_ID_FIELD_NUMBER: _ClassVar[int]
+    SESSION_PEER_ID_FIELD_NUMBER: _ClassVar[int]
+    SESSION_TYPE_FIELD_NUMBER: _ClassVar[int]
+    INVITE_FIELD_NUMBER: _ClassVar[int]
+    NONCE_FIELD_NUMBER: _ClassVar[int]
+    provider_id: str
+    resource_id: str
+    session_peer_id: bytes
+    session_type: _session_pb2.SessionType
+    invite: _sobject_pb2.SOInviteMessage
+    nonce: bytes
+    def __init__(self, provider_id: _Optional[str] = ..., resource_id: _Optional[str] = ..., session_peer_id: _Optional[bytes] = ..., session_type: _Optional[_Union[_session_pb2.SessionType, str]] = ..., invite: _Optional[_Union[_sobject_pb2.SOInviteMessage, _Mapping]] = ..., nonce: _Optional[bytes] = ...) -> None: ...
+
+class ApproveSpaceLinkRequest(_message.Message):
+    __slots__ = ("ticket", "resource_id")
+    TICKET_FIELD_NUMBER: _ClassVar[int]
+    RESOURCE_ID_FIELD_NUMBER: _ClassVar[int]
+    ticket: bytes
+    resource_id: str
+    def __init__(self, ticket: _Optional[bytes] = ..., resource_id: _Optional[str] = ...) -> None: ...
+
+class ApproveSpaceLinkResponse(_message.Message):
+    __slots__ = ("cloud_completion", "local_completion", "device_object_key", "completion_mode")
+    CLOUD_COMPLETION_FIELD_NUMBER: _ClassVar[int]
+    LOCAL_COMPLETION_FIELD_NUMBER: _ClassVar[int]
+    DEVICE_OBJECT_KEY_FIELD_NUMBER: _ClassVar[int]
+    COMPLETION_MODE_FIELD_NUMBER: _ClassVar[int]
+    cloud_completion: _spacewave_pb2.SpaceLinkCallback
+    local_completion: LocalSpaceLinkCompletion
+    device_object_key: str
+    completion_mode: _spacewave_pb2.SpaceLinkCompletionMode
+    def __init__(self, cloud_completion: _Optional[_Union[_spacewave_pb2.SpaceLinkCallback, _Mapping]] = ..., local_completion: _Optional[_Union[LocalSpaceLinkCompletion, _Mapping]] = ..., device_object_key: _Optional[str] = ..., completion_mode: _Optional[_Union[_spacewave_pb2.SpaceLinkCompletionMode, str]] = ...) -> None: ...

@@ -48,6 +48,9 @@ message Credentials {
   // Token is the token to use.
   // Usually empty.
   string token = 3;
+  // GdriveRefreshToken is the OAuth refresh token of a Google Drive storage
+  // backend, which sets no other field. It never appears in logs or output.
+  string gdrive_refresh_token = 4;
 }
 
 // CheckOutcome classifies a bucket connectivity check.

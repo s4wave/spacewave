@@ -47,6 +47,7 @@ import {
   PluginApprovalState_Enum,
 } from '../plugin/approval/approval.pb.js'
 import {
+  GdriveLocation,
   S3Location,
   StorageBackend,
 } from '../../core/account/settings/settings.pb.js'
@@ -3406,6 +3407,22 @@ export interface AddStorageBackendRequest {
    * SetDefault makes the new backend the default for new Spaces.
    */
   setDefault?: boolean
+  /**
+   * Gdrive locates a Google Drive folder instead of a bucket. Credentials
+   * then carry the OAuth refresh token in gdrive_refresh_token.
+   */
+  gdrive?: GdriveLocation
+  /**
+   * GdriveCreateFolder, when Gdrive has no root_folder_id, names a folder to
+   * create at the top of the Drive as the backend's root folder.
+   */
+  gdriveCreateFolder?: string
+  /**
+   * ReuseCredentialBackendId names a saved Google Drive backend whose
+   * sign-in the new Google Drive backend copies in place of Credentials, so
+   * a second backend needs no new sign-in.
+   */
+  reuseCredentialBackendId?: string
 }
 
 export const AddStorageBackendRequest: MessageType<AddStorageBackendRequest> =
@@ -3416,6 +3433,9 @@ export const AddStorageBackendRequest: MessageType<AddStorageBackendRequest> =
       [2, 's3', 11, 0, S3Location.codec],
       [3, 'credentials', 11, 0, Credentials.codec],
       [4, 'set_default', 8],
+      [5, 'gdrive', 11, 0, GdriveLocation.codec],
+      [6, 'gdrive_create_folder', 9],
+      [7, 'reuse_credential_backend_id', 9],
     ],
   )
 

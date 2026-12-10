@@ -196,8 +196,13 @@ type StorageBackend struct {
 	Sql *SqlLocation `protobuf:"bytes,5,opt,name=sql,proto3" json:"sql,omitempty"`
 	// Ftps locates the FTPS server that holds the packfiles instead of a
 	// bucket. It logs in from a netrc file on the host, so the backend has no
-	// credential Secret. A backend sets exactly one of S3, Sql and Ftps.
+	// credential Secret. A backend sets exactly one of S3, Sql, Ftps and
+	// Gdrive.
 	Ftps *FtpsLocation `protobuf:"bytes,6,opt,name=ftps,proto3" json:"ftps,omitempty"`
+	// Gdrive locates the Google Drive folder that holds the packfiles instead
+	// of a bucket. Its credential Secret holds the OAuth refresh token in the
+	// gdrive_refresh_token field of the block_store_s3.Credentials payload.
+	Gdrive *GdriveLocation `protobuf:"bytes,7,opt,name=gdrive,proto3" json:"gdrive,omitempty"`
 }
 
 func (x *StorageBackend) Reset() {
@@ -246,6 +251,49 @@ func (x *StorageBackend) GetFtps() *FtpsLocation {
 		return x.Ftps
 	}
 	return nil
+}
+
+func (x *StorageBackend) GetGdrive() *GdriveLocation {
+	if x != nil {
+		return x.Gdrive
+	}
+	return nil
+}
+
+// GdriveLocation locates a Google Drive folder that holds packfiles. Each
+// block store placed on the backend keeps its packfiles in a folder named by
+// its block store id below the root folder. The backend signs in with the
+// drive.file scope, so it reads only the folders and files it created.
+// Packfiles are only added: the backend never deletes or compacts one, and
+// each block store is the sole writer of its folder.
+type GdriveLocation struct {
+	unknownFields []byte
+	// RootFolderId is the Drive file id of the folder that holds the block
+	// stores' folders.
+	RootFolderId string `protobuf:"bytes,1,opt,name=root_folder_id,json=rootFolderId,proto3" json:"rootFolderId,omitempty"`
+	// AccountLabel names the Google account the backend signed in to, such as
+	// its email address, for display only.
+	AccountLabel string `protobuf:"bytes,2,opt,name=account_label,json=accountLabel,proto3" json:"accountLabel,omitempty"`
+}
+
+func (x *GdriveLocation) Reset() {
+	*x = GdriveLocation{}
+}
+
+func (*GdriveLocation) ProtoMessage() {}
+
+func (x *GdriveLocation) GetRootFolderId() string {
+	if x != nil {
+		return x.RootFolderId
+	}
+	return ""
+}
+
+func (x *GdriveLocation) GetAccountLabel() string {
+	if x != nil {
+		return x.AccountLabel
+	}
+	return ""
 }
 
 // FtpsLocation locates a directory on an FTPS server that holds packfiles, read
@@ -1504,6 +1552,7 @@ func (m *StorageBackend) CloneVT() *StorageBackend {
 	r.Credential = protobuf_go_lite.CloneVTValue(m.Credential)
 	r.Sql = protobuf_go_lite.CloneVTValue(m.Sql)
 	r.Ftps = protobuf_go_lite.CloneVTValue(m.Ftps)
+	r.Gdrive = protobuf_go_lite.CloneVTValue(m.Gdrive)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1511,6 +1560,23 @@ func (m *StorageBackend) CloneVT() *StorageBackend {
 }
 
 func (m *StorageBackend) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *GdriveLocation) CloneVT() *GdriveLocation {
+	if m == nil {
+		return (*GdriveLocation)(nil)
+	}
+	r := new(GdriveLocation)
+	r.RootFolderId = m.RootFolderId
+	r.AccountLabel = m.AccountLabel
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *GdriveLocation) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2216,11 +2282,37 @@ func (this *StorageBackend) EqualVT(that *StorageBackend) bool {
 	if !protobuf_go_lite.IsEqualVT(this.Ftps, that.Ftps) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Gdrive, that.Gdrive) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *StorageBackend) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*StorageBackend)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *GdriveLocation) EqualVT(that *GdriveLocation) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.RootFolderId != that.RootFolderId {
+		return false
+	}
+	if this.AccountLabel != that.AccountLabel {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *GdriveLocation) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*GdriveLocation)
 	if !ok {
 		return false
 	}
@@ -3499,6 +3591,11 @@ func (x *StorageBackend) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("ftps")
 		x.Ftps.MarshalProtoJSON(s.WithField("ftps"))
 	}
+	if x.Gdrive != nil || s.HasField("gdrive") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gdrive")
+		x.Gdrive.MarshalProtoJSON(s.WithField("gdrive"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3550,12 +3647,69 @@ func (x *StorageBackend) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Ftps = &FtpsLocation{}
 			x.Ftps.UnmarshalProtoJSON(s.WithField("ftps", true))
+		case "gdrive":
+			if s.ReadNil() {
+				x.Gdrive = nil
+				return
+			}
+			x.Gdrive = &GdriveLocation{}
+			x.Gdrive.UnmarshalProtoJSON(s.WithField("gdrive", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the StorageBackend from JSON.
 func (x *StorageBackend) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the GdriveLocation message to JSON.
+func (x *GdriveLocation) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.RootFolderId != "" || s.HasField("rootFolderId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rootFolderId")
+		s.WriteString(x.RootFolderId)
+	}
+	if x.AccountLabel != "" || s.HasField("accountLabel") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountLabel")
+		s.WriteString(x.AccountLabel)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the GdriveLocation to JSON.
+func (x *GdriveLocation) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the GdriveLocation message from JSON.
+func (x *GdriveLocation) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "root_folder_id", "rootFolderId":
+			s.AddField("root_folder_id")
+			x.RootFolderId = s.ReadString()
+		case "account_label", "accountLabel":
+			s.AddField("account_label")
+			x.AccountLabel = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the GdriveLocation from JSON.
+func (x *GdriveLocation) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -5248,6 +5402,16 @@ func (m *StorageBackend) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Gdrive != nil {
+		size, err := m.Gdrive.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
+	}
 	if m.Ftps != nil {
 		size, err := m.Ftps.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -5295,6 +5459,48 @@ func (m *StorageBackend) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Id) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Id)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *GdriveLocation) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *GdriveLocation) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *GdriveLocation) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.AccountLabel) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AccountLabel)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.RootFolderId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RootFolderId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -6867,6 +7073,22 @@ func (m *StorageBackend) SizeVT() (n int) {
 		l = m.Ftps.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.Gdrive != nil {
+		l = m.Gdrive.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *GdriveLocation) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RootFolderId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AccountLabel)
 	n += len(m.unknownFields)
 	return n
 }
@@ -7626,10 +7848,35 @@ func (x *StorageBackend) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ftps")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Ftps)
 	}
+	if x.Gdrive != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Gdrive)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *StorageBackend) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *GdriveLocation) MarshalProtoText() string {
+	if x == nil {
+		return "GdriveLocation {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "GdriveLocation")
+	if x.RootFolderId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root_folder_id")
+		protobuf_go_lite.TextWriteString(&sb, x.RootFolderId)
+	}
+	if x.AccountLabel != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_label")
+		protobuf_go_lite.TextWriteString(&sb, x.AccountLabel)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *GdriveLocation) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -8628,6 +8875,84 @@ func (m *StorageBackend) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Gdrive", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Gdrive == nil {
+				m.Gdrive = &GdriveLocation{}
+			}
+			if err := m.Gdrive.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *GdriveLocation) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: GdriveLocation: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: GdriveLocation: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RootFolderId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RootFolderId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountLabel", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountLabel = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

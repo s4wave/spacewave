@@ -1402,7 +1402,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "eabedca3392575e2d9b7d5993765c523e7c278605e2bf6e661db0db454aeed53",
+          "hash": "b69d4ebcafa43fd63351b46b31b5bc07896f1f7ce2ce6ee2b16777aa4a8d745a",
           "generatedFiles": [
             "core/account/settings/settings.pb.go",
             "core/account/settings/settings.pb.ts"
@@ -2421,7 +2421,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/s3": {
-          "hash": "8b5b27f860c124781198833fd414696455557edf1ae89c74a04c9f2aec1b8a4f",
+          "hash": "f831c2c44bd439256b8343e441fa2e0d0ff8d8837299e6732e253b3e3d87fb32",
           "generatedFiles": [
             "db/block/store/s3/s3.pb.go",
             "db/block/store/s3/s3.pb.ts"
@@ -4974,7 +4974,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "c7ac1f025d6705672d25af1b5cccbacacd7bb7fa10b3cf9c8c4d287e04c31754",
+          "hash": "961970e0e2154e73b8e992eb15d18bb57ab7b996596def4cc15a21498b28044b",
           "generatedFiles": [
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
@@ -5410,7 +5410,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",
       "packages": {
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "eabedca3392575e2d9b7d5993765c523e7c278605e2bf6e661db0db454aeed53",
+          "hash": "b69d4ebcafa43fd63351b46b31b5bc07896f1f7ce2ce6ee2b16777aa4a8d745a",
           "generatedFiles": [
             "core/account/settings/settings_pb2.py",
             "core/account/settings/settings_pb2.pyi"
@@ -5490,7 +5490,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/s3": {
-          "hash": "8b5b27f860c124781198833fd414696455557edf1ae89c74a04c9f2aec1b8a4f",
+          "hash": "f831c2c44bd439256b8343e441fa2e0d0ff8d8837299e6732e253b3e3d87fb32",
           "generatedFiles": [
             "db/block/store/s3/s3_pb2.py",
             "db/block/store/s3/s3_pb2.pyi"
@@ -5596,7 +5596,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "1c509b5318acd5726f84e1c63b829abe6f2435eabfd7e807f1034fbb51eebcb4",
+          "hash": "4423305a9d43debe689efac436abd15b3718c8da8da0b687b162419abf0aa997",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",

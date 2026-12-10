@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	provider_storage "github.com/s4wave/spacewave/core/provider/storage"
+	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -106,7 +107,17 @@ func (r *SessionResource) AddStorageBackend(
 	if err != nil {
 		return nil, err
 	}
-	id, check, err := prov.AddStorageBackend(ctx, req.GetDisplayName(), req.GetS3(), req.GetCredentials(), req.GetSetDefault())
+	var id string
+	var check *block_store_s3.CheckResult
+	if req.GetGdrive().SizeVT() != 0 || req.GetGdriveCreateFolder() != "" || req.GetReuseCredentialBackendId() != "" {
+		id, check, err = prov.AddGdriveStorageBackend(ctx, req.GetDisplayName(), req.GetGdrive(), provider_storage.GdriveSignIn{
+			RefreshToken:   req.GetCredentials().GetGdriveRefreshToken(),
+			ReuseBackendID: req.GetReuseCredentialBackendId(),
+			CreateFolder:   req.GetGdriveCreateFolder(),
+		}, req.GetSetDefault())
+	} else {
+		id, check, err = prov.AddStorageBackend(ctx, req.GetDisplayName(), req.GetS3(), req.GetCredentials(), req.GetSetDefault())
+	}
 	if err != nil {
 		return nil, err
 	}

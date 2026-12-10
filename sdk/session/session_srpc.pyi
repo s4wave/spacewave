@@ -1,6 +1,9 @@
 from collections.abc import AsyncIterator
 from typing import Protocol
 
+from sdk.provider.spacewave import (
+    spacewave_pb2 as _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2,
+)
 from sdk.session import (
     session_pb2 as _github_com_s4wave_spacewave_sdk_session_session_pb2,
 )
@@ -172,22 +175,12 @@ class SessionResourceServiceClient:
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.GetTransferStatusResponse
     ): ...
-    def watch_paired_devices(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse
-    ]: ...
     def watch_pairing_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusRequest,
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusResponse
     ]: ...
-    async def unlink_device(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse: ...
     async def create_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CreateSpaceInviteRequest,
@@ -304,6 +297,28 @@ class SessionResourceServiceClient:
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.MoveSpaceStorageResponse
     ]: ...
+    async def set_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse
+    ): ...
+    def watch_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse
+    ]: ...
+    async def preview_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse: ...
+    async def approve_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
+    ): ...
 
 class SessionResourceServiceServer(Protocol):
     async def get_session_info(
@@ -466,22 +481,12 @@ class SessionResourceServiceServer(Protocol):
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.GetTransferStatusResponse
     ): ...
-    def watch_paired_devices(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse
-    ]: ...
     def watch_pairing_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusRequest,
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusResponse
     ]: ...
-    async def unlink_device(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse: ...
     async def create_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CreateSpaceInviteRequest,
@@ -598,6 +603,28 @@ class SessionResourceServiceServer(Protocol):
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.MoveSpaceStorageResponse
     ]: ...
+    async def set_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse
+    ): ...
+    def watch_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse
+    ]: ...
+    async def preview_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse: ...
+    async def approve_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
+    ): ...
 
 def register_session_resource_service(
     registry: ServiceRegistry,

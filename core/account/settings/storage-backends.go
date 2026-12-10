@@ -241,20 +241,30 @@ func (b *StorageBackend) Validate() error {
 		return errors.New("storage backend display_name is required")
 	}
 
-	// Validate the one location, S3, SQL or FTPS, and the credential reference.
-	// An FTPS backend logs in from a netrc file and has no credential Secret.
+	// Validate the one location, S3, SQL, FTPS or Google Drive, and the
+	// credential reference. An FTPS backend logs in from a netrc file and has
+	// no credential Secret; a Drive backend keeps its sign-in in the Secret.
 	locations := 0
-	for _, set := range []bool{b.GetS3().SizeVT() != 0, b.GetSql().SizeVT() != 0, b.GetFtps().SizeVT() != 0} {
+	for _, set := range []bool{
+		b.GetS3().SizeVT() != 0,
+		b.GetSql().SizeVT() != 0,
+		b.GetFtps().SizeVT() != 0,
+		b.GetGdrive().SizeVT() != 0,
+	} {
 		if set {
 			locations++
 		}
 	}
 	if locations > 1 {
-		return errors.New("storage backend sets more than one of s3, sql and ftps")
+		return errors.New("storage backend sets more than one of s3, sql, ftps and gdrive")
 	}
 	switch {
 	case b.GetFtps().SizeVT() != 0:
 		return errors.Wrap(b.GetFtps().Validate(), "ftps")
+	case b.GetGdrive().SizeVT() != 0:
+		if err := b.GetGdrive().Validate(); err != nil {
+			return errors.Wrap(err, "gdrive")
+		}
 	case b.GetSql().SizeVT() != 0:
 		if err := b.GetSql().Validate(); err != nil {
 			return errors.Wrap(err, "sql")
@@ -319,6 +329,20 @@ func (l *FtpsLocation) Validate() error {
 		return errors.New("ftps_port needs sftp")
 	}
 	return nil
+}
+
+// Validate checks that the Google Drive location names its root folder.
+func (l *GdriveLocation) Validate() error {
+	if l.GetRootFolderId() == "" {
+		return errors.New("root_folder_id is required")
+	}
+	return nil
+}
+
+// BlockStorePrefix returns the folder path, below the root folder, of the
+// block store's packfiles.
+func (l *GdriveLocation) BlockStorePrefix(blockStoreID string) string {
+	return blockStoreID + "/"
 }
 
 // BlocksTable returns the name of the table that holds the blocks.

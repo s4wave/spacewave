@@ -24,6 +24,20 @@ func (a *ProviderAccount) AddStorageBackend(
 	return a.storageManager.AddStorageBackend(ctx, displayName, location, creds, setDefault)
 }
 
+// AddGdriveStorageBackend signs the backend in to Google Drive with a new
+// refresh token or a saved Drive backend's, finds or creates its root folder
+// when asked, and saves the backend after it lists the folder, keeping the
+// refresh token in the cloud account's credential Secret.
+func (a *ProviderAccount) AddGdriveStorageBackend(
+	ctx context.Context,
+	displayName string,
+	location *account_settings.GdriveLocation,
+	signIn provider_storage.GdriveSignIn,
+	setDefault bool,
+) (string, *block_store_s3.CheckResult, error) {
+	return a.storageManager.AddGdriveStorageBackend(ctx, displayName, location, signIn, setDefault)
+}
+
 // AddSQLStorageBackend probes a SQL database and saves the backend and its
 // credential Secret in the cloud account's AccountSettings SharedObject.
 func (a *ProviderAccount) AddSQLStorageBackend(

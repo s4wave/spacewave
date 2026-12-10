@@ -34,6 +34,15 @@ type BackendProvider interface {
 		creds *block_store_s3.Credentials,
 		setDefault bool,
 	) (string, *block_store_s3.CheckResult, error)
+	// AddGdriveStorageBackend signs in, checks and saves a Google Drive
+	// storage backend and its Secret.
+	AddGdriveStorageBackend(
+		ctx context.Context,
+		displayName string,
+		location *account_settings.GdriveLocation,
+		signIn GdriveSignIn,
+		setDefault bool,
+	) (string, *block_store_s3.CheckResult, error)
 	// RemoveStorageBackend removes an unused backend and deletes its Secret.
 	RemoveStorageBackend(ctx context.Context, backendID string) error
 	// SetDefaultStorageBackend selects the default backend for new Spaces.
