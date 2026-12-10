@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
+	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
 )
 
 // TestProbeLiveSocketAndReconnect verifies non-destructive socket probing,
@@ -122,6 +123,20 @@ func TestLivePluginAssetsProbe(t *testing.T) {
 	}
 	defer cleanup()
 	t.Logf("opened FSHandle: %v", handle != nil)
+	bfs := unixfs_billy.NewBillyFS(ctx, handle, "", time.Time{})
+	f, err := bfs.Open("/v/b/fe/web/rewrite/RewriteWorkbenchViewer.mjs")
+	if err != nil {
+		entries, rerr := bfs.ReadDir("/")
+		t.Logf("root entries (%v): %d", rerr, len(entries))
+		for _, e := range entries {
+			t.Logf("  root: %s", e.Name())
+		}
+		t.Fatalf("open RewriteWorkbenchViewer.mjs: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 200)
+	n, _ := f.Read(buf)
+	t.Logf("READ %d bytes: %q", n, string(buf[:n]))
 }
 
 // startMockSRPCSocket binds a Unix socket and accepts SRPC muxed connections until ctx ends.

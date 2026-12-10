@@ -35,6 +35,8 @@ import (
 type PluginAssetsController struct {
 	// le logs plugin asset proxy resolution and failures.
 	le *logrus.Entry
+	// ctx is the controller lifetime context for long-lived FSHandle daemon clients.
+	ctx context.Context
 	// target is the external Spacewave daemon RuntimeTarget.
 	target RuntimeTarget
 	// localPlugins lists plugin IDs owned by the local devtool scheduler.
@@ -74,8 +76,9 @@ func (c *PluginAssetsController) GetControllerInfo() *controller.Info {
 	return controller.NewInfo(ControllerID+"/assets", Version, "proxy Space plugin assets from external daemon")
 }
 
-// Execute runs until ctx is cancelled.
+// Execute stores the controller lifetime context and runs until ctx is cancelled.
 func (c *PluginAssetsController) Execute(ctx context.Context) error {
+	c.ctx = ctx
 	<-ctx.Done()
 	return nil
 }
@@ -108,6 +111,13 @@ func (c *PluginAssetsController) HandleDirective(
 	// Leave local devtool plugins to the local plugin host scheduler.
 	if _, isLocal := c.localPlugins[pluginID]; isLocal {
 		return nil, nil
+	}
+	if c.le != nil {
+		c.le.WithFields(logrus.Fields{
+			"unixfs-id":     unixfsID,
+			"plugin-id":     pluginID,
+			"manifest-root": manifestRoot,
+		}).Info("resource/proxy/assets: resolving Space plugin filesystem")
 	}
 	return directive.R(&pluginAssetsResolver{
 		c:             c,
@@ -149,20 +159,48 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	matchedPrefix string,
 	manifestRoot string,
 	released func(),
-) (*unixfs.FSHandle, func(), error) {
+) (retHandle *unixfs.FSHandle, retCleanup func(), retErr error) {
+	// Log the exact outcome of opening the daemon-backed Space plugin filesystem.
+	defer func() {
+		if c.le == nil {
+			return
+		}
+		if retErr != nil {
+			c.le.WithError(retErr).WithField("unixfs-id", unixfsID).Warn("resource/proxy/assets: openPluginUnixFS failed")
+		} else {
+			c.le.WithField("unixfs-id", unixfsID).Info("resource/proxy/assets: openPluginUnixFS succeeded")
+		}
+	}()
+
+	// Bind long-lived daemon client, cursor, and UnixFS handles to controller lifetime
+	// (cancelled in cleanup) so a short-lived caller RPC context cannot tear them down.
+	baseCtx := c.ctx
+	if baseCtx == nil {
+		baseCtx = context.WithoutCancel(ctx)
+	}
+	handleCtx, cancelHandle := context.WithCancel(baseCtx)
+	defer func() {
+		if retErr != nil {
+			cancelHandle()
+		}
+	}()
+
 	// Connect to the daemon and find the active Session via ListSessions.
 	conn, err := c.target.Dial(ctx)
 	if err != nil {
+		cancelHandle()
 		return nil, nil, errors.Wrapf(err, "dial daemon %s for %s", c.target.Raw, unixfsID)
 	}
-	dClient, err := daemon.NewClient(ctx, conn)
+	dClient, err := daemon.NewClient(handleCtx, conn)
 	if err != nil {
 		_ = conn.Close()
+		cancelHandle()
 		return nil, nil, errors.Wrapf(err, "init daemon client for %s", unixfsID)
 	}
 	sessionEntries, err := dClient.Root().ListSessions(ctx)
 	if err != nil || len(sessionEntries) == 0 {
 		dClient.Close()
+		cancelHandle()
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "list daemon sessions for %s", unixfsID)
 		}
@@ -173,6 +211,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	sessResID, err := dClient.Root().MountSession(ctx, sessionEntries[0].GetSessionRef())
 	if err != nil {
 		dClient.Close()
+		cancelHandle()
 		return nil, nil, errors.Wrapf(err, "mount daemon session for %s", unixfsID)
 	}
 	sessRef := dClient.Resources().CreateResourceReference(sessResID)
@@ -180,12 +219,14 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	if err != nil {
 		sessRef.Release()
 		dClient.Close()
+		cancelHandle()
 		return nil, nil, errors.Wrapf(err, "open daemon session for %s", unixfsID)
 	}
 	spaces, err := s4wave_mount.ListSpaces(ctx, sess)
 	if err != nil {
 		sess.Release()
 		dClient.Close()
+		cancelHandle()
 		return nil, nil, errors.Wrapf(err, "list daemon spaces for %s", unixfsID)
 	}
 
@@ -195,7 +236,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	c.spaceCacheMtx.RUnlock()
 	if cachedSpaceID != "" {
 		if fsHandle, cleanup, err := c.openFromSpace(
-			ctx, ctx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
+			ctx, handleCtx, cancelHandle, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
 		); err == nil {
 			return fsHandle, cleanup, nil
 		}
@@ -219,9 +260,9 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		}
 		launched++
 		go func(sid string) {
-			// Probe one Space under probeCtx while binding any winning FSHandle to ctx.
+			// Probe one Space under probeCtx while binding any winning FSHandle to handleCtx.
 			h, cl, probeErr := c.openFromSpace(
-				probeCtx, ctx, dClient, sess, sid, matchedPrefix, manifestRoot, released,
+				probeCtx, handleCtx, cancelHandle, dClient, sess, sid, matchedPrefix, manifestRoot, released,
 			)
 			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
 		}(spaceID)
@@ -246,6 +287,10 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	// Clean up daemon resources when no Space held the requested manifest root.
 	sess.Release()
 	dClient.Close()
+	cancelHandle()
+	if c.le != nil {
+		c.le.WithError(lastErr).WithField("unixfs-id", unixfsID).Warn("resource/proxy/assets: failed to open Space plugin filesystem")
+	}
 	if lastErr != nil {
 		return nil, nil, errors.Wrapf(lastErr, "manifest %s not found in daemon spaces", unixfsID)
 	}
@@ -256,6 +301,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 func (c *PluginAssetsController) openFromSpace(
 	probeCtx context.Context,
 	handleCtx context.Context,
+	cancelHandle context.CancelFunc,
 	dClient *daemon.Client,
 	sess *s4wave_session.Session,
 	spaceID string,
@@ -389,6 +435,7 @@ func (c *PluginAssetsController) openFromSpace(
 		relSpace()
 		sess.Release()
 		dClient.Close()
+		cancelHandle()
 	}
 	return fsHandle, cleanup, nil
 }
