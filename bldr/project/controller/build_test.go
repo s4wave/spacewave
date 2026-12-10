@@ -347,3 +347,36 @@ func (s *recordingManifestBuilderStatusSink) last(t *testing.T) ManifestBuilderS
 	}
 	return s.statuses[len(s.statuses)-1]
 }
+
+// TestSelectManifestPlatformsAndPlatformsOverride verifies that a desktop
+// target does not compile GoScript ("js") for Go plugins while still building
+// "js" for JS plugins, and that exact --platforms overrides skip target expansion.
+func TestSelectManifestPlatformsAndPlatformsOverride(t *testing.T) {
+	// Resolve a desktop/darwin/arm64 target override (expands to desktop/darwin/arm64 + js).
+	buildCfg := &bldr_project.BuildConfig{PlatformIds: []string{"desktop"}}
+	resolved, err := ResolveBuildConfigPlatformIDsWithPlatforms(buildCfg, []string{"desktop/darwin/arm64"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goManifest := &bldr_project.ManifestConfig{Builder: &configset_proto.ControllerConfig{Id: "bldr/plugin/compiler/go"}}
+	jsManifest := &bldr_project.ManifestConfig{Builder: &configset_proto.ControllerConfig{Id: "bldr/plugin/compiler/js"}}
+
+	// Go plugin drops the implicit "js" fallback; JS plugin keeps "js".
+	gotGo := selectManifestPlatforms(goManifest, buildCfg, []string{"desktop/darwin/arm64"}, nil, resolved)
+	if len(gotGo) != 1 || gotGo[0] != "desktop/darwin/arm64" {
+		t.Fatalf("go manifest platforms = %v, want [desktop/darwin/arm64]", gotGo)
+	}
+	gotJS := selectManifestPlatforms(jsManifest, buildCfg, []string{"desktop/darwin/arm64"}, nil, resolved)
+	if len(gotJS) != 2 || gotJS[1] != "js" {
+		t.Fatalf("js manifest platforms = %v, want [desktop/darwin/arm64 js]", gotJS)
+	}
+
+	// Exact --platforms override returns only the requested platforms without "js".
+	exact, err := ResolveBuildConfigPlatformIDsWithPlatforms(buildCfg, nil, []string{"desktop/darwin/arm64", "desktop/linux/amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(exact) != 2 || exact[0] != "desktop/darwin/arm64" || exact[1] != "desktop/linux/amd64" {
+		t.Fatalf("exact platforms = %v, want [desktop/darwin/arm64 desktop/linux/amd64]", exact)
+	}
+}

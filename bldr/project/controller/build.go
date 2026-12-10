@@ -8,9 +8,11 @@ import (
 	"strings"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
+	"github.com/pkg/errors"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	manifest_build "github.com/s4wave/spacewave/bldr/manifest/build"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
+	go_compiler "github.com/s4wave/spacewave/bldr/plugin/compiler/go"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 )
 
@@ -90,6 +92,23 @@ func (c *Controller) BuildTargets(
 	manifestRevision uint64,
 	hold func(ctx context.Context, manifestIDs []string) error,
 ) error {
+	return c.BuildTargetsWithPlatforms(ctx, remote, targets, buildType, targetsOverride, nil, buildPolicyOverride, manifestRevision, hold)
+}
+
+// BuildTargetsWithPlatforms compiles the given build target(s), optionally
+// overriding platform selection with exact platform IDs (platformsOverride)
+// without target-to-js expansion.
+func (c *Controller) BuildTargetsWithPlatforms(
+	ctx context.Context,
+	remote string,
+	targets []string,
+	buildType bldr_manifest.BuildType,
+	targetsOverride []string,
+	platformsOverride []string,
+	buildPolicyOverride *manifest_build.BuildPolicy,
+	manifestRevision uint64,
+	hold func(ctx context.Context, manifestIDs []string) error,
+) error {
 	// Read the project build targets from the current controller configuration.
 	conf := c.conf.Load()
 	projConfig := conf.GetProjectConfig()
@@ -120,21 +139,17 @@ func (c *Controller) BuildTargets(
 
 		// Resolve the build target platforms and policy with command-line overrides.
 		buildTarget := buildTargets[target]
-		resolved, err := ResolveBuildTarget(buildTarget, targetsOverride, buildPolicyOverride)
+		resolved, err := ResolveBuildTargetWithPlatforms(buildTarget, targetsOverride, platformsOverride, buildPolicyOverride)
 		if err != nil {
 			return err
 		}
 		platformIDs := resolved.PlatformIDs
 
 		// Configure every manifest selected for the resolved build target.
-		err = ForManifestSelector(
-			buildTarget.GetManifests(),
-			platformIDs,
-			func(manifestID, platformID string) (bool, error) {
-				// Target expansion must not invent unsupported manifest platforms.
-				if !projConfig.GetManifests()[manifestID].SupportsPlatform(platformID) {
-					return true, nil
-				}
+		for _, manifestID := range buildTarget.GetManifests() {
+			manifest := projConfig.GetManifests()[manifestID]
+			selected := selectManifestPlatforms(manifest, buildTarget, targetsOverride, platformsOverride, platformIDs)
+			for _, platformID := range selected {
 				mbc := newBuildTargetManifestBuilderConfig(
 					manifestID,
 					platformID,
@@ -146,11 +161,7 @@ func (c *Controller) BuildTargets(
 				)
 				c.publisher.addBuildTarget(mbc, target)
 				manifestBuilderConfs = append(manifestBuilderConfs, mbc)
-				return true, nil
-			},
-		)
-		if err != nil {
-			return err
+			}
 		}
 	}
 
@@ -186,8 +197,19 @@ func manifestBuilderIDs(confs []*ManifestBuilderConfig) []string {
 
 // ResolveBuildTarget resolves a build target with command-line overrides.
 func ResolveBuildTarget(buildConfig *bldr_project.BuildConfig, targetsOverride []string, buildPolicyOverride *manifest_build.BuildPolicy) (*ResolvedBuildTarget, error) {
+	return ResolveBuildTargetWithPlatforms(buildConfig, targetsOverride, nil, buildPolicyOverride)
+}
+
+// ResolveBuildTargetWithPlatforms resolves a build target with optional target
+// and exact platform overrides.
+func ResolveBuildTargetWithPlatforms(
+	buildConfig *bldr_project.BuildConfig,
+	targetsOverride []string,
+	platformsOverride []string,
+	buildPolicyOverride *manifest_build.BuildPolicy,
+) (*ResolvedBuildTarget, error) {
 	// Resolve the build target platforms from configuration and overrides.
-	platformIDs, err := ResolveBuildConfigPlatformIDs(buildConfig, targetsOverride)
+	platformIDs, err := ResolveBuildConfigPlatformIDsWithPlatforms(buildConfig, targetsOverride, platformsOverride)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +254,35 @@ func newBuildTargetManifestBuilderConfig(
 // If targetsOverride is specified, it takes precedence over the config's targets field.
 // Platform IDs from all targets and explicit platform_ids are merged.
 func ResolveBuildConfigPlatformIDs(buildConfig *bldr_project.BuildConfig, targetsOverride []string) ([]string, error) {
+	return ResolveBuildConfigPlatformIDsWithPlatforms(buildConfig, targetsOverride, nil)
+}
+
+// ResolveBuildConfigPlatformIDsWithPlatforms resolves platform IDs for a BuildConfig.
+// When platformsOverride is non-empty, each value is validated as an exact platform ID
+// and returned without target-to-js expansion.
+func ResolveBuildConfigPlatformIDsWithPlatforms(buildConfig *bldr_project.BuildConfig, targetsOverride, platformsOverride []string) ([]string, error) {
+	// Honor exact platform overrides without target expansion.
+	if len(platformsOverride) > 0 {
+		seen := make(map[string]struct{}, len(platformsOverride))
+		result := make([]string, 0, len(platformsOverride))
+		for _, raw := range platformsOverride {
+			id := strings.TrimSpace(raw)
+			if id == "" {
+				continue
+			}
+			if _, err := bldr_platform.ParsePlatform(id); err != nil {
+				return nil, errors.Wrapf(err, "invalid platform %q", id)
+			}
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				result = append(result, id)
+			}
+		}
+		if len(result) > 0 {
+			return result, nil
+		}
+	}
+
 	// Collect target platforms before merging explicit platform IDs.
 	var platformIDs []string
 
@@ -337,4 +388,55 @@ func FilterPlatformIDsByBase(platformIDs []string, basePlatformIDs []string) []s
 		}
 	}
 	return slices.Clip(result)
+}
+
+// selectManifestPlatforms returns the platforms to compile for manifest within
+// a resolved build target. For Go plugins, a desktop target's implicit "js"
+// fallback (meant for JS plugins in mixed apps) is omitted whenever a native
+// desktop platform is already selected and "js" was not explicitly requested.
+func selectManifestPlatforms(
+	manifest *bldr_project.ManifestConfig,
+	buildConfig *bldr_project.BuildConfig,
+	targetsOverride []string,
+	platformsOverride []string,
+	resolvedPlatformIDs []string,
+) []string {
+	// Keep every resolved platform the manifest supports.
+	supported := make([]string, 0, len(resolvedPlatformIDs))
+	hasDesktop := false
+	for _, platformID := range resolvedPlatformIDs {
+		if !manifest.SupportsPlatform(platformID) {
+			continue
+		}
+		supported = append(supported, platformID)
+		if strings.HasPrefix(platformID, bldr_platform.TargetID_Desktop+"/") || platformID == bldr_platform.TargetID_Desktop {
+			hasDesktop = true
+		}
+	}
+	if manifest.GetBuilder().GetId() != go_compiler.ControllerID || !hasDesktop || len(platformsOverride) > 0 {
+		return supported
+	}
+
+	// Preserve "js" when explicitly requested via platform_ids or a browser target.
+	targetIDs := targetsOverride
+	if len(targetIDs) == 0 {
+		targetIDs = buildConfig.GetTargets()
+		if slices.Contains(buildConfig.GetPlatformIds(), bldr_platform.PlatformID_JS) {
+			return supported
+		}
+	}
+	for _, targetID := range targetIDs {
+		if strings.TrimSpace(targetID) == bldr_platform.TargetID_Browser {
+			return supported
+		}
+	}
+
+	// Drop the desktop target's implicit "js" fallback for native Go plugins.
+	filtered := make([]string, 0, len(supported))
+	for _, platformID := range supported {
+		if platformID != bldr_platform.PlatformID_JS {
+			filtered = append(filtered, platformID)
+		}
+	}
+	return filtered
 }

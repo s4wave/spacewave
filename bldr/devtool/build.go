@@ -67,10 +67,14 @@ func (a *DevtoolArgs) BuildProject(ctx context.Context) (err error) {
 		return err
 	}
 
-	// Apply explicit target and compiler-policy overrides to this build.
+	// Apply explicit target, platform, and compiler-policy overrides to this build.
 	var targetsOverride []string
 	if a.TargetsCsv != "" {
 		targetsOverride = strings.Split(a.TargetsCsv, ",")
+	}
+	var platformsOverride []string
+	if a.PlatformsCsv != "" {
+		platformsOverride = strings.Split(a.PlatformsCsv, ",")
 	}
 	buildPolicyOverride, err := a.BuildPolicyOverride()
 	if err != nil {
@@ -91,12 +95,13 @@ func (a *DevtoolArgs) BuildProject(ctx context.Context) (err error) {
 		buildCommandSummary(a.BuildCsv, a.BuildType, a.Remote, a.TargetsCsv),
 		commandLogFile,
 	)
-	return projCtrl.BuildTargets(
+	return projCtrl.BuildTargetsWithPlatforms(
 		ctx,
 		a.Remote,
 		strings.Split(a.BuildCsv, ","),
 		bldr_manifest.BuildType(a.BuildType),
 		targetsOverride,
+		platformsOverride,
 		buildPolicyOverride,
 		a.ManifestRevision,
 		hold,
