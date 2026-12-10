@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
-	"github.com/s4wave/spacewave/net/peer"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -21,22 +20,34 @@ import (
 // and checks the answer carries the token, hint, and port with no cleartext
 // peer ID, account ID, or space ID.
 func TestLanMdnsAdvertisementAnswersAndLeaksNothing(t *testing.T) {
-	// One controller advertises one space scope on the real mDNS port.
+	// One controller advertises one space scope and one account scope on the real mDNS port.
 	sourceKey := testSourceKey(4)
-	local := peer.ID("12D3KooWadvertisement")
+	accountKey := testSourceKey(5)
+	local := testLowPeer
 	dialer := &testDialer{dials: make(chan testDial, 4)}
 	c, _, _, _ := newTestController(t, local, sourceKey, dialer, &testLinked{})
+	c.set.Rebuild(time.Now(), []rendezvous.Entry{
+		{Scope: rendezvous.ScopeSpace, ID: "space-test", Key: sourceKey},
+		{Scope: rendezvous.ScopeAccount, ID: "account-test", Key: accountKey},
+	})
 
 	// Run the controller's advertisement until the query round ends.
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	exited := make(chan error, 1)
 	go func() { exited <- c.Execute(ctx) }()
-	t.Cleanup(func() { cancel(); <-exited })
+	drained := false
+	t.Cleanup(func() {
+		cancel()
+		if !drained {
+			<-exited
+		}
+	})
 
 	// Surface an early Execute failure for the diagnosis below.
 	select {
 	case err := <-exited:
+		drained = true
 		t.Fatalf("lan controller exited early: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
@@ -78,15 +89,17 @@ func TestLanMdnsAdvertisementAnswersAndLeaksNothing(t *testing.T) {
 		t.Fatalf("advertised TXT = %v, want a port entry", txts)
 	}
 
-	// The instance label is the source's current token, read from the PTR
-	// answer's target name.
-	wantToken := rendezvous.TokenAt(mustDeriveKey(t, sourceKey), rendezvous.EpochAt(time.Now()))
+	// The instance label is one of the live scopes' current tokens, read from
+	// the PTR answer's target name.
+	now := time.Now()
+	wantSpaceToken := rendezvous.TokenAt(mustDeriveKey(t, sourceKey), rendezvous.EpochAt(now))
+	wantAccountToken := rendezvous.TokenAt(mustDeriveKey(t, accountKey), rendezvous.EpochAt(now))
 	gotToken, err := decodeToken(ptrTargetLabel(t, raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotToken != wantToken {
-		t.Fatalf("advertised token = %x, want %x", gotToken, wantToken)
+	if gotToken != wantSpaceToken && gotToken != wantAccountToken {
+		t.Fatalf("advertised token = %x, want %x or %x", gotToken, wantSpaceToken, wantAccountToken)
 	}
 
 	// The hint opens to the advertising peer ID.
@@ -99,25 +112,32 @@ func TestLanMdnsAdvertisementAnswersAndLeaksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	set := rendezvous.NewSet()
-	set.Rebuild(time.Now(), []rendezvous.Entry{{Scope: rendezvous.ScopeSpace, ID: "space-test", Key: sourceKey}})
+	set.Rebuild(now, []rendezvous.Entry{
+		{Scope: rendezvous.ScopeSpace, ID: "space-test", Key: sourceKey},
+		{Scope: rendezvous.ScopeAccount, ID: "account-test", Key: accountKey},
+	})
 	entry, matched := set.Match(gotToken)
 	if !matched {
 		t.Fatal("advertised token did not match the set")
 	}
-	opened, ok := set.OpenHint(entry, hintBytes)
-	if !ok || peer.ID(opened) != local {
-		t.Fatalf("hint opened = %q ok=%v, want %q", opened, ok, string(local))
+	opened, ok := set.OpenHintForToken(entry, gotToken, hintBytes)
+	if !ok {
+		t.Fatal("hint did not open under its advertised token")
+	}
+	gotPeer, gotPort, ok := decodeHintPayload(opened)
+	if !ok || gotPeer != local || gotPort != 40000 {
+		t.Fatalf("hint decoded = (%q, %d, %v), want (%q, 40000, true)", gotPeer, gotPort, ok, local)
 	}
 
-	// The captured frame carries no cleartext peer ID or space ID.
-	assertNoCleartextIdentity(t, raw, local.String(), "space-test")
+	// The captured frame carries no cleartext peer ID, account ID, or space ID.
+	assertNoCleartextIdentity(t, raw, local.String(), "account-test", "space-test")
 }
 
 // buildServiceBrowseQuery packs one PTR question for the spacewave service.
 func buildServiceBrowseQuery(t *testing.T) []byte {
 	t.Helper()
 	msg := dnsmessage.Message{
-		Header: dnsmessage.Header{ID: 0x1234, RecursionDesired: false},
+		ID: 0x1234, RecursionDesired: false,
 		Questions: []dnsmessage.Question{{
 			Name:  dnsmessage.MustNewName("_spacewave._udp.local."),
 			Type:  dnsmessage.TypePTR,

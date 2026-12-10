@@ -15,9 +15,10 @@ package lan
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
-	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -58,6 +59,10 @@ const dialWorkers = 4
 
 // dialQueueSize bounds the beacons waiting for a dial worker.
 const dialQueueSize = 64
+
+// dialTimeout bounds each discovered-peer handshake so blackholed addresses
+// cannot pin dial workers.
+const dialTimeout = 10 * time.Second
 
 // announceEvery is how often the TXT record refreshes so new peers on the
 // network see the current tokens without waiting for a browse query.
@@ -173,10 +178,10 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	defer conn.Close()
 
-	// Publish one service instance per live scope, labeled by that scope's
-	// current token, so no record name or label ever carries a cleartext
-	// peer, account, or space identity.
-	beacons := c.set.Advertise([]byte(c.localPeer), time.Now())
+	// Subscribe to rendezvous table updates before reading the initial beacons
+	// so a Space mount, unmount, or key-epoch rotation during startup is never missed.
+	setChanged := c.set.WaitChange()
+	beacons := c.set.Advertise(encodeHintPayload(c.localPeer, c.listenPort), time.Now())
 	instances := c.serviceInstances(beacons)
 	for i := range instances {
 		if err := conn.Register(instances[i]); err != nil {
@@ -185,13 +190,20 @@ func (c *Controller) Execute(ctx context.Context) error {
 	}
 	c.rememberAdvertised(beacons)
 
-	// Run the bounded dial workers that own each handshake.
-	var wg sync.WaitGroup
-	defer wg.Wait()
+	// Run the bounded dial workers that own each handshake and join them on exit.
+	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	workerDone := make(chan struct{}, dialWorkers)
+	defer func() {
+		cancelWorkers()
+		for range dialWorkers {
+			<-workerDone
+		}
+	}()
 	for range dialWorkers {
-		wg.Go(func() {
-			_ = c.dialPeerLoop(ctx)
-		})
+		go func() {
+			defer func() { workerDone <- struct{}{} }()
+			_ = c.dialPeerLoop(workerCtx)
+		}()
 	}
 
 	// Route each discovered peer through the beacon handler.
@@ -199,17 +211,18 @@ func (c *Controller) Execute(ctx context.Context) error {
 		c.handleBeacon(ctx, evt)
 	})
 
-	// Browse for peers and refresh the announcement until ctx ends.
+	// Browse for peers until ctx ends. pion/mdns/v2 Browse starts its
+	// background query loop and returns immediately on success; restarting it
+	// on each announcement tick bounds pion's per-browse deduplication maps.
 	browseCtx, cancelBrowse := context.WithCancel(ctx)
-	defer cancelBrowse()
-	errCh := make(chan error, 2)
-	go func() {
-		errCh <- conn.Browse(browseCtx, ServiceType+"."+ServiceDomain)
-	}()
+	defer func() { cancelBrowse() }()
+	if err := conn.Browse(browseCtx, ServiceType); err != nil {
+		return errors.Wrap(err, "browse mdns services")
+	}
 
 	// The announcement refresh is a radio-side timer: the mDNS peers have
-	// no revision to watch, so a periodic re-announce keeps fresh tokens
-	// visible to neighbors that missed the last one.
+	// no revision to watch, so a periodic re-announce advances epochs,
+	// recycles the browse session, and keeps fresh tokens visible.
 	//gostyle:timer external
 	ticker := time.NewTicker(announceEvery)
 	defer ticker.Stop()
@@ -218,15 +231,23 @@ func (c *Controller) Execute(ctx context.Context) error {
 		case <-ctx.Done():
 			cancelBrowse()
 			return nil
-		case err := <-errCh:
-			if err != nil && ctx.Err() == nil {
-				return errors.Wrap(err, "browse mdns services")
-			}
-			return nil
-		case <-ticker.C:
-			// Rotate the instance labels and TXT to the current tokens so
-			// new neighbors see fresh tokens.
+		case <-setChanged:
+			// Re-arm the watch before reading the new snapshot so concurrent
+			// Space mounts, unmounts, or key rotations trigger another pass.
+			setChanged = c.set.WaitChange()
 			c.rotateInstances(conn)
+		case <-ticker.C:
+			// Advance the token epoch window, rotate mDNS labels, and recycle
+			// the browse session so pion's seen/pending tables stay bounded.
+			c.set.Refresh(time.Now())
+			setChanged = c.set.WaitChange()
+			c.rotateInstances(conn)
+			cancelBrowse()
+			nextCtx, nextCancel := context.WithCancel(ctx)
+			cancelBrowse = nextCancel
+			if err := conn.Browse(nextCtx, ServiceType); err != nil && ctx.Err() == nil {
+				c.le.WithError(err).Warn("failed to restart mdns browse")
+			}
 		}
 	}
 }
@@ -236,7 +257,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 func (c *Controller) serviceInstances(beacons []rendezvous.Beacon) []mdns.ServiceInstance {
 	instances := make([]mdns.ServiceInstance, len(beacons))
 	for i, beacon := range beacons {
-		label := fmt.Sprintf("%x", beacon.Token)
+		label := hex.EncodeToString(beacon.Token[:])
 		instances[i] = mdns.ServiceInstance{
 			Instance: label,
 			Service:  ServiceType,
@@ -254,7 +275,7 @@ func (c *Controller) rememberAdvertised(beacons []rendezvous.Beacon) {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	for _, beacon := range beacons {
-		c.advertised[fmt.Sprintf("%x", beacon.Token)] = struct{}{}
+		c.advertised[hex.EncodeToString(beacon.Token[:])] = struct{}{}
 	}
 }
 
@@ -262,10 +283,10 @@ func (c *Controller) rememberAdvertised(beacons []rendezvous.Beacon) {
 // beacons: each stale token label unregisters and each fresh one registers.
 func (c *Controller) rotateInstances(conn *mdns.Conn) {
 	// Mint the current beacons and diff them against the live labels.
-	beacons := c.set.Advertise([]byte(c.localPeer), time.Now())
+	beacons := c.set.Advertise(encodeHintPayload(c.localPeer, c.listenPort), time.Now())
 	fresh := make(map[string]rendezvous.Beacon, len(beacons))
 	for _, beacon := range beacons {
-		fresh[fmt.Sprintf("%x", beacon.Token)] = beacon
+		fresh[hex.EncodeToString(beacon.Token[:])] = beacon
 	}
 
 	// Unregister the labels whose tokens rotated out, outside the lock.
@@ -318,45 +339,44 @@ func beaconTXT(hint []byte, port uint16) []mdns.TXTEntry {
 
 // handleBeacon matches one discovered service instance against the token
 // table and dials the peer it names. The instance label is the scope's
-// token and the TXT carries the sealed hint and listen port.
+// token and the TXT carries the sealed hint (peer ID and authenticated port).
 func (c *Controller) handleBeacon(ctx context.Context, evt mdns.ServiceEvent) {
-	// Read the port and hint from the TXT record.
-	port, hintB64 := "", ""
+	// Read the sealed hint from the TXT record.
+	hintB64 := ""
 	for _, entry := range evt.Instance.Text {
-		switch entry.Key {
-		case txtPortKey:
-			port = string(entry.Value)
-		case txtHintKey:
+		if entry.Key == txtHintKey {
 			hintB64 = string(entry.Value)
+			break
 		}
 	}
-	c.matchBeacon(ctx, evt, evt.Instance.Instance, hintB64, port)
+	c.matchBeacon(ctx, evt, evt.Instance.Instance, hintB64)
 }
 
 // matchBeacon resolves one token/hint pair into a peer dial.
-func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tokenHex, hintB64, port string) {
-	// Decode the token and the sealed hint.
+func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tokenHex, hintB64 string) {
+	// Decode the token on the stack and match before allocating for the hint.
 	token, err := decodeToken(tokenHex)
 	if err != nil {
 		return
 	}
-	hint, err := base64.StdEncoding.DecodeString(hintB64)
-	if err != nil {
-		return
-	}
-
-	// Match the token against the live scope table.
 	entry, ok := c.set.Match(token)
 	if !ok {
 		return
 	}
 
-	// Open the sealed peer ID hint.
-	peerIDBytes, ok := c.set.OpenHint(entry, hint)
+	// Decode and open the token-bound AEAD hint carrying the peer ID and port.
+	hint, err := base64.StdEncoding.DecodeString(hintB64)
+	if err != nil {
+		return
+	}
+	payload, ok := c.set.OpenHintForToken(entry, token, hint)
 	if !ok {
 		return
 	}
-	remote := peer.ID(peerIDBytes)
+	remote, port, ok := decodeHintPayload(payload)
+	if !ok || port == 0 {
+		return
+	}
 	if err := remote.Validate(); err != nil {
 		c.le.WithError(err).Warn("discovered beacon carried an invalid peer id")
 		return
@@ -377,15 +397,11 @@ func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tok
 		return
 	}
 
-	// Resolve the dial-back address from the event and the port.
-	if port == "" {
+	// Refuse non-LAN addresses so replayed beacons cannot steer dials off-LAN.
+	if !isLANAddr(evt.Addr) {
 		return
 	}
-	host := evt.Addr.String()
-	if host == "" {
-		return
-	}
-	address := net.JoinHostPort(host, port)
+	address := net.JoinHostPort(evt.Addr.String(), strconv.Itoa(int(port)))
 
 	// Apply the per-address dial cooldown before queueing the dial.
 	if !c.cooldownAllow(address, time.Now()) {
@@ -414,11 +430,14 @@ func (c *Controller) dialPeerLoop(ctx context.Context) error {
 	}
 }
 
-// dialPeer dials one matched peer over the long-lived UDP transport.
+// dialPeer dials one matched peer over the long-lived UDP transport within
+// dialTimeout so an unreachable address never pins a worker.
 func (c *Controller) dialPeer(ctx context.Context, req dialRequest) {
-	// Dial the peer and log the outcome.
+	// Bound the handshake attempt and log the outcome.
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
 	c.le.WithField("remote-peer", req.remote.String()).WithField("addr", req.address).Debug("dialing discovered peer")
-	if _, err := c.dialer.DialPeerAddr(ctx, req.remote, req.address); err != nil {
+	if _, err := c.dialer.DialPeerAddr(dialCtx, req.remote, req.address); err != nil {
 		c.le.WithError(err).WithField("remote-peer", req.remote.String()).Debug("failed to dial discovered peer")
 	}
 }
@@ -433,11 +452,24 @@ func (c *Controller) cooldownAllow(address string, now time.Time) bool {
 		return false
 	}
 
-	// Bound the table by dropping expired entries first.
+	// Bound the table by dropping expired entries, then evicting the oldest if full.
 	if len(c.cooldown) >= cooldownEntries {
 		for addr, at := range c.cooldown {
 			if now.Sub(at) >= dialCooldownDur {
 				delete(c.cooldown, addr)
+			}
+		}
+		if len(c.cooldown) >= cooldownEntries {
+			var oldestAddr string
+			var oldestAt time.Time
+			for addr, at := range c.cooldown {
+				if oldestAddr == "" || at.Before(oldestAt) {
+					oldestAddr = addr
+					oldestAt = at
+				}
+			}
+			if oldestAddr != "" {
+				delete(c.cooldown, oldestAddr)
 			}
 		}
 	}
@@ -445,16 +477,46 @@ func (c *Controller) cooldownAllow(address string, now time.Time) bool {
 	return true
 }
 
-// decodeToken parses a 16-character hex token.
+// decodeToken parses a 16-character hex token without heap allocation.
 func decodeToken(hexStr string) (rendezvous.Token, error) {
-	// Decode the hex digits into the token's bytes.
+	// Require exact token hex length and decode directly into the stack array.
 	var token rendezvous.Token
-	raw, err := hex.DecodeString(hexStr)
-	if err != nil || len(raw) != rendezvous.TokenSize {
+	if len(hexStr) != rendezvous.TokenSize*2 {
 		return token, errors.New("invalid discovery token")
 	}
-	copy(token[:], raw)
+	var src [rendezvous.TokenSize * 2]byte
+	copy(src[:], hexStr)
+	if _, err := hex.Decode(token[:], src[:]); err != nil {
+		return token, errors.New("invalid discovery token")
+	}
 	return token, nil
+}
+
+// encodeHintPayload packs the authenticated UDP listen port and peer ID for
+// AEAD sealing inside a beacon hint.
+func encodeHintPayload(pid peer.ID, port uint16) []byte {
+	buf := make([]byte, 2+len(pid))
+	binary.BigEndian.PutUint16(buf[:2], port)
+	copy(buf[2:], pid)
+	return buf
+}
+
+// decodeHintPayload unpacks the authenticated UDP listen port and peer ID from
+// a decrypted beacon hint payload.
+func decodeHintPayload(payload []byte) (peer.ID, uint16, bool) {
+	if len(payload) < 3 {
+		return "", 0, false
+	}
+	return peer.ID(payload[2:]), binary.BigEndian.Uint16(payload[:2]), true
+}
+
+// isLANAddr reports whether addr is a local LAN address (RFC1918/ULA private,
+// link-local unicast, or loopback) eligible for mDNS dial-back.
+func isLANAddr(addr netip.Addr) bool {
+	if !addr.IsValid() || addr.IsUnspecified() || addr.IsMulticast() {
+		return false
+	}
+	return addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLoopback()
 }
 
 // newMdnsLoggerFactory routes pion mDNS logging into the session logger.

@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/net/discovery/lan"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
@@ -40,14 +41,18 @@ const (
 	lanUpgradeDialTimeout = 3 * time.Second
 )
 
-// startLANUpgrade starts an ephemeral UDP/QUIC listener gated by AuthorizeLink,
-// serves alpha/lan-upgrade/1 candidate exchange, and automatically dials LAN
-// candidates when peers connect on baseCtrl.
+// startLANUpgrade starts one long-lived ephemeral UDP/QUIC listener gated by
+// AuthorizeLink. When baseCtrl is non-nil it serves alpha/lan-upgrade/1
+// candidate exchange and upgrades baseCtrl peers to PathLAN. When
+// enableDiscovery is true and a RendezvousSet is configured, it also runs
+// rotating-HMAC mDNS discovery over the same UDP controller without blocking
+// SessionTransport readiness.
 func (t *SessionTransport) startLANUpgrade(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
 	baseCtrl *transport_controller.Controller,
+	enableDiscovery bool,
 ) (func(), error) {
 	// Bind loopback only in loopback test mode; otherwise listen on all LANs.
 	listenAddr := ":0"
@@ -84,32 +89,47 @@ func (t *SessionTransport) startLANUpgrade(
 		return nil, err
 	}
 
-	// Register the candidate exchange handler on the session bus.
-	handler := &lanUpgradeStreamHandler{
-		t:               t,
-		udpPort:         port,
-		includeLoopback: t.lanUpgradeLoopback,
-	}
-	releaseHandler, err := b.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
-		dir, ok := di.GetDirective().(link.HandleMountedStream)
-		if !ok ||
-			dir.HandleMountedStreamProtocolID() != lanUpgradeProtocolID ||
-			dir.HandleMountedStreamLocalPeerID() != t.peerID {
-			return nil, nil
+	// Register the candidate exchange handler and base-link watcher when a base
+	// transport is present to upgrade from.
+	var releaseHandler func()
+	if baseCtrl != nil {
+		handler := &lanUpgradeStreamHandler{
+			t:               t,
+			udpPort:         port,
+			includeLoopback: t.lanUpgradeLoopback,
 		}
-		return directive.R(directive.NewValueResolver([]link.MountedStreamHandler{handler}), nil)
-	}))
-	if err != nil {
-		cancel()
-		return nil, err
+		releaseHandler, err = b.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+			dir, ok := di.GetDirective().(link.HandleMountedStream)
+			if !ok ||
+				dir.HandleMountedStreamProtocolID() != lanUpgradeProtocolID ||
+				dir.HandleMountedStreamLocalPeerID() != t.peerID {
+				return nil, nil
+			}
+			return directive.R(directive.NewValueResolver([]link.MountedStreamHandler{handler}), nil)
+		}))
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		go t.watchLANUpgradePeers(runCtx, le, b, baseCtrl, udpCtrl, port)
 	}
 
-	// Watch baseCtrl links and initiate LAN upgrade for newly linked peers.
-	go t.watchLANUpgradePeers(runCtx, le, b, baseCtrl, udpCtrl, port)
+	// Run rotating-HMAC mDNS discovery over the same long-lived UDP controller
+	// in the background so missing multicast never blocks transport readiness.
+	if enableDiscovery && t.rendezvousSet != nil {
+		lanCtrl := lan.NewController(le, t.rendezvousSet, t.peerID, uint16(port), udpPeerDialer{ctrl: udpCtrl}, t) //nolint:gosec // UDP listen port fits in uint16.
+		go func() {
+			if err := lanCtrl.Execute(runCtx); err != nil && runCtx.Err() == nil {
+				le.WithError(err).Warn("lan mdns discovery stopped")
+			}
+		}()
+	}
 
-	// Return a release function that tears down the watcher, handler, and UDP controller.
+	// Return a release function that tears down the handler, discovery, and UDP controller.
 	return func() {
-		releaseHandler()
+		if releaseHandler != nil {
+			releaseHandler()
+		}
 		cancel()
 	}, nil
 }

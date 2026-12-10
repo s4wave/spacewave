@@ -15,12 +15,10 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
-	"io"
 	"time"
 
 	"github.com/pkg/errors"
 	"golang.org/x/crypto/chacha20poly1305"
-	"golang.org/x/crypto/hkdf"
 )
 
 // hkdfInfo separates the rendezvous key derivation from every other use of
@@ -37,6 +35,15 @@ const TokenSize = 8
 // EpochDur is how long one token epoch lasts.
 var EpochDur = 5 * time.Minute
 
+var (
+	// hkdfZeroSalt is the RFC 5869 default all-zero salt for HKDF-SHA256.
+	hkdfZeroSalt = make([]byte, sha256.Size)
+	// hkdfInfoBlock is hkdfInfo followed by the single-block counter 0x01.
+	hkdfInfoBlock = append([]byte(hkdfInfo), 1)
+	// tokenPrefixBytes avoids per-call string-to-slice conversion in HMAC writes.
+	tokenPrefixBytes = []byte(tokenPrefix)
+)
+
 // Token is one rotating discovery token.
 type Token [TokenSize]byte
 
@@ -50,27 +57,32 @@ func DeriveKey(srcKey []byte) ([]byte, error) {
 		return nil, errors.New("rendezvous source key is too short")
 	}
 
-	// Expand the source key into one domain-separated discovery key.
-	out := make([]byte, chacha20poly1305.KeySize)
-	r := hkdf.New(sha256.New, srcKey, nil, []byte(hkdfInfo))
-	if _, err := io.ReadFull(r, out); err != nil {
-		return nil, errors.Wrap(err, "derive rendezvous key")
-	}
-	return out, nil
+	// RFC 5869 HKDF-SHA256 Extract with zero salt: PRK = HMAC(0^32, srcKey).
+	var prkBuf [sha256.Size]byte
+	extract := hmac.New(sha256.New, hkdfZeroSalt)
+	_, _ = extract.Write(srcKey)
+	prk := extract.Sum(prkBuf[:0])
+
+	// RFC 5869 HKDF-SHA256 Expand (1 block = 32 bytes): OKM = HMAC(PRK, info || 0x01).
+	out := make([]byte, 0, chacha20poly1305.KeySize)
+	expand := hmac.New(sha256.New, prk)
+	_, _ = expand.Write(hkdfInfoBlock)
+	return expand.Sum(out), nil
 }
 
 // TokenAt returns the rotating token for epoch e under discoveryKey.
 func TokenAt(discoveryKey []byte, e uint64) Token {
 	// HMAC the token context and the big-endian epoch, keeping 8 bytes.
 	mac := hmac.New(sha256.New, discoveryKey)
-	_, _ = mac.Write([]byte(tokenPrefix))
+	_, _ = mac.Write(tokenPrefixBytes)
 	var epoch [8]byte
 	binary.BigEndian.PutUint64(epoch[:], e)
 	_, _ = mac.Write(epoch[:])
 
-	// Truncate the digest into one token.
+	// Truncate the digest into one token using a stack buffer.
+	var sum [sha256.Size]byte
 	var token Token
-	copy(token[:], mac.Sum(nil)[:TokenSize])
+	copy(token[:], mac.Sum(sum[:0])[:TokenSize])
 	return token
 }
 
@@ -94,12 +106,26 @@ const (
 // non-repeating. The result is ~54 bytes, fitting an mDNS TXT record and a
 // Wi-Fi Aware service info field.
 func SealHint(discoveryKey []byte, peerID []byte, nonce []byte) ([]byte, error) {
+	return SealHintForToken(discoveryKey, Token{}, peerID, nonce, false)
+}
+
+// SealHintForToken encrypts payload under discoveryKey with nonce. When
+// bindToken is true, token is bound into the AEAD associated data so a
+// captured hint cannot be replayed under another epoch's token.
+func SealHintForToken(discoveryKey []byte, token Token, payload []byte, nonce []byte, bindToken bool) ([]byte, error) {
 	// Build the AEAD for the discovery key.
 	c, err := chacha20poly1305.New(discoveryKey)
 	if err != nil {
 		return nil, err
 	}
 
-	// Prepend the nonce to the sealed peer ID.
-	return c.Seal(nonce, nonce, peerID, []byte(tokenPrefix)), nil
+	// Prepend the nonce to the sealed payload, binding token into AAD when requested.
+	aad := tokenPrefixBytes
+	if bindToken {
+		var aadBuf [len(tokenPrefix) + TokenSize]byte
+		copy(aadBuf[:], tokenPrefixBytes)
+		copy(aadBuf[len(tokenPrefix):], token[:])
+		aad = aadBuf[:]
+	}
+	return c.Seal(nonce, nonce, payload, aad), nil
 }
