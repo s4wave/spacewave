@@ -383,9 +383,9 @@ manifest("spacewave-core-proxy",
             "resource-proxy": config_entry("resource/proxy", 1),
         },
         "hostConfigSet": {
-            "fetch-manifest-via-spacewave-core-proxy": config_entry(
+            "fetch-manifest-via-spacewave-core": config_entry(
                 "bldr/manifest/fetch/plugin", 1,
-                {"pluginId": "spacewave-core-proxy"},
+                {"pluginId": "spacewave-core"},
             ),
         },
     },
