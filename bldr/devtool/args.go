@@ -119,6 +119,10 @@ type DevtoolArgs struct {
 	// Overrides platform_ids in build configs when specified.
 	TargetsCsv string
 
+	// PlatformsCsv is the comma-separated list of explicit platform IDs (e.g., "desktop/darwin/arm64,desktop/linux/amd64").
+	// Overrides targets and platform_ids in build configs without target-to-js expansion.
+	PlatformsCsv string
+
 	// WebRenderer is the web renderer to use for native applications.
 	// Valid values: "electron", "saucer".
 	WebRenderer string
@@ -564,6 +568,14 @@ func (a *DevtoolArgs) BuildBuildCommand() *cli.Command {
 				EnvVars:     []string{"BLDR_TARGETS"},
 				Value:       a.TargetsCsv,
 				Destination: &a.TargetsCsv,
+			},
+			&cli.StringFlag{
+				Name:        "platforms",
+				Aliases:     []string{"platform"},
+				Usage:       "comma-separated exact platform IDs without target expansion (e.g., desktop/darwin/arm64,desktop/linux/amd64)",
+				EnvVars:     []string{"BLDR_PLATFORMS"},
+				Value:       a.PlatformsCsv,
+				Destination: &a.PlatformsCsv,
 			},
 		},
 		Action: func(c *cli.Context) error {
