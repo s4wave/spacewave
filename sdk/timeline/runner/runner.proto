@@ -1,0 +1,74 @@
+syntax = "proto3";
+package s4wave.timeline.runner;
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline/runner;s4wave_timeline_runner";
+
+// TimelineRunState enumerates the explicit execution states of a TimelineRun.
+enum TimelineRunState {
+  // TIMELINE_RUN_STATE_UNKNOWN is the unset state.
+  TIMELINE_RUN_STATE_UNKNOWN = 0;
+  // TIMELINE_RUN_STATE_STOPPED is idle with no outputs active.
+  TIMELINE_RUN_STATE_STOPPED = 1;
+  // TIMELINE_RUN_STATE_SIMULATING runs dry-run playback without arming live
+  // physical outputs.
+  TIMELINE_RUN_STATE_SIMULATING = 2;
+  // TIMELINE_RUN_STATE_ARMED has verified safety bounds and control custody
+  // and is ready to start live playback.
+  TIMELINE_RUN_STATE_ARMED = 3;
+  // TIMELINE_RUN_STATE_RUNNING actively drives live timeline playback.
+  TIMELINE_RUN_STATE_RUNNING = 4;
+  // TIMELINE_RUN_STATE_HOLDING is paused at a WAIT_OPERATOR gate waiting for
+  // an explicit operator GO.
+  TIMELINE_RUN_STATE_HOLDING = 5;
+  // TIMELINE_RUN_STATE_ESTOP is the latched emergency-stop state that halts
+  // all motion and requires an explicit reset before returning to STOPPED.
+  TIMELINE_RUN_STATE_ESTOP = 6;
+}
+
+// Config configures a timeline-runner controller on a Device's Session.
+message Config {
+  // EngineId is the World engine holding the Timeline object.
+  string engine_id = 1;
+  // TimelineKey is the World object key of the controlled Timeline.
+  string timeline_key = 2;
+  // FlowgraphKey is the Flowgraph object holding this runner node.
+  string flowgraph_key = 3;
+  // NodeId is the runner node's ID within the Flowgraph.
+  string node_id = 4;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 5;
+  // ClockProtocolId is the Bifrost protocol ID serving RTT clock sync on the
+  // clock output port.
+  string clock_protocol_id = 6;
+  // SyncIntervalMs is the clock sync probe interval in milliseconds. Zero uses
+  // the default interval.
+  uint64 sync_interval_ms = 7;
+}
+
+// ClockSyncRequest is sent by a downstream peer over Bifrost to measure RTT
+// and compute clock offset against the timeline-runner clock authority.
+message ClockSyncRequest {
+  // Seq is the monotonically increasing probe sequence number.
+  uint64 seq = 1;
+  // ClientSendNs is the client's monotonic/wall clock timestamp T1 on send.
+  int64 client_send_ns = 2;
+}
+
+// ClockSyncResponse is returned by the timeline-runner clock authority with
+// server receive/send timestamps and current run state.
+message ClockSyncResponse {
+  // Seq echoes ClockSyncRequest.seq.
+  uint64 seq = 1;
+  // ClientSendNs echoes T1 from the request.
+  int64 client_send_ns = 2;
+  // ServerRecvNs is the runner's timestamp T2 when the request arrived.
+  int64 server_recv_ns = 3;
+  // ServerSendNs is the runner's timestamp T3 when the response was sent.
+  int64 server_send_ns = 4;
+  // RunState is the current TimelineRunState of the runner.
+  TimelineRunState run_state = 5;
+  // TimelineNs is the current timeline playhead position in nanoseconds.
+  uint64 timeline_ns = 6;
+  // HoldingSegmentId is set when run_state is TIMELINE_RUN_STATE_HOLDING.
+  string holding_segment_id = 7;
+}
