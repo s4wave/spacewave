@@ -19,6 +19,9 @@ export interface ProxyFetchOpts {
   // headerTimeoutMs aborts the proxied fetch if the first response packet does
   // not arrive in time. When unset, no timeout is applied.
   headerTimeoutMs?: number
+  // onComplete runs once when the proxied fetch finishes, errors, or is canceled,
+  // including after a streaming response body ends.
+  onComplete?: () => void
 }
 
 // createLinkedAbortController links a new controller to any provided parent
@@ -189,10 +192,29 @@ export function buildResponseInit(info: ResponseInfo): ResponseInit {
   }
 }
 
+// ResponseStreamLifecycle receives terminal callbacks for a streamed response body.
+interface ResponseStreamLifecycle {
+  onFinish?: () => void
+  onCancel?: (reason?: unknown) => void
+}
+
 // buildResponseStream builds the ReadableStream for a response body.
 export function buildResponseStream(
   it: AsyncIterator<Message<FetchResponse>>,
+  lifecycle?: ResponseStreamLifecycle,
 ): ReadableStream {
+  let settled = false
+  const finish = () => {
+    if (settled) return
+    settled = true
+    lifecycle?.onFinish?.()
+  }
+  const cancel = (reason?: unknown) => {
+    if (settled) return
+    settled = true
+    lifecycle?.onCancel?.(reason)
+  }
+
   async function readResponse(
     controller: ReadableStreamDefaultController<Uint8Array>,
   ) {
@@ -203,9 +225,11 @@ export function buildResponseStream(
         // after the last body bytes. Iterator EOF before that packet means the
         // transport or remote ended early: the body is incomplete and must
         // error instead of closing as a clean (truncated) response.
-        controller.error(
-          new Error('fetch response stream ended before the final done packet'),
+        const err = new Error(
+          'fetch response stream ended before the final done packet',
         )
+        cancel(err)
+        controller.error(err)
         return
       }
       const value = next.value
@@ -218,6 +242,8 @@ export function buildResponseStream(
         controller.enqueue(responseData)
       }
       if (responseDataPkt?.done) {
+        finish()
+        void Promise.resolve(it.return?.()).catch(() => undefined)
         controller.close()
         return
       }
@@ -228,12 +254,14 @@ export function buildResponseStream(
     start(controller) {
       readResponse(controller).catch((err) => {
         const error = castToError(err, 'fetch response data')
+        cancel(error)
         controller.error(error)
       })
     },
     cancel(reason) {
+      cancel(reason)
       if (it.return) {
-        it.return(reason)
+        void Promise.resolve(it.return(reason)).catch(() => undefined)
       }
     },
   })
@@ -267,17 +295,22 @@ export async function proxyFetch(
     request.signal,
     opts?.abortSignal,
   )
+  let released = false
+  const releaseFetch = () => {
+    if (released) return
+    released = true
+    cleanup()
+    opts?.onComplete?.()
+  }
+  const fetchRequestStream = pushable<FetchRequest>({
+    objectMode: true,
+  })
+  let handedOffToBody = false
   try {
-    // get the request body
+    // Build the request metadata and enqueue the opening info packet.
     const requestBody = request.body
     const hasBody = !!requestBody
-    // build the fetch request.
     const fetchRequestInfo = buildFetchRequestInfo(request, clientId, hasBody)
-    // build the pushable
-    const fetchRequestStream = pushable<FetchRequest>({
-      objectMode: true,
-    })
-    // push the initial info packet
     fetchRequestStream.push({
       body: {
         case: 'requestInfo',
@@ -291,7 +324,7 @@ export async function proxyFetch(
     // See: https://github.com/w3c/ServiceWorker/issues/1544
     const resultIterable = svc.Fetch(fetchRequestStream, abortController.signal)
 
-    // stream the body
+    // Stream the request body, or end the request stream immediately for bodyless requests.
     if (hasBody) {
       const bodyIt = toIt(requestBody)
       const fetchRequestSink =
@@ -299,6 +332,8 @@ export async function proxyFetch(
       pipe(bodyIt, transformRequestData, fetchRequestSink)
         .catch((err) => fetchRequestStream.end(err))
         .then(() => fetchRequestStream.end())
+    } else {
+      fetchRequestStream.end()
     }
 
     // wait for the first packet w/ the response headers
@@ -325,15 +360,37 @@ export async function proxyFetch(
 
     // A null body status such as 304 Not Modified cannot carry a body.
     if (nullBodyStatuses.has(responseInfo.status ?? 0)) {
-      void resultIt.return?.()
+      fetchRequestStream.end()
+      void Promise.resolve(resultIt.return?.()).catch(() => undefined)
+      abortController.abort()
       return new Response(null, responseInit)
     }
 
-    // return the streaming response
-    return new Response(buildResponseStream(resultIt), responseInit)
+    // Transfer stream and abort ownership to the response body until it finishes or cancels.
+    handedOffToBody = true
+    return new Response(
+      buildResponseStream(resultIt, {
+        onFinish: () => {
+          fetchRequestStream.end()
+          releaseFetch()
+        },
+        onCancel: (reason) => {
+          fetchRequestStream.end()
+          if (!abortController.signal.aborted) {
+            abortController.abort(reason)
+          }
+          releaseFetch()
+        },
+      }),
+      responseInit,
+    )
   } catch (err) {
+    fetchRequestStream.end()
+    if (!abortController.signal.aborted) {
+      abortController.abort(err)
+    }
     if (resultIt?.return) {
-      void resultIt.return(err)
+      void Promise.resolve(resultIt.return(err)).catch(() => undefined)
     }
     const error = castToError(err, 'failed to start fetch request')
     logProxyFetchError(error)
@@ -350,7 +407,9 @@ export async function proxyFetch(
       // statusText: 'Error: ' + error.message,
     })
   } finally {
-    cleanup()
+    if (!handedOffToBody) {
+      releaseFetch()
+    }
   }
 }
 
