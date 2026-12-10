@@ -129,9 +129,9 @@ func SameObjectRoot(a, b *ObjectRootRef) bool {
 	return !a.Exists || (a.Rev == b.Rev && a.RootRef.EqualVT(b.RootRef))
 }
 
-// waitEngineObjectRoot is WaitObjectRoot on an Engine, for the wrappers that
+// WaitEngineObjectRoot is WaitObjectRoot on an Engine, for the wrappers that
 // forward it.
-func waitEngineObjectRoot(ctx context.Context, e Engine, seen *ObjectRootRef) error {
+func WaitEngineObjectRoot(ctx context.Context, e Engine, seen *ObjectRootRef) error {
 	if waiter, ok := e.(ObjectRootWaiter); ok {
 		return waiter.WaitObjectRoot(ctx, seen)
 	}

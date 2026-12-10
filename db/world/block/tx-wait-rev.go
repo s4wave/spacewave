@@ -53,6 +53,46 @@ func (t *Tx) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNo
 	}
 }
 
+// WaitObjectRoot waits until the object at seen.ObjectKey differs from seen:
+// another root or revision, its deletion or its creation.
+//
+// Only a change that references seen.ObjectKey wakes the wait. A read snapshot
+// cannot advance: its wait ends with ctx or the snapshot's discard.
+func (t *Tx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	key := seen.ObjectKey
+	for {
+		// Read the object's root under the read lock, which a writer's change
+		// holds the write lock against.
+		var woken <-chan struct{}
+		var curr *world.ObjectRootRef
+		err := t.lockedLive(ctx, func() error {
+			// Take the wake first, so a later change closes it.
+			woken = t.state.objectWake(key)
+
+			// Read the object's root ref, if it exists.
+			refs, err := t.state.GetObjectRootRefsBatch(ctx, []string{key})
+			if err != nil {
+				return err
+			}
+			curr = refs[0]
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+
+		// Return once the object's root differs from seen.
+		if !world.SameObjectRoot(curr, seen) {
+			return nil
+		}
+
+		// Wait for the next change to key.
+		if err := t.state.waitRev(ctx, woken); err != nil {
+			return err
+		}
+	}
+}
+
 // WaitObjectRev waits until the object at key reaches rev, with the contract
 // of Tx.WaitObjectRev, on the transaction's pending writer or read snapshot.
 func (e *EngineTx) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
@@ -61,8 +101,21 @@ func (e *EngineTx) WaitObjectRev(ctx context.Context, key string, rev uint64, ig
 	})
 }
 
+// WaitObjectRoot waits until the object at seen.ObjectKey differs from seen,
+// with the contract of Tx.WaitObjectRoot, on the transaction's pending writer
+// or read snapshot.
+func (e *EngineTx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return e.performOp(ctx, func(tx *Tx) error {
+		return tx.WaitObjectRoot(ctx, seen)
+	})
+}
+
 // _ is a type assertion
 var (
-	_ world.ObjectRevWaiter = (*Tx)(nil)
-	_ world.ObjectRevWaiter = (*EngineTx)(nil)
+	_ world.ObjectRevWaiter  = (*Tx)(nil)
+	_ world.ObjectRevWaiter  = (*EngineTx)(nil)
+	_ world.ObjectRootWaiter = (*Tx)(nil)
+	_ world.ObjectRootWaiter = (*EngineTx)(nil)
+	_ world.ObjectRootWaiter = (*rehearsalTx)(nil)
+	_ world.ObjectRootWaiter = (*recordedTx)(nil)
 )

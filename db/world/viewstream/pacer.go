@@ -50,6 +50,11 @@ func (p *Pacer) Started(ctx context.Context) error {
 	return nil
 }
 
+// WaitObjectRoot waits for an object root change through the wrapped engine.
+func (p *Pacer) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitEngineObjectRoot(ctx, p.Engine, seen)
+}
+
 // WatchChanges holds each change that touches the stream until the interval
 // since its latest run passes, or until the actor writes.
 func (p *Pacer) WatchChanges(ctx context.Context, afterSeqno uint64, touches world.ChangeFilter, cb func(uint64, *world.ChangeSet) error) error {
@@ -138,4 +143,7 @@ func NewPacer(engine world.Engine, writes *Writes, actor uint64, pokes *Pokes, i
 }
 
 // _ is a type assertion
-var _ world.IndexedChangeWatcher = (*Pacer)(nil)
+var (
+	_ world.IndexedChangeWatcher = (*Pacer)(nil)
+	_ world.ObjectRootWaiter     = (*Pacer)(nil)
+)

@@ -332,7 +332,7 @@ func (e *RefCountEngine) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef
 		}
 
 		// Wait on the engine.
-		return waitEngineObjectRoot(ctx, *val, seen)
+		return WaitEngineObjectRoot(ctx, *val, seen)
 	})
 }
 

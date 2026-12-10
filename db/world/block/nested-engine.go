@@ -134,6 +134,51 @@ func (e *NestedEngine) WaitObjectRev(ctx context.Context, key string, rev uint64
 	return world.WaitObjectRevBySeqno(ctx, e, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits until the nested object at seen.ObjectKey differs from
+// seen, rereading the nested World whenever the outer NestedWorld object's
+// root changes, even at the same revision.
+func (e *NestedEngine) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	for {
+		// Read the outer object's root and nested World root together.
+		outerSeen, worldRef, err := e.headRoot(ctx)
+		if err != nil {
+			return err
+		}
+
+		// Read the nested object's root from that snapshot.
+		var curr *world.ObjectRootRef
+		err = e.storage.AccessWorldState(ctx, worldRef, func(cursor *bucket_lookup.Cursor) error {
+			// Open the nested World snapshot at worldRef.
+			state, buildErr := BuildWorldStateFromCursor(ctx, e.le, false, cursor, e.storage, e.lookupOp, false)
+			if buildErr != nil {
+				return buildErr
+			}
+			defer state.Discard()
+
+			// Read the watched object's root ref from the snapshot.
+			refs, refErr := state.GetObjectRootRefsBatch(ctx, []string{seen.ObjectKey})
+			if refErr != nil {
+				return refErr
+			}
+			curr = refs[0]
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+
+		// Return once the nested object differs from seen.
+		if !world.SameObjectRoot(curr, seen) {
+			return nil
+		}
+
+		// Wait for the outer NestedWorld object to publish a different root.
+		if err := world.WaitEngineObjectRoot(ctx, e.outer, outerSeen); err != nil {
+			return err
+		}
+	}
+}
+
 // WatchChanges reports each outer object revision after afterSeqno as an
 // unknown change: the nested World keeps no record of what changed between
 // two of its roots, so every watcher relists.
@@ -144,21 +189,30 @@ func (e *NestedEngine) WatchChanges(ctx context.Context, afterSeqno uint64, _ wo
 // head reads the outer object's revision and nested World root from one outer
 // read transaction.
 func (e *NestedEngine) head(ctx context.Context) (uint64, *bucket.ObjectRef, error) {
-	var rev uint64
+	outerSeen, worldRef, err := e.headRoot(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	return outerSeen.Rev, worldRef, nil
+}
+
+// headRoot reads the outer object's root ref and nested World root from one
+// outer read transaction.
+func (e *NestedEngine) headRoot(ctx context.Context) (*world.ObjectRootRef, *bucket.ObjectRef, error) {
+	var outerSeen *world.ObjectRootRef
 	var worldRef *bucket.ObjectRef
 	err := world.ExecTransaction(ctx, e.outer, false, func(ctx context.Context, ws world.WorldState) error {
-		// Read the revision the nested root belongs to.
-		var found bool
+		// Read the outer object's root ref the nested root belongs to.
 		var err error
-		rev, found, err = world.GetObjectRev(ctx, ws, e.key)
+		outerSeen, err = world.GetObjectRoot(ctx, ws, e.key)
 		if err != nil {
 			return err
 		}
-		if !found {
+		if !outerSeen.Exists {
 			return world.ErrObjectNotFound
 		}
 
-		// Read the nested World root from the same revision.
+		// Read the nested World root from the same outer transaction.
 		nested, err := world.LookupObjectBody[NestedWorld](ctx, ws, e.key)
 		if err != nil {
 			return err
@@ -169,7 +223,7 @@ func (e *NestedEngine) head(ctx context.Context) (uint64, *bucket.ObjectRef, err
 		}
 		return nil
 	})
-	return rev, worldRef, err
+	return outerSeen, worldRef, err
 }
 
 // nestedTx is a nested World read transaction whose seqno is the outer object
@@ -196,8 +250,15 @@ func (t *nestedTx) WaitSeqno(ctx context.Context, value uint64) (uint64, error) 
 	return 0, err
 }
 
+// WaitObjectRoot waits through the retained nested transaction snapshot.
+func (t *nestedTx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitObjectChange(ctx, t.Tx, seen)
+}
+
 // _ is a type assertion
 var (
-	_ world.Engine = (*NestedEngine)(nil)
-	_ world.Tx     = (*nestedTx)(nil)
+	_ world.Engine           = (*NestedEngine)(nil)
+	_ world.ObjectRootWaiter = (*NestedEngine)(nil)
+	_ world.Tx               = (*nestedTx)(nil)
+	_ world.ObjectRootWaiter = (*nestedTx)(nil)
 )

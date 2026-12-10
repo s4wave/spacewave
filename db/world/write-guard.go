@@ -483,7 +483,7 @@ func (e *guardedEngine) WaitObjectRev(ctx context.Context, key string, rev uint6
 
 // WaitObjectRoot waits on the wrapped engine.
 func (e *guardedEngine) WaitObjectRoot(ctx context.Context, seen *ObjectRootRef) error {
-	return waitEngineObjectRoot(ctx, e.e, seen)
+	return WaitEngineObjectRoot(ctx, e.e, seen)
 }
 
 // guardedRehearsalEngine is a guarded engine whose wrapped engine rehearses.

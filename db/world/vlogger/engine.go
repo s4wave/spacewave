@@ -52,6 +52,11 @@ func (e *Engine) WatchChanges(
 	return world.WatchTouchingChanges(ctx, e.Engine, afterSeqno, touches, cb)
 }
 
+// WaitObjectRoot waits for an object root change through the underlying engine.
+func (e *Engine) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitEngineObjectRoot(ctx, e.Engine, seen)
+}
+
 // WatchIndexedChanges forwards the indexed change feed of the underlying engine.
 func (e *Engine) WatchIndexedChanges(
 	ctx context.Context,
@@ -66,4 +71,5 @@ func (e *Engine) WatchIndexedChanges(
 var (
 	_ world.Engine               = (*Engine)(nil)
 	_ world.IndexedChangeWatcher = (*Engine)(nil)
+	_ world.ObjectRootWaiter     = (*Engine)(nil)
 )

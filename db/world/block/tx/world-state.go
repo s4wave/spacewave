@@ -104,6 +104,12 @@ func (w *WorldState) WaitObjectRev(ctx context.Context, key string, rev uint64, 
 	return world.WaitObjectRev(ctx, w.world, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits through the World the operations apply to, without the
+// recorder's lock, so the operations it waits on can apply.
+func (w *WorldState) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitObjectChange(ctx, w.world, seen)
+}
+
 // BuildStorageCursor builds a cursor to the world storage with an empty ref.
 // The cursor should be released independently of the WorldState.
 // Be sure to call Release on the cursor when done.
@@ -608,5 +614,6 @@ func (w *WorldState) Discard() {
 
 // _ is a type assertion
 var (
-	_ world.Tx = (*WorldState)(nil)
+	_ world.Tx               = (*WorldState)(nil)
+	_ world.ObjectRootWaiter = (*WorldState)(nil)
 )
