@@ -62,6 +62,7 @@ func NewCliCommands(
 		newLoginCommand(getBus),
 		newLogoutCommand(getBus),
 		newWhoamiCommand(getBus),
+		newPairCommand(getBus),
 		newServeCommand(getBus, listenerStatus, frees, upgrade, cache, devicePolicy),
 		newServiceCommand(),
 		newStopCommand(getBus),

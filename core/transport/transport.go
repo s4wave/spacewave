@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	bus_bridge "github.com/aperturerobotics/controllerbus/bus/bridge"
@@ -34,7 +35,9 @@ import (
 	stream_forwarding "github.com/s4wave/spacewave/net/stream/forwarding"
 	stream_listening "github.com/s4wave/spacewave/net/stream/listening"
 	stream_srpc_server_lookup "github.com/s4wave/spacewave/net/stream/srpc/server/lookup"
+	"github.com/s4wave/spacewave/net/transport/common/pconn"
 	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
+	"github.com/s4wave/spacewave/net/transport/wifiaware"
 	"github.com/sirupsen/logrus"
 )
 
@@ -122,6 +125,12 @@ type SessionTransport struct {
 	// enableLANDiscovery forces LAN mDNS discovery even when a process-local
 	// transport is attached.
 	enableLANDiscovery bool
+	// wifiAwareDriver overrides the platform default Wi-Fi Aware driver when non-nil.
+	wifiAwareDriver wifiaware.Driver
+	// wifiAwarePacketOpts optionally customizes QUIC/pconn options on Wi-Fi Aware.
+	wifiAwarePacketOpts *pconn.Opts
+	// wifiAwareDialCooldown optionally overrides discovery dial cooldown for tests.
+	wifiAwareDialCooldown time.Duration
 }
 
 // transportPhase is one lifecycle state of a SessionTransport.
@@ -202,6 +211,22 @@ func WithRendezvousSet(set *rendezvous.Set) SessionTransportOption {
 func WithLANDiscovery() SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.enableLANDiscovery = true
+	}
+}
+
+// WithWiFiAwareDriver attaches a specific Wi-Fi Aware driver (such as
+// wifiaware.SimDriver in tests) to the SessionTransport without blocking Ready().
+func WithWiFiAwareDriver(driver wifiaware.Driver) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.wifiAwareDriver = driver
+	}
+}
+
+// WithWiFiAwarePacketOpts sets custom pconn/QUIC options for the Wi-Fi Aware
+// transport controller.
+func WithWiFiAwarePacketOpts(opts *pconn.Opts) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.wifiAwarePacketOpts = opts
 	}
 }
 
@@ -710,6 +735,14 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 		} else if releaseLAN != nil {
 			defer releaseLAN()
 		}
+	}
+
+	// Attach Wi-Fi Aware in the background when explicitly configured or when
+	// rotating-HMAC discovery is active without a process-local test transport.
+	// Unsupported platforms return ErrUnsupported without delaying Ready().
+	if t.wifiAwareDriver != nil || (t.rendezvousSet != nil && t.startLocalTransport == nil) {
+		releaseWiFiAware := t.startWiFiAwareAsync(ctx, le, b)
+		defer releaseWiFiAware()
 	}
 
 	// Publish the running session bus for transport lookups.
