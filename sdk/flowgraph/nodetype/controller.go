@@ -12,6 +12,7 @@ import (
 	s4wave_sandbox_flowgraph "github.com/s4wave/spacewave/sdk/sandbox/flowgraph"
 	s4wave_poserecorder "github.com/s4wave/spacewave/sdk/scene/poserecorder"
 	s4wave_tagdetector "github.com/s4wave/spacewave/sdk/scene/tagdetector"
+	s4wave_timeline_dronefollower "github.com/s4wave/spacewave/sdk/timeline/dronefollower"
 	s4wave_timeline_dronesim "github.com/s4wave/spacewave/sdk/timeline/dronesim"
 	s4wave_timeline_runner "github.com/s4wave/spacewave/sdk/timeline/runner"
 	unixfs_linkedfolder "github.com/s4wave/spacewave/sdk/unixfs/linkedfolder"
@@ -33,26 +34,27 @@ type Controller struct {
 func NewController() *Controller {
 	return &Controller{
 		types: map[string]s4wave_flowgraph.FlowgraphNodeType{
-			s4wave_flowgraph.TCPPortNodeTypeID:      tcpPort{},
-			s4wave_flowgraph.LocalPortNodeTypeID:    localPort{},
-			s4wave_flowgraph.CheckoutRootNodeTypeID: checkoutRoot{},
-			s4wave_flowgraph.CameraNodeTypeID:       camera{},
-			s4wave_flowgraph.TrackRelayNodeTypeID:   trackRelay{},
-			s4wave_flowgraph.DisplayNodeTypeID:      display{},
-			s4wave_flowgraph.RemoteShellNodeTypeID:  remoteShell{},
-			s4wave_flowgraph.SshClientNodeTypeID:    sshClient{},
-			s4wave_flowgraph.ForgeWorkerNodeTypeID:  forgeWorker{},
-			s4wave_flowgraph.EventSourceNodeTypeID:  eventSource{},
-			s4wave_flowgraph.ObjectSinkNodeTypeID:   objectSink{},
-			alarm_watch.NodeTypeID:                  alarm_watch.NodeType{},
-			space_world_replica.NodeTypeID:          space_world_replica.NodeType{},
-			unixfs_linkedfolder.NodeTypeID:          unixfs_linkedfolder.NodeType{},
-			os_system.NodeTypeID:                    os_system.NodeType{},
-			s4wave_tagdetector.NodeTypeID:           s4wave_tagdetector.NodeType{},
-			s4wave_poserecorder.NodeTypeID:          s4wave_poserecorder.NodeType{},
-			s4wave_timeline_dronesim.NodeTypeID:     s4wave_timeline_dronesim.NodeType{},
-			s4wave_timeline_runner.NodeTypeID:       s4wave_timeline_runner.NodeType{},
-			s4wave_sandbox_flowgraph.NodeTypeID:     s4wave_sandbox_flowgraph.NodeType{},
+			s4wave_flowgraph.TCPPortNodeTypeID:       tcpPort{},
+			s4wave_flowgraph.LocalPortNodeTypeID:     localPort{},
+			s4wave_flowgraph.CheckoutRootNodeTypeID:  checkoutRoot{},
+			s4wave_flowgraph.CameraNodeTypeID:        camera{},
+			s4wave_flowgraph.TrackRelayNodeTypeID:    trackRelay{},
+			s4wave_flowgraph.DisplayNodeTypeID:       display{},
+			s4wave_flowgraph.RemoteShellNodeTypeID:   remoteShell{},
+			s4wave_flowgraph.SshClientNodeTypeID:     sshClient{},
+			s4wave_flowgraph.ForgeWorkerNodeTypeID:   forgeWorker{},
+			s4wave_flowgraph.EventSourceNodeTypeID:   eventSource{},
+			s4wave_flowgraph.ObjectSinkNodeTypeID:    objectSink{},
+			alarm_watch.NodeTypeID:                   alarm_watch.NodeType{},
+			space_world_replica.NodeTypeID:           space_world_replica.NodeType{},
+			unixfs_linkedfolder.NodeTypeID:           unixfs_linkedfolder.NodeType{},
+			os_system.NodeTypeID:                     os_system.NodeType{},
+			s4wave_tagdetector.NodeTypeID:            s4wave_tagdetector.NodeType{},
+			s4wave_poserecorder.NodeTypeID:           s4wave_poserecorder.NodeType{},
+			s4wave_timeline_dronefollower.NodeTypeID: s4wave_timeline_dronefollower.NodeType{},
+			s4wave_timeline_dronesim.NodeTypeID:      s4wave_timeline_dronesim.NodeType{},
+			s4wave_timeline_runner.NodeTypeID:        s4wave_timeline_runner.NodeType{},
+			s4wave_sandbox_flowgraph.NodeTypeID:      s4wave_sandbox_flowgraph.NodeType{},
 		},
 	}
 }

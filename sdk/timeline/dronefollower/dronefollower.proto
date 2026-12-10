@@ -1,0 +1,65 @@
+syntax = "proto3";
+package s4wave.timeline.dronefollower;
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline/dronefollower;s4wave_timeline_dronefollower";
+
+// TrackInput identifies an upstream Bifrost track stream connected to a
+// drone-follower input port (track/clock, track/pose, or track/signal).
+message TrackInput {
+  // RemotePeerId is the peer ID of the Device serving the upstream port.
+  string remote_peer_id = 1;
+  // ProtocolId is the Bifrost protocol ID of the upstream port.
+  string protocol_id = 2;
+}
+
+// DriverKind selects the flight controller backend driver. Additional
+// ecosystems (such as ROS 2) extend this enum with their own driver values.
+enum DriverKind {
+  // DRIVER_KIND_UNSPECIFIED defaults to the in-process SITL driver.
+  DRIVER_KIND_UNSPECIFIED = 0;
+  // DRIVER_KIND_SITL runs the deterministic in-process SITL flight controller.
+  DRIVER_KIND_SITL = 1;
+  // DRIVER_KIND_MAVLINK uses MAVLink v2 offboard setpoint framing (e.g. PX4).
+  DRIVER_KIND_MAVLINK = 2;
+}
+
+// Config configures a drone-follower Flowgraph node bound to a single drone
+// spatial track on a Timeline, localized by a track/pose source (such as
+// apriltag-detector or mocap), wired to a physical E-Stop track/signal, and
+// guarded by a device-local SafetyInterlock.
+message Config {
+  // EngineId is the World engine holding the Timeline object.
+  string engine_id = 1;
+  // TimelineKey is the World object key of the followed Timeline.
+  string timeline_key = 2;
+  // FlowgraphKey is the Flowgraph object holding this drone-follower node.
+  string flowgraph_key = 3;
+  // NodeId is the drone-follower node's ID within the Flowgraph.
+  string node_id = 4;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 5;
+  // TrackId selects the spatial Track ID on the Timeline to follow.
+  string track_id = 6;
+  // FrameKey is the SpatialFrame World key identifying the drone in track/pose.
+  string frame_key = 7;
+  // ClockInput is the track/clock input connected to the clock port.
+  TrackInput clock_input = 8;
+  // LocalizationInput is the track/pose input connected to the localization port.
+  TrackInput localization_input = 9;
+  // SignalInput is the track/signal input connected to the signal (E-Stop) port.
+  TrackInput signal_input = 10;
+  // TelemetryProtocolId is the control protocol ID serving the telemetry
+  // track/pose output port.
+  string telemetry_protocol_id = 11;
+  // Driver selects the flight controller backend driver (SITL, MAVLink).
+  DriverKind driver = 12;
+  // TickIntervalMs is the flight control loop step period in ms. Zero defaults
+  // to 20 ms (50 Hz).
+  uint64 tick_interval_ms = 13;
+  // WatchdogTimeoutMs is the SafetyInterlock heartbeat timeout in ms (capped
+  // at 250 ms). Zero defaults to 150 ms.
+  uint64 watchdog_timeout_ms = 14;
+  // PoseTimeoutMs is the localization pose dropout timeout in ms (capped at
+  // 250 ms). Zero defaults to 150 ms.
+  uint64 pose_timeout_ms = 15;
+}
