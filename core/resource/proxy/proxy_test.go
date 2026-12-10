@@ -103,6 +103,27 @@ func TestBlockCacheEviction(t *testing.T) {
 	}
 }
 
+// TestLivePluginAssetsProbe exercises openPluginUnixFS against the local daemon when
+// SPACEWAVE_LIVE_PROBE_MANIFEST is set (skipped in normal test runs).
+func TestLivePluginAssetsProbe(t *testing.T) {
+	unixfsID := os.Getenv("SPACEWAVE_LIVE_PROBE_MANIFEST")
+	if unixfsID == "" {
+		t.Skip("SPACEWAVE_LIVE_PROBE_MANIFEST not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ctrl, err := NewPluginAssetsController(nil, DefaultDaemonSocketPath(), nil)
+	if err != nil {
+		t.Fatalf("NewPluginAssetsController: %v", err)
+	}
+	handle, cleanup, err := ctrl.openPluginUnixFS(ctx, unixfsID, "plugin-assets/", "4XTTMF8oUPMLJJ56DvMZSPi1VFxM3XmmvJMVDHDqth1xT6Vjv", nil)
+	if err != nil {
+		t.Fatalf("openPluginUnixFS: %v", err)
+	}
+	defer cleanup()
+	t.Logf("opened FSHandle: %v", handle != nil)
+}
+
 // startMockSRPCSocket binds a Unix socket and accepts SRPC muxed connections until ctx ends.
 func startMockSRPCSocket(t *testing.T, ctx context.Context, sockPath string) net.Listener {
 	t.Helper()

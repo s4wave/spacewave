@@ -10,16 +10,21 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
+	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/core/daemon"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
-	"github.com/s4wave/spacewave/net/hash"
+	"github.com/s4wave/spacewave/db/world"
+	world_types "github.com/s4wave/spacewave/db/world/types"
+	s4wave_bucket_lookup "github.com/s4wave/spacewave/sdk/bucket/lookup"
 	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
+	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -145,14 +150,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	manifestRoot string,
 	released func(),
 ) (*unixfs.FSHandle, func(), error) {
-	// Parse the base58 manifest root hash into a content-addressed BlockRef.
-	var rootHash hash.Hash
-	if err := rootHash.ParseFromB58(manifestRoot); err != nil {
-		return nil, nil, errors.Wrapf(err, "parse manifest root %s", manifestRoot)
-	}
-	manifestRef := &block.BlockRef{Hash: &rootHash}
-
-	// Connect to the daemon and enumerate Spaces on the active Session.
+	// Connect to the daemon and find the active Session via ListSessions.
 	conn, err := c.target.Dial(ctx)
 	if err != nil {
 		return nil, nil, errors.Wrapf(err, "dial daemon %s for %s", c.target.Raw, unixfsID)
@@ -162,8 +160,25 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		_ = conn.Close()
 		return nil, nil, errors.Wrapf(err, "init daemon client for %s", unixfsID)
 	}
-	sess, err := s4wave_mount.Session(ctx, dClient.Resources(), dClient.Root(), 0)
+	sessionEntries, err := dClient.Root().ListSessions(ctx)
+	if err != nil || len(sessionEntries) == 0 {
+		dClient.Close()
+		if err != nil {
+			return nil, nil, errors.Wrapf(err, "list daemon sessions for %s", unixfsID)
+		}
+		return nil, nil, errors.Errorf("no active daemon sessions for %s", unixfsID)
+	}
+
+	// Mount the first active Session and enumerate its Spaces.
+	sessResID, err := dClient.Root().MountSession(ctx, sessionEntries[0].GetSessionRef())
 	if err != nil {
+		dClient.Close()
+		return nil, nil, errors.Wrapf(err, "mount daemon session for %s", unixfsID)
+	}
+	sessRef := dClient.Resources().CreateResourceReference(sessResID)
+	sess, err := s4wave_session.NewSession(dClient.Resources(), sessRef)
+	if err != nil {
+		sessRef.Release()
 		dClient.Close()
 		return nil, nil, errors.Wrapf(err, "open daemon session for %s", unixfsID)
 	}
@@ -180,7 +195,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	c.spaceCacheMtx.RUnlock()
 	if cachedSpaceID != "" {
 		if fsHandle, cleanup, err := c.openFromSpace(
-			ctx, ctx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRef, released,
+			ctx, ctx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRoot, released,
 		); err == nil {
 			return fsHandle, cleanup, nil
 		}
@@ -206,7 +221,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		go func(sid string) {
 			// Probe one Space under probeCtx while binding any winning FSHandle to ctx.
 			h, cl, probeErr := c.openFromSpace(
-				probeCtx, ctx, dClient, sess, sid, matchedPrefix, manifestRef, released,
+				probeCtx, ctx, dClient, sess, sid, matchedPrefix, manifestRoot, released,
 			)
 			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
 		}(spaceID)
@@ -237,7 +252,7 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	return nil, nil, errors.Errorf("manifest %s not found in daemon spaces", unixfsID)
 }
 
-// openFromSpace reads manifestRef from spaceID's World block store and opens its UnixFS tree.
+// openFromSpace reads manifestRoot from spaceID's World and opens its UnixFS tree.
 func (c *PluginAssetsController) openFromSpace(
 	probeCtx context.Context,
 	handleCtx context.Context,
@@ -245,10 +260,10 @@ func (c *PluginAssetsController) openFromSpace(
 	sess *s4wave_session.Session,
 	spaceID string,
 	matchedPrefix string,
-	manifestRef *block.BlockRef,
+	manifestRoot string,
 	released func(),
 ) (*unixfs.FSHandle, func(), error) {
-	// Mount the Space and open a storage cursor over its World block store.
+	// Mount the Space and look up the manifest ObjectRef (carrying TransformConf).
 	spaceSvc, relSpace, err := s4wave_mount.Space(probeCtx, dClient.Resources(), sess, spaceID)
 	if err != nil {
 		return nil, nil, err
@@ -258,43 +273,106 @@ func (c *PluginAssetsController) openFromSpace(
 		relSpace()
 		return nil, nil, err
 	}
-	bls, err := engine.BuildStorageCursor(handleCtx)
+
+	// List manifest stores in this Space and gather their manifest ObjectRefs.
+	tx, err := engine.NewTransaction(probeCtx, false)
+	if err != nil {
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+	storeKeys, err := world_types.ListObjectsWithType(probeCtx, tx, bldr_manifest_world.ManifestStoreTypeID)
+	if err != nil {
+		tx.Discard()
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+
+	// Collect all manifest keys and their root ObjectRefs from the Space stores.
+	manifestKeys, err := bldr_manifest_world.ListManifests(probeCtx, tx, storeKeys...)
+	if err != nil {
+		tx.Discard()
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+	roots, err := world.GetObjectRootRefsBatch(probeCtx, tx, manifestKeys)
+	tx.Discard()
 	if err != nil {
 		engine.Release()
 		relSpace()
 		return nil, nil, err
 	}
 
-	// Decode the pinned Manifest block directly from the Space's block store.
-	bls.SetRootRef(manifestRef)
-	_, bcs := bls.BuildTransaction(nil)
+	// Match the manifest ObjectRef whose root hash equals manifestRoot.
+	var rootRef *bucket.ObjectRef
+	for _, r := range roots {
+		if ref := r.RootRef; ref != nil && ref.GetRootRef().GetHash().MarshalString() == manifestRoot {
+			rootRef = ref
+			break
+		}
+	}
+	if rootRef == nil {
+		engine.Release()
+		relSpace()
+		return nil, nil, errors.Errorf("manifest root %s not found in space %s", manifestRoot, spaceID)
+	}
+
+	// Ask the daemon's World engine to open a cursor on rootRef with its TransformConf applied.
+	engClient, err := engine.GetResourceRef().GetClient()
+	if err != nil {
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+	engSvc := s4wave_world.NewSRPCEngineResourceServiceClient(engClient)
+	wsResp, err := engSvc.AccessWorldState(probeCtx, &s4wave_world.AccessWorldStateRequest{Ref: rootRef})
+	if err != nil {
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+	cursorRef := dClient.Resources().CreateResourceReference(wsResp.GetResourceId())
+	manifestCursor, err := s4wave_bucket_lookup.NewCursor(handleCtx, cursorRef)
+	if err != nil {
+		cursorRef.Release()
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+
+	// Unmarshal the Manifest from the daemon-transformed storage cursor.
+	_, bcs := manifestCursor.BuildTransaction(nil)
 	m, err := bldr_manifest.UnmarshalManifest(probeCtx, bcs)
 	if err != nil {
-		bls.Release()
+		manifestCursor.Release()
 		engine.Release()
 		relSpace()
 		return nil, nil, err
 	}
 
 	// Select the assets or dist UnixFS root from the decoded Manifest.
-	fsRef := m.GetAssetsFsRef()
+	var fsRef *block.BlockRef
 	if matchedPrefix == bldr_plugin.PluginDistFsIdPrefix {
 		fsRef = m.GetDistFsRef()
+	} else {
+		fsRef = m.GetAssetsFsRef()
 	}
 	if fsRef == nil {
-		bls.Release()
+		manifestCursor.Release()
 		engine.Release()
 		relSpace()
 		return nil, nil, errors.Errorf("manifest %s has empty filesystem ref", m.GetMeta().GetManifestId())
 	}
 
-	// Open the content-addressed UnixFS tree over the Space's storage cursor.
-	bls.SetRootRef(fsRef)
-	ufs := unixfs_block_fs.NewWritableFS(handleCtx, unixfs_block.NodeType_NodeType_DIRECTORY, bls)
+	// Open the content-addressed UnixFS tree over the daemon-backed manifest cursor.
+	manifestCursor.SetRootRef(fsRef)
+	ufs := unixfs_block_fs.NewWritableFS(handleCtx, unixfs_block.NodeType_NodeType_DIRECTORY, manifestCursor)
 	fsHandle, err := unixfs.NewFSHandle(ufs)
 	if err != nil {
 		ufs.Release()
-		bls.Release()
+		manifestCursor.Release()
 		engine.Release()
 		relSpace()
 		return nil, nil, err
@@ -306,7 +384,7 @@ func (c *PluginAssetsController) openFromSpace(
 		// Release the UnixFS handle, block cursor, Space, and daemon client cleanly.
 		fsHandle.Release()
 		ufs.Release()
-		bls.Release()
+		manifestCursor.Release()
 		engine.Release()
 		relSpace()
 		sess.Release()
