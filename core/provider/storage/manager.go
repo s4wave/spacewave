@@ -41,7 +41,7 @@ type Manager struct {
 	le *logrus.Entry
 	// acc is the owning provider account.
 	acc Account
-	// checkLocation probes an S3, SQL, or FTPS storage location.
+	// checkLocation probes an S3, SQL, FTPS or Google Drive storage location.
 	checkLocation LocationChecker
 	// releaseStore deletes objects of a released block store before removal.
 	releaseStore ReleaseHook
@@ -67,7 +67,7 @@ func NewManager(
 	}
 }
 
-// defaultCheckLocation probes S3 or SQL locations directly.
+// defaultCheckLocation probes S3, SQL or Google Drive locations directly.
 func defaultCheckLocation(
 	ctx context.Context,
 	backend *account_settings.StorageBackend,
@@ -75,6 +75,9 @@ func defaultCheckLocation(
 ) *block_store_s3.CheckResult {
 	if location := backend.GetSql(); location.SizeVT() != 0 {
 		return CheckSQLLocation(ctx, location, creds, 0)
+	}
+	if location := backend.GetGdrive(); location.SizeVT() != 0 {
+		return CheckGdriveLocation(ctx, location, creds)
 	}
 	return CheckS3Location(ctx, backend.GetS3(), creds)
 }
@@ -125,15 +128,8 @@ func (m *Manager) addBackend(
 ) (string, *block_store_s3.CheckResult, error) {
 	// Reject blank or duplicate display names before probing the backend.
 	displayName := backend.GetDisplayName()
-	if displayName == "" {
-		return "", nil, errors.New("display name is required")
-	}
-	settings, _, err := m.acc.GetAccountSettingsStore().Read(ctx)
-	if err != nil {
+	if err := m.checkNewName(ctx, displayName); err != nil {
 		return "", nil, err
-	}
-	if settings.FindStorageBackendByName(displayName) != nil {
-		return "", nil, errors.Errorf("a storage backend named %q already exists", displayName)
 	}
 
 	// Refuse to save the backend unless its connectivity probe succeeds.
@@ -179,6 +175,24 @@ func (m *Manager) addBackend(
 		return "", nil, err
 	}
 	return backend.GetId(), check, nil
+}
+
+// checkNewName rejects a blank display name or one a saved backend has.
+func (m *Manager) checkNewName(ctx context.Context, displayName string) error {
+	// Require a name.
+	if displayName == "" {
+		return errors.New("display name is required")
+	}
+
+	// Refuse a name a saved backend already has.
+	settings, _, err := m.acc.GetAccountSettingsStore().Read(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.FindStorageBackendByName(displayName) != nil {
+		return errors.Errorf("a storage backend named %q already exists", displayName)
+	}
+	return nil
 }
 
 // CheckStorageBackend probes a saved storage backend using its stored Secret.

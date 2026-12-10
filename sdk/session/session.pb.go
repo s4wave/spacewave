@@ -4098,6 +4098,16 @@ type AddStorageBackendRequest struct {
 	Credentials *s3.Credentials `protobuf:"bytes,3,opt,name=credentials,proto3" json:"credentials,omitempty"`
 	// SetDefault makes the new backend the default for new Spaces.
 	SetDefault bool `protobuf:"varint,4,opt,name=set_default,json=setDefault,proto3" json:"setDefault,omitempty"`
+	// Gdrive locates a Google Drive folder instead of a bucket. Credentials
+	// then carry the OAuth refresh token in gdrive_refresh_token.
+	Gdrive *settings.GdriveLocation `protobuf:"bytes,5,opt,name=gdrive,proto3" json:"gdrive,omitempty"`
+	// GdriveCreateFolder, when Gdrive has no root_folder_id, names a folder to
+	// create at the top of the Drive as the backend's root folder.
+	GdriveCreateFolder string `protobuf:"bytes,6,opt,name=gdrive_create_folder,json=gdriveCreateFolder,proto3" json:"gdriveCreateFolder,omitempty"`
+	// ReuseCredentialBackendId names a saved Google Drive backend whose
+	// sign-in the new Google Drive backend copies in place of Credentials, so
+	// a second backend needs no new sign-in.
+	ReuseCredentialBackendId string `protobuf:"bytes,7,opt,name=reuse_credential_backend_id,json=reuseCredentialBackendId,proto3" json:"reuseCredentialBackendId,omitempty"`
 }
 
 func (x *AddStorageBackendRequest) Reset() {
@@ -4132,6 +4142,27 @@ func (x *AddStorageBackendRequest) GetSetDefault() bool {
 		return x.SetDefault
 	}
 	return false
+}
+
+func (x *AddStorageBackendRequest) GetGdrive() *settings.GdriveLocation {
+	if x != nil {
+		return x.Gdrive
+	}
+	return nil
+}
+
+func (x *AddStorageBackendRequest) GetGdriveCreateFolder() string {
+	if x != nil {
+		return x.GdriveCreateFolder
+	}
+	return ""
+}
+
+func (x *AddStorageBackendRequest) GetReuseCredentialBackendId() string {
+	if x != nil {
+		return x.ReuseCredentialBackendId
+	}
+	return ""
 }
 
 // AddStorageBackendResponse is the response for AddStorageBackend.
@@ -6625,8 +6656,11 @@ func (m *AddStorageBackendRequest) CloneVT() *AddStorageBackendRequest {
 	r := new(AddStorageBackendRequest)
 	r.DisplayName = m.DisplayName
 	r.SetDefault = m.SetDefault
+	r.GdriveCreateFolder = m.GdriveCreateFolder
+	r.ReuseCredentialBackendId = m.ReuseCredentialBackendId
 	r.S3 = protobuf_go_lite.CloneVTValue(m.S3)
 	r.Credentials = protobuf_go_lite.CloneVTValue(m.Credentials)
+	r.Gdrive = protobuf_go_lite.CloneVTValue(m.Gdrive)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -9594,6 +9628,15 @@ func (this *AddStorageBackendRequest) EqualVT(that *AddStorageBackendRequest) bo
 		return false
 	}
 	if this.SetDefault != that.SetDefault {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Gdrive, that.Gdrive) {
+		return false
+	}
+	if this.GdriveCreateFolder != that.GdriveCreateFolder {
+		return false
+	}
+	if this.ReuseCredentialBackendId != that.ReuseCredentialBackendId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -16586,6 +16629,21 @@ func (x *AddStorageBackendRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("setDefault")
 		s.WriteBool(x.SetDefault)
 	}
+	if x.Gdrive != nil || s.HasField("gdrive") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gdrive")
+		x.Gdrive.MarshalProtoJSON(s.WithField("gdrive"))
+	}
+	if x.GdriveCreateFolder != "" || s.HasField("gdriveCreateFolder") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("gdriveCreateFolder")
+		s.WriteString(x.GdriveCreateFolder)
+	}
+	if x.ReuseCredentialBackendId != "" || s.HasField("reuseCredentialBackendId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reuseCredentialBackendId")
+		s.WriteString(x.ReuseCredentialBackendId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -16623,6 +16681,19 @@ func (x *AddStorageBackendRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "set_default", "setDefault":
 			s.AddField("set_default")
 			x.SetDefault = s.ReadBool()
+		case "gdrive":
+			if s.ReadNil() {
+				x.Gdrive = nil
+				return
+			}
+			x.Gdrive = &settings.GdriveLocation{}
+			x.Gdrive.UnmarshalProtoJSON(s.WithField("gdrive", true))
+		case "gdrive_create_folder", "gdriveCreateFolder":
+			s.AddField("gdrive_create_folder")
+			x.GdriveCreateFolder = s.ReadString()
+		case "reuse_credential_backend_id", "reuseCredentialBackendId":
+			s.AddField("reuse_credential_backend_id")
+			x.ReuseCredentialBackendId = s.ReadString()
 		}
 	})
 }
@@ -22653,6 +22724,26 @@ func (m *AddStorageBackendRequest) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ReuseCredentialBackendId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ReuseCredentialBackendId)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.GdriveCreateFolder) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GdriveCreateFolder)
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.Gdrive != nil {
+		size, err := m.Gdrive.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if m.SetDefault {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SetDefault)
 		i--
@@ -24963,6 +25054,12 @@ func (m *AddStorageBackendRequest) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.SetDefault)
+	if m.Gdrive != nil {
+		l = m.Gdrive.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GdriveCreateFolder)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ReuseCredentialBackendId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27868,6 +27965,18 @@ func (x *AddStorageBackendRequest) MarshalProtoText() string {
 	if x.SetDefault != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "set_default")
 		protobuf_go_lite.TextWriteBool(&sb, x.SetDefault)
+	}
+	if x.Gdrive != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Gdrive)
+	}
+	if x.GdriveCreateFolder != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gdrive_create_folder")
+		protobuf_go_lite.TextWriteString(&sb, x.GdriveCreateFolder)
+	}
+	if x.ReuseCredentialBackendId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reuse_credential_backend_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ReuseCredentialBackendId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -35767,6 +35876,41 @@ func (m *AddStorageBackendRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SetDefault = bool(v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Gdrive", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Gdrive == nil {
+				m.Gdrive = &settings.GdriveLocation{}
+			}
+			if err := m.Gdrive.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GdriveCreateFolder", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GdriveCreateFolder = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReuseCredentialBackendId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReuseCredentialBackendId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

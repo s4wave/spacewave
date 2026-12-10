@@ -47,6 +47,9 @@ type apiError struct {
 	// kind is the sentinel the answer matches: ErrNotFound, ErrUploadLimit
 	// or ErrQuotaFull, or nil.
 	kind error
+	// staleToken marks a 401 whose access token the client dropped, which a
+	// retry sends with a refreshed one.
+	staleToken bool
 }
 
 // Error describes the answer.
@@ -115,7 +118,7 @@ func retryable(err error) bool {
 		return false
 	}
 	switch {
-	case ae.status == 429, ae.status == 408, ae.status >= 500:
+	case ae.staleToken, ae.status == 429, ae.status == 408, ae.status >= 500:
 		return true
 	case ae.status == 403:
 		return rateReasons[ae.reason]

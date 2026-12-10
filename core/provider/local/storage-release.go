@@ -64,9 +64,10 @@ func (a *ProviderAccount) releaseBlockStore(ctx context.Context, release storage
 
 	// Read the backend credentials and delete the released block store's
 	// objects, unless the backend keeps every block: a database only adds
-	// rows, an FTPS directory only adds
-	// packfiles, and a bucket that keeps its packfiles never deletes one.
-	if backend.GetSql().SizeVT() == 0 && backend.GetFtps().SizeVT() == 0 && !backend.GetS3().GetKeepPacks() {
+	// rows, an FTPS directory and a Google Drive folder only add packfiles,
+	// and a bucket that keeps its packfiles never deletes one.
+	keeps := backend.GetSql().SizeVT() != 0 || backend.GetFtps().SizeVT() != 0 || backend.GetGdrive().SizeVT() != 0
+	if !keeps && !backend.GetS3().GetKeepPacks() {
 		creds, err := a.ReadStorageCredentials(ctx, backend)
 		if err != nil {
 			return err

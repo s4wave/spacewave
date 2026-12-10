@@ -139,6 +139,8 @@ type Server struct {
 	rootID   string
 	maxPage  int
 	srv      *httptest.Server
+	// bearer, when set, accepts the bearer tokens the calls may carry.
+	bearer func(string) bool
 }
 
 // New serves an empty Drive with one root folder until the test ends.
@@ -178,6 +180,14 @@ func (s *Server) RootID() string {
 func (s *Server) SetMaxPageSize(n int) {
 	s.mtx.Lock()
 	s.maxPage = n
+	s.mtx.Unlock()
+}
+
+// RequireBearer answers every later call whose bearer token valid refuses
+// with a 401 authError, as Drive answers an expired or revoked token.
+func (s *Server) RequireBearer(valid func(string) bool) {
+	s.mtx.Lock()
+	s.bearer = valid
 	s.mtx.Unlock()
 }
 
@@ -320,6 +330,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fault := s.record(&call)
 	if fault != nil && fault.Hook != nil {
 		fault.Hook()
+	}
+
+	// Refuse a call without a valid bearer token when one is required.
+	s.mtx.Lock()
+	bearer := s.bearer
+	s.mtx.Unlock()
+	if bearer != nil && !bearer(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")) {
+		writeError(w, http.StatusUnauthorized, "authError", "Invalid Credentials")
+		return
 	}
 
 	// Answer a status fault with its error.
@@ -515,7 +534,7 @@ func writeFile(w http.ResponseWriter, status int, f File) {
 func (s *Server) serveList(w http.ResponseWriter, r *http.Request) {
 	// Parse the query the listing filters by.
 	q := r.URL.Query()
-	match, err := parseQuery(q.Get("q"))
+	match, err := parseQuery(q.Get("q"), s.rootID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalidQuery", err.Error())
 		return
@@ -549,13 +568,13 @@ func (s *Server) serveList(w http.ResponseWriter, r *http.Request) {
 
 // parseQuery compiles a files.list q of clauses joined by "and": 'id' in
 // parents, trashed=bool, and name or mimeType compared with = or != to a
-// quoted string.
-func parseQuery(q string) (func(*File) bool, error) {
+// quoted string. The id "root" names the root folder rootID.
+func parseQuery(q, rootID string) (func(*File) bool, error) {
 	// Parse each clause into a test.
 	var tests []func(*File) bool
 	rest := strings.TrimSpace(q)
 	for rest != "" {
-		test, tail, err := parseClause(rest)
+		test, tail, err := parseClause(rest, rootID)
 		if err != nil {
 			return nil, err
 		}
@@ -581,13 +600,16 @@ func parseQuery(q string) (func(*File) bool, error) {
 }
 
 // parseClause parses the clause at the start of q and returns its test and
-// the text after it.
-func parseClause(q string) (func(*File) bool, string, error) {
+// the text after it. The parent id "root" names the root folder rootID.
+func parseClause(q, rootID string) (func(*File) bool, string, error) {
 	// Parse a parent clause: a quoted ID, then "in parents".
 	if strings.HasPrefix(q, "'") {
 		id, tail, err := parseString(q)
 		if err != nil {
 			return nil, "", err
+		}
+		if id == "root" {
+			id = rootID
 		}
 		tail, ok := strings.CutPrefix(strings.TrimSpace(tail), "in parents")
 		if !ok {
@@ -676,6 +698,9 @@ func (s *Server) serveGet(w http.ResponseWriter, r *http.Request, call Call) {
 	// Find the untrashed file.
 	id := strings.TrimPrefix(r.URL.Path, "/drive/v3/files/")
 	s.mtx.Lock()
+	if id == "root" {
+		id = s.rootID
+	}
 	f, ok := s.files[id]
 	var file File
 	if ok && !f.Trashed {
@@ -769,8 +794,13 @@ func (s *Server) serveCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Store the file.
+	// Store the file, under the root folder for the parent id "root".
 	s.mtx.Lock()
+	for i, id := range m.parents {
+		if id == "root" {
+			m.parents[i] = s.rootID
+		}
+	}
 	f := *s.addLocked(&File{Name: m.name, MimeType: m.mimeType, Parents: m.parents, AppProperties: m.appProperties})
 	s.mtx.Unlock()
 	writeFile(w, http.StatusOK, f)

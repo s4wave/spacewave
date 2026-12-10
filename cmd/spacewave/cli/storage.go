@@ -63,11 +63,11 @@ func newStorageAddCommand(statePath *string, sessionIdx *uint) *cli.Command {
 		Usage: "add a storage backend (runs an interactive wizard when called with no arguments)",
 		Action: func(c *cli.Context) error {
 			if c.Args().Present() {
-				return errors.Errorf("unknown storage backend type %q (supported: s3)", c.Args().First())
+				return errors.Errorf("unknown storage backend type %q (supported: s3, gdrive)", c.Args().First())
 			}
 			return runStorageAddWizard(c, *statePath, *sessionIdx)
 		},
-		Subcommands: []*cli.Command{{
+		Subcommands: []*cli.Command{newStorageAddGdriveCommand(statePath, sessionIdx), {
 			Name:      "s3",
 			Usage:     "add an S3-compatible bucket",
 			ArgsUsage: "<name>",
@@ -315,10 +315,14 @@ func newStorageListCommand(statePath *string, sessionIdx *uint) *cli.Command {
 					if backend.GetId() == resp.GetDefaultStorageBackendId() {
 						isDefault = "yes"
 					}
+					bucket, endpoint := backend.GetS3().GetBucket(), backend.GetS3().GetEndpoint()
+					if location := backend.GetGdrive(); location.SizeVT() != 0 {
+						bucket, endpoint = location.GetRootFolderId(), "Google Drive"
+					}
 					rows = append(rows, []string{
 						backend.GetDisplayName(),
-						backend.GetS3().GetBucket(),
-						backend.GetS3().GetEndpoint(),
+						bucket,
+						endpoint,
 						strconv.Itoa(len(info.GetPlacedSpaces())),
 						isDefault,
 					})

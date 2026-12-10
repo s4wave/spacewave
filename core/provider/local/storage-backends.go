@@ -38,13 +38,27 @@ func (a *ProviderAccount) AddSQLStorageBackend(
 	return a.storageManager.AddSQLStorageBackend(ctx, displayName, location, creds, setDefault)
 }
 
+// AddGdriveStorageBackend signs the backend in to Google Drive with a new
+// refresh token or a saved Drive backend's, finds or creates its root folder
+// when asked, and saves the backend after it lists the folder, keeping the
+// refresh token in a storage credential Secret owned by the account.
+func (a *ProviderAccount) AddGdriveStorageBackend(
+	ctx context.Context,
+	displayName string,
+	location *account_settings.GdriveLocation,
+	signIn provider_storage.GdriveSignIn,
+	setDefault bool,
+) (string, *block_store_s3.CheckResult, error) {
+	return a.storageManager.AddGdriveStorageBackend(ctx, displayName, location, signIn, setDefault)
+}
+
 // CheckStorageBackend runs the connectivity check against a saved backend.
 func (a *ProviderAccount) CheckStorageBackend(ctx context.Context, backendID string) (*block_store_s3.CheckResult, error) {
 	return a.storageManager.CheckStorageBackend(ctx, backendID)
 }
 
-// checkStorageLocation runs the connectivity check of the backend's bucket or
-// database.
+// checkStorageLocation runs the connectivity check of the backend's bucket,
+// database, FTPS directory or Google Drive folder.
 func checkStorageLocation(
 	ctx context.Context,
 	backend *account_settings.StorageBackend,
@@ -55,6 +69,9 @@ func checkStorageLocation(
 	}
 	if location := backend.GetFtps(); location.SizeVT() != 0 {
 		return CheckFTPSLocation(ctx, location)
+	}
+	if location := backend.GetGdrive(); location.SizeVT() != 0 {
+		return provider_storage.CheckGdriveLocation(ctx, location, creds)
 	}
 	return CheckS3Location(ctx, backend.GetS3(), creds)
 }

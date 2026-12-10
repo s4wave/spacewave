@@ -46,8 +46,10 @@ func (c *Client) send(ctx context.Context, upload bool, req *http.Request) (*htt
 	}
 
 	// Authorize and send the request.
+	var tok string
 	if c.token != nil {
-		tok, err := c.token(ctx)
+		var err error
+		tok, err = c.token(ctx)
 		if err != nil {
 			return nil, errors.Wrap(err, "google drive token")
 		}
@@ -66,11 +68,18 @@ func (c *Client) send(ctx context.Context, upload bool, req *http.Request) (*htt
 		return resp, nil
 	}
 	defer resp.Body.Close()
-	return nil, readAPIError(resp, upload)
+	ae := readAPIError(resp, upload)
+
+	// Drop an access token Drive refused, so the retry refreshes it.
+	if resp.StatusCode == http.StatusUnauthorized && c.unauthorized != nil {
+		c.unauthorized(tok)
+		ae.staleToken = true
+	}
+	return nil, ae
 }
 
 // readAPIError reads the Drive error body of an answer.
-func readAPIError(resp *http.Response, upload bool) error {
+func readAPIError(resp *http.Response, upload bool) *apiError {
 	// Read the first error item of the body.
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	reason, message := parseErrorBody(data)

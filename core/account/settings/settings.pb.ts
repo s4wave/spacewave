@@ -146,9 +146,16 @@ export interface StorageBackend {
   /**
    * Ftps locates the FTPS server that holds the packfiles instead of a
    * bucket. It logs in from a netrc file on the host, so the backend has no
-   * credential Secret. A backend sets exactly one of S3, Sql and Ftps.
+   * credential Secret. A backend sets exactly one of S3, Sql, Ftps and
+   * Gdrive.
    */
   ftps?: FtpsLocation
+  /**
+   * Gdrive locates the Google Drive folder that holds the packfiles instead
+   * of a bucket. Its credential Secret holds the OAuth refresh token in the
+   * gdrive_refresh_token field of the block_store_s3.Credentials payload.
+   */
+  gdrive?: GdriveLocation
 }
 
 export const StorageBackend: MessageType<StorageBackend> =
@@ -161,6 +168,39 @@ export const StorageBackend: MessageType<StorageBackend> =
       [4, 'credential', 11, 0, Secret.codec],
       [5, 'sql', 11, 0, SqlLocation.codec],
       [6, 'ftps', 11, 0, FtpsLocation.codec],
+      [7, 'gdrive', 11, 0, GdriveLocation.codec],
+    ],
+  )
+
+/**
+ * GdriveLocation locates a Google Drive folder that holds packfiles. Each
+ * block store placed on the backend keeps its packfiles in a folder named by
+ * its block store id below the root folder. The backend signs in with the
+ * drive.file scope, so it reads only the folders and files it created.
+ * Packfiles are only added: the backend never deletes or compacts one, and
+ * each block store is the sole writer of its folder.
+ *
+ * @generated from message account.settings.GdriveLocation
+ */
+export interface GdriveLocation {
+  /**
+   * RootFolderId is the Drive file id of the folder that holds the block
+   * stores' folders.
+   */
+  rootFolderId?: string
+  /**
+   * AccountLabel names the Google account the backend signed in to, such as
+   * its email address, for display only.
+   */
+  accountLabel?: string
+}
+
+export const GdriveLocation: MessageType<GdriveLocation> =
+  /* @__PURE__ */ createMessageType<GdriveLocation>(
+    'account.settings.GdriveLocation',
+    () => [
+      [1, 'root_folder_id', 9],
+      [2, 'account_label', 9],
     ],
   )
 

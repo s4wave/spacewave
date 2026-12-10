@@ -47,20 +47,30 @@ class AccountSettings(_message.Message):
     def __init__(self, display_name: _Optional[str] = ..., paired_devices: _Optional[_Iterable[_Union[PairedDevice, _Mapping]]] = ..., entity_keypairs: _Optional[_Iterable[_Union[_session_pb2.EntityKeypair, _Mapping]]] = ..., session_presentations: _Optional[_Iterable[_Union[SessionPresentation, _Mapping]]] = ..., keybinding_overrides: _Optional[_Union[_command_pb2.KeybindingOverrideSet, _Mapping]] = ..., sessions: _Optional[_Iterable[_Union[AccountSession, _Mapping]]] = ..., catalog: _Optional[_Iterable[_Union[AccountCatalogEntry, _Mapping]]] = ..., transition: _Optional[_Union[_provider_pb2.AccountTransition, _Mapping]] = ..., accepted_migrations: _Optional[_Iterable[_Union[_provider_pb2.AccountTransition, _Mapping]]] = ..., storage_backends: _Optional[_Iterable[_Union[StorageBackend, _Mapping]]] = ..., default_storage_backend_id: _Optional[str] = ..., block_store_placements: _Optional[_Iterable[_Union[BlockStorePlacement, _Mapping]]] = ..., storage_releases: _Optional[_Iterable[_Union[BlockStorePlacement, _Mapping]]] = ..., developer_space_id: _Optional[str] = ..., plugin_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class StorageBackend(_message.Message):
-    __slots__ = ("id", "display_name", "s3", "credential", "sql", "ftps")
+    __slots__ = ("id", "display_name", "s3", "credential", "sql", "ftps", "gdrive")
     ID_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
     S3_FIELD_NUMBER: _ClassVar[int]
     CREDENTIAL_FIELD_NUMBER: _ClassVar[int]
     SQL_FIELD_NUMBER: _ClassVar[int]
     FTPS_FIELD_NUMBER: _ClassVar[int]
+    GDRIVE_FIELD_NUMBER: _ClassVar[int]
     id: str
     display_name: str
     s3: S3Location
     credential: _secret_pb2.Secret
     sql: SqlLocation
     ftps: FtpsLocation
-    def __init__(self, id: _Optional[str] = ..., display_name: _Optional[str] = ..., s3: _Optional[_Union[S3Location, _Mapping]] = ..., credential: _Optional[_Union[_secret_pb2.Secret, _Mapping]] = ..., sql: _Optional[_Union[SqlLocation, _Mapping]] = ..., ftps: _Optional[_Union[FtpsLocation, _Mapping]] = ...) -> None: ...
+    gdrive: GdriveLocation
+    def __init__(self, id: _Optional[str] = ..., display_name: _Optional[str] = ..., s3: _Optional[_Union[S3Location, _Mapping]] = ..., credential: _Optional[_Union[_secret_pb2.Secret, _Mapping]] = ..., sql: _Optional[_Union[SqlLocation, _Mapping]] = ..., ftps: _Optional[_Union[FtpsLocation, _Mapping]] = ..., gdrive: _Optional[_Union[GdriveLocation, _Mapping]] = ...) -> None: ...
+
+class GdriveLocation(_message.Message):
+    __slots__ = ("root_folder_id", "account_label")
+    ROOT_FOLDER_ID_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_LABEL_FIELD_NUMBER: _ClassVar[int]
+    root_folder_id: str
+    account_label: str
+    def __init__(self, root_folder_id: _Optional[str] = ..., account_label: _Optional[str] = ...) -> None: ...
 
 class FtpsLocation(_message.Message):
     __slots__ = ("host", "port", "netrc_path", "root", "prefix", "max_conns", "conns_per_login", "sftp", "host_key", "ftps_port", "merge_tail_bytes", "sole_writer")
@@ -107,7 +117,7 @@ class SqlLocation(_message.Message):
     def __init__(self, host: _Optional[str] = ..., port: _Optional[int] = ..., database: _Optional[str] = ..., table_prefix: _Optional[str] = ..., tls: _Optional[bool] = ..., tls_cert_sha256: _Optional[str] = ...) -> None: ...
 
 class S3Location(_message.Message):
-    __slots__ = ("endpoint", "region", "bucket", "object_prefix", "disable_ssl", "pricing", "keep_packs", "index_only", "max_pack_bytes", "linger_seconds")
+    __slots__ = ("endpoint", "region", "bucket", "object_prefix", "disable_ssl", "pricing", "keep_packs", "index_only", "max_pack_bytes", "linger_seconds", "public_url")
     ENDPOINT_FIELD_NUMBER: _ClassVar[int]
     REGION_FIELD_NUMBER: _ClassVar[int]
     BUCKET_FIELD_NUMBER: _ClassVar[int]
@@ -118,6 +128,7 @@ class S3Location(_message.Message):
     INDEX_ONLY_FIELD_NUMBER: _ClassVar[int]
     MAX_PACK_BYTES_FIELD_NUMBER: _ClassVar[int]
     LINGER_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    PUBLIC_URL_FIELD_NUMBER: _ClassVar[int]
     endpoint: str
     region: str
     bucket: str
@@ -128,7 +139,8 @@ class S3Location(_message.Message):
     index_only: bool
     max_pack_bytes: int
     linger_seconds: int
-    def __init__(self, endpoint: _Optional[str] = ..., region: _Optional[str] = ..., bucket: _Optional[str] = ..., object_prefix: _Optional[str] = ..., disable_ssl: _Optional[bool] = ..., pricing: _Optional[_Union[_s3_pb2.Pricing, _Mapping]] = ..., keep_packs: _Optional[bool] = ..., index_only: _Optional[bool] = ..., max_pack_bytes: _Optional[int] = ..., linger_seconds: _Optional[int] = ...) -> None: ...
+    public_url: str
+    def __init__(self, endpoint: _Optional[str] = ..., region: _Optional[str] = ..., bucket: _Optional[str] = ..., object_prefix: _Optional[str] = ..., disable_ssl: _Optional[bool] = ..., pricing: _Optional[_Union[_s3_pb2.Pricing, _Mapping]] = ..., keep_packs: _Optional[bool] = ..., index_only: _Optional[bool] = ..., max_pack_bytes: _Optional[int] = ..., linger_seconds: _Optional[int] = ..., public_url: _Optional[str] = ...) -> None: ...
 
 class BlockStorePlacement(_message.Message):
     __slots__ = ("block_store_id", "storage_backend_id", "cache", "fallback_storage_backend_id")

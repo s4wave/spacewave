@@ -1254,6 +1254,16 @@ message AddStorageBackendRequest {
   .block.store.s3.Credentials credentials = 3;
   // SetDefault makes the new backend the default for new Spaces.
   bool set_default = 4;
+  // Gdrive locates a Google Drive folder instead of a bucket. Credentials
+  // then carry the OAuth refresh token in gdrive_refresh_token.
+  .account.settings.GdriveLocation gdrive = 5;
+  // GdriveCreateFolder, when Gdrive has no root_folder_id, names a folder to
+  // create at the top of the Drive as the backend's root folder.
+  string gdrive_create_folder = 6;
+  // ReuseCredentialBackendId names a saved Google Drive backend whose
+  // sign-in the new Google Drive backend copies in place of Credentials, so
+  // a second backend needs no new sign-in.
+  string reuse_credential_backend_id = 7;
 }
 
 // AddStorageBackendResponse is the response for AddStorageBackend.

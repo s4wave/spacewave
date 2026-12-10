@@ -373,7 +373,7 @@ func (t *bstoreTracker) openBackendStore(
 		return &openBackend{backend: backend, store: store}, nil
 	}
 
-	// Read the credentials of the placed S3 or SQL backend.
+	// Read the credentials of the placed S3, SQL or Google Drive backend.
 	creds, err := t.a.ReadStorageCredentials(ctx, backend)
 	if err != nil {
 		return nil, err
@@ -382,6 +382,15 @@ func (t *bstoreTracker) openBackendStore(
 	// SQL needs no ranged-object reader.
 	if location := backend.GetSql(); location.SizeVT() != 0 {
 		store, err := buildSQLBlockStore(ctx, le, location, t.id, creds)
+		if err != nil {
+			return nil, err
+		}
+		return &openBackend{backend: backend, store: store}, nil
+	}
+
+	// A Google Drive folder signs in with the Secret's refresh token.
+	if location := backend.GetGdrive(); location.SizeVT() != 0 {
+		store, err := buildGdriveBlockStore(le, location, t.id, creds, t.packIndexStore())
 		if err != nil {
 			return nil, err
 		}

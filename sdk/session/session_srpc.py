@@ -3,6 +3,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Protocol
 
+from sdk.provider.spacewave import (
+    spacewave_pb2 as _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2,
+)
 from sdk.session import (
     session_pb2 as _github_com_s4wave_spacewave_sdk_session_session_pb2,
 )
@@ -232,25 +235,11 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
         ),
         MethodDescriptor(
-            "WatchPairedDevices",
-            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest,
-            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse,
-            False,
-            True,
-        ),
-        MethodDescriptor(
             "WatchPairingStatus",
             _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusRequest,
             _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusResponse,
             False,
             True,
-        ),
-        MethodDescriptor(
-            "UnlinkDevice",
-            _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest,
-            _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse,
-            False,
-            False,
         ),
         MethodDescriptor(
             "CreateSpaceInvite",
@@ -412,6 +401,34 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             _github_com_s4wave_spacewave_sdk_session_session_pb2.MoveSpaceStorageResponse,
             False,
             True,
+        ),
+        MethodDescriptor(
+            "SetDisplayName",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "WatchDisplayName",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse,
+            False,
+            True,
+        ),
+        MethodDescriptor(
+            "PreviewSpaceLink",
+            _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest,
+            _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "ApproveSpaceLink",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse,
+            False,
+            False,
         ),
     ),
 )
@@ -1074,28 +1091,6 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
-    async def watch_paired_devices(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse
-    ]:
-        call = await self._client.open_call(
-            self._service,
-            "WatchPairedDevices",
-            request.SerializeToString(deterministic=True),
-        )
-        try:
-            while True:
-                data = await call.receive()
-                if data is None:
-                    return
-                response = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse()
-                response.ParseFromString(data)
-                yield response
-        finally:
-            await call.aclose()
-
     async def watch_pairing_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusRequest,
@@ -1115,25 +1110,6 @@ class SessionResourceServiceClient:
                 response = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusResponse()
                 response.ParseFromString(data)
                 yield response
-        finally:
-            await call.aclose()
-
-    async def unlink_device(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse:
-        call = await self._client.open_call(
-            self._service, "UnlinkDevice", request.SerializeToString(deterministic=True)
-        )
-        try:
-            data = await call.receive()
-            if data is None:
-                raise CallProtocolError("missing unary response")
-            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse()
-            response.ParseFromString(data)
-            if await call.receive() is not None:
-                raise CallProtocolError("extra unary response")
-            return response
         finally:
             await call.aclose()
 
@@ -1628,6 +1604,91 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def set_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse:
+        call = await self._client.open_call(
+            self._service,
+            "SetDisplayName",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def watch_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "WatchDisplayName",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse()
+                response.ParseFromString(data)
+                yield response
+        finally:
+            await call.aclose()
+
+    async def preview_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse:
+        call = await self._client.open_call(
+            self._service,
+            "PreviewSpaceLink",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def approve_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse:
+        call = await self._client.open_call(
+            self._service,
+            "ApproveSpaceLink",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
 
 class SessionResourceServiceServer(Protocol):
     async def get_session_info(
@@ -1790,22 +1851,12 @@ class SessionResourceServiceServer(Protocol):
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.GetTransferStatusResponse
     ): ...
-    def watch_paired_devices(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesResponse
-    ]: ...
     def watch_pairing_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusRequest,
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairingStatusResponse
     ]: ...
-    async def unlink_device(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceResponse: ...
     async def create_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CreateSpaceInviteRequest,
@@ -1922,6 +1973,28 @@ class SessionResourceServiceServer(Protocol):
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_sdk_session_session_pb2.MoveSpaceStorageResponse
     ]: ...
+    async def set_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameResponse
+    ): ...
+    def watch_display_name(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameResponse
+    ]: ...
+    async def preview_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkResponse: ...
+    async def approve_space_link(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
+    ): ...
 
 
 def register_session_resource_service(
@@ -2300,17 +2373,6 @@ def register_session_resource_service(
 
     registry.register(service, "GetTransferStatus", get_transfer_status_handler)
 
-    async def watch_paired_devices_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchPairedDevicesRequest()
-        request.ParseFromString(first)
-        async for response in implementation.watch_paired_devices(request):
-            await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(service, "WatchPairedDevices", watch_paired_devices_handler)
-
     async def watch_pairing_status_handler(call: Call) -> None:
         first = await call.receive()
         if first is None:
@@ -2321,19 +2383,6 @@ def register_session_resource_service(
             await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "WatchPairingStatus", watch_pairing_status_handler)
-
-    async def unlink_device_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = (
-            _github_com_s4wave_spacewave_sdk_session_session_pb2.UnlinkDeviceRequest()
-        )
-        request.ParseFromString(first)
-        response = await implementation.unlink_device(request)
-        await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(service, "UnlinkDevice", unlink_device_handler)
 
     async def create_space_invite_handler(call: Call) -> None:
         first = await call.receive()
@@ -2603,3 +2652,49 @@ def register_session_resource_service(
             await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "MoveSpaceStorage", move_space_storage_handler)
+
+    async def set_display_name_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetDisplayNameRequest()
+        )
+        request.ParseFromString(first)
+        response = await implementation.set_display_name(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "SetDisplayName", set_display_name_handler)
+
+    async def watch_display_name_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchDisplayNameRequest()
+        request.ParseFromString(first)
+        async for response in implementation.watch_display_name(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "WatchDisplayName", watch_display_name_handler)
+
+    async def preview_space_link_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.PreviewSpaceLinkRequest()
+        request.ParseFromString(first)
+        response = await implementation.preview_space_link(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "PreviewSpaceLink", preview_space_link_handler)
+
+    async def approve_space_link_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest()
+        request.ParseFromString(first)
+        response = await implementation.approve_space_link(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "ApproveSpaceLink", approve_space_link_handler)

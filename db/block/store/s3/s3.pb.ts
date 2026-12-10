@@ -179,6 +179,11 @@ export interface Credentials {
    * Usually empty.
    */
   token?: string
+  /**
+   * GdriveRefreshToken is the OAuth refresh token of a Google Drive storage
+   * backend, which sets no other field. It never appears in logs or output.
+   */
+  gdriveRefreshToken?: string
 }
 
 export const Credentials: MessageType<Credentials> =
@@ -188,6 +193,7 @@ export const Credentials: MessageType<Credentials> =
       [1, 'access_key_id', 9],
       [2, 'secret_access_key', 9],
       [3, 'token', 9],
+      [4, 'gdrive_refresh_token', 9],
     ],
   )
 
