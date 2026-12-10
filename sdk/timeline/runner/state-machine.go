@@ -7,6 +7,7 @@ import (
 
 	"github.com/pkg/errors"
 	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
+	s4wave_timeline_safety "github.com/s4wave/spacewave/sdk/timeline/safety"
 )
 
 // ErrEStopLatched is returned when a state transition is attempted while the
@@ -39,6 +40,9 @@ type TimelineRunSnapshot struct {
 type TimelineRun struct {
 	mu               sync.Mutex
 	state            TimelineRunState
+	timeline         *s4wave_timeline.Timeline
+	safetyOpts       s4wave_timeline_safety.VerifyOptions
+	lastReport       *s4wave_timeline_safety.VerificationReport
 	timelineNs       uint64
 	gates            []*s4wave_timeline.Segment
 	releasedGates    map[string]struct{}
@@ -51,6 +55,12 @@ type TimelineRun struct {
 // NewTimelineRun constructs a TimelineRun initialized in STOPPED with the
 // WAIT_OPERATOR gates extracted from tl in chronological order.
 func NewTimelineRun(tl *s4wave_timeline.Timeline) *TimelineRun {
+	return NewTimelineRunWithSafety(tl, s4wave_timeline_safety.VerifyOptions{})
+}
+
+// NewTimelineRunWithSafety constructs a TimelineRun initialized in STOPPED
+// with static SafetyBounds verification options gating STOPPED -> ARMED.
+func NewTimelineRunWithSafety(tl *s4wave_timeline.Timeline, opts s4wave_timeline_safety.VerifyOptions) *TimelineRun {
 	// Extract and sort WAIT_OPERATOR segments by start_ns, then id.
 	var gates []*s4wave_timeline.Segment
 	for _, seg := range tl.GetSegments() {
@@ -59,16 +69,40 @@ func NewTimelineRun(tl *s4wave_timeline.Timeline) *TimelineRun {
 		}
 	}
 	slices.SortFunc(gates, func(a, b *s4wave_timeline.Segment) int {
+		// Order gates by start_ns, breaking ties by segment ID.
 		if c := cmp.Compare(a.GetStartNs(), b.GetStartNs()); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.GetId(), b.GetId())
 	})
+
+	// Clone the timeline so pre-arm verification sees a stable snapshot.
+	var cloned *s4wave_timeline.Timeline
+	if tl.SizeVT() != 0 {
+		cloned = tl.CloneVT()
+	}
 	return &TimelineRun{
 		state:         TimelineRunState_TIMELINE_RUN_STATE_STOPPED,
+		timeline:      cloned,
+		safetyOpts:    opts,
 		gates:         gates,
 		releasedGates: make(map[string]struct{}),
 	}
+}
+
+// SetSafetyOptions updates the default static verification options used by Arm.
+func (r *TimelineRun) SetSafetyOptions(opts s4wave_timeline_safety.VerifyOptions) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.safetyOpts = opts
+}
+
+// LastVerificationReport returns the VerificationReport from the most recent
+// pre-arm safety check, or nil if Arm has not been attempted yet.
+func (r *TimelineRun) LastVerificationReport() *s4wave_timeline_safety.VerificationReport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastReport
 }
 
 // State returns the current TimelineRunState.
@@ -104,8 +138,20 @@ func (r *TimelineRun) Simulate() error {
 	return nil
 }
 
-// Arm transitions STOPPED -> ARMED in preparation for live playback.
+// Arm statically verifies SafetyBounds on the Timeline and transitions
+// STOPPED -> ARMED only when verification passes.
 func (r *TimelineRun) Arm() error {
+	// Snapshot the configured safety options and delegate to ArmWithOptions.
+	r.mu.Lock()
+	opts := r.safetyOpts
+	r.mu.Unlock()
+	return r.ArmWithOptions(opts)
+}
+
+// ArmWithOptions statically verifies SafetyBounds using opts and transitions
+// STOPPED -> ARMED only when zero geofence, separation, keep-out, or kinematic
+// violations are present.
+func (r *TimelineRun) ArmWithOptions(opts s4wave_timeline_safety.VerifyOptions) error {
 	// Guard against latched ESTOP and states other than STOPPED.
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -114,6 +160,13 @@ func (r *TimelineRun) Arm() error {
 	}
 	if r.state != TimelineRunState_TIMELINE_RUN_STATE_STOPPED {
 		return errors.Wrapf(ErrInvalidTransition, "cannot arm from %s", r.state.String())
+	}
+
+	// Run static SafetyBounds verification before allowing STOPPED -> ARMED.
+	report := s4wave_timeline_safety.VerifyTimeline(r.timeline, opts)
+	r.lastReport = report
+	if err := report.Err(); err != nil {
+		return err
 	}
 
 	// Reset playhead and enter ARMED.

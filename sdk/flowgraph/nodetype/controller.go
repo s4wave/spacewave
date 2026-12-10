@@ -12,6 +12,7 @@ import (
 	s4wave_sandbox_flowgraph "github.com/s4wave/spacewave/sdk/sandbox/flowgraph"
 	s4wave_poserecorder "github.com/s4wave/spacewave/sdk/scene/poserecorder"
 	s4wave_tagdetector "github.com/s4wave/spacewave/sdk/scene/tagdetector"
+	s4wave_timeline_dronesim "github.com/s4wave/spacewave/sdk/timeline/dronesim"
 	s4wave_timeline_runner "github.com/s4wave/spacewave/sdk/timeline/runner"
 	unixfs_linkedfolder "github.com/s4wave/spacewave/sdk/unixfs/linkedfolder"
 )
@@ -49,6 +50,7 @@ func NewController() *Controller {
 			os_system.NodeTypeID:                    os_system.NodeType{},
 			s4wave_tagdetector.NodeTypeID:           s4wave_tagdetector.NodeType{},
 			s4wave_poserecorder.NodeTypeID:          s4wave_poserecorder.NodeType{},
+			s4wave_timeline_dronesim.NodeTypeID:     s4wave_timeline_dronesim.NodeType{},
 			s4wave_timeline_runner.NodeTypeID:       s4wave_timeline_runner.NodeType{},
 			s4wave_sandbox_flowgraph.NodeTypeID:     s4wave_sandbox_flowgraph.NodeType{},
 		},

@@ -19,7 +19,9 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
+	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
+	s4wave_timeline_safety "github.com/s4wave/spacewave/sdk/timeline/safety"
 	"gotest.tools/v3/assert"
 )
 
@@ -436,4 +438,98 @@ func TestTimelineRunnerNodeTypeAndControls(t *testing.T) {
 	})
 	assert.Assert(t, err != nil)
 	assert.Assert(t, VerifyControl(ctx, ws, "flowgraph/g2", "runner", runnerNode) != nil)
+}
+
+// TestTimelineRunArmSafetyGate verifies that STOPPED -> ARMED is gated by
+// static SafetyBounds verification and refuses to arm with a typed report on
+// geofence, separation, keep-out, or kinematic violations.
+func TestTimelineRunArmSafetyGate(t *testing.T) {
+	// Build a helper for linear spatial tracks.
+	makeTrack := func(id string, x0, y0, z0, x1, y1, z1 float64) *s4wave_timeline.Track {
+		return &s4wave_timeline.Track{
+			Id:   id,
+			Name: id,
+			Kind: s4wave_timeline.TrackKind_TRACK_KIND_SPATIAL,
+			Clips: []*s4wave_timeline.Clip{{
+				Id:         "clip-" + id,
+				StartNs:    0,
+				DurationNs: 2_000_000_000,
+				Body: &s4wave_timeline.Clip_Spatial{
+					Spatial: &s4wave_timeline.SpatialClip{
+						FrameKey: "spatial/" + id,
+						Curve: &s4wave_timeline.MotionCurve3D{
+							Keyframes: []*s4wave_timeline.MotionKeyframe3D{
+								{
+									OffsetNs: 0,
+									Transform: &s4wave_scene.Transform{
+										Position:    &s4wave_scene.Vec3{X: x0, Y: y0, Z: z0},
+										Orientation: &s4wave_scene.Quat{W: 1},
+										Scale:       1,
+									},
+									Interpolation: s4wave_timeline.CurveInterpolation_CURVE_INTERPOLATION_LINEAR,
+								},
+								{
+									OffsetNs: 2_000_000_000,
+									Transform: &s4wave_scene.Transform{
+										Position:    &s4wave_scene.Vec3{X: x1, Y: y1, Z: z1},
+										Orientation: &s4wave_scene.Quat{W: 1},
+										Scale:       1,
+									},
+									Interpolation: s4wave_timeline.CurveInterpolation_CURVE_INTERPOLATION_LINEAR,
+								},
+							},
+						},
+					},
+				},
+			}},
+		}
+	}
+	bounds := &s4wave_timeline.SafetyBounds{
+		MinPosition:       &s4wave_scene.Vec3{X: -10, Y: 0, Z: -10},
+		MaxPosition:       &s4wave_scene.Vec3{X: 10, Y: 10, Z: 10},
+		MaxLinearSpeedMps: 5.0,
+	}
+
+	// Refuse to arm when a track leaves the 3D keep-in geofence.
+	badGeo := &s4wave_timeline.Timeline{
+		Name:         "Geofence Breach",
+		SafetyBounds: bounds,
+		Tracks:       []*s4wave_timeline.Track{makeTrack("d1", 0, 2, 0, 15, 2, 0)},
+	}
+	runGeo := NewTimelineRun(badGeo)
+	err := runGeo.Arm()
+	assert.Assert(t, errors.Is(err, s4wave_timeline_safety.ErrSafetyVerificationFailed))
+	assert.Equal(t, runGeo.State(), TimelineRunState_TIMELINE_RUN_STATE_STOPPED)
+	var verr *s4wave_timeline_safety.VerificationError
+	assert.Assert(t, errors.As(err, &verr))
+	assert.Assert(t, verr.Report.HasKind(s4wave_timeline_safety.ViolationKindGeofence))
+
+	// Refuse to arm when two tracks violate minimum inter-agent separation.
+	badSep := &s4wave_timeline.Timeline{
+		Name:         "Separation Breach",
+		SafetyBounds: bounds,
+		Tracks: []*s4wave_timeline.Track{
+			makeTrack("d1", -2, 2, 0, 2, 2, 0),
+			makeTrack("d2", 0, 2, -2, 0, 2, 2),
+		},
+	}
+	runSep := NewTimelineRunWithSafety(badSep, s4wave_timeline_safety.VerifyOptions{MinSeparationM: 1.5})
+	err = runSep.Arm()
+	assert.Assert(t, errors.Is(err, s4wave_timeline_safety.ErrSafetyVerificationFailed))
+	assert.Equal(t, runSep.State(), TimelineRunState_TIMELINE_RUN_STATE_STOPPED)
+	assert.Assert(t, runSep.LastVerificationReport().HasKind(s4wave_timeline_safety.ViolationKindSeparation))
+
+	// Arm cleanly when all tracks stay within geofence, separation, and speed caps.
+	good := &s4wave_timeline.Timeline{
+		Name:         "Valid Show",
+		SafetyBounds: bounds,
+		Tracks: []*s4wave_timeline.Track{
+			makeTrack("d1", -2, 2, 0, 2, 2, 0),
+			makeTrack("d2", -2, 2, 4, 2, 2, 4),
+		},
+	}
+	runGood := NewTimelineRunWithSafety(good, s4wave_timeline_safety.VerifyOptions{MinSeparationM: 1.5})
+	assert.NilError(t, runGood.Arm())
+	assert.Equal(t, runGood.State(), TimelineRunState_TIMELINE_RUN_STATE_ARMED)
+	assert.Assert(t, runGood.LastVerificationReport().Passed)
 }
