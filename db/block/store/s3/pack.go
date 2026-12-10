@@ -425,17 +425,36 @@ func (s *PackStore) published(entry *packfile.PackfileEntry) {
 // Invariant: the packfile holds exactly the blocks next yields, each once,
 // whichever layout writes the packfile. A duplicate fails the write.
 func (s *PackStore) writePack(ctx context.Context, next writer.BlockIterator) (*packfile.PackfileEntry, error) {
-	// Pack the blocks in memory within the size limit.
+	// Choose the pack layout and prepare key/child accumulators.
 	pack := writer.PackBlocks
 	if packGraphOrder.Load() {
 		pack = writer.PackGraph
 	}
 	var buf bytes.Buffer
-	var keys [][]byte
+	var keys, childKeys [][]byte
+	ownKeys := make(map[string]struct{})
+	seenChildren := make(map[string]struct{})
+
+	// Pack the blocks in memory within the size limit.
 	result, err := pack(&buf, func() (*hash.Hash, *block.StoredBlock, error) {
 		h, b, err := next()
 		if h != nil && s.index != nil {
-			keys = append(keys, packfile.BlockKey(h))
+			k := packfile.BlockKey(h)
+			keys = append(keys, k)
+			ownKeys[string(k)] = struct{}{}
+			if b != nil {
+				for _, ref := range b.Refs {
+					if ref.GetEmpty() {
+						continue
+					}
+					ck := packfile.BlockKey(ref.GetHash())
+					cs := string(ck)
+					if _, dup := seenChildren[cs]; !dup {
+						seenChildren[cs] = struct{}{}
+						childKeys = append(childKeys, ck)
+					}
+				}
+			}
 		}
 		return h, b, err
 	})
@@ -449,6 +468,20 @@ func (s *PackStore) writePack(ctx context.Context, next writer.BlockIterator) (*
 		return nil, errors.Errorf("packfile of %d bytes exceeds the %d byte limit", buf.Len(), s.maxPackBytes)
 	}
 
+	// Measure the new pack's external structure spread in one read snapshot.
+	var spread uint32
+	if s.index != nil && len(childKeys) > 0 {
+		ext := childKeys[:0]
+		for _, ck := range childKeys {
+			if _, internal := ownKeys[string(ck)]; !internal {
+				ext = append(ext, ck)
+			}
+		}
+		if sp, err := s.index.measureSpread(ctx, ext, ""); err == nil {
+			spread = sp
+		}
+	}
+
 	// Name the packfile randomly: compaction and reclaim delete packfiles by id,
 	// so an id derived from the blocks would let a rewrite of the same blocks
 	// land on a packfile being deleted and leave its entry without a packfile.
@@ -460,7 +493,7 @@ func (s *PackStore) writePack(ctx context.Context, next writer.BlockIterator) (*
 		SizeBytes:          result.BytesWritten,
 		CreatedAt:          timestamppb.New(time.Now().UTC()),
 	}
-	if err := s.publishPack(ctx, entry, buf.Bytes(), keys); err != nil {
+	if err := s.publishPackWithSpread(ctx, entry, buf.Bytes(), keys, spread); err != nil {
 		return nil, err
 	}
 	return entry, nil
@@ -559,6 +592,12 @@ func (s *PackStore) HasPackfile(ctx context.Context, id string) (bool, error) {
 // is found at once, and keeps its index tail, so its first read from the remote
 // reads no tail.
 func (s *PackStore) publishPack(ctx context.Context, entry *packfile.PackfileEntry, data []byte, keys [][]byte) error {
+	return s.publishPackWithSpread(ctx, entry, data, keys, 0)
+}
+
+// publishPackWithSpread is publishPack with a precomputed spread hint for the
+// pack's seeded l/ row.
+func (s *PackStore) publishPackWithSpread(ctx context.Context, entry *packfile.PackfileEntry, data []byte, keys [][]byte, spread uint32) error {
 	// Upload the packfile before the entry that lists it.
 	entryData, err := entry.MarshalVT()
 	if err != nil {
@@ -584,7 +623,7 @@ func (s *PackStore) publishPack(ctx context.Context, entry *packfile.PackfileEnt
 	if err != nil {
 		tail = nil
 	}
-	if err := s.index.addWritten(ctx, entry, keys, tail); err != nil {
+	if err := s.index.addWrittenSpread(ctx, entry, keys, tail, spread); err != nil {
 		return errors.Wrap(err, "index packfile")
 	}
 	return nil

@@ -187,7 +187,16 @@ func (s *PackStore) continuousStep(ctx context.Context, live liveFunc, now time.
 	}
 
 	// Retire the next batch of eligible victims up to the target output size.
-	return s.retireNextVictims(ctx, now)
+	if err := s.retireNextVictims(ctx, now); err != nil {
+		return err
+	}
+
+	// When root locality regrouping is enabled, regroup the most scattered
+	// pack's structure blocks into one graph-ordered output pack.
+	if GetRootLocality() {
+		return s.regroupScattered(ctx, live, now)
+	}
+	return nil
 }
 
 // retirePacks moves the registered packs ids into PackRetiring under holdMtx,

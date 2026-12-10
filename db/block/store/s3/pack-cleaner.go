@@ -159,6 +159,24 @@ type cleanerPolicy struct {
 	leastAlive bool
 }
 
+// rootLocalityOn enables the root locality selector in continuous mode when
+// set. Off by default.
+var rootLocalityOn atomic.Bool
+
+// SetRootLocality enables or disables the cleaner's root locality selector.
+func SetRootLocality(on bool) {
+	rootLocalityOn.Store(on)
+}
+
+// GetRootLocality reports whether the cleaner's root locality selector is on.
+func GetRootLocality() bool {
+	return rootLocalityOn.Load()
+}
+
+// childListFunc returns a block's recorded child refs and what they prove, as
+// Volume.GetChildList does.
+type childListFunc = func(context.Context, *block.BlockRef) ([]*block.BlockRef, block.RefsSource, error)
+
 // liveFunc reports whether the collector still tracks each block, as
 // Reclaim's live does.
 type liveFunc = func(context.Context, []*block.BlockRef) ([]bool, error)
@@ -192,6 +210,7 @@ type packCleaner struct {
 	recheckTail []byte
 
 	// Continuous cleaner settings and pacing state.
+	children          childListFunc
 	retireDwell       time.Duration
 	purgeRetention    time.Duration
 	outputTargetBytes uint64
@@ -366,6 +385,27 @@ func (c *packCleaner) keepTail(id string, tail []byte) {
 	c.mtx.Lock()
 	c.recheckID, c.recheckTail = id, tail
 	c.mtx.Unlock()
+}
+
+// SetChildListFunc registers the Volume child-list lookup used by recount
+// spread measurement and the root locality selector.
+func (s *PackStore) SetChildListFunc(fn childListFunc) {
+	if s.cleaner == nil {
+		return
+	}
+	s.cleaner.mtx.Lock()
+	s.cleaner.children = fn
+	s.cleaner.mtx.Unlock()
+}
+
+// childListLookup returns the registered child-list lookup, or nil.
+func (c *packCleaner) childListLookup() childListFunc {
+	if c == nil {
+		return nil
+	}
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.children
 }
 
 // ObserveRemoved queues blocks a committed Volume transaction removed, for the
@@ -720,21 +760,27 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, us
 		}
 	}
 
-	// Count the blocks in batches: a block is live in this pack when live
-	// reports it live and no other registered pack serves it.
+	// Prepare batch accumulators and closure for counting live blocks and spread.
 	var row liveRow
 	var batch []*kvfile.IndexEntry
 	var countErr error
+	childLookup := s.cleaner.childListLookup()
+	spreadPacks := make(map[string]struct{})
 	flush := func() error {
-		// Count one batch and clear it.
-		n, b, err := x.countLive(ctx, num, batch, live)
+		// Count one batch, optionally measure external structure spread, and clear it.
+		n, b, liveRefs, err := x.countLiveRefs(ctx, num, batch, live)
 		row.live += n
 		row.liveBytes += b
 		res.cost.liveCalls++
+		if err == nil && childLookup != nil && len(liveRefs) > 0 {
+			err = x.collectSpreadPacks(ctx, id, liveRefs, childLookup, spreadPacks)
+		}
 		batch = batch[:0]
 		countErr = err
 		return err
 	}
+
+	// Scan the tail in indexScanBatchKeys batches.
 	err = packfile.ScanIndexTail(tail, entry.GetSizeBytes(), func(ie *kvfile.IndexEntry) error {
 		// Total every block and batch it for counting.
 		row.blocks++
@@ -764,6 +810,7 @@ func (s *PackStore) recountPack(ctx context.Context, id string, round uint32, us
 		born = at.AsTime().Unix()
 	}
 	row.round = round
+	row.spread = uint32(len(spreadPacks)) //nolint:gosec // pack count fits uint32.
 	res.row, res.seeded, err = x.putCountedRow(ctx, id, row, born, use == recountStep)
 	res.cost.took = time.Since(start)
 	return res, err
@@ -779,16 +826,15 @@ func (x *packIndex) readEntry(ctx context.Context, id string) (*packfile.Packfil
 	return getEntry(ctx, tx, id)
 }
 
-// countLive counts the blocks of index entries that live reports live, with
-// their value bytes, in pack num. A block whose h row proves another
-// registered pack serves it is that pack's, and is not asked about.
-func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile.IndexEntry, live liveFunc) (uint32, uint64, error) {
+// countLiveRefs counts the live blocks and value bytes of entries in pack num
+// and returns the live BlockRefs.
+func (x *packIndex) countLiveRefs(ctx context.Context, num uint32, entries []*kvfile.IndexEntry, live liveFunc) (uint32, uint64, []*block.BlockRef, error) {
 	// Parse the keys.
 	refs := make([]*block.BlockRef, len(entries))
 	for i, ie := range entries {
 		h, err := packfile.ParseBlockKey(ie.GetKey())
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, nil, err
 		}
 		refs[i] = block.NewBlockRef(h)
 	}
@@ -799,7 +845,7 @@ func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile
 		served[i] = x.servedElsewhere(v.num, num)
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	var named []*block.BlockRef
 	sizes := make([]uint64, 0, len(entries))
@@ -810,26 +856,65 @@ func (x *packIndex) countLive(ctx context.Context, num uint32, entries []*kvfile
 		}
 	}
 	if len(named) == 0 {
-		return 0, 0, nil
+		return 0, 0, nil, nil
 	}
 
 	// Ask live about them.
 	alive, err := live(ctx, named)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	if len(alive) != len(named) {
-		return 0, 0, errors.Errorf("live returned %d results for %d blocks", len(alive), len(named))
+		return 0, 0, nil, errors.Errorf("live returned %d results for %d blocks", len(alive), len(named))
 	}
 	var n uint32
 	var b uint64
+	var liveRefs []*block.BlockRef
 	for i, ok := range alive {
 		if ok {
 			n++
 			b += sizes[i]
+			liveRefs = append(liveRefs, named[i])
 		}
 	}
-	return n, b, nil
+	return n, b, liveRefs, nil
+}
+
+// collectSpreadPacks adds the distinct registered non-retiring packs other
+// than ownID that hold any child of liveRefs into out.
+func (x *packIndex) collectSpreadPacks(
+	ctx context.Context,
+	ownID string,
+	liveRefs []*block.BlockRef,
+	children childListFunc,
+	out map[string]struct{},
+) error {
+	// Gather child refs for each structure block in liveRefs.
+	var childRefs []*block.BlockRef
+	for _, ref := range liveRefs {
+		kids, src, err := children(ctx, ref)
+		if err != nil {
+			return err
+		}
+		if src == block.RefsUnknown || len(kids) == 0 {
+			continue
+		}
+		childRefs = append(childRefs, kids...)
+	}
+	if len(childRefs) == 0 {
+		return nil
+	}
+
+	// Resolve each child's h row in one read snapshot.
+	return x.readRows(ctx, childRefs, func(_ int, v hashValue) {
+		id, sole := x.soleOwner(v.num)
+		if !sole || id == ownID {
+			return
+		}
+		if st, known := x.heldState(id); known && st == PackRegistered {
+			out[id] = struct{}{}
+		}
+	})
 }
 
 // asFault wraps err, an error of the pack's object or tail, as a packFault,

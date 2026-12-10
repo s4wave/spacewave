@@ -225,6 +225,19 @@ type removedWatcher interface {
 	WatchRemoved(fn func([]*block.BlockRef)) func()
 }
 
+// childListProvider is a volume that serves recorded collector child lists.
+type childListProvider interface {
+	// GetChildList returns a block's recorded child refs and what they prove.
+	GetChildList(ctx context.Context, ref *block.BlockRef) ([]*block.BlockRef, block.RefsSource, error)
+}
+
+// childListReceiver is a cleanedStore that accepts a Volume child-list lookup
+// for spread measurement and root locality regrouping.
+type childListReceiver interface {
+	// SetChildListFunc registers the Volume child-list lookup.
+	SetChildListFunc(fn func(context.Context, *block.BlockRef) ([]*block.BlockRef, block.RefsSource, error))
+}
+
 // preloader is a backend store that can read its packfile entries before its
 // first read.
 type preloader interface {
@@ -309,6 +322,11 @@ func (t *bstoreTracker) runUpload(
 		}
 	}
 	if cleaned, ok := remote.store.(cleanedStore); ok {
+		if recv, ok := remote.store.(childListReceiver); ok {
+			if clp, ok := t.a.vol.(childListProvider); ok {
+				recv.SetChildListFunc(clp.GetChildList)
+			}
+		}
 		eg.Go(func() error {
 			if vol, ok := t.a.vol.(removedWatcher); ok {
 				defer vol.WatchRemoved(cleaned.ObserveRemoved)()

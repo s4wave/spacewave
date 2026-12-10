@@ -56,7 +56,7 @@ const (
 	// indexRecountKey holds the recount's round and the last pack it counted.
 	indexRecountKey = "n/recount"
 	// liveRowBytes is the length of an l/ row.
-	liveRowBytes = 44
+	liveRowBytes = 48
 )
 
 // liveRow is the l/ row of a pack.
@@ -76,19 +76,25 @@ type liveRow struct {
 	// round is the recount round that last wrote the row, or 0 for the seed
 	// written with the pack.
 	round uint32
+	// spread is the number of distinct other packs holding a child of a
+	// structure block in this pack, seeded on upload and corrected on recount.
+	spread uint32
 }
 
 // marshal encodes the row.
 func (r liveRow) marshal() []byte {
-	// Write each field big-endian in the order the row declares.
+	// Write the block and byte counts.
 	b := make([]byte, 0, liveRowBytes)
 	b = binary.BigEndian.AppendUint32(b, r.blocks)
 	b = binary.BigEndian.AppendUint32(b, r.live)
 	b = binary.BigEndian.AppendUint64(b, r.bytes)
 	b = binary.BigEndian.AppendUint64(b, r.liveBytes)
+
+	// Write timestamps, recount round, and structure spread.
 	b = binary.BigEndian.AppendUint64(b, uint64(r.born)) //nolint:gosec // a Unix time round-trips through uint64.
 	b = binary.BigEndian.AppendUint64(b, uint64(r.died)) //nolint:gosec // a Unix time round-trips through uint64.
-	return binary.BigEndian.AppendUint32(b, r.round)
+	b = binary.BigEndian.AppendUint32(b, r.round)
+	return binary.BigEndian.AppendUint32(b, r.spread)
 }
 
 // unmarshalLiveRow decodes an l/ row.
@@ -104,6 +110,7 @@ func unmarshalLiveRow(b []byte) (liveRow, error) {
 		born:      int64(binary.BigEndian.Uint64(b[24:32])), //nolint:gosec // a Unix time round-trips through uint64.
 		died:      int64(binary.BigEndian.Uint64(b[32:40])), //nolint:gosec // a Unix time round-trips through uint64.
 		round:     binary.BigEndian.Uint32(b[40:44]),
+		spread:    binary.BigEndian.Uint32(b[44:48]),
 	}, nil
 }
 
@@ -119,7 +126,7 @@ func readLiveRow(ctx context.Context, tx kvtx.Tx, id string) (liveRow, bool, err
 
 // seedLiveRow returns the l/ row of a pack written with keys, every block
 // live. Its bytes are the extents' sizes, or the pack's size without them.
-func seedLiveRow(entry *packfile.PackfileEntry, keys int, extents [][]byte, now time.Time) liveRow {
+func seedLiveRow(entry *packfile.PackfileEntry, keys int, extents [][]byte, now time.Time, spread uint32) liveRow {
 	bytes := entry.GetSizeBytes()
 	if extents != nil {
 		bytes = 0
@@ -129,7 +136,7 @@ func seedLiveRow(entry *packfile.PackfileEntry, keys int, extents [][]byte, now 
 		}
 	}
 	n := uint32(keys) //nolint:gosec // a pack holds far fewer than 2^32 blocks.
-	return liveRow{blocks: n, live: n, bytes: bytes, liveBytes: bytes, born: now.Unix()}
+	return liveRow{blocks: n, live: n, bytes: bytes, liveBytes: bytes, born: now.Unix(), spread: spread}
 }
 
 // liveDelta is the change one transaction makes to a pack's live counts.
@@ -329,4 +336,55 @@ func (x *packIndex) putCountedRow(ctx context.Context, id string, row liveRow, b
 		return putRecount(ctx, tx, row.round, id)
 	})
 	return row, seeded, err
+}
+
+// measureSpread counts the distinct registered non-retiring packs, other than
+// excludeID, that hold any block in childKeys. It runs in one read snapshot so
+// no write transaction waits on it.
+func (x *packIndex) measureSpread(ctx context.Context, childKeys [][]byte, excludeID string) (uint32, error) {
+	// Skip the snapshot when there are no external children.
+	if len(childKeys) == 0 {
+		return 0, nil
+	}
+	tx, err := x.store.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Discard()
+
+	// Resolve each child's h row to its registered sole-owner pack.
+	packs := make(map[string]struct{})
+	for _, key := range childKeys {
+		value, ok, err := tx.Get(ctx, hashRowKey(key))
+		if err != nil {
+			return 0, err
+		}
+		v, parsed := parseHashValue(value)
+		if !ok || !parsed {
+			continue
+		}
+		id, sole := x.soleOwner(v.num)
+		if !sole || id == excludeID {
+			continue
+		}
+		if st, known := x.heldState(id); known && st == PackRegistered {
+			packs[id] = struct{}{}
+		}
+	}
+	return uint32(len(packs)), nil //nolint:gosec // pack count fits uint32.
+}
+
+// clearLiveSpread resets the spread hint on pack id's l/ row after regrouping
+// its structure blocks into a new pack.
+func (x *packIndex) clearLiveSpread(ctx context.Context, id string) error {
+	return kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
+		return x.store.NewTransaction(ctx, true)
+	}, func(ctx context.Context, tx kvtx.Tx) error {
+		row, ok, err := readLiveRow(ctx, tx, id)
+		if err != nil || !ok || row.spread == 0 {
+			return err
+		}
+		row.spread = 0
+		return tx.Set(ctx, []byte(indexLivePrefix+id), row.marshal())
+	})
 }

@@ -202,11 +202,15 @@ func (s *PackStore) EntriesLoaded() bool {
 }
 
 // ConfirmsDurable reports whether ConfirmDurable can prove durability from
-// the local index: the store keeps an index, keeps its packs so neither
-// compaction nor reclaim deletes one, and merges no tail, since a tail merge
-// deletes the tail pack. Then a block a held pack lists stays in the bucket.
+// the local index: the store keeps an index, merges no tail (since a tail
+// merge deletes the tail pack), and either keeps its packs or runs continuous
+// reclaim. Under keepPacks nothing deletes a pack; under ReclaimContinuous the
+// delete-path invariants hold: ConfirmDurable never names a retiring,
+// quarantined or purged pack (invariant 3), and no pack is purged until every
+// tracked block it holds has an h row naming another registered pack the bucket
+// holds (invariant 2).
 func (s *PackStore) ConfirmsDurable() bool {
-	return s.index != nil && s.keepPacks && s.mergeTailBytes == 0
+	return s.index != nil && s.mergeTailBytes == 0 && (s.keepPacks || GetReclaimMode() == ReclaimContinuous)
 }
 
 // ConfirmDurable reports, for each ref, whether the local index proves a pack

@@ -8,13 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/kvtx"
 	"github.com/s4wave/spacewave/db/packfile"
+	"github.com/sirupsen/logrus"
 )
 
 // liveSet is the set of blocks a test's collector tracks.
@@ -1045,4 +1048,263 @@ func TestContinuousCleanerCostBenefitVsLeastAlive(t *testing.T) {
 	if cbBytes > laBytes {
 		t.Fatalf("cost-benefit copied more than least-alive on skewed churn: %d > %d", cbBytes, laBytes)
 	}
+}
+
+// TestRootLocalityRegroupsScatteredStructure verifies that delta packs seed
+// spread on upload, recount preserves spread, and enabling SetRootLocality
+// regroups a multi-commit tree's structure blocks (without leaves) into a
+// single graph-ordered pack so a fresh store reads the structure in one range
+// GET.
+func TestRootLocalityRegroupsScatteredStructure(t *testing.T) {
+	ctx := t.Context()
+	if GetRootLocality() {
+		t.Fatal("root locality selector must be off by default")
+	}
+	prevMode := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() {
+		SetReclaimMode(prevMode)
+		SetRootLocality(false)
+	})
+	prevGraph := packGraphOrder.Load()
+	SetPackGraphOrder(true)
+	t.Cleanup(func() { SetPackGraphOrder(prevGraph) })
+
+	fb, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+
+	// Track blocks and child lists as a Volume would.
+	l := newLiveSet()
+	childLists := make(map[string][]*block.BlockRef)
+	putWithRefs := func(data string, refs []*block.BlockRef) *block.BlockRef {
+		ref, err := block.BuildBlockRef([]byte(data), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.PutBlockBatch(ctx, []*block.PutBatchEntry{{
+			Ref:       ref,
+			Data:      []byte(data),
+			Refs:      refs,
+			RefsKnown: true,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		k := ref.MarshalString()
+		l.data[k] = data
+		l.refs[k] = ref
+		childLists[k] = refs
+		return ref
+	}
+	s.SetChildListFunc(func(_ context.Context, ref *block.BlockRef) ([]*block.BlockRef, block.RefsSource, error) {
+		kids, ok := childLists[ref.MarshalString()]
+		if !ok {
+			return nil, block.RefsUnknown, nil
+		}
+		return kids, block.RefsAsserted, nil
+	})
+
+	// Write 3 subtrees in 3 separate commits (3 packs), then a new root in a 4th pack.
+	leaf1 := putWithRefs("leaf-1-payload-padding", nil)
+	mid1 := putWithRefs("mid-1-structure-node", []*block.BlockRef{leaf1})
+	leaf2 := putWithRefs("leaf-2-payload-padding", nil)
+	mid2 := putWithRefs("mid-2-structure-node", []*block.BlockRef{leaf2})
+	leaf3 := putWithRefs("leaf-3-payload-padding", nil)
+	mid3 := putWithRefs("mid-3-structure-node", []*block.BlockRef{leaf3})
+	root := putWithRefs("root-structure-node", []*block.BlockRef{mid1, mid2, mid3})
+
+	// Verify the root's delta pack seeded spread == 3 on upload.
+	var rootPackID string
+	if err := s.index.readRows(ctx, []*block.BlockRef{root}, func(_ int, v hashValue) {
+		rootPackID, _ = s.index.soleOwner(v.num)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows := liveRows(t, s)
+	if rows[rootPackID].spread != 3 {
+		t.Fatalf("delta pack %s seeded spread = %d, want 3", rootPackID, rows[rootPackID].spread)
+	}
+
+	// Verify recount preserves spread == 3.
+	recountRound(t, s, l)
+	rows = liveRows(t, s)
+	if rows[rootPackID].spread != 3 {
+		t.Fatalf("delta pack %s recounted spread = %d, want 3", rootPackID, rows[rootPackID].spread)
+	}
+
+	// Enable root locality and run one continuous step.
+	SetRootLocality(true)
+	if err := s.continuousStep(ctx, l.live, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// All 4 structure blocks (root, mid1, mid2, mid3) must now live in ONE pack.
+	structRefs := []*block.BlockRef{root, mid1, mid2, mid3}
+	structPacks := make(map[uint32]struct{})
+	if err := s.index.readRows(ctx, structRefs, func(_ int, v hashValue) {
+		structPacks[v.num] = struct{}{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(structPacks) != 1 {
+		t.Fatalf("structure blocks span %d packs after regroup, want 1", len(structPacks))
+	}
+
+	// Leaves must NOT have been copied into the regrouped structure pack.
+	var regroupPackNum uint32
+	for p := range structPacks {
+		regroupPackNum = p
+	}
+	if err := s.index.readRows(ctx, []*block.BlockRef{leaf1, leaf2, leaf3}, func(i int, v hashValue) {
+		if v.num == regroupPackNum {
+			t.Fatalf("leaf %d was unexpectedly copied into regrouped structure pack", i)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// On a fresh restored PackStore, walking the tree's structure via
+	// block.WalkGraph must take 1 bucket GET because writer.PackGraph laid out
+	// the structure contiguously with reach.
+	s.Close()
+	restored := continuousStore(t, client, kv)
+	defer restored.Close()
+	if err := restored.Preload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var gets atomic.Int64
+	fb.before = func(r *http.Request) {
+		if r.Method == http.MethodGet {
+			gets.Add(1)
+		}
+	}
+	visited := 0
+	err := block.WalkGraph(ctx, restored, []*block.BlockRef{root}, 16, func(ref *block.BlockRef, sb *block.StoredBlock) error {
+		if sb == nil || string(sb.Data) != l.data[ref.MarshalString()] {
+			t.Fatalf("restored walk read of %s failed: sb=%v", ref.MarshalString(), sb)
+		}
+		visited++
+		if bytes.HasPrefix(sb.Data, []byte("mid-")) {
+			return block.ErrSkipRefs
+		}
+		return nil
+	})
+	if err != nil || visited != 4 {
+		t.Fatalf("restored structure walk visited=%d/4 err=%v", visited, err)
+	}
+	if got := gets.Load(); got != 1 {
+		t.Fatalf("restored structure walk took %d GETs, want 1", got)
+	}
+}
+
+// TestContinuousCleanerEvictionSafety verifies Phase 5: ConfirmsDurable holds
+// without KeepPacks in ReclaimContinuous mode, ConfirmDurable is false for
+// retiring and quarantined packs, and evicting confirmed-durable local copies
+// during continuous retire/copy/quarantine/purge cycles never loses a block.
+func TestContinuousCleanerEvictionSafety(t *testing.T) {
+	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimOff)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := NewPackStore(logrus.NewEntry(logrus.New()), client, "bucket", "p/", &PackStoreOptions{
+		KeepPacks:  false,
+		Index:      kv,
+		SoleWriter: true,
+	})
+	defer s.Close()
+	s.cleaner.policy.minAge = 0
+	s.cleaner.retireDwell = time.Hour
+	s.cleaner.purgeRetention = time.Hour
+	s.cleaner.minReqInterval = 0
+
+	// Without KeepPacks, ConfirmsDurable is false in off/fenced and true in continuous.
+	if s.ConfirmsDurable() {
+		t.Fatal("ConfirmsDurable must be false in ReclaimOff without KeepPacks")
+	}
+	SetReclaimMode(ReclaimFenced)
+	if s.ConfirmsDurable() {
+		t.Fatal("ConfirmsDurable must be false in ReclaimFenced without KeepPacks")
+	}
+	SetReclaimMode(ReclaimContinuous)
+	if !s.ConfirmsDurable() {
+		t.Fatal("ConfirmsDurable must be true in ReclaimContinuous without KeepPacks")
+	}
+
+	// Write two packs and mirror them in a local cache.
+	l := newLiveSet()
+	local := make(map[string]string)
+	putMirrored := func(tag string, n int) []*block.BlockRef {
+		refs := l.put(ctx, t, s, churnDatas(tag, n, 200)...)
+		for _, r := range refs {
+			k := r.MarshalString()
+			local[k] = l.data[k]
+		}
+		return refs
+	}
+	a := putMirrored("evict-a", 8)
+	b := putMirrored("evict-b", 8)
+
+	// Evict confirmed-durable local copies helper.
+	evictConfirmed := func(refs []*block.BlockRef) int {
+		if !s.ConfirmsDurable() {
+			return 0
+		}
+		ok, err := s.ConfirmDurable(ctx, refs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evicted := 0
+		for i, ref := range refs {
+			if ok[i] {
+				delete(local, ref.MarshalString())
+				evicted++
+			}
+		}
+		return evicted
+	}
+
+	// Free half of pack A (removing from local store) and retire it.
+	l.free(a[:4]...)
+	for _, r := range a[:4] {
+		delete(local, r.MarshalString())
+	}
+	s.ObserveRemoved(a[:4])
+	if err := s.drainRemoved(ctx, l.live); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	if err := s.continuousStep(ctx, l.live, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	// While pack A is retiring, ConfirmDurable must return false for its live blocks
+	// and true for pack B's blocks.
+	if n := evictConfirmed(a[4:]); n != 0 {
+		t.Fatalf("evicted %d blocks from retiring pack A, want 0", n)
+	}
+	if n := evictConfirmed(b); n != len(b) {
+		t.Fatalf("evicted %d of %d blocks from registered pack B", n, len(b))
+	}
+
+	// After dwell, pack A's live blocks are copied to a new registered pack and A is quarantined.
+	t1 := t0.Add(2 * time.Hour)
+	if err := s.continuousStep(ctx, l.live, t1); err != nil {
+		t.Fatal(err)
+	}
+	// Now pack A's surviving blocks are in the new registered output pack, so ConfirmDurable is true!
+	if n := evictConfirmed(a[4:]); n != len(a[4:]) {
+		t.Fatalf("evicted %d of %d surviving blocks after copy to registered pack", n, len(a[4:]))
+	}
+	if len(local) != 0 {
+		t.Fatalf("expected all live local copies evicted after durable confirmation, %d left", len(local))
+	}
+
+	// Purge quarantined pack A after retention; every tracked block must still read from remote.
+	t2 := t1.Add(2 * time.Hour)
+	if err := s.continuousStep(ctx, l.live, t2); err != nil {
+		t.Fatal(err)
+	}
+	assertAllLiveReadable(t, s, l)
 }

@@ -649,6 +649,12 @@ func putPackRows(ctx context.Context, tx kvtx.Tx, entry *packfile.PackfileEntry,
 // row that is wrong anyway costs one range read and the lookup through the pack
 // readers, never a wrong block.
 func (x *packIndex) addWritten(ctx context.Context, entry *packfile.PackfileEntry, keys [][]byte, tail []byte) error {
+	return x.addWrittenSpread(ctx, entry, keys, tail, 0)
+}
+
+// addWrittenSpread is addWritten with a precomputed spread hint for the pack's
+// seeded l/ row.
+func (x *packIndex) addWrittenSpread(ctx context.Context, entry *packfile.PackfileEntry, keys [][]byte, tail []byte, spread uint32) error {
 	// Number the pack, or keep the number of an earlier attempt that failed,
 	// so its durable rows stay right.
 	x.mtx.Lock()
@@ -667,7 +673,7 @@ func (x *packIndex) addWritten(ctx context.Context, entry *packfile.PackfileEntr
 
 	// Write the slices, the rows and the seeded l/ row with the first and the
 	// marker with the last.
-	seed := seedLiveRow(entry, len(keys), extents, time.Now())
+	seed := seedLiveRow(entry, len(keys), extents, time.Now(), spread)
 	for start := 0; start == 0 || start < len(keys); start += indexBatchKeys {
 		end := min(start+indexBatchKeys, len(keys))
 		stored := row
