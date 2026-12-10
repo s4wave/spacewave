@@ -17,6 +17,7 @@ import (
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
 	s4wave_scene_capture "github.com/s4wave/spacewave/sdk/scene/capture"
 	s4wave_terminal "github.com/s4wave/spacewave/sdk/terminal"
+	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 )
 
@@ -31,6 +32,7 @@ var Types = slices.Concat(
 	s4wave_flowgraph.FlowgraphTypes,
 	s4wave_org.OrgTypes,
 	s4wave_terminal.TerminalTypes,
+	s4wave_timeline.TimelineTypes,
 	s4wave_camera.CameraTypes,
 	s4wave_scene.SceneTypes,
 	s4wave_scene_capture.CaptureTypes,

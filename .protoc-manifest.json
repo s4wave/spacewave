@@ -5235,6 +5235,28 @@
             "sdk/testbed/testbed.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/timeline": {
+          "hash": "b011d35600975d9a94a339fca1644a94fc38a2ad8ea4436c08ef0f79e19a3095",
+          "generatedFiles": [
+            "sdk/timeline/timeline.pb.go",
+            "sdk/timeline/timeline.pb.ts",
+            "sdk/timeline/timeline_typeid.pb.go",
+            "sdk/timeline/timeline_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/timeline.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/runner": {
+          "hash": "e7f78d66c9723ce1e32a013cb6e7761483a40632d33144be923e56310d5d0e01",
+          "generatedFiles": [
+            "sdk/timeline/runner/runner.pb.go",
+            "sdk/timeline/runner/runner.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/runner/runner.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/timeseries": {
           "hash": "b972baa2c9d00d4f68d7fcccb43b0e69ba914a137058e162f1c8d15f2a390c39",
           "generatedFiles": [

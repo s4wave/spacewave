@@ -13,6 +13,32 @@ const PictureTrackPortTypeID = "track/picture"
 // track, the live poses of a set of SpatialFrames.
 const PoseTrackPortTypeID = "track/pose"
 
+// ClockTrackPortTypeID is the data contract of a port that carries a timeline
+// clock track and Bifrost RTT clock synchronization.
+const ClockTrackPortTypeID = "track/clock"
+
+// AudioTrackPortTypeID is the data contract of a port that carries a timed
+// audio track.
+const AudioTrackPortTypeID = "track/audio"
+
+// ControlTrackPortTypeID is the data contract of a port that carries a
+// continuous control curve or actuator parameter track.
+const ControlTrackPortTypeID = "track/control"
+
+// SignalTrackPortTypeID is the data contract of a port that carries discrete
+// cue and trigger signal events.
+const SignalTrackPortTypeID = "track/signal"
+
+// TrackPortTypeIDs lists all built-in Flowgraph track port type IDs.
+var TrackPortTypeIDs = []string{
+	PictureTrackPortTypeID,
+	PoseTrackPortTypeID,
+	ClockTrackPortTypeID,
+	AudioTrackPortTypeID,
+	ControlTrackPortTypeID,
+	SignalTrackPortTypeID,
+}
+
 // TrackInput is one connection that arrives at a node's track input port.
 type TrackInput struct {
 	// ConnectionID is the graph-local ID of the connection.

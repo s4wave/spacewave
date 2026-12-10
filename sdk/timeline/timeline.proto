@@ -1,0 +1,366 @@
+syntax = "proto3";
+package s4wave.timeline;
+
+import "google/protobuf/timestamp.proto";
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/sdk/scene/scene.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline;s4wave_timeline";
+
+// Timeline is the world-block state of a spatial timeline: its SMPTE timebase,
+// ordered segments (with optional operator gates), typed tracks carrying clips
+// and 3D motion curves, safety bounds, and optional beat markers.
+message Timeline {
+  option (typeid.id) = "spacewave/timeline";
+
+  // Name is the display name for this Timeline.
+  string name = 1;
+  // Timebase defines the SMPTE frame rate and drop-frame mode.
+  SmpteTimebase timebase = 2;
+  // Segments are the sequential sections of the timeline, each with a unique
+  // id and an optional operator gate.
+  repeated Segment segments = 3;
+  // Tracks are the typed output tracks (audio, control, signal, spatial), each
+  // with a unique id.
+  repeated Track tracks = 4;
+  // SafetyBounds constrains physical motion and watchdog timeouts for live
+  // execution.
+  SafetyBounds safety_bounds = 5;
+  // BeatMarkers are optional musical tempo/bar markers along the timeline.
+  repeated BeatMarker beat_markers = 6;
+  // CreatedAt is when this Timeline object was created.
+  .google.protobuf.Timestamp created_at = 7;
+  // UpdatedAt is when this Timeline object was last updated.
+  .google.protobuf.Timestamp updated_at = 8;
+}
+
+// SmpteTimebase defines a rational SMPTE frame rate (fps_num / fps_den) and
+// whether drop-frame timecode counting is active (e.g. 30000/1001 drop-frame).
+message SmpteTimebase {
+  // FpsNum is the frame-rate numerator (e.g. 24, 25, 30, 30000, 60).
+  uint32 fps_num = 1;
+  // FpsDen is the frame-rate denominator (e.g. 1 or 1001).
+  uint32 fps_den = 2;
+  // DropFrame enables SMPTE drop-frame timecode formatting.
+  bool drop_frame = 3;
+  // EpochNs is an optional starting timecode offset in nanoseconds.
+  uint64 epoch_ns = 4;
+}
+
+// SegmentGateMode selects how the runner transitions into a segment.
+enum SegmentGateMode {
+  // SEGMENT_GATE_MODE_UNKNOWN is the unset gate mode.
+  SEGMENT_GATE_MODE_UNKNOWN = 0;
+  // SEGMENT_GATE_MODE_AUTO advances into the segment automatically.
+  SEGMENT_GATE_MODE_AUTO = 1;
+  // SEGMENT_GATE_MODE_WAIT_OPERATOR holds at the segment start until an
+  // operator issues GO.
+  SEGMENT_GATE_MODE_WAIT_OPERATOR = 2;
+}
+
+// Segment is a named section of the timeline with an optional operator gate.
+message Segment {
+  // Id uniquely identifies this segment within the Timeline.
+  string id = 1;
+  // Name is the human-readable segment title.
+  string name = 2;
+  // StartNs is the segment start offset from timeline zero, in nanoseconds.
+  uint64 start_ns = 3;
+  // DurationNs is the segment length in nanoseconds.
+  uint64 duration_ns = 4;
+  // GateMode decides whether playback continues automatically or holds for an
+  // operator GO at start_ns.
+  SegmentGateMode gate_mode = 5;
+  // GateLabel is the optional operator prompt shown while holding at the gate.
+  string gate_label = 6;
+}
+
+// TrackKind identifies the media or control domain a Track carries.
+enum TrackKind {
+  // TRACK_KIND_UNKNOWN is the unset track kind.
+  TRACK_KIND_UNKNOWN = 0;
+  // TRACK_KIND_AUDIO carries audio clips on track/audio ports.
+  TRACK_KIND_AUDIO = 1;
+  // TRACK_KIND_CONTROL carries parameter/actuator curves on track/control ports.
+  TRACK_KIND_CONTROL = 2;
+  // TRACK_KIND_SIGNAL carries discrete cues/events on track/signal ports.
+  TRACK_KIND_SIGNAL = 3;
+  // TRACK_KIND_SPATIAL carries 3D motion curves on track/pose ports.
+  TRACK_KIND_SPATIAL = 4;
+}
+
+// Track is one typed lane of clips on a Timeline.
+message Track {
+  // Id uniquely identifies this track within the Timeline.
+  string id = 1;
+  // Name is the display name of the track.
+  string name = 2;
+  // Kind determines which clip body variant this track accepts.
+  TrackKind kind = 3;
+  // TargetObjectKey optionally names the World object (such as a SpatialFrame
+  // or device target) driven by this track.
+  string target_object_key = 4;
+  // PortName optionally names the Flowgraph output port carrying this track.
+  string port_name = 5;
+  // Muted silences output from this track during playback.
+  bool muted = 6;
+  // Clips are the timed items scheduled on this track, each with a unique id.
+  repeated Clip clips = 7;
+}
+
+// Clip is a timed item on a Track. Its body variant must match the track kind.
+message Clip {
+  // Id uniquely identifies this clip within its Track.
+  string id = 1;
+  // Name is the display name of the clip.
+  string name = 2;
+  // StartNs is the clip start offset from timeline zero, in nanoseconds.
+  uint64 start_ns = 3;
+  // DurationNs is the clip duration in nanoseconds.
+  uint64 duration_ns = 4;
+  // Body holds the typed clip payload matching the enclosing Track's kind.
+  oneof body {
+    // Audio holds an audio clip payload.
+    AudioClip audio = 5;
+    // Control holds a control curve clip payload.
+    ControlClip control = 6;
+    // Signal holds a discrete cue/signal clip payload.
+    SignalClip signal = 7;
+    // Spatial holds a 3D motion curve clip payload.
+    SpatialClip spatial = 8;
+  }
+}
+
+// AudioClip references an audio asset stored in a UnixFS object.
+message AudioClip {
+  // ObjectKey is the UnixFS object holding the audio file.
+  string object_key = 1;
+  // Path is the audio file path within the UnixFS object.
+  string path = 2;
+  // GainDb is the playback gain in decibels.
+  double gain_db = 3;
+  // TrimStartNs is the starting offset into the source audio in nanoseconds.
+  uint64 trim_start_ns = 4;
+  // SampleRateHz is the nominal sample rate in Hertz (e.g. 48000).
+  uint32 sample_rate_hz = 5;
+  // Channels is the channel count (e.g. 1 for mono, 2 for stereo).
+  uint32 channels = 6;
+}
+
+// CurveInterpolation selects how values between keyframes are interpolated.
+enum CurveInterpolation {
+  // CURVE_INTERPOLATION_UNKNOWN is the unset interpolation mode.
+  CURVE_INTERPOLATION_UNKNOWN = 0;
+  // CURVE_INTERPOLATION_STEP holds the previous keyframe value until the next.
+  CURVE_INTERPOLATION_STEP = 1;
+  // CURVE_INTERPOLATION_LINEAR interpolates linearly between keyframes.
+  CURVE_INTERPOLATION_LINEAR = 2;
+  // CURVE_INTERPOLATION_CUBIC_BEZIER interpolates with cubic Bezier tangents.
+  CURVE_INTERPOLATION_CUBIC_BEZIER = 3;
+  // CURVE_INTERPOLATION_SLERP uses spherical linear interpolation for rotations.
+  CURVE_INTERPOLATION_SLERP = 4;
+}
+
+// ControlKeyframe is one scalar sample on a control curve.
+message ControlKeyframe {
+  // OffsetNs is the keyframe offset from the clip start, in nanoseconds.
+  uint64 offset_ns = 1;
+  // Value is the scalar control value at offset_ns.
+  double value = 2;
+  // Interpolation selects how the segment leaving this keyframe interpolates.
+  CurveInterpolation interpolation = 3;
+}
+
+// ControlClip drives a named control channel with scalar keyframes.
+message ControlClip {
+  // Channel identifies the target control parameter or actuator channel.
+  string channel = 1;
+  // Keyframes are ordered by non-decreasing offset_ns within the clip.
+  repeated ControlKeyframe keyframes = 2;
+}
+
+// SignalClip emits a discrete named cue or event payload at clip start.
+message SignalClip {
+  // CueId identifies the cue or signal event.
+  string cue_id = 1;
+  // Payload carries an optional opaque event payload.
+  bytes payload = 2;
+}
+
+// MotionKeyframe3D is one 3D pose keyframe along a MotionCurve3D.
+message MotionKeyframe3D {
+  // OffsetNs is the keyframe offset from the clip start, in nanoseconds.
+  uint64 offset_ns = 1;
+  // Transform is the target 3D pose at offset_ns.
+  .s4wave.scene.Transform transform = 2;
+  // Interpolation selects how position/orientation interpolates after this key.
+  CurveInterpolation interpolation = 3;
+  // TangentIn is the optional incoming cubic Bezier position tangent.
+  .s4wave.scene.Vec3 tangent_in = 4;
+  // TangentOut is the optional outgoing cubic Bezier position tangent.
+  .s4wave.scene.Vec3 tangent_out = 5;
+}
+
+// MotionCurve3D is an ordered sequence of 3D pose keyframes.
+message MotionCurve3D {
+  // Keyframes are ordered by non-decreasing offset_ns within the clip.
+  repeated MotionKeyframe3D keyframes = 1;
+}
+
+// SpatialClip animates a SpatialFrame along a 3D motion curve.
+message SpatialClip {
+  // FrameKey is the World object key of the SpatialFrame to animate.
+  string frame_key = 1;
+  // Curve is the 3D motion curve evaluated over the clip's duration.
+  MotionCurve3D curve = 2;
+}
+
+// SafetyBounds constrains spatial envelopes, velocities, accelerations, and
+// watchdog timeouts for armed/running execution.
+message SafetyBounds {
+  // MinPosition is the lower corner of the permitted 3D workspace box in meters.
+  .s4wave.scene.Vec3 min_position = 1;
+  // MaxPosition is the upper corner of the permitted 3D workspace box in meters.
+  .s4wave.scene.Vec3 max_position = 2;
+  // MaxLinearSpeedMps is the maximum linear speed in meters per second.
+  double max_linear_speed_mps = 3;
+  // MaxAngularSpeedRadps is the maximum angular speed in radians per second.
+  double max_angular_speed_radps = 4;
+  // MaxLinearAccelMps2 is the maximum linear acceleration in meters per second
+  // squared.
+  double max_linear_accel_mps2 = 5;
+  // HeartbeatTimeoutMs is the maximum gap between clock/operator heartbeats
+  // before latching ESTOP.
+  uint64 heartbeat_timeout_ms = 6;
+}
+
+// BeatMarker marks a musical bar/beat and tempo at a timeline position.
+message BeatMarker {
+  // TimeNs is the marker offset from timeline zero, in nanoseconds.
+  uint64 time_ns = 1;
+  // Bar is the 1-based musical bar number.
+  uint32 bar = 2;
+  // Beat is the 1-based beat within the bar.
+  uint32 beat = 3;
+  // Bpm is the tempo in beats per minute at this marker.
+  double bpm = 4;
+  // Label is an optional section or rehearsal mark label.
+  string label = 5;
+}
+
+// CreateTimelineOp creates a new spacewave/timeline World object.
+message CreateTimelineOp {
+  option (typeid.id) = "spacewave/timeline/create";
+
+  // ObjectKey is the World key to create the Timeline at.
+  string object_key = 1;
+  // Name is the display name for the Timeline.
+  string name = 2;
+  // Timebase is the SMPTE timebase for the Timeline.
+  SmpteTimebase timebase = 3;
+  // SafetyBounds optionally sets initial safety bounds on creation.
+  SafetyBounds safety_bounds = 4;
+  // Timestamp is the creation timestamp.
+  .google.protobuf.Timestamp timestamp = 5;
+}
+
+// PutSegmentOp adds a Segment to a Timeline or replaces the one with the same
+// id in place.
+message PutSegmentOp {
+  option (typeid.id) = "spacewave/timeline/put-segment";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // Segment is the segment to insert or replace.
+  Segment segment = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// DeleteSegmentOp removes a Segment by id from a Timeline.
+message DeleteSegmentOp {
+  option (typeid.id) = "spacewave/timeline/delete-segment";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // SegmentId is the id of the segment to remove.
+  string segment_id = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// PutTrackOp adds a Track to a Timeline or replaces the one with the same id.
+message PutTrackOp {
+  option (typeid.id) = "spacewave/timeline/put-track";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // Track is the track to insert or replace.
+  Track track = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// DeleteTrackOp removes a Track by id from a Timeline.
+message DeleteTrackOp {
+  option (typeid.id) = "spacewave/timeline/delete-track";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // TrackId is the id of the track to remove.
+  string track_id = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// PutClipOp adds a Clip to a Track or replaces the clip with the same id.
+message PutClipOp {
+  option (typeid.id) = "spacewave/timeline/put-clip";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // TrackId is the id of the track holding the clip.
+  string track_id = 2;
+  // Clip is the clip to insert or replace.
+  Clip clip = 3;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 4;
+}
+
+// DeleteClipOp removes a Clip by id from a Track.
+message DeleteClipOp {
+  option (typeid.id) = "spacewave/timeline/delete-clip";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // TrackId is the id of the track holding the clip.
+  string track_id = 2;
+  // ClipId is the id of the clip to remove.
+  string clip_id = 3;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 4;
+}
+
+// SetSafetyBoundsOp sets or clears SafetyBounds on a Timeline.
+message SetSafetyBoundsOp {
+  option (typeid.id) = "spacewave/timeline/set-safety-bounds";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // SafetyBounds is the new bounds, or unset to clear them.
+  SafetyBounds safety_bounds = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
+
+// PutBeatMarkersOp replaces the optional beat markers on a Timeline.
+message PutBeatMarkersOp {
+  option (typeid.id) = "spacewave/timeline/put-beat-markers";
+
+  // ObjectKey is the Timeline object key.
+  string object_key = 1;
+  // BeatMarkers is the ordered list of beat markers.
+  repeated BeatMarker beat_markers = 2;
+  // Timestamp is the update timestamp.
+  .google.protobuf.Timestamp timestamp = 3;
+}
