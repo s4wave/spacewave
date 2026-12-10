@@ -284,7 +284,7 @@ func (a *ProviderAccount) runBackupOnEngine(
 	defer release()
 
 	// Run passes until one pins its checkpoint.
-	prefix := spaceBackupPrefix(conf.GetSpaceId())
+	prefix := space_backup.SpacePrefix(conf.GetSpaceId())
 	for try := 1; ; try++ {
 		// Snapshot the checkpoint's roots.
 		head, _ := be.GetBackupHead()
@@ -347,12 +347,6 @@ func (a *ProviderAccount) runBackupOnEngine(
 			State:       &account_settings.SpaceBackupState_UpToDate{UpToDate: info},
 		}, nil
 	}
-}
-
-// spaceBackupPrefix returns the folder path, below the backend's root folder,
-// of a Space's backup.
-func spaceBackupPrefix(spaceID string) string {
-	return "space-backups/" + spaceID + "/"
 }
 
 // openBackupTarget returns the opener of a backup's append-only pack store
