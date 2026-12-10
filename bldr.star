@@ -374,6 +374,23 @@ manifest("spacewave-core",
     config=spacewave_core_config(),
 )
 
+manifest("spacewave-core-proxy",
+    builder="bldr/plugin/compiler/go",
+    rev=1,
+    config={
+        "goPkgs": ["./core/resource/proxy"],
+        "configSet": {
+            "resource-proxy": config_entry("resource/proxy", 1),
+        },
+        "hostConfigSet": {
+            "fetch-manifest-via-spacewave-core-proxy": config_entry(
+                "bldr/manifest/fetch/plugin", 1,
+                {"pluginId": "spacewave-core-proxy"},
+            ),
+        },
+    },
+)
+
 manifest("spacewave-debug",
     builder="bldr/plugin/compiler/go",
     rev=2,
