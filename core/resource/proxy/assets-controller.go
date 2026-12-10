@@ -4,6 +4,7 @@ package proxy
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
@@ -15,6 +16,7 @@ import (
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 	unixfs_rpc_client "github.com/s4wave/spacewave/db/unixfs/rpc/client"
 	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
+	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	"github.com/sirupsen/logrus"
 )
 
@@ -28,6 +30,10 @@ type PluginAssetsController struct {
 	target RuntimeTarget
 	// localPlugins lists plugin IDs owned by the local devtool scheduler.
 	localPlugins map[string]struct{}
+	// spaceCacheMtx guards spaceCache mapping unixfsID -> winning Space ID.
+	spaceCacheMtx sync.RWMutex
+	// spaceCache remembers which daemon Space owns each plugin unixfsID.
+	spaceCache map[string]string
 }
 
 // NewPluginAssetsController constructs a controller that forwards non-local
@@ -50,6 +56,7 @@ func NewPluginAssetsController(
 		le:           le,
 		target:       target,
 		localPlugins: local,
+		spaceCache:   make(map[string]string),
 	}, nil
 }
 
@@ -145,52 +152,55 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		return nil, nil, errors.Wrapf(err, "list daemon spaces for %s", unixfsID)
 	}
 
-	// Probe each Space's World for the requested plugin-assets or plugin-dist key.
-	var lastErr error
+	// Try the cached Space first for instant hit on repeated asset requests.
+	c.spaceCacheMtx.RLock()
+	cachedSpaceID := c.spaceCache[unixfsID]
+	c.spaceCacheMtx.RUnlock()
+	if cachedSpaceID != "" {
+		if fsHandle, cleanup, err := c.openFromSpace(ctx, ctx, dClient, sess, cachedSpaceID, unixfsID, released); err == nil {
+			return fsHandle, cleanup, nil
+		}
+	}
+
+	// Probe all Spaces concurrently so a Space that does not host unixfsID cannot
+	// block waiting on AccessUnixFS ahead of the Space that does.
+	type probeResult struct {
+		spaceID string
+		handle  *unixfs.FSHandle
+		cleanup func()
+		err     error
+	}
+	probeCtx, cancelProbes := context.WithCancel(ctx)
+	defer cancelProbes()
+	results := make(chan probeResult, len(spaces))
+	launched := 0
 	for _, sp := range spaces {
 		spaceID := sp.GetEntry().GetRef().GetProviderResourceRef().GetId()
-		if spaceID == "" {
+		if spaceID == "" || spaceID == cachedSpaceID {
 			continue
 		}
-		spaceSvc, relSpace, err := s4wave_mount.Space(ctx, dClient.Resources(), sess, spaceID)
-		if err != nil {
-			lastErr = err
-			continue
+		launched++
+		go func(sid string) {
+			// Probe one Space under probeCtx while binding any winning FSHandle to ctx.
+			h, cl, probeErr := c.openFromSpace(probeCtx, ctx, dClient, sess, sid, unixfsID, released)
+			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
+		}(spaceID)
+	}
+
+	// Take the first successful Space and cancel remaining probes immediately.
+	var lastErr error
+	for range launched {
+		res := <-results
+		if res.err == nil && res.handle != nil {
+			cancelProbes()
+			c.spaceCacheMtx.Lock()
+			c.spaceCache[unixfsID] = res.spaceID
+			c.spaceCacheMtx.Unlock()
+			return res.handle, res.cleanup, nil
 		}
-		engine, err := s4wave_mount.WorldEngine(ctx, dClient.Resources(), spaceSvc)
-		if err != nil {
-			relSpace()
-			lastErr = err
-			continue
+		if res.err != nil {
+			lastErr = res.err
 		}
-		resRef, fsRPCClient, err := s4wave_mount.TypedObject(ctx, dClient.Resources(), engine, unixfsID)
-		if err != nil {
-			engine.Release()
-			relSpace()
-			lastErr = err
-			continue
-		}
-		fsHandle, err := unixfs_rpc_client.BuildFSHandle(ctx, unixfs_rpc.NewSRPCFSCursorServiceClient(fsRPCClient))
-		if err != nil {
-			resRef.Release()
-			engine.Release()
-			relSpace()
-			lastErr = err
-			continue
-		}
-		if released != nil {
-			fsHandle.AddReleaseCallback(released)
-		}
-		cleanup := func() {
-			// Release the filesystem handle and daemon session resources in reverse order.
-			fsHandle.Release()
-			resRef.Release()
-			engine.Release()
-			relSpace()
-			sess.Release()
-			dClient.Close()
-		}
-		return fsHandle, cleanup, nil
 	}
 
 	// Clean up daemon resources when no Space held the requested plugin filesystem.
@@ -200,6 +210,56 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		return nil, nil, errors.Wrapf(lastErr, "plugin filesystem %s not found in daemon spaces", unixfsID)
 	}
 	return nil, nil, errors.Errorf("plugin filesystem %s not found in daemon spaces", unixfsID)
+}
+
+// openFromSpace opens unixfsID from a single daemon Space and binds cleanup to its FSHandle.
+func (c *PluginAssetsController) openFromSpace(
+	probeCtx context.Context,
+	handleCtx context.Context,
+	dClient *daemon.Client,
+	sess *s4wave_session.Session,
+	spaceID string,
+	unixfsID string,
+	released func(),
+) (*unixfs.FSHandle, func(), error) {
+	// Mount the Space and its World engine, then resolve unixfsID via TypedObject.
+	spaceSvc, relSpace, err := s4wave_mount.Space(probeCtx, dClient.Resources(), sess, spaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	engine, err := s4wave_mount.WorldEngine(probeCtx, dClient.Resources(), spaceSvc)
+	if err != nil {
+		relSpace()
+		return nil, nil, err
+	}
+	resRef, fsRPCClient, err := s4wave_mount.TypedObject(probeCtx, dClient.Resources(), engine, unixfsID)
+	if err != nil {
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+
+	// Build the remote UnixFS handle bound to handleCtx and wire full cleanup.
+	fsHandle, err := unixfs_rpc_client.BuildFSHandle(handleCtx, unixfs_rpc.NewSRPCFSCursorServiceClient(fsRPCClient))
+	if err != nil {
+		resRef.Release()
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+	if released != nil {
+		fsHandle.AddReleaseCallback(released)
+	}
+	cleanup := func() {
+		// Release the filesystem handle and daemon session resources in reverse order.
+		fsHandle.Release()
+		resRef.Release()
+		engine.Release()
+		relSpace()
+		sess.Release()
+		dClient.Close()
+	}
+	return fsHandle, cleanup, nil
 }
 
 // _ is a type assertion.
