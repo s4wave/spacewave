@@ -2,7 +2,6 @@ package object_rpc_client
 
 import (
 	"context"
-	"errors"
 
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -45,9 +44,9 @@ func (s *ObjectStore) DeleteObjectStore(ctx context.Context, id string) error {
 		return err
 	}
 
-	// Surface a service-level deletion error.
+	// Surface a service-level deletion error with its remote identities.
 	if errStr := resp.GetError(); errStr != "" {
-		return errors.New(errStr)
+		return srpc.NewRemoteError(errStr, resp.GetErrorCodes()...)
 	}
 	return nil
 }

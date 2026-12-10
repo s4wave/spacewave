@@ -4,6 +4,8 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import type { ErrorCode } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
+import { ErrorCode_Enum } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
 
 /**
  * DeleteObjectStoreRequest requests to remove an object store and all contents.
@@ -34,10 +36,19 @@ export interface DeleteObjectStoreResponse {
    * Will be empty if the store did not exist.
    */
   error?: string
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const DeleteObjectStoreResponse: MessageType<DeleteObjectStoreResponse> =
   /* @__PURE__ */ createMessageType<DeleteObjectStoreResponse>(
     'object.rpc.DeleteObjectStoreResponse',
-    () => [[1, 'error', 9]],
+    () => [
+      [1, 'error', 9],
+      [2, 'error_codes', 14, 3, ErrorCode_Enum],
+    ],
   )
