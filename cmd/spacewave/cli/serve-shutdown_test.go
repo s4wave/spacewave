@@ -53,7 +53,7 @@ func TestServeDaemonListenerDesktopQuitAckCompletesBeforeDrain(t *testing.T) {
 	// Serve until the fake desktop Quit handler closes admission.
 	finished := make(chan error, 1)
 	go func() {
-		finished <- serveDaemonListener(serveCtx, serveCancel, lis, srpc.NewServer(mux), controlHandler, nil)
+		finished <- serveDaemonListener(serveCtx, serveCancel, lis, srpc.NewServer(mux), controlHandler, nil, nil)
 	}()
 
 	// Read the reply after admission closes, then release the requesting socket.
@@ -121,7 +121,7 @@ func startDaemonListenerWithPolicy(
 	// Serve the daemon listener and return its wait function.
 	serveErrCh := make(chan error, 1)
 	go func() {
-		serveErrCh <- serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil)
+		serveErrCh <- serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil, nil)
 	}()
 	wait = func() error {
 		select {
@@ -193,6 +193,7 @@ func TestServeDaemonListenerWaitsForGrantedRequester(t *testing.T) {
 			lis,
 			srv,
 			controlHandler,
+			nil,
 			nil,
 		)
 	}()
@@ -293,7 +294,7 @@ func TestServeDaemonListenerExternalCancelExitsPromptly(t *testing.T) {
 	// Serve the daemon listener.
 	serveErrCh := make(chan error, 1)
 	go func() {
-		serveErrCh <- serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil)
+		serveErrCh <- serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil, nil)
 	}()
 
 	// Dial the daemon socket.
@@ -330,7 +331,7 @@ func TestServeDaemonListenerAcceptErrorPropagates(t *testing.T) {
 	srv := srpc.NewServer(srpc.NewMux())
 
 	// Require the sentinel accept error.
-	err := serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil)
+	err := serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, nil, nil)
 	if !stderrors.Is(err, sentinel) {
 		t.Fatalf("expected sentinel accept error, got %v", err)
 	}

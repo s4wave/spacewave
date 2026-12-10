@@ -43,14 +43,10 @@ import {
   MoveSessionResponse,
   ParseHashRequest,
   ParseHashResponse,
-  ReclaimRuntimeRequest,
-  ReclaimRuntimeResponse,
   RemoveSpaceRootAliasRequest,
   RemoveSpaceRootAliasResponse,
   ResetSessionByIdxRequest,
   ResetSessionByIdxResponse,
-  RespondToListenerYieldPromptRequest,
-  RespondToListenerYieldPromptResponse,
   StopWebListenerRequest,
   StopWebListenerResponse,
   UnlockSessionByIdxRequest,
@@ -61,10 +57,6 @@ import {
   WatchAllAccountStatusesResponse,
   WatchListenerStatusRequest,
   WatchListenerStatusResponse,
-  WatchListenerYieldPromptsRequest,
-  WatchListenerYieldPromptsResponse,
-  WatchRuntimeHandoffRequest,
-  WatchRuntimeHandoffResponse,
   WatchSessionMetadataRequest,
   WatchSessionMetadataResponse,
   WatchSessionsRequest,
@@ -381,42 +373,6 @@ export const RootResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
-     * @generated from rpc s4wave.root.RootResourceService.WatchListenerYieldPrompts
-     */
-    WatchListenerYieldPrompts: {
-      name: 'WatchListenerYieldPrompts',
-      I: WatchListenerYieldPromptsRequest,
-      O: WatchListenerYieldPromptsResponse,
-      kind: MethodKind.ServerStreaming,
-    },
-    /**
-     * @generated from rpc s4wave.root.RootResourceService.RespondToListenerYieldPrompt
-     */
-    RespondToListenerYieldPrompt: {
-      name: 'RespondToListenerYieldPrompt',
-      I: RespondToListenerYieldPromptRequest,
-      O: RespondToListenerYieldPromptResponse,
-      kind: MethodKind.Unary,
-    },
-    /**
-     * @generated from rpc s4wave.root.RootResourceService.WatchRuntimeHandoff
-     */
-    WatchRuntimeHandoff: {
-      name: 'WatchRuntimeHandoff',
-      I: WatchRuntimeHandoffRequest,
-      O: WatchRuntimeHandoffResponse,
-      kind: MethodKind.ServerStreaming,
-    },
-    /**
-     * @generated from rpc s4wave.root.RootResourceService.ReclaimRuntime
-     */
-    ReclaimRuntime: {
-      name: 'ReclaimRuntime',
-      I: ReclaimRuntimeRequest,
-      O: ReclaimRuntimeResponse,
-      kind: MethodKind.Unary,
-    },
-    /**
      * @generated from rpc s4wave.root.RootResourceService.WatchListenerStatus
      */
     WatchListenerStatus: {
@@ -687,38 +643,6 @@ export interface RootResourceService {
     request: StopWebListenerRequest,
     abortSignal?: AbortSignal,
   ): Promise<StopWebListenerResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchListenerYieldPrompts
-   */
-  WatchListenerYieldPrompts(
-    request: WatchListenerYieldPromptsRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchListenerYieldPromptsResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.RespondToListenerYieldPrompt
-   */
-  RespondToListenerYieldPrompt(
-    request: RespondToListenerYieldPromptRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<RespondToListenerYieldPromptResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchRuntimeHandoff
-   */
-  WatchRuntimeHandoff(
-    request: WatchRuntimeHandoffRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchRuntimeHandoffResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.ReclaimRuntime
-   */
-  ReclaimRuntime(
-    request: ReclaimRuntimeRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<ReclaimRuntimeResponse>
 
   /**
    * @generated from rpc s4wave.root.RootResourceService.WatchListenerStatus
@@ -1022,42 +946,6 @@ export interface RootResourceServiceHandler {
   ): Promise<StopWebListenerResponse>
 
   /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchListenerYieldPrompts
-   */
-  WatchListenerYieldPrompts(
-    request: WatchListenerYieldPromptsRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): MessageStream<WatchListenerYieldPromptsResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.RespondToListenerYieldPrompt
-   */
-  RespondToListenerYieldPrompt(
-    request: RespondToListenerYieldPromptRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): Promise<RespondToListenerYieldPromptResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchRuntimeHandoff
-   */
-  WatchRuntimeHandoff(
-    request: WatchRuntimeHandoffRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): MessageStream<WatchRuntimeHandoffResponse>
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.ReclaimRuntime
-   */
-  ReclaimRuntime(
-    request: ReclaimRuntimeRequest,
-    abortSignal: AbortSignal,
-    context: ServerContext,
-  ): Promise<ReclaimRuntimeResponse>
-
-  /**
    * @generated from rpc s4wave.root.RootResourceService.WatchListenerStatus
    */
   WatchListenerStatus(
@@ -1108,11 +996,6 @@ export class RootResourceServiceClient implements RootResourceService {
     this.AccessWebListener = this.AccessWebListener.bind(this)
     this.WatchWebListeners = this.WatchWebListeners.bind(this)
     this.StopWebListener = this.StopWebListener.bind(this)
-    this.WatchListenerYieldPrompts = this.WatchListenerYieldPrompts.bind(this)
-    this.RespondToListenerYieldPrompt =
-      this.RespondToListenerYieldPrompt.bind(this)
-    this.WatchRuntimeHandoff = this.WatchRuntimeHandoff.bind(this)
-    this.ReclaimRuntime = this.ReclaimRuntime.bind(this)
     this.WatchListenerStatus = this.WatchListenerStatus.bind(this)
   }
   /**
@@ -1657,76 +1540,6 @@ export class RootResourceServiceClient implements RootResourceService {
       abortSignal || undefined,
     )
     return StopWebListenerResponse.fromBinary(result)
-  }
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchListenerYieldPrompts
-   */
-  WatchListenerYieldPrompts(
-    request: WatchListenerYieldPromptsRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchListenerYieldPromptsResponse> {
-    const requestMsg = WatchListenerYieldPromptsRequest.create(request)
-    const result = this.rpc.serverStreamingRequest(
-      this.service,
-      RootResourceServiceDefinition.methods.WatchListenerYieldPrompts.name,
-      WatchListenerYieldPromptsRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return buildDecodeMessageTransform(WatchListenerYieldPromptsResponse)(
-      result,
-    )
-  }
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.RespondToListenerYieldPrompt
-   */
-  async RespondToListenerYieldPrompt(
-    request: RespondToListenerYieldPromptRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<RespondToListenerYieldPromptResponse> {
-    const requestMsg = RespondToListenerYieldPromptRequest.create(request)
-    const result = await this.rpc.request(
-      this.service,
-      RootResourceServiceDefinition.methods.RespondToListenerYieldPrompt.name,
-      RespondToListenerYieldPromptRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return RespondToListenerYieldPromptResponse.fromBinary(result)
-  }
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.WatchRuntimeHandoff
-   */
-  WatchRuntimeHandoff(
-    request: WatchRuntimeHandoffRequest,
-    abortSignal?: AbortSignal,
-  ): MessageStream<WatchRuntimeHandoffResponse> {
-    const requestMsg = WatchRuntimeHandoffRequest.create(request)
-    const result = this.rpc.serverStreamingRequest(
-      this.service,
-      RootResourceServiceDefinition.methods.WatchRuntimeHandoff.name,
-      WatchRuntimeHandoffRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return buildDecodeMessageTransform(WatchRuntimeHandoffResponse)(result)
-  }
-
-  /**
-   * @generated from rpc s4wave.root.RootResourceService.ReclaimRuntime
-   */
-  async ReclaimRuntime(
-    request: ReclaimRuntimeRequest,
-    abortSignal?: AbortSignal,
-  ): Promise<ReclaimRuntimeResponse> {
-    const requestMsg = ReclaimRuntimeRequest.create(request)
-    const result = await this.rpc.request(
-      this.service,
-      RootResourceServiceDefinition.methods.ReclaimRuntime.name,
-      ReclaimRuntimeRequest.toBinary(requestMsg),
-      abortSignal || undefined,
-    )
-    return ReclaimRuntimeResponse.fromBinary(result)
   }
 
   /**

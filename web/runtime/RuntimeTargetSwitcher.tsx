@@ -16,8 +16,14 @@ import { cn } from '@s4wave/web/style/utils.js'
 import {
   EMBEDDED_TARGET,
   availableTargetActions,
+  isExternalTarget,
   parseTargetDisplay,
+  readPlaneLabel,
   selectTargetEvent,
+  type ExternalTarget,
+  type MountedTarget,
+  type MultiTargetUserEvent,
+  type MultiTargetWorkspaceState,
   type RuntimeTarget,
   type RuntimeTargetKind,
   type RuntimeTargetPhase,
@@ -312,6 +318,257 @@ function AddressForm({ canSelect, onEvent }: AddressFormProps) {
           disabled={!parsed || !canSelect}
         >
           Connect
+        </Button>
+      </div>
+      {invalid && (
+        <p id={hintId} className="text-error-text text-xs leading-4">
+          Start with unix://, ssh:// or quic://.
+        </p>
+      )}
+    </form>
+  )
+}
+
+// MultiTargetWorkspaceSwitcherProps configures a MultiTargetWorkspaceSwitcher.
+export interface MultiTargetWorkspaceSwitcherProps {
+  state: MultiTargetWorkspaceState
+  onEvent: (event: MultiTargetUserEvent) => void
+  className?: string
+}
+
+// MultiTargetWorkspaceSwitcher manages multiple concurrently mounted runtimes
+// (local unix:// + remote ssh:// and LAN quic://) per MultiTargetWorkspace.tla,
+// surfacing each target's connection state, active read plane (Direct vs SRPC),
+// focus control, and isolated unmount action.
+export function MultiTargetWorkspaceSwitcher({
+  state,
+  onEvent,
+  className,
+}: MultiTargetWorkspaceSwitcherProps) {
+  const mountedUris = new Set(state.mounted.map((m) => m.target.uri))
+  const unmountedSaved = state.savedTargets.filter(
+    (t) => !mountedUris.has(t.uri),
+  )
+
+  return (
+    <section
+      aria-label="Mounted runtimes"
+      className={cn(
+        '@container/runtime flex min-w-0 flex-col gap-3',
+        className,
+      )}
+    >
+      {state.lastError && (
+        <p
+          role="alert"
+          className="text-error-text text-xs leading-4 break-words"
+        >
+          {state.lastError.message}
+        </p>
+      )}
+
+      <ul aria-label="Active runtimes" className="flex flex-col">
+        {state.mounted.map((entry) => (
+          <MountedTargetRow
+            key={entry.target.uri}
+            entry={entry}
+            focused={state.activeView === entry.target.uri}
+            onEvent={onEvent}
+          />
+        ))}
+        {unmountedSaved.map((target) => (
+          <SavedTargetRow key={target.uri} target={target} onEvent={onEvent} />
+        ))}
+      </ul>
+
+      <MountAddressForm onEvent={onEvent} />
+    </section>
+  )
+}
+
+// MountedTargetRow renders one concurrently mounted runtime with its read plane,
+// connection badge, focus press, and unmount press.
+function MountedTargetRow({
+  entry,
+  focused,
+  onEvent,
+}: {
+  entry: MountedTarget
+  focused: boolean
+  onEvent: (event: MultiTargetUserEvent) => void
+}) {
+  const display = displayOf(entry.target)
+  const Icon = kindIcon[entry.target.kind]
+  const badge = phaseBadge[entry.phase]
+  const plane = readPlaneLabel(entry.readPlane)
+  const canFocus =
+    !focused && (entry.phase === 'attached' || entry.phase === 'reconnecting')
+
+  return (
+    <li
+      aria-current={focused || undefined}
+      className="border-foreground/10 flex min-h-10 flex-wrap items-center gap-2 border-b py-1 last:border-b-0"
+    >
+      <Icon
+        aria-hidden
+        className={cn(
+          'size-4 shrink-0',
+          focused ? 'text-foreground' : 'text-foreground-alt',
+        )}
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm leading-5" title={entry.target.uri}>
+          {display.label}
+        </span>
+        {display.detail && (
+          <span className="text-text-muted truncate font-mono text-xs leading-4 @max-[18rem]/runtime:hidden">
+            {display.detail}
+          </span>
+        )}
+        {entry.lastError && (
+          <span className="text-error-text truncate text-xs leading-4">
+            {entry.lastError}
+          </span>
+        )}
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <Badge variant={badge.variant}>{badge.label}</Badge>
+        {plane && (
+          <Badge variant={plane === 'Direct' ? 'success' : 'muted'}>
+            {plane}
+          </Badge>
+        )}
+      </span>
+      <span className="flex w-20 shrink-0 justify-end">
+        {focused ? (
+          <Badge variant="outline">Focused</Badge>
+        ) : canFocus ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="w-full"
+            aria-label={`Focus ${display.label}`}
+            onClick={() =>
+              onEvent({ type: 'FocusTarget', uri: entry.target.uri })
+            }
+          >
+            Focus
+          </Button>
+        ) : (
+          <LuLoaderCircle
+            aria-hidden
+            className="text-foreground-alt size-4 animate-spin motion-reduce:animate-none"
+          />
+        )}
+      </span>
+      <span className="flex w-6 shrink-0 justify-end">
+        <Button
+          size="iconXs"
+          variant="ghost"
+          aria-label={`Unmount ${display.label}`}
+          title="Unmount"
+          onClick={() =>
+            onEvent({ type: 'UnmountTarget', uri: entry.target.uri })
+          }
+        >
+          <LuX aria-hidden className="size-3.5" />
+        </Button>
+      </span>
+    </li>
+  )
+}
+
+// SavedTargetRow renders a saved unmounted runtime with Mount and Forget controls.
+function SavedTargetRow({
+  target,
+  onEvent,
+}: {
+  target: ExternalTarget
+  onEvent: (event: MultiTargetUserEvent) => void
+}) {
+  const display = displayOf(target)
+  const Icon = kindIcon[target.kind]
+  return (
+    <li className="border-foreground/10 flex min-h-10 items-center gap-2 border-b py-1 last:border-b-0">
+      <Icon aria-hidden className="text-foreground-alt size-4 shrink-0" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm leading-5" title={target.uri}>
+          {display.label}
+        </span>
+        {display.detail && (
+          <span className="text-text-muted truncate font-mono text-xs leading-4 @max-[18rem]/runtime:hidden">
+            {display.detail}
+          </span>
+        )}
+      </span>
+      <span className="flex w-20 shrink-0 justify-end">
+        <Button
+          size="xs"
+          variant="outline"
+          className="w-full"
+          aria-label={`Mount ${display.label}`}
+          onClick={() => onEvent({ type: 'MountTarget', target })}
+        >
+          Mount
+        </Button>
+      </span>
+      <span className="flex w-6 shrink-0 justify-end">
+        <Button
+          size="iconXs"
+          variant="ghost"
+          aria-label={`Forget ${display.label}`}
+          title="Forget"
+          onClick={() => onEvent({ type: 'ForgetTarget', uri: target.uri })}
+        >
+          <LuX aria-hidden className="size-3.5" />
+        </Button>
+      </span>
+    </li>
+  )
+}
+
+// MountAddressForm mounts an additional external runtime target concurrently.
+function MountAddressForm({
+  onEvent,
+}: {
+  onEvent: (event: MultiTargetUserEvent) => void
+}) {
+  const hintId = useId()
+  const [draft, setDraft] = useState('')
+  const parsed = parseTargetDisplay(draft)
+  const validExternal = parsed !== null && isExternalTarget(parsed.target)
+  const invalid = draft.trim() !== '' && !validExternal
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!parsed || !isExternalTarget(parsed.target)) return
+    onEvent({ type: 'MountTarget', target: parsed.target })
+    setDraft('')
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <Input
+          variant="configMono"
+          aria-label="Mount runtime address"
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? hintId : undefined}
+          placeholder="ssh://host, quic://peer@host:port, unix:///path"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          className="h-8 min-w-0 flex-1"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={!validExternal}
+        >
+          Mount
         </Button>
       </div>
       {invalid && (

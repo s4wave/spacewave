@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Remote target mistakenly enables direct s4db_ro reads",
+    "replace": [
+      [
+        "  /\\ conn' = [conn EXCEPT ![t] = \"attached\"]\n  /\\ readPlane' = [readPlane EXCEPT ![t] = IF t = \"local\" THEN \"s4db_ro\" ELSE \"srpc\"]\n  /\\ activeView' = IF activeView = \"none\" THEN t ELSE activeView",
+        "  /\\ conn' = [conn EXCEPT ![t] = \"attached\"]\n  /\\ readPlane' = [readPlane EXCEPT ![t] = \"s4db_ro\"]\n  /\\ activeView' = IF activeView = \"none\" THEN t ELSE activeView"
+      ]
+    ],
+    "expect": "NoRemoteDirectDisk"
+  },
+  {
+    "name": "Unmounting focused target leaves activeView pointing at detached target",
+    "replace": [
+      [
+        "  /\\ activeView' =\n      IF activeView # t THEN activeView\n      ELSE IF \\E o \\in Targets : o # t /\\ conn[o] \\in {\"attached\", \"reconnecting\"}\n           THEN CHOOSE o \\in Targets : o # t /\\ conn[o] \\in {\"attached\", \"reconnecting\"}\n           ELSE \"none\"",
+        "  /\\ UNCHANGED activeView"
+      ]
+    ],
+    "expect": "ActiveViewIsMounted"
+  },
+  {
+    "name": "Mounting local target spawns a second writer",
+    "replace": [
+      [
+        "localWriters' = IF t = \"local\" THEN 1 ELSE localWriters",
+        "localWriters' = localWriters + 1"
+      ]
+    ],
+    "expect": "SingleLocalWriter"
+  }
+]
