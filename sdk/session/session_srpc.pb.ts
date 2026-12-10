@@ -71,6 +71,7 @@ import {
   ResolveSpaceJoinRequestResponse,
   RevokeSpaceInviteRequest,
   RevokeSpaceInviteResponse,
+  RunSpaceBackupRequest,
   SelectPairingAccountRequest,
   SelectPairingAccountResponse,
   SetAccountPluginRequest,
@@ -87,6 +88,8 @@ import {
   SetLockModeResponse,
   SetPluginApprovalRequest,
   SetPluginApprovalResponse,
+  SetSpaceBackupRequest,
+  SetSpaceBackupResponse,
   SetStorageBackendPricingRequest,
   SetStorageBackendPricingResponse,
   StartTransferRequest,
@@ -107,6 +110,7 @@ import {
   WatchSessionStateAtomsResponse,
   WatchSharedObjectHealthRequest,
   WatchSharedObjectHealthResponse,
+  WatchSpaceBackupsRequest,
   WatchSpaceStorageRequest,
   WatchSpaceStorageResponse,
   WatchStorageBackendsRequest,
@@ -121,6 +125,10 @@ import {
   WithdrawSpaceJoinRequestResponse,
 } from './session.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
+import {
+  SpaceBackupList,
+  SpaceBackupState,
+} from '../../core/account/settings/settings.pb.js'
 import {
   PreviewSpaceLinkRequest,
   PreviewSpaceLinkResponse,
@@ -653,6 +661,41 @@ export const SessionResourceServiceDefinition = {
       I: SetStorageBackendPricingRequest,
       O: SetStorageBackendPricingResponse,
       kind: MethodKind.Unary,
+    },
+    /**
+     * SetSpaceBackup saves a backup of a Space to a storage backend on this
+     * device. A new backup starts with its automatic switch off.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.SetSpaceBackup
+     */
+    SetSpaceBackup: {
+      name: 'SetSpaceBackup',
+      I: SetSpaceBackupRequest,
+      O: SetSpaceBackupResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * RunSpaceBackup starts a pass of a backup, or joins the running one, and
+     * streams its state until the pass settles.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.RunSpaceBackup
+     */
+    RunSpaceBackup: {
+      name: 'RunSpaceBackup',
+      I: RunSpaceBackupRequest,
+      O: SpaceBackupState,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * WatchSpaceBackups streams the state of every backup on this device.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.WatchSpaceBackups
+     */
+    WatchSpaceBackups: {
+      name: 'WatchSpaceBackups',
+      I: WatchSpaceBackupsRequest,
+      O: SpaceBackupList,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * WatchSpaceStorage streams where a Space's blocks are stored and the
@@ -1194,6 +1237,38 @@ export interface SessionResourceService {
     request: SetStorageBackendPricingRequest,
     abortSignal?: AbortSignal,
   ): Promise<SetStorageBackendPricingResponse>
+
+  /**
+   * SetSpaceBackup saves a backup of a Space to a storage backend on this
+   * device. A new backup starts with its automatic switch off.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetSpaceBackup
+   */
+  SetSpaceBackup(
+    request: SetSpaceBackupRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetSpaceBackupResponse>
+
+  /**
+   * RunSpaceBackup starts a pass of a backup, or joins the running one, and
+   * streams its state until the pass settles.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RunSpaceBackup
+   */
+  RunSpaceBackup(
+    request: RunSpaceBackupRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<SpaceBackupState>
+
+  /**
+   * WatchSpaceBackups streams the state of every backup on this device.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchSpaceBackups
+   */
+  WatchSpaceBackups(
+    request: WatchSpaceBackupsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<SpaceBackupList>
 
   /**
    * WatchSpaceStorage streams where a Space's blocks are stored and the
@@ -1782,6 +1857,41 @@ export interface SessionResourceServiceHandler {
   ): Promise<SetStorageBackendPricingResponse>
 
   /**
+   * SetSpaceBackup saves a backup of a Space to a storage backend on this
+   * device. A new backup starts with its automatic switch off.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetSpaceBackup
+   */
+  SetSpaceBackup(
+    request: SetSpaceBackupRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<SetSpaceBackupResponse>
+
+  /**
+   * RunSpaceBackup starts a pass of a backup, or joins the running one, and
+   * streams its state until the pass settles.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RunSpaceBackup
+   */
+  RunSpaceBackup(
+    request: RunSpaceBackupRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<SpaceBackupState>
+
+  /**
+   * WatchSpaceBackups streams the state of every backup on this device.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchSpaceBackups
+   */
+  WatchSpaceBackups(
+    request: WatchSpaceBackupsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<SpaceBackupList>
+
+  /**
    * WatchSpaceStorage streams where a Space's blocks are stored and the
    * progress of their upload.
    *
@@ -1915,6 +2025,9 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.RemoveStorageBackend = this.RemoveStorageBackend.bind(this)
     this.SetDefaultStorageBackend = this.SetDefaultStorageBackend.bind(this)
     this.SetStorageBackendPricing = this.SetStorageBackendPricing.bind(this)
+    this.SetSpaceBackup = this.SetSpaceBackup.bind(this)
+    this.RunSpaceBackup = this.RunSpaceBackup.bind(this)
+    this.WatchSpaceBackups = this.WatchSpaceBackups.bind(this)
     this.WatchSpaceStorage = this.WatchSpaceStorage.bind(this)
     this.MoveSpaceStorage = this.MoveSpaceStorage.bind(this)
     this.SetDisplayName = this.SetDisplayName.bind(this)
@@ -2860,6 +2973,65 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return SetStorageBackendPricingResponse.fromBinary(result)
+  }
+
+  /**
+   * SetSpaceBackup saves a backup of a Space to a storage backend on this
+   * device. A new backup starts with its automatic switch off.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetSpaceBackup
+   */
+  async SetSpaceBackup(
+    request: SetSpaceBackupRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetSpaceBackupResponse> {
+    const requestMsg = SetSpaceBackupRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.SetSpaceBackup.name,
+      SetSpaceBackupRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return SetSpaceBackupResponse.fromBinary(result)
+  }
+
+  /**
+   * RunSpaceBackup starts a pass of a backup, or joins the running one, and
+   * streams its state until the pass settles.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RunSpaceBackup
+   */
+  RunSpaceBackup(
+    request: RunSpaceBackupRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<SpaceBackupState> {
+    const requestMsg = RunSpaceBackupRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SessionResourceServiceDefinition.methods.RunSpaceBackup.name,
+      RunSpaceBackupRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(SpaceBackupState)(result)
+  }
+
+  /**
+   * WatchSpaceBackups streams the state of every backup on this device.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchSpaceBackups
+   */
+  WatchSpaceBackups(
+    request: WatchSpaceBackupsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<SpaceBackupList> {
+    const requestMsg = WatchSpaceBackupsRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SessionResourceServiceDefinition.methods.WatchSpaceBackups.name,
+      WatchSpaceBackupsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(SpaceBackupList)(result)
   }
 
   /**

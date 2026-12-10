@@ -60,6 +60,7 @@ func newSpaceCommand(getBus func() cli_entrypoint.CliBus) *cli.Command {
 			newSpaceMembersCommand(&statePath, &sessionIdx),
 			newSpaceLeaveCommand(&statePath, &sessionIdx),
 			newSpaceMoveStorageCommand(&statePath, &sessionIdx),
+			newSpaceBackupCommand(&statePath, &sessionIdx),
 			newSpaceImportGitCommand(&statePath, &sessionIdx),
 			newSpaceDeployCommand(&statePath, &sessionIdx),
 			newSpaceOriginCommand(&statePath, &sessionIdx),

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/aperturerobotics/util/csync"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space/world/cursorcodec"
@@ -64,6 +65,8 @@ type Adapter struct {
 	turnPipeline
 	// backfill keeps a local copy of the World while this device chose it.
 	backfill *spaceBackfill
+	// backupMtx serializes the moves of the backup root and its hold rows.
+	backupMtx csync.Mutex
 	// replay holds positions above the checkpoint, owned by the driver goroutine.
 	replay *spaceReplay
 	// missing blocks head publication until replay replaces reordered operations.

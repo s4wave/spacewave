@@ -1,0 +1,50 @@
+syntax = "proto3";
+package space.backup;
+
+import "github.com/s4wave/spacewave/db/block/block.proto";
+import "github.com/s4wave/spacewave/net/envelope/envelope.proto";
+import "github.com/s4wave/spacewave/sdk/world/world.proto";
+
+// Snapshot is the root set one backup index covers.
+message Snapshot {
+  // World is the checkpoint's World root with its inline transform, so a
+  // restore needs no account or Space state to decrypt it.
+  .s4wave.world.WorldRootSnapshot world = 1;
+  // RetainedRoots are the Space's retained roots the pass copied with it.
+  // They use the World root's transform.
+  repeated .block.BlockRef retained_roots = 2;
+}
+
+// Index is the object a backup publishes at snapshots/<seqno>-<ulid>: a
+// Snapshot sealed to the account entity's keypairs.
+message Index {
+  // ProviderAccountId is the account whose entity the index is sealed to,
+  // which a restore needs to derive a password key.
+  string provider_account_id = 1;
+  // EntityId is the entity whose keypairs the index is sealed to.
+  string entity_id = 2;
+  // Envelope seals the Snapshot.
+  .envelope.Envelope envelope = 3;
+}
+
+// Published is the local record of the newest index a backup published to
+// one destination.
+message Published {
+  // Key is the index object's key below the backup's prefix.
+  string key = 1;
+  // Snapshot is the root set the index covers.
+  Snapshot snapshot = 2;
+  // PublishedUnixSeconds is when the index was written.
+  int64 published_unix_seconds = 3;
+  // RecipientFingerprint identifies the account, entity and keypairs the
+  // index is sealed to, so a key change publishes a new index.
+  bytes recipient_fingerprint = 4;
+}
+
+// Binding is the local record of the proof namespace a destination uses.
+message Binding {
+  // Generation names the namespace holding the proofs and the pack index.
+  // A pass that finds an indexed pack missing from the destination starts a
+  // new generation, so it treats proofs from another destination as empty.
+  string generation = 1;
+}

@@ -1187,6 +1187,28 @@ class SetStorageBackendPricingResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class SetSpaceBackupRequest(_message.Message):
+    __slots__ = ("backup",)
+    BACKUP_FIELD_NUMBER: _ClassVar[int]
+    backup: _settings_pb2.SpaceBackup
+    def __init__(self, backup: _Optional[_Union[_settings_pb2.SpaceBackup, _Mapping]] = ...) -> None: ...
+
+class SetSpaceBackupResponse(_message.Message):
+    __slots__ = ("backup",)
+    BACKUP_FIELD_NUMBER: _ClassVar[int]
+    backup: _settings_pb2.SpaceBackup
+    def __init__(self, backup: _Optional[_Union[_settings_pb2.SpaceBackup, _Mapping]] = ...) -> None: ...
+
+class RunSpaceBackupRequest(_message.Message):
+    __slots__ = ("backup_id",)
+    BACKUP_ID_FIELD_NUMBER: _ClassVar[int]
+    backup_id: str
+    def __init__(self, backup_id: _Optional[str] = ...) -> None: ...
+
+class WatchSpaceBackupsRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
 class WatchSpaceStorageRequest(_message.Message):
     __slots__ = ("shared_object_id",)
     SHARED_OBJECT_ID_FIELD_NUMBER: _ClassVar[int]

@@ -42,6 +42,9 @@ const (
 	// RootBackfill holds what this device's backfill copied while its
 	// backfill choice is on.
 	RootBackfill = "backfill"
+	// RootBackup holds the HeldRoots block of the roots this device's backups
+	// of the Space pinned or published, as their hold rows name them.
+	RootBackup = "backup"
 )
 
 // heldRootNames are the roots an Adapter reads at open.
@@ -54,6 +57,7 @@ var heldRootNames = []string{
 	RootRetained,
 	RootPending,
 	RootBackfill,
+	RootBackup,
 }
 
 // HoldImport holds roots, which a writer outside an Adapter stored for the

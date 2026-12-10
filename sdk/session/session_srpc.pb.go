@@ -8,6 +8,7 @@ import (
 	context "context"
 
 	srpc "github.com/aperturerobotics/starpc/srpc"
+	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
@@ -131,6 +132,14 @@ type SRPCSessionResourceServiceClient interface {
 	// SetStorageBackendPricing overrides the price list storage reclaim uses
 	// for a backend.
 	SetStorageBackendPricing(ctx context.Context, in *SetStorageBackendPricingRequest) (*SetStorageBackendPricingResponse, error)
+	// SetSpaceBackup saves a backup of a Space to a storage backend on this
+	// device. A new backup starts with its automatic switch off.
+	SetSpaceBackup(ctx context.Context, in *SetSpaceBackupRequest) (*SetSpaceBackupResponse, error)
+	// RunSpaceBackup starts a pass of a backup, or joins the running one, and
+	// streams its state until the pass settles.
+	RunSpaceBackup(ctx context.Context, in *RunSpaceBackupRequest) (SRPCSessionResourceService_RunSpaceBackupClient, error)
+	// WatchSpaceBackups streams the state of every backup on this device.
+	WatchSpaceBackups(ctx context.Context, in *WatchSpaceBackupsRequest) (SRPCSessionResourceService_WatchSpaceBackupsClient, error)
 	// WatchSpaceStorage streams where a Space's blocks are stored and the
 	// progress of their upload.
 	WatchSpaceStorage(ctx context.Context, in *WatchSpaceStorageRequest) (SRPCSessionResourceService_WatchSpaceStorageClient, error)
@@ -885,6 +894,81 @@ func (c *srpcSessionResourceServiceClient) SetStorageBackendPricing(ctx context.
 	return out, nil
 }
 
+func (c *srpcSessionResourceServiceClient) SetSpaceBackup(ctx context.Context, in *SetSpaceBackupRequest) (*SetSpaceBackupResponse, error) {
+	out := new(SetSpaceBackupResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "SetSpaceBackup", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcSessionResourceServiceClient) RunSpaceBackup(ctx context.Context, in *RunSpaceBackupRequest) (SRPCSessionResourceService_RunSpaceBackupClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "RunSpaceBackup", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSessionResourceService_RunSpaceBackupClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCSessionResourceService_RunSpaceBackupClient interface {
+	srpc.Stream
+	Recv() (*account_settings.SpaceBackupState, error)
+	RecvTo(*account_settings.SpaceBackupState) error
+}
+
+type srpcSessionResourceService_RunSpaceBackupClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_RunSpaceBackupClient) Recv() (*account_settings.SpaceBackupState, error) {
+	m := new(account_settings.SpaceBackupState)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSessionResourceService_RunSpaceBackupClient) RecvTo(m *account_settings.SpaceBackupState) error {
+	return x.MsgRecv(m)
+}
+
+func (c *srpcSessionResourceServiceClient) WatchSpaceBackups(ctx context.Context, in *WatchSpaceBackupsRequest) (SRPCSessionResourceService_WatchSpaceBackupsClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchSpaceBackups", in)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcSessionResourceService_WatchSpaceBackupsClient{stream}
+	// A failed half-close means the call ended; MsgRecv reports its outcome.
+	_ = strm.CloseSend()
+	return strm, nil
+}
+
+type SRPCSessionResourceService_WatchSpaceBackupsClient interface {
+	srpc.Stream
+	Recv() (*account_settings.SpaceBackupList, error)
+	RecvTo(*account_settings.SpaceBackupList) error
+}
+
+type srpcSessionResourceService_WatchSpaceBackupsClient struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_WatchSpaceBackupsClient) Recv() (*account_settings.SpaceBackupList, error) {
+	m := new(account_settings.SpaceBackupList)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcSessionResourceService_WatchSpaceBackupsClient) RecvTo(m *account_settings.SpaceBackupList) error {
+	return x.MsgRecv(m)
+}
+
 func (c *srpcSessionResourceServiceClient) WatchSpaceStorage(ctx context.Context, in *WatchSpaceStorageRequest) (SRPCSessionResourceService_WatchSpaceStorageClient, error) {
 	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchSpaceStorage", in)
 	if err != nil {
@@ -1128,6 +1212,14 @@ type SRPCSessionResourceServiceServer interface {
 	// SetStorageBackendPricing overrides the price list storage reclaim uses
 	// for a backend.
 	SetStorageBackendPricing(context.Context, *SetStorageBackendPricingRequest) (*SetStorageBackendPricingResponse, error)
+	// SetSpaceBackup saves a backup of a Space to a storage backend on this
+	// device. A new backup starts with its automatic switch off.
+	SetSpaceBackup(context.Context, *SetSpaceBackupRequest) (*SetSpaceBackupResponse, error)
+	// RunSpaceBackup starts a pass of a backup, or joins the running one, and
+	// streams its state until the pass settles.
+	RunSpaceBackup(*RunSpaceBackupRequest, SRPCSessionResourceService_RunSpaceBackupStream) error
+	// WatchSpaceBackups streams the state of every backup on this device.
+	WatchSpaceBackups(*WatchSpaceBackupsRequest, SRPCSessionResourceService_WatchSpaceBackupsStream) error
 	// WatchSpaceStorage streams where a Space's blocks are stored and the
 	// progress of their upload.
 	WatchSpaceStorage(*WatchSpaceStorageRequest, SRPCSessionResourceService_WatchSpaceStorageStream) error
@@ -1226,6 +1318,9 @@ func (SRPCSessionResourceServiceHandler) GetMethodIDs() []string {
 		"RemoveStorageBackend",
 		"SetDefaultStorageBackend",
 		"SetStorageBackendPricing",
+		"SetSpaceBackup",
+		"RunSpaceBackup",
+		"WatchSpaceBackups",
 		"WatchSpaceStorage",
 		"MoveSpaceStorage",
 		"SetDisplayName",
@@ -1350,6 +1445,12 @@ func (d *SRPCSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_SetDefaultStorageBackend(d.impl, strm)
 	case "SetStorageBackendPricing":
 		return true, d.InvokeMethod_SetStorageBackendPricing(d.impl, strm)
+	case "SetSpaceBackup":
+		return true, d.InvokeMethod_SetSpaceBackup(d.impl, strm)
+	case "RunSpaceBackup":
+		return true, d.InvokeMethod_RunSpaceBackup(d.impl, strm)
+	case "WatchSpaceBackups":
+		return true, d.InvokeMethod_WatchSpaceBackups(d.impl, strm)
 	case "WatchSpaceStorage":
 		return true, d.InvokeMethod_WatchSpaceStorage(d.impl, strm)
 	case "MoveSpaceStorage":
@@ -1971,6 +2072,36 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_SetStorageBackendPricing(i
 		return err
 	}
 	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_SetSpaceBackup(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(SetSpaceBackupRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.SetSpaceBackup(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_RunSpaceBackup(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(RunSpaceBackupRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcSessionResourceService_RunSpaceBackupStream{strm}
+	return impl.RunSpaceBackup(req, serverStrm)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchSpaceBackups(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(WatchSpaceBackupsRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	serverStrm := &srpcSessionResourceService_WatchSpaceBackupsStream{strm}
+	return impl.WatchSpaceBackups(req, serverStrm)
 }
 
 func (SRPCSessionResourceServiceHandler) InvokeMethod_WatchSpaceStorage(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
@@ -2608,6 +2739,60 @@ type SRPCSessionResourceService_SetStorageBackendPricingStream interface {
 
 type srpcSessionResourceService_SetStorageBackendPricingStream struct {
 	srpc.Stream
+}
+
+type SRPCSessionResourceService_SetSpaceBackupStream interface {
+	srpc.Stream
+}
+
+type srpcSessionResourceService_SetSpaceBackupStream struct {
+	srpc.Stream
+}
+
+type SRPCSessionResourceService_RunSpaceBackupStream interface {
+	srpc.Stream
+	Send(*account_settings.SpaceBackupState) error
+	SendAndClose(*account_settings.SpaceBackupState) error
+}
+
+type srpcSessionResourceService_RunSpaceBackupStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_RunSpaceBackupStream) Send(m *account_settings.SpaceBackupState) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcSessionResourceService_RunSpaceBackupStream) SendAndClose(m *account_settings.SpaceBackupState) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+type SRPCSessionResourceService_WatchSpaceBackupsStream interface {
+	srpc.Stream
+	Send(*account_settings.SpaceBackupList) error
+	SendAndClose(*account_settings.SpaceBackupList) error
+}
+
+type srpcSessionResourceService_WatchSpaceBackupsStream struct {
+	srpc.Stream
+}
+
+func (x *srpcSessionResourceService_WatchSpaceBackupsStream) Send(m *account_settings.SpaceBackupList) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcSessionResourceService_WatchSpaceBackupsStream) SendAndClose(m *account_settings.SpaceBackupList) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
 }
 
 type SRPCSessionResourceService_WatchSpaceStorageStream interface {

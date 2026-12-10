@@ -43,6 +43,7 @@ var RootNames = []string{
 	space_world.RootRetained,
 	space_world.RootPending,
 	space_world.RootBackfill,
+	space_world.RootBackup,
 	LegacyReplaySpanRoot,
 }
 
