@@ -606,9 +606,10 @@ func newFormatTestEngine(
 	return engine
 }
 
-// TestEngineWriterLeaseEndsStalledWrite proves a leased write that holds the
-// writer past its lease lets the next writer in and never applies, while a
-// leased write that commits in time and an unleased write keep their writer.
+// TestEngineWriterLeaseEndsStalledWrite proves a leased write that stays idle
+// past its lease lets the next writer in and never applies, while a leased
+// write whose single server-side operation takes longer than the lease, a
+// leased write that commits in time, and an unleased write keep their writer.
 func TestEngineWriterLeaseEndsStalledWrite(t *testing.T) {
 	t.Setenv(world.WriterLeaseEnv, "100ms")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -690,6 +691,59 @@ func TestEngineWriterLeaseEndsStalledWrite(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if !hasObject("lease/quick") {
 		t.Fatal("leased write that committed in time did not apply")
+	}
+
+	// A leased write whose single server-side operation takes longer than the
+	// lease keeps its writer while the operation runs and still commits.
+	slow, err := engine.NewTransaction(leased, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Discard()
+	if err := slow.AccessCayleyGraph(ctx, true, func(context.Context, world.CayleyHandle) error {
+		time.Sleep(250 * time.Millisecond)
+		return nil
+	}); err != nil {
+		t.Fatalf("long server-side operation failed: %v", err)
+	}
+	if err := create(slow, "lease/slow"); err != nil {
+		t.Fatalf("write after long server-side operation failed: %v", err)
+	}
+	if err := slow.Commit(ctx); err != nil {
+		t.Fatalf("commit after long server-side operation failed: %v", err)
+	}
+	if !hasObject("lease/slow") {
+		t.Fatal("leased write with long server-side operation did not apply")
+	}
+
+	// After a long server-side operation returns, the idle lease restarts and
+	// still expires a client that stalls before committing.
+	afterOp, err := engine.NewTransaction(leased, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer afterOp.Discard()
+	if err := afterOp.AccessCayleyGraph(ctx, true, func(context.Context, world.CayleyHandle) error {
+		time.Sleep(250 * time.Millisecond)
+		return nil
+	}); err != nil {
+		t.Fatalf("long server-side operation before stall failed: %v", err)
+	}
+	if err := create(afterOp, "lease/after-op"); err != nil {
+		t.Fatal(err)
+	}
+	afterCtx, afterCancel := context.WithTimeout(ctx, 3*time.Second)
+	defer afterCancel()
+	afterNext, err := engine.NewTransaction(afterCtx, true)
+	if err != nil {
+		t.Fatalf("stalled leased write kept the writer after long operation: %v", err)
+	}
+	afterNext.Discard()
+	if err := afterOp.Commit(ctx); !errors.Is(err, world.ErrWriterLeaseExpired) {
+		t.Fatalf("commit after post-op stall = %v, want %v", err, world.ErrWriterLeaseExpired)
+	}
+	if hasObject("lease/after-op") {
+		t.Fatal("expired write after long operation applied")
 	}
 
 	// An unleased write keeps the writer past the lease.

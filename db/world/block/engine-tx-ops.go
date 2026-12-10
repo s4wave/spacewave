@@ -44,7 +44,13 @@ func (e *EngineTx) AccessWorldState(
 	ref *bucket.ObjectRef,
 	cb func(*bucket_lookup.Cursor) error,
 ) error {
+	// Pause the writer lease while the caller's callback uses the write state.
 	if e.writeTx != nil {
+		resume, err := e.pauseLease()
+		if err != nil {
+			return err
+		}
+		defer resume()
 		return e.writeTx.AccessWorldState(ctx, ref, cb)
 	}
 
@@ -255,7 +261,17 @@ func (e *EngineTx) HasObject(ctx context.Context, key string) (bool, error) {
 // coordinated writes whose backing snapshot is stale.
 func (e *EngineTx) performOp(ctx context.Context, cb func(tx *Tx) error) error {
 	if e.writeTx != nil {
-		err := cb(e.writeTx)
+		// Pause the writer lease while the server runs this operation so the
+		// lease measures only the client's idle time between round trips.
+		resume, err := e.pauseLease()
+		if err != nil {
+			return err
+		}
+		defer resume()
+
+		// Run the operation and map storage invalidation or lease expiry to
+		// supersession.
+		err = cb(e.writeTx)
 		if isCoordinatedWriteSnapshotError(err) && e.engine.authority != nil {
 			// Another writer remapped the storage under the base: rebase.
 			e.Discard()
