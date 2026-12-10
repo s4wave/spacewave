@@ -1,0 +1,42 @@
+syntax = "proto3";
+package s4wave.timeline.dronesim;
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline/dronesim;s4wave_timeline_dronesim";
+
+// ClockInput identifies the upstream timeline-runner track/clock stream
+// connected to a drone-sim node's clock input port.
+message ClockInput {
+  // RemotePeerId is the peer ID of the Device serving the track/clock port.
+  string remote_peer_id = 1;
+  // ProtocolId is the Bifrost protocol ID of the track/clock port.
+  string protocol_id = 2;
+}
+
+// Config configures a drone-sim Flowgraph node simulating a multi-drone swarm
+// (default 20 drones) subscribed to track/clock, each composed with a
+// device-local SafetyInterlock, publishing live poses on track/pose.
+message Config {
+  // EngineId is the World engine holding the Timeline object.
+  string engine_id = 1;
+  // TimelineKey is the World object key of the simulated Timeline.
+  string timeline_key = 2;
+  // FlowgraphKey is the Flowgraph object holding this drone-sim node.
+  string flowgraph_key = 3;
+  // NodeId is the drone-sim node's ID within the Flowgraph.
+  string node_id = 4;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 5;
+  // ClockInput is the track/clock input connected to the clock port.
+  ClockInput clock_input = 6;
+  // PosesProtocolId is the control protocol ID serving the poses output port.
+  string poses_protocol_id = 7;
+  // DroneCount is the number of simulated drones in the swarm. Zero defaults
+  // to 20.
+  uint32 drone_count = 8;
+  // TickIntervalMs is the simulation control loop step interval in ms. Zero
+  // defaults to 20 ms (50 Hz).
+  uint64 tick_interval_ms = 9;
+  // WatchdogTimeoutMs is the device-local SafetyInterlock watchdog timeout in
+  // ms (capped at 250 ms). Zero defaults to 150 ms.
+  uint64 watchdog_timeout_ms = 10;
+}

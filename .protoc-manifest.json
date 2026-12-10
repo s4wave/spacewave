@@ -372,6 +372,22 @@
         }
       }
     },
+    "c7c29dc8d864923c6dc00ae527effcc26825ae98ab7acd6080f6b5617a810437": {
+      "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/sdk/timeline/dronesim": {
+          "hash": "4d580cd26c9bef95360c0504dae1c11a456ef0ed3f2d14956c08d137d7e1a3c6",
+          "generatedFiles": [
+            "sdk/timeline/dronesim/dronesim.pb.go",
+            "sdk/timeline/dronesim/dronesim.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/dronesim/dronesim.proto"
+          ]
+        }
+      }
+    },
     "c9b81e69067b0bac0e03a23b65cd1874b9ed5dce242520e76901735a93638066": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -5245,6 +5261,16 @@
           ],
           "protoFiles": [
             "sdk/timeline/timeline.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/dronesim": {
+          "hash": "4d580cd26c9bef95360c0504dae1c11a456ef0ed3f2d14956c08d137d7e1a3c6",
+          "generatedFiles": [
+            "sdk/timeline/dronesim/dronesim.pb.go",
+            "sdk/timeline/dronesim/dronesim.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/dronesim/dronesim.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {
