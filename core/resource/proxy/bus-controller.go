@@ -4,8 +4,11 @@ package proxy
 
 import (
 	"context"
+	"io"
+	"net"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -85,12 +88,16 @@ func (c *Controller) Execute(ctx context.Context) error {
 	le.Infof("resource proxy attached to %s", target.Raw)
 
 	// Register the proxy invoker for ResourceService on the local bus, defaulting
-	// empty serviceIDs (stripped by plugin RPC routing) to ResourceService.
+	// empty serviceIDs and re-attaching automatically when the daemon restarts.
 	rpcCtrl := bifrost_rpc.NewInvokerController(
 		le,
 		c.GetBus(),
 		controller.NewInfo(ControllerID+"/rpc", Version, controllerDescrip),
-		&resourceServiceInvoker{inner: c.client.Invoker()},
+		&resourceServiceInvoker{
+			ctx:    ctx,
+			client: c.client,
+			target: target,
+		},
 		[]string{resource.SRPCResourceServiceServiceID},
 	)
 	relRPC, err := c.GetBus().AddController(ctx, rpcCtrl, nil)
@@ -104,19 +111,76 @@ func (c *Controller) Execute(ctx context.Context) error {
 	return nil
 }
 
-// resourceServiceInvoker defaults empty serviceIDs to ResourceService before
-// forwarding streams to the remote daemon's SRPC client invoker.
+// resourceServiceInvoker defaults empty serviceIDs to ResourceService and
+// re-attaches to the daemon automatically when the underlying SRPC transport drops.
 type resourceServiceInvoker struct {
-	// inner is the underlying proxy Client invoker.
-	inner srpc.Invoker
+	// ctx bounds reconnect attempts to the controller lifetime.
+	ctx context.Context
+	// client manages the active SRPC connection to target.
+	client *Client
+	// target is the RuntimeTarget to re-attach to after a daemon restart.
+	target RuntimeTarget
+	// reconnectMtx serializes reconnect attempts across concurrent streams.
+	reconnectMtx sync.Mutex
 }
 
-// InvokeMethod forwards the stream to inner, filling in ResourceService when serviceID is empty.
+// InvokeMethod forwards the stream to the active daemon invoker, filling in
+// ResourceService when serviceID is empty and re-attaching on transport EOF.
 func (r *resourceServiceInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+	// Fill in ResourceService when plugin RPC routing strips the service prefix.
 	if serviceID == "" {
 		serviceID = resource.SRPCResourceServiceServiceID
 	}
-	return r.inner.InvokeMethod(serviceID, methodID, strm)
+
+	// Acquire the current live invoker, re-attaching if disconnected.
+	inv := r.client.Invoker()
+	if inv == nil {
+		inv = r.reconnect(nil)
+		if inv == nil {
+			return false, errors.New("resource proxy not attached to daemon")
+		}
+	}
+
+	// Forward the stream and trigger reconnect when the daemon connection drops.
+	handled, err := inv.InvokeMethod(serviceID, methodID, strm)
+	if err != nil && isTransportDrop(err) {
+		r.reconnect(inv)
+	}
+	return handled, err
+}
+
+// reconnect serializes re-attaching to r.target when stale is still the active invoker.
+func (r *resourceServiceInvoker) reconnect(stale srpc.Invoker) srpc.Invoker {
+	// Hold reconnectMtx so concurrent stream EOFs share a single redial.
+	r.reconnectMtx.Lock()
+	defer r.reconnectMtx.Unlock()
+	if cur := r.client.Invoker(); cur != nil && cur != stale {
+		return cur
+	}
+	if err := r.client.Attach(r.ctx, r.target); err == nil {
+		return r.client.Invoker()
+	}
+
+	// If a Unix daemon is mid-restart, watch via fsnotify in the background.
+	if r.target.Scheme == TargetSchemeUnix {
+		go func() {
+			_ = r.client.WaitReconnectUnix(r.ctx, r.target)
+		}()
+	}
+	return nil
+}
+
+// isTransportDrop reports whether err indicates the daemon SRPC connection closed.
+func isTransportDrop(err error) bool {
+	// Match standard EOF/closed sentinels and starpc stream-closed messages.
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "EOF") ||
+		strings.Contains(msg, "stream closed") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "connection reset")
 }
 
 // _ is a type assertion.
