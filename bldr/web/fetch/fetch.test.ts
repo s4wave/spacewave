@@ -382,4 +382,63 @@ describe('proxyFetch', () => {
     expect(resp.headers.get('content-disposition')).toBeTruthy()
     await expect(resp.text()).resolves.toBe('ok')
   })
+
+  it('ends fetchRequestStream immediately for bodyless GET requests and tracks onComplete through body cancel', async () => {
+    // Capture the request stream EOF and abort signal observed by FetchService.
+    let requestStreamEnded = false
+    let fetchAborted = false
+    const onComplete = vi.fn()
+    const svc: FetchService = {
+      Fetch(requestStream, abortSignal) {
+        void (async () => {
+          for await (const _ of requestStream) {
+            // drain
+          }
+          requestStreamEnded = true
+        })()
+        abortSignal?.addEventListener(
+          'abort',
+          () => {
+            fetchAborted = true
+          },
+          { once: true },
+        )
+        return (async function* () {
+          yield {
+            body: {
+              case: 'responseInfo',
+              value: { status: 200, statusText: 'OK' },
+            },
+          }
+          yield {
+            body: {
+              case: 'responseData',
+              value: { data: new Uint8Array([1, 2, 3]), done: false },
+            },
+          }
+          await new Promise<void>((resolve) => {
+            abortSignal?.addEventListener('abort', () => resolve(), {
+              once: true,
+            })
+          })
+        })()
+      },
+    }
+
+    // Headers arrive while the body is still streaming, so onComplete has not fired yet.
+    const resp = await proxyFetch(
+      svc,
+      new Request('https://example.test/b/pa/app.js'),
+      'client-1',
+      { onComplete },
+    )
+    await Promise.resolve()
+    expect(requestStreamEnded).toBe(true)
+    expect(onComplete).not.toHaveBeenCalled()
+
+    // Canceling the streaming response body aborts the Fetch RPC and runs onComplete once.
+    await resp.body?.cancel('navigated away')
+    expect(fetchAborted).toBe(true)
+    expect(onComplete).toHaveBeenCalledOnce()
+  })
 })

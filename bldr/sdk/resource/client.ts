@@ -256,6 +256,27 @@ interface ClientInitState {
   rootResourceId: number
 }
 
+// linkAbortSignal creates a child AbortController canceled when parent aborts.
+function linkAbortSignal(parent?: AbortSignal): {
+  controller: AbortController
+  cleanup: () => void
+} {
+  const controller = new AbortController()
+  if (!parent) {
+    return { controller, cleanup: () => undefined }
+  }
+  if (parent.aborted) {
+    controller.abort(parent.reason)
+    return { controller, cleanup: () => undefined }
+  }
+  const onParentAbort = () => controller.abort(parent.reason)
+  parent.addEventListener('abort', onParentAbort, { once: true })
+  return {
+    controller,
+    cleanup: () => parent.removeEventListener('abort', onParentAbort),
+  }
+}
+
 /** OrderedSRPCClient applies lifecycle controls before opening a resource route. */
 class OrderedSRPCClient extends SRPCClient {
   constructor(
@@ -277,6 +298,20 @@ class OrderedSRPCClient extends SRPCClient {
     return error
   }
 
+  // newRouteClient constructs a per-call SRPCClient that captures its opened
+  // ResourceRpcStream so the caller can deterministically close it on teardown.
+  private newRouteClient(retain: boolean): {
+    call: SRPCClient
+    getRoute: () => ResourceRpcStream | undefined
+  } {
+    let route: ResourceRpcStream | undefined
+    const call = new SRPCClient(async () => {
+      route = await this.openRoute(retain)
+      return route
+    })
+    return { call, getRoute: () => route }
+  }
+
   /** request abandons children when a unary result never reaches its caller. */
   override async request(
     service: string,
@@ -288,19 +323,15 @@ class OrderedSRPCClient extends SRPCClient {
     this.assertGeneration()
     await this.resourceClient.waitForControls(abortSignal)
     this.assertGeneration()
-    let route: ResourceRpcStream | undefined
-    const call = new SRPCClient(async () => {
-      route = await this.openRoute(true)
-      return route
-    })
+    const { call, getRoute } = this.newRouteClient(true)
 
     // Settle the result before closing the outer ResourceRpc stream.
     try {
       const result = await call.request(service, method, data, abortSignal)
-      route?.finish(false)
+      getRoute()?.finish(false)
       return result
     } catch (error) {
-      route?.finish(true)
+      getRoute()?.finish(true)
       throw this.released(error)
     }
   }
@@ -311,11 +342,15 @@ class OrderedSRPCClient extends SRPCClient {
     data: AsyncIterable<Uint8Array>,
     abortSignal?: AbortSignal,
   ): Promise<Uint8Array> {
+    // Guard lifecycle state and allocate a dedicated route for this call.
     this.assertGeneration()
     await this.resourceClient.waitForControls(abortSignal)
     this.assertGeneration()
+    const { call, getRoute } = this.newRouteClient(false)
+
+    // Close the outer ResourceRpc route regardless of whether the call succeeds or throws.
     try {
-      return await super.clientStreamingRequest(
+      return await call.clientStreamingRequest(
         service,
         method,
         data,
@@ -323,6 +358,8 @@ class OrderedSRPCClient extends SRPCClient {
       )
     } catch (error) {
       throw this.released(error)
+    } finally {
+      await getRoute()?.close()
     }
   }
 
@@ -332,22 +369,9 @@ class OrderedSRPCClient extends SRPCClient {
     data: Uint8Array,
     abortSignal?: AbortSignal,
   ): AsyncIterable<Uint8Array> {
-    const outgoing = pushable<Uint8Array>({ objectMode: true })
-    void (async () => {
-      this.assertGeneration()
-      await this.resourceClient.waitForControls(abortSignal)
-      this.assertGeneration()
-      for await (const value of super.serverStreamingRequest(
-        service,
-        method,
-        data,
-        abortSignal,
-      )) {
-        outgoing.push(value)
-      }
-      outgoing.end()
-    })().catch((error) => outgoing.end(this.released(error) as Error))
-    return outgoing
+    return this.runStreamingRequest(abortSignal, (call, signal) =>
+      call.serverStreamingRequest(service, method, data, signal),
+    )
   }
 
   override bidirectionalStreamingRequest(
@@ -356,21 +380,60 @@ class OrderedSRPCClient extends SRPCClient {
     data: AsyncIterable<Uint8Array>,
     abortSignal?: AbortSignal,
   ): AsyncIterable<Uint8Array> {
-    const outgoing = pushable<Uint8Array>({ objectMode: true })
+    return this.runStreamingRequest(abortSignal, (call, signal) =>
+      call.bidirectionalStreamingRequest(service, method, data, signal),
+    )
+  }
+
+  // runStreamingRequest owns one ResourceRpc route for a streaming call and
+  // closes it when the server completes, fails, aborts, or the consumer stops early.
+  private runStreamingRequest(
+    abortSignal: AbortSignal | undefined,
+    invoke: (
+      call: SRPCClient,
+      signal: AbortSignal,
+    ) => AsyncIterable<Uint8Array>,
+  ): AsyncIterable<Uint8Array> {
+    // Link a per-stream abort controller so early consumer exit cancels the RPC.
+    const { controller, cleanup } = linkAbortSignal(abortSignal)
+    let finished = false
+    const outgoing = pushable<Uint8Array>({
+      objectMode: true,
+      onEnd: () => {
+        if (!finished) {
+          controller.abort()
+        }
+        cleanup()
+      },
+    })
+
+    // Stream messages through a dedicated route and close the route in finally.
     void (async () => {
-      this.assertGeneration()
-      await this.resourceClient.waitForControls(abortSignal)
-      this.assertGeneration()
-      for await (const value of super.bidirectionalStreamingRequest(
-        service,
-        method,
-        data,
-        abortSignal,
-      )) {
-        outgoing.push(value)
+      const { call, getRoute } = this.newRouteClient(false)
+      try {
+        this.assertGeneration()
+        await this.resourceClient.waitForControls(controller.signal)
+        this.assertGeneration()
+        for await (const value of invoke(call, controller.signal)) {
+          outgoing.push(value)
+        }
+        finished = true
+        outgoing.end()
+      } catch (error) {
+        finished = true
+        outgoing.end(this.released(error) as Error)
+      } finally {
+        cleanup()
+        const route = getRoute()
+        if (route) {
+          if (controller.signal.aborted) {
+            route.abort(new Error(ERR_RPC_ABORT))
+          } else {
+            await route.close()
+          }
+        }
       }
-      outgoing.end()
-    })().catch((error) => outgoing.end(this.released(error) as Error))
+    })()
     return outgoing
   }
 }
