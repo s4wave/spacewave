@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aperturerobotics/util/ulid"
 	"github.com/pkg/errors"
@@ -90,14 +91,14 @@ func (a *ProviderAccount) installSpaceBackupLocked(id string, conf *account_sett
 	save := func(ctx context.Context, state *account_settings.SpaceBackupState) error {
 		return a.writeSpaceBackupRow(ctx, spaceBackupStatePrefix+id, state)
 	}
-	b := newSpaceBackup(conf, saved, a.runSpaceBackupPass, save, a.notifySpaceBackups)
+	b := newSpaceBackup(conf, saved, a.runSpaceBackupPass, a.watchSpaceBackupHead, systemBackupClock{}, save, a.notifySpaceBackups)
 
-	// Add it to the registry and start its routine.
+	// Add it to the registry and start its routines.
 	a.backupsBcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		a.backups[id] = b
 		broadcast()
 	})
-	b.runs.SetContext(a.lifecycleCtx, false)
+	b.setContext(a.lifecycleCtx)
 	return b
 }
 
@@ -152,15 +153,12 @@ func (a *ProviderAccount) lookupSpaceBackup(ctx context.Context, id string) (*sp
 
 // SetSpaceBackup creates or updates a backup of a Space to a Google Drive
 // backend and returns it with its ID. An empty ID reuses the backup of the
-// same Space and backend. Automatic backups wait on the scheduler, so a
-// backup only runs on request for now.
+// same Space and backend. An automatic backup that names no minimum
+// interval gets defaultBackupMinInterval.
 func (a *ProviderAccount) SetSpaceBackup(ctx context.Context, conf *account_settings.SpaceBackup) (*account_settings.SpaceBackup, error) {
 	// Check the Space and the backend.
 	if conf.GetSpaceId() == "" || conf.GetStorageBackendId() == "" {
 		return nil, errors.New("a backup needs a Space and a storage backend")
-	}
-	if conf.GetAutomatic() {
-		return nil, errors.New("automatic backups are not available yet")
 	}
 	if a.lookupSharedObjectBlockStoreID(conf.GetSpaceId()) == "" {
 		return nil, errors.Errorf("no Space %q in this account", conf.GetSpaceId())
@@ -185,6 +183,9 @@ func (a *ProviderAccount) SetSpaceBackup(ctx context.Context, conf *account_sett
 
 	// Resolve the backup, keeping each ID on its Space and backend.
 	conf = conf.CloneVT()
+	if conf.GetAutomatic() && conf.GetMinIntervalSeconds() == 0 {
+		conf.MinIntervalSeconds = uint64(defaultBackupMinInterval / time.Second)
+	}
 	var existing *spaceBackup
 	a.backupsBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if conf.GetId() != "" {
