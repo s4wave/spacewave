@@ -4,12 +4,26 @@ package refscan
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/net/hash"
+)
+
+// emptySHA256 and emptyBLAKE3 are the digests of an empty 0-byte payload.
+// Spacewave never stores an empty block (db/block/block.go), so these digests
+// in a message are content hashes, never stored block references.
+var (
+	emptySHA256 = sha256.Sum256(nil)
+	emptyBLAKE3 = [32]byte{
+		0xaf, 0x13, 0x49, 0xb9, 0xf5, 0xf9, 0xa1, 0xa6,
+		0xa0, 0x40, 0x4d, 0xea, 0x36, 0xdc, 0xc9, 0x49,
+		0x9b, 0xcb, 0x25, 0xc9, 0xad, 0xc1, 0x12, 0xb7,
+		0xcc, 0x9a, 0x93, 0xca, 0xe4, 0x1f, 0x32, 0x62,
+	}
 )
 
 // scanDepth bounds how deep Hits reads nested messages, well past the
@@ -26,20 +40,24 @@ type Hit struct {
 }
 
 // Hits reads data as a protobuf message of unknown type and returns
-// every hash it holds at any depth, each once, in the order the bytes hold
-// them, with the path of the first field holding it: each length-delimited
-// field whose bytes are exactly a hash.Hash of a known type with that type's
-// digest length, which is how a block.BlockRef and every message built on it
-// encode a ref. It reports false when data is not a well-formed message, as
-// raw bytes are not.
+// every block.BlockRef it holds at any depth, each once, in the order the
+// bytes hold them, with the path of the first field holding it: each
+// length-delimited field whose bytes are exactly a block.BlockRef (field 1
+// holding a SHA-256 or BLAKE3 hash.Hash of a non-empty payload). Bare
+// hash.Hash fields (such as Git content hashes) do not match. It reports false
+// when data is not a well-formed message, as raw bytes are not.
 //
 // The result holds every ref a typed decode of the same bytes extracts, as
-// long as the type encodes its refs as BlockRefs, and may hold more: a hash
-// that is not a ref, or bytes that only read as a message. So it suits a
-// reader that must not miss a ref and can afford a stranger, and it does not
-// tell which type a child is.
+// long as the type encodes its refs as BlockRefs, and may hold more only if
+// another single-field submessage happens to share BlockRef's wire encoding.
 func Hits(data []byte) ([]Hit, bool) {
-	// Keep each hash once.
+	// Handle a top-level BlockRef message directly.
+	if typ, digest, ok := scanBlockRef(data); ok {
+		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}}
+		return []Hit{{Ref: ref, Path: "1"}}, true
+	}
+
+	// Keep each BlockRef once.
 	var out []Hit
 	seen := make(map[string]struct{})
 	ok := scanMessage(data, scanDepth, nil, func(typ hash.HashType, digest []byte, path []uint64) {
@@ -249,11 +267,12 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 		}
 		b = rest
 
-		// Report a hash, and otherwise the hashes of a nested message. A
-		// field that is not a message, such as a string, reports nothing.
+		// Report a BlockRef, and otherwise the BlockRefs of a nested message.
+		// A field that is not a message, or a bare hash.Hash field, reports
+		// nothing.
 		at := append(slices.Clone(path), tag>>3)
-		if typ, digest, ok := scanHash(body); ok {
-			found(typ, digest, at)
+		if typ, digest, ok := scanBlockRef(body); ok {
+			found(typ, digest, append(at, 1))
 			continue
 		}
 		if depth == 0 {
@@ -277,6 +296,15 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 	return true
 }
 
+// scanBlockRef reads b as exactly a block.BlockRef: field 1 holding a
+// block-store hash.Hash, and nothing more. Bare hash.Hash fields do not match.
+func scanBlockRef(b []byte) (hash.HashType, []byte, bool) {
+	if len(b) < 6 || b[0] != 0x0a || int(b[1]) != len(b)-2 {
+		return 0, nil, false
+	}
+	return scanHash(b[2:])
+}
+
 // scanHash reads b as exactly a hash.Hash: its type, then a digest of that
 // type's length, and nothing more.
 func scanHash(b []byte) (hash.HashType, []byte, bool) {
@@ -287,17 +315,18 @@ func scanHash(b []byte) (hash.HashType, []byte, bool) {
 	typ := hash.HashType(b[1])
 	digest := b[4:]
 
-	// Accept only block-store hash types of the type's digest length. SHA-1
+	// Accept only block-store hash types of the type's digest length, and
+	// reject empty-payload digests since empty blocks are never stored. SHA-1
 	// is used only for Git object IDs (HashType_SHA1), never for Spacewave
 	// block refs.
-	var want int
 	switch typ {
-	case hash.HashType_HashType_SHA256, hash.HashType_HashType_BLAKE3:
-		want = 32
+	case hash.HashType_HashType_SHA256:
+		return typ, digest, len(digest) == 32 && !bytes.Equal(digest, emptySHA256[:])
+	case hash.HashType_HashType_BLAKE3:
+		return typ, digest, len(digest) == 32 && !bytes.Equal(digest, emptyBLAKE3[:])
 	default:
 		return 0, nil, false
 	}
-	return typ, digest, len(digest) == want
 }
 
 // scanVarint reads a varint from the start of b and returns it with its

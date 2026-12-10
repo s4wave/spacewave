@@ -123,3 +123,61 @@ func TestHitsIgnoresSHA1(t *testing.T) {
 		t.Fatalf("Hits = (%v, %v), want only SHA-256 ref", hits, ok)
 	}
 }
+
+// TestHitsRequiresBlockRefAndNonEmpty verifies that Hits ignores bare
+// hash.Hash fields and empty-payload digests (SHA-256("") and BLAKE3("")),
+// while still reporting valid nested and top-level BlockRefs.
+func TestHitsRequiresBlockRefAndNonEmpty(t *testing.T) {
+	// Build a message with a bare SHA-256 hash.Hash, empty-payload BlockRefs,
+	// valid SHA-256 and BLAKE3 BlockRefs, a repeated BlockRef, and a map-entry
+	// submessage holding a BlockRef.
+	bareHash := hash.NewHash(hash.HashType_HashType_SHA256, bytes.Repeat([]byte{0x33}, 32))
+	emptySHA := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA256, emptySHA256[:]))
+	emptyB3 := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_BLAKE3, emptyBLAKE3[:]))
+	validSHA := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA256, bytes.Repeat([]byte{0x44}, 32)))
+	validB3 := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_BLAKE3, bytes.Repeat([]byte{0x55}, 32)))
+	validMap := block.NewBlockRef(hash.NewHash(hash.HashType_HashType_SHA256, bytes.Repeat([]byte{0x66}, 32)))
+	marshal := func(m interface{ MarshalVT() ([]byte, error) }) []byte {
+		b, err := m.MarshalVT()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	bBare := marshal(bareHash)
+	bEmptySHA := marshal(emptySHA)
+	bEmptyB3 := marshal(emptyB3)
+	bValidSHA := marshal(validSHA)
+	bValidB3 := marshal(validB3)
+	bValidMap := marshal(validMap)
+	var mapEntry []byte
+	mapEntry = append(append(mapEntry, 1<<3|2, 1), 'k')
+	mapEntry = append(append(mapEntry, 2<<3|2, byte(len(bValidMap))), bValidMap...)
+
+	var msg []byte
+	msg = append(append(msg, 1<<3|2, byte(len(bBare))), bBare...)
+	msg = append(append(msg, 2<<3|2, byte(len(bEmptySHA))), bEmptySHA...)
+	msg = append(append(msg, 3<<3|2, byte(len(bEmptyB3))), bEmptyB3...)
+	msg = append(append(msg, 4<<3|2, byte(len(bValidSHA))), bValidSHA...)
+	msg = append(append(msg, 4<<3|2, byte(len(bValidB3))), bValidB3...)
+	msg = append(append(msg, 5<<3|2, byte(len(mapEntry))), mapEntry...)
+
+	// Hits must report only the three valid BlockRefs in order.
+	hits, ok := Hits(msg)
+	if !ok || len(hits) != 3 ||
+		!hits[0].Ref.EqualsRef(validSHA) || hits[0].Path != "4.1" ||
+		!hits[1].Ref.EqualsRef(validB3) || hits[1].Path != "4.1" ||
+		!hits[2].Ref.EqualsRef(validMap) || hits[2].Path != "5.2.1" {
+		t.Fatalf("Hits(msg) = (%v, %v), want [validSHA@4.1, validB3@4.1, validMap@5.2.1]", hits, ok)
+	}
+
+	// A top-level BlockRef must also match, while a bare top-level hash must not.
+	topHits, ok := Hits(bValidSHA)
+	if !ok || len(topHits) != 1 || !topHits[0].Ref.EqualsRef(validSHA) {
+		t.Fatalf("Hits(top-level BlockRef) = (%v, %v), want validSHA", topHits, ok)
+	}
+	bareHits, ok := Hits(bBare)
+	if !ok || len(bareHits) != 0 {
+		t.Fatalf("Hits(top-level bare Hash) = (%v, %v), want 0 hits", bareHits, ok)
+	}
+}
