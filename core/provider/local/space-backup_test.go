@@ -2,6 +2,7 @@ package provider_local
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,12 +24,15 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	release := make(chan struct{})
 	passes := make(chan struct{}, 4)
 	run := func(ctx context.Context, conf *account_settings.SpaceBackup, progress func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+		// Report the pass and copy until the test releases it.
 		passes <- struct{}{}
 		progress(&account_settings.SpaceBackupProgress{Read: 1})
 		select {
 		case <-release:
 		case <-ctx.Done():
 		}
+
+		// Settle up to date.
 		info := &account_settings.SpaceBackupIndexInfo{Key: "snapshots/1", Seqno: 1}
 		return &account_settings.SpaceBackupState{NewestIndex: info, State: &account_settings.SpaceBackupState_UpToDate{UpToDate: info}}
 	}
@@ -37,11 +41,13 @@ func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 		saved <- state
 		return nil
 	}
+
+	// Install the backup in the account and start its routines.
 	a := &ProviderAccount{lifecycleCtx: ctx, backups: make(map[string]*spaceBackup)}
 	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d"}
-	b := newSpaceBackup(conf, nil, run, save, a.notifySpaceBackups)
+	b := newSpaceBackup(conf, nil, run, nil, systemBackupClock{}, save, a.notifySpaceBackups)
 	a.backups["b"] = b
-	b.runs.SetContext(ctx, false)
+	b.setContext(ctx)
 
 	// Start the pass and join it with a second request.
 	seq := b.request()
@@ -108,5 +114,299 @@ func TestBackupFailureStates(t *testing.T) {
 	}
 	if backupFailure(wrap(context.Canceled)).GetFailed().GetMessage() == "" {
 		t.Fatal("other: want a failure message")
+	}
+}
+
+// fakeBackupClock is a backupClock the test advances by hand.
+type fakeBackupClock struct {
+	// mtx guards now and timers.
+	mtx sync.Mutex
+	// now is the current time.
+	now time.Time
+	// timers are the armed timers by their channels.
+	timers map[chan time.Time]time.Time
+	// armed receives the deadline of each armed timer.
+	armed chan time.Time
+}
+
+// newFakeBackupClock returns a fake clock at start.
+func newFakeBackupClock(start time.Time) *fakeBackupClock {
+	return &fakeBackupClock{now: start, timers: make(map[chan time.Time]time.Time), armed: make(chan time.Time, 16)}
+}
+
+// Now returns the fake time.
+func (c *fakeBackupClock) Now() time.Time {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.now
+}
+
+// NewTimer arms a timer that fires once Advance passes its deadline.
+func (c *fakeBackupClock) NewTimer(d time.Duration) (<-chan time.Time, func()) {
+	// Register the timer at its deadline.
+	ch := make(chan time.Time, 1)
+	c.mtx.Lock()
+	deadline := c.now.Add(d)
+	c.timers[ch] = deadline
+	c.mtx.Unlock()
+
+	// Report it and return its stop.
+	c.armed <- deadline
+	return ch, func() {
+		c.mtx.Lock()
+		delete(c.timers, ch)
+		c.mtx.Unlock()
+	}
+}
+
+// Advance moves the clock forward by d and fires every timer now due.
+func (c *fakeBackupClock) Advance(d time.Duration) {
+	// Move the time under the lock.
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	c.now = c.now.Add(d)
+
+	// Fire and drop each due timer.
+	for ch, deadline := range c.timers {
+		if !deadline.After(c.now) {
+			ch <- c.now
+			delete(c.timers, ch)
+		}
+	}
+}
+
+// autoBackupFixture is a backup whose passes, checkpoints and clock the
+// test drives.
+type autoBackupFixture struct {
+	// b is the backup.
+	b *spaceBackup
+	// clock is the schedule's clock.
+	clock *fakeBackupClock
+	// passes receives the start time of each pass.
+	passes chan time.Time
+	// changed receives the watch's checkpoint callback when it starts.
+	changed chan func(uint64)
+}
+
+// newAutoBackupFixture starts a backup with conf whose pass settles as
+// settle returns for the nth pass, counting from one.
+func newAutoBackupFixture(t *testing.T, conf *account_settings.SpaceBackup, settle func(n int, now time.Time) *account_settings.SpaceBackupState) *autoBackupFixture {
+	// Build the fixture's clock, passes and checkpoint watch.
+	f := &autoBackupFixture{
+		clock:   newFakeBackupClock(time.Unix(1_800_000_000, 0)),
+		passes:  make(chan time.Time, 16),
+		changed: make(chan func(uint64), 4),
+	}
+	var count int
+	run := func(_ context.Context, _ *account_settings.SpaceBackup, _ func(*account_settings.SpaceBackupProgress)) *account_settings.SpaceBackupState {
+		// Report the pass's start time, then settle it.
+		count++
+		now := f.clock.Now()
+		f.passes <- now
+		return settle(count, now)
+	}
+	watch := func(ctx context.Context, _ *account_settings.SpaceBackup, changed func(uint64)) error {
+		f.changed <- changed
+		<-ctx.Done()
+		return context.Cause(ctx)
+	}
+
+	// Start the backup under the test's lifecycle.
+	save := func(context.Context, *account_settings.SpaceBackupState) error { return nil }
+	f.b = newSpaceBackup(conf, nil, run, watch, f.clock, save, func() {})
+	f.b.setContext(t.Context())
+	return f
+}
+
+// upToDate returns the settled state of a pass that published seqno.
+func upToDate(seqno uint64, now time.Time) *account_settings.SpaceBackupState {
+	info := &account_settings.SpaceBackupIndexInfo{Key: "snapshots/x", Seqno: seqno, PublishedUnixSeconds: now.Unix()}
+	return &account_settings.SpaceBackupState{NewestIndex: info, State: &account_settings.SpaceBackupState_UpToDate{UpToDate: info}}
+}
+
+// waitSettled waits until pass seq of the backup settles and returns its
+// state.
+func (f *autoBackupFixture) waitSettled(t *testing.T, seq uint64) *account_settings.SpaceBackupState {
+	// Bound the wait.
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// Wait for a settled state of the pass or a later one.
+	state, err := f.b.state.WaitValueWithValidator(ctx, func(s *account_settings.SpaceBackupState) (bool, error) {
+		return s.GetRunSequence() >= seq && s.GetCopying() == nil, nil
+	}, nil)
+	if err != nil {
+		t.Fatalf("pass %d did not settle: %v", seq, err)
+	}
+	return state
+}
+
+// waitPass waits for the next pass to start and returns its start time.
+func (f *autoBackupFixture) waitPass(t *testing.T) time.Time {
+	t.Helper()
+	select {
+	case at := <-f.passes:
+		return at
+	case <-time.After(10 * time.Second):
+		t.Fatal("no pass started")
+		return time.Time{}
+	}
+}
+
+// waitArmed waits for the schedule to arm a timer and returns its deadline.
+func (f *autoBackupFixture) waitArmed(t *testing.T) time.Time {
+	t.Helper()
+	select {
+	case at := <-f.clock.armed:
+		return at
+	case <-time.After(10 * time.Second):
+		t.Fatal("no timer armed")
+		return time.Time{}
+	}
+}
+
+// waitWatch waits for the checkpoint watch to start and returns its
+// callback.
+func (f *autoBackupFixture) waitWatch(t *testing.T) func(uint64) {
+	t.Helper()
+	select {
+	case changed := <-f.changed:
+		return changed
+	case <-time.After(10 * time.Second):
+		t.Fatal("the checkpoint watch did not start")
+		return nil
+	}
+}
+
+// assertNoPass fails when a pass starts within a short wait.
+func (f *autoBackupFixture) assertNoPass(t *testing.T) {
+	t.Helper()
+	select {
+	case at := <-f.passes:
+		t.Fatalf("unexpected pass at %v", at)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// TestSpaceBackupAutoCoalescesInsideInterval checks that an automatic
+// backup runs a pass at a new checkpoint, and that two checkpoints inside
+// the minimum interval produce exactly one pass at the interval's end.
+func TestSpaceBackupAutoCoalescesInsideInterval(t *testing.T) {
+	// Start an automatic backup with a ten minute interval.
+	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d", Automatic: true, MinIntervalSeconds: 600}
+	var seqno uint64
+	f := newAutoBackupFixture(t, conf, func(_ int, now time.Time) *account_settings.SpaceBackupState {
+		return upToDate(seqno, now)
+	})
+	changed := f.waitWatch(t)
+	start := f.clock.Now()
+
+	// The first checkpoint starts a pass at once.
+	seqno = 1
+	changed(1)
+	if at := f.waitPass(t); !at.Equal(start) {
+		t.Fatalf("first pass at %v, want %v", at, start)
+	}
+	f.waitSettled(t, 1)
+
+	// Two checkpoints inside the interval arm one timer for its end.
+	f.clock.Advance(time.Minute)
+	seqno = 3
+	changed(2)
+	if at := f.waitArmed(t); !at.Equal(start.Add(10 * time.Minute)) {
+		t.Fatalf("timer armed for %v, want the interval's end", at)
+	}
+	f.clock.Advance(time.Minute)
+	changed(3)
+	f.clock.Advance(7 * time.Minute)
+	f.assertNoPass(t)
+
+	// The interval's end runs exactly one pass covering both.
+	f.clock.Advance(time.Minute)
+	if at := f.waitPass(t); !at.Equal(start.Add(10 * time.Minute)) {
+		t.Fatalf("second pass at %v, want the interval's end", at)
+	}
+	if settled := f.waitSettled(t, 2); settled.GetUpToDate().GetSeqno() != 3 {
+		t.Fatalf("second pass settled %v", settled)
+	}
+	f.clock.Advance(time.Hour)
+	f.assertNoPass(t)
+	if len(f.clock.armed) != 0 {
+		t.Fatalf("%d extra timers armed", len(f.clock.armed))
+	}
+}
+
+// TestSpaceBackupAutoOffRunsNoPasses checks that a backup with the
+// automatic switch off runs no pass at new checkpoints, and that turning it
+// on starts the schedule.
+func TestSpaceBackupAutoOffRunsNoPasses(t *testing.T) {
+	// Start a backup with the switch off.
+	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d", MinIntervalSeconds: 60}
+	f := newAutoBackupFixture(t, conf, func(_ int, now time.Time) *account_settings.SpaceBackupState {
+		return upToDate(2, now)
+	})
+
+	// Checkpoints and time run no pass and start no watch.
+	f.b.observeHead(1)
+	f.b.observeHead(2)
+	f.clock.Advance(time.Hour)
+	f.assertNoPass(t)
+	if len(f.changed) != 0 || len(f.clock.armed) != 0 {
+		t.Fatal("the switch is off, but the schedule ran")
+	}
+
+	// Turning the switch on runs a pass for the newest checkpoint.
+	conf.Automatic = true
+	f.b.configure(conf)
+	f.waitWatch(t)
+	f.waitPass(t)
+	f.waitSettled(t, 1)
+
+	// Turning it off again stops the schedule.
+	conf.Automatic = false
+	f.b.configure(conf)
+	f.b.observeHead(3)
+	f.clock.Advance(time.Hour)
+	f.assertNoPass(t)
+}
+
+// TestSpaceBackupAutoResumesAfterUploadLimit checks that a pass that
+// settles waiting on the upload limit resumes when its reset time comes.
+func TestSpaceBackupAutoResumesAfterUploadLimit(t *testing.T) {
+	// Start an automatic backup whose first pass meets the upload limit.
+	conf := &account_settings.SpaceBackup{Id: "b", SpaceId: "s", StorageBackendId: "d", Automatic: true, MinIntervalSeconds: 60}
+	f := newAutoBackupFixture(t, conf, func(n int, now time.Time) *account_settings.SpaceBackupState {
+		if n == 1 {
+			return &account_settings.SpaceBackupState{State: &account_settings.SpaceBackupState_WaitingUploadLimit{
+				WaitingUploadLimit: &account_settings.SpaceBackupWaiting{ResumeUnixSeconds: now.Add(2 * time.Hour).Unix()},
+			}}
+		}
+		return upToDate(1, now)
+	})
+	changed := f.waitWatch(t)
+	start := f.clock.Now()
+
+	// A checkpoint runs a pass that settles waiting on the upload limit.
+	changed(1)
+	f.waitPass(t)
+	if settled := f.waitSettled(t, 1); settled.GetWaitingUploadLimit() == nil {
+		t.Fatalf("first pass settled %v", settled)
+	}
+
+	// The schedule arms its timer for the reset time, not the interval.
+	if at := f.waitArmed(t); !at.Equal(start.Add(2 * time.Hour)) {
+		t.Fatalf("timer armed for %v, want the reset time", at)
+	}
+	f.clock.Advance(time.Hour)
+	f.assertNoPass(t)
+
+	// The reset time resumes the backup, which then is up to date.
+	f.clock.Advance(time.Hour)
+	if at := f.waitPass(t); !at.Equal(start.Add(2 * time.Hour)) {
+		t.Fatalf("resumed at %v, want the reset time", at)
+	}
+	if settled := f.waitSettled(t, 2); settled.GetUpToDate() == nil {
+		t.Fatalf("resumed pass settled %v", settled)
 	}
 }
