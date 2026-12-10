@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -58,10 +59,22 @@ type EngineTx struct {
 	// committing is set under the Engine lock once Commit owns the
 	// transaction, so Close leaves it, and its stage, to the commit.
 	committing bool
-	// lease ends a leased write that still holds the writer, or is nil for
-	// an unleased write. Set under the Engine lock before the write is
-	// returned, and stopped when the write detaches.
+	// leaseMtx guards lease, leaseOps, leaseGen and leaseStopped.
+	leaseMtx sync.Mutex
+	// leaseDur is the idle writer lease duration, or zero for an unleased
+	// write. Set once under the Engine lock before the write is returned.
+	leaseDur time.Duration
+	// lease ends a leased write that stays idle past leaseDur, or is nil
+	// while unleased, paused for a server-side operation, or stopped.
 	lease *time.Timer
+	// leaseOps counts server-side operations currently running on this write.
+	leaseOps int
+	// leaseGen advances on every pause or stop so a stale timer callback
+	// ignores an earlier idle period.
+	leaseGen uint64
+	// leaseStopped is set once the write commits, expires, or detaches so no
+	// operation completion restarts the idle timer.
+	leaseStopped bool
 	// expired is set once the lease ended the write before Commit or
 	// Discard claimed it, so an operation on it reports the expiry.
 	expired atomic.Bool
@@ -115,11 +128,12 @@ func (e *EngineTx) CommitBlockTransaction(ctx context.Context) (*bucket.ObjectRe
 		return nil, tx.ErrNotWrite
 	}
 
-	// Set rel before moving the turn out of Engine state. A commit that finds
-	// rel already set returns ErrDiscarded.
+	// Set rel and stop the idle lease before moving the turn out of Engine
+	// state. A commit that finds rel already set returns the ended error.
 	if e.rel.Swap(true) {
 		return nil, e.endedErr()
 	}
+	e.stopLease()
 
 	// Move the turn into commit-local state.
 	locked := e.engine.bcast.Lock()
@@ -541,27 +555,111 @@ func (e *EngineTx) Discard() {
 	e.retireWrite()
 }
 
-// expire ends a leased write that still holds the writer when its lease
-// ends, so a remote holder that stalls cannot keep every other writer
-// waiting. It marks the write expired before it claims the transaction, so
-// a Commit that finds the transaction claimed reports the expiry. A Commit or
-// Discard that claimed the transaction first keeps it, and the mark clears.
-func (e *EngineTx) expire(lease time.Duration) {
-	// Leave a transaction a Commit or Discard already claimed.
-	if e.rel.Load() {
+// startLease records lease and arms the idle timer for a newly registered
+// leased write.
+func (e *EngineTx) startLease(lease time.Duration) {
+	e.leaseMtx.Lock()
+	defer e.leaseMtx.Unlock()
+	e.leaseDur = lease
+	e.armLeaseLocked()
+}
+
+// armLeaseLocked starts the idle timer for the current generation. The caller
+// must hold leaseMtx with leaseOps == 0 and !leaseStopped.
+func (e *EngineTx) armLeaseLocked() {
+	gen := e.leaseGen
+	e.lease = time.AfterFunc(e.leaseDur, func() { e.expire(gen) })
+}
+
+// pauseLease stops the idle timer while a server-side operation runs on a
+// leased write and returns a callback that restarts it once no operations
+// remain in flight. It returns world.ErrWriterLeaseExpired if the lease
+// already ended the write.
+func (e *EngineTx) pauseLease() (func(), error) {
+	// An unleased write has no idle timer to pause.
+	if e.leaseDur <= 0 {
+		return func() {}, nil
+	}
+
+	// Stop the active idle timer and count the in-flight operation.
+	e.leaseMtx.Lock()
+	if e.leaseStopped {
+		e.leaseMtx.Unlock()
+		if e.expired.Load() {
+			return nil, world.ErrWriterLeaseExpired
+		}
+		return func() {}, nil
+	}
+	e.leaseOps++
+	e.leaseGen++
+	if e.lease != nil {
+		e.lease.Stop()
+		e.lease = nil
+	}
+	e.leaseMtx.Unlock()
+	return e.resumeLease, nil
+}
+
+// resumeLease records the end of a server-side operation and restarts the idle
+// timer once no operations remain in flight on a live write.
+func (e *EngineTx) resumeLease() {
+	e.leaseMtx.Lock()
+	defer e.leaseMtx.Unlock()
+	e.leaseOps--
+	if e.leaseOps == 0 && !e.leaseStopped && !e.rel.Load() {
+		e.armLeaseLocked()
+	}
+}
+
+// stopLease permanently stops the idle timer so a detached, expired, or
+// committing write cannot expire later.
+func (e *EngineTx) stopLease() {
+	// An unleased write has no idle timer to stop.
+	if e.leaseDur <= 0 {
 		return
 	}
 
-	// Mark the expiry, then claim the transaction, clearing the mark when
-	// another path claimed it in between.
+	// Mark the lease stopped and disarm any active idle timer.
+	e.leaseMtx.Lock()
+	defer e.leaseMtx.Unlock()
+	e.leaseStopped = true
+	e.leaseGen++
+	if e.lease != nil {
+		e.lease.Stop()
+		e.lease = nil
+	}
+}
+
+// expire ends a leased write that stayed idle past its lease, so a remote
+// holder that stalls between operations cannot keep every other writer
+// waiting. It ignores stale timer callbacks superseded by a running operation,
+// Commit, or Discard, and marks the write expired before claiming it so a
+// Commit that loses the race reports the expiry.
+func (e *EngineTx) expire(gen uint64) {
+	// Ignore callbacks from an older idle period or a write that is busy or
+	// already claimed.
+	e.leaseMtx.Lock()
+	if e.leaseStopped || e.leaseOps > 0 || e.leaseGen != gen || e.rel.Load() {
+		e.leaseMtx.Unlock()
+		return
+	}
+
+	// Stop the lease and claim the transaction, clearing the expiry mark if
+	// Commit or Discard claimed it in between.
+	e.leaseStopped = true
+	e.lease = nil
 	e.expired.Store(true)
-	if e.rel.Swap(true) {
+	claimed := !e.rel.Swap(true)
+	if !claimed {
 		e.expired.Store(false)
+	}
+	e.leaseMtx.Unlock()
+	if !claimed {
 		return
 	}
 
 	// Discard the write so the next writer acquires.
-	e.engine.le.WithField("lease", lease).Warn("World write held the writer past its lease; discarding it")
+	e.engine.le.WithField("lease", e.leaseDur).Warn("World write held the writer past its lease; discarding it")
 	e.retireWrite()
 }
 
@@ -607,9 +705,7 @@ func (e *EngineTx) detachLocked() engineRetirement {
 	// Mark the transaction discarded and stop its lease before removing its
 	// Engine registrations.
 	e.rel.Store(true)
-	if e.lease != nil {
-		e.lease.Stop()
-	}
+	e.stopLease()
 	retirement := engineRetirement{
 		readTx:   e.readTx.Load(),
 		readHead: e.readHead.Swap(nil),
