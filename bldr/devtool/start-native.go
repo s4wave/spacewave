@@ -110,10 +110,16 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	}
 	startPlugins := projectOwnedStartupPlugins(projCtrl.GetConfig().GetProjectConfig())
 	admissionPluginID := projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId()
-	if attachDaemon, sockPath := shouldAttachDesktopToDaemon(ctx, le); attachDaemon {
+	attachDaemon, daemonSockPath := shouldAttachDesktopToDaemon(ctx, le)
+	var localPluginIDs []string
+	if attachDaemon {
 		manifests := projCtrl.GetConfig().GetProjectConfig().GetManifests()
+		for id := range manifests {
+			localPluginIDs = append(localPluginIDs, id)
+		}
+		slices.Sort(localPluginIDs)
 		if proxyManifest, ok := manifests["spacewave-core-proxy"]; ok {
-			le.Infof("attaching desktop to running daemon at %s (aliasing spacewave-core -> spacewave-core-proxy)", sockPath)
+			le.Infof("attaching desktop to running daemon at %s (aliasing spacewave-core -> spacewave-core-proxy)", daemonSockPath)
 			manifests["spacewave-core"] = proxyManifest.CloneVT()
 		}
 	}
@@ -135,9 +141,23 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	schedConf := b.newNativeSchedulerConfig(projCtrl.GetConfig().GetProjectConfig(), pluginVolumeID)
 
 	// Startup plugins may run their own plugins, such as a Space's, on the
-	// devtool's plugin hosts.
+	// devtool's plugin hosts. When attached to an external daemon, restrict the
+	// local scheduler to local project manifests and proxy Space plugin assets
+	// (such as glados-web) from the running daemon.
 	schedConf.HostExportPluginIds = startPlugins
 	schedConf.AdmissionPluginId = admissionPluginID
+	if attachDaemon {
+		schedConf.PluginIds = localPluginIDs
+		assetsCtrl, err := resource_proxy.NewPluginAssetsController(le, daemonSockPath, localPluginIDs)
+		if err != nil {
+			return err
+		}
+		relAssets, err := b.AddController(ctx, assetsCtrl)
+		if err != nil {
+			return err
+		}
+		defer relAssets()
+	}
 
 	// Ask the project's approvals owner about every root the scheduler loads.
 	if admissionPluginID != "" {
