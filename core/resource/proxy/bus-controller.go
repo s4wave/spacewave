@@ -9,6 +9,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
@@ -83,12 +84,13 @@ func (c *Controller) Execute(ctx context.Context) error {
 	le := c.GetLogger()
 	le.Infof("resource proxy attached to %s", target.Raw)
 
-	// Register the proxy invoker for ResourceService on the local bus.
+	// Register the proxy invoker for ResourceService on the local bus, defaulting
+	// empty serviceIDs (stripped by plugin RPC routing) to ResourceService.
 	rpcCtrl := bifrost_rpc.NewInvokerController(
 		le,
 		c.GetBus(),
 		controller.NewInfo(ControllerID+"/rpc", Version, controllerDescrip),
-		c.client.Invoker(),
+		&resourceServiceInvoker{inner: c.client.Invoker()},
 		[]string{resource.SRPCResourceServiceServiceID},
 	)
 	relRPC, err := c.GetBus().AddController(ctx, rpcCtrl, nil)
@@ -102,5 +104,21 @@ func (c *Controller) Execute(ctx context.Context) error {
 	return nil
 }
 
+// resourceServiceInvoker defaults empty serviceIDs to ResourceService before
+// forwarding streams to the remote daemon's SRPC client invoker.
+type resourceServiceInvoker struct {
+	// inner is the underlying proxy Client invoker.
+	inner srpc.Invoker
+}
+
+// InvokeMethod forwards the stream to inner, filling in ResourceService when serviceID is empty.
+func (r *resourceServiceInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+	if serviceID == "" {
+		serviceID = resource.SRPCResourceServiceServiceID
+	}
+	return r.inner.InvokeMethod(serviceID, methodID, strm)
+}
+
 // _ is a type assertion.
 var _ controller.Controller = (*Controller)(nil)
+var _ srpc.Invoker = (*resourceServiceInvoker)(nil)
