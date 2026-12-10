@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package daemon.localstorage;
+
+option go_package = "github.com/s4wave/spacewave/core/daemon/localstorage;localstorage";
+
+// LocalStorageService advertises the daemon's local s4db Volume files strictly
+// to verified same-machine Unix-socket clients so heavy readers can open
+// read-only handles without routing immutable block reads through SRPC.
+service LocalStorageService {
+  // GetLocalStorageMap returns the daemon's host identity, state root, and
+  // openable .s4wave Volume paths with device/inode numbers when invoked over
+  // a verified local Unix socket.
+  rpc GetLocalStorageMap(GetLocalStorageMapRequest) returns (GetLocalStorageMapResponse);
+}
+
+// GetLocalStorageMapRequest requests the daemon's local read-only Volume map.
+message GetLocalStorageMapRequest {}
+
+// LocalVolumeEntry describes one local .s4wave Volume file on disk.
+message LocalVolumeEntry {
+  // VolumeId is the logical Volume name derived from the file stem.
+  string volume_id = 1;
+  // Path is the canonical filesystem path to the .s4wave file.
+  string path = 2;
+  // Dev is the POSIX device number for same-machine inode verification.
+  uint64 dev = 3;
+  // Ino is the POSIX inode number for same-machine inode verification.
+  uint64 ino = 4;
+}
+
+// GetLocalStorageMapResponse carries the daemon's local read-only Volume map.
+message GetLocalStorageMapResponse {
+  // LocalAvailable is true only when the request arrived on a verified local
+  // Unix daemon socket. Remote transports and loopback web bridges receive false.
+  bool local_available = 1;
+  // HostId identifies the machine running the daemon so SSH-forwarded sockets
+  // never mistake a remote path for a local file.
+  string host_id = 2;
+  // StateRoot is the canonical daemon state directory.
+  string state_root = 3;
+  // Volumes lists the .s4wave Volume files available for read-only opens.
+  repeated LocalVolumeEntry volumes = 4;
+}

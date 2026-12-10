@@ -148,11 +148,8 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ExportSneakernetPack"): {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ImportSneakernetPack"): {},
 
-	// Runtime: the web listeners this device serves and which runtime holds
-	// them, including the person's answer to a listener yield prompt.
-	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "StopWebListener"):              {},
-	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "ReclaimRuntime"):               {},
-	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "RespondToListenerYieldPrompt"): {},
+	// Runtime: the web listeners this device serves.
+	webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "StopWebListener"): {},
 
 	// Billing: subscriptions, spending limits and billing accounts.
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "CreateCheckoutSession"):   {},

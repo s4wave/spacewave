@@ -34,7 +34,6 @@ import {
 } from '@go/github.com/s4wave/spacewave/bldr/web/electron/desktop-runtime/desktop-runtime.pb.js'
 import { DesktopCLIInstallResourceServiceClient } from '@go/github.com/s4wave/spacewave/bldr/web/electron/desktop-runtime/desktop-runtime_srpc.pb.js'
 
-import { useRuntimeHandoff } from '@s4wave/app/listener/RuntimeHandoffContext.js'
 import {
   useListenerStatus,
   type ListenerStatus,
@@ -743,16 +742,14 @@ function CommandStep({
   )
 }
 
-// ListenerStatusChip renders a compact row showing the desktop
+// ListenerStatusChip renders a compact row showing the daemon
 // resource listener's live status: socket path, Ready / Not listening
 // state, and connected-client count. On non-desktop builds (WASM in the
 // browser, where the listener is a no-op), the chip renders a note that the CLI
 // runs against the desktop app instead of a misleading "Not listening"
-// state. While a remote runtime has taken the socket, the chip shows "Not
-// listening" with a note pointing at the reclaim affordance.
+// state.
 function ListenerStatusChip() {
   const status = useListenerStatus()
-  const handoff = useRuntimeHandoff()
 
   if (!isDesktop) {
     return (
@@ -770,8 +767,8 @@ function ListenerStatusChip() {
     )
   }
 
-  const { tone, label } = listenerToneLabel(status, handoff.active)
-  const listening = !!status?.listening && !handoff.active
+  const { tone, label } = listenerToneLabel(status)
+  const listening = !!status?.listening
 
   let socketRow: ReactNode
   if (status?.socketPath) {
@@ -808,26 +805,18 @@ function ListenerStatusChip() {
           )}
         </div>
         {socketRow}
-        {handoff.active && (
-          <span className="text-foreground-alt text-xs">
-            Runtime is handed off to{' '}
-            {handoff.requesterName || 'spacewave serve'}. Reclaim it from the
-            banner above to resume listening.
-          </span>
-        )}
       </div>
     </div>
   )
 }
 
 // listenerToneLabel returns the desktop listener chip tone and label
-// for a given status/handoff pair. The caller must have already gated on
+// for a given listener status. The caller must have already gated on
 // isDesktop because this helper is only valid for the desktop path.
-function listenerToneLabel(
-  status: ListenerStatus | null,
-  handoffActive: boolean,
-): { tone: 'ready' | 'warning' | 'muted'; label: string } {
-  if (handoffActive) return { tone: 'warning', label: 'Not listening' }
+function listenerToneLabel(status: ListenerStatus | null): {
+  tone: 'ready' | 'warning' | 'muted'
+  label: string
+} {
   if (status == null) return { tone: 'muted', label: 'Checking...' }
   if (status.listening) return { tone: 'ready', label: 'Ready' }
   return { tone: 'muted', label: 'Not listening' }

@@ -11,12 +11,9 @@
 o
 provider-local]
 provider/localI{"signalingUrl":"https://spacewave.app","signalingEnvPrefix":"spacewave"}
-§
-provider-spacewaveç
-provider/spacewaveu{"endpoint":"https://spacewave.app","accountEndpoint":"https://account.spacewave.app","signingEnvPrefix":"spacewave"}
-L
-resource-listener7
-resource/listener {"storageProjectId":"spacewave"}
+Ç
+provider-spacewaveÎ
+provider/spacewave“{"endpoint":"https://spacewave.app","accountEndpoint":"https://account.spacewave.app","signingEnvPrefix":"spacewave","sync":{"anchorBootstrap":true,"catalogPush":true,"configLane":true,"publicationLanes":true}}
 m
 root-resource\
 resource/rootI{"appPluginIds":["spacewave-core","spacewave-web","spacewave-app","web"]}

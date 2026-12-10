@@ -68,7 +68,7 @@ func desktopSocket(t *testing.T, control *daemonDesktopControl, events <-chan st
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		closeClients, _ := acceptDaemonListener(ctx, lis, srpc.NewServer(mux), control.idleTracker)
+		closeClients, _ := acceptDaemonListener(ctx, lis, srpc.NewServer(mux), control.idleTracker, nil)
 		closeClients()
 	}()
 	t.Cleanup(func() {

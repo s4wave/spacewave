@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 
-import { RuntimeTargetSwitcher } from './RuntimeTargetSwitcher.js'
+import {
+  MultiTargetWorkspaceSwitcher,
+  RuntimeTargetSwitcher,
+} from './RuntimeTargetSwitcher.js'
 import {
   EMBEDDED_TARGET,
   availableTargetActions,
+  initialMultiTargetWorkspaceState,
   initialRuntimeTargetState,
   parseTargetDisplay,
+  reduceMultiTargetWorkspace,
   reduceRuntimeTarget,
   type ExternalTarget,
+  type MultiTargetEvent,
+  type MultiTargetWorkspaceState,
   type RuntimeTargetEvent,
   type RuntimeTargetState,
 } from './runtime-target-state.js'
@@ -608,5 +615,170 @@ describe('RuntimeTargetSwitcher', () => {
       target: { kind: 'remote_ssh', uri: 'ssh://thumper' },
     })
     expect((field as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('reduceMultiTargetWorkspace refines MultiTargetWorkspace.tla', () => {
+  function assertInvariants(s: MultiTargetWorkspaceState) {
+    for (const m of s.mounted) {
+      if (m.target.kind !== 'local_daemon') {
+        expect(m.readPlane).not.toBe('s4db_ro')
+      }
+      if (m.readPlane !== 'none') {
+        expect(m.phase).toBe('attached')
+      }
+    }
+    if (s.activeView !== null) {
+      const active = s.mounted.find((m) => m.target.uri === s.activeView)
+      expect(active).toBeDefined()
+      expect(['attached', 'reconnecting']).toContain(active!.phase)
+    }
+  }
+
+  function apply(
+    start: MultiTargetWorkspaceState,
+    ...events: MultiTargetEvent[]
+  ): MultiTargetWorkspaceState {
+    return events.reduce((acc, ev) => {
+      const next = reduceMultiTargetWorkspace(acc, ev)
+      assertInvariants(next)
+      return next
+    }, start)
+  }
+
+  it('mounts local (s4db_ro) and remote (srpc) concurrently with isolated failure domains', () => {
+    const quicLan: ExternalTarget = {
+      kind: 'remote_quic',
+      uri: 'quic://12D3KooWQx7Hc4Lr8VbZ@192.168.1.40:4242',
+    }
+    let s = apply(
+      initialMultiTargetWorkspaceState(),
+      { type: 'MountTarget', target: daemon },
+      { type: 'ConnectSucceed', uri: daemon.uri },
+      { type: 'MountTarget', target: quicLan },
+      { type: 'ConnectSucceed', uri: quicLan.uri, directReadAvailable: true },
+    )
+    expect(s.activeView).toBe(daemon.uri)
+    expect(s.mounted.find((m) => m.target.uri === daemon.uri)?.readPlane).toBe(
+      's4db_ro',
+    )
+    expect(s.mounted.find((m) => m.target.uri === quicLan.uri)?.readPlane).toBe(
+      'srpc',
+    )
+
+    // Drop remote QUIC: local stays attached + s4db_ro without disruption.
+    s = apply(s, {
+      type: 'TargetConnectionLost',
+      uri: quicLan.uri,
+      message: 'timeout',
+    })
+    expect(s.mounted.find((m) => m.target.uri === daemon.uri)?.phase).toBe(
+      'attached',
+    )
+    expect(s.mounted.find((m) => m.target.uri === quicLan.uri)?.phase).toBe(
+      'reconnecting',
+    )
+
+    // Fallback local to SRPC, then unmount local -> activeView shifts to remote.
+    s = apply(
+      s,
+      { type: 'FallbackLocalToSRPC', uri: daemon.uri },
+      { type: 'UnmountTarget', uri: daemon.uri },
+    )
+    expect(s.activeView).toBe(quicLan.uri)
+
+    // Reconnect remote and unmount -> workspace returns to empty cleanly.
+    s = apply(
+      s,
+      { type: 'TargetReconnectSucceed', uri: quicLan.uri },
+      { type: 'UnmountTarget', uri: quicLan.uri },
+    )
+    expect(s.mounted).toEqual([])
+    expect(s.activeView).toBeNull()
+
+    // ConnectFail removes the failed connecting target and records lastError; IPv6 QUIC parses cleanly.
+    const ipv6 = parseTargetDisplay('quic://12D3KooWQx7Hc4Lr8VbZ@[::1]:4242')
+    expect(ipv6?.target.kind).toBe('remote_quic')
+    s = apply(
+      s,
+      { type: 'MountTarget', target: forge },
+      { type: 'ConnectFail', uri: forge.uri, message: 'ssh refused' },
+    )
+    expect(s.mounted).toEqual([])
+    expect(s.lastError).toEqual({ uri: forge.uri, message: 'ssh refused' })
+  })
+})
+
+describe('MultiTargetWorkspaceSwitcher', () => {
+  it('displays Direct vs SRPC read planes, focuses, mounts, and unmounts across narrow and wide containers', () => {
+    let state = initialMultiTargetWorkspaceState([forge])
+    state = reduceMultiTargetWorkspace(state, {
+      type: 'MountTarget',
+      target: daemon,
+    })
+    state = reduceMultiTargetWorkspace(state, {
+      type: 'ConnectSucceed',
+      uri: daemon.uri,
+    })
+    state = reduceMultiTargetWorkspace(state, {
+      type: 'MountTarget',
+      target: thumper,
+    })
+    state = reduceMultiTargetWorkspace(state, {
+      type: 'ConnectSucceed',
+      uri: thumper.uri,
+    })
+
+    const onEvent = vi.fn()
+    render(
+      <MultiTargetWorkspaceSwitcher
+        state={state}
+        onEvent={onEvent}
+        className="w-64"
+      />,
+    )
+
+    expect(screen.getByText('Direct')).toBeTruthy()
+    expect(screen.getByText('SRPC')).toBeTruthy()
+    expect(screen.getByText('Focused')).toBeTruthy()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: `Focus ${thumper.uri.slice(7)}` }),
+    )
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'FocusTarget',
+      uri: thumper.uri,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mount forge' }))
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'MountTarget',
+      target: forge,
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Unmount Local daemon' }),
+    )
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'UnmountTarget',
+      uri: daemon.uri,
+    })
+
+    const addrField = screen.getByRole('textbox', {
+      name: 'Mount runtime address',
+    })
+    fireEvent.change(addrField, {
+      target: { value: 'quic://12D3KooWQx7Hc4Lr8VbZ@192.168.1.40:4242' },
+    })
+    fireEvent.click(
+      within(addrField.closest('form')!).getByRole('button', { name: 'Mount' }),
+    )
+    expect(onEvent).toHaveBeenLastCalledWith({
+      type: 'MountTarget',
+      target: {
+        kind: 'remote_quic',
+        uri: 'quic://12D3KooWQx7Hc4Lr8VbZ@192.168.1.40:4242',
+      },
+    })
   })
 })

@@ -28,7 +28,7 @@ func takeoverDaemonSocket(
 	var denyErr *listener_control.DenyError
 	if errors.As(err, &denyErr) {
 		return false, errors.Errorf(
-			"Spacewave desktop app denied the takeover request: %s. Quit the Spacewave desktop app or approve the prompt in-app before retrying.",
+			"running Spacewave daemon denied the takeover request: %s. Stop the running daemon before retrying.",
 			denyErr.Error(),
 		)
 	}

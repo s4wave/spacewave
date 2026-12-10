@@ -549,7 +549,6 @@ var pluginCallerAllowed = map[string][]string{
 		"WatchSpaceRootAliases", "WatchSpaceRootRuntime", "MarshalHash",
 		"ParseHash", "HashSum", "HashValidate", "GetChangelog", "GatherMetrics",
 		"GetDebugDb", "GetCdn", "AccessWebListener", "WatchWebListeners",
-		"WatchListenerYieldPrompts", "WatchRuntimeHandoff",
 		"WatchListenerStatus",
 	},
 	s4wave_secret.SRPCSecretResourceServiceServiceID: {

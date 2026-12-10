@@ -23,7 +23,6 @@ import (
 	launcher "github.com/s4wave/spacewave/core/provider/spacewave/launcher/controller"
 	"github.com/s4wave/spacewave/core/resource/desktop/statusprojector"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
 	resource_root_controller "github.com/s4wave/spacewave/core/resource/root/controller"
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	_ "github.com/s4wave/spacewave/core/space/world/optypes/git"
@@ -44,9 +43,9 @@ import (
 
 // composeNative adds the native host controllers and CLI commands.
 //
-// The process owns one yield broker and one listener status broker, shared by
-// the resource listener, the root resource controller, the status projector and
-// the CLI commands. The process also owns one collector frees switch, one
+// The process owns one listener status broker, shared by serve's socket
+// listener, the root resource controller, and the status projector. The
+// process also owns one collector frees switch, one
 // format upgrade decision and one block cache budget. serve's flags set all
 // three, and the host storage reads them as each Volume opens. The process owns one Device
 // policy store. serve loads the store before starting the bus, and the root
@@ -55,7 +54,6 @@ import (
 // development CLI asks the operator to opt in.
 func composeNative(composition *compose.Composition) {
 	// Create the shared brokers and set the native desktop action.
-	yield := yield_policy.NewBroker()
 	status := resource_listener.NewStatusBroker()
 	frees := spacewave_cli.NewCollectorFrees()
 	upgrade := spacewave_cli.NewFormatUpgrade(func() bool { return composition.Distribution })
@@ -108,18 +106,11 @@ func composeNative(composition *compose.Composition) {
 		}
 	})
 
-	// Share the brokers with the controllers that serve and project the
-	// resource listener.
+	// Share the listener status broker with the root resource and status projector.
 	composition.Factories = append(composition.Factories, func(b bus.Bus) []controller.Factory {
 		return []controller.Factory{
-			resource_listener.NewFactory(
-				b,
-				resource_listener.WithYieldBroker(yield),
-				resource_listener.WithStatusBroker(status),
-			),
 			resource_root_controller.NewFactory(
 				b,
-				resource_root_controller.WithYieldBroker(yield),
 				resource_root_controller.WithListenerStatusBroker(status),
 				resource_root_controller.WithPluginSecretGrant(devicePolicy),
 			),
@@ -135,19 +126,9 @@ func composeNative(composition *compose.Composition) {
 		}
 	})
 
-	// A command process never displaces the foreground serve process: its
-	// first bus access begins a handoff, and serve binds the socket itself
-	// after installing its own handoff guard.
+	// Register the native CLI commands sharing the process listener status broker.
 	composition.Commands = append(composition.Commands, func(getBus func() cli_entrypoint.CliBus) []*cli.Command {
-		handedOff := false
-		protectedGetBus := func() cli_entrypoint.CliBus {
-			if !handedOff {
-				yield.BeginHandoff("spacewave CLI", "")
-				handedOff = true
-			}
-			return getBus()
-		}
-		return spacewave_cli.NewCliCommands(protectedGetBus, yield, frees, upgrade, cache, devicePolicy)
+		return spacewave_cli.NewCliCommands(getBus, status, frees, upgrade, cache, devicePolicy)
 	})
 	composition.Flags = append(composition.Flags, spacewave_cli.NewRootFlags()...)
 }

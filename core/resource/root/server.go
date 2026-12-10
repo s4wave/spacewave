@@ -15,7 +15,6 @@ import (
 	resource_cdn "github.com/s4wave/spacewave/core/resource/cdn"
 	resource_debugdb "github.com/s4wave/spacewave/core/resource/debugdb"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
 	"github.com/s4wave/spacewave/core/resource/session/status"
 	"github.com/s4wave/spacewave/core/session"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
@@ -64,9 +63,7 @@ type CoreRootServer struct {
 	// bindingRegistry wakes binding watches for this Resource root.
 	bindingRegistry *process_binding.BindingRegistry
 
-	// yieldBrokerMtx and listenerStatusMtx guard the injected shared brokers.
-	yieldBrokerMtx    sync.Mutex
-	yieldBroker       *yield_policy.Broker
+	// listenerStatusMtx guards the injected shared listener status broker.
 	listenerStatusMtx sync.Mutex
 	listenerStatus    *resource_listener.StatusBroker
 }
@@ -96,22 +93,6 @@ func NewCoreRootServer(
 	s.webListeners = newWebListenerRegistry(le)
 	s.recoveryStatusRegistry = status.NewRecoveryStatusRegistry()
 	return s
-}
-
-// SetYieldBroker injects the shared listener yield broker. The composition
-// root that also wires the resource listener controller injects one broker so
-// takeover prompts and reclaim signals agree across consumers.
-func (s *CoreRootServer) SetYieldBroker(broker *yield_policy.Broker) {
-	s.yieldBrokerMtx.Lock()
-	defer s.yieldBrokerMtx.Unlock()
-	s.yieldBroker = broker
-}
-
-// getYieldBroker returns the injected broker, or nil before injection.
-func (s *CoreRootServer) getYieldBroker() *yield_policy.Broker {
-	s.yieldBrokerMtx.Lock()
-	defer s.yieldBrokerMtx.Unlock()
-	return s.yieldBroker
 }
 
 // SetListenerStatusBroker injects the shared listener status broker.

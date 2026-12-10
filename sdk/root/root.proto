@@ -51,11 +51,6 @@ service RootResourceService {
   rpc WatchWebListeners(WatchWebListenersRequest) returns (stream WatchWebListenersResponse);
   rpc StopWebListener(StopWebListenerRequest) returns (StopWebListenerResponse);
 
-  rpc WatchListenerYieldPrompts(WatchListenerYieldPromptsRequest) returns (stream WatchListenerYieldPromptsResponse);
-  rpc RespondToListenerYieldPrompt(RespondToListenerYieldPromptRequest) returns (RespondToListenerYieldPromptResponse);
-  rpc WatchRuntimeHandoff(WatchRuntimeHandoffRequest) returns (stream WatchRuntimeHandoffResponse);
-  rpc ReclaimRuntime(ReclaimRuntimeRequest) returns (ReclaimRuntimeResponse);
-
   rpc WatchListenerStatus(WatchListenerStatusRequest) returns (stream WatchListenerStatusResponse);
 }
 
@@ -598,101 +593,22 @@ message StopWebListenerResponse {
   bool not_found = 1;
 }
 
-// ListenerYieldPrompt describes a pending takeover prompt surfaced to
-// the desktop app's active window so the user can allow or deny a
-// remote runtime's request to take over the shared Unix socket.
-message ListenerYieldPrompt {
-  // PromptId is the broker-assigned identifier used to resolve the
-  // prompt via RespondToListenerYieldPrompt.
-  string prompt_id = 1;
-  // RequesterName is the human-readable name of the requesting
-  // runtime, typically "spacewave serve".
-  string requester_name = 2;
-  // SocketPath is the Unix socket path the requester wants to bind.
-  string socket_path = 3;
-  // DeadlineUnixMs is the auto-deny deadline in unix milliseconds.
-  int64 deadline_unix_ms = 4;
-}
-
-// WatchListenerYieldPromptsRequest is the request type for
-// WatchListenerYieldPrompts.
-message WatchListenerYieldPromptsRequest {}
-
-// WatchListenerYieldPromptsResponse is streamed whenever the pending
-// prompt list changes. Subscribers render whichever prompt is first
-// in the list (there is at most one at a time under current policy).
-message WatchListenerYieldPromptsResponse {
-  // Prompts is the current set of pending prompts awaiting response.
-  repeated ListenerYieldPrompt prompts = 1;
-}
-
-// RespondToListenerYieldPromptRequest carries the user's decision.
-message RespondToListenerYieldPromptRequest {
-  // PromptId identifies the prompt being resolved.
-  string prompt_id = 1;
-  // Allow is true when the user approves the takeover request.
-  bool allow = 2;
-}
-
-// RespondToListenerYieldPromptResponse is the response type for
-// RespondToListenerYieldPrompt.
-message RespondToListenerYieldPromptResponse {
-  // NotFound is true when the prompt id is unknown (e.g. already
-  // resolved or timed out).
-  bool not_found = 1;
-}
-
-// RuntimeHandoffState describes the current runtime-handoff snapshot.
-message RuntimeHandoffState {
-  // Active is true when the desktop listener has yielded the socket
-  // and is waiting for the user to reclaim the runtime.
-  bool active = 1;
-  // RequesterName is the name of the runtime that took over.
-  string requester_name = 2;
-  // SocketPath is the socket path that was yielded.
-  string socket_path = 3;
-  // SinceUnixMs is when the handoff started in unix milliseconds.
-  int64 since_unix_ms = 4;
-}
-
-// WatchRuntimeHandoffRequest is the request type for
-// WatchRuntimeHandoff.
-message WatchRuntimeHandoffRequest {}
-
-// WatchRuntimeHandoffResponse is streamed whenever the handoff state
-// changes.
-message WatchRuntimeHandoffResponse {
-  // State is the current handoff snapshot.
-  RuntimeHandoffState state = 1;
-}
-
-// ReclaimRuntimeRequest is the request type for ReclaimRuntime.
-message ReclaimRuntimeRequest {}
-
-// ReclaimRuntimeResponse is the response type for ReclaimRuntime.
-message ReclaimRuntimeResponse {
-  // Reclaimed is true when the reclaim signal was fired. Reclaimed is false
-  // when there was no active handoff to reclaim from.
-  bool reclaimed = 1;
-}
-
 // WatchListenerStatusRequest is the request type for WatchListenerStatus.
 message WatchListenerStatusRequest {}
 
-// WatchListenerStatusResponse streams the effective desktop resource
+// WatchListenerStatusResponse streams the effective daemon resource
 // listener socket path, whether the listener is currently bound, and
 // the count of connected resource clients. The UI subscribes via
 // useWatchStateRpc to render a live status chip on the session-local
 // command-line setup page.
 message WatchListenerStatusResponse {
   // SocketPath is the effective absolute path of the listener socket.
-  // SocketPath is populated once the listener controller resolves the
-  // configured path, before the first bind attempt.
+  // SocketPath is populated once the daemon resolves the configured
+  // path, before the first bind attempt.
   string socket_path = 1;
-  // Listening is true when the listener currently has an open Unix
-  // socket accepting connections. Listening is false during startup before the
-  // first bind, during reclaim-wait when the runtime is handed off,
-  // and during teardown.
+  // Listening is true when the daemon currently has an open Unix
+  // socket accepting connections. Listening is false during startup
+  // before the first bind and during teardown.
   bool listening = 2;
   // ConnectedClients is the count of clients currently connected to
   // the listener socket. ConnectedClients updates on accept and on client

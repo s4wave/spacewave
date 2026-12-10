@@ -21,7 +21,6 @@ import { SpacewaveRuntimeProviders } from '@s4wave/web/sdk/app/index.js'
 
 import { staticConfigTypes } from './configtypes.js'
 import { UpdateNotifier } from '../web/launcher/UpdateNotifier.js'
-import { ListenerYieldNotifier } from './listener/ListenerYieldNotifier.js'
 import {
   createLocalSession,
   createDrive,
@@ -108,9 +107,7 @@ function SpacewaveProductRuntime({
   return (
     <QuickstartOptionsProvider rootResource={rootResource}>
       {!environment.id && <UpdateNotifier />}
-      <ListenerYieldNotifier rootResource={rootResource}>
-        {children}
-      </ListenerYieldNotifier>
+      {children}
     </QuickstartOptionsProvider>
   )
 }

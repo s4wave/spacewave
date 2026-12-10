@@ -16,7 +16,7 @@ import (
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	"github.com/s4wave/spacewave/core/daemon"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
+	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 )
 
 func TestInvalidDaemonIdleTimeoutReportsStartupError(t *testing.T) {
@@ -43,7 +43,7 @@ func TestInvalidDaemonIdleTimeoutReportsStartupError(t *testing.T) {
 	// Run the serve command.
 	commandErrCh := make(chan error, 1)
 	go func() {
-		commandErrCh <- runServeCommand(child, func() cli_entrypoint.CliBus { return nil }, yield_policy.NewBroker(), "startup", daemon.LauncherCommand, false, defaultDaemonIdleTimeout, "", nil, "", NewCollectorFrees(), &device_policy.PolicyStore{})
+		commandErrCh <- runServeCommand(child, func() cli_entrypoint.CliBus { return nil }, resource_listener.NewStatusBroker(), "startup", daemon.LauncherCommand, false, defaultDaemonIdleTimeout, "", nil, "", NewCollectorFrees(), &device_policy.PolicyStore{})
 	}()
 
 	// Require the startup error to identify the idle-timeout variable.

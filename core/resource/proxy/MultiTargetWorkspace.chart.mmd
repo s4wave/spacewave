@@ -1,0 +1,49 @@
+---
+title: "Concurrent multi-target workspace (local + remote daemons)"
+---
+stateDiagram-v2
+  s0: No runtimes mounted
+  s1: Connecting target
+  s2: Local attached (direct read)
+  s3: Remote attached (SRPC)
+  s4: Local attached (SRPC fallback)
+  s5: Reconnecting target
+  s6: Local + remote attached
+  s7: Local stays up, remote reconnecting
+  s8: Local reconnecting, remote stays up
+  [*] --> s0
+  s0 --> s1: mount runtime
+  s1 --> s2: target connected or unmount runtime
+  s1 --> s0: unmount runtime
+  s1 --> s3: target connected or unmount runtime
+  s2 --> s0: unmount runtime
+  s2 --> s1: mount runtime
+  s2 --> s4: direct read unavailable, fall back to SRPC
+  s2 --> s5: target connection dropped
+  s3 --> s0: unmount runtime
+  s3 --> s1: mount runtime
+  s3 --> s5: target connection dropped
+  s1 --> s6: target connected
+  s1 --> s5: target connection dropped
+  s4 --> s0: unmount runtime
+  s4 --> s5: target connection dropped
+  s4 --> s1: mount runtime
+  s5 --> s2: target reconnected
+  s5 --> s0: unmount runtime
+  s5 --> s3: target reconnected
+  s6 --> s2: unmount runtime
+  s6 --> s3: unmount runtime
+  s6 --> s7: target connection dropped
+  s6 --> s8: target connection dropped
+  s1 --> s4: unmount runtime
+  s5 --> s1: target reconnected or unmount runtime
+  s5 --> s8: target connected or target reconnected
+  s5 --> s7: target connected or target reconnected
+  s6 --> s4: unmount runtime
+  s7 --> s2: unmount runtime
+  s7 --> s6: target reconnected
+  s7 --> s5: unmount runtime or target connection dropped
+  s8 --> s5: unmount runtime or target connection dropped
+  s8 --> s6: target reconnected
+  s8 --> s3: unmount runtime
+  s7 --> s4: unmount runtime

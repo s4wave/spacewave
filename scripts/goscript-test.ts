@@ -25,7 +25,6 @@ export const goscriptShards: Record<string, readonly string[]> = {
     'github.com/s4wave/spacewave/db/object/peer',
     './bldr/manifest',
     './net/link/solicit',
-    './core/resource/listener',
     './core/space/http/download',
     './core/space/world/blocktype',
   ],

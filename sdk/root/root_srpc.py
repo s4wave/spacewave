@@ -239,34 +239,6 @@ ROOTRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
         ),
         MethodDescriptor(
-            "WatchListenerYieldPrompts",
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest,
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse,
-            False,
-            True,
-        ),
-        MethodDescriptor(
-            "RespondToListenerYieldPrompt",
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest,
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse,
-            False,
-            False,
-        ),
-        MethodDescriptor(
-            "WatchRuntimeHandoff",
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest,
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse,
-            False,
-            True,
-        ),
-        MethodDescriptor(
-            "ReclaimRuntime",
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest,
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse,
-            False,
-            False,
-        ),
-        MethodDescriptor(
             "WatchListenerStatus",
             _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusRequest,
             _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusResponse,
@@ -958,94 +930,6 @@ class RootResourceServiceClient:
         finally:
             await call.aclose()
 
-    async def watch_listener_yield_prompts(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse
-    ]:
-        call = await self._client.open_call(
-            self._service,
-            "WatchListenerYieldPrompts",
-            request.SerializeToString(deterministic=True),
-        )
-        try:
-            while True:
-                data = await call.receive()
-                if data is None:
-                    return
-                response = _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse()
-                response.ParseFromString(data)
-                yield response
-        finally:
-            await call.aclose()
-
-    async def respond_to_listener_yield_prompt(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse:
-        call = await self._client.open_call(
-            self._service,
-            "RespondToListenerYieldPrompt",
-            request.SerializeToString(deterministic=True),
-        )
-        try:
-            data = await call.receive()
-            if data is None:
-                raise CallProtocolError("missing unary response")
-            response = _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse()
-            response.ParseFromString(data)
-            if await call.receive() is not None:
-                raise CallProtocolError("extra unary response")
-            return response
-        finally:
-            await call.aclose()
-
-    async def watch_runtime_handoff(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse
-    ]:
-        call = await self._client.open_call(
-            self._service,
-            "WatchRuntimeHandoff",
-            request.SerializeToString(deterministic=True),
-        )
-        try:
-            while True:
-                data = await call.receive()
-                if data is None:
-                    return
-                response = _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse()
-                response.ParseFromString(data)
-                yield response
-        finally:
-            await call.aclose()
-
-    async def reclaim_runtime(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse:
-        call = await self._client.open_call(
-            self._service,
-            "ReclaimRuntime",
-            request.SerializeToString(deterministic=True),
-        )
-        try:
-            data = await call.receive()
-            if data is None:
-                raise CallProtocolError("missing unary response")
-            response = (
-                _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse()
-            )
-            response.ParseFromString(data)
-            if await call.receive() is not None:
-                raise CallProtocolError("extra unary response")
-            return response
-        finally:
-            await call.aclose()
-
     async def watch_listener_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusRequest,
@@ -1211,26 +1095,6 @@ class RootResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerRequest,
     ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerResponse: ...
-    def watch_listener_yield_prompts(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse
-    ]: ...
-    async def respond_to_listener_yield_prompt(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse: ...
-    def watch_runtime_handoff(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse
-    ]: ...
-    async def reclaim_runtime(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse: ...
     def watch_listener_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusRequest,
@@ -1627,58 +1491,6 @@ def register_root_resource_service(
         await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "StopWebListener", stop_web_listener_handler)
-
-    async def watch_listener_yield_prompts_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest()
-        request.ParseFromString(first)
-        async for response in implementation.watch_listener_yield_prompts(request):
-            await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(
-        service, "WatchListenerYieldPrompts", watch_listener_yield_prompts_handler
-    )
-
-    async def respond_to_listener_yield_prompt_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest()
-        request.ParseFromString(first)
-        response = await implementation.respond_to_listener_yield_prompt(request)
-        await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(
-        service,
-        "RespondToListenerYieldPrompt",
-        respond_to_listener_yield_prompt_handler,
-    )
-
-    async def watch_runtime_handoff_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = (
-            _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest()
-        )
-        request.ParseFromString(first)
-        async for response in implementation.watch_runtime_handoff(request):
-            await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(service, "WatchRuntimeHandoff", watch_runtime_handoff_handler)
-
-    async def reclaim_runtime_handler(call: Call) -> None:
-        first = await call.receive()
-        if first is None:
-            raise CallProtocolError("missing initial request")
-        request = _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest()
-        request.ParseFromString(first)
-        response = await implementation.reclaim_runtime(request)
-        await call.send(response.SerializeToString(deterministic=True))
-
-    registry.register(service, "ReclaimRuntime", reclaim_runtime_handler)
 
     async def watch_listener_status_handler(call: Call) -> None:
         first = await call.receive()

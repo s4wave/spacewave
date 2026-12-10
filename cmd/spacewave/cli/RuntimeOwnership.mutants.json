@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Opening desktop spawns a second writable core",
+    "replace": [
+      [
+        "OpenDesktop ==\n  /\\ Design = \"shared_daemon\"\n  /\\ desktop = \"closed\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = 1",
+        "OpenDesktop ==\n  /\\ Design = \"shared_daemon\"\n  /\\ desktop = \"closed\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = writers + 1"
+      ]
+    ],
+    "expect": "SingleWriter"
+  },
+  {
+    "name": "Serve leaves StatusBroker unupdated",
+    "replace": [
+      [
+        "StartDaemon ==\n  /\\ Design = \"shared_daemon\"\n  /\\ daemon = \"stopped\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = 1\n  /\\ desktop' = IF desktop = \"reconnecting\" THEN \"attached\" ELSE desktop\n  /\\ statusAccurate' = TRUE",
+        "StartDaemon ==\n  /\\ Design = \"shared_daemon\"\n  /\\ daemon = \"stopped\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = 1\n  /\\ desktop' = IF desktop = \"reconnecting\" THEN \"attached\" ELSE desktop\n  /\\ statusAccurate' = FALSE"
+      ]
+    ],
+    "expect": "ListenerStatusAccurate"
+  },
+  {
+    "name": "Desktop sees false handoff banner when attaching to live daemon",
+    "replace": [
+      [
+        "OpenDesktop ==\n  /\\ Design = \"shared_daemon\"\n  /\\ desktop = \"closed\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = 1\n  /\\ desktop' = \"attached\"\n  /\\ statusAccurate' = TRUE\n  /\\ UNCHANGED <<readers, bannerShown>>",
+        "OpenDesktop ==\n  /\\ Design = \"shared_daemon\"\n  /\\ desktop = \"closed\"\n  /\\ daemon' = \"running\"\n  /\\ writers' = 1\n  /\\ desktop' = \"attached\"\n  /\\ statusAccurate' = TRUE\n  /\\ bannerShown' = TRUE\n  /\\ UNCHANGED <<readers>>"
+      ]
+    ],
+    "expect": "NoDisabledBannerWhenDaemonLive"
+  }
+]
