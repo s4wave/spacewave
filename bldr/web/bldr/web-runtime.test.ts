@@ -927,6 +927,56 @@ describe('WebRuntime', () => {
     expect(second).not.toBeNull()
     expect(second).not.toBe(first)
   })
+
+  it('aborts the host stream when an attached client is invalidated mid-stream', async () => {
+    // Wire a mock host stream that stays open until aborted.
+    const hostAborted = vi.fn()
+    const hostClosed = vi.fn(async () => undefined)
+    let markOpened!: () => void
+    const opened = new Promise<void>((resolve) => {
+      markOpened = resolve
+    })
+    const runtime = new WebRuntime('runtime-1', vi.fn(), null, null)
+    vi.spyOn(runtime, 'openWebDocumentHostStream').mockImplementation(
+      async () => {
+        markOpened()
+        return {
+          source: (async function* () {
+            await new Promise(() => {})
+            yield new Uint8Array(0)
+          })(),
+          sink: async (source) => {
+            for await (const _ of source) {
+              // drain
+            }
+          },
+          close: hostClosed,
+          abort: hostAborted,
+        }
+      },
+    )
+
+    // Register a client and ask WebRuntime to open a client-to-host stream.
+    const clientChannel = new MessageChannel()
+    runtime.handleClient(
+      {
+        clientUuid: 'doc-1',
+        clientType: WebRuntimeClientType.WebRuntimeClientType_WEB_DOCUMENT,
+      },
+      clientChannel.port1,
+    )
+    const streamChannel = new MessageChannel()
+    clientChannel.port2.postMessage({ openStream: true }, [streamChannel.port2])
+    await opened
+    await flushMessages()
+
+    // Invalidating the client must abort the paired host stream too.
+    runtime.invalidateClient('doc-1', new Error('window closed'))
+    expect(hostAborted).toHaveBeenCalledOnce()
+
+    clientChannel.port2.close()
+    streamChannel.port1.close()
+  })
 })
 
 function toError(err: unknown): Error {

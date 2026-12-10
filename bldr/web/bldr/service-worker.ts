@@ -1192,10 +1192,7 @@ export async function loadPinnedBootSnapshot(
 export async function savePinnedBootSnapshot(
   snapshot: PinnedBootSnapshot,
 ): Promise<boolean> {
-  if (
-    !isValidPinnedBootSnapshot(snapshot) ||
-    typeof caches === 'undefined'
-  ) {
+  if (!isValidPinnedBootSnapshot(snapshot) || typeof caches === 'undefined') {
     return false
   }
   try {
@@ -2032,6 +2029,7 @@ async function proxyBrowserRuntimeFetch(
   opts?: {
     abortSignal?: AbortSignal
     headerTimeoutMs?: number
+    onComplete?: () => void
   },
 ): Promise<Response> {
   const response = await proxyFetch(swHost, request, clientId, opts)
@@ -2487,9 +2485,11 @@ async function fetchFromRuntime(
         {
           abortSignal: trackedFetch.abortController.signal,
           headerTimeoutMs,
+          onComplete: trackedFetch.release,
         },
-      ).finally(() => trackedFetch.release())
+      )
     } catch (err) {
+      trackedFetch.release()
       if (staticPluginAssetSource) {
         if (staticPluginAsset) {
           const cached = await matchStaticPluginAsset(

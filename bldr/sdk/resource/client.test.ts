@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ERR_RPC_ABORT, Packet } from 'starpc'
 import { pushable } from 'it-pushable'
+import { pipe } from 'it-pipe'
+import {
+  Client as SRPCClient,
+  createHandler,
+  createMux,
+  type LookupMethod,
+  Server,
+  StreamConn,
+} from 'starpc'
+import {
+  ResourceServiceClient,
+  ResourceServiceDefinition,
+} from './resource_srpc.pb.js'
+import { handleResourceRpcStream } from './rpc-stream.js'
 import { ResourceFailureCode, type ResourceRpcPacket } from './resource.pb.js'
 
 import type {
@@ -1075,6 +1089,155 @@ describe('ResourceClient', () => {
 
     client.dispose()
     vi.useRealTimers()
+  })
+
+  it('closes ResourceRpc Yamux streams after serverStreamingRequest completes, fails, or breaks early', async () => {
+    // Wire a real Yamux StreamConn pair serving ResourceService with HandleResourceRpc semantics.
+    const innerLookup: LookupMethod = async (svc, meth) => {
+      if (svc === 'test.Svc' && meth === 'FiniteStream') {
+        return async (src, sink) => {
+          for await (const _ of src) break
+          await sink(
+            (async function* () {
+              yield new Uint8Array([1])
+              yield new Uint8Array([2])
+            })(),
+          )
+        }
+      }
+      if (svc === 'test.Svc' && meth === 'InfiniteStream') {
+        return async (src, sink, ctx) => {
+          for await (const _ of src) break
+          await sink(
+            (async function* () {
+              yield new Uint8Array([9])
+              await new Promise<void>((resolve) => {
+                ctx?.signal?.addEventListener('abort', () => resolve(), {
+                  once: true,
+                })
+              })
+            })(),
+          )
+        }
+      }
+      if (svc === 'test.Svc' && meth === 'FailClientStream') {
+        return async () => {
+          throw new Error('client stream failed')
+        }
+      }
+      return null
+    }
+
+    const resMux = createMux()
+    resMux.register(
+      createHandler(ResourceServiceDefinition, {
+        ResourceClient: async function* (req, signal) {
+          yield buildResourceClientInit(1)
+          const controls = pushable<ResourceClientResponse>({
+            objectMode: true,
+          })
+          signal?.addEventListener('abort', () => controls.end(), {
+            once: true,
+          })
+          void (async () => {
+            try {
+              for await (const msg of req) {
+                if (
+                  msg.body?.case === 'adopt' ||
+                  msg.body?.case === 'release'
+                ) {
+                  controls.push({
+                    body: {
+                      case: 'controlAck',
+                      value: { controlId: msg.controlId ?? 0 },
+                    },
+                  })
+                }
+              }
+            } finally {
+              controls.end()
+            }
+          })()
+          yield* controls
+        },
+        ResourceAttach: async function* () {},
+        ResourceRpc: (req, signal) =>
+          handleResourceRpcStream(
+            req[Symbol.asyncIterator](),
+            async () => new Server(innerLookup).rpcStreamHandler,
+            signal,
+          ),
+      }),
+    )
+
+    const serverConn = new StreamConn(new Server(resMux.lookupMethod), {
+      direction: 'inbound',
+    })
+    const clientConn = new StreamConn(undefined, { direction: 'outbound' })
+    void pipe(clientConn, serverConn, clientConn)
+
+    const svc = new ResourceServiceClient(
+      new SRPCClient(clientConn.buildOpenStreamFunc()),
+    )
+    const client = new Client(svc, new AbortController().signal)
+    const root = await client.accessRootResource()
+    const baseStreams = clientConn.streams.length
+
+    try {
+      // Completed server-streaming calls must close their Yamux streams.
+      for (let i = 0; i < 15; i++) {
+        const items: number[] = []
+        for await (const chunk of root.client.serverStreamingRequest(
+          'test.Svc',
+          'FiniteStream',
+          new Uint8Array([1]),
+        )) {
+          items.push(chunk[0]!)
+        }
+        expect(items).toEqual([1, 2])
+      }
+
+      // Breaking out of a server-streaming call without AbortSignal must cancel its route.
+      for await (const chunk of root.client.serverStreamingRequest(
+        'test.Svc',
+        'InfiniteStream',
+        new Uint8Array([1]),
+      )) {
+        expect(chunk[0]).toBe(9)
+        break
+      }
+
+      // Breaking out of a bidirectional stream without AbortSignal must cancel its route.
+      const bidiTx = pushable<Uint8Array>({ objectMode: true })
+      bidiTx.push(new Uint8Array([1]))
+      for await (const chunk of root.client.bidirectionalStreamingRequest(
+        'test.Svc',
+        'InfiniteStream',
+        bidiTx,
+      )) {
+        expect(chunk[0]).toBe(9)
+        break
+      }
+
+      // A failing client-streaming call must also close its route.
+      const clientTx = pushable<Uint8Array>({ objectMode: true })
+      clientTx.push(new Uint8Array([1]))
+      clientTx.end()
+      await expect(
+        root.client.clientStreamingRequest(
+          'test.Svc',
+          'FailClientStream',
+          clientTx,
+        ),
+      ).rejects.toThrow('client stream failed')
+
+      await waitForCondition(() => clientConn.streams.length === baseStreams)
+      expect(clientConn.streams.length).toBe(baseStreams)
+    } finally {
+      client.dispose()
+      clientConn.close()
+      serverConn.close()
+    }
   })
 })
 

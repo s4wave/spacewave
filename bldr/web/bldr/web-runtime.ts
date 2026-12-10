@@ -75,6 +75,24 @@ function logWebRuntimeError(...args: unknown[]) {
   }
 }
 
+// bridgePacketStreams pipes two packet streams together and guarantees both
+// halves are closed on normal completion or aborted on error so neither side
+// can outlive the other.
+async function bridgePacketStreams(
+  local: PacketStream,
+  remote: PacketStream,
+): Promise<void> {
+  try {
+    await pipe(local, remote, local)
+    await Promise.allSettled([local.close(), remote.close()])
+  } catch (err) {
+    const error = castToError(err, 'stream bridge failed')
+    local.abort(error)
+    remote.abort(error)
+    throw error
+  }
+}
+
 // isClosedStreamWriteError reports whether the error is a write to a closed
 // or destroyed stream.
 export function isClosedStreamWriteError(err: unknown): boolean {
@@ -164,7 +182,7 @@ class WebRuntimeClientInstance {
   // They must be closed when the parent client is invalidated or replaced,
   // otherwise Go-side document/view controllers stay stuck on orphaned streams
   // after the parent client generation is gone.
-  private readonly childStreams = new Set<PacketStream>()
+  private readonly childStreams = new Set<Pick<PacketStream, 'abort'>>()
 
   // isClosed checks if the instance is closed.
   public get isClosed(): boolean {
@@ -382,13 +400,31 @@ class WebRuntimeClientInstance {
 
   // openWebRuntimeClientInstanceStream opens a stream with the Go runtime on behalf of a client.
   private async openWebRuntimeClientInstanceStream(port: MessagePort) {
+    // Wrap the incoming client port and register paired teardown for client close.
     const channelStream = channelPacketStream(
       new ChannelStream(this.host.webRuntimeId, port, {
         ...WebRuntimeClientChannelStreamOpts,
         remoteOpen: true,
       }),
     )
-    this.childStreams.add(channelStream)
+    if (this.isClosed) {
+      channelStream.abort(
+        new Error(
+          `WebRuntimeClientInstance closed: ${this.init.clientUuid ?? this.clientId}`,
+        ),
+      )
+      return
+    }
+    let hostStream: PacketStream | undefined
+    const pairedStream: Pick<PacketStream, 'abort'> = {
+      abort: (err: Error) => {
+        channelStream.abort(err)
+        hostStream?.abort(err)
+      },
+    }
+    this.childStreams.add(pairedStream)
+
+    // Open the host stream and bridge both directions with paired teardown.
     try {
       let streamPromise: Promise<PacketStream>
       switch (this.init.clientType) {
@@ -406,14 +442,22 @@ class WebRuntimeClientInstance {
       }
 
       const stream = await streamPromise
-      pipe(channelStream, stream, channelStream)
-        .catch((err) => channelStream.abort(castToError(err)))
-        .then(() => channelStream.close())
-        .finally(() => this.childStreams.delete(channelStream))
+      hostStream = stream
+      if (this.isClosed) {
+        const closedErr = new Error(
+          `WebRuntimeClientInstance closed: ${this.init.clientUuid ?? this.clientId}`,
+        )
+        pairedStream.abort(closedErr)
+        this.childStreams.delete(pairedStream)
+        return
+      }
+      bridgePacketStreams(channelStream, stream)
+        .catch(() => undefined)
+        .finally(() => this.childStreams.delete(pairedStream))
     } catch (errAny) {
-      this.childStreams.delete(channelStream)
+      this.childStreams.delete(pairedStream)
       const err = castToError(errAny, 'open stream failed')
-      channelStream.abort(err)
+      pairedStream.abort(err)
     }
   }
 }
@@ -514,7 +558,7 @@ class WebRuntimeImpl implements WebRuntimeService {
 
     const stream = await client.openStream()
     return (rpcDataStream: PacketStream) => {
-      return pipe(rpcDataStream, stream, rpcDataStream)
+      return bridgePacketStreams(rpcDataStream, stream)
     }
   }
 }
