@@ -1,0 +1,12 @@
+syntax = "proto3";
+package resource.proxy;
+
+option go_package = "github.com/s4wave/spacewave/core/resource/proxy;proxy";
+
+// Config configures the resource proxy controller that forwards ResourceService
+// SRPC streams to an external Spacewave daemon or RuntimeTarget.
+message Config {
+  // TargetUri selects the runtime target to attach to (unix://, ssh://, quic://).
+  // Defaults to SPACEWAVE_DAEMON_SOCKET or ~/.spacewave/spacewave.sock.
+  string target_uri = 1;
+}

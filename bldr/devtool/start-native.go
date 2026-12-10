@@ -18,6 +18,7 @@ import (
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_web_plugin "github.com/s4wave/spacewave/bldr/web/plugin"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
+	resource_proxy "github.com/s4wave/spacewave/core/resource/proxy"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/sirupsen/logrus"
 )
@@ -108,6 +109,14 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 		preflightRemote = "devtool"
 	}
 	startPlugins := projectOwnedStartupPlugins(projCtrl.GetConfig().GetProjectConfig())
+	admissionPluginID := projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId()
+	if attachDaemon, sockPath := shouldAttachDesktopToDaemon(ctx, le); attachDaemon {
+		le.Infof("attaching desktop to running daemon at %s via spacewave-core-proxy", sockPath)
+		startPlugins = replacePluginID(startPlugins, "spacewave-core", "spacewave-core-proxy")
+		if admissionPluginID == "spacewave-core" {
+			admissionPluginID = "spacewave-core-proxy"
+		}
+	}
 	if len(startPlugins) != 0 {
 		le.WithField("plugin-count", len(startPlugins)).Info("preflighting startup manifests")
 		_, _, err = projCtrl.BuildManifests(
@@ -128,11 +137,11 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	// Startup plugins may run their own plugins, such as a Space's, on the
 	// devtool's plugin hosts.
 	schedConf.HostExportPluginIds = startPlugins
-	schedConf.AdmissionPluginId = projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId()
+	schedConf.AdmissionPluginId = admissionPluginID
 
 	// Ask the project's approvals owner about every root the scheduler loads.
-	if owner := projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId(); owner != "" {
-		relAdmit, err := b.mountPluginAdmission(ctx, le, owner)
+	if admissionPluginID != "" {
+		relAdmit, err := b.mountPluginAdmission(ctx, le, admissionPluginID)
 		if err != nil {
 			return err
 		}
@@ -252,4 +261,45 @@ func nativeDesktopQuickJSPluginIDs(projectConfig *bldr_project.ProjectConfig) []
 	}
 	slices.Sort(pluginIDs)
 	return pluginIDs
+}
+
+// shouldAttachDesktopToDaemon decides whether desktop startup should attach to
+// an already-running Spacewave daemon via spacewave-core-proxy instead of
+// building and spawning a second local spacewave-core instance.
+func shouldAttachDesktopToDaemon(ctx context.Context, le *logrus.Entry) (bool, string) {
+	// Honor explicit opt-out when a developer wants an isolated local spacewave-core.
+	if os.Getenv("SPACEWAVE_FORCE_LOCAL_CORE") == "1" {
+		return false, ""
+	}
+	sockPath := os.Getenv(resource_proxy.DaemonSocketEnvVar)
+	if sockPath == "" {
+		sockPath = resource_proxy.DefaultDaemonSocketPath()
+		if sockPath == "" {
+			return false, ""
+		}
+	}
+	if os.Getenv("SPACEWAVE_DAEMON_ATTACH") == "1" {
+		return true, sockPath
+	}
+
+	// Attach-first default: probe non-destructively and attach when a live daemon answers.
+	status, err := resource_proxy.ProbeLiveSocket(ctx, sockPath)
+	if err != nil {
+		le.WithError(err).Debug("daemon socket probe failed; falling back to local spacewave-core")
+		return false, ""
+	}
+	return status == resource_proxy.SocketLive, sockPath
+}
+
+// replacePluginID returns a copy of plugins with oldID substituted by newID.
+func replacePluginID(plugins []string, oldID, newID string) []string {
+	out := make([]string, len(plugins))
+	for i, id := range plugins {
+		if id == oldID {
+			out[i] = newID
+		} else {
+			out[i] = id
+		}
+	}
+	return out
 }

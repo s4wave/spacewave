@@ -133,6 +133,10 @@ func newServeCommand(
 				Usage:       "serve other sessions of the account over UDP on this host:port; disables idle shutdown unless --idle-timeout is set",
 				Destination: &udpListen,
 			},
+			&cli.StringFlag{
+				Name:  "web-listen",
+				Usage: "serve the Spacewave web UI over a loopback HTTP and WebSocket SRPC bridge (e.g. 127.0.0.1:8080); disables idle shutdown unless --idle-timeout is set",
+			},
 			&cli.StringSliceFlag{
 				Name: "udp-peer",
 				Usage: "admit links from this session peer ID on the --udp-listen socket, such as a Space member joining by invite; " +
@@ -220,14 +224,17 @@ func runServeCommand(
 		}
 		startupNotifier.Close()
 	}()
+
+	// Read optional loopback web bridge listen address from the command context.
+	webListen := c.String("web-listen")
 	if !c.IsSet("idle-timeout") {
 		idleTimeout, err = getDaemonIdleTimeout()
 		if err != nil {
 			return err
 		}
 
-		// Remote sessions are not local clients, so a listener stays up.
-		if udpListen != "" {
+		// Remote sessions and loopback web bridges are not local CLI clients, so a listener stays up.
+		if udpListen != "" || webListen != "" {
 			idleTimeout = 0
 		}
 	}
@@ -532,6 +539,17 @@ func runServeCommand(
 	// Public service starts only after the launcher relinquishes custody.
 	srv := srpc.NewServer(mux)
 	releaseStartupDemand()
+	if webListen != "" {
+		webBridge, err := NewWebBridge(le, webListen, mux)
+		if err != nil {
+			return errors.Wrap(err, "configure loopback web bridge")
+		}
+		if err := webBridge.Start(serveCtx); err != nil {
+			return errors.Wrap(err, "start loopback web bridge")
+		}
+		defer func() { _ = webBridge.Close() }()
+		le.Infof("web bridge listening at %s", webBridge.LaunchURL())
+	}
 	if udpListen != "" {
 		go func() {
 			if err := serveUDPListener(serveCtx, le, readyClient, udpListen, udpPeers); err != nil {
