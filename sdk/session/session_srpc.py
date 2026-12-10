@@ -3,6 +3,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Protocol
 
+from core.account.settings import (
+    settings_pb2 as _github_com_s4wave_spacewave_core_account_settings_settings_pb2,
+)
 from sdk.provider.spacewave import (
     spacewave_pb2 as _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2,
 )
@@ -387,6 +390,27 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             _github_com_s4wave_spacewave_sdk_session_session_pb2.SetStorageBackendPricingResponse,
             False,
             False,
+        ),
+        MethodDescriptor(
+            "SetSpaceBackup",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "RunSpaceBackup",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RunSpaceBackupRequest,
+            _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupState,
+            False,
+            True,
+        ),
+        MethodDescriptor(
+            "WatchSpaceBackups",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest,
+            _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList,
+            False,
+            True,
         ),
         MethodDescriptor(
             "WatchSpaceStorage",
@@ -1560,6 +1584,71 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def set_space_backup(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupResponse:
+        call = await self._client.open_call(
+            self._service,
+            "SetSpaceBackup",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def run_space_backup(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RunSpaceBackupRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupState
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "RunSpaceBackup",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupState()
+                response.ParseFromString(data)
+                yield response
+        finally:
+            await call.aclose()
+
+    async def watch_space_backups(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "WatchSpaceBackups",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList()
+                response.ParseFromString(data)
+                yield response
+        finally:
+            await call.aclose()
+
     async def watch_space_storage(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageRequest,
@@ -1961,6 +2050,24 @@ class SessionResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetStorageBackendPricingRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.SetStorageBackendPricingResponse: ...
+    async def set_space_backup(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupResponse
+    ): ...
+    def run_space_backup(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RunSpaceBackupRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupState
+    ]: ...
+    def watch_space_backups(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList
+    ]: ...
     def watch_space_storage(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageRequest,
@@ -2630,6 +2737,43 @@ def register_session_resource_service(
     registry.register(
         service, "SetStorageBackendPricing", set_storage_backend_pricing_handler
     )
+
+    async def set_space_backup_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetSpaceBackupRequest()
+        )
+        request.ParseFromString(first)
+        response = await implementation.set_space_backup(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "SetSpaceBackup", set_space_backup_handler)
+
+    async def run_space_backup_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RunSpaceBackupRequest()
+        )
+        request.ParseFromString(first)
+        async for response in implementation.run_space_backup(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "RunSpaceBackup", run_space_backup_handler)
+
+    async def watch_space_backups_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest()
+        request.ParseFromString(first)
+        async for response in implementation.watch_space_backups(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "WatchSpaceBackups", watch_space_backups_handler)
 
     async def watch_space_storage_handler(call: Call) -> None:
         first = await call.receive()

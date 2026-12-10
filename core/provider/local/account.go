@@ -72,6 +72,13 @@ type ProviderAccount struct {
 	// enrolling counts, per shared object id, the enrollments writing its
 	// state before they list it. See beginEnrollmentLocked. Guarded by mtx.
 	enrolling map[string]int
+	// backupsMtx serializes loading the backup registry and changing it.
+	backupsMtx csync.Mutex
+	// backupsBcast guards backups and wakes backup watches.
+	backupsBcast broadcast.Broadcast
+	// backups holds each Space backup's actor by ID, nil until the registry
+	// loads. Guarded by backupsBcast.
+	backups map[string]*spaceBackup
 	// soListCtr is the list of shared objects.
 	soListCtr *ccontainer.CContainer[*sobject.SharedObjectList]
 	// linkedCopiesGen counts the changes of the keep-full-copy setting, so

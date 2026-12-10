@@ -430,3 +430,123 @@ message RemoveSessionPresentationOp {
   // PeerId is the peer ID of the session metadata entry to remove.
   string peer_id = 1;
 }
+
+// SpaceBackup is a backup of one Space to a storage backend, configured on
+// this device only, so another device never starts its passes.
+message SpaceBackup {
+  // Id identifies the backup on this device and never changes.
+  string id = 1;
+  // SpaceId is the Space the backup copies.
+  string space_id = 2;
+  // StorageBackendId is the account storage backend the backup writes to.
+  string storage_backend_id = 3;
+  // MinIntervalSeconds is the least time between two automatic passes.
+  uint64 min_interval_seconds = 4;
+  // Automatic starts a pass at each new checkpoint. Off by default.
+  bool automatic = 5;
+}
+
+// SpaceBackupProgress is the packcopy Result of a pass.
+message SpaceBackupProgress {
+  // Read is the blocks read from the Space's store.
+  uint64 read = 1;
+  // ReadBytes is the size of those blocks.
+  uint64 read_bytes = 2;
+  // Held is the blocks the backup already held, read for their refs.
+  uint64 held = 3;
+  // Written is the blocks written to durable packs.
+  uint64 written = 4;
+  // WrittenBytes is the size of those blocks.
+  uint64 written_bytes = 5;
+  // Packs is the packs written.
+  uint64 packs = 6;
+  // Proven is the blocks proven by this pass.
+  uint64 proven = 7;
+  // Holes counts the holes by reason.
+  map<string, uint64> holes = 8;
+  // Complete is set when every root is proven.
+  bool complete = 9;
+}
+
+// SpaceBackupIndexInfo names a published backup index.
+message SpaceBackupIndexInfo {
+  // Key is the index object's key below the backup's prefix,
+  // snapshots/<seqno>-<ulid>.
+  string key = 1;
+  // Seqno is the World seqno of the indexed root.
+  uint64 seqno = 2;
+  // PublishedUnixSeconds is when the index was written.
+  int64 published_unix_seconds = 3;
+}
+
+// SpaceBackupHole is a block a pass could not copy.
+message SpaceBackupHole {
+  // Ref is the block ref.
+  string ref = 1;
+  // Reason is the packcopy hole reason: missing, corrupt, refs-unknown or
+  // error.
+  string reason = 2;
+}
+
+// SpaceBackupIncomplete is a pass that left holes and published nothing.
+message SpaceBackupIncomplete {
+  // Progress is the pass's result.
+  SpaceBackupProgress progress = 1;
+  // HoleCount is the number of holes.
+  uint64 hole_count = 2;
+  // Holes are the first holes the pass met.
+  repeated SpaceBackupHole holes = 3;
+}
+
+// SpaceBackupWaiting is a pass waiting before it can resume.
+message SpaceBackupWaiting {
+  // ResumeUnixSeconds is when the pass can resume, zero when it waits on
+  // the owner instead.
+  int64 resume_unix_seconds = 1;
+}
+
+// SpaceBackupFailure is a pass that failed.
+message SpaceBackupFailure {
+  // Message is the error, with no credential.
+  string message = 1;
+}
+
+// SpaceBackupIdle is a backup with no pass running.
+message SpaceBackupIdle {}
+
+// SpaceBackupState is the state of one SpaceBackup on this device.
+message SpaceBackupState {
+  // Backup is the backup's configuration.
+  SpaceBackup backup = 1;
+  // RunSequence is the pass this state belongs to, counting from one.
+  uint64 run_sequence = 2;
+  // NewestIndex is the newest index the backup published, if any.
+  SpaceBackupIndexInfo newest_index = 3;
+  // State is the pass's state.
+  oneof state {
+    // Idle has no pass running.
+    SpaceBackupIdle idle = 10;
+    // Copying is a running pass and its progress.
+    SpaceBackupProgress copying = 11;
+    // UpToDate is a pass that ended with the newest index covering the
+    // Space's checkpoint.
+    SpaceBackupIndexInfo up_to_date = 12;
+    // Incomplete is a pass that left holes and published nothing.
+    SpaceBackupIncomplete incomplete = 13;
+    // WaitingUploadLimit is a pass stopped by the daily upload limit, with
+    // the reset time.
+    SpaceBackupWaiting waiting_upload_limit = 14;
+    // WaitingQuota is a pass stopped by a full storage quota.
+    SpaceBackupWaiting waiting_quota = 15;
+    // WaitingSignIn is a pass stopped by a revoked sign-in.
+    SpaceBackupWaiting waiting_sign_in = 16;
+    // Failed is a pass that failed.
+    SpaceBackupFailure failed = 17;
+  }
+}
+
+// SpaceBackupList is the state of every SpaceBackup on this device.
+message SpaceBackupList {
+  // Backups are sorted by backup ID.
+  repeated SpaceBackupState backups = 1;
+}

@@ -7,6 +7,7 @@ package account_settings
 import (
 	fmt "fmt"
 	io "io"
+	maps "maps"
 	slices "slices"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
@@ -1511,6 +1512,535 @@ func (x *RemoveSessionPresentationOp) GetPeerId() string {
 	return ""
 }
 
+// SpaceBackup is a backup of one Space to a storage backend, configured on
+// this device only, so another device never starts its passes.
+type SpaceBackup struct {
+	unknownFields []byte
+	// Id identifies the backup on this device and never changes.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// SpaceId is the Space the backup copies.
+	SpaceId string `protobuf:"bytes,2,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+	// StorageBackendId is the account storage backend the backup writes to.
+	StorageBackendId string `protobuf:"bytes,3,opt,name=storage_backend_id,json=storageBackendId,proto3" json:"storageBackendId,omitempty"`
+	// MinIntervalSeconds is the least time between two automatic passes.
+	MinIntervalSeconds uint64 `protobuf:"varint,4,opt,name=min_interval_seconds,json=minIntervalSeconds,proto3" json:"minIntervalSeconds,omitempty"`
+	// Automatic starts a pass at each new checkpoint. Off by default.
+	Automatic bool `protobuf:"varint,5,opt,name=automatic,proto3" json:"automatic,omitempty"`
+}
+
+func (x *SpaceBackup) Reset() {
+	*x = SpaceBackup{}
+}
+
+func (*SpaceBackup) ProtoMessage() {}
+
+func (x *SpaceBackup) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SpaceBackup) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+func (x *SpaceBackup) GetStorageBackendId() string {
+	if x != nil {
+		return x.StorageBackendId
+	}
+	return ""
+}
+
+func (x *SpaceBackup) GetMinIntervalSeconds() uint64 {
+	if x != nil {
+		return x.MinIntervalSeconds
+	}
+	return 0
+}
+
+func (x *SpaceBackup) GetAutomatic() bool {
+	if x != nil {
+		return x.Automatic
+	}
+	return false
+}
+
+// SpaceBackupProgress is the packcopy Result of a pass.
+type SpaceBackupProgress struct {
+	unknownFields []byte
+	// Read is the blocks read from the Space's store.
+	Read uint64 `protobuf:"varint,1,opt,name=read,proto3" json:"read,omitempty"`
+	// ReadBytes is the size of those blocks.
+	ReadBytes uint64 `protobuf:"varint,2,opt,name=read_bytes,json=readBytes,proto3" json:"readBytes,omitempty"`
+	// Held is the blocks the backup already held, read for their refs.
+	Held uint64 `protobuf:"varint,3,opt,name=held,proto3" json:"held,omitempty"`
+	// Written is the blocks written to durable packs.
+	Written uint64 `protobuf:"varint,4,opt,name=written,proto3" json:"written,omitempty"`
+	// WrittenBytes is the size of those blocks.
+	WrittenBytes uint64 `protobuf:"varint,5,opt,name=written_bytes,json=writtenBytes,proto3" json:"writtenBytes,omitempty"`
+	// Packs is the packs written.
+	Packs uint64 `protobuf:"varint,6,opt,name=packs,proto3" json:"packs,omitempty"`
+	// Proven is the blocks proven by this pass.
+	Proven uint64 `protobuf:"varint,7,opt,name=proven,proto3" json:"proven,omitempty"`
+	// Holes counts the holes by reason.
+	Holes map[string]uint64 `protobuf:"bytes,8,rep,name=holes,proto3" json:"holes,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"varint,2,opt,name=value,proto3"`
+	// Complete is set when every root is proven.
+	Complete bool `protobuf:"varint,9,opt,name=complete,proto3" json:"complete,omitempty"`
+}
+
+func (x *SpaceBackupProgress) Reset() {
+	*x = SpaceBackupProgress{}
+}
+
+func (*SpaceBackupProgress) ProtoMessage() {}
+
+func (x *SpaceBackupProgress) GetRead() uint64 {
+	if x != nil {
+		return x.Read
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetReadBytes() uint64 {
+	if x != nil {
+		return x.ReadBytes
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetHeld() uint64 {
+	if x != nil {
+		return x.Held
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetWritten() uint64 {
+	if x != nil {
+		return x.Written
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetWrittenBytes() uint64 {
+	if x != nil {
+		return x.WrittenBytes
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetPacks() uint64 {
+	if x != nil {
+		return x.Packs
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetProven() uint64 {
+	if x != nil {
+		return x.Proven
+	}
+	return 0
+}
+
+func (x *SpaceBackupProgress) GetHoles() map[string]uint64 {
+	if x != nil {
+		return x.Holes
+	}
+	return nil
+}
+
+func (x *SpaceBackupProgress) GetComplete() bool {
+	if x != nil {
+		return x.Complete
+	}
+	return false
+}
+
+// SpaceBackupIndexInfo names a published backup index.
+type SpaceBackupIndexInfo struct {
+	unknownFields []byte
+	// Key is the index object's key below the backup's prefix,
+	// snapshots/<seqno>-<ulid>.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// Seqno is the World seqno of the indexed root.
+	Seqno uint64 `protobuf:"varint,2,opt,name=seqno,proto3" json:"seqno,omitempty"`
+	// PublishedUnixSeconds is when the index was written.
+	PublishedUnixSeconds int64 `protobuf:"varint,3,opt,name=published_unix_seconds,json=publishedUnixSeconds,proto3" json:"publishedUnixSeconds,omitempty"`
+}
+
+func (x *SpaceBackupIndexInfo) Reset() {
+	*x = SpaceBackupIndexInfo{}
+}
+
+func (*SpaceBackupIndexInfo) ProtoMessage() {}
+
+func (x *SpaceBackupIndexInfo) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SpaceBackupIndexInfo) GetSeqno() uint64 {
+	if x != nil {
+		return x.Seqno
+	}
+	return 0
+}
+
+func (x *SpaceBackupIndexInfo) GetPublishedUnixSeconds() int64 {
+	if x != nil {
+		return x.PublishedUnixSeconds
+	}
+	return 0
+}
+
+// SpaceBackupHole is a block a pass could not copy.
+type SpaceBackupHole struct {
+	unknownFields []byte
+	// Ref is the block ref.
+	Ref string `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// Reason is the packcopy hole reason: missing, corrupt, refs-unknown or
+	// error.
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+}
+
+func (x *SpaceBackupHole) Reset() {
+	*x = SpaceBackupHole{}
+}
+
+func (*SpaceBackupHole) ProtoMessage() {}
+
+func (x *SpaceBackupHole) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *SpaceBackupHole) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+// SpaceBackupIncomplete is a pass that left holes and published nothing.
+type SpaceBackupIncomplete struct {
+	unknownFields []byte
+	// Progress is the pass's result.
+	Progress *SpaceBackupProgress `protobuf:"bytes,1,opt,name=progress,proto3" json:"progress,omitempty"`
+	// HoleCount is the number of holes.
+	HoleCount uint64 `protobuf:"varint,2,opt,name=hole_count,json=holeCount,proto3" json:"holeCount,omitempty"`
+	// Holes are the first holes the pass met.
+	Holes []*SpaceBackupHole `protobuf:"bytes,3,rep,name=holes,proto3" json:"holes,omitempty"`
+}
+
+func (x *SpaceBackupIncomplete) Reset() {
+	*x = SpaceBackupIncomplete{}
+}
+
+func (*SpaceBackupIncomplete) ProtoMessage() {}
+
+func (x *SpaceBackupIncomplete) GetProgress() *SpaceBackupProgress {
+	if x != nil {
+		return x.Progress
+	}
+	return nil
+}
+
+func (x *SpaceBackupIncomplete) GetHoleCount() uint64 {
+	if x != nil {
+		return x.HoleCount
+	}
+	return 0
+}
+
+func (x *SpaceBackupIncomplete) GetHoles() []*SpaceBackupHole {
+	if x != nil {
+		return x.Holes
+	}
+	return nil
+}
+
+// SpaceBackupWaiting is a pass waiting before it can resume.
+type SpaceBackupWaiting struct {
+	unknownFields []byte
+	// ResumeUnixSeconds is when the pass can resume, zero when it waits on
+	// the owner instead.
+	ResumeUnixSeconds int64 `protobuf:"varint,1,opt,name=resume_unix_seconds,json=resumeUnixSeconds,proto3" json:"resumeUnixSeconds,omitempty"`
+}
+
+func (x *SpaceBackupWaiting) Reset() {
+	*x = SpaceBackupWaiting{}
+}
+
+func (*SpaceBackupWaiting) ProtoMessage() {}
+
+func (x *SpaceBackupWaiting) GetResumeUnixSeconds() int64 {
+	if x != nil {
+		return x.ResumeUnixSeconds
+	}
+	return 0
+}
+
+// SpaceBackupFailure is a pass that failed.
+type SpaceBackupFailure struct {
+	unknownFields []byte
+	// Message is the error, with no credential.
+	Message string `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+}
+
+func (x *SpaceBackupFailure) Reset() {
+	*x = SpaceBackupFailure{}
+}
+
+func (*SpaceBackupFailure) ProtoMessage() {}
+
+func (x *SpaceBackupFailure) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// SpaceBackupIdle is a backup with no pass running.
+type SpaceBackupIdle struct {
+	unknownFields []byte
+}
+
+func (x *SpaceBackupIdle) Reset() {
+	*x = SpaceBackupIdle{}
+}
+
+func (*SpaceBackupIdle) ProtoMessage() {}
+
+// SpaceBackupState is the state of one SpaceBackup on this device.
+type SpaceBackupState struct {
+	unknownFields []byte
+	// Backup is the backup's configuration.
+	Backup *SpaceBackup `protobuf:"bytes,1,opt,name=backup,proto3" json:"backup,omitempty"`
+	// RunSequence is the pass this state belongs to, counting from one.
+	RunSequence uint64 `protobuf:"varint,2,opt,name=run_sequence,json=runSequence,proto3" json:"runSequence,omitempty"`
+	// NewestIndex is the newest index the backup published, if any.
+	NewestIndex *SpaceBackupIndexInfo `protobuf:"bytes,3,opt,name=newest_index,json=newestIndex,proto3" json:"newestIndex,omitempty"`
+	// State is the pass's state.
+	//
+	// Types that are assignable to State:
+	//	*SpaceBackupState_Idle
+	//	*SpaceBackupState_Copying
+	//	*SpaceBackupState_UpToDate
+	//	*SpaceBackupState_Incomplete
+	//	*SpaceBackupState_WaitingUploadLimit
+	//	*SpaceBackupState_WaitingQuota
+	//	*SpaceBackupState_WaitingSignIn
+	//	*SpaceBackupState_Failed
+	State isSpaceBackupState_State `protobuf_oneof:"state"`
+}
+
+func (x *SpaceBackupState) Reset() {
+	*x = SpaceBackupState{}
+}
+
+func (*SpaceBackupState) ProtoMessage() {}
+
+func (x *SpaceBackupState) GetBackup() *SpaceBackup {
+	if x != nil {
+		return x.Backup
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetRunSequence() uint64 {
+	if x != nil {
+		return x.RunSequence
+	}
+	return 0
+}
+
+func (x *SpaceBackupState) GetNewestIndex() *SpaceBackupIndexInfo {
+	if x != nil {
+		return x.NewestIndex
+	}
+	return nil
+}
+
+func (m *SpaceBackupState) GetState() isSpaceBackupState_State {
+	if m != nil {
+		return m.State
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetIdle() *SpaceBackupIdle {
+	if x, ok := x.GetState().(*SpaceBackupState_Idle); ok {
+		return x.Idle
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetCopying() *SpaceBackupProgress {
+	if x, ok := x.GetState().(*SpaceBackupState_Copying); ok {
+		return x.Copying
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetUpToDate() *SpaceBackupIndexInfo {
+	if x, ok := x.GetState().(*SpaceBackupState_UpToDate); ok {
+		return x.UpToDate
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetIncomplete() *SpaceBackupIncomplete {
+	if x, ok := x.GetState().(*SpaceBackupState_Incomplete); ok {
+		return x.Incomplete
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetWaitingUploadLimit() *SpaceBackupWaiting {
+	if x, ok := x.GetState().(*SpaceBackupState_WaitingUploadLimit); ok {
+		return x.WaitingUploadLimit
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetWaitingQuota() *SpaceBackupWaiting {
+	if x, ok := x.GetState().(*SpaceBackupState_WaitingQuota); ok {
+		return x.WaitingQuota
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetWaitingSignIn() *SpaceBackupWaiting {
+	if x, ok := x.GetState().(*SpaceBackupState_WaitingSignIn); ok {
+		return x.WaitingSignIn
+	}
+	return nil
+}
+
+func (x *SpaceBackupState) GetFailed() *SpaceBackupFailure {
+	if x, ok := x.GetState().(*SpaceBackupState_Failed); ok {
+		return x.Failed
+	}
+	return nil
+}
+
+type isSpaceBackupState_State interface {
+	isSpaceBackupState_State()
+}
+
+type SpaceBackupState_Idle struct {
+	// Idle has no pass running.
+	Idle *SpaceBackupIdle `protobuf:"bytes,10,opt,name=idle,proto3,oneof"`
+}
+
+type SpaceBackupState_Copying struct {
+	// Copying is a running pass and its progress.
+	Copying *SpaceBackupProgress `protobuf:"bytes,11,opt,name=copying,proto3,oneof"`
+}
+
+type SpaceBackupState_UpToDate struct {
+	// UpToDate is a pass that ended with the newest index covering the
+	// Space's checkpoint.
+	UpToDate *SpaceBackupIndexInfo `protobuf:"bytes,12,opt,name=up_to_date,json=upToDate,proto3,oneof"`
+}
+
+type SpaceBackupState_Incomplete struct {
+	// Incomplete is a pass that left holes and published nothing.
+	Incomplete *SpaceBackupIncomplete `protobuf:"bytes,13,opt,name=incomplete,proto3,oneof"`
+}
+
+type SpaceBackupState_WaitingUploadLimit struct {
+	// WaitingUploadLimit is a pass stopped by the daily upload limit, with
+	// the reset time.
+	WaitingUploadLimit *SpaceBackupWaiting `protobuf:"bytes,14,opt,name=waiting_upload_limit,json=waitingUploadLimit,proto3,oneof"`
+}
+
+type SpaceBackupState_WaitingQuota struct {
+	// WaitingQuota is a pass stopped by a full storage quota.
+	WaitingQuota *SpaceBackupWaiting `protobuf:"bytes,15,opt,name=waiting_quota,json=waitingQuota,proto3,oneof"`
+}
+
+type SpaceBackupState_WaitingSignIn struct {
+	// WaitingSignIn is a pass stopped by a revoked sign-in.
+	WaitingSignIn *SpaceBackupWaiting `protobuf:"bytes,16,opt,name=waiting_sign_in,json=waitingSignIn,proto3,oneof"`
+}
+
+type SpaceBackupState_Failed struct {
+	// Failed is a pass that failed.
+	Failed *SpaceBackupFailure `protobuf:"bytes,17,opt,name=failed,proto3,oneof"`
+}
+
+func (*SpaceBackupState_Idle) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_Copying) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_UpToDate) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_Incomplete) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_WaitingUploadLimit) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_WaitingQuota) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_WaitingSignIn) isSpaceBackupState_State() {}
+
+func (*SpaceBackupState_Failed) isSpaceBackupState_State() {}
+
+// SpaceBackupList is the state of every SpaceBackup on this device.
+type SpaceBackupList struct {
+	unknownFields []byte
+	// Backups are sorted by backup ID.
+	Backups []*SpaceBackupState `protobuf:"bytes,1,rep,name=backups,proto3" json:"backups,omitempty"`
+}
+
+func (x *SpaceBackupList) Reset() {
+	*x = SpaceBackupList{}
+}
+
+func (*SpaceBackupList) ProtoMessage() {}
+
+func (x *SpaceBackupList) GetBackups() []*SpaceBackupState {
+	if x != nil {
+		return x.Backups
+	}
+	return nil
+}
+
+type SpaceBackupProgress_HolesEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         uint64 `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *SpaceBackupProgress_HolesEntry) Reset() {
+	*x = SpaceBackupProgress_HolesEntry{}
+}
+
+func (*SpaceBackupProgress_HolesEntry) ProtoMessage() {}
+
+func (x *SpaceBackupProgress_HolesEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SpaceBackupProgress_HolesEntry) GetValue() uint64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
 func (m *AccountSettings) CloneVT() *AccountSettings {
 	if m == nil {
 		return (*AccountSettings)(nil)
@@ -2193,6 +2723,293 @@ func (m *RemoveSessionPresentationOp) CloneVT() *RemoveSessionPresentationOp {
 }
 
 func (m *RemoveSessionPresentationOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackup) CloneVT() *SpaceBackup {
+	if m == nil {
+		return (*SpaceBackup)(nil)
+	}
+	r := new(SpaceBackup)
+	r.Id = m.Id
+	r.SpaceId = m.SpaceId
+	r.StorageBackendId = m.StorageBackendId
+	r.MinIntervalSeconds = m.MinIntervalSeconds
+	r.Automatic = m.Automatic
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackup) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupProgress) CloneVT() *SpaceBackupProgress {
+	if m == nil {
+		return (*SpaceBackupProgress)(nil)
+	}
+	r := new(SpaceBackupProgress)
+	r.Read = m.Read
+	r.ReadBytes = m.ReadBytes
+	r.Held = m.Held
+	r.Written = m.Written
+	r.WrittenBytes = m.WrittenBytes
+	r.Packs = m.Packs
+	r.Proven = m.Proven
+	r.Complete = m.Complete
+	r.Holes = protobuf_go_lite.CloneMap(m.Holes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupProgress) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupIndexInfo) CloneVT() *SpaceBackupIndexInfo {
+	if m == nil {
+		return (*SpaceBackupIndexInfo)(nil)
+	}
+	r := new(SpaceBackupIndexInfo)
+	r.Key = m.Key
+	r.Seqno = m.Seqno
+	r.PublishedUnixSeconds = m.PublishedUnixSeconds
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupIndexInfo) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupHole) CloneVT() *SpaceBackupHole {
+	if m == nil {
+		return (*SpaceBackupHole)(nil)
+	}
+	r := new(SpaceBackupHole)
+	r.Ref = m.Ref
+	r.Reason = m.Reason
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupHole) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupIncomplete) CloneVT() *SpaceBackupIncomplete {
+	if m == nil {
+		return (*SpaceBackupIncomplete)(nil)
+	}
+	r := new(SpaceBackupIncomplete)
+	r.HoleCount = m.HoleCount
+	r.Progress = protobuf_go_lite.CloneVTValue(m.Progress)
+	r.Holes = protobuf_go_lite.CloneVTSlice(m.Holes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupIncomplete) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupWaiting) CloneVT() *SpaceBackupWaiting {
+	if m == nil {
+		return (*SpaceBackupWaiting)(nil)
+	}
+	r := new(SpaceBackupWaiting)
+	r.ResumeUnixSeconds = m.ResumeUnixSeconds
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupWaiting) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupFailure) CloneVT() *SpaceBackupFailure {
+	if m == nil {
+		return (*SpaceBackupFailure)(nil)
+	}
+	r := new(SpaceBackupFailure)
+	r.Message = m.Message
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupFailure) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupIdle) CloneVT() *SpaceBackupIdle {
+	if m == nil {
+		return (*SpaceBackupIdle)(nil)
+	}
+	r := new(SpaceBackupIdle)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupIdle) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState) CloneVT() *SpaceBackupState {
+	if m == nil {
+		return (*SpaceBackupState)(nil)
+	}
+	r := new(SpaceBackupState)
+	r.RunSequence = m.RunSequence
+	r.Backup = protobuf_go_lite.CloneVTValue(m.Backup)
+	r.NewestIndex = protobuf_go_lite.CloneVTValue(m.NewestIndex)
+	if m.State != nil {
+		r.State = m.State.(interface {
+			CloneOneofVT() isSpaceBackupState_State
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupState) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_Idle) CloneVT() *SpaceBackupState_Idle {
+	if m == nil {
+		return (*SpaceBackupState_Idle)(nil)
+	}
+	r := new(SpaceBackupState_Idle)
+	r.Idle = protobuf_go_lite.CloneVTValue(m.Idle)
+	return r
+}
+
+func (m *SpaceBackupState_Idle) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_Copying) CloneVT() *SpaceBackupState_Copying {
+	if m == nil {
+		return (*SpaceBackupState_Copying)(nil)
+	}
+	r := new(SpaceBackupState_Copying)
+	r.Copying = protobuf_go_lite.CloneVTValue(m.Copying)
+	return r
+}
+
+func (m *SpaceBackupState_Copying) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_UpToDate) CloneVT() *SpaceBackupState_UpToDate {
+	if m == nil {
+		return (*SpaceBackupState_UpToDate)(nil)
+	}
+	r := new(SpaceBackupState_UpToDate)
+	r.UpToDate = protobuf_go_lite.CloneVTValue(m.UpToDate)
+	return r
+}
+
+func (m *SpaceBackupState_UpToDate) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_Incomplete) CloneVT() *SpaceBackupState_Incomplete {
+	if m == nil {
+		return (*SpaceBackupState_Incomplete)(nil)
+	}
+	r := new(SpaceBackupState_Incomplete)
+	r.Incomplete = protobuf_go_lite.CloneVTValue(m.Incomplete)
+	return r
+}
+
+func (m *SpaceBackupState_Incomplete) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_WaitingUploadLimit) CloneVT() *SpaceBackupState_WaitingUploadLimit {
+	if m == nil {
+		return (*SpaceBackupState_WaitingUploadLimit)(nil)
+	}
+	r := new(SpaceBackupState_WaitingUploadLimit)
+	r.WaitingUploadLimit = protobuf_go_lite.CloneVTValue(m.WaitingUploadLimit)
+	return r
+}
+
+func (m *SpaceBackupState_WaitingUploadLimit) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_WaitingQuota) CloneVT() *SpaceBackupState_WaitingQuota {
+	if m == nil {
+		return (*SpaceBackupState_WaitingQuota)(nil)
+	}
+	r := new(SpaceBackupState_WaitingQuota)
+	r.WaitingQuota = protobuf_go_lite.CloneVTValue(m.WaitingQuota)
+	return r
+}
+
+func (m *SpaceBackupState_WaitingQuota) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_WaitingSignIn) CloneVT() *SpaceBackupState_WaitingSignIn {
+	if m == nil {
+		return (*SpaceBackupState_WaitingSignIn)(nil)
+	}
+	r := new(SpaceBackupState_WaitingSignIn)
+	r.WaitingSignIn = protobuf_go_lite.CloneVTValue(m.WaitingSignIn)
+	return r
+}
+
+func (m *SpaceBackupState_WaitingSignIn) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupState_Failed) CloneVT() *SpaceBackupState_Failed {
+	if m == nil {
+		return (*SpaceBackupState_Failed)(nil)
+	}
+	r := new(SpaceBackupState_Failed)
+	r.Failed = protobuf_go_lite.CloneVTValue(m.Failed)
+	return r
+}
+
+func (m *SpaceBackupState_Failed) CloneOneofVT() isSpaceBackupState_State {
+	return m.CloneVT()
+}
+
+func (m *SpaceBackupList) CloneVT() *SpaceBackupList {
+	if m == nil {
+		return (*SpaceBackupList)(nil)
+	}
+	r := new(SpaceBackupList)
+	r.Backups = protobuf_go_lite.CloneVTSlice(m.Backups)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceBackupList) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -3192,6 +4009,408 @@ func (this *RemoveSessionPresentationOp) EqualVT(that *RemoveSessionPresentation
 
 func (this *RemoveSessionPresentationOp) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*RemoveSessionPresentationOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackup) EqualVT(that *SpaceBackup) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Id != that.Id {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	if this.StorageBackendId != that.StorageBackendId {
+		return false
+	}
+	if this.MinIntervalSeconds != that.MinIntervalSeconds {
+		return false
+	}
+	if this.Automatic != that.Automatic {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackup) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackup)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupProgress) EqualVT(that *SpaceBackupProgress) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Read != that.Read {
+		return false
+	}
+	if this.ReadBytes != that.ReadBytes {
+		return false
+	}
+	if this.Held != that.Held {
+		return false
+	}
+	if this.Written != that.Written {
+		return false
+	}
+	if this.WrittenBytes != that.WrittenBytes {
+		return false
+	}
+	if this.Packs != that.Packs {
+		return false
+	}
+	if this.Proven != that.Proven {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.Holes, that.Holes) {
+		return false
+	}
+	if this.Complete != that.Complete {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupProgress) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupProgress)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupIndexInfo) EqualVT(that *SpaceBackupIndexInfo) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Seqno != that.Seqno {
+		return false
+	}
+	if this.PublishedUnixSeconds != that.PublishedUnixSeconds {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupIndexInfo) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupIndexInfo)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupHole) EqualVT(that *SpaceBackupHole) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Ref != that.Ref {
+		return false
+	}
+	if this.Reason != that.Reason {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupHole) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupHole)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupIncomplete) EqualVT(that *SpaceBackupIncomplete) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Progress, that.Progress) {
+		return false
+	}
+	if this.HoleCount != that.HoleCount {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Holes, that.Holes, func() *SpaceBackupHole { return &SpaceBackupHole{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupIncomplete) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupIncomplete)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupWaiting) EqualVT(that *SpaceBackupWaiting) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ResumeUnixSeconds != that.ResumeUnixSeconds {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupWaiting) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupWaiting)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupFailure) EqualVT(that *SpaceBackupFailure) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Message != that.Message {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupFailure) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupFailure)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupIdle) EqualVT(that *SpaceBackupIdle) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupIdle) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupIdle)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupState) EqualVT(that *SpaceBackupState) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.State == nil && that.State != nil {
+		return false
+	} else if this.State != nil {
+		if that.State == nil {
+			return false
+		}
+		if !this.State.(interface {
+			EqualVT(isSpaceBackupState_State) bool
+		}).EqualVT(that.State) {
+			return false
+		}
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Backup, that.Backup) {
+		return false
+	}
+	if this.RunSequence != that.RunSequence {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.NewestIndex, that.NewestIndex) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupState) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupState)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceBackupState_Idle) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_Idle)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Idle, that.Idle, func() *SpaceBackupIdle { return &SpaceBackupIdle{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_Copying) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_Copying)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Copying, that.Copying, func() *SpaceBackupProgress { return &SpaceBackupProgress{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_UpToDate) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_UpToDate)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.UpToDate, that.UpToDate, func() *SpaceBackupIndexInfo { return &SpaceBackupIndexInfo{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_Incomplete) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_Incomplete)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Incomplete, that.Incomplete, func() *SpaceBackupIncomplete { return &SpaceBackupIncomplete{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_WaitingUploadLimit) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_WaitingUploadLimit)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.WaitingUploadLimit, that.WaitingUploadLimit, func() *SpaceBackupWaiting { return &SpaceBackupWaiting{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_WaitingQuota) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_WaitingQuota)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.WaitingQuota, that.WaitingQuota, func() *SpaceBackupWaiting { return &SpaceBackupWaiting{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_WaitingSignIn) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_WaitingSignIn)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.WaitingSignIn, that.WaitingSignIn, func() *SpaceBackupWaiting { return &SpaceBackupWaiting{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupState_Failed) EqualVT(thatIface isSpaceBackupState_State) bool {
+	that, ok := thatIface.(*SpaceBackupState_Failed)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Failed, that.Failed, func() *SpaceBackupFailure { return &SpaceBackupFailure{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *SpaceBackupList) EqualVT(that *SpaceBackupList) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Backups, that.Backups, func() *SpaceBackupState { return &SpaceBackupState{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceBackupList) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceBackupList)
 	if !ok {
 		return false
 	}
@@ -5191,6 +6410,793 @@ func (x *RemoveSessionPresentationOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SpaceBackup message to JSON.
+func (x *SpaceBackup) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Id != "" || s.HasField("id") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("id")
+		s.WriteString(x.Id)
+	}
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	if x.StorageBackendId != "" || s.HasField("storageBackendId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storageBackendId")
+		s.WriteString(x.StorageBackendId)
+	}
+	if x.MinIntervalSeconds != 0 || s.HasField("minIntervalSeconds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("minIntervalSeconds")
+		s.WriteUint64(x.MinIntervalSeconds)
+	}
+	if x.Automatic || s.HasField("automatic") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("automatic")
+		s.WriteBool(x.Automatic)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackup to JSON.
+func (x *SpaceBackup) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackup message from JSON.
+func (x *SpaceBackup) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "id":
+			s.AddField("id")
+			x.Id = s.ReadString()
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		case "storage_backend_id", "storageBackendId":
+			s.AddField("storage_backend_id")
+			x.StorageBackendId = s.ReadString()
+		case "min_interval_seconds", "minIntervalSeconds":
+			s.AddField("min_interval_seconds")
+			x.MinIntervalSeconds = s.ReadUint64()
+		case "automatic":
+			s.AddField("automatic")
+			x.Automatic = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackup from JSON.
+func (x *SpaceBackup) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupProgress_HolesEntry message to JSON.
+func (x *SpaceBackupProgress_HolesEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != 0 || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteUint64(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupProgress_HolesEntry to JSON.
+func (x *SpaceBackupProgress_HolesEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupProgress_HolesEntry message from JSON.
+func (x *SpaceBackupProgress_HolesEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupProgress_HolesEntry from JSON.
+func (x *SpaceBackupProgress_HolesEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupProgress message to JSON.
+func (x *SpaceBackupProgress) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Read != 0 || s.HasField("read") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("read")
+		s.WriteUint64(x.Read)
+	}
+	if x.ReadBytes != 0 || s.HasField("readBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("readBytes")
+		s.WriteUint64(x.ReadBytes)
+	}
+	if x.Held != 0 || s.HasField("held") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("held")
+		s.WriteUint64(x.Held)
+	}
+	if x.Written != 0 || s.HasField("written") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("written")
+		s.WriteUint64(x.Written)
+	}
+	if x.WrittenBytes != 0 || s.HasField("writtenBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("writtenBytes")
+		s.WriteUint64(x.WrittenBytes)
+	}
+	if x.Packs != 0 || s.HasField("packs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("packs")
+		s.WriteUint64(x.Packs)
+	}
+	if x.Proven != 0 || s.HasField("proven") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("proven")
+		s.WriteUint64(x.Proven)
+	}
+	if x.Holes != nil || s.HasField("holes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holes")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Holes)) {
+			v := x.Holes[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			s.WriteUint64(v)
+		}
+		s.WriteObjectEnd()
+	}
+	if x.Complete || s.HasField("complete") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("complete")
+		s.WriteBool(x.Complete)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupProgress to JSON.
+func (x *SpaceBackupProgress) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupProgress message from JSON.
+func (x *SpaceBackupProgress) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "read":
+			s.AddField("read")
+			x.Read = s.ReadUint64()
+		case "read_bytes", "readBytes":
+			s.AddField("read_bytes")
+			x.ReadBytes = s.ReadUint64()
+		case "held":
+			s.AddField("held")
+			x.Held = s.ReadUint64()
+		case "written":
+			s.AddField("written")
+			x.Written = s.ReadUint64()
+		case "written_bytes", "writtenBytes":
+			s.AddField("written_bytes")
+			x.WrittenBytes = s.ReadUint64()
+		case "packs":
+			s.AddField("packs")
+			x.Packs = s.ReadUint64()
+		case "proven":
+			s.AddField("proven")
+			x.Proven = s.ReadUint64()
+		case "holes":
+			s.AddField("holes")
+			if s.ReadNil() {
+				x.Holes = nil
+				return
+			}
+			x.Holes = make(map[string]uint64)
+			s.ReadStringMap(func(key string) {
+				x.Holes[key] = s.ReadUint64()
+			})
+		case "complete":
+			s.AddField("complete")
+			x.Complete = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupProgress from JSON.
+func (x *SpaceBackupProgress) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupIndexInfo message to JSON.
+func (x *SpaceBackupIndexInfo) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Seqno != 0 || s.HasField("seqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("seqno")
+		s.WriteUint64(x.Seqno)
+	}
+	if x.PublishedUnixSeconds != 0 || s.HasField("publishedUnixSeconds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("publishedUnixSeconds")
+		s.WriteInt64(x.PublishedUnixSeconds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupIndexInfo to JSON.
+func (x *SpaceBackupIndexInfo) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupIndexInfo message from JSON.
+func (x *SpaceBackupIndexInfo) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "seqno":
+			s.AddField("seqno")
+			x.Seqno = s.ReadUint64()
+		case "published_unix_seconds", "publishedUnixSeconds":
+			s.AddField("published_unix_seconds")
+			x.PublishedUnixSeconds = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupIndexInfo from JSON.
+func (x *SpaceBackupIndexInfo) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupHole message to JSON.
+func (x *SpaceBackupHole) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Ref != "" || s.HasField("ref") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("ref")
+		s.WriteString(x.Ref)
+	}
+	if x.Reason != "" || s.HasField("reason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reason")
+		s.WriteString(x.Reason)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupHole to JSON.
+func (x *SpaceBackupHole) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupHole message from JSON.
+func (x *SpaceBackupHole) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "ref":
+			s.AddField("ref")
+			x.Ref = s.ReadString()
+		case "reason":
+			s.AddField("reason")
+			x.Reason = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupHole from JSON.
+func (x *SpaceBackupHole) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupIncomplete message to JSON.
+func (x *SpaceBackupIncomplete) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Progress != nil || s.HasField("progress") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("progress")
+		x.Progress.MarshalProtoJSON(s.WithField("progress"))
+	}
+	if x.HoleCount != 0 || s.HasField("holeCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holeCount")
+		s.WriteUint64(x.HoleCount)
+	}
+	if len(x.Holes) > 0 || s.HasField("holes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("holes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Holes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("holes"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupIncomplete to JSON.
+func (x *SpaceBackupIncomplete) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupIncomplete message from JSON.
+func (x *SpaceBackupIncomplete) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "progress":
+			if s.ReadNil() {
+				x.Progress = nil
+				return
+			}
+			x.Progress = &SpaceBackupProgress{}
+			x.Progress.UnmarshalProtoJSON(s.WithField("progress", true))
+		case "hole_count", "holeCount":
+			s.AddField("hole_count")
+			x.HoleCount = s.ReadUint64()
+		case "holes":
+			s.AddField("holes")
+			if s.ReadNil() {
+				x.Holes = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Holes = append(x.Holes, nil)
+					return
+				}
+				v := &SpaceBackupHole{}
+				v.UnmarshalProtoJSON(s.WithField("holes", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Holes = append(x.Holes, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupIncomplete from JSON.
+func (x *SpaceBackupIncomplete) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupWaiting message to JSON.
+func (x *SpaceBackupWaiting) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ResumeUnixSeconds != 0 || s.HasField("resumeUnixSeconds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resumeUnixSeconds")
+		s.WriteInt64(x.ResumeUnixSeconds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupWaiting to JSON.
+func (x *SpaceBackupWaiting) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupWaiting message from JSON.
+func (x *SpaceBackupWaiting) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "resume_unix_seconds", "resumeUnixSeconds":
+			s.AddField("resume_unix_seconds")
+			x.ResumeUnixSeconds = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupWaiting from JSON.
+func (x *SpaceBackupWaiting) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupFailure message to JSON.
+func (x *SpaceBackupFailure) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Message != "" || s.HasField("message") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("message")
+		s.WriteString(x.Message)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupFailure to JSON.
+func (x *SpaceBackupFailure) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupFailure message from JSON.
+func (x *SpaceBackupFailure) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "message":
+			s.AddField("message")
+			x.Message = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupFailure from JSON.
+func (x *SpaceBackupFailure) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupIdle message to JSON.
+func (x *SpaceBackupIdle) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupIdle to JSON.
+func (x *SpaceBackupIdle) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupIdle message from JSON.
+func (x *SpaceBackupIdle) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupIdle from JSON.
+func (x *SpaceBackupIdle) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupState message to JSON.
+func (x *SpaceBackupState) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Backup != nil || s.HasField("backup") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("backup")
+		x.Backup.MarshalProtoJSON(s.WithField("backup"))
+	}
+	if x.RunSequence != 0 || s.HasField("runSequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("runSequence")
+		s.WriteUint64(x.RunSequence)
+	}
+	if x.NewestIndex != nil || s.HasField("newestIndex") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("newestIndex")
+		x.NewestIndex.MarshalProtoJSON(s.WithField("newestIndex"))
+	}
+	if x.State != nil {
+		switch ov := x.State.(type) {
+		case *SpaceBackupState_Idle:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("idle")
+			ov.Idle.MarshalProtoJSON(s.WithField("idle"))
+		case *SpaceBackupState_Copying:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("copying")
+			ov.Copying.MarshalProtoJSON(s.WithField("copying"))
+		case *SpaceBackupState_UpToDate:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("upToDate")
+			ov.UpToDate.MarshalProtoJSON(s.WithField("upToDate"))
+		case *SpaceBackupState_Incomplete:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("incomplete")
+			ov.Incomplete.MarshalProtoJSON(s.WithField("incomplete"))
+		case *SpaceBackupState_WaitingUploadLimit:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("waitingUploadLimit")
+			ov.WaitingUploadLimit.MarshalProtoJSON(s.WithField("waitingUploadLimit"))
+		case *SpaceBackupState_WaitingQuota:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("waitingQuota")
+			ov.WaitingQuota.MarshalProtoJSON(s.WithField("waitingQuota"))
+		case *SpaceBackupState_WaitingSignIn:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("waitingSignIn")
+			ov.WaitingSignIn.MarshalProtoJSON(s.WithField("waitingSignIn"))
+		case *SpaceBackupState_Failed:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("failed")
+			ov.Failed.MarshalProtoJSON(s.WithField("failed"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupState to JSON.
+func (x *SpaceBackupState) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupState message from JSON.
+func (x *SpaceBackupState) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "backup":
+			if s.ReadNil() {
+				x.Backup = nil
+				return
+			}
+			x.Backup = &SpaceBackup{}
+			x.Backup.UnmarshalProtoJSON(s.WithField("backup", true))
+		case "run_sequence", "runSequence":
+			s.AddField("run_sequence")
+			x.RunSequence = s.ReadUint64()
+		case "newest_index", "newestIndex":
+			if s.ReadNil() {
+				x.NewestIndex = nil
+				return
+			}
+			x.NewestIndex = &SpaceBackupIndexInfo{}
+			x.NewestIndex.UnmarshalProtoJSON(s.WithField("newest_index", true))
+		case "idle":
+			ov := &SpaceBackupState_Idle{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Idle = nil
+				return
+			}
+			ov.Idle = &SpaceBackupIdle{}
+			ov.Idle.UnmarshalProtoJSON(s.WithField("idle", true))
+		case "copying":
+			ov := &SpaceBackupState_Copying{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Copying = nil
+				return
+			}
+			ov.Copying = &SpaceBackupProgress{}
+			ov.Copying.UnmarshalProtoJSON(s.WithField("copying", true))
+		case "up_to_date", "upToDate":
+			ov := &SpaceBackupState_UpToDate{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.UpToDate = nil
+				return
+			}
+			ov.UpToDate = &SpaceBackupIndexInfo{}
+			ov.UpToDate.UnmarshalProtoJSON(s.WithField("up_to_date", true))
+		case "incomplete":
+			ov := &SpaceBackupState_Incomplete{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Incomplete = nil
+				return
+			}
+			ov.Incomplete = &SpaceBackupIncomplete{}
+			ov.Incomplete.UnmarshalProtoJSON(s.WithField("incomplete", true))
+		case "waiting_upload_limit", "waitingUploadLimit":
+			ov := &SpaceBackupState_WaitingUploadLimit{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.WaitingUploadLimit = nil
+				return
+			}
+			ov.WaitingUploadLimit = &SpaceBackupWaiting{}
+			ov.WaitingUploadLimit.UnmarshalProtoJSON(s.WithField("waiting_upload_limit", true))
+		case "waiting_quota", "waitingQuota":
+			ov := &SpaceBackupState_WaitingQuota{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.WaitingQuota = nil
+				return
+			}
+			ov.WaitingQuota = &SpaceBackupWaiting{}
+			ov.WaitingQuota.UnmarshalProtoJSON(s.WithField("waiting_quota", true))
+		case "waiting_sign_in", "waitingSignIn":
+			ov := &SpaceBackupState_WaitingSignIn{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.WaitingSignIn = nil
+				return
+			}
+			ov.WaitingSignIn = &SpaceBackupWaiting{}
+			ov.WaitingSignIn.UnmarshalProtoJSON(s.WithField("waiting_sign_in", true))
+		case "failed":
+			ov := &SpaceBackupState_Failed{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Failed = nil
+				return
+			}
+			ov.Failed = &SpaceBackupFailure{}
+			ov.Failed.UnmarshalProtoJSON(s.WithField("failed", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupState from JSON.
+func (x *SpaceBackupState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceBackupList message to JSON.
+func (x *SpaceBackupList) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Backups) > 0 || s.HasField("backups") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("backups")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Backups {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("backups"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceBackupList to JSON.
+func (x *SpaceBackupList) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceBackupList message from JSON.
+func (x *SpaceBackupList) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "backups":
+			s.AddField("backups")
+			if s.ReadNil() {
+				x.Backups = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Backups = append(x.Backups, nil)
+					return
+				}
+				v := &SpaceBackupState{}
+				v.UnmarshalProtoJSON(s.WithField("backups", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Backups = append(x.Backups, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceBackupList from JSON.
+func (x *SpaceBackupList) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *AccountSettings) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6991,6 +8997,714 @@ func (m *RemoveSessionPresentationOp) MarshalToSizedBufferVT(dAtA []byte) (int, 
 	return len(dAtA) - i, nil
 }
 
+func (m *SpaceBackup) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackup) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackup) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Automatic {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Automatic)
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.MinIntervalSeconds != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MinIntervalSeconds))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.StorageBackendId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.StorageBackendId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Id) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Id)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupProgress) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupProgress) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupProgress) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Complete {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Complete)
+		i--
+		dAtA[i] = 0x48
+	}
+	if len(m.Holes) > 0 {
+		for k := range m.Holes {
+			v := m.Holes[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(v))
+			i--
+			dAtA[i] = 0x10
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x42
+		}
+	}
+	if m.Proven != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Proven))
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.Packs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Packs))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.WrittenBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.WrittenBytes))
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.Written != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Written))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Held != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Held))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.ReadBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReadBytes))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Read != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Read))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupIndexInfo) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupIndexInfo) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupIndexInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.PublishedUnixSeconds != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.PublishedUnixSeconds))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Seqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Seqno))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupHole) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupHole) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupHole) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Reason) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Reason)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Ref) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Ref)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupIncomplete) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupIncomplete) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupIncomplete) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Holes) > 0 {
+		for iNdEx := len(m.Holes) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Holes[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if m.HoleCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HoleCount))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Progress != nil {
+		size, err := m.Progress.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupWaiting) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupWaiting) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupWaiting) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ResumeUnixSeconds != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ResumeUnixSeconds))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupFailure) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupFailure) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupFailure) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Message) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Message)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupIdle) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupIdle) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupIdle) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupState) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.State.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if m.NewestIndex != nil {
+		size, err := m.NewestIndex.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.RunSequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RunSequence))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Backup != nil {
+		size, err := m.Backup.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_Idle) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_Idle) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Idle != nil {
+		size, err := m.Idle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x52
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_Copying) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_Copying) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Copying != nil {
+		size, err := m.Copying.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x5a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x5a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_UpToDate) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_UpToDate) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.UpToDate != nil {
+		size, err := m.UpToDate.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x62
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x62
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_Incomplete) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_Incomplete) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Incomplete != nil {
+		size, err := m.Incomplete.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x6a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x6a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_WaitingUploadLimit) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_WaitingUploadLimit) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.WaitingUploadLimit != nil {
+		size, err := m.WaitingUploadLimit.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x72
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x72
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_WaitingQuota) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_WaitingQuota) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.WaitingQuota != nil {
+		size, err := m.WaitingQuota.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x7a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x7a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_WaitingSignIn) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_WaitingSignIn) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.WaitingSignIn != nil {
+		size, err := m.WaitingSignIn.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupState_Failed) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupState_Failed) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Failed != nil {
+		size, err := m.Failed.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x8a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x8a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceBackupList) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceBackupList) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceBackupList) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Backups) > 0 {
+		for iNdEx := len(m.Backups) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Backups[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *AccountSettings) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -7665,6 +10379,277 @@ func (m *RemoveSessionPresentationOp) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PeerId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackup) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Id)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StorageBackendId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MinIntervalSeconds)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Automatic)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupProgress) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Read)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReadBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Held)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Written)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.WrittenBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Packs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Proven)
+	for k, v := range m.Holes {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeVarintValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Complete)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupIndexInfo) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Seqno)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.PublishedUnixSeconds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupHole) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Ref)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Reason)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupIncomplete) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Progress != nil {
+		l = m.Progress.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HoleCount)
+	for _, e := range m.Holes {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupWaiting) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResumeUnixSeconds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupFailure) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Message)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupIdle) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupState) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Backup != nil {
+		l = m.Backup.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.RunSequence)
+	if m.NewestIndex != nil {
+		l = m.NewestIndex.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if vtmsg, ok := m.State.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceBackupState_Idle) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Idle != nil {
+		l = m.Idle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_Copying) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Copying != nil {
+		l = m.Copying.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_UpToDate) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.UpToDate != nil {
+		l = m.UpToDate.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_Incomplete) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Incomplete != nil {
+		l = m.Incomplete.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_WaitingUploadLimit) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.WaitingUploadLimit != nil {
+		l = m.WaitingUploadLimit.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_WaitingQuota) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.WaitingQuota != nil {
+		l = m.WaitingQuota.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *SpaceBackupState_WaitingSignIn) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.WaitingSignIn != nil {
+		l = m.WaitingSignIn.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	} else {
+		n += 3
+	}
+	return n
+}
+
+func (m *SpaceBackupState_Failed) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Failed != nil {
+		l = m.Failed.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	} else {
+		n += 3
+	}
+	return n
+}
+
+func (m *SpaceBackupList) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Backups {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -8542,6 +11527,350 @@ func (x *RemoveSessionPresentationOp) MarshalProtoText() string {
 }
 
 func (x *RemoveSessionPresentationOp) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackup) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackup {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackup")
+	if x.Id != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "id")
+		protobuf_go_lite.TextWriteString(&sb, x.Id)
+	}
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	if x.StorageBackendId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "storage_backend_id")
+		protobuf_go_lite.TextWriteString(&sb, x.StorageBackendId)
+	}
+	if x.MinIntervalSeconds != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "min_interval_seconds")
+		protobuf_go_lite.TextWriteUint(&sb, x.MinIntervalSeconds)
+	}
+	if x.Automatic != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "automatic")
+		protobuf_go_lite.TextWriteBool(&sb, x.Automatic)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackup) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupProgress_HolesEntry) MarshalProtoText() string {
+	if x == nil {
+		return "HolesEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "HolesEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteUint(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupProgress_HolesEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupProgress) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupProgress {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupProgress")
+	if x.Read != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "read")
+		protobuf_go_lite.TextWriteUint(&sb, x.Read)
+	}
+	if x.ReadBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "read_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.ReadBytes)
+	}
+	if x.Held != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held")
+		protobuf_go_lite.TextWriteUint(&sb, x.Held)
+	}
+	if x.Written != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "written")
+		protobuf_go_lite.TextWriteUint(&sb, x.Written)
+	}
+	if x.WrittenBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "written_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.WrittenBytes)
+	}
+	if x.Packs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "packs")
+		protobuf_go_lite.TextWriteUint(&sb, x.Packs)
+	}
+	if x.Proven != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "proven")
+		protobuf_go_lite.TextWriteUint(&sb, x.Proven)
+	}
+	if len(x.Holes) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "holes")
+		for _, k := range slices.Sorted(maps.Keys(x.Holes)) {
+			v := x.Holes[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteUint(&sb, v)
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if x.Complete != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "complete")
+		protobuf_go_lite.TextWriteBool(&sb, x.Complete)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupProgress) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupIndexInfo) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupIndexInfo {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupIndexInfo")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Seqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.Seqno)
+	}
+	if x.PublishedUnixSeconds != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "published_unix_seconds")
+		protobuf_go_lite.TextWriteInt(&sb, x.PublishedUnixSeconds)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupIndexInfo) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupHole) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupHole {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupHole")
+	if x.Ref != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "ref")
+		protobuf_go_lite.TextWriteString(&sb, x.Ref)
+	}
+	if x.Reason != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reason")
+		protobuf_go_lite.TextWriteString(&sb, x.Reason)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupHole) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupIncomplete) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupIncomplete {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupIncomplete")
+	if x.Progress != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "progress")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Progress)
+	}
+	if x.HoleCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hole_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.HoleCount)
+	}
+	if len(x.Holes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "holes")
+		for i, v := range x.Holes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupHole{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupIncomplete) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupWaiting) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupWaiting {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupWaiting")
+	if x.ResumeUnixSeconds != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resume_unix_seconds")
+		protobuf_go_lite.TextWriteInt(&sb, x.ResumeUnixSeconds)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupWaiting) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupFailure) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupFailure {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupFailure")
+	if x.Message != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "message")
+		protobuf_go_lite.TextWriteString(&sb, x.Message)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupFailure) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupIdle) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupIdle {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupIdle")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupIdle) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupState) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupState {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupState")
+	if x.Backup != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backup")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Backup)
+	}
+	if x.RunSequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "run_sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.RunSequence)
+	}
+	if x.NewestIndex != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "newest_index")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.NewestIndex)
+	}
+	switch body := x.State.(type) {
+	case *SpaceBackupState_Idle:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "idle")
+		if body.Idle == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupIdle{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Idle)
+		}
+	case *SpaceBackupState_Copying:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "copying")
+		if body.Copying == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupProgress{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Copying)
+		}
+	case *SpaceBackupState_UpToDate:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "up_to_date")
+		if body.UpToDate == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupIndexInfo{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.UpToDate)
+		}
+	case *SpaceBackupState_Incomplete:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "incomplete")
+		if body.Incomplete == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupIncomplete{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Incomplete)
+		}
+	case *SpaceBackupState_WaitingUploadLimit:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "waiting_upload_limit")
+		if body.WaitingUploadLimit == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupWaiting{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.WaitingUploadLimit)
+		}
+	case *SpaceBackupState_WaitingQuota:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "waiting_quota")
+		if body.WaitingQuota == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupWaiting{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.WaitingQuota)
+		}
+	case *SpaceBackupState_WaitingSignIn:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "waiting_sign_in")
+		if body.WaitingSignIn == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupWaiting{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.WaitingSignIn)
+		}
+	case *SpaceBackupState_Failed:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "failed")
+		if body.Failed == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupFailure{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Failed)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupState) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceBackupList) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceBackupList {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceBackupList")
+	if len(x.Backups) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "backups")
+		for i, v := range x.Backups {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceBackupState{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceBackupList) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -10859,6 +14188,916 @@ func (m *RemoveSessionPresentationOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PeerId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackup) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackup: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackup: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Id = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StorageBackendId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.StorageBackendId = v
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MinIntervalSeconds", wireType)
+			}
+			m.MinIntervalSeconds = 0
+			m.MinIntervalSeconds, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Automatic", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Automatic = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupProgress) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupProgress: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupProgress: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Read", wireType)
+			}
+			m.Read = 0
+			m.Read, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadBytes", wireType)
+			}
+			m.ReadBytes = 0
+			m.ReadBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Held", wireType)
+			}
+			m.Held = 0
+			m.Held, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Written", wireType)
+			}
+			m.Written = 0
+			m.Written, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WrittenBytes", wireType)
+			}
+			m.WrittenBytes = 0
+			m.WrittenBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Packs", wireType)
+			}
+			m.Packs = 0
+			m.Packs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Proven", wireType)
+			}
+			m.Proven = 0
+			m.Proven, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Holes", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Holes == nil {
+				m.Holes = make(map[string]uint64)
+			}
+			var mapkey string
+			var mapvalue uint64
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					mapvalue, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Holes[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Complete", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Complete = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupIndexInfo) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupIndexInfo: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupIndexInfo: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Seqno", wireType)
+			}
+			m.Seqno = 0
+			m.Seqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PublishedUnixSeconds", wireType)
+			}
+			m.PublishedUnixSeconds = 0
+			m.PublishedUnixSeconds, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupHole) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupHole: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupHole: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Ref", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Ref = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Reason", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Reason = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupIncomplete) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupIncomplete: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupIncomplete: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Progress", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Progress == nil {
+				m.Progress = &SpaceBackupProgress{}
+			}
+			if err := m.Progress.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HoleCount", wireType)
+			}
+			m.HoleCount = 0
+			m.HoleCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Holes", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Holes = append(m.Holes, &SpaceBackupHole{})
+			if err := m.Holes[len(m.Holes)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupWaiting) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupWaiting: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupWaiting: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ResumeUnixSeconds", wireType)
+			}
+			m.ResumeUnixSeconds = 0
+			m.ResumeUnixSeconds, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupFailure) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupFailure: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupFailure: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Message", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Message = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupIdle) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupIdle: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupIdle: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupState) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupState: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupState: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Backup", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Backup == nil {
+				m.Backup = &SpaceBackup{}
+			}
+			if err := m.Backup.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RunSequence", wireType)
+			}
+			m.RunSequence = 0
+			m.RunSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NewestIndex", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.NewestIndex == nil {
+				m.NewestIndex = &SpaceBackupIndexInfo{}
+			}
+			if err := m.NewestIndex.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Idle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_Idle); ok {
+				if err := oneof.Idle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupIdle{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_Idle{Idle: v}
+			}
+			iNdEx = postIndex
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Copying", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_Copying); ok {
+				if err := oneof.Copying.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupProgress{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_Copying{Copying: v}
+			}
+			iNdEx = postIndex
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UpToDate", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_UpToDate); ok {
+				if err := oneof.UpToDate.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupIndexInfo{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_UpToDate{UpToDate: v}
+			}
+			iNdEx = postIndex
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Incomplete", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_Incomplete); ok {
+				if err := oneof.Incomplete.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupIncomplete{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_Incomplete{Incomplete: v}
+			}
+			iNdEx = postIndex
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WaitingUploadLimit", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_WaitingUploadLimit); ok {
+				if err := oneof.WaitingUploadLimit.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupWaiting{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_WaitingUploadLimit{WaitingUploadLimit: v}
+			}
+			iNdEx = postIndex
+		case 15:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WaitingQuota", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_WaitingQuota); ok {
+				if err := oneof.WaitingQuota.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupWaiting{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_WaitingQuota{WaitingQuota: v}
+			}
+			iNdEx = postIndex
+		case 16:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WaitingSignIn", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_WaitingSignIn); ok {
+				if err := oneof.WaitingSignIn.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupWaiting{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_WaitingSignIn{WaitingSignIn: v}
+			}
+			iNdEx = postIndex
+		case 17:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Failed", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*SpaceBackupState_Failed); ok {
+				if err := oneof.Failed.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &SpaceBackupFailure{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &SpaceBackupState_Failed{Failed: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceBackupList) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceBackupList: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceBackupList: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Backups", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Backups = append(m.Backups, &SpaceBackupState{})
+			if err := m.Backups[len(m.Backups)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

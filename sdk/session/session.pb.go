@@ -4299,6 +4299,78 @@ func (x *SetStorageBackendPricingResponse) Reset() {
 
 func (*SetStorageBackendPricingResponse) ProtoMessage() {}
 
+// SetSpaceBackupRequest is the request for SetSpaceBackup.
+type SetSpaceBackupRequest struct {
+	unknownFields []byte
+	// Backup is the configuration. An empty id adds a backup, or returns the
+	// backup of the same Space and backend when one exists.
+	Backup *settings.SpaceBackup `protobuf:"bytes,1,opt,name=backup,proto3" json:"backup,omitempty"`
+}
+
+func (x *SetSpaceBackupRequest) Reset() {
+	*x = SetSpaceBackupRequest{}
+}
+
+func (*SetSpaceBackupRequest) ProtoMessage() {}
+
+func (x *SetSpaceBackupRequest) GetBackup() *settings.SpaceBackup {
+	if x != nil {
+		return x.Backup
+	}
+	return nil
+}
+
+// SetSpaceBackupResponse is the response for SetSpaceBackup.
+type SetSpaceBackupResponse struct {
+	unknownFields []byte
+	// Backup is the saved configuration with its id.
+	Backup *settings.SpaceBackup `protobuf:"bytes,1,opt,name=backup,proto3" json:"backup,omitempty"`
+}
+
+func (x *SetSpaceBackupResponse) Reset() {
+	*x = SetSpaceBackupResponse{}
+}
+
+func (*SetSpaceBackupResponse) ProtoMessage() {}
+
+func (x *SetSpaceBackupResponse) GetBackup() *settings.SpaceBackup {
+	if x != nil {
+		return x.Backup
+	}
+	return nil
+}
+
+// RunSpaceBackupRequest is the request for RunSpaceBackup.
+type RunSpaceBackupRequest struct {
+	unknownFields []byte
+	// BackupId is the backup to run.
+	BackupId string `protobuf:"bytes,1,opt,name=backup_id,json=backupId,proto3" json:"backupId,omitempty"`
+}
+
+func (x *RunSpaceBackupRequest) Reset() {
+	*x = RunSpaceBackupRequest{}
+}
+
+func (*RunSpaceBackupRequest) ProtoMessage() {}
+
+func (x *RunSpaceBackupRequest) GetBackupId() string {
+	if x != nil {
+		return x.BackupId
+	}
+	return ""
+}
+
+// WatchSpaceBackupsRequest is the request for WatchSpaceBackups.
+type WatchSpaceBackupsRequest struct {
+	unknownFields []byte
+}
+
+func (x *WatchSpaceBackupsRequest) Reset() {
+	*x = WatchSpaceBackupsRequest{}
+}
+
+func (*WatchSpaceBackupsRequest) ProtoMessage() {}
+
 // WatchSpaceStorageRequest is the request for WatchSpaceStorage.
 type WatchSpaceStorageRequest struct {
 	unknownFields []byte
@@ -6779,6 +6851,69 @@ func (m *SetStorageBackendPricingResponse) CloneVT() *SetStorageBackendPricingRe
 }
 
 func (m *SetStorageBackendPricingResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SetSpaceBackupRequest) CloneVT() *SetSpaceBackupRequest {
+	if m == nil {
+		return (*SetSpaceBackupRequest)(nil)
+	}
+	r := new(SetSpaceBackupRequest)
+	r.Backup = protobuf_go_lite.CloneVTValue(m.Backup)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SetSpaceBackupRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SetSpaceBackupResponse) CloneVT() *SetSpaceBackupResponse {
+	if m == nil {
+		return (*SetSpaceBackupResponse)(nil)
+	}
+	r := new(SetSpaceBackupResponse)
+	r.Backup = protobuf_go_lite.CloneVTValue(m.Backup)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SetSpaceBackupResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RunSpaceBackupRequest) CloneVT() *RunSpaceBackupRequest {
+	if m == nil {
+		return (*RunSpaceBackupRequest)(nil)
+	}
+	r := new(RunSpaceBackupRequest)
+	r.BackupId = m.BackupId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RunSpaceBackupRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchSpaceBackupsRequest) CloneVT() *WatchSpaceBackupsRequest {
+	if m == nil {
+		return (*WatchSpaceBackupsRequest)(nil)
+	}
+	r := new(WatchSpaceBackupsRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchSpaceBackupsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -9781,6 +9916,83 @@ func (this *SetStorageBackendPricingResponse) EqualVT(that *SetStorageBackendPri
 
 func (this *SetStorageBackendPricingResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SetStorageBackendPricingResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SetSpaceBackupRequest) EqualVT(that *SetSpaceBackupRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Backup, that.Backup) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SetSpaceBackupRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SetSpaceBackupRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SetSpaceBackupResponse) EqualVT(that *SetSpaceBackupResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Backup, that.Backup) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SetSpaceBackupResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SetSpaceBackupResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RunSpaceBackupRequest) EqualVT(that *RunSpaceBackupRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.BackupId != that.BackupId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RunSpaceBackupRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RunSpaceBackupRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchSpaceBackupsRequest) EqualVT(that *WatchSpaceBackupsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchSpaceBackupsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchSpaceBackupsRequest)
 	if !ok {
 		return false
 	}
@@ -16985,6 +17197,170 @@ func (x *SetStorageBackendPricingResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SetSpaceBackupRequest message to JSON.
+func (x *SetSpaceBackupRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Backup != nil || s.HasField("backup") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("backup")
+		x.Backup.MarshalProtoJSON(s.WithField("backup"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SetSpaceBackupRequest to JSON.
+func (x *SetSpaceBackupRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SetSpaceBackupRequest message from JSON.
+func (x *SetSpaceBackupRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "backup":
+			if s.ReadNil() {
+				x.Backup = nil
+				return
+			}
+			x.Backup = &settings.SpaceBackup{}
+			x.Backup.UnmarshalProtoJSON(s.WithField("backup", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SetSpaceBackupRequest from JSON.
+func (x *SetSpaceBackupRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SetSpaceBackupResponse message to JSON.
+func (x *SetSpaceBackupResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Backup != nil || s.HasField("backup") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("backup")
+		x.Backup.MarshalProtoJSON(s.WithField("backup"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SetSpaceBackupResponse to JSON.
+func (x *SetSpaceBackupResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SetSpaceBackupResponse message from JSON.
+func (x *SetSpaceBackupResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "backup":
+			if s.ReadNil() {
+				x.Backup = nil
+				return
+			}
+			x.Backup = &settings.SpaceBackup{}
+			x.Backup.UnmarshalProtoJSON(s.WithField("backup", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SetSpaceBackupResponse from JSON.
+func (x *SetSpaceBackupResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RunSpaceBackupRequest message to JSON.
+func (x *RunSpaceBackupRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.BackupId != "" || s.HasField("backupId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("backupId")
+		s.WriteString(x.BackupId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RunSpaceBackupRequest to JSON.
+func (x *RunSpaceBackupRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RunSpaceBackupRequest message from JSON.
+func (x *RunSpaceBackupRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "backup_id", "backupId":
+			s.AddField("backup_id")
+			x.BackupId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the RunSpaceBackupRequest from JSON.
+func (x *RunSpaceBackupRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchSpaceBackupsRequest message to JSON.
+func (x *WatchSpaceBackupsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchSpaceBackupsRequest to JSON.
+func (x *WatchSpaceBackupsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchSpaceBackupsRequest message from JSON.
+func (x *WatchSpaceBackupsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchSpaceBackupsRequest from JSON.
+func (x *WatchSpaceBackupsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the WatchSpaceStorageRequest message to JSON.
 func (x *WatchSpaceStorageRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -23041,6 +23417,159 @@ func (m *SetStorageBackendPricingResponse) MarshalToSizedBufferVT(dAtA []byte) (
 	return len(dAtA) - i, nil
 }
 
+func (m *SetSpaceBackupRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SetSpaceBackupRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetSpaceBackupRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Backup != nil {
+		size, err := m.Backup.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SetSpaceBackupResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SetSpaceBackupResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetSpaceBackupResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Backup != nil {
+		size, err := m.Backup.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RunSpaceBackupRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RunSpaceBackupRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RunSpaceBackupRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.BackupId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BackupId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchSpaceBackupsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchSpaceBackupsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchSpaceBackupsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *WatchSpaceStorageRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -25137,6 +25666,55 @@ func (m *SetStorageBackendPricingRequest) SizeVT() (n int) {
 }
 
 func (m *SetStorageBackendPricingResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SetSpaceBackupRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Backup != nil {
+		l = m.Backup.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SetSpaceBackupResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Backup != nil {
+		l = m.Backup.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RunSpaceBackupRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BackupId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchSpaceBackupsRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
 	}
@@ -28097,6 +28675,70 @@ func (x *SetStorageBackendPricingResponse) MarshalProtoText() string {
 }
 
 func (x *SetStorageBackendPricingResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SetSpaceBackupRequest) MarshalProtoText() string {
+	if x == nil {
+		return "SetSpaceBackupRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SetSpaceBackupRequest")
+	if x.Backup != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backup")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Backup)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SetSpaceBackupRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SetSpaceBackupResponse) MarshalProtoText() string {
+	if x == nil {
+		return "SetSpaceBackupResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SetSpaceBackupResponse")
+	if x.Backup != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backup")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Backup)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SetSpaceBackupResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RunSpaceBackupRequest) MarshalProtoText() string {
+	if x == nil {
+		return "RunSpaceBackupRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RunSpaceBackupRequest")
+	if x.BackupId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backup_id")
+		protobuf_go_lite.TextWriteString(&sb, x.BackupId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RunSpaceBackupRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchSpaceBackupsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WatchSpaceBackupsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "WatchSpaceBackupsRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchSpaceBackupsRequest) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -36280,6 +36922,218 @@ func (m *SetStorageBackendPricingResponse) UnmarshalVT(dAtA []byte) error {
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: SetStorageBackendPricingResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SetSpaceBackupRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SetSpaceBackupRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SetSpaceBackupRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Backup", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Backup == nil {
+				m.Backup = &settings.SpaceBackup{}
+			}
+			if err := m.Backup.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SetSpaceBackupResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SetSpaceBackupResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SetSpaceBackupResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Backup", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Backup == nil {
+				m.Backup = &settings.SpaceBackup{}
+			}
+			if err := m.Backup.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RunSpaceBackupRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RunSpaceBackupRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RunSpaceBackupRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BackupId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BackupId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchSpaceBackupsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchSpaceBackupsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchSpaceBackupsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:

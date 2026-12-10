@@ -967,3 +967,312 @@ export const RemoveSessionPresentationOp: MessageType<RemoveSessionPresentationO
     'account.settings.RemoveSessionPresentationOp',
     () => [[1, 'peer_id', 9]],
   )
+
+/**
+ * SpaceBackup is a backup of one Space to a storage backend, configured on
+ * this device only, so another device never starts its passes.
+ *
+ * @generated from message account.settings.SpaceBackup
+ */
+export interface SpaceBackup {
+  /**
+   * Id identifies the backup on this device and never changes.
+   */
+  id?: string
+  /**
+   * SpaceId is the Space the backup copies.
+   */
+  spaceId?: string
+  /**
+   * StorageBackendId is the account storage backend the backup writes to.
+   */
+  storageBackendId?: string
+  /**
+   * MinIntervalSeconds is the least time between two automatic passes.
+   */
+  minIntervalSeconds?: bigint
+  /**
+   * Automatic starts a pass at each new checkpoint. Off by default.
+   */
+  automatic?: boolean
+}
+
+export const SpaceBackup: MessageType<SpaceBackup> =
+  /* @__PURE__ */ createMessageType<SpaceBackup>(
+    'account.settings.SpaceBackup',
+    () => [
+      [1, 'id', 9],
+      [2, 'space_id', 9],
+      [3, 'storage_backend_id', 9],
+      [4, 'min_interval_seconds', 4],
+      [5, 'automatic', 8],
+    ],
+  )
+
+/**
+ * SpaceBackupProgress is the packcopy Result of a pass.
+ *
+ * @generated from message account.settings.SpaceBackupProgress
+ */
+export interface SpaceBackupProgress {
+  /**
+   * Read is the blocks read from the Space's store.
+   */
+  read?: bigint
+  /**
+   * ReadBytes is the size of those blocks.
+   */
+  readBytes?: bigint
+  /**
+   * Held is the blocks the backup already held, read for their refs.
+   */
+  held?: bigint
+  /**
+   * Written is the blocks written to durable packs.
+   */
+  written?: bigint
+  /**
+   * WrittenBytes is the size of those blocks.
+   */
+  writtenBytes?: bigint
+  /**
+   * Packs is the packs written.
+   */
+  packs?: bigint
+  /**
+   * Proven is the blocks proven by this pass.
+   */
+  proven?: bigint
+  /**
+   * Holes counts the holes by reason.
+   */
+  holes?: { [key: string]: bigint }
+  /**
+   * Complete is set when every root is proven.
+   */
+  complete?: boolean
+}
+
+export const SpaceBackupProgress: MessageType<SpaceBackupProgress> =
+  /* @__PURE__ */ createMessageType<SpaceBackupProgress>(
+    'account.settings.SpaceBackupProgress',
+    () => [
+      [1, 'read', 4],
+      [2, 'read_bytes', 4],
+      [3, 'held', 4],
+      [4, 'written', 4],
+      [5, 'written_bytes', 4],
+      [6, 'packs', 4],
+      [7, 'proven', 4],
+      [8, 'holes', 4, 584],
+      [9, 'complete', 8],
+    ],
+  )
+
+/**
+ * SpaceBackupIndexInfo names a published backup index.
+ *
+ * @generated from message account.settings.SpaceBackupIndexInfo
+ */
+export interface SpaceBackupIndexInfo {
+  /**
+   * Key is the index object's key below the backup's prefix,
+   * snapshots/<seqno>-<ulid>.
+   */
+  key?: string
+  /**
+   * Seqno is the World seqno of the indexed root.
+   */
+  seqno?: bigint
+  /**
+   * PublishedUnixSeconds is when the index was written.
+   */
+  publishedUnixSeconds?: bigint
+}
+
+export const SpaceBackupIndexInfo: MessageType<SpaceBackupIndexInfo> =
+  /* @__PURE__ */ createMessageType<SpaceBackupIndexInfo>(
+    'account.settings.SpaceBackupIndexInfo',
+    () => [
+      [1, 'key', 9],
+      [2, 'seqno', 4],
+      [3, 'published_unix_seconds', 3],
+    ],
+  )
+
+/**
+ * SpaceBackupHole is a block a pass could not copy.
+ *
+ * @generated from message account.settings.SpaceBackupHole
+ */
+export interface SpaceBackupHole {
+  /**
+   * Ref is the block ref.
+   */
+  ref?: string
+  /**
+   * Reason is the packcopy hole reason: missing, corrupt, refs-unknown or
+   * error.
+   */
+  reason?: string
+}
+
+export const SpaceBackupHole: MessageType<SpaceBackupHole> =
+  /* @__PURE__ */ createMessageType<SpaceBackupHole>(
+    'account.settings.SpaceBackupHole',
+    () => [
+      [1, 'ref', 9],
+      [2, 'reason', 9],
+    ],
+  )
+
+/**
+ * SpaceBackupIncomplete is a pass that left holes and published nothing.
+ *
+ * @generated from message account.settings.SpaceBackupIncomplete
+ */
+export interface SpaceBackupIncomplete {
+  /**
+   * Progress is the pass's result.
+   */
+  progress?: SpaceBackupProgress
+  /**
+   * HoleCount is the number of holes.
+   */
+  holeCount?: bigint
+  /**
+   * Holes are the first holes the pass met.
+   */
+  holes?: SpaceBackupHole[]
+}
+
+export const SpaceBackupIncomplete: MessageType<SpaceBackupIncomplete> =
+  /* @__PURE__ */ createMessageType<SpaceBackupIncomplete>(
+    'account.settings.SpaceBackupIncomplete',
+    () => [
+      [1, 'progress', 11, 0, SpaceBackupProgress.codec],
+      [2, 'hole_count', 4],
+      [3, 'holes', 11, 1, SpaceBackupHole.codec],
+    ],
+  )
+
+/**
+ * SpaceBackupWaiting is a pass waiting before it can resume.
+ *
+ * @generated from message account.settings.SpaceBackupWaiting
+ */
+export interface SpaceBackupWaiting {
+  /**
+   * ResumeUnixSeconds is when the pass can resume, zero when it waits on
+   * the owner instead.
+   */
+  resumeUnixSeconds?: bigint
+}
+
+export const SpaceBackupWaiting: MessageType<SpaceBackupWaiting> =
+  /* @__PURE__ */ createMessageType<SpaceBackupWaiting>(
+    'account.settings.SpaceBackupWaiting',
+    () => [[1, 'resume_unix_seconds', 3]],
+  )
+
+/**
+ * SpaceBackupFailure is a pass that failed.
+ *
+ * @generated from message account.settings.SpaceBackupFailure
+ */
+export interface SpaceBackupFailure {
+  /**
+   * Message is the error, with no credential.
+   */
+  message?: string
+}
+
+export const SpaceBackupFailure: MessageType<SpaceBackupFailure> =
+  /* @__PURE__ */ createMessageType<SpaceBackupFailure>(
+    'account.settings.SpaceBackupFailure',
+    () => [[1, 'message', 9]],
+  )
+
+/**
+ * SpaceBackupIdle is a backup with no pass running.
+ *
+ * @generated from message account.settings.SpaceBackupIdle
+ */
+export interface SpaceBackupIdle {}
+
+export const SpaceBackupIdle: MessageType<SpaceBackupIdle> =
+  /* @__PURE__ */ createMessageType<SpaceBackupIdle>(
+    'account.settings.SpaceBackupIdle',
+    () => [],
+  )
+
+/**
+ * SpaceBackupState is the state of one SpaceBackup on this device.
+ *
+ * @generated from message account.settings.SpaceBackupState
+ */
+export interface SpaceBackupState {
+  /**
+   * Backup is the backup's configuration.
+   */
+  backup?: SpaceBackup
+  /**
+   * RunSequence is the pass this state belongs to, counting from one.
+   */
+  runSequence?: bigint
+  /**
+   * NewestIndex is the newest index the backup published, if any.
+   */
+  newestIndex?: SpaceBackupIndexInfo
+  /**
+   * State is the pass's state.
+   *
+   * @generated from oneof account.settings.SpaceBackupState.state
+   */
+  state?:
+    | { value?: undefined; case: undefined }
+    | { value: SpaceBackupIdle; case: 'idle' }
+    | { value: SpaceBackupProgress; case: 'copying' }
+    | { value: SpaceBackupIndexInfo; case: 'upToDate' }
+    | { value: SpaceBackupIncomplete; case: 'incomplete' }
+    | { value: SpaceBackupWaiting; case: 'waitingUploadLimit' }
+    | { value: SpaceBackupWaiting; case: 'waitingQuota' }
+    | { value: SpaceBackupWaiting; case: 'waitingSignIn' }
+    | { value: SpaceBackupFailure; case: 'failed' }
+}
+
+export const SpaceBackupState: MessageType<SpaceBackupState> =
+  /* @__PURE__ */ createMessageType<SpaceBackupState>(
+    'account.settings.SpaceBackupState',
+    () => [
+      [1, 'backup', 11, 0, SpaceBackup.codec],
+      [2, 'run_sequence', 4],
+      [3, 'newest_index', 11, 0, SpaceBackupIndexInfo.codec],
+      [10, 'idle', 11, 0, SpaceBackupIdle.codec, 'state'],
+      [11, 'copying', 11, 0, SpaceBackupProgress.codec, 'state'],
+      [12, 'up_to_date', 11, 0, SpaceBackupIndexInfo.codec, 'state'],
+      [13, 'incomplete', 11, 0, SpaceBackupIncomplete.codec, 'state'],
+      [14, 'waiting_upload_limit', 11, 0, SpaceBackupWaiting.codec, 'state'],
+      [15, 'waiting_quota', 11, 0, SpaceBackupWaiting.codec, 'state'],
+      [16, 'waiting_sign_in', 11, 0, SpaceBackupWaiting.codec, 'state'],
+      [17, 'failed', 11, 0, SpaceBackupFailure.codec, 'state'],
+    ],
+  )
+
+/**
+ * SpaceBackupList is the state of every SpaceBackup on this device.
+ *
+ * @generated from message account.settings.SpaceBackupList
+ */
+export interface SpaceBackupList {
+  /**
+   * Backups are sorted by backup ID.
+   */
+  backups?: SpaceBackupState[]
+}
+
+export const SpaceBackupList: MessageType<SpaceBackupList> =
+  /* @__PURE__ */ createMessageType<SpaceBackupList>(
+    'account.settings.SpaceBackupList',
+    () => [[1, 'backups', 11, 1, SpaceBackupState.codec]],
+  )

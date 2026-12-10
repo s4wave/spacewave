@@ -323,3 +323,122 @@ class RemoveSessionPresentationOp(_message.Message):
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     peer_id: str
     def __init__(self, peer_id: _Optional[str] = ...) -> None: ...
+
+class SpaceBackup(_message.Message):
+    __slots__ = ("id", "space_id", "storage_backend_id", "min_interval_seconds", "automatic")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    SPACE_ID_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_BACKEND_ID_FIELD_NUMBER: _ClassVar[int]
+    MIN_INTERVAL_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    AUTOMATIC_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    space_id: str
+    storage_backend_id: str
+    min_interval_seconds: int
+    automatic: bool
+    def __init__(self, id: _Optional[str] = ..., space_id: _Optional[str] = ..., storage_backend_id: _Optional[str] = ..., min_interval_seconds: _Optional[int] = ..., automatic: _Optional[bool] = ...) -> None: ...
+
+class SpaceBackupProgress(_message.Message):
+    __slots__ = ("read", "read_bytes", "held", "written", "written_bytes", "packs", "proven", "holes", "complete")
+    class HolesEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: int
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[int] = ...) -> None: ...
+    READ_FIELD_NUMBER: _ClassVar[int]
+    READ_BYTES_FIELD_NUMBER: _ClassVar[int]
+    HELD_FIELD_NUMBER: _ClassVar[int]
+    WRITTEN_FIELD_NUMBER: _ClassVar[int]
+    WRITTEN_BYTES_FIELD_NUMBER: _ClassVar[int]
+    PACKS_FIELD_NUMBER: _ClassVar[int]
+    PROVEN_FIELD_NUMBER: _ClassVar[int]
+    HOLES_FIELD_NUMBER: _ClassVar[int]
+    COMPLETE_FIELD_NUMBER: _ClassVar[int]
+    read: int
+    read_bytes: int
+    held: int
+    written: int
+    written_bytes: int
+    packs: int
+    proven: int
+    holes: _containers.ScalarMap[str, int]
+    complete: bool
+    def __init__(self, read: _Optional[int] = ..., read_bytes: _Optional[int] = ..., held: _Optional[int] = ..., written: _Optional[int] = ..., written_bytes: _Optional[int] = ..., packs: _Optional[int] = ..., proven: _Optional[int] = ..., holes: _Optional[_Mapping[str, int]] = ..., complete: _Optional[bool] = ...) -> None: ...
+
+class SpaceBackupIndexInfo(_message.Message):
+    __slots__ = ("key", "seqno", "published_unix_seconds")
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    SEQNO_FIELD_NUMBER: _ClassVar[int]
+    PUBLISHED_UNIX_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    key: str
+    seqno: int
+    published_unix_seconds: int
+    def __init__(self, key: _Optional[str] = ..., seqno: _Optional[int] = ..., published_unix_seconds: _Optional[int] = ...) -> None: ...
+
+class SpaceBackupHole(_message.Message):
+    __slots__ = ("ref", "reason")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    ref: str
+    reason: str
+    def __init__(self, ref: _Optional[str] = ..., reason: _Optional[str] = ...) -> None: ...
+
+class SpaceBackupIncomplete(_message.Message):
+    __slots__ = ("progress", "hole_count", "holes")
+    PROGRESS_FIELD_NUMBER: _ClassVar[int]
+    HOLE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    HOLES_FIELD_NUMBER: _ClassVar[int]
+    progress: SpaceBackupProgress
+    hole_count: int
+    holes: _containers.RepeatedCompositeFieldContainer[SpaceBackupHole]
+    def __init__(self, progress: _Optional[_Union[SpaceBackupProgress, _Mapping]] = ..., hole_count: _Optional[int] = ..., holes: _Optional[_Iterable[_Union[SpaceBackupHole, _Mapping]]] = ...) -> None: ...
+
+class SpaceBackupWaiting(_message.Message):
+    __slots__ = ("resume_unix_seconds",)
+    RESUME_UNIX_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    resume_unix_seconds: int
+    def __init__(self, resume_unix_seconds: _Optional[int] = ...) -> None: ...
+
+class SpaceBackupFailure(_message.Message):
+    __slots__ = ("message",)
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    message: str
+    def __init__(self, message: _Optional[str] = ...) -> None: ...
+
+class SpaceBackupIdle(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class SpaceBackupState(_message.Message):
+    __slots__ = ("backup", "run_sequence", "newest_index", "idle", "copying", "up_to_date", "incomplete", "waiting_upload_limit", "waiting_quota", "waiting_sign_in", "failed")
+    BACKUP_FIELD_NUMBER: _ClassVar[int]
+    RUN_SEQUENCE_FIELD_NUMBER: _ClassVar[int]
+    NEWEST_INDEX_FIELD_NUMBER: _ClassVar[int]
+    IDLE_FIELD_NUMBER: _ClassVar[int]
+    COPYING_FIELD_NUMBER: _ClassVar[int]
+    UP_TO_DATE_FIELD_NUMBER: _ClassVar[int]
+    INCOMPLETE_FIELD_NUMBER: _ClassVar[int]
+    WAITING_UPLOAD_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    WAITING_QUOTA_FIELD_NUMBER: _ClassVar[int]
+    WAITING_SIGN_IN_FIELD_NUMBER: _ClassVar[int]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    backup: SpaceBackup
+    run_sequence: int
+    newest_index: SpaceBackupIndexInfo
+    idle: SpaceBackupIdle
+    copying: SpaceBackupProgress
+    up_to_date: SpaceBackupIndexInfo
+    incomplete: SpaceBackupIncomplete
+    waiting_upload_limit: SpaceBackupWaiting
+    waiting_quota: SpaceBackupWaiting
+    waiting_sign_in: SpaceBackupWaiting
+    failed: SpaceBackupFailure
+    def __init__(self, backup: _Optional[_Union[SpaceBackup, _Mapping]] = ..., run_sequence: _Optional[int] = ..., newest_index: _Optional[_Union[SpaceBackupIndexInfo, _Mapping]] = ..., idle: _Optional[_Union[SpaceBackupIdle, _Mapping]] = ..., copying: _Optional[_Union[SpaceBackupProgress, _Mapping]] = ..., up_to_date: _Optional[_Union[SpaceBackupIndexInfo, _Mapping]] = ..., incomplete: _Optional[_Union[SpaceBackupIncomplete, _Mapping]] = ..., waiting_upload_limit: _Optional[_Union[SpaceBackupWaiting, _Mapping]] = ..., waiting_quota: _Optional[_Union[SpaceBackupWaiting, _Mapping]] = ..., waiting_sign_in: _Optional[_Union[SpaceBackupWaiting, _Mapping]] = ..., failed: _Optional[_Union[SpaceBackupFailure, _Mapping]] = ...) -> None: ...
+
+class SpaceBackupList(_message.Message):
+    __slots__ = ("backups",)
+    BACKUPS_FIELD_NUMBER: _ClassVar[int]
+    backups: _containers.RepeatedCompositeFieldContainer[SpaceBackupState]
+    def __init__(self, backups: _Optional[_Iterable[_Union[SpaceBackupState, _Mapping]]] = ...) -> None: ...

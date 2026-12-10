@@ -93,6 +93,14 @@ service SessionResourceService {
   // SetStorageBackendPricing overrides the price list storage reclaim uses
   // for a backend.
   rpc SetStorageBackendPricing(SetStorageBackendPricingRequest) returns (SetStorageBackendPricingResponse);
+  // SetSpaceBackup saves a backup of a Space to a storage backend on this
+  // device. A new backup starts with its automatic switch off.
+  rpc SetSpaceBackup(SetSpaceBackupRequest) returns (SetSpaceBackupResponse);
+  // RunSpaceBackup starts a pass of a backup, or joins the running one, and
+  // streams its state until the pass settles.
+  rpc RunSpaceBackup(RunSpaceBackupRequest) returns (stream .account.settings.SpaceBackupState);
+  // WatchSpaceBackups streams the state of every backup on this device.
+  rpc WatchSpaceBackups(WatchSpaceBackupsRequest) returns (stream .account.settings.SpaceBackupList);
   // WatchSpaceStorage streams where a Space's blocks are stored and the
   // progress of their upload.
   rpc WatchSpaceStorage(WatchSpaceStorageRequest) returns (stream WatchSpaceStorageResponse);
@@ -1305,6 +1313,28 @@ message SetStorageBackendPricingRequest {
 
 // SetStorageBackendPricingResponse is the response for SetStorageBackendPricing.
 message SetStorageBackendPricingResponse {}
+
+// SetSpaceBackupRequest is the request for SetSpaceBackup.
+message SetSpaceBackupRequest {
+  // Backup is the configuration. An empty id adds a backup, or returns the
+  // backup of the same Space and backend when one exists.
+  .account.settings.SpaceBackup backup = 1;
+}
+
+// SetSpaceBackupResponse is the response for SetSpaceBackup.
+message SetSpaceBackupResponse {
+  // Backup is the saved configuration with its id.
+  .account.settings.SpaceBackup backup = 1;
+}
+
+// RunSpaceBackupRequest is the request for RunSpaceBackup.
+message RunSpaceBackupRequest {
+  // BackupId is the backup to run.
+  string backup_id = 1;
+}
+
+// WatchSpaceBackupsRequest is the request for WatchSpaceBackups.
+message WatchSpaceBackupsRequest {}
 
 // WatchSpaceStorageRequest is the request for WatchSpaceStorage.
 message WatchSpaceStorageRequest {

@@ -49,6 +49,7 @@ import {
 import {
   GdriveLocation,
   S3Location,
+  SpaceBackup,
   StorageBackend,
 } from '../../core/account/settings/settings.pb.js'
 import {
@@ -3564,6 +3565,74 @@ export interface SetStorageBackendPricingResponse {}
 export const SetStorageBackendPricingResponse: MessageType<SetStorageBackendPricingResponse> =
   /* @__PURE__ */ createMessageType<SetStorageBackendPricingResponse>(
     's4wave.session.SetStorageBackendPricingResponse',
+    () => [],
+  )
+
+/**
+ * SetSpaceBackupRequest is the request for SetSpaceBackup.
+ *
+ * @generated from message s4wave.session.SetSpaceBackupRequest
+ */
+export interface SetSpaceBackupRequest {
+  /**
+   * Backup is the configuration. An empty id adds a backup, or returns the
+   * backup of the same Space and backend when one exists.
+   */
+  backup?: SpaceBackup
+}
+
+export const SetSpaceBackupRequest: MessageType<SetSpaceBackupRequest> =
+  /* @__PURE__ */ createMessageType<SetSpaceBackupRequest>(
+    's4wave.session.SetSpaceBackupRequest',
+    () => [[1, 'backup', 11, 0, SpaceBackup.codec]],
+  )
+
+/**
+ * SetSpaceBackupResponse is the response for SetSpaceBackup.
+ *
+ * @generated from message s4wave.session.SetSpaceBackupResponse
+ */
+export interface SetSpaceBackupResponse {
+  /**
+   * Backup is the saved configuration with its id.
+   */
+  backup?: SpaceBackup
+}
+
+export const SetSpaceBackupResponse: MessageType<SetSpaceBackupResponse> =
+  /* @__PURE__ */ createMessageType<SetSpaceBackupResponse>(
+    's4wave.session.SetSpaceBackupResponse',
+    () => [[1, 'backup', 11, 0, SpaceBackup.codec]],
+  )
+
+/**
+ * RunSpaceBackupRequest is the request for RunSpaceBackup.
+ *
+ * @generated from message s4wave.session.RunSpaceBackupRequest
+ */
+export interface RunSpaceBackupRequest {
+  /**
+   * BackupId is the backup to run.
+   */
+  backupId?: string
+}
+
+export const RunSpaceBackupRequest: MessageType<RunSpaceBackupRequest> =
+  /* @__PURE__ */ createMessageType<RunSpaceBackupRequest>(
+    's4wave.session.RunSpaceBackupRequest',
+    () => [[1, 'backup_id', 9]],
+  )
+
+/**
+ * WatchSpaceBackupsRequest is the request for WatchSpaceBackups.
+ *
+ * @generated from message s4wave.session.WatchSpaceBackupsRequest
+ */
+export interface WatchSpaceBackupsRequest {}
+
+export const WatchSpaceBackupsRequest: MessageType<WatchSpaceBackupsRequest> =
+  /* @__PURE__ */ createMessageType<WatchSpaceBackupsRequest>(
+    's4wave.session.WatchSpaceBackupsRequest',
     () => [],
   )
 
