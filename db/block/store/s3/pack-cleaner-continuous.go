@@ -48,6 +48,9 @@ const (
 	cleanerCopyGap = 64 << 10
 	// cleanerCopyMaxSpan caps one range GET during victim copy.
 	cleanerCopyMaxSpan = 4 << 20
+	// smallPackMinCount is the fewest small packs (under 1/8 of the output
+	// target) that must accumulate before small-pack compaction merges them.
+	smallPackMinCount = 4
 )
 
 // isSlowDownError reports whether err is a throttling S3 response (429/503).
@@ -186,17 +189,22 @@ func (s *PackStore) continuousStep(ctx context.Context, live liveFunc, now time.
 		return nil
 	}
 
-	// Retire the next batch of eligible victims up to the target output size.
-	if err := s.retireNextVictims(ctx, now); err != nil {
+	// Retire the next batch of eligible dead-block victims.
+	retired, err := s.retireDeadVictims(ctx, now)
+	if err != nil || retired {
 		return err
 	}
 
 	// When root locality regrouping is enabled, regroup the most scattered
-	// pack's structure blocks into one graph-ordered output pack.
+	// pack's structure blocks before small-pack compaction merges small packs.
 	if GetRootLocality() {
-		return s.regroupScattered(ctx, live, now)
+		if err := s.regroupScattered(ctx, live, now); err != nil {
+			return err
+		}
 	}
-	return nil
+
+	// Fall back to small-pack compaction when enough small packs accumulate.
+	return s.retireSmallPacks(ctx, now)
 }
 
 // retirePacks moves the registered packs ids into PackRetiring under holdMtx,
@@ -363,19 +371,85 @@ func (s *PackStore) selectVictims(ctx context.Context, now time.Time) ([]cleaner
 	return chosen, nil
 }
 
-// retireNextVictims selects the next batch of eligible victims and moves them
-// to PackRetiring.
-func (s *PackStore) retireNextVictims(ctx context.Context, now time.Time) error {
-	// Select victims under the current policy and budget.
+// selectSmallPacks chooses a batch of at least two registered, non-faulted
+// small packs (under an eighth of the cleaner's target output size) ordered
+// oldest first, up to the target output size, so a store with many small packs
+// and no dead blocks compacts through the cleaner.
+func (s *PackStore) selectSmallPacks(ctx context.Context, now time.Time) ([]string, error) {
+	// Skip small-pack compaction when the daily copy budget is exhausted.
+	if s.cleaner.budgetRemaining(now) == 0 {
+		return nil, nil
+	}
+	target := s.cleaner.outputTargetBytes
+	maxBytes := uint64(s.maxPackBytes) //nolint:gosec // maxPackBytes is positive.
+	if target == 0 || target > maxBytes {
+		target = maxBytes
+	}
+	smallLimit := max(target/8, 1)
+
+	// Stream l/ rows for eligible small packs.
+	type smallCand struct {
+		id  string
+		row liveRow
+	}
+	policy := s.cleaner.policy
+	var cands []smallCand
+	err := s.index.scanLiveRows(ctx, func(id string, row liveRow) {
+		if row.live == 0 || row.bytes >= smallLimit || now.Sub(time.Unix(row.born, 0)) < policy.minAge {
+			return
+		}
+		if state, known := s.index.heldState(id); !known || state != PackRegistered || s.cleaner.faulted(id) {
+			return
+		}
+		cands = append(cands, smallCand{id: id, row: row})
+	})
+	if err != nil || len(cands) < smallPackMinCount {
+		return nil, err
+	}
+
+	// Sort oldest first, then pick packs up to target live bytes.
+	slices.SortFunc(cands, func(a, b smallCand) int {
+		return cmp.Or(cmp.Compare(a.row.born, b.row.born), cmp.Compare(a.id, b.id))
+	})
+	var ids []string
+	var estLive uint64
+	for _, cand := range cands {
+		if len(ids) >= 2 && estLive+cand.row.liveBytes > target {
+			break
+		}
+		ids = append(ids, cand.id)
+		estLive += cand.row.liveBytes
+		if estLive >= target {
+			break
+		}
+	}
+	return ids, nil
+}
+
+// retireDeadVictims selects the next batch of eligible dead-block victims and
+// moves them to PackRetiring. Returns true if any victims were retired.
+func (s *PackStore) retireDeadVictims(ctx context.Context, now time.Time) (bool, error) {
+	// Select dead-block victims under the current policy and budget.
 	victims, err := s.selectVictims(ctx, now)
 	if err != nil || len(victims) == 0 {
-		return err
+		return false, err
 	}
 	ids := make([]string, len(victims))
 	for i, v := range victims {
 		ids[i] = v.id
 	}
-	return s.retirePacks(ctx, ids, now)
+	return true, s.retirePacks(ctx, ids, now)
+}
+
+// retireSmallPacks selects accumulated small packs and moves them to
+// PackRetiring for coalesced compaction through the cleaner.
+func (s *PackStore) retireSmallPacks(ctx context.Context, now time.Time) error {
+	// Select small packs under 1/8 of the output target.
+	small, err := s.selectSmallPacks(ctx, now)
+	if err != nil || len(small) == 0 {
+		return err
+	}
+	return s.retirePacks(ctx, small, now)
 }
 
 // processRetiring checks all packs in PackRetiring. Packs whose dwell has not
@@ -773,12 +847,14 @@ func (s *PackStore) writeGraphPack(
 	start int,
 ) (*packfile.PackfileEntry, int, error) {
 	// Select a slice that fits comfortably within s.maxPackBytes.
+	headroom := min(int64(64<<10), s.maxPackBytes/8)
+	limit := s.maxPackBytes - headroom
 	var estBytes int64
 	end := start
 	for end < len(keys) && end-start < int(writer.DefaultMaxBlocksPerPack) {
 		sb := batch[keys[end]]
 		blockEst := int64(len(sb.Data)) + int64(len(sb.Refs)*48) + 256
-		if end > start && estBytes+blockEst > s.maxPackBytes-64<<10 {
+		if end > start && estBytes+blockEst > limit {
 			break
 		}
 		estBytes += blockEst

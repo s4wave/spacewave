@@ -121,8 +121,6 @@ type PackStore struct {
 	// while one runs. A read that misses both manifests while it changed
 	// reads again, since the pack may have moved between the two lookups.
 	holdMoves atomic.Uint64
-	// compactor runs compact after writes.
-	compactor *routine.RoutineContainer
 	// refresher lists the entries every refreshInterval once a read started it.
 	refresher *routine.RoutineContainer
 	// refreshInterval is the time between two listings of the refresher.
@@ -181,17 +179,8 @@ type PackStore struct {
 	listings atomic.Uint64
 	// dropped counts the packfile entries listings dropped.
 	dropped atomic.Uint64
-	// compactMtx serializes compaction and reclaim passes.
+	// compactMtx serializes tail merges and pack scans.
 	compactMtx csync.Mutex
-	// reclaimLoaded reports whether reclaimState was read from the bucket.
-	// Guarded by compactMtx.
-	reclaimLoaded bool
-	// reclaimState is the last reclaim pass, or nil before the first.
-	// Guarded by compactMtx.
-	reclaimState *ReclaimState
-	// passWrites is writes when this store last ran a reclaim pass.
-	// Guarded by compactMtx.
-	passWrites uint64
 }
 
 // DefaultRefreshInterval is the time between two listings of a PackStore's
@@ -238,10 +227,6 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 		loadedCh:  make(chan struct{}),
 
 		heldEntries: make(map[string]*packfile.PackfileEntry),
-		compactor: routine.NewRoutineContainerWithLogger(
-			le.WithField("routine", "pack-compaction"),
-			routine.WithRetry(compactBackoff),
-		),
 		refresher: routine.NewRoutineContainerWithLogger(
 			le.WithField("routine", "pack-refresh"),
 			routine.WithRetry(compactBackoff),
@@ -279,9 +264,7 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 		})
 	}
 
-	// Start compaction. The refresher starts at the first read.
-	s.compactor.SetRoutine(s.runCompaction)
-	s.compactor.SetContext(context.Background(), false)
+	// The refresher starts at the first read.
 	s.refresher.SetRoutine(s.runRefresh)
 
 	// Locate blocks through the index and index the listed packs.
@@ -296,12 +279,11 @@ func NewPackStore(le *logrus.Entry, client ObjectStore, bucket, prefix string, o
 	return s
 }
 
-// Close stops compaction, the refresh and the index's background writes, and
-// releases the open packfile readers. The index's KV store is not touched
-// once Close returns, so the caller may close it.
+// Close stops the refresh and the index's background writes, and releases the
+// open packfile readers. The index's KV store is not touched once Close
+// returns, so the caller may close it.
 func (s *PackStore) Close() {
 	// Stop the background routines, then release the readers.
-	s.compactor.ClearContext()
 	s.refresher.ClearContext()
 	if s.indexer != nil {
 		s.indexer.ClearContext()

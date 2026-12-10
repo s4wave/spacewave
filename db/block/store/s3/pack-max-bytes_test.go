@@ -1,8 +1,10 @@
 package block_store_s3
 
 import (
+	"context"
 	"crypto/rand"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/packfile/writer"
@@ -70,15 +72,26 @@ func TestPackStoreMaxPackBytes(t *testing.T) {
 	}
 }
 
-// TestPackStoreCompactsUnderLowCeiling checks that compaction weighs packfiles
-// against a lowered ceiling: 64 packfiles of 7 KiB merge into packfiles that
-// fit a 64 KiB ceiling, and every block reads back.
+// TestPackStoreCompactsUnderLowCeiling checks that the cleaner's small-pack
+// selector weighs packfiles against a lowered ceiling: 64 packfiles of 7 KiB
+// merge into packfiles that fit a 64 KiB ceiling, and every block reads back.
 func TestPackStoreCompactsUnderLowCeiling(t *testing.T) {
 	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
 	_, client := newFakeBucket(t, nil)
 	const ceiling = 64 << 10
-	store := NewPackStore(logrus.NewEntry(logrus.New()), client, "bucket", "low/", &PackStoreOptions{MaxPackBytes: ceiling})
+	kv := newIndexKV(t, "memory")
+	store := NewPackStore(logrus.NewEntry(logrus.New()), client, "bucket", "low/", &PackStoreOptions{
+		MaxPackBytes: ceiling,
+		Index:        kv,
+		SoleWriter:   true,
+	})
 	t.Cleanup(store.Close)
+	store.cleaner.policy.minAge = 0
+	store.cleaner.retireDwell = 0
+	store.cleaner.purgeRetention = 0
+	store.cleaner.minReqInterval = 0
 
 	// Write 64 one-block packfiles of incompressible data.
 	var entries []*block.PutBatchEntry
@@ -98,9 +111,20 @@ func TestPackStoreCompactsUnderLowCeiling(t *testing.T) {
 		entries = append(entries, entry)
 	}
 
-	// Compact, then check every packfile fits and every block reads back.
-	if err := store.Compact(ctx); err != nil {
-		t.Fatal(err)
+	// Compact through the continuous cleaner, then check every packfile fits
+	// and every block reads back.
+	allLive := func(_ context.Context, refs []*block.BlockRef) ([]bool, error) {
+		out := make([]bool, len(refs))
+		for i := range out {
+			out[i] = true
+		}
+		return out, nil
+	}
+	now := time.Now()
+	for range 12 {
+		if err := store.continuousStep(ctx, allLive, now); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var sizes []int64
 	if err := client.ListObjects(ctx, "bucket", "low/"+packDir, func(_ string, size int64) error {

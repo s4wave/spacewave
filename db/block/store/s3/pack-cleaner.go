@@ -22,27 +22,23 @@ import (
 type ReclaimMode int32
 
 const (
-	// ReclaimFenced runs the fenced Reclaim pass the Space's storage reclaim
-	// schedules. It is the zero value, so a process that sets no mode
-	// reclaims as stores did before the cleaner existed.
-	ReclaimFenced ReclaimMode = iota
-	// ReclaimOff reclaims nothing. The liveness index is still seeded and
+	// ReclaimOff reclaims nothing. It is the zero value so a process that
+	// sets no mode deletes nothing. The liveness index is still seeded and
 	// moved by every pack write, so a later mode starts from it.
-	ReclaimOff
+	ReclaimOff ReclaimMode = iota
 	// ReclaimDryRun keeps the liveness index from the Volume's removals and
 	// the recount, and logs the pack the cleaner would choose with its
 	// recheck. It deletes nothing.
 	ReclaimDryRun
 	// ReclaimContinuous continuously retires, rechecks, copies live blocks
-	// into coalesced graph-ordered output packs, quarantines, and purges
-	// dead packs.
+	// into coalesced graph-ordered output packs, compacts small packs,
+	// quarantines, and purges dead packs.
 	ReclaimContinuous
 )
 
 // reclaimModeNames are the names ParseReclaimMode accepts, by mode.
 var reclaimModeNames = [...]string{
 	ReclaimOff:        "off",
-	ReclaimFenced:     "fenced",
 	ReclaimDryRun:     "dry-run",
 	ReclaimContinuous: "continuous",
 }
@@ -62,10 +58,10 @@ func ParseReclaimMode(s string) (ReclaimMode, error) {
 			return ReclaimMode(m), nil //nolint:gosec // m indexes three names.
 		}
 	}
-	return ReclaimFenced, errors.Errorf("unknown reclaim mode %q", s)
+	return ReclaimOff, errors.Errorf("unknown reclaim mode %q", s)
 }
 
-// reclaimMode is the process's reclaim mode, ReclaimFenced until set.
+// reclaimMode is the process's reclaim mode, ReclaimOff until set.
 var reclaimMode atomic.Int32
 
 // reclaimModeBcast notifies running cleaners whenever reclaimMode changes.

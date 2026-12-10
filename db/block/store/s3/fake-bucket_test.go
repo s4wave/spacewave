@@ -172,18 +172,6 @@ func (b *fakeBucket) delete(key, version string) {
 	}
 }
 
-// hiddenVersions returns the number of hidden versions.
-func (b *fakeBucket) hiddenVersions() int {
-	// Sum the hidden versions of every key.
-	b.mtx.Lock()
-	defer b.mtx.Unlock()
-	var count int
-	for _, n := range b.hidden {
-		count += n
-	}
-	return count
-}
-
 // keys returns the sorted object keys.
 func (b *fakeBucket) keys() []string {
 	b.mtx.Lock()

@@ -5,16 +5,12 @@ import (
 	"net"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 )
 
 // gib is the number of bytes in the gigabyte the services bill by.
 const gib = 1 << 30
-
-// month is the billing month.
-const month = 30 * 24 * time.Hour
 
 // The price lists of known services, published as of 2026-09-30. Deletes are
 // free on each.
@@ -107,43 +103,4 @@ func (p *Pricing) Validate() error {
 		}
 	}
 	return nil
-}
-
-// minStorage is the storage duration billed for an object deleted sooner.
-func (p *Pricing) minStorage() time.Duration {
-	return time.Duration(p.GetMinStorageDays()) * 24 * time.Hour
-}
-
-// storageCost is the price of storing size bytes for d.
-func (p *Pricing) storageCost(size float64, d time.Duration) float64 {
-	return size * p.GetStorageGbMonth() / gib * float64(d) / float64(month)
-}
-
-// indexEntryBytes estimates the bytes of one entry of a packfile key index.
-const indexEntryBytes = 64
-
-// scanCost is the price of judging packs packfiles holding blocks blocks:
-// listing their entries and reading each key index with two ranged reads.
-func (p *Pricing) scanCost(packs, blocks uint64) float64 {
-	lists := (packs + 999) / 1000
-	listCost := float64(lists) * p.GetClassAPerMillion() / 1e6
-	readCost := float64(2*packs) * p.GetClassBPerMillion() / 1e6
-	return listCost + readCost + p.egressCost(blocks*indexEntryBytes)
-}
-
-// reclaimCost is the price of reclaiming a packfile of size bytes. Deleting
-// the packfile and its entry lists the versions of each. A rewrite also reads
-// the packfile whole and writes the new packfile and its entry.
-func (p *Pricing) reclaimCost(size uint64, rewrite bool) float64 {
-	classA := p.GetClassAPerMillion() / 1e6
-	cost := 2 * classA
-	if rewrite {
-		cost += p.GetClassBPerMillion()/1e6 + p.egressCost(size) + 2*classA
-	}
-	return cost
-}
-
-// egressCost is the price of reading size bytes out of the service.
-func (p *Pricing) egressCost(size uint64) float64 {
-	return float64(size) * p.GetEgressGb() / gib
 }

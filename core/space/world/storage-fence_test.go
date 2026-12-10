@@ -113,7 +113,7 @@ func TestAdapterStorageFence(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		live, seq, err := adapter.ReclaimFence(ctx, false)
+		live, seq, err := adapter.ReclaimFence(ctx)
 		done <- result{live, seq, err}
 	}()
 	fence := waitFence(ctx, t, so, nil)
@@ -160,7 +160,7 @@ func TestAdapterStorageFence(t *testing.T) {
 	short, cancelShort := context.WithTimeout(ctx, 2*time.Second)
 	defer cancelShort()
 	go func() {
-		live, seq, err := adapter.ReclaimFence(short, false)
+		live, seq, err := adapter.ReclaimFence(short)
 		done <- result{live, seq, err}
 	}()
 	next := waitFence(ctx, t, so, fence)

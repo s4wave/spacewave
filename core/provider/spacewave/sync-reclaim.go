@@ -93,7 +93,7 @@ func (s *syncController) ReclaimStorage(ctx context.Context, fence bstore.Reclai
 	}
 
 	// Place the fence and walk the live roots.
-	roots, probeSeq, err := fence(ctx, false)
+	roots, probeSeq, err := fence(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}

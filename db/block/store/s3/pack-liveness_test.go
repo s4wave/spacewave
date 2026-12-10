@@ -1219,13 +1219,13 @@ func TestContinuousCleanerEvictionSafety(t *testing.T) {
 	s.cleaner.purgeRetention = time.Hour
 	s.cleaner.minReqInterval = 0
 
-	// Without KeepPacks, ConfirmsDurable is false in off/fenced and true in continuous.
+	// Without KeepPacks, ConfirmsDurable is false in off/dry-run and true in continuous.
 	if s.ConfirmsDurable() {
 		t.Fatal("ConfirmsDurable must be false in ReclaimOff without KeepPacks")
 	}
-	SetReclaimMode(ReclaimFenced)
+	SetReclaimMode(ReclaimDryRun)
 	if s.ConfirmsDurable() {
-		t.Fatal("ConfirmsDurable must be false in ReclaimFenced without KeepPacks")
+		t.Fatal("ConfirmsDurable must be false in ReclaimDryRun without KeepPacks")
 	}
 	SetReclaimMode(ReclaimContinuous)
 	if !s.ConfirmsDurable() {
@@ -1305,6 +1305,48 @@ func TestContinuousCleanerEvictionSafety(t *testing.T) {
 	t2 := t1.Add(2 * time.Hour)
 	if err := s.continuousStep(ctx, l.live, t2); err != nil {
 		t.Fatal(err)
+	}
+	assertAllLiveReadable(t, s, l)
+}
+
+// TestContinuousCleanerCompactsSmallPacks verifies Phase 6: a store with many
+// small packs (under 1/8 of the output target) and no dead blocks compacts
+// them into one coalesced graph-ordered pack through the continuous cleaner.
+func TestContinuousCleanerCompactsSmallPacks(t *testing.T) {
+	ctx := t.Context()
+	prev := SwapReclaimMode(ReclaimContinuous)
+	t.Cleanup(func() { SetReclaimMode(prev) })
+
+	_, client := newFakeBucket(t, nil)
+	kv := newIndexKV(t, "sqlite")
+	s := continuousStore(t, client, kv)
+	defer s.Close()
+
+	// Write 6 small packs with zero dead blocks.
+	l := newLiveSet()
+	for i := range 6 {
+		l.put(ctx, t, s, churnDatas(fmt.Sprintf("small-%d", i), 3, 200)...)
+	}
+	packs, err := s.Packs(ctx)
+	if err != nil || len(packs) != 6 {
+		t.Fatalf("expected 6 small packs, got %d, err=%v", len(packs), err)
+	}
+
+	// Run continuous steps: retire small packs -> copy into 1 coalesced pack + quarantine -> purge.
+	now := time.Now()
+	for range 3 {
+		if err := s.continuousStep(ctx, l.live, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Only 1 compacted pack should remain, and every live block must be readable.
+	packs, err = s.Packs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packs) != 1 {
+		t.Fatalf("expected 1 compacted pack after small-pack cleaning, got %d", len(packs))
 	}
 	assertAllLiveReadable(t, s, l)
 }

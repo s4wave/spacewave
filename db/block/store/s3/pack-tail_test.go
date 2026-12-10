@@ -12,6 +12,35 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// putBlocks writes count one-block packfiles named name0..nameN into store.
+func putBlocks(t *testing.T, store *PackStore, name string, count int) []*block.BlockRef {
+	t.Helper()
+
+	// Put each block into the store and collect its references.
+	refs := make([]*block.BlockRef, count)
+	for i := range refs {
+		ref, _, err := store.PutBlock(t.Context(), []byte(name+strconv.Itoa(i)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs[i] = ref
+	}
+	return refs
+}
+
+// checkBlocks reads each block putBlocks wrote from store.
+func checkBlocks(t *testing.T, store *PackStore, name string, refs []*block.BlockRef) {
+	t.Helper()
+
+	// Read each block and compare its value to the original.
+	for i, ref := range refs {
+		data, found, err := store.GetBlock(t.Context(), ref)
+		if err != nil || !found || string(data) != name+strconv.Itoa(i) {
+			t.Fatalf("block %s%d = %q, %v, %v", name, i, data, found, err)
+		}
+	}
+}
+
 // TestPackStoreMergesTail writes short batches into a store that keeps its
 // packs and merges its tail, while a second store reads the packfiles the
 // merges delete. Every block stays readable through each merge, a full tail

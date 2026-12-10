@@ -55,10 +55,8 @@ type BlockStore interface {
 // ReclaimFence places every operation a writer started before the fence and
 // returns the live roots: every block a writer may still reference is under
 // one of them. It also returns the lowest ProbeSequence the writers answered
-// with, zero when any answer lacked one. With copyRoots set, it also copies
-// the graph of each root into the local store and holds it there until the
-// pass ends, for a store that judges liveness by local existence.
-type ReclaimFence func(ctx context.Context, copyRoots bool) (roots []*block.BlockRef, probeSeq uint64, err error)
+// with, zero when any answer lacked one.
+type ReclaimFence func(ctx context.Context) (roots []*block.BlockRef, probeSeq uint64, err error)
 
 // Validate validates the block store ref.
 func (r *BlockStoreRef) Validate() error {

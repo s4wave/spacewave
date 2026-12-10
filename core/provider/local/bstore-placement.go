@@ -195,14 +195,6 @@ func (a *ProviderAccount) runPlacedUploads(ctx context.Context) error {
 // backendStore is a block store on a storage backend's bucket.
 type backendStore interface {
 	block.StoreOps
-	// Reclaim drops the blocks live reports dead from the bucket, calling
-	// fence after listing the bucket and before dropping any. Returns the
-	// time a pass next comes due without further writes, or zero.
-	Reclaim(
-		ctx context.Context,
-		fence func(context.Context) error,
-		live func(context.Context, []*block.BlockRef) ([]bool, error),
-	) (time.Time, error)
 	// Close releases the store's open readers.
 	Close()
 }

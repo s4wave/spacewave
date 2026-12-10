@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/db/block"
@@ -23,11 +22,6 @@ type openedBackend struct {
 	close func()
 }
 
-// Reclaim drops nothing.
-func (openedBackend) Reclaim(context.Context, func(context.Context) error, func(context.Context, []*block.BlockRef) ([]bool, error)) (time.Time, error) {
-	return time.Time{}, nil
-}
-
 // Close reports backend disposal when the test observes it.
 func (b openedBackend) Close() {
 	if b.close != nil {
@@ -35,18 +29,9 @@ func (b openedBackend) Close() {
 	}
 }
 
-// cleanedBackend is a backend store with a cleaner that counts its fenced
-// Reclaim passes.
+// cleanedBackend is a backend store with a cleaner.
 type cleanedBackend struct {
 	openedBackend
-	// passes counts the Reclaim calls.
-	passes *int
-}
-
-// Reclaim counts the pass and drops nothing.
-func (b cleanedBackend) Reclaim(context.Context, func(context.Context) error, func(context.Context, []*block.BlockRef) ([]bool, error)) (time.Time, error) {
-	*b.passes++
-	return time.Time{}, nil
 }
 
 // ObserveRemoved ignores the removals.
@@ -58,36 +43,27 @@ func (cleanedBackend) RunCleaner(ctx context.Context, _ func(context.Context, []
 	return ctx.Err()
 }
 
-// TestReclaimStorageDefaultFenced checks that a store whose backend has a
-// cleaner still runs the fenced Reclaim when no reclaim mode was set, and
-// skips it only once the mode is set to off.
-func TestReclaimStorageDefaultFenced(t *testing.T) {
+// TestReclaimModeDefaultOff checks that the default reclaim mode is off and
+// ReclaimStorage is a no-op for local-provider pack stores.
+func TestReclaimModeDefaultOff(t *testing.T) {
 	ctx := t.Context()
-	passes := 0
 	tkr := &bstoreTracker{}
-	tkr.remote.Store(&openBackend{store: cleanedBackend{passes: &passes}})
+	tkr.remote.Store(&openBackend{store: cleanedBackend{}})
 	b := &BlockStore{placement: &placementState{remote: &tkr.remote, remoteBcast: &tkr.remoteBcast}}
-	fence := func(context.Context, bool) ([]*block.BlockRef, uint64, error) { return nil, 0, nil }
+	called := false
+	fence := func(context.Context) ([]*block.BlockRef, uint64, error) {
+		called = true
+		return nil, 0, nil
+	}
 
-	// No mode set: the process default must reclaim as before the cleaner.
-	if mode := block_store_s3.GetReclaimMode(); mode != block_store_s3.ReclaimFenced {
-		t.Fatalf("default reclaim mode is %v, want fenced", mode)
+	if mode := block_store_s3.GetReclaimMode(); mode != block_store_s3.ReclaimOff {
+		t.Fatalf("default reclaim mode is %v, want off", mode)
 	}
 	if _, err := b.ReclaimStorage(ctx, fence); err != nil {
 		t.Fatal(err)
 	}
-	if passes != 1 {
-		t.Fatalf("default mode ran %d fenced passes, want 1", passes)
-	}
-
-	// Off skips the pass.
-	block_store_s3.SetReclaimMode(block_store_s3.ReclaimOff)
-	t.Cleanup(func() { block_store_s3.SetReclaimMode(block_store_s3.ReclaimFenced) })
-	if _, err := b.ReclaimStorage(ctx, fence); err != nil {
-		t.Fatal(err)
-	}
-	if passes != 1 {
-		t.Fatalf("off mode ran a fenced pass")
+	if called {
+		t.Fatal("local-provider ReclaimStorage must not call fence")
 	}
 }
 

@@ -95,7 +95,7 @@ func TestSyncControllerReclaimTrashesAndRetires(t *testing.T) {
 	// Fence on the root with this device's probe sequence, counting the
 	// passes that reach the fence.
 	var fences int
-	fence := func(context.Context, bool) ([]*block.BlockRef, uint64, error) {
+	fence := func(context.Context) ([]*block.BlockRef, uint64, error) {
 		fences++
 		return []*block.BlockRef{root.ref}, s.probes.floor(), nil
 	}
@@ -169,7 +169,7 @@ func TestSyncControllerReclaimMissingBlock(t *testing.T) {
 	s := newCompactTestController(t, cloud, nil)
 	addReclaimTestPack(t, s, cloud, "pack-dead", 1, newReclaimTestBlock(t, []byte("dead")))
 	missing := newReclaimTestBlock(t, []byte("missing"))
-	fence := func(context.Context, bool) ([]*block.BlockRef, uint64, error) {
+	fence := func(context.Context) ([]*block.BlockRef, uint64, error) {
 		return []*block.BlockRef{missing.ref}, 1, nil
 	}
 	SetPackReclaim(true)
@@ -207,7 +207,7 @@ func TestSyncControllerReclaimWaitsForStaleProbes(t *testing.T) {
 	// The first fence takes both answers, then the writer writes the block
 	// again and its flush deduplicates it against the stale view.
 	var roots []*block.BlockRef
-	fence := func(ctx context.Context, _ bool) ([]*block.BlockRef, uint64, error) {
+	fence := func(ctx context.Context) ([]*block.BlockRef, uint64, error) {
 		seq := min(w.probes.floor(), r.probes.floor())
 		if roots == nil {
 			rewriteReclaimTestBlock(t, w, reused)

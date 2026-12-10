@@ -79,7 +79,7 @@ type spaceFence struct {
 //     reads the catalog at or past it, and every probe before it finished
 //     before the listing. The returned sequence is the lowest answer, zero
 //     when any answer lacks one.
-func (a *Adapter) ReclaimFence(ctx context.Context, copyRoots bool) ([]*block.BlockRef, uint64, error) {
+func (a *Adapter) ReclaimFence(ctx context.Context) ([]*block.BlockRef, uint64, error) {
 	// Place the fence after this device's admitted operations, bypassing
 	// the write gate as enqueue says.
 	pass := ulid.NewULID()
@@ -106,14 +106,6 @@ func (a *Adapter) ReclaimFence(ctx context.Context, copyRoots bool) ([]*block.Bl
 	defer cancel()
 	live, seq, err := a.waitAnswers(ctx, fence)
 	if err != nil {
-		return nil, 0, err
-	}
-	if !copyRoots {
-		return live, seq, nil
-	}
-
-	// Copy and hold the live roots until the pass ends.
-	if err := a.holdFence(ctx, pass, live); err != nil {
 		return nil, 0, err
 	}
 	return live, seq, nil
@@ -152,13 +144,6 @@ func (a *Adapter) waitAnswers(ctx context.Context, fence []byte) ([]*block.Block
 		seq = 0
 	}
 	return dedupRefs(live), seq, nil
-}
-
-// holdFence copies the graph of each live root into the local store, skipping
-// each subtree the copy's stage holds, and holds them all under the pass's
-// fence root.
-func (a *Adapter) holdFence(ctx context.Context, pass string, live []*block.BlockRef) error {
-	return a.copyAndHold(ctx, fenceRootPrefix+pass, live, block.GraphCopyOptions{Forget: true}, false)
 }
 
 // copyAndHold copies the graph of each root from the kept pages and the copy

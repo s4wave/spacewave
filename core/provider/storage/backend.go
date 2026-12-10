@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"time"
 
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/provider/accountsettings"
@@ -14,13 +13,6 @@ import (
 // database.
 type BackendStore interface {
 	block.StoreOps
-	// Reclaim drops blocks live reports dead, calling fence after listing and
-	// before deleting. Returns the next scheduled reclaim time, or zero.
-	Reclaim(
-		ctx context.Context,
-		fence func(context.Context) error,
-		live func(context.Context, []*block.BlockRef) ([]bool, error),
-	) (time.Time, error)
 	// Close releases the store's open readers and connections.
 	Close()
 }
