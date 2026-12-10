@@ -17,6 +17,7 @@ func (t *SessionTransport) startLANUpgrade(
 	*logrus.Entry,
 	bus.Bus,
 	*transport_controller.Controller,
+	bool,
 ) (func(), error) {
 	return nil, nil
 }

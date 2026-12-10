@@ -137,6 +137,9 @@ type ProviderAccount struct {
 	// sqlPrimary makes a block store placed on an SQL backend write to that
 	// backend and read the local bucket, read only, before it.
 	sqlPrimary atomic.Bool
+	// rendezvous tracks mounted Space and Account settings keys and publishes
+	// atomic rotating-HMAC token snapshots for LAN and nearby discovery.
+	rendezvous *rendezvousRegistry
 }
 
 // GetVolume returns the parent volume for the account.
@@ -244,6 +247,7 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 		vol:          vol,
 		le:           le,
 		lifecycleCtx: ctx,
+		rendezvous:   newRendezvousRegistry(),
 	}
 	providerAcc.accountSettingsStore = accountsettings.NewStore(providerAcc)
 	providerAcc.entityKeyStore = entitykeystore.NewEntityKeyStore()

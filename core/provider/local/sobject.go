@@ -741,6 +741,19 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		return err
 	}
 
+	// Register the mounted SharedObject's current SOKeyEpoch key in the
+	// account's rendezvous set before publishing readiness, watch for key-epoch
+	// rotations, and drop the scope immediately on unmount.
+	var (
+		initEpoch uint64
+		hasKey    bool
+	)
+	if initState, err := soHost.GetHostState(ctx); err == nil {
+		initEpoch, hasKey = t.a.applyRendezvousState(sharedObjectID, so, initState)
+	}
+	defer t.a.rendezvous.Remove(sharedObjectID, so)
+	go t.a.watchMountedRendezvous(ctx, sharedObjectID, so, initEpoch, hasKey)
+
 	// Publish readiness only while the local persistence owner remains active.
 	run.publish(sobject.NewSharedObjectReadyHealth(
 		sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,

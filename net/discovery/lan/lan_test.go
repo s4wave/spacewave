@@ -81,7 +81,7 @@ func newTestController(
 		t.Fatal(err)
 	}
 	token := rendezvous.TokenAt(discoveryKey, rendezvous.EpochAt(time.Now()))
-	hint, err := rendezvous.SealHint(discoveryKey, []byte(testRemotePeer), make([]byte, 12))
+	hint, err := rendezvous.SealHintForToken(discoveryKey, token, encodeHintPayload(testRemotePeer, 40001), make([]byte, 12), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,8 +214,60 @@ func TestMatchBeaconCooldown(t *testing.T) {
 	assertNoDial(t, dialer)
 }
 
-// _ keeps the strconv import for the TXT index keys.
-var _ = strconv.Itoa
+// TestCooldownBoundsTo64Entries checks that dialing more than 64 distinct
+// addresses within one cooldown window evicts the oldest entries and keeps
+// the cooldown table strictly bounded at 64 entries.
+func TestCooldownBoundsTo64Entries(t *testing.T) {
+	// Build one controller with an empty cooldown table.
+	dialer := &testDialer{dials: make(chan testDial, 4)}
+	c, _, _, _ := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
+
+	// Dial 100 distinct addresses 10ms apart within the 30s cooldown window.
+	base := time.Now()
+	for i := range 100 {
+		addr := "10.0.0.1:" + strconv.Itoa(40000+i)
+		if !c.cooldownAllow(addr, base.Add(time.Duration(i)*10*time.Millisecond)) {
+			t.Fatalf("first dial for %s was unexpectedly blocked", addr)
+		}
+		if len(c.cooldown) > cooldownEntries {
+			t.Fatalf("cooldown table grew to %d entries, want <= %d", len(c.cooldown), cooldownEntries)
+		}
+	}
+
+	// Verify the table holds exactly 64 entries, blocks the newest address,
+	// and allows an evicted oldest address again.
+	if len(c.cooldown) != cooldownEntries {
+		t.Fatalf("cooldown table has %d entries, want %d", len(c.cooldown), cooldownEntries)
+	}
+	now := base.Add(1500 * time.Millisecond)
+	if c.cooldownAllow("10.0.0.1:40099", now) {
+		t.Fatal("most recent address was not held in cooldown")
+	}
+	if !c.cooldownAllow("10.0.0.1:40000", now) {
+		t.Fatal("evicted oldest address was still blocked")
+	}
+}
+
+// TestMatchBeaconRejectsPublicAddrAndForeignToken verifies that a beacon
+// pointing at a non-LAN public IP or replayed under a different epoch token
+// is refused without dialing.
+func TestMatchBeaconRejectsPublicAddrAndForeignToken(t *testing.T) {
+	// Build a controller with one live scope and its current token/hint.
+	dialer := &testDialer{dials: make(chan testDial, 4)}
+	c, discoveryKey, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = c.dialPeerLoop(ctx) }()
+
+	// A valid beacon paired with a public internet address is refused.
+	c.handleBeacon(ctx, beaconEvent(token, hint, netip.MustParseAddr("8.8.8.8")))
+	assertNoDial(t, dialer)
+
+	// A valid hint replayed under the next epoch's token is refused by AAD.
+	nextToken := rendezvous.TokenAt(discoveryKey, rendezvous.EpochAt(time.Now())+1)
+	c.handleBeacon(ctx, beaconEvent(nextToken, hint, netip.MustParseAddr("127.0.0.1")))
+	assertNoDial(t, dialer)
+}
 
 // testSourceKey builds one 32-byte source key tagged by seed.
 func testSourceKey(seed byte) []byte {

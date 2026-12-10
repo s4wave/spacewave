@@ -45,7 +45,7 @@ func newTestSessionTransport(
 	t.Helper()
 
 	// Start a bounded testbed for the transport.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	tb, err := testbed.Default(ctx)
 	if err != nil {

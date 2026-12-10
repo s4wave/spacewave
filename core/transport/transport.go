@@ -22,6 +22,7 @@ import (
 	"github.com/s4wave/spacewave/core/track"
 	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	link_solicit "github.com/s4wave/spacewave/net/link/solicit"
 	link_solicit_controller "github.com/s4wave/spacewave/net/link/solicit/controller"
@@ -115,6 +116,12 @@ type SessionTransport struct {
 	// lanUpgradeLoopback enables automatic LAN UDP/QUIC upgrade over a local
 	// transport using loopback addresses for tests.
 	lanUpgradeLoopback bool
+	// rendezvousSet supplies rotating private discovery tokens for LAN mDNS
+	// discovery when non-nil.
+	rendezvousSet *rendezvous.Set
+	// enableLANDiscovery forces LAN mDNS discovery even when a process-local
+	// transport is attached.
+	enableLANDiscovery bool
 }
 
 // transportPhase is one lifecycle state of a SessionTransport.
@@ -179,6 +186,22 @@ func WithStartupRetry() SessionTransportOption {
 func WithLANUpgradeLoopback() SessionTransportOption {
 	return func(t *SessionTransport) {
 		t.lanUpgradeLoopback = true
+	}
+}
+
+// WithRendezvousSet attaches the rotating private rendezvous token set used
+// for LAN mDNS discovery over the session's long-lived UDP controller.
+func WithRendezvousSet(set *rendezvous.Set) SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.rendezvousSet = set
+	}
+}
+
+// WithLANDiscovery enables LAN mDNS discovery even when a process-local
+// transport is attached, for integration tests exercising mDNS end to end.
+func WithLANDiscovery() SessionTransportOption {
+	return func(t *SessionTransport) {
+		t.enableLANDiscovery = true
 	}
 }
 
@@ -333,6 +356,32 @@ func (t *SessionTransport) GetLinkSnapshotsWithWait() ([]transport_controller.Li
 		waitChs = append(waitChs, waitCh)
 	}
 	return links, waitChs
+}
+
+// PeerPath returns the highest-ranked live link path class currently held to
+// remote across all active transport controllers, and whether any link exists.
+func (t *SessionTransport) PeerPath(remote peer.ID) (link.Path, bool) {
+	// Snapshot the active transport controllers under the broadcast lock.
+	var controllers []*transport_controller.Controller
+	t.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		controllers = slices.Clone(t.linkControllers)
+	})
+
+	// Pick the highest-ranked live link path for remote across controllers.
+	var (
+		best  link.Path
+		found bool
+	)
+	for _, ctrl := range controllers {
+		for _, lnk := range ctrl.GetPeerLinks(remote) {
+			path := link.GetPath(lnk)
+			if !found || link.PathRank(path) > link.PathRank(best) {
+				best = path
+				found = true
+			}
+		}
+	}
+	return best, found
 }
 
 // Ready returns a channel that closes when the child bus and local
@@ -647,14 +696,16 @@ func (t *SessionTransport) Execute(ctx context.Context) (err error) {
 		t.addLinkController(rtcCtrl)
 	}
 
-	// Start automatic LAN UDP/QUIC link upgrade alongside WebRTC (or local
-	// transport in loopback tests). A bind failure degrades to the base link.
+	// Start the long-lived LAN UDP/QUIC controller when either automatic
+	// WebRTC/local upgrade or rotating-HMAC mDNS discovery is active. A bind
+	// failure degrades cleanly without blocking SessionTransport readiness.
 	upgradeBaseCtrl := rtcCtrl
 	if upgradeBaseCtrl == nil && t.lanUpgradeLoopback {
 		upgradeBaseCtrl = localCtrl
 	}
-	if upgradeBaseCtrl != nil {
-		if releaseLAN, lanErr := t.startLANUpgrade(ctx, le, b, upgradeBaseCtrl); lanErr != nil {
+	lanDiscovery := t.rendezvousSet != nil && (t.startLocalTransport == nil || t.enableLANDiscovery)
+	if upgradeBaseCtrl != nil || lanDiscovery {
+		if releaseLAN, lanErr := t.startLANUpgrade(ctx, le, b, upgradeBaseCtrl, lanDiscovery); lanErr != nil {
 			le.WithError(lanErr).Warn("lan quic upgrade disabled")
 		} else if releaseLAN != nil {
 			defer releaseLAN()
