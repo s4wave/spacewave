@@ -9,20 +9,24 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
+	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/core/daemon"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
-	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
-	unixfs_rpc_client "github.com/s4wave/spacewave/db/unixfs/rpc/client"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
+	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
+	"github.com/s4wave/spacewave/net/hash"
 	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	"github.com/sirupsen/logrus"
 )
 
 // PluginAssetsController resolves AccessUnixFS directives for Space plugins
-// hosted by an external Spacewave daemon (such as glados-web) by opening
-// plugin-assets/{plugin-id} through the daemon's Space World TypedObject API.
+// hosted by an external Spacewave daemon (such as glados-web) by reading their
+// content-addressed Manifest and AssetsFsRef directly from the Space World's
+// block store over the daemon's ResourceService.
 type PluginAssetsController struct {
 	// le logs plugin asset proxy resolution and failures.
 	le *logrus.Entry
@@ -91,8 +95,8 @@ func (c *PluginAssetsController) HandleDirective(
 	if matchedPrefix == "" || artifactID == "" {
 		return nil, nil
 	}
-	pluginID, _, err := bldr_plugin.ParsePluginArtifactID(artifactID, false)
-	if err != nil {
+	pluginID, manifestRoot, err := bldr_plugin.ParsePluginArtifactID(artifactID, false)
+	if err != nil || manifestRoot == "" {
 		return nil, nil
 	}
 
@@ -100,7 +104,12 @@ func (c *PluginAssetsController) HandleDirective(
 	if _, isLocal := c.localPlugins[pluginID]; isLocal {
 		return nil, nil
 	}
-	return directive.R(&pluginAssetsResolver{c: c, unixfsID: unixfsID}, nil)
+	return directive.R(&pluginAssetsResolver{
+		c:             c,
+		unixfsID:      unixfsID,
+		matchedPrefix: matchedPrefix,
+		manifestRoot:  manifestRoot,
+	}, nil)
 }
 
 // pluginAssetsResolver emits an AccessUnixFSFunc backed by the daemon's Space World.
@@ -109,27 +118,40 @@ type pluginAssetsResolver struct {
 	c *PluginAssetsController
 	// unixfsID is the full plugin-assets/{plugin-id} or plugin-dist/{plugin-id} key.
 	unixfsID string
+	// matchedPrefix selects assets vs dist filesystem root inside the manifest.
+	matchedPrefix string
+	// manifestRoot is the base58 hash of the pinned Manifest block.
+	manifestRoot string
 }
 
 // Resolve emits one AccessUnixFSValue that opens the plugin filesystem from the daemon.
 func (r *pluginAssetsResolver) Resolve(ctx context.Context, handler directive.ResolverHandler) error {
-	// Provide a lazy handle opener that dials the daemon and resolves across its Spaces.
+	// Provide a lazy handle opener that dials the daemon and reads the pinned manifest root.
 	accessFn := func(
 		accessCtx context.Context,
 		released func(),
 	) (*unixfs.FSHandle, func(), error) {
-		return r.c.openPluginUnixFS(accessCtx, r.unixfsID, released)
+		return r.c.openPluginUnixFS(accessCtx, r.unixfsID, r.matchedPrefix, r.manifestRoot, released)
 	}
 	_, _ = handler.AddValue(accessFn)
 	return nil
 }
 
-// openPluginUnixFS locates unixfsID in one of the daemon's Spaces and returns its FSHandle.
+// openPluginUnixFS locates manifestRoot in one of the daemon's Spaces and returns its FSHandle.
 func (c *PluginAssetsController) openPluginUnixFS(
 	ctx context.Context,
 	unixfsID string,
+	matchedPrefix string,
+	manifestRoot string,
 	released func(),
 ) (*unixfs.FSHandle, func(), error) {
+	// Parse the base58 manifest root hash into a content-addressed BlockRef.
+	var rootHash hash.Hash
+	if err := rootHash.ParseFromB58(manifestRoot); err != nil {
+		return nil, nil, errors.Wrapf(err, "parse manifest root %s", manifestRoot)
+	}
+	manifestRef := &block.BlockRef{Hash: &rootHash}
+
 	// Connect to the daemon and enumerate Spaces on the active Session.
 	conn, err := c.target.Dial(ctx)
 	if err != nil {
@@ -157,13 +179,14 @@ func (c *PluginAssetsController) openPluginUnixFS(
 	cachedSpaceID := c.spaceCache[unixfsID]
 	c.spaceCacheMtx.RUnlock()
 	if cachedSpaceID != "" {
-		if fsHandle, cleanup, err := c.openFromSpace(ctx, ctx, dClient, sess, cachedSpaceID, unixfsID, released); err == nil {
+		if fsHandle, cleanup, err := c.openFromSpace(
+			ctx, ctx, dClient, sess, cachedSpaceID, matchedPrefix, manifestRef, released,
+		); err == nil {
 			return fsHandle, cleanup, nil
 		}
 	}
 
-	// Probe all Spaces concurrently so a Space that does not host unixfsID cannot
-	// block waiting on AccessUnixFS ahead of the Space that does.
+	// Probe all Spaces concurrently so the Space holding manifestRef wins immediately.
 	type probeResult struct {
 		spaceID string
 		handle  *unixfs.FSHandle
@@ -182,7 +205,9 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		launched++
 		go func(sid string) {
 			// Probe one Space under probeCtx while binding any winning FSHandle to ctx.
-			h, cl, probeErr := c.openFromSpace(probeCtx, ctx, dClient, sess, sid, unixfsID, released)
+			h, cl, probeErr := c.openFromSpace(
+				probeCtx, ctx, dClient, sess, sid, matchedPrefix, manifestRef, released,
+			)
 			results <- probeResult{spaceID: sid, handle: h, cleanup: cl, err: probeErr}
 		}(spaceID)
 	}
@@ -203,26 +228,27 @@ func (c *PluginAssetsController) openPluginUnixFS(
 		}
 	}
 
-	// Clean up daemon resources when no Space held the requested plugin filesystem.
+	// Clean up daemon resources when no Space held the requested manifest root.
 	sess.Release()
 	dClient.Close()
 	if lastErr != nil {
-		return nil, nil, errors.Wrapf(lastErr, "plugin filesystem %s not found in daemon spaces", unixfsID)
+		return nil, nil, errors.Wrapf(lastErr, "manifest %s not found in daemon spaces", unixfsID)
 	}
-	return nil, nil, errors.Errorf("plugin filesystem %s not found in daemon spaces", unixfsID)
+	return nil, nil, errors.Errorf("manifest %s not found in daemon spaces", unixfsID)
 }
 
-// openFromSpace opens unixfsID from a single daemon Space and binds cleanup to its FSHandle.
+// openFromSpace reads manifestRef from spaceID's World block store and opens its UnixFS tree.
 func (c *PluginAssetsController) openFromSpace(
 	probeCtx context.Context,
 	handleCtx context.Context,
 	dClient *daemon.Client,
 	sess *s4wave_session.Session,
 	spaceID string,
-	unixfsID string,
+	matchedPrefix string,
+	manifestRef *block.BlockRef,
 	released func(),
 ) (*unixfs.FSHandle, func(), error) {
-	// Mount the Space and its World engine, then resolve unixfsID via TypedObject.
+	// Mount the Space and open a storage cursor over its World block store.
 	spaceSvc, relSpace, err := s4wave_mount.Space(probeCtx, dClient.Resources(), sess, spaceID)
 	if err != nil {
 		return nil, nil, err
@@ -232,17 +258,43 @@ func (c *PluginAssetsController) openFromSpace(
 		relSpace()
 		return nil, nil, err
 	}
-	resRef, fsRPCClient, err := s4wave_mount.TypedObject(probeCtx, dClient.Resources(), engine, unixfsID)
+	bls, err := engine.BuildStorageCursor(handleCtx)
 	if err != nil {
 		engine.Release()
 		relSpace()
 		return nil, nil, err
 	}
 
-	// Build the remote UnixFS handle bound to handleCtx and wire full cleanup.
-	fsHandle, err := unixfs_rpc_client.BuildFSHandle(handleCtx, unixfs_rpc.NewSRPCFSCursorServiceClient(fsRPCClient))
+	// Decode the pinned Manifest block directly from the Space's block store.
+	bls.SetRootRef(manifestRef)
+	_, bcs := bls.BuildTransaction(nil)
+	m, err := bldr_manifest.UnmarshalManifest(probeCtx, bcs)
 	if err != nil {
-		resRef.Release()
+		bls.Release()
+		engine.Release()
+		relSpace()
+		return nil, nil, err
+	}
+
+	// Select the assets or dist UnixFS root from the decoded Manifest.
+	fsRef := m.GetAssetsFsRef()
+	if matchedPrefix == bldr_plugin.PluginDistFsIdPrefix {
+		fsRef = m.GetDistFsRef()
+	}
+	if fsRef == nil {
+		bls.Release()
+		engine.Release()
+		relSpace()
+		return nil, nil, errors.Errorf("manifest %s has empty filesystem ref", m.GetMeta().GetManifestId())
+	}
+
+	// Open the content-addressed UnixFS tree over the Space's storage cursor.
+	bls.SetRootRef(fsRef)
+	ufs := unixfs_block_fs.NewWritableFS(handleCtx, unixfs_block.NodeType_NodeType_DIRECTORY, bls)
+	fsHandle, err := unixfs.NewFSHandle(ufs)
+	if err != nil {
+		ufs.Release()
+		bls.Release()
 		engine.Release()
 		relSpace()
 		return nil, nil, err
@@ -251,9 +303,10 @@ func (c *PluginAssetsController) openFromSpace(
 		fsHandle.AddReleaseCallback(released)
 	}
 	cleanup := func() {
-		// Release the filesystem handle and daemon session resources in reverse order.
+		// Release the UnixFS handle, block cursor, Space, and daemon client cleanly.
 		fsHandle.Release()
-		resRef.Release()
+		ufs.Release()
+		bls.Release()
 		engine.Release()
 		relSpace()
 		sess.Release()
