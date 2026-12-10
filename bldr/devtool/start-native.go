@@ -111,10 +111,10 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	startPlugins := projectOwnedStartupPlugins(projCtrl.GetConfig().GetProjectConfig())
 	admissionPluginID := projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId()
 	if attachDaemon, sockPath := shouldAttachDesktopToDaemon(ctx, le); attachDaemon {
-		le.Infof("attaching desktop to running daemon at %s via spacewave-core-proxy", sockPath)
-		startPlugins = replacePluginID(startPlugins, "spacewave-core", "spacewave-core-proxy")
-		if admissionPluginID == "spacewave-core" {
-			admissionPluginID = "spacewave-core-proxy"
+		manifests := projCtrl.GetConfig().GetProjectConfig().GetManifests()
+		if proxyManifest, ok := manifests["spacewave-core-proxy"]; ok {
+			le.Infof("attaching desktop to running daemon at %s (aliasing spacewave-core -> spacewave-core-proxy)", sockPath)
+			manifests["spacewave-core"] = proxyManifest.CloneVT()
 		}
 	}
 	if len(startPlugins) != 0 {
@@ -289,17 +289,4 @@ func shouldAttachDesktopToDaemon(ctx context.Context, le *logrus.Entry) (bool, s
 		return false, ""
 	}
 	return status == resource_proxy.SocketLive, sockPath
-}
-
-// replacePluginID returns a copy of plugins with oldID substituted by newID.
-func replacePluginID(plugins []string, oldID, newID string) []string {
-	out := make([]string, len(plugins))
-	for i, id := range plugins {
-		if id == oldID {
-			out[i] = newID
-		} else {
-			out[i] = id
-		}
-	}
-	return out
 }
