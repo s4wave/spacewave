@@ -42,6 +42,11 @@ func (w *BudgetWorldState) WaitObjectRev(ctx context.Context, key string, rev ui
 	return world.WaitObjectRev(ctx, w.WorldState, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits through the wrapped transaction.
+func (w *BudgetWorldState) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitObjectChange(ctx, w.WorldState, seen)
+}
+
 // ApplyWorldOp applies a world-level operation if it fits in the budget.
 func (w *BudgetWorldState) ApplyWorldOp(ctx context.Context, op world.Operation, opSender peer.ID) (uint64, bool, error) {
 	// Size the batch entry the transaction will record for the op.
@@ -103,4 +108,7 @@ func applyBudgeted(w *BudgetWorldState, size int, apply func() (uint64, bool, er
 }
 
 // _ is a type assertion
-var _ world.WorldState = (*BudgetWorldState)(nil)
+var (
+	_ world.WorldState       = (*BudgetWorldState)(nil)
+	_ world.ObjectRootWaiter = (*BudgetWorldState)(nil)
+)

@@ -32,6 +32,11 @@ func (w *WorldState) WaitObjectRev(ctx context.Context, key string, rev uint64, 
 	return world.WaitObjectRev(ctx, w.WorldState, key, rev, ignoreNotFound)
 }
 
+// WaitObjectRoot waits through the underlying WorldState.
+func (w *WorldState) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) error {
+	return world.WaitObjectChange(ctx, w.WorldState, seen)
+}
+
 func objectKeyForLogging(key string) string {
 	return "len=" + strconv.Itoa(len(key))
 }
@@ -211,4 +216,7 @@ func (w *WorldState) ListObjectsWithType(ctx context.Context, typeID, startAfter
 }
 
 // _ is a type assertion
-var _ world.WorldState = (*WorldState)(nil)
+var (
+	_ world.WorldState       = (*WorldState)(nil)
+	_ world.ObjectRootWaiter = (*WorldState)(nil)
+)
