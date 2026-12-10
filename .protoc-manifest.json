@@ -5263,6 +5263,16 @@
             "sdk/timeline/timeline.proto"
           ]
         },
+        "github.com/s4wave/spacewave/sdk/timeline/dronefollower": {
+          "hash": "d5d121ca541159152dd75f5bc965cc6d9e5f67c6b67f79268b05b5f443c569ab",
+          "generatedFiles": [
+            "sdk/timeline/dronefollower/dronefollower.pb.go",
+            "sdk/timeline/dronefollower/dronefollower.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/dronefollower/dronefollower.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/sdk/timeline/dronesim": {
           "hash": "4d580cd26c9bef95360c0504dae1c11a456ef0ed3f2d14956c08d137d7e1a3c6",
           "generatedFiles": [
