@@ -463,7 +463,10 @@ func (t *pluginInstance) publishPluginLoadState(state bldr_plugin.PluginLoadStat
 	if t.physical {
 		return
 	}
-	if running == nil {
+	ready := running != nil ||
+		(state.GetInitialCapabilityRegistrationState() == bldr_plugin.InitialCapabilityRegistrationComplete &&
+			state.GetManifestRoot() != "")
+	if !ready {
 		t.le.Debug("plugin is awaiting initial capability registration")
 		t.c.setPluginStatus(
 			t.pluginID,

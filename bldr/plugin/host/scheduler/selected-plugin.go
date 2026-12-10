@@ -345,7 +345,11 @@ func waitStartup(ctx context.Context, worker *pluginInstance) (plugin.PluginLoad
 			}
 			return false, errors.New("plugin exited before completing startup")
 		}
-		return state.GetRunningPlugin() != nil, nil
+		if state.GetRunningPlugin() != nil {
+			return true, nil
+		}
+		return state.GetInitialCapabilityRegistrationState() == plugin.InitialCapabilityRegistrationComplete &&
+			state.GetManifestRoot() != "", nil
 	}, nil)
 	if err != nil && timeout > 0 && ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
 		return state, errors.Wrapf(context.DeadlineExceeded, "plugin startup timed out after %s", timeout)
