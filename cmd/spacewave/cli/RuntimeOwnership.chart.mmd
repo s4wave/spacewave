@@ -1,0 +1,17 @@
+---
+title: "Shared daemon and attach-first desktop (no yield or reclaim)"
+---
+stateDiagram-v2
+  s0: Idle (no daemon, window closed)
+  s1: Daemon running, desktop attached
+  s2: Daemon running (CLI / background)
+  s3: Daemon restarting, desktop watching socket
+  [*] --> s0
+  s0 --> s1: open desktop (autostart + attach)
+  s0 --> s2: start daemon (CLI or service)
+  s1 --> s2: close window (daemon stays up)
+  s1 --> s3: daemon stops or restarts
+  s2 --> s0: daemon stops (idle or stop)
+  s2 --> s1: open desktop (attach)
+  s3 --> s0: close window (daemon stays up)
+  s3 --> s1: daemon restarts, fsnotify reattaches

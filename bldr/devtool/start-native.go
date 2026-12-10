@@ -5,6 +5,8 @@ package devtool
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 
 	"github.com/pkg/errors"
@@ -18,6 +20,7 @@ import (
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_web_plugin "github.com/s4wave/spacewave/bldr/web/plugin"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
+	"github.com/s4wave/spacewave/core/daemon"
 	resource_proxy "github.com/s4wave/spacewave/core/resource/proxy"
 	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	"github.com/sirupsen/logrus"
@@ -110,7 +113,7 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	}
 	startPlugins := projectOwnedStartupPlugins(projCtrl.GetConfig().GetProjectConfig())
 	admissionPluginID := projCtrl.GetConfig().GetProjectConfig().GetStart().GetAdmissionPluginId()
-	attachDaemon, daemonSockPath := shouldAttachDesktopToDaemon(ctx, le)
+	attachDaemon, daemonSockPath := shouldAttachDesktopToDaemon(ctx, le, repoRoot)
 	var localPluginIDs []string
 	if attachDaemon {
 		manifests := projCtrl.GetConfig().GetProjectConfig().GetManifests()
@@ -284,14 +287,15 @@ func nativeDesktopQuickJSPluginIDs(projectConfig *bldr_project.ProjectConfig) []
 }
 
 // shouldAttachDesktopToDaemon decides whether desktop startup should attach to
-// an already-running Spacewave daemon via spacewave-core-proxy instead of
-// building and spawning a second local spacewave-core instance.
-func shouldAttachDesktopToDaemon(ctx context.Context, le *logrus.Entry) (bool, string) {
+// a running or auto-started Spacewave daemon via spacewave-core-proxy instead
+// of building and spawning a second local spacewave-core instance.
+func shouldAttachDesktopToDaemon(ctx context.Context, le *logrus.Entry, repoRoot string) (bool, string) {
 	// Honor explicit opt-out when a developer wants an isolated local spacewave-core.
 	if os.Getenv("SPACEWAVE_FORCE_LOCAL_CORE") == "1" {
 		return false, ""
 	}
-	sockPath := os.Getenv(resource_proxy.DaemonSocketEnvVar)
+	explicitSock := os.Getenv(resource_proxy.DaemonSocketEnvVar)
+	sockPath := explicitSock
 	if sockPath == "" {
 		sockPath = resource_proxy.DefaultDaemonSocketPath()
 		if sockPath == "" {
@@ -302,11 +306,51 @@ func shouldAttachDesktopToDaemon(ctx context.Context, le *logrus.Entry) (bool, s
 		return true, sockPath
 	}
 
-	// Attach-first default: probe non-destructively and attach when a live daemon answers.
-	status, err := resource_proxy.ProbeLiveSocket(ctx, sockPath)
+	// Attach-first default: normalize unix:// URIs before probing the socket path.
+	probePath := sockPath
+	if parsed, parseErr := resource_proxy.ParseRuntimeTarget(sockPath); parseErr == nil && parsed.Scheme == resource_proxy.TargetSchemeUnix {
+		probePath = parsed.Path
+	}
+	status, err := resource_proxy.ProbeLiveSocket(ctx, probePath)
+	if err == nil && status == resource_proxy.SocketLive {
+		return true, sockPath
+	}
 	if err != nil {
-		le.WithError(err).Debug("daemon socket probe failed; falling back to local spacewave-core")
+		le.WithError(err).Debug("daemon socket probe failed")
+	}
+
+	// Autostart a detached daemon on the default state root when a spacewave binary is present.
+	if explicitSock != "" {
 		return false, ""
 	}
-	return status == resource_proxy.SocketLive, sockPath
+	spacewaveBin := resolveDevSpacewaveBinary(repoRoot)
+	if spacewaveBin == "" {
+		le.Debug("no spacewave CLI binary found for daemon autostart; falling back to local spacewave-core")
+		return false, ""
+	}
+	connector := daemon.NewConnector(nil, func(startCtx context.Context, statePath string) error {
+		return daemon.StartExecutable(startCtx, statePath, spacewaveBin, daemon.LauncherDesktop)
+	})
+	conn, dialErr := connector.Dial(ctx, filepath.Dir(sockPath), "")
+	if dialErr != nil {
+		le.WithError(dialErr).Warn("daemon autostart failed; falling back to local spacewave-core")
+		return false, ""
+	}
+	_ = conn.Close()
+	return true, sockPath
+}
+
+// resolveDevSpacewaveBinary returns the workspace bin/spacewave executable or
+// a spacewave binary on PATH, or empty when none is available.
+func resolveDevSpacewaveBinary(repoRoot string) string {
+	if repoRoot != "" {
+		candidate := filepath.Join(repoRoot, "bin", "spacewave")
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	if pathBin, err := exec.LookPath("spacewave"); err == nil {
+		return pathBin
+	}
+	return ""
 }

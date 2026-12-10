@@ -78,14 +78,6 @@ type SRPCRootResourceServiceClient interface {
 
 	StopWebListener(ctx context.Context, in *StopWebListenerRequest) (*StopWebListenerResponse, error)
 
-	WatchListenerYieldPrompts(ctx context.Context, in *WatchListenerYieldPromptsRequest) (SRPCRootResourceService_WatchListenerYieldPromptsClient, error)
-
-	RespondToListenerYieldPrompt(ctx context.Context, in *RespondToListenerYieldPromptRequest) (*RespondToListenerYieldPromptResponse, error)
-
-	WatchRuntimeHandoff(ctx context.Context, in *WatchRuntimeHandoffRequest) (SRPCRootResourceService_WatchRuntimeHandoffClient, error)
-
-	ReclaimRuntime(ctx context.Context, in *ReclaimRuntimeRequest) (*ReclaimRuntimeResponse, error)
-
 	WatchListenerStatus(ctx context.Context, in *WatchListenerStatusRequest) (SRPCRootResourceService_WatchListenerStatusClient, error)
 }
 
@@ -563,90 +555,6 @@ func (c *srpcRootResourceServiceClient) StopWebListener(ctx context.Context, in 
 	return out, nil
 }
 
-func (c *srpcRootResourceServiceClient) WatchListenerYieldPrompts(ctx context.Context, in *WatchListenerYieldPromptsRequest) (SRPCRootResourceService_WatchListenerYieldPromptsClient, error) {
-	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchListenerYieldPrompts", in)
-	if err != nil {
-		return nil, err
-	}
-	strm := &srpcRootResourceService_WatchListenerYieldPromptsClient{stream}
-	// A failed half-close means the call ended; MsgRecv reports its outcome.
-	_ = strm.CloseSend()
-	return strm, nil
-}
-
-type SRPCRootResourceService_WatchListenerYieldPromptsClient interface {
-	srpc.Stream
-	Recv() (*WatchListenerYieldPromptsResponse, error)
-	RecvTo(*WatchListenerYieldPromptsResponse) error
-}
-
-type srpcRootResourceService_WatchListenerYieldPromptsClient struct {
-	srpc.Stream
-}
-
-func (x *srpcRootResourceService_WatchListenerYieldPromptsClient) Recv() (*WatchListenerYieldPromptsResponse, error) {
-	m := new(WatchListenerYieldPromptsResponse)
-	if err := x.MsgRecv(m); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-func (x *srpcRootResourceService_WatchListenerYieldPromptsClient) RecvTo(m *WatchListenerYieldPromptsResponse) error {
-	return x.MsgRecv(m)
-}
-
-func (c *srpcRootResourceServiceClient) RespondToListenerYieldPrompt(ctx context.Context, in *RespondToListenerYieldPromptRequest) (*RespondToListenerYieldPromptResponse, error) {
-	out := new(RespondToListenerYieldPromptResponse)
-	err := c.cc.ExecCall(ctx, c.serviceID, "RespondToListenerYieldPrompt", in, out)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *srpcRootResourceServiceClient) WatchRuntimeHandoff(ctx context.Context, in *WatchRuntimeHandoffRequest) (SRPCRootResourceService_WatchRuntimeHandoffClient, error) {
-	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchRuntimeHandoff", in)
-	if err != nil {
-		return nil, err
-	}
-	strm := &srpcRootResourceService_WatchRuntimeHandoffClient{stream}
-	// A failed half-close means the call ended; MsgRecv reports its outcome.
-	_ = strm.CloseSend()
-	return strm, nil
-}
-
-type SRPCRootResourceService_WatchRuntimeHandoffClient interface {
-	srpc.Stream
-	Recv() (*WatchRuntimeHandoffResponse, error)
-	RecvTo(*WatchRuntimeHandoffResponse) error
-}
-
-type srpcRootResourceService_WatchRuntimeHandoffClient struct {
-	srpc.Stream
-}
-
-func (x *srpcRootResourceService_WatchRuntimeHandoffClient) Recv() (*WatchRuntimeHandoffResponse, error) {
-	m := new(WatchRuntimeHandoffResponse)
-	if err := x.MsgRecv(m); err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-func (x *srpcRootResourceService_WatchRuntimeHandoffClient) RecvTo(m *WatchRuntimeHandoffResponse) error {
-	return x.MsgRecv(m)
-}
-
-func (c *srpcRootResourceServiceClient) ReclaimRuntime(ctx context.Context, in *ReclaimRuntimeRequest) (*ReclaimRuntimeResponse, error) {
-	out := new(ReclaimRuntimeResponse)
-	err := c.cc.ExecCall(ctx, c.serviceID, "ReclaimRuntime", in, out)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *srpcRootResourceServiceClient) WatchListenerStatus(ctx context.Context, in *WatchListenerStatusRequest) (SRPCRootResourceService_WatchListenerStatusClient, error) {
 	stream, err := c.cc.NewStream(ctx, c.serviceID, "WatchListenerStatus", in)
 	if err != nil {
@@ -745,14 +653,6 @@ type SRPCRootResourceServiceServer interface {
 
 	StopWebListener(context.Context, *StopWebListenerRequest) (*StopWebListenerResponse, error)
 
-	WatchListenerYieldPrompts(*WatchListenerYieldPromptsRequest, SRPCRootResourceService_WatchListenerYieldPromptsStream) error
-
-	RespondToListenerYieldPrompt(context.Context, *RespondToListenerYieldPromptRequest) (*RespondToListenerYieldPromptResponse, error)
-
-	WatchRuntimeHandoff(*WatchRuntimeHandoffRequest, SRPCRootResourceService_WatchRuntimeHandoffStream) error
-
-	ReclaimRuntime(context.Context, *ReclaimRuntimeRequest) (*ReclaimRuntimeResponse, error)
-
 	WatchListenerStatus(*WatchListenerStatusRequest, SRPCRootResourceService_WatchListenerStatusStream) error
 }
 
@@ -814,10 +714,6 @@ func (SRPCRootResourceServiceHandler) GetMethodIDs() []string {
 		"AccessWebListener",
 		"WatchWebListeners",
 		"StopWebListener",
-		"WatchListenerYieldPrompts",
-		"RespondToListenerYieldPrompt",
-		"WatchRuntimeHandoff",
-		"ReclaimRuntime",
 		"WatchListenerStatus",
 	}
 }
@@ -895,14 +791,6 @@ func (d *SRPCRootResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchWebListeners(d.impl, strm)
 	case "StopWebListener":
 		return true, d.InvokeMethod_StopWebListener(d.impl, strm)
-	case "WatchListenerYieldPrompts":
-		return true, d.InvokeMethod_WatchListenerYieldPrompts(d.impl, strm)
-	case "RespondToListenerYieldPrompt":
-		return true, d.InvokeMethod_RespondToListenerYieldPrompt(d.impl, strm)
-	case "WatchRuntimeHandoff":
-		return true, d.InvokeMethod_WatchRuntimeHandoff(d.impl, strm)
-	case "ReclaimRuntime":
-		return true, d.InvokeMethod_ReclaimRuntime(d.impl, strm)
 	case "WatchListenerStatus":
 		return true, d.InvokeMethod_WatchListenerStatus(d.impl, strm)
 	default:
@@ -1267,48 +1155,6 @@ func (SRPCRootResourceServiceHandler) InvokeMethod_StopWebListener(impl SRPCRoot
 		return err
 	}
 	out, err := impl.StopWebListener(strm.Context(), req)
-	if err != nil {
-		return err
-	}
-	return strm.MsgSend(out)
-}
-
-func (SRPCRootResourceServiceHandler) InvokeMethod_WatchListenerYieldPrompts(impl SRPCRootResourceServiceServer, strm srpc.Stream) error {
-	req := new(WatchListenerYieldPromptsRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	serverStrm := &srpcRootResourceService_WatchListenerYieldPromptsStream{strm}
-	return impl.WatchListenerYieldPrompts(req, serverStrm)
-}
-
-func (SRPCRootResourceServiceHandler) InvokeMethod_RespondToListenerYieldPrompt(impl SRPCRootResourceServiceServer, strm srpc.Stream) error {
-	req := new(RespondToListenerYieldPromptRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	out, err := impl.RespondToListenerYieldPrompt(strm.Context(), req)
-	if err != nil {
-		return err
-	}
-	return strm.MsgSend(out)
-}
-
-func (SRPCRootResourceServiceHandler) InvokeMethod_WatchRuntimeHandoff(impl SRPCRootResourceServiceServer, strm srpc.Stream) error {
-	req := new(WatchRuntimeHandoffRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	serverStrm := &srpcRootResourceService_WatchRuntimeHandoffStream{strm}
-	return impl.WatchRuntimeHandoff(req, serverStrm)
-}
-
-func (SRPCRootResourceServiceHandler) InvokeMethod_ReclaimRuntime(impl SRPCRootResourceServiceServer, strm srpc.Stream) error {
-	req := new(ReclaimRuntimeRequest)
-	if err := strm.MsgRecv(req); err != nil {
-		return err
-	}
-	out, err := impl.ReclaimRuntime(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -1682,68 +1528,6 @@ type SRPCRootResourceService_StopWebListenerStream interface {
 }
 
 type srpcRootResourceService_StopWebListenerStream struct {
-	srpc.Stream
-}
-
-type SRPCRootResourceService_WatchListenerYieldPromptsStream interface {
-	srpc.Stream
-	Send(*WatchListenerYieldPromptsResponse) error
-	SendAndClose(*WatchListenerYieldPromptsResponse) error
-}
-
-type srpcRootResourceService_WatchListenerYieldPromptsStream struct {
-	srpc.Stream
-}
-
-func (x *srpcRootResourceService_WatchListenerYieldPromptsStream) Send(m *WatchListenerYieldPromptsResponse) error {
-	return x.MsgSend(m)
-}
-
-func (x *srpcRootResourceService_WatchListenerYieldPromptsStream) SendAndClose(m *WatchListenerYieldPromptsResponse) error {
-	if m != nil {
-		if err := x.MsgSend(m); err != nil {
-			return err
-		}
-	}
-	return x.CloseSend()
-}
-
-type SRPCRootResourceService_RespondToListenerYieldPromptStream interface {
-	srpc.Stream
-}
-
-type srpcRootResourceService_RespondToListenerYieldPromptStream struct {
-	srpc.Stream
-}
-
-type SRPCRootResourceService_WatchRuntimeHandoffStream interface {
-	srpc.Stream
-	Send(*WatchRuntimeHandoffResponse) error
-	SendAndClose(*WatchRuntimeHandoffResponse) error
-}
-
-type srpcRootResourceService_WatchRuntimeHandoffStream struct {
-	srpc.Stream
-}
-
-func (x *srpcRootResourceService_WatchRuntimeHandoffStream) Send(m *WatchRuntimeHandoffResponse) error {
-	return x.MsgSend(m)
-}
-
-func (x *srpcRootResourceService_WatchRuntimeHandoffStream) SendAndClose(m *WatchRuntimeHandoffResponse) error {
-	if m != nil {
-		if err := x.MsgSend(m); err != nil {
-			return err
-		}
-	}
-	return x.CloseSend()
-}
-
-type SRPCRootResourceService_ReclaimRuntimeStream interface {
-	srpc.Stream
-}
-
-type srpcRootResourceService_ReclaimRuntimeStream struct {
 	srpc.Stream
 }
 

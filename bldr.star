@@ -17,7 +17,6 @@ load(
 CORE_GO_PKGS = [
     "./db/volume/world",
     "./core/resource/root/controller",
-    "./core/resource/listener",
     "./core/session/controller",
     "./core/provider/local",
     "./core/provider/spacewave",
@@ -35,7 +34,6 @@ CORE_GO_PKGS = [
 # with the process-shared listener brokers and Session child factories.
 COMPOSED_GO_PKGS = [
     "./core/resource/root/controller",
-    "./core/resource/listener",
     "./core/provider/local",
     "./core/provider/spacewave",
 ]
@@ -111,9 +109,6 @@ def core_config_set(
         "space-world-ops": config_entry("space/world/ops", 1),
         "blocktype": config_entry("db/blocktype", 1),
         "download": config_entry("space/http/download", 1),
-        "resource-listener": config_entry("resource/listener", 1, {
-            "storageProjectId": "spacewave",
-        }),
     }
     if include_export:
         configs["export"] = config_entry("space/http/export", 1)

@@ -1659,225 +1659,6 @@ export const StopWebListenerResponse: MessageType<StopWebListenerResponse> =
   )
 
 /**
- * ListenerYieldPrompt describes a pending takeover prompt surfaced to
- * the desktop app's active window so the user can allow or deny a
- * remote runtime's request to take over the shared Unix socket.
- *
- * @generated from message s4wave.root.ListenerYieldPrompt
- */
-export interface ListenerYieldPrompt {
-  /**
-   * PromptId is the broker-assigned identifier used to resolve the
-   * prompt via RespondToListenerYieldPrompt.
-   */
-  promptId?: string
-  /**
-   * RequesterName is the human-readable name of the requesting
-   * runtime, typically "spacewave serve".
-   */
-  requesterName?: string
-  /**
-   * SocketPath is the Unix socket path the requester wants to bind.
-   */
-  socketPath?: string
-  /**
-   * DeadlineUnixMs is the auto-deny deadline in unix milliseconds.
-   */
-  deadlineUnixMs?: bigint
-}
-
-export const ListenerYieldPrompt: MessageType<ListenerYieldPrompt> =
-  /* @__PURE__ */ createMessageType<ListenerYieldPrompt>(
-    's4wave.root.ListenerYieldPrompt',
-    () => [
-      [1, 'prompt_id', 9],
-      [2, 'requester_name', 9],
-      [3, 'socket_path', 9],
-      [4, 'deadline_unix_ms', 3],
-    ],
-  )
-
-/**
- * WatchListenerYieldPromptsRequest is the request type for
- * WatchListenerYieldPrompts.
- *
- * @generated from message s4wave.root.WatchListenerYieldPromptsRequest
- */
-export interface WatchListenerYieldPromptsRequest {}
-
-export const WatchListenerYieldPromptsRequest: MessageType<WatchListenerYieldPromptsRequest> =
-  /* @__PURE__ */ createMessageType<WatchListenerYieldPromptsRequest>(
-    's4wave.root.WatchListenerYieldPromptsRequest',
-    () => [],
-  )
-
-/**
- * WatchListenerYieldPromptsResponse is streamed whenever the pending
- * prompt list changes. Subscribers render whichever prompt is first
- * in the list (there is at most one at a time under current policy).
- *
- * @generated from message s4wave.root.WatchListenerYieldPromptsResponse
- */
-export interface WatchListenerYieldPromptsResponse {
-  /**
-   * Prompts is the current set of pending prompts awaiting response.
-   */
-  prompts?: ListenerYieldPrompt[]
-}
-
-export const WatchListenerYieldPromptsResponse: MessageType<WatchListenerYieldPromptsResponse> =
-  /* @__PURE__ */ createMessageType<WatchListenerYieldPromptsResponse>(
-    's4wave.root.WatchListenerYieldPromptsResponse',
-    () => [[1, 'prompts', 11, 1, ListenerYieldPrompt.codec]],
-  )
-
-/**
- * RespondToListenerYieldPromptRequest carries the user's decision.
- *
- * @generated from message s4wave.root.RespondToListenerYieldPromptRequest
- */
-export interface RespondToListenerYieldPromptRequest {
-  /**
-   * PromptId identifies the prompt being resolved.
-   */
-  promptId?: string
-  /**
-   * Allow is true when the user approves the takeover request.
-   */
-  allow?: boolean
-}
-
-export const RespondToListenerYieldPromptRequest: MessageType<RespondToListenerYieldPromptRequest> =
-  /* @__PURE__ */ createMessageType<RespondToListenerYieldPromptRequest>(
-    's4wave.root.RespondToListenerYieldPromptRequest',
-    () => [
-      [1, 'prompt_id', 9],
-      [2, 'allow', 8],
-    ],
-  )
-
-/**
- * RespondToListenerYieldPromptResponse is the response type for
- * RespondToListenerYieldPrompt.
- *
- * @generated from message s4wave.root.RespondToListenerYieldPromptResponse
- */
-export interface RespondToListenerYieldPromptResponse {
-  /**
-   * NotFound is true when the prompt id is unknown (e.g. already
-   * resolved or timed out).
-   */
-  notFound?: boolean
-}
-
-export const RespondToListenerYieldPromptResponse: MessageType<RespondToListenerYieldPromptResponse> =
-  /* @__PURE__ */ createMessageType<RespondToListenerYieldPromptResponse>(
-    's4wave.root.RespondToListenerYieldPromptResponse',
-    () => [[1, 'not_found', 8]],
-  )
-
-/**
- * RuntimeHandoffState describes the current runtime-handoff snapshot.
- *
- * @generated from message s4wave.root.RuntimeHandoffState
- */
-export interface RuntimeHandoffState {
-  /**
-   * Active is true when the desktop listener has yielded the socket
-   * and is waiting for the user to reclaim the runtime.
-   */
-  active?: boolean
-  /**
-   * RequesterName is the name of the runtime that took over.
-   */
-  requesterName?: string
-  /**
-   * SocketPath is the socket path that was yielded.
-   */
-  socketPath?: string
-  /**
-   * SinceUnixMs is when the handoff started in unix milliseconds.
-   */
-  sinceUnixMs?: bigint
-}
-
-export const RuntimeHandoffState: MessageType<RuntimeHandoffState> =
-  /* @__PURE__ */ createMessageType<RuntimeHandoffState>(
-    's4wave.root.RuntimeHandoffState',
-    () => [
-      [1, 'active', 8],
-      [2, 'requester_name', 9],
-      [3, 'socket_path', 9],
-      [4, 'since_unix_ms', 3],
-    ],
-  )
-
-/**
- * WatchRuntimeHandoffRequest is the request type for
- * WatchRuntimeHandoff.
- *
- * @generated from message s4wave.root.WatchRuntimeHandoffRequest
- */
-export interface WatchRuntimeHandoffRequest {}
-
-export const WatchRuntimeHandoffRequest: MessageType<WatchRuntimeHandoffRequest> =
-  /* @__PURE__ */ createMessageType<WatchRuntimeHandoffRequest>(
-    's4wave.root.WatchRuntimeHandoffRequest',
-    () => [],
-  )
-
-/**
- * WatchRuntimeHandoffResponse is streamed whenever the handoff state
- * changes.
- *
- * @generated from message s4wave.root.WatchRuntimeHandoffResponse
- */
-export interface WatchRuntimeHandoffResponse {
-  /**
-   * State is the current handoff snapshot.
-   */
-  state?: RuntimeHandoffState
-}
-
-export const WatchRuntimeHandoffResponse: MessageType<WatchRuntimeHandoffResponse> =
-  /* @__PURE__ */ createMessageType<WatchRuntimeHandoffResponse>(
-    's4wave.root.WatchRuntimeHandoffResponse',
-    () => [[1, 'state', 11, 0, RuntimeHandoffState.codec]],
-  )
-
-/**
- * ReclaimRuntimeRequest is the request type for ReclaimRuntime.
- *
- * @generated from message s4wave.root.ReclaimRuntimeRequest
- */
-export interface ReclaimRuntimeRequest {}
-
-export const ReclaimRuntimeRequest: MessageType<ReclaimRuntimeRequest> =
-  /* @__PURE__ */ createMessageType<ReclaimRuntimeRequest>(
-    's4wave.root.ReclaimRuntimeRequest',
-    () => [],
-  )
-
-/**
- * ReclaimRuntimeResponse is the response type for ReclaimRuntime.
- *
- * @generated from message s4wave.root.ReclaimRuntimeResponse
- */
-export interface ReclaimRuntimeResponse {
-  /**
-   * Reclaimed is true when the reclaim signal was fired. Reclaimed is false
-   * when there was no active handoff to reclaim from.
-   */
-  reclaimed?: boolean
-}
-
-export const ReclaimRuntimeResponse: MessageType<ReclaimRuntimeResponse> =
-  /* @__PURE__ */ createMessageType<ReclaimRuntimeResponse>(
-    's4wave.root.ReclaimRuntimeResponse',
-    () => [[1, 'reclaimed', 8]],
-  )
-
-/**
  * WatchListenerStatusRequest is the request type for WatchListenerStatus.
  *
  * @generated from message s4wave.root.WatchListenerStatusRequest
@@ -1891,7 +1672,7 @@ export const WatchListenerStatusRequest: MessageType<WatchListenerStatusRequest>
   )
 
 /**
- * WatchListenerStatusResponse streams the effective desktop resource
+ * WatchListenerStatusResponse streams the effective daemon resource
  * listener socket path, whether the listener is currently bound, and
  * the count of connected resource clients. The UI subscribes via
  * useWatchStateRpc to render a live status chip on the session-local
@@ -1902,15 +1683,14 @@ export const WatchListenerStatusRequest: MessageType<WatchListenerStatusRequest>
 export interface WatchListenerStatusResponse {
   /**
    * SocketPath is the effective absolute path of the listener socket.
-   * SocketPath is populated once the listener controller resolves the
-   * configured path, before the first bind attempt.
+   * SocketPath is populated once the daemon resolves the configured
+   * path, before the first bind attempt.
    */
   socketPath?: string
   /**
-   * Listening is true when the listener currently has an open Unix
-   * socket accepting connections. Listening is false during startup before the
-   * first bind, during reclaim-wait when the runtime is handed off,
-   * and during teardown.
+   * Listening is true when the daemon currently has an open Unix
+   * socket accepting connections. Listening is false during startup
+   * before the first bind and during teardown.
    */
   listening?: boolean
   /**

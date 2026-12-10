@@ -357,13 +357,13 @@ const uriPattern = /^(unix|ssh|quic):\/\/(.+)$/
 const sshPattern =
   /^(?:([^@/\s]+)@)?([^@:/\s]+|\[[^\]\s]+\])(?::(\d{1,5}))?(\/\S*)?$/
 
-// quicPattern splits a QUIC address into peer[:port]. A peer ID is
-// case-sensitive base58, so it is kept as typed.
-const quicPattern = /^([^@:/\s]+)(?::(\d{1,5}))?$/
+// quicPattern splits a QUIC address into [peer@]host[:port], supporting IPv6
+// bracketed literals such as [::1]. A peer ID is case-sensitive base58.
+const quicPattern = /^(?:([^@:/\s]+)@)?([^@:/\s]+|\[[^\]\s]+\])(?::(\d{1,5}))?$/
 
 // parseTargetDisplay parses a runtime target URI and labels it: unix:// with
 // an absolute or home-relative socket path, ssh://[user@]host[:port], or
-// quic://peer[:port], or embedded. It returns null for anything else.
+// quic://[peer@]host[:port], or embedded. It returns null for anything else.
 export function parseTargetDisplay(uri: string): TargetDisplay | null {
   // Name the embedded core.
   const trimmed = uri.trim()
@@ -403,13 +403,236 @@ export function parseTargetDisplay(uri: string): TargetDisplay | null {
     }
   }
 
-  // Name a QUIC daemon by its peer.
+  // Name a QUIC daemon by its host or peer.
   const quic = quicPattern.exec(rest)
   if (!quic) return null
-  const [, peer, port] = quic
+  const [, peer, host, port] = quic
+  const addr = port ? `${host}:${port}` : host
   return {
     target: { kind: 'remote_quic', uri: trimmed },
-    label: peer,
-    detail: port ? `QUIC, port ${port}` : 'QUIC',
+    label: peer ? host : host,
+    detail: peer ? `QUIC, ${addr}` : port ? `QUIC, port ${port}` : 'QUIC',
+  }
+}
+
+// ReadPlane identifies how a mounted runtime target reads blocks and objects.
+// Matches ReadPlanes in core/resource/proxy/MultiTargetWorkspace.tla.
+export type ReadPlane = 'none' | 'srpc' | 's4db_ro'
+
+// MountedTargetPhase is the connection phase of one concurrently mounted target.
+export type MountedTargetPhase = 'connecting' | 'attached' | 'reconnecting'
+
+// MountedTarget holds one concurrently mounted runtime target's isolated state.
+export interface MountedTarget {
+  target: ExternalTarget
+  phase: MountedTargetPhase
+  readPlane: ReadPlane
+  lastError: string | null
+}
+
+// MultiTargetWorkspaceState holds all concurrently mounted targets, the focused
+// activeView URI, saved external targets, and the last mount error if any.
+// Refines MultiTargetWorkspace.tla.
+export interface MultiTargetWorkspaceState {
+  mounted: readonly MountedTarget[]
+  activeView: string | null
+  savedTargets: readonly ExternalTarget[]
+  lastError: { uri: string; message: string } | null
+}
+
+// MultiTargetUserEvent is a person-initiated action in the multi-target workspace.
+export type MultiTargetUserEvent =
+  | { type: 'MountTarget'; target: ExternalTarget }
+  | { type: 'FocusTarget'; uri: string }
+  | { type: 'UnmountTarget'; uri: string }
+  | { type: 'ForgetTarget'; uri: string }
+
+// MultiTargetDialerEvent is a transport/storage event reported for one target URI.
+export type MultiTargetDialerEvent =
+  | { type: 'ConnectSucceed'; uri: string; directReadAvailable?: boolean }
+  | { type: 'ConnectFail'; uri: string; message: string }
+  | { type: 'TargetConnectionLost'; uri: string; message?: string }
+  | {
+      type: 'TargetReconnectSucceed'
+      uri: string
+      directReadAvailable?: boolean
+    }
+  | { type: 'FallbackLocalToSRPC'; uri: string }
+
+// MultiTargetEvent is any event handled by reduceMultiTargetWorkspace.
+export type MultiTargetEvent = MultiTargetUserEvent | MultiTargetDialerEvent
+
+// initialMultiTargetWorkspaceState returns an empty workspace with saved targets.
+export function initialMultiTargetWorkspaceState(
+  savedTargets: readonly ExternalTarget[] = [],
+): MultiTargetWorkspaceState {
+  return { mounted: [], activeView: null, savedTargets, lastError: null }
+}
+
+// readPlaneLabel returns a concise badge label for an attached target's read plane.
+export function readPlaneLabel(plane: ReadPlane): string | null {
+  if (plane === 's4db_ro') return 'Direct'
+  if (plane === 'srpc') return 'SRPC'
+  return null
+}
+
+// defaultReadPlaneFor enforces NoRemoteDirectDisk from MultiTargetWorkspace.tla:
+// only local_daemon targets may activate direct s4db_ro reads.
+function defaultReadPlaneFor(
+  target: ExternalTarget,
+  directReadAvailable = true,
+): ReadPlane {
+  if (target.kind === 'local_daemon' && directReadAvailable) {
+    return 's4db_ro'
+  }
+  return 'srpc'
+}
+
+// reduceMultiTargetWorkspace applies event to state while preserving every
+// invariant of MultiTargetWorkspace.tla (NoRemoteDirectDisk,
+// ReadPlaneRequiresAttached, ActiveViewIsMounted).
+export function reduceMultiTargetWorkspace(
+  state: MultiTargetWorkspaceState,
+  event: MultiTargetEvent,
+): MultiTargetWorkspaceState {
+  switch (event.type) {
+    case 'MountTarget': {
+      if (state.mounted.some((m) => m.target.uri === event.target.uri)) {
+        return state
+      }
+      const next: MountedTarget = {
+        target: event.target,
+        phase: 'connecting',
+        readPlane: 'none',
+        lastError: null,
+      }
+      return {
+        ...state,
+        mounted: [...state.mounted, next],
+      }
+    }
+
+    case 'ConnectSucceed': {
+      const idx = state.mounted.findIndex(
+        (m) => m.target.uri === event.uri && m.phase === 'connecting',
+      )
+      if (idx === -1) return state
+      const entry = state.mounted[idx]
+      const updated: MountedTarget = {
+        ...entry,
+        phase: 'attached',
+        readPlane: defaultReadPlaneFor(entry.target, event.directReadAvailable),
+        lastError: null,
+      }
+      const mounted = state.mounted.map((m, i) => (i === idx ? updated : m))
+      const savedTargets = [
+        entry.target,
+        ...state.savedTargets.filter((t) => t.uri !== entry.target.uri),
+      ]
+      return {
+        mounted,
+        activeView: state.activeView ?? entry.target.uri,
+        savedTargets,
+        lastError: state.lastError?.uri === event.uri ? null : state.lastError,
+      }
+    }
+
+    case 'ConnectFail': {
+      const idx = state.mounted.findIndex(
+        (m) => m.target.uri === event.uri && m.phase === 'connecting',
+      )
+      if (idx === -1) return state
+      const mounted = state.mounted.filter((_, i) => i !== idx)
+      return {
+        ...state,
+        mounted,
+        lastError: { uri: event.uri, message: event.message },
+      }
+    }
+
+    case 'FocusTarget': {
+      const target = state.mounted.find((m) => m.target.uri === event.uri)
+      if (
+        !target ||
+        (target.phase !== 'attached' && target.phase !== 'reconnecting') ||
+        state.activeView === event.uri
+      ) {
+        return state
+      }
+      return { ...state, activeView: event.uri }
+    }
+
+    case 'TargetConnectionLost': {
+      const idx = state.mounted.findIndex(
+        (m) => m.target.uri === event.uri && m.phase === 'attached',
+      )
+      if (idx === -1) return state
+      const mounted = state.mounted.map((m, i) =>
+        i === idx
+          ? {
+              ...m,
+              phase: 'reconnecting' as const,
+              readPlane: 'none' as const,
+              lastError: event.message ?? null,
+            }
+          : m,
+      )
+      return { ...state, mounted }
+    }
+
+    case 'TargetReconnectSucceed': {
+      const idx = state.mounted.findIndex(
+        (m) => m.target.uri === event.uri && m.phase === 'reconnecting',
+      )
+      if (idx === -1) return state
+      const entry = state.mounted[idx]
+      const mounted = state.mounted.map((m, i) =>
+        i === idx
+          ? {
+              ...m,
+              phase: 'attached' as const,
+              readPlane: defaultReadPlaneFor(
+                entry.target,
+                event.directReadAvailable,
+              ),
+              lastError: null,
+            }
+          : m,
+      )
+      return { ...state, mounted }
+    }
+
+    case 'FallbackLocalToSRPC': {
+      const idx = state.mounted.findIndex(
+        (m) =>
+          m.target.uri === event.uri &&
+          m.phase === 'attached' &&
+          m.readPlane === 's4db_ro',
+      )
+      if (idx === -1) return state
+      const mounted = state.mounted.map((m, i) =>
+        i === idx ? { ...m, readPlane: 'srpc' as const } : m,
+      )
+      return { ...state, mounted }
+    }
+
+    case 'UnmountTarget': {
+      const mounted = state.mounted.filter((m) => m.target.uri !== event.uri)
+      if (mounted.length === state.mounted.length) return state
+      let activeView = state.activeView
+      if (activeView === event.uri) {
+        const fallback = mounted.find(
+          (m) => m.phase === 'attached' || m.phase === 'reconnecting',
+        )
+        activeView = fallback ? fallback.target.uri : null
+      }
+      return { ...state, mounted, activeView }
+    }
+
+    case 'ForgetTarget': {
+      const savedTargets = state.savedTargets.filter((t) => t.uri !== event.uri)
+      if (savedTargets.length === state.savedTargets.length) return state
+      return { ...state, savedTargets }
+    }
   }
 }

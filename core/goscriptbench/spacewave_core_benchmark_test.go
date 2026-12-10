@@ -63,7 +63,6 @@ func TestSpacewaveCoreCompile(t *testing.T) {
 	trace.WithRegion(ctx, "goscript/compile-packages", func() {
 		_, err := comp.CompilePackages(ctx,
 			"./core/resource/root/controller",
-			"./core/resource/listener",
 			"./core/session/controller",
 			"./core/provider/local",
 			"./core/provider/spacewave",

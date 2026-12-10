@@ -11,6 +11,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 )
 
 // daemonConnCtxKey keys the accepting connection on each served stream context
@@ -40,17 +41,27 @@ func newTrackedConn(nc net.Conn) *trackedConn {
 	return &trackedConn{Conn: nc, peer: peer, pid: pid, done: make(chan struct{})}
 }
 
-// admit attaches the connection to idleTracker, which holds the daemon alive
-// until the connection closes. It reports false once shutdown is claimed. A nil
-// idleTracker admits every connection.
-func (c *trackedConn) admit(idleTracker *daemonIdleTracker) bool {
-	if idleTracker == nil {
-		return true
-	}
-	if !idleTracker.trackedClientAttached(c) {
+// admit attaches the connection to idleTracker and listenerStatus, which hold
+// the daemon alive and count live clients until the connection closes. It
+// reports false once shutdown is claimed. Nil trackers are ignored.
+func (c *trackedConn) admit(
+	idleTracker *daemonIdleTracker,
+	listenerStatus *resource_listener.StatusBroker,
+) bool {
+	if idleTracker != nil && !idleTracker.trackedClientAttached(c) {
 		return false
 	}
-	c.onClose = func() { idleTracker.trackedClientDetached(c) }
+	if listenerStatus != nil {
+		listenerStatus.AddClient()
+	}
+	c.onClose = func() {
+		if listenerStatus != nil {
+			listenerStatus.RemoveClient()
+		}
+		if idleTracker != nil {
+			idleTracker.trackedClientDetached(c)
+		}
+	}
 	return true
 }
 
@@ -113,6 +124,7 @@ func serveDaemonListener(
 	srv *srpc.Server,
 	controlHandler *daemonControlHandler,
 	idleTracker *daemonIdleTracker,
+	listenerStatus *resource_listener.StatusBroker,
 ) error {
 	// Stop accepting when the serving context ends.
 	go func() {
@@ -121,7 +133,7 @@ func serveDaemonListener(
 	}()
 
 	// Preserve the shutdown reply before draining clients.
-	closeClients, err := acceptDaemonListener(serveCtx, lis, srv, idleTracker)
+	closeClients, err := acceptDaemonListener(serveCtx, lis, srv, idleTracker, listenerStatus)
 	serveCanceled := serveCtx.Err() != nil
 	_ = controlHandler.waitReplied(serveCtx)
 
@@ -143,6 +155,7 @@ func acceptDaemonListener(
 	lis net.Listener,
 	srv *srpc.Server,
 	idleTracker *daemonIdleTracker,
+	listenerStatus *resource_listener.StatusBroker,
 ) (func(), error) {
 	// Track admitted connections so the drain can close and await them.
 	var clients sync.WaitGroup
@@ -173,7 +186,7 @@ func acceptDaemonListener(
 		// Admit the client under its peer process name, or reject it once
 		// shutdown is claimed.
 		tc := newTrackedConn(nc)
-		if !tc.admit(idleTracker) {
+		if !tc.admit(idleTracker, listenerStatus) {
 			_ = nc.Close()
 			continue
 		}

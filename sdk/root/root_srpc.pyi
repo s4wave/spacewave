@@ -153,26 +153,6 @@ class RootResourceServiceClient:
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerRequest,
     ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerResponse: ...
-    def watch_listener_yield_prompts(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse
-    ]: ...
-    async def respond_to_listener_yield_prompt(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse: ...
-    def watch_runtime_handoff(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse
-    ]: ...
-    async def reclaim_runtime(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse: ...
     def watch_listener_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusRequest,
@@ -322,26 +302,6 @@ class RootResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerRequest,
     ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.StopWebListenerResponse: ...
-    def watch_listener_yield_prompts(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerYieldPromptsResponse
-    ]: ...
-    async def respond_to_listener_yield_prompt(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.RespondToListenerYieldPromptResponse: ...
-    def watch_runtime_handoff(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffRequest,
-    ) -> AsyncIterator[
-        _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchRuntimeHandoffResponse
-    ]: ...
-    async def reclaim_runtime(
-        self,
-        request: _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeRequest,
-    ) -> _github_com_s4wave_spacewave_sdk_root_root_pb2.ReclaimRuntimeResponse: ...
     def watch_listener_status(
         self,
         request: _github_com_s4wave_spacewave_sdk_root_root_pb2.WatchListenerStatusRequest,

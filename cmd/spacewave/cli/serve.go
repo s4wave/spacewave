@@ -30,11 +30,11 @@ import (
 	resource "github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/daemon"
+	"github.com/s4wave/spacewave/core/daemon/localstorage"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	listener_control "github.com/s4wave/spacewave/core/resource/listener/control"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
 	resource_root "github.com/s4wave/spacewave/core/resource/root"
 	trace_service "github.com/s4wave/spacewave/core/trace/service"
 	"github.com/s4wave/spacewave/db/block/refscan"
@@ -75,7 +75,7 @@ func resolveServeStatePath(c *cli.Context) (string, error) {
 // as each Volume opens.
 func newServeCommand(
 	getBus func() cli_entrypoint.CliBus,
-	yieldBroker *yield_policy.Broker,
+	listenerStatus *resource_listener.StatusBroker,
 	frees *CollectorFrees,
 	upgrade *FormatUpgrade,
 	cache *VolumeCache,
@@ -103,6 +103,11 @@ func newServeCommand(
 				Name:        "takeover",
 				Usage:       "ask any existing runtime on the socket to yield",
 				Destination: &takeover,
+			},
+			&cli.BoolFlag{
+				Name:   "wait-lease",
+				Usage:  "pre-warm Volumes read-only and wait on s4db writer lease release during rolling handoff",
+				Hidden: true,
 			},
 			&cli.DurationFlag{
 				Name:        "idle-timeout",
@@ -134,8 +139,9 @@ func newServeCommand(
 				Destination: &udpListen,
 			},
 			&cli.StringFlag{
-				Name:  "web-listen",
-				Usage: "serve the Spacewave web UI over a loopback HTTP and WebSocket SRPC bridge (e.g. 127.0.0.1:8080); disables idle shutdown unless --idle-timeout is set",
+				Name: "web-listen",
+				Usage: "serve the Spacewave web UI over a loopback HTTP and WebSocket SRPC bridge " +
+					"(e.g. 127.0.0.1:8080); disables idle shutdown unless --idle-timeout is set",
 			},
 			&cli.StringSliceFlag{
 				Name: "udp-peer",
@@ -168,7 +174,7 @@ func newServeCommand(
 				return runServeCommand(
 					c,
 					getBus,
-					yieldBroker,
+					listenerStatus,
 					startupPipeID,
 					daemon.Launcher(launcher),
 					takeover,
@@ -189,7 +195,7 @@ func newServeCommand(
 func runServeCommand(
 	c *cli.Context,
 	getBus func() cli_entrypoint.CliBus,
-	yieldBroker *yield_policy.Broker,
+	listenerStatus *resource_listener.StatusBroker,
 	startupPipeID string,
 	launcher daemon.Launcher,
 	takeover bool,
@@ -239,8 +245,12 @@ func runServeCommand(
 		}
 	}
 
-	// Suppress the bus-hosted listener while serve owns the public socket.
+	// Resolve the public daemon socket path and publish it before listen.
 	sockPath := serveSocketPath(c, resolved)
+	if listenerStatus != nil {
+		listenerStatus.SetSocketPath(sockPath)
+		defer listenerStatus.SetListening(false)
+	}
 
 	// Pass the exact daemon socket to this daemon's desktop descendants.
 	previousDesktopSocket, hadDesktopSocket := os.LookupEnv(desktopDaemonSocketEnvVar)
@@ -258,15 +268,20 @@ func runServeCommand(
 			retErr = errors.Wrap(restoreErr, "restore desktop daemon socket environment")
 		}
 	}()
-	handoffBroker := yieldBroker
-	handoffBroker.BeginHandoff("spacewave serve", sockPath)
-	defer handoffBroker.Reclaim()
+
+	// Pre-warm .s4wave Volumes read-only before waiting on a rolling handoff lease.
+	waitLease := c.Bool("wait-lease")
+	if waitLease || takeover {
+		_ = prewarmStateRootVolumes(ctx, nil, resolved)
+	}
 
 	// Hold exclusion through bus teardown, including initialization failures.
 	claim := claimFree
 	switch {
 	case takeover:
 		claim = claimTakeover
+	case waitLease:
+		claim = claimWaitLease
 	case startupPipeID == "":
 		claim = claimYield
 	}
@@ -463,6 +478,9 @@ func runServeCommand(
 		return errors.Wrapf(err, "listen on daemon socket %s", sockPath)
 	}
 	defer lis.Close()
+	if listenerStatus != nil {
+		listenerStatus.SetListening(true)
+	}
 
 	// Retain startup demand until readiness. Then every daemon uses idle
 	// expiry.
@@ -505,6 +523,13 @@ func runServeCommand(
 		return err
 	}
 	if err := device_policy.SRPCRegisterDevicePolicyService(mux, device_policy.NewService(devicePolicy)); err != nil {
+		return err
+	}
+	localStorageServer := localstorage.NewServer(resolved, func(callCtx context.Context) bool {
+		_, ok := callCtx.Value(daemonConnCtxKey{}).(*trackedConn)
+		return ok
+	})
+	if err := localstorage.SRPCRegisterLocalStorageService(mux, localStorageServer); err != nil {
 		return err
 	}
 	if err := mux.Register(packReclaimControlHandler{}); err != nil {
@@ -571,7 +596,7 @@ func runServeCommand(
 	}()
 
 	// Drain the claimed idle runtime before bus cleanup releases its state lease.
-	err = serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, idleTracker)
+	err = serveDaemonListener(serveCtx, serveCancel, lis, srv, controlHandler, idleTracker, listenerStatus)
 	if err != nil {
 		return err
 	}

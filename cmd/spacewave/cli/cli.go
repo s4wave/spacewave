@@ -10,7 +10,7 @@ import (
 	"github.com/aperturerobotics/cli"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
+	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
 	hydra_cli "github.com/s4wave/spacewave/db/cli"
 	hydra_cliutil "github.com/s4wave/spacewave/db/cli/util"
 	"github.com/s4wave/spacewave/net/cli/client"
@@ -18,9 +18,9 @@ import (
 	"github.com/s4wave/spacewave/sdk/cli/runner"
 )
 
-// NewCliCommands builds the spacewave CLI commands. The yield broker is the
-// process-shared broker from the composition root. nil builds commands with
-// a private broker for tests and read-only command trees. Frees is the
+// NewCliCommands builds the spacewave CLI commands. The listener status broker
+// is the process-shared broker from the composition root. nil builds commands
+// with a private broker for tests and read-only command trees. Frees is the
 // collector frees switch serve's flags set, shared with the host storage. nil
 // keeps frees off. Upgrade is the format upgrade decision serve's and the
 // debug commands' flags set, shared with the host storage. nil refuses
@@ -31,15 +31,15 @@ import (
 // gives serve a store of its own.
 func NewCliCommands(
 	getBus func() cli_entrypoint.CliBus,
-	yieldBroker *yield_policy.Broker,
+	listenerStatus *resource_listener.StatusBroker,
 	frees *CollectorFrees,
 	upgrade *FormatUpgrade,
 	cache *VolumeCache,
 	devicePolicy *device_policy.PolicyStore,
 ) []*cli.Command {
-	// Default to a private yield broker when none is provided.
-	if yieldBroker == nil {
-		yieldBroker = yield_policy.NewBroker()
+	// Default to a private listener status broker when none is provided.
+	if listenerStatus == nil {
+		listenerStatus = resource_listener.NewStatusBroker()
 	}
 
 	// Default to frees off on every Volume when no switch is shared.
@@ -62,7 +62,8 @@ func NewCliCommands(
 		newLoginCommand(getBus),
 		newLogoutCommand(getBus),
 		newWhoamiCommand(getBus),
-		newServeCommand(getBus, yieldBroker, frees, upgrade, cache, devicePolicy),
+		newServeCommand(getBus, listenerStatus, frees, upgrade, cache, devicePolicy),
+		newServiceCommand(),
 		newStopCommand(getBus),
 		newStatusCommand(getBus),
 		newWebCommand(getBus),

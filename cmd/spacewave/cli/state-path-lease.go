@@ -51,6 +51,8 @@ const (
 	claimYield
 	// claimTakeover asks any runtime to yield.
 	claimTakeover
+	// claimWaitLease waits on s4db.OpenWait + WaitLease until the outgoing writer exits.
+	claimWaitLease
 )
 
 // prepareDaemonRuntime acquires writable-state exclusion before inspecting or
@@ -65,17 +67,17 @@ func prepareDaemonRuntime(
 	claim runtimeClaim,
 ) (*statePathLease, error) {
 	// An explicit takeover asks the previous runtime to yield first.
-	var handedOff bool
+	waitForLease := claim == claimWaitLease
 	if claim == claimTakeover {
 		var err error
-		handedOff, err = takeoverDaemonSocket(ctx, le, sockPath)
+		waitForLease, err = takeoverDaemonSocket(ctx, le, sockPath)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	// A manual start asks a runtime started for a command to yield the lease.
-	lease, err := acquireStatePathLease(ctx, le, statePath, handedOff)
+	lease, err := acquireStatePathLease(ctx, le, statePath, waitForLease)
 	var held *StatePathLeaseHeldError
 	if claim == claimYield && errors.As(err, &held) {
 		if yieldErr := requestDaemonYield(ctx, sockPath); yieldErr != nil {

@@ -25,7 +25,6 @@ const commandLinePageMocks = vi.hoisted(() => ({
     loading: false,
     error: null as Error | null,
   },
-  runtimeHandoff: { active: false, requesterName: '' },
   stateAtomSetter: vi.fn(),
 }))
 
@@ -41,10 +40,6 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
 
 vi.mock('@s4wave/app/hooks/useListenerStatus.js', () => ({
   useListenerStatus: () => commandLinePageMocks.listenerStatus,
-}))
-
-vi.mock('@s4wave/app/listener/RuntimeHandoffContext.js', () => ({
-  useRuntimeHandoff: () => commandLinePageMocks.runtimeHandoff,
 }))
 
 vi.mock('@s4wave/app/prerender/StaticContext.js', () => ({
@@ -106,7 +101,6 @@ describe('DesktopCLIInstallCard', () => {
       loading: false,
       error: null,
     }
-    commandLinePageMocks.runtimeHandoff = { active: false, requesterName: '' }
     commandLinePageMocks.stateAtomSetter.mockReset()
   })
 

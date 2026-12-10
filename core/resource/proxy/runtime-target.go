@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	proxy_quic "github.com/s4wave/spacewave/core/resource/proxy/quic"
 )
 
 // DaemonSocketEnvVar overrides the default daemon RuntimeTarget URI or Unix socket path.
@@ -43,6 +44,8 @@ type RuntimeTarget struct {
 	Scheme TargetScheme
 	// Host holds the SSH user@host[:port] or QUIC host:port for remote targets.
 	Host string
+	// PeerID optionally holds the expected Bifrost PeerID for quic://peerID@host:port targets.
+	PeerID string
 	// Path holds the Unix socket path on the local or remote host.
 	Path string
 }
@@ -108,7 +111,11 @@ func ParseRuntimeTarget(raw string) (RuntimeTarget, error) {
 		if u.Host == "" {
 			return RuntimeTarget{}, errors.New("quic runtime target requires host:port")
 		}
-		return RuntimeTarget{Raw: trimmed, Scheme: TargetSchemeQUIC, Host: u.Host}, nil
+		peerID := ""
+		if u.User != nil {
+			peerID = u.User.Username()
+		}
+		return RuntimeTarget{Raw: trimmed, Scheme: TargetSchemeQUIC, Host: u.Host, PeerID: peerID}, nil
 	default:
 		return RuntimeTarget{}, errors.Errorf("unsupported runtime target scheme %q", u.Scheme)
 	}
@@ -122,7 +129,7 @@ func (t RuntimeTarget) Dial(ctx context.Context) (net.Conn, error) {
 	case TargetSchemeSSH:
 		return dialSSHUnixSocket(ctx, t.Host, t.Path)
 	case TargetSchemeQUIC:
-		return nil, errors.Errorf("quic runtime target %q requires a configured Bifrost QUIC dialer", t.Host)
+		return proxy_quic.Dial(ctx, t.Host, t.PeerID)
 	default:
 		return nil, errors.Errorf("unsupported runtime target scheme %q", t.Scheme)
 	}

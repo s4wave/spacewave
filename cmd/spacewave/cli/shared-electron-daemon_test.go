@@ -293,7 +293,7 @@ func newSharedElectronDaemon(t *testing.T, app sharedElectronApp, opts sharedEle
 	d.desktop = desktop_control.NewSRPCDesktopControlServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
 	go func() {
 		defer close(d.exited)
-		_ = serveDaemonListener(serveCtx, serveCancel, lis, srpc.NewServer(mux), controlHandler, d.idle)
+		_ = serveDaemonListener(serveCtx, serveCancel, lis, srpc.NewServer(mux), controlHandler, d.idle, nil)
 	}()
 
 	// Register the teardown that outlives the fixture state.

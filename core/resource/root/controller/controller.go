@@ -19,7 +19,6 @@ import (
 	resource_command "github.com/s4wave/spacewave/core/resource/command"
 	resource_flowgraph_registry "github.com/s4wave/spacewave/core/resource/flowgraph/registry"
 	resource_listener "github.com/s4wave/spacewave/core/resource/listener"
-	yield_policy "github.com/s4wave/spacewave/core/resource/listener/yieldpolicy"
 	resource_objecttype_registry "github.com/s4wave/spacewave/core/resource/objecttype/registry"
 	resource_root "github.com/s4wave/spacewave/core/resource/root"
 	resource_worldop_registry "github.com/s4wave/spacewave/core/resource/worldop/registry"
@@ -64,10 +63,8 @@ type Controller struct {
 	// commandsManager is the commands manager resource.
 	commandsManager *resource_command.CommandsManager
 
-	// yieldBroker is shared with the resource listener controller, as is
-	// listenerStatus, through the composition root. Both are injected into
-	// the root resource after construction.
-	yieldBroker    *yield_policy.Broker
+	// listenerStatus is shared with the daemon listener through the
+	// composition root and injected into the root resource after construction.
 	listenerStatus *resource_listener.StatusBroker
 	// secretGrant admits granted plugins to their Space's Secrets, shared
 	// with nested roots. A nil secretGrant admits none.
@@ -76,11 +73,6 @@ type Controller struct {
 
 // Option configures the root resource controller factory.
 type Option func(*Controller)
-
-// WithYieldBroker injects the shared listener yield broker.
-func WithYieldBroker(broker *yield_policy.Broker) Option {
-	return func(c *Controller) { c.yieldBroker = broker }
-}
 
 // WithListenerStatusBroker injects the shared listener status broker.
 func WithListenerStatusBroker(broker *resource_listener.StatusBroker) Option {
@@ -146,9 +138,6 @@ func NewFactory(b bus.Bus, opts ...Option) controller.Factory {
 			// create the root resource
 			c.rootResource = resource_root.NewCoreRootServer(base.GetLogger(), b, c.bindingRegistry, c.mountApp)
 			c.rootResource.SetAppPluginIDs(base.GetConfig().GetAppPluginIds())
-			if c.yieldBroker != nil {
-				c.rootResource.SetYieldBroker(c.yieldBroker)
-			}
 			if c.listenerStatus != nil {
 				c.rootResource.SetListenerStatusBroker(c.listenerStatus)
 			}
