@@ -8,8 +8,12 @@ export function keyToIRI(key: string): string {
   return `<${key}>`
 }
 
-// isIRI reports whether s is in IRI format: <key>.
-export function isIRI(s: string | undefined): s is string {
+// IRI is a string in IRI format: <key>.
+export type IRI = `<${string}>`
+
+// isIRI reports whether s is in IRI format: <key>. It narrows s to IRI rather
+// than string, so a false result leaves a string a string instead of never.
+export function isIRI(s: string | undefined): s is IRI {
   return !!s && s.length >= 2 && s.startsWith('<') && s.endsWith('>')
 }
 
@@ -19,9 +23,8 @@ export function iriToKey(iri: string): string {
   if (!iri) {
     return ''
   }
-  const raw: string = iri
   if (!isIRI(iri)) {
-    throw new Error(`not an IRI: ${raw}`)
+    throw new Error(`not an IRI: ${iri}`)
   }
   return iri.slice(1, -1)
 }

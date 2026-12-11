@@ -61,7 +61,7 @@ test('only a live display forwards pointer and key input', async () => {
       // (97a5de37c3), which this test does not assert.
       const events: Input[] = []
       for await (const event of input) {
-        const kind = event.event.case
+        const kind = event.event?.case
         if (kind !== 'pointer' && kind !== 'key') continue
         events.push(event)
         if (events.length === 3) sent.resolve(events.slice())
