@@ -48,6 +48,8 @@ export interface SandboxViewerBodyProps {
   onAction: (action: SandboxViewerActionId) => void
   onSelectTab: (tab: SandboxWorkspaceTab) => void
   onDismissChangedElsewhere: () => void
+  // onDismissActionError clears actionError.
+  onDismissActionError?: () => void
 }
 
 function formatMemory(bytes: number): string {
@@ -74,7 +76,9 @@ const phaseBadge: Record<
   waiting_device: { variant: 'subtle', busy: true },
   booting: { variant: 'subtle', busy: true },
   running_watch: { variant: 'success' },
-  running_control: { variant: 'brand' },
+  // Control is an input mode of a running sandbox; the notice row under the
+  // bar names it, so the chip keeps Running's colour.
+  running_control: { variant: 'success' },
   snapshotting: { variant: 'subtle', busy: true },
   abi_mismatch: { variant: 'conflict' },
   failed: { variant: 'conflict' },
@@ -215,6 +219,7 @@ export function SandboxViewerBody({
   onAction,
   onSelectTab,
   onDismissChangedElsewhere,
+  onDismissActionError,
 }: SandboxViewerBodyProps) {
   // Release human keyboard/pointer takeover on Escape while running_control.
   useEffect(() => {
@@ -241,7 +246,7 @@ export function SandboxViewerBody({
         <ViewerStatus
           state="empty"
           icon={<LuTrash2 />}
-          message="Another writer deleted this sandbox. Close this tab to continue."
+          message="Someone else deleted this sandbox. Close this tab to continue."
         />
       </div>
     )
@@ -300,6 +305,7 @@ export function SandboxViewerBody({
         state={state}
         actionError={actionError}
         onDismissChangedElsewhere={onDismissChangedElsewhere}
+        onDismissActionError={onDismissActionError}
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
@@ -327,10 +333,12 @@ function SandboxNotices({
   state,
   actionError,
   onDismissChangedElsewhere,
+  onDismissActionError,
 }: {
   state: SandboxViewerState
   actionError?: string
   onDismissChangedElsewhere: () => void
+  onDismissActionError?: () => void
 }) {
   return (
     <>
@@ -344,7 +352,7 @@ function SandboxNotices({
             <LuRefreshCw />
           </span>
           <span className="@pane-cramped:truncate min-w-0 flex-1">
-            Another writer changed this sandbox. This is its latest state.
+            Someone else changed this sandbox. This is its latest state.
           </span>
           <Button size="xs" variant="ghost" onClick={onDismissChangedElsewhere}>
             Dismiss
@@ -356,6 +364,8 @@ function SandboxNotices({
         <ViewerStatus
           state="failed"
           message={`Could not change the sandbox: ${actionError}`}
+          retry={onDismissActionError}
+          retryLabel="Dismiss"
         />
       )}
 
@@ -499,20 +509,17 @@ function SandboxPhaseContent({
         />
       )
     case 'abi_mismatch': {
-      // The notice always says what happened and what to press; the
-      // backend's own words, when it gave any, follow as a fact.
+      // The notice always says what happened and what to press, with the
+      // backend's own words, when it gave any, inside it so they wrap.
       const reason = state.errorMessage || metadata.errorMessage
       return (
         <div data-testid="sandbox-abi-mismatch-view" className="flex flex-col">
           <ViewerStatus
             state="failed"
-            message="This checkpoint was saved by another backend version, so its memory cannot be restored. Press Boot from disk to keep its files and start fresh, or Cancel to leave the sandbox stopped."
+            message={`This checkpoint was saved by another backend version, so its memory cannot be restored${reason ? ` (${reason})` : ''}. Press Boot from disk to keep its files and start fresh, or Cancel to leave the sandbox stopped.`}
           />
           <div className="viewer-inset-x">
             <FactList>
-              {reason ? (
-                <FactRow label="Reason" kind="text" value={reason} />
-              ) : null}
               {activeCheckpoint ? (
                 <FactRow label="Checkpoint" value={activeCheckpoint} />
               ) : null}
@@ -526,6 +533,7 @@ function SandboxPhaseContent({
         <SandboxCrashView
           metadata={metadata}
           errorMessage={state.errorMessage}
+          canRestore={shownActions(state).has('restore')}
         />
       )
     case 'running_watch':
@@ -573,7 +581,7 @@ function SandboxProgressView({
             ? {
                 state: 'loading',
                 title: 'Waiting for a Device that can run this sandbox',
-                detail: `It needs ${metadata.isolationFloor}${gpu}, and never runs with weaker isolation.`,
+                detail: `It needs a Device with ${metadata.isolationFloor} isolation${gpu}. It never runs with weaker isolation.`,
               }
             : {
                 state: 'active',
@@ -593,11 +601,18 @@ function SandboxProgressView({
 function SandboxCrashView({
   metadata,
   errorMessage,
+  canRestore,
 }: {
   metadata: SandboxFixtureMetadata
   errorMessage: string
+  // canRestore is whether the bar offers Restore, so the message names it.
+  canRestore: boolean
 }) {
   const reason = errorMessage || metadata.errorMessage
+  const next = canRestore
+    ? 'Press Boot to start it again, or Restore to resume from its checkpoint.'
+    : 'Press Boot to start it again.'
+
   return (
     <div
       data-testid="sandbox-crash-view"
@@ -607,8 +622,8 @@ function SandboxCrashView({
         state="failed"
         message={
           reason
-            ? `The sandbox stopped: ${reason}. Press Boot to start it again.`
-            : 'The sandbox stopped. Press Boot to start it again.'
+            ? `The sandbox stopped: ${reason}. ${next}`
+            : `The sandbox stopped. ${next}`
         }
       />
       <div data-testid="sandbox-crash-last-frame" className="viewer-inset-x">

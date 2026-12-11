@@ -258,7 +258,7 @@ describe('SandboxViewerBody', () => {
         onDismissChangedElsewhere={() => {}}
       />,
     )
-    expect(screen.getByText(/Another writer deleted this sandbox/)).toBeTruthy()
+    expect(screen.getByText(/Someone else deleted this sandbox/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Boot' })).toBeNull()
   })
 })

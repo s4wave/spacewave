@@ -457,7 +457,7 @@ export function phaseLabel(phase: SandboxViewerPhase): string {
     case 'snapshotting':
       return 'Saving'
     case 'abi_mismatch':
-      return 'ABI mismatch'
+      return "Can't resume"
     case 'failed':
       return 'Failed'
   }

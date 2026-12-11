@@ -92,11 +92,11 @@ export function LoadingCard({ view, className }: LoadingCardProps) {
           <LoadingCardIcon state={view.state} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-foreground text-sm leading-5 font-medium">
+          <div className="text-foreground text-sm leading-5 font-medium break-words">
             {view.title}
           </div>
           {view.detail ? (
-            <div className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+            <div className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed break-words">
               {view.detail}
             </div>
           ) : null}

@@ -276,7 +276,11 @@ export function FrameView({ source, label, device }: FrameViewProps) {
           )}
         />
         {view ? (
-          <LoadingCard className="absolute w-full max-w-sm" view={view} />
+          <LoadingCard
+            // Inset from the stage edge as a viewer body is.
+            className="inset-x-viewer-pad absolute mx-auto max-w-sm"
+            view={view}
+          />
         ) : null}
         {track.kind === 'stalled' ? <FrameStalledNote /> : null}
         {control ? null : <FramePictureFloat pane={paneRef} device={device} />}

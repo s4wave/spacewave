@@ -468,6 +468,7 @@ export function SandboxViewer({
       onAction={handleAction}
       onSelectTab={handleSelectTab}
       onDismissChangedElsewhere={handleDismissChangedElsewhere}
+      onDismissActionError={() => setActionError('')}
     />
   )
 }

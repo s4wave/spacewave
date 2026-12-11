@@ -122,6 +122,7 @@ export function SandboxViewerDebug() {
         onAction={noop}
         onSelectTab={noop}
         onDismissChangedElsewhere={noop}
+        onDismissActionError={noop}
       />
     </div>
   )
