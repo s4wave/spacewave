@@ -47,6 +47,12 @@ func main() {
 		finish(boot.EnterDaemon(os.Args[2], len(os.Args) == 4))
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "enter-guestbridge" {
+		finish(boot.EnterGuestBridge(os.Args[2]))
+		return
+	}
+
+	// Dispatch standalone workload, benchmark, and trial subcommands.
 	if len(os.Args) == 2 && (os.Args[1] == "workload" || os.Args[1] == "workload-fail" || os.Args[1] == "workload-wait") {
 		finish(boot.RunWorkload(os.Args[1]))
 		return

@@ -27,7 +27,7 @@ func runGuestShell(
 	ctx context.Context,
 	requests <-chan os.Signal,
 	executable, root, terminal string,
-	daemonArgs, stageArgs []string,
+	daemonArgs, guestBridgeArgs, stageArgs []string,
 	ready <-chan struct{},
 	trial *trialRun,
 ) (stop Stop, joined bool, retErr error) {
@@ -79,6 +79,15 @@ func runGuestShell(
 		defer daemon.stop(children)
 	}
 
+	// Supervise the GuestBridge vsock server beside the shell and daemon so
+	// kvm-qemu hosts reach Exec and AttachTerminal without serial input.
+	var guestBridge *guestChild
+	if guestBridgeArgs != nil {
+		guestBridge = &guestChild{name: "GUESTBRIDGE", executable: executable, args: guestBridgeArgs, tty: tty}
+		guestBridge.start()
+		defer guestBridge.stop(children)
+	}
+
 	// The stager is the daemon's client, so it stops first. It starts at the
 	// first pass with stageC set.
 	var stager *guestChild
@@ -112,6 +121,10 @@ func runGuestShell(
 			}
 			if daemon.running(pid) {
 				daemon.exited(status)
+				continue
+			}
+			if guestBridge.running(pid) {
+				guestBridge.exited(status)
 				continue
 			}
 			if stager.running(pid) {
@@ -150,6 +163,8 @@ func runGuestShell(
 		case <-children:
 		case <-daemon.restartC():
 			daemon.restartDue()
+		case <-guestBridge.restartC():
+			guestBridge.restartDue()
 		case <-stageC():
 			stager.start()
 		case <-stager.restartC():

@@ -141,19 +141,22 @@ func dialVsock(ctx context.Context, cid, port uint32) (net.Conn, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "guestbridge: open AF_VSOCK socket")
 	}
-	remote := vsockAddr{cid: cid, port: port}
-	f := os.NewFile(uintptr(fd), remote.String())
 
-	// Start the non-blocking connect and wait for writability via the netpoller on EINPROGRESS.
+	// Start the non-blocking connect before registering with the netpoller so
+	// epoll never captures a stale unconnected socket state.
+	remote := vsockAddr{cid: cid, port: port}
 	sa := &unix.SockaddrVM{
 		CID:  cid,
 		Port: port,
 	}
 	connErr := unix.Connect(fd, sa)
 	if connErr != nil && !errors.Is(connErr, syscall.EINPROGRESS) {
-		_ = f.Close()
+		_ = unix.Close(fd)
 		return nil, errors.Wrapf(connErr, "guestbridge: connect vsock %d:%d", cid, port)
 	}
+
+	// Wrap the connecting descriptor in an os.File and wait for handshake completion.
+	f := os.NewFile(uintptr(fd), remote.String())
 	if errors.Is(connErr, syscall.EINPROGRESS) {
 		// Unblock the netpoller wait immediately if ctx cancels or expires.
 		stopCancel := context.AfterFunc(ctx, func() {
@@ -169,22 +172,30 @@ func dialVsock(ctx context.Context, cid, port uint32) (net.Conn, error) {
 			return nil, errors.Wrap(rawErr, "guestbridge: vsock syscall conn")
 		}
 		var connectErr error
+		polled := false
 		writeErr := raw.Write(func(u uintptr) bool {
-			// Retry connect until the kernel finishes the handshake, then read SO_ERROR.
-			err := unix.Connect(int(u), sa)
-			if errors.Is(err, syscall.EINPROGRESS) || errors.Is(err, syscall.EALREADY) {
-				return false
-			}
-			if err != nil && !errors.Is(err, syscall.EISCONN) {
-				connectErr = err
-				return true
-			}
+			// Check SO_ERROR first so an early ECONNRESET/ETIMEDOUT returns
+			// immediately instead of restarting connect on a closed vsock socket.
 			soErr, optErr := unix.GetsockoptInt(int(u), unix.SOL_SOCKET, unix.SO_ERROR)
 			if optErr != nil {
 				connectErr = optErr
-			} else if soErr != 0 {
-				connectErr = syscall.Errno(soErr)
+				return true
 			}
+			if soErr != 0 {
+				connectErr = syscall.Errno(soErr)
+				return true
+			}
+			if _, peerErr := unix.Getpeername(int(u)); peerErr == nil {
+				return true
+			} else if !errors.Is(peerErr, syscall.ENOTCONN) {
+				connectErr = peerErr
+				return true
+			}
+			if !polled {
+				polled = true
+				return false
+			}
+			connectErr = syscall.ECONNRESET
 			return true
 		})
 		stopCancel()

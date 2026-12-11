@@ -308,6 +308,13 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 		return PowerOff, err
 	}
 
+	// Start the in-guest GuestBridge vsock server when enabled on the kernel
+	// command line and packaged in the signed image.
+	guestBridgeArgs, err := bindGuestBridge(rootPath)
+	if err != nil {
+		return PowerOff, err
+	}
+
 	// A trial is accepted once its daemon is ready, or at once without one.
 	// A ready daemon may serve an os/system node, so the console then stages
 	// the node's release, once no trial is pending.
@@ -332,8 +339,25 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 	if err := context.Cause(runCtx); err != nil {
 		return PowerOff, err
 	}
-	stop, usersStopped, err = runGuestShell(runCtx, requests, executable, rootPath, terminal, daemonArgs, stage, ready, trial)
+	stop, usersStopped, err = runGuestShell(runCtx, requests, executable, rootPath, terminal, daemonArgs, guestBridgeArgs, stage, ready, trial)
 	return stop, errors.Join(err, context.Cause(runCtx))
+}
+
+// bindGuestBridge returns the enter-guestbridge bootstrap arguments when
+// SPACEWAVE_GUESTBRIDGE=1 is set and the signed image contains the binary.
+func bindGuestBridge(rootPath string) ([]string, error) {
+	// Start GuestBridge only when requested by the hypervisor kernel cmdline.
+	if os.Getenv("SPACEWAVE_GUESTBRIDGE") != "1" {
+		return nil, nil
+	}
+
+	// The signed image decides whether this guest carries spacewave-guestbridge.
+	if _, err := os.Lstat(filepath.Join(rootPath, guestBridgePath)); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return []string{"enter-guestbridge", rootPath}, nil
 }
 
 // bindDaemon binds the daemon's state directory and the card's grant over the
