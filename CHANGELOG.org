@@ -22,7 +22,9 @@ storage uses less CPU and memory and gives disk space back.
   (6c9b8f9d43, 3420129539, 1e2f6fa7ce).
 - Inspectors: the Space, account and object inspectors now show tabs in the
   header, each with titled settings sections, in place of the old accordion.
-  A tab loads only when you first open it (3a4977f1fb, be7a6bcf21).
+  The organization inspector follows the same pattern with Members, Billing,
+  Settings and, while its root is degraded, Recovery tabs. A tab loads only
+  when you first open it (3a4977f1fb, be7a6bcf21, 47d89e9303).
 - Desktop navigation: the desktop app's header has back and forward buttons
   (4e9e186258).
 - Migrate to the cloud: the transfer wizard now offers Migrate into a cloud
@@ -70,7 +72,8 @@ storage uses less CPU and memory and gives disk space back.
   confirm six matching emoji, and they link directly; other hosts say why
   pairing nearby is unavailable. The Computers list and device page show
   whether each device is linked directly nearby, over the LAN, through the
-  cloud, or offline (cc8d1c6841, f47724b003).
+  cloud, or offline. Plugins cannot start or answer nearby pairing
+  (cc8d1c6841, f47724b003, b5d531be60).
 - =spacewave plugin rollback= returns a Space plugin to its previous version
   (5158868ac6).
 
@@ -96,7 +99,14 @@ storage uses less CPU and memory and gives disk space back.
 - When part of the app fails to load, the page reloads once instead of showing
   an error that a retry cannot clear (269535b546).
 - Deleting a session from another tab or client returns this one to the
-  session list (43f9568e81).
+  session list, and a newly created account stays open while the session
+  list catches up (43f9568e81, 24f67272ee).
+- When Spacewave starts slowly, the page connects on its own once the app is
+  ready instead of showing "Failed to load" until you press Retry
+  (e61fc8ad91).
+- Opening an object link in a new tab opens it as a new shell tab beside the
+  current one, and buttons inside the git viewers no longer leave the
+  repository (192797d70e, 5fd31a2503).
 - Creating a secret in a cloud Space no longer fails (2aff2e6703).
 - A plugin that hangs at start falls back to its previous version instead of
   hanging the app (5158868ac6, adf3d9f30b, 91b2baf529).
@@ -149,6 +159,14 @@ storage uses less CPU and memory and gives disk space back.
 - The primary color is darker so white text on it is easier to read, and the
   sign-in, panel header and breadcrumb styling is tidied (8263bb2256,
   6e86027bb5, 2a03f37e84, 35458cfaea).
+- Sync status says when a Space copy is waiting for a device that holds its
+  latest changes, and the sync settings list each other device in one calm
+  row with readable upload and download rates (ada54f66c5, c3454c09f5,
+  6ad2035639).
+- The Space inspector's Objects tab fills the panel, and the object tree and
+  bottom bar mark the object that is open (0f31f03892).
+- Notes are Markdown only for now: the New Org note button and Org note
+  editing are removed, and an =.org= file opens as plain text (ba0491ccfd).
 
 * v0.57.33
 <2026-12-05 Sat>
