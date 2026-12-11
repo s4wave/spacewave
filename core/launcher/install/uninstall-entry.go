@@ -3,6 +3,7 @@ package launcher_install
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 // formatProductVersion formats the two halves of a fixed product version. The
@@ -19,11 +20,12 @@ func formatProductVersion(ms, ls uint32) (string, bool) {
 	}
 
 	// Join the parts with dots.
-	version := strconv.FormatUint(uint64(parts[0]), 10)
+	var version strings.Builder
+	version.WriteString(strconv.FormatUint(uint64(parts[0]), 10))
 	for _, part := range parts[1:] {
-		version += "." + strconv.FormatUint(uint64(part), 10)
+		version.WriteString("." + strconv.FormatUint(uint64(part), 10))
 	}
-	return version, true
+	return version.String(), true
 }
 
 // installSizeKB returns the combined size of the files at paths in
