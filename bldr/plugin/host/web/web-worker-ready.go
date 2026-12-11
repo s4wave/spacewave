@@ -17,9 +17,11 @@ import (
 // starting correctly.
 const webWorkerReadyTimeout = time.Minute * 5
 
-// waitForWebWorkerReady waits until the web worker becomes ready or closes,
-// retrying transient startup failures.
-func waitForWebWorkerReady(ctx context.Context, docStatusCtr *ccontainer.CContainer[*web_document.WebDocumentStatus], webWorkerID string) error {
+// waitForWebWorkerReady waits until the web worker creation attempt named by
+// webWorkerID and generation becomes ready or closes, retrying transient
+// startup failures. Statuses of other generations under the same worker ID,
+// such as the deletion record of the attempt this one replaced, are ignored.
+func waitForWebWorkerReady(ctx context.Context, docStatusCtr *ccontainer.CContainer[*web_document.WebDocumentStatus], webWorkerID, generation string) error {
 	var docStatus *web_document.WebDocumentStatus
 	for {
 		nextDocStatus, err := docStatusCtr.WaitValueChange(ctx, docStatus, nil)
@@ -32,7 +34,7 @@ func waitForWebWorkerReady(ctx context.Context, docStatusCtr *ccontainer.CContai
 		}
 
 		for _, worker := range docStatus.GetWebWorkers() {
-			if worker.GetId() != webWorkerID {
+			if worker.GetId() != webWorkerID || worker.GetGeneration() != generation {
 				continue
 			}
 			switch worker.GetGenerationState() {
@@ -69,10 +71,15 @@ func waitForCreatedWebWorkerReady(ctx context.Context, docStatusCtr *ccontainer.
 
 // waitForCreatedWebWorkerReadyWithTimeout waits for a created web worker to
 // become ready, removing and reporting the worker on retryable failure.
-func waitForCreatedWebWorkerReadyWithTimeout(ctx context.Context, docStatusCtr *ccontainer.CContainer[*web_document.WebDocumentStatus], worker web_worker.WebWorker, timeout time.Duration) (bool, error) {
+func waitForCreatedWebWorkerReadyWithTimeout(
+	ctx context.Context,
+	docStatusCtr *ccontainer.CContainer[*web_document.WebDocumentStatus],
+	worker web_worker.WebWorker,
+	timeout time.Duration,
+) (bool, error) {
 	readyCtx, readyCtxCancel := context.WithTimeout(ctx, timeout)
 	defer readyCtxCancel()
-	if err := waitForWebWorkerReady(readyCtx, docStatusCtr, worker.GetId()); err != nil {
+	if err := waitForWebWorkerReady(readyCtx, docStatusCtr, worker.GetId(), worker.GetGeneration()); err != nil {
 		if ctx.Err() != nil {
 			return false, context.Canceled
 		}
@@ -134,6 +141,7 @@ type webWorkerFailureErr struct {
 	message string
 }
 
+// Error returns the failure message.
 func (e *webWorkerFailureErr) Error() string {
 	return e.message
 }
@@ -143,6 +151,7 @@ type webWorkerStartupRetryErr struct {
 	message string
 }
 
+// Error returns the retryable failure message.
 func (e *webWorkerStartupRetryErr) Error() string {
 	return e.message
 }

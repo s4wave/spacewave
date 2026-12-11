@@ -258,6 +258,9 @@ func (h *WebHost) ExecutePlugin(
 	var rpcReadyPublished bool
 	var cmtx csync.Mutex
 
+	// workerAttempt counts CreateWebWorker calls; guarded by cmtx.
+	var workerAttempt int
+
 	// Create the web worker on each document.
 	var webDocumentsKeyed *keyed.Keyed[string, struct{}]
 	wakeOtherWebDocs := func(otherThanDoc string) {
@@ -307,13 +310,15 @@ func (h *WebHost) ExecutePlugin(
 			workerMode = web_document.WebWorkerMode_WORKER_MODE_DEDICATED
 		}
 
-		// Create the web worker on the document and handle creation failures.
+		// Create the web worker on the document under a fresh attempt
+		// generation and handle creation failures.
+		workerAttempt++
 		createdWorker, err := doc.CreateWebWorker(ctx, &web_document.CreateWebWorkerRequest{
 			Id:         pluginWebWorkerID,
 			Path:       pluginWebWorkerPath,
 			WorkerMode: workerMode,
 			InitData:   pluginStartInfoBin,
-			Generation: pluginInstanceID,
+			Generation: workerAttemptGeneration(pluginInstanceID, workerAttempt),
 		})
 		if err != nil {
 			workerOwner.observeCreateFailed(webDocumentID)
@@ -453,7 +458,7 @@ func (h *WebHost) ExecutePlugin(
 				if worker.GetDeleted() {
 					continue
 				}
-				if worker.GetId() == pluginWebWorkerID && worker.GetGeneration() == pluginInstanceID {
+				if worker.GetId() == pluginWebWorkerID && ownsWorkerGeneration(pluginInstanceID, worker.GetGeneration()) {
 					workerInstance = worker
 					break
 				}

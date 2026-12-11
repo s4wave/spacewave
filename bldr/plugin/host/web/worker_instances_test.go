@@ -48,8 +48,9 @@ func newSweepTestDoc(workers ...*sweepTestWorker) *sweepTestDoc {
 
 const (
 	sweepTestPluginWorkerID = "plugin/spacewave-sql/space/local/acct/so1"
-	sweepTestOwnGeneration  = "exec-new"
-	sweepTestOldGeneration  = "exec-old"
+	sweepTestExecutionID    = "execnew"
+	sweepTestOwnGeneration  = "execnew/1"
+	sweepTestOldGeneration  = "execold/1"
 )
 
 // TestTrackingStartupKeepsReadyOwnGenerationWorker fails without the
@@ -71,7 +72,7 @@ func TestTrackingStartupKeepsReadyOwnGenerationWorker(t *testing.T) {
 	got, err := removeStaleWebWorkerInstances(
 		context.Background(), doc,
 		logrus.WithField("test", t.Name()),
-		"runtime-1", sweepTestPluginWorkerID, sweepTestOwnGeneration,
+		"runtime-1", sweepTestPluginWorkerID, sweepTestExecutionID,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestTrackingStartupReclaimsStalePredecessor(t *testing.T) {
 	got, err := removeStaleWebWorkerInstances(
 		context.Background(), doc,
 		logrus.WithField("test", t.Name()),
-		"runtime-1", sweepTestPluginWorkerID, sweepTestOwnGeneration,
+		"runtime-1", sweepTestPluginWorkerID, sweepTestExecutionID,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestExecutionCleanupRemovesOnlyOwnGeneration(t *testing.T) {
 	if _, err := removeOwnWebWorkerInstances(
 		context.Background(), newSweepTestDoc(own),
 		logrus.WithField("test", t.Name()),
-		"runtime-1", sweepTestPluginWorkerID, sweepTestOwnGeneration,
+		"runtime-1", sweepTestPluginWorkerID, sweepTestExecutionID,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestExecutionCleanupRemovesOnlyOwnGeneration(t *testing.T) {
 	got, err := removeOwnWebWorkerInstances(
 		context.Background(), newSweepTestDoc(foreign),
 		logrus.WithField("test", t.Name()),
-		"runtime-1", sweepTestPluginWorkerID, sweepTestOwnGeneration,
+		"runtime-1", sweepTestPluginWorkerID, sweepTestExecutionID,
 	)
 	if err != nil {
 		t.Fatal(err)

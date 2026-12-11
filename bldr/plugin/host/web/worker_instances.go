@@ -3,6 +3,8 @@ package plugin_host_web
 import (
 	"context"
 	"maps"
+	"strconv"
+	"strings"
 
 	web_worker "github.com/s4wave/spacewave/bldr/web/worker"
 	"github.com/sirupsen/logrus"
@@ -14,6 +16,21 @@ type workerListingDoc interface {
 	GetWebDocumentUuid() string
 	// GetWebWorkers returns the current snapshot of active WebWorkers.
 	GetWebWorkers(ctx context.Context) (map[string]web_worker.WebWorker, error)
+}
+
+// workerAttemptGeneration names one worker creation attempt of a plugin
+// execution. Every CreateWebWorker call gets its own generation so the
+// document status of one attempt, including the deletion record a removed
+// attempt leaves behind, never reads as the status of a later attempt.
+func workerAttemptGeneration(executionID string, attempt int) string {
+	return executionID + "/" + strconv.Itoa(attempt)
+}
+
+// ownsWorkerGeneration reports whether generation names a creation attempt of
+// the execution executionID. Execution IDs are alphanumeric, so the separator
+// keeps one execution's prefix from matching another's.
+func ownsWorkerGeneration(executionID, generation string) bool {
+	return strings.HasPrefix(generation, executionID+"/")
 }
 
 // removeWebWorkerInstances removes web workers matching the plugin worker ID
@@ -62,8 +79,8 @@ func removeWebWorkerInstances(
 }
 
 // removeStaleWebWorkerInstances removes workers left by previous executions of
-// the plugin. Workers carrying ownGeneration belong to this execution and are
-// never removed. Every other generation is a stale predecessor under the
+// the plugin. Workers whose generation executionID owns belong to this
+// execution and are never removed. Every other generation is a stale predecessor under the
 // scheduler's single-execution-per-plugin contract, including workers left
 // behind when a previous execution crashed without cleanup.
 func removeStaleWebWorkerInstances(
@@ -72,15 +89,16 @@ func removeStaleWebWorkerInstances(
 	le *logrus.Entry,
 	webRuntimeID string,
 	pluginWebWorkerID string,
-	ownGeneration string,
+	executionID string,
 ) (map[string]web_worker.WebWorker, error) {
 	return removeWebWorkerInstances(
 		ctx, doc, le, webRuntimeID, pluginWebWorkerID,
-		func(generation string) bool { return generation != ownGeneration },
+		func(generation string) bool { return !ownsWorkerGeneration(executionID, generation) },
 	)
 }
 
-// removeOwnWebWorkerInstances removes only the workers this execution created.
+// removeOwnWebWorkerInstances removes only the workers this execution created,
+// across all of its creation attempts.
 // It runs when the execution exits so no instance of its generation survives.
 func removeOwnWebWorkerInstances(
 	ctx context.Context,
@@ -88,10 +106,10 @@ func removeOwnWebWorkerInstances(
 	le *logrus.Entry,
 	webRuntimeID string,
 	pluginWebWorkerID string,
-	ownGeneration string,
+	executionID string,
 ) (map[string]web_worker.WebWorker, error) {
 	return removeWebWorkerInstances(
 		ctx, doc, le, webRuntimeID, pluginWebWorkerID,
-		func(generation string) bool { return generation == ownGeneration },
+		func(generation string) bool { return ownsWorkerGeneration(executionID, generation) },
 	)
 }

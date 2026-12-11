@@ -19,7 +19,7 @@ func TestWaitForWebWorkerReadyReturnsWhenReady(t *testing.T) {
 		}},
 	})
 
-	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test"); err != nil {
+	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -33,7 +33,7 @@ func TestWaitForWebWorkerReadyReturnsWhenWorkerDeleted(t *testing.T) {
 		}},
 	})
 
-	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test"); err == nil {
+	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", ""); err == nil {
 		t.Fatal("expected deleted worker error")
 	}
 }
@@ -51,7 +51,7 @@ func TestWaitForWebWorkerReadyReturnsWhenWorkerFailed(t *testing.T) {
 	})
 
 	// Wait for readiness and check the failure error and its classification.
-	err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test")
+	err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", "")
 	if err == nil {
 		t.Fatal("expected failed worker error")
 	}
@@ -113,7 +113,7 @@ func TestWaitForWebWorkerReadyConsumesGenerationState(t *testing.T) {
 			})
 
 			// Check the readiness error and its failure classification.
-			err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test")
+			err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", "")
 			if err == nil {
 				t.Fatal("expected generation state error")
 			}
@@ -136,7 +136,7 @@ func TestWaitForWebWorkerReadyReturnsForCapabilityReadyGeneration(t *testing.T) 
 		}},
 	})
 
-	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test"); err != nil {
+	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -145,7 +145,7 @@ func TestWaitForWebWorkerReadyReturnsWhenDocumentClosed(t *testing.T) {
 	ctr := ccontainer.NewCContainer[*web_document.WebDocumentStatus](nil)
 	ctr.SetValue(&web_document.WebDocumentStatus{Closed: true})
 
-	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test"); err == nil {
+	if err := waitForWebWorkerReady(context.Background(), ctr, "plugin/test", ""); err == nil {
 		t.Fatal("expected closed document error")
 	}
 }
@@ -326,8 +326,77 @@ func TestWaitForCreatedWebWorkerReadyReturnsWorkerFailureWithoutRemovingWorker(t
 	}
 }
 
+// TestWaitForWebWorkerReadyIgnoresReplacedAttemptDeletion fails when the
+// ready wait matches statuses by worker ID alone: the deletion record of the
+// attempt this one replaced reads as the new worker's removal, and the host
+// removes the new worker milliseconds after creating it.
+func TestWaitForWebWorkerReadyIgnoresReplacedAttemptDeletion(t *testing.T) {
+	// Publish the replaced attempt's deletion record beside the new attempt.
+	const id = "plugin/test"
+	prev := workerAttemptGeneration("exec", 1)
+	next := workerAttemptGeneration("exec", 2)
+	ctr := ccontainer.NewCContainerVT[*web_document.WebDocumentStatus](nil)
+	ctr.SetValue(&web_document.WebDocumentStatus{
+		WebWorkers: []*web_document.WebWorkerStatus{
+			{
+				Id:              id,
+				Generation:      next,
+				GenerationState: web_document.WebWorkerGenerationState_WEB_WORKER_GENERATION_STATE_STARTUP_RUNNING,
+			},
+			{
+				Id:              id,
+				Generation:      prev,
+				Deleted:         true,
+				GenerationState: web_document.WebWorkerGenerationState_WEB_WORKER_GENERATION_STATE_NORMAL_STOP,
+			},
+		},
+	})
+
+	// Wait for the new attempt: only its own status may end the wait, so the
+	// wait runs until the deadline instead of returning a removal.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := waitForWebWorkerReady(ctx, ctr, id, next)
+	if err == nil || ctx.Err() == nil {
+		t.Fatalf("replaced attempt's deletion ended the new attempt's wait: %v", err)
+	}
+}
+
+// TestWorkerAttemptDeletionStatusesDiffer fails when every attempt of an
+// execution shares one generation: the deletion snapshots of two removed
+// attempts compare equal under the document's VT-equal status container, so
+// the tracker waiting for the next status never wakes to create a third.
+func TestWorkerAttemptDeletionStatusesDiffer(t *testing.T) {
+	deleted := func(attempt int) *web_document.WebDocumentStatus {
+		return &web_document.WebDocumentStatus{
+			WebWorkers: []*web_document.WebWorkerStatus{{
+				Id:              "plugin/test",
+				Generation:      workerAttemptGeneration("exec", attempt),
+				Deleted:         true,
+				GenerationState: web_document.WebWorkerGenerationState_WEB_WORKER_GENERATION_STATE_NORMAL_STOP,
+			}},
+		}
+	}
+	ctr := ccontainer.NewCContainerVT[*web_document.WebDocumentStatus](nil)
+	first := deleted(1)
+	ctr.SetValue(first)
+	ctr.SetValue(deleted(2))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := ctr.WaitValueChange(ctx, first, nil); err != nil {
+		t.Fatalf("second attempt's deletion did not wake the tracker: %v", err)
+	}
+	if !ownsWorkerGeneration("exec", workerAttemptGeneration("exec", 2)) {
+		t.Fatal("execution does not own its attempt generation")
+	}
+	if ownsWorkerGeneration("exec", workerAttemptGeneration("exec1", 1)) {
+		t.Fatal("execution owns another execution's attempt generation")
+	}
+}
+
 type testWebWorker struct {
 	id      string
+	gen     string
 	removed bool
 }
 
@@ -340,7 +409,7 @@ func (w *testWebWorker) GetDocumentId() string {
 }
 
 func (w *testWebWorker) GetGeneration() string {
-	return ""
+	return w.gen
 }
 
 func (w *testWebWorker) GetShared() bool {
