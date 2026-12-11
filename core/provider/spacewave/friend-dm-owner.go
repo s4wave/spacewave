@@ -69,22 +69,25 @@ func (a *ProviderAccount) OpenFriendDM(
 		if bootstrap.OwnerAccountId != localAccountID {
 			return nil, errors.New("friend dm is not ready and caller is not owner")
 		}
+		stateData, err := buildInitialWorldStateData(true)
+		if err != nil {
+			return nil, err
+		}
 		state, err := buildStandaloneSpaceInitState(
-			ctx,
-			cli,
 			a.GetLogger(),
 			localAccountID,
 			"",
 			bootstrap.SharedObjectId,
 			priv,
 			buildStandaloneSpaceInitStepFactorySet(),
-			true,
+			stateData,
 			bootstrap.Accounts,
+			sealFriendDmRecovery(bootstrap.Accounts),
 		)
 		if err != nil {
 			return nil, errors.Wrap(err, "build friend dm initial state")
 		}
-		configState, checkpointState, err := marshalFriendDmInitialState(state)
+		configState, checkpointState, err := marshalInitialState(state)
 		if err != nil {
 			return nil, errors.Wrap(err, "marshal friend dm initial state")
 		}

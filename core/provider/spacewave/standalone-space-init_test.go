@@ -43,17 +43,20 @@ func TestBuildFriendDmInitialStateIncludesBilateralRecovery(t *testing.T) {
 	}
 
 	// Build the friend DM initial state owned by alice.
+	stateData, err := buildInitialWorldStateData(true)
+	if err != nil {
+		t.Fatalf("build initial world state: %v", err)
+	}
 	state, err := buildStandaloneSpaceInitState(
-		context.Background(),
-		nil,
 		logrus.New().WithField("test", "friend-dm"),
 		"acct-a",
 		"",
 		"friend-dm-so",
 		localPriv,
 		buildStandaloneSpaceInitStepFactorySet(),
-		true,
+		stateData,
 		accounts,
+		sealFriendDmRecovery(accounts),
 	)
 	if err != nil {
 		t.Fatalf("build friend dm state: %v", err)
@@ -129,7 +132,7 @@ func TestBuildFriendDmInitialStateIncludesBilateralRecovery(t *testing.T) {
 	}
 
 	// Check the config and checkpoint request wrappers.
-	configData, checkpointData, err := marshalFriendDmInitialState(state)
+	configData, checkpointData, err := marshalInitialState(state)
 	if err != nil {
 		t.Fatalf("marshal friend dm wrappers: %v", err)
 	}

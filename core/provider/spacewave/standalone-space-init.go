@@ -9,6 +9,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
@@ -171,18 +172,22 @@ func initializeCloudSharedObjectState(
 	sfs *block_transform.StepFactorySet,
 	seedWorldHead bool,
 ) error {
-	// Build the signed standalone initialization state.
+	// Build the signed standalone initialization state, sealing recovery
+	// envelopes to the keys the Space route lists for its readers.
+	stateData, err := buildInitialWorldStateData(seedWorldHead)
+	if err != nil {
+		return err
+	}
 	state, err := buildStandaloneSpaceInitState(
-		ctx,
-		cli,
 		le,
 		accountID,
 		username,
 		sharedObjectID,
 		localPriv,
 		sfs,
-		seedWorldHead,
+		stateData,
 		nil,
+		sealSpaceRouteRecovery(ctx, cli, sharedObjectID, accountID),
 	)
 	if err != nil {
 		return err
@@ -205,6 +210,75 @@ func initializeCloudSharedObjectState(
 		return errors.Wrap(err, "post genesis checkpoint")
 	}
 	return nil
+}
+
+// recoverySealer seals the grant material of a new Space's first key epoch to
+// the recovery keys of each entity cfg lets read the Space.
+type recoverySealer func(
+	cfg *sobject.SharedObjectConfig,
+	keyEpoch uint64,
+	grantInner *sobject.SOGrantInner,
+) ([]*sobject.SOEntityRecoveryEnvelope, error)
+
+// sealSpaceRouteRecovery seals to the keys the cloud lists for the readers of
+// the existing Space sharedObjectID. The cloud lists them only to a
+// participant, so the Space must exist. An owner account with no recovery
+// keypairs yet gets no envelope.
+func sealSpaceRouteRecovery(ctx context.Context, cli *SessionClient, sharedObjectID, accountID string) recoverySealer {
+	return func(cfg *sobject.SharedObjectConfig, keyEpoch uint64, grantInner *sobject.SOGrantInner) ([]*sobject.SOEntityRecoveryEnvelope, error) {
+		envs, err := buildSORecoveryEnvelopes(ctx, cli, sharedObjectID, cfg, keyEpoch, grantInner)
+		var missingErr *missingRecoveryKeypairsError
+		if errors.As(err, &missingErr) && missingErr.entityID == accountID {
+			return nil, nil
+		}
+		return envs, err
+	}
+}
+
+// sealAccountRecovery seals to the account's own recovery keys, keypairs,
+// for a Space that names only the account as a reader and does not exist yet.
+// An account with no recovery keypairs yet gets no envelope.
+func sealAccountRecovery(accountID string, keypairs []*session.EntityKeypair) recoverySealer {
+	return func(cfg *sobject.SharedObjectConfig, keyEpoch uint64, grantInner *sobject.SOGrantInner) ([]*sobject.SOEntityRecoveryEnvelope, error) {
+		// Require a config that names only the account as a reader.
+		roles := listReadableEntityRoles(cfg)
+		for entityID := range roles {
+			if entityID != accountID {
+				return nil, errors.Errorf("genesis names entity %s besides the account", entityID)
+			}
+		}
+		pubs, err := pubKeysFromEntityKeypairs(keypairs)
+		if err != nil {
+			return nil, errors.Wrap(err, "extract account pubkey")
+		}
+		if len(roles) == 0 || len(pubs) == 0 {
+			return nil, nil
+		}
+
+		// Seal the grant to the account's keys.
+		env, err := sobject.BuildSOEntityRecoveryEnvelope(
+			accountID,
+			keyEpoch,
+			cfg,
+			&sobject.SOEntityRecoveryMaterial{
+				EntityId:   accountID,
+				Role:       roles[accountID],
+				GrantInner: grantInner.CloneVT(),
+			},
+			pubs,
+		)
+		if err != nil {
+			return nil, errors.Wrapf(err, "build recovery envelope: %s", accountID)
+		}
+		return []*sobject.SOEntityRecoveryEnvelope{env}, nil
+	}
+}
+
+// sealFriendDmRecovery seals to each friend DM account's recovery keys.
+func sealFriendDmRecovery(accounts []*api.FriendDmAccount) recoverySealer {
+	return func(cfg *sobject.SharedObjectConfig, keyEpoch uint64, grantInner *sobject.SOGrantInner) ([]*sobject.SOEntityRecoveryEnvelope, error) {
+		return buildFriendDmRecoveryEnvelopes(accounts, cfg, keyEpoch, grantInner)
+	}
 }
 
 // standaloneSpaceInitState is the signed initial state of a new shared object.
@@ -390,13 +464,14 @@ func buildFriendDmRecoveryEnvelopes(
 	return envelopes, nil
 }
 
-// marshalFriendDmInitialState encodes the genesis config and checkpoint requests.
-func marshalFriendDmInitialState(
+// marshalInitialState encodes the genesis config and checkpoint requests of a
+// create-with-state request.
+func marshalInitialState(
 	state *standaloneSpaceInitState,
 ) ([]byte, []byte, error) {
 	// Encode the config and checkpoint request wrappers.
 	if state == nil || state.keyEpoch == nil || state.checkpoint == nil {
-		return nil, nil, errors.New("friend dm initial state is incomplete")
+		return nil, nil, errors.New("initial state is incomplete")
 	}
 	configData, err := (&api.PostConfigStateRequest{
 		ConfigChange:      state.configData,
@@ -404,27 +479,29 @@ func marshalFriendDmInitialState(
 		RecoveryEnvelopes: state.recoveryEnvelopes,
 	}).MarshalVT()
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "marshal friend dm config state")
+		return nil, nil, errors.Wrap(err, "marshal initial config state")
 	}
 	checkpointData, err := (&api.PostCheckpointRequest{Checkpoint: state.checkpoint}).MarshalVT()
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "marshal friend dm checkpoint state")
+		return nil, nil, errors.Wrap(err, "marshal initial checkpoint state")
 	}
 	return configData, checkpointData, nil
 }
 
-// buildStandaloneSpaceInitState builds the signed genesis state and participant grants.
+// buildStandaloneSpaceInitState builds the signed genesis state and participant
+// grants of a new Space whose checkpoint holds the encoded World stateData, nil
+// for none. friendAccounts lists a friend DM's accounts, empty for a
+// single-owner Space. seal seals the grant to the readers' recovery keys.
 func buildStandaloneSpaceInitState(
-	ctx context.Context,
-	cli *SessionClient,
 	le *logrus.Entry,
 	accountID string,
 	username string,
 	sharedObjectID string,
 	localPriv crypto.PrivKey,
 	sfs *block_transform.StepFactorySet,
-	seedWorldHead bool,
+	stateData []byte,
 	friendAccounts []*api.FriendDmAccount,
+	seal recoverySealer,
 ) (*standaloneSpaceInitState, error) {
 	// Create the object's encryption transform and grant secret.
 	localPeerID, err := peer.IDFromPrivateKey(localPriv)
@@ -498,42 +575,13 @@ func buildStandaloneSpaceInitState(
 	genesisConfig.ConfigChainSeqno = genesisEntry.GetConfigSeqno()
 	genesisConfig.ConfigChainHash = genesisHash
 
-	// Build recovery envelopes, skipping an owner that has no recovery keypairs.
-	var recoveryEnvelopes []*sobject.SOEntityRecoveryEnvelope
-	if len(friendAccounts) > 0 {
-		recoveryEnvelopes, err = buildFriendDmRecoveryEnvelopes(
-			friendAccounts,
-			genesisConfig,
-			epoch.GetEpoch(),
-			grantInner,
-		)
-	} else {
-		recoveryEnvelopes, err = buildSORecoveryEnvelopes(
-			ctx,
-			cli,
-			sharedObjectID,
-			genesisConfig,
-			epoch.GetEpoch(),
-			grantInner,
-		)
-		if err != nil {
-			var missingErr *missingRecoveryKeypairsError
-			if !errors.As(err, &missingErr) || missingErr.entityID != accountID {
-				return nil, errors.Wrap(err, "build recovery envelopes")
-			}
-			recoveryEnvelopes = nil
-			err = nil
-		}
-	}
+	// Seal the grant to the readers' recovery keys.
+	recoveryEnvelopes, err := seal(genesisConfig, epoch.GetEpoch(), grantInner)
 	if err != nil {
-		return nil, errors.Wrap(err, "build friend dm recovery envelopes")
+		return nil, errors.Wrap(err, "build recovery envelopes")
 	}
 
 	// Sign the genesis checkpoint holding the encrypted initial World state.
-	stateData, err := buildInitialWorldStateData(seedWorldHead)
-	if err != nil {
-		return nil, err
-	}
 	if len(stateData) != 0 {
 		stateData, err = soTransform.EncodeBlock(stateData)
 		if err != nil {

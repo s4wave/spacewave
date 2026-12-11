@@ -340,6 +340,28 @@ func (c *SessionClient) PostCheckpoint(ctx context.Context, soID string, checkpo
 	return errors.Wrap(err, "post checkpoint")
 }
 
+// GetTransferOrigin reads the transfer origin the cloud stores with a shared
+// object, its written head, and whether nothing changed the object since that
+// write. Only the object's managers read it; others get 403. An object with no
+// stored origin answers 404 or an empty origin.
+func (c *SessionClient) GetTransferOrigin(ctx context.Context, soID string) (*api.GetTransferOriginResponse, error) {
+	var resp api.GetTransferOriginResponse
+	if err := c.getMessage(ctx, path.Join("/api/sobject", soID, "transfer-origin"), &resp, SeedReasonColdSeed); err != nil {
+		return nil, errors.Wrap(err, "get transfer origin")
+	}
+	return &resp, nil
+}
+
+// PostTransferCheckpoint posts a transfer's checkpoint over the shared object
+// it wrote and stores origin with it. The cloud takes it only while the
+// object's written head equals expected, and otherwise answers 409.
+func (c *SessionClient) PostTransferCheckpoint(ctx context.Context, soID string, checkpoint *sobject.SOCheckpoint, expected, origin []byte) error {
+	var resp api.SubmitCheckpointResponse
+	req := &api.PostCheckpointRequest{Checkpoint: checkpoint, ExpectedWrittenHead: expected, TransferOrigin: origin}
+	err := c.postMessage(ctx, path.Join("/api/sobject", soID, "checkpoint"), req, &resp, SeedReasonMutation)
+	return errors.Wrap(err, "post transfer checkpoint")
+}
+
 // PostClientErrorReport submits a best-effort diagnostic report for a client-side failure.
 func (c *SessionClient) PostClientErrorReport(
 	ctx context.Context,
