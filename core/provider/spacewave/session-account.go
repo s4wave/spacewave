@@ -3,6 +3,7 @@ package provider_spacewave
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/aperturerobotics/util/keyed"
@@ -13,6 +14,11 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
+
+// sessionAccountTimeout bounds each cloud request of a session-only account,
+// whole body included, so a stalled cloud fails the request instead of
+// holding its caller.
+const sessionAccountTimeout = 2 * time.Minute
 
 // NewSessionAccount returns the account accountID as reached through the
 // cloud at endpoint with the session key priv. It is the entry point for a
@@ -39,7 +45,8 @@ func NewSessionAccount(le *logrus.Entry, endpoint, accountID string, priv crypto
 		soListCtr: ccontainer.NewCContainer[*sobject.SharedObjectList](nil),
 	}
 	signer := newSessionSigner("", pid, 0, priv, nil)
-	acc.sessionClient = newSessionClientFromSigner(http.DefaultClient, endpoint, DefaultSigningEnvPrefix, signer, &acc.recoveryKeypairs)
+	cli := &http.Client{Transport: prov.httpCli.Transport, Timeout: sessionAccountTimeout}
+	acc.sessionClient = newSessionClientFromSigner(cli, endpoint, DefaultSigningEnvPrefix, signer, &acc.recoveryKeypairs)
 	acc.sobjects = keyed.NewKeyedRefCountWithLogger(acc.buildSharedObjectTracker, le)
 	acc.gcCleanupRunner = provider_gccleanup.NewRunner(
 		le.WithField("component", "gc-cleanup-runner"),
