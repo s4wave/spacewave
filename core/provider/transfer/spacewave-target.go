@@ -1,7 +1,6 @@
 package provider_transfer
 
 import (
-	"bytes"
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -15,7 +14,26 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// SpacewaveTransferTarget implements TransferTarget for a spacewave cloud account.
+// SpacewaveTransferTarget implements TransferTarget for a spacewave cloud
+// account. The cloud stores each transfer write's origin with the Space's
+// written head, the head after that write, which every later change to the
+// Space moves: an operation, a checkpoint, a key epoch or a membership change.
+// The target keeps three invariants:
+//
+//   - A target reports written only for a Space whose cloud state is still
+//     the one this source wrote, at the head it recorded.
+//   - A re-sync applies only when the cloud head still equals the recorded
+//     written head.
+//   - Nothing deletes a source Space unless the target, asked again, reports
+//     it written.
+//
+// The first holds because ReadSharedObject reports TargetHoldsWritten only
+// for this source's stored origin while the cloud reports the Space
+// unchanged since that write, and fails closed to TargetHoldsNoOrigin when
+// the cloud stores no origin. The second holds because the cloud takes a
+// re-sync only with an expected written head equal to its own. The third
+// holds because the transfer's cleanup re-reads the Space through
+// ReadSharedObject before each delete.
 type SpacewaveTransferTarget struct {
 	// account is the provider account behind this endpoint.
 	account *provider_spacewave.ProviderAccount
@@ -25,6 +43,9 @@ type SpacewaveTransferTarget struct {
 	accountID string
 	// b mounts the target session object store during identity migration.
 	b bus.Bus
+	// noOrigin selects the target that neither reads nor writes the cloud
+	// origin; see cloudOriginOff.
+	noOrigin bool
 }
 
 // NewSpacewaveTransferTarget creates a new SpacewaveTransferTarget.
@@ -38,6 +59,7 @@ func NewSpacewaveTransferTarget(
 		providerID: providerID,
 		accountID:  accountID,
 		b:          b,
+		noOrigin:   cloudOriginOff(),
 	}
 }
 
@@ -86,12 +108,28 @@ func (t *SpacewaveTransferTarget) GetBlockStore(ctx context.Context, ref *sobjec
 	return bs, rel, nil
 }
 
-// ReadSharedObject reads what the cloud holds under sharedObjectID. The
-// cloud records no origin, so a configured Space counts as written only when
-// its World is the source's current one, which needs no write. Any other
-// configured Space has no origin to identify its source, and the transfer
-// never writes that Space. A listed Space with no config is arriving, since
-// a write to that Space loses nothing and the cloud refuses a second genesis.
+// cloudCreate is the Expect of a Space the cloud does not list: the write
+// creates it with its state and origin in one request, which the cloud
+// refuses with 409 once it lists the id with other state.
+type cloudCreate struct {
+	// meta is the source's metadata for the Space.
+	meta *sobject.SharedObjectMeta
+}
+
+// cloudResync is the Expect of a Space this source wrote and nothing changed
+// since: the write is a checkpoint the cloud takes only while the Space's
+// written head is still head.
+type cloudResync struct {
+	// head is the written head the cloud reported with the origin.
+	head []byte
+}
+
+// ReadSharedObject reads what the cloud holds under sharedObjectID. A Space
+// the cloud stores this source's origin for, unchanged since that write, is
+// written at the origin's source head. A Space with another source's origin,
+// changed since, or that only its managers may read, is another's. A Space
+// with no stored origin, as an older client or a cloud without origins
+// writes, holds no origin and is never written.
 func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logrus.Entry, sharedObjectID string, origin *TransferOrigin) (*TargetSpace, error) {
 	// Read the account's list of Spaces.
 	ctr, rel, err := t.account.AccessSharedObjectList(ctx, nil)
@@ -117,151 +155,95 @@ func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logr
 		return &TargetSpace{Holds: TargetHoldsNothing}, nil
 	case entry.GetSource() == "shared":
 		return &TargetSpace{Holds: TargetHoldsShared}, nil
+	case t.noOrigin:
+		return t.readNoOrigin(ctx, le, entry.GetRef(), origin)
 	}
 
-	// A Space with no config is still arriving.
-	configured, err := t.configured(ctx, sharedObjectID)
-	if err != nil {
+	// Read the stored origin. Only a manager reads it, and a Space with no
+	// origin answers 404 or an empty one.
+	stored, err := t.account.GetTransferOrigin(ctx, sharedObjectID)
+	switch {
+	case provider_spacewave.IsCloudErrorStatus(err, 403):
+		return &TargetSpace{Holds: TargetHoldsOther}, nil
+	case provider_spacewave.IsCloudErrorStatus(err, 404):
+		return &TargetSpace{Holds: TargetHoldsNoOrigin}, nil
+	case err != nil:
 		return nil, err
-	}
-	if !configured {
-		return &TargetSpace{Holds: TargetHoldsArriving}, nil
-	}
-
-	// A configured Space holds the source's current World, or a World the
-	// cloud cannot attribute.
-	head, err := t.replayHead(ctx, le, entry.GetRef())
-	if err != nil {
-		return nil, err
-	}
-	if head == nil || len(origin.GetSourceHead()) == 0 || !bytes.Equal(head, origin.GetSourceHead()) {
+	case len(stored.GetTransferOrigin()) == 0:
 		return &TargetSpace{Holds: TargetHoldsNoOrigin}, nil
 	}
-	return &TargetSpace{Holds: TargetHoldsWritten, Head: head}, nil
+
+	// Only this source's write counts, while nothing changed the Space since.
+	src := &TransferOrigin{}
+	if err := src.UnmarshalVT(stored.GetTransferOrigin()); err != nil ||
+		!sameSource(src, origin) ||
+		!stored.GetUnchanged() ||
+		len(src.GetSourceHead()) == 0 ||
+		len(stored.GetWrittenHead()) == 0 {
+		return &TargetSpace{Holds: TargetHoldsOther}, nil
+	}
+	return &TargetSpace{
+		Holds:  TargetHoldsWritten,
+		Head:   src.GetSourceHead(),
+		Expect: cloudResync{head: stored.GetWrittenHead()},
+	}, nil
 }
 
-// configured reports whether the cloud holds a config chain for the Space.
-func (t *SpacewaveTransferTarget) configured(ctx context.Context, sharedObjectID string) (bool, error) {
-	// Fetch the Space's config chain from the cloud.
-	// Resolve the current signer before the cloud request.
-	cli, err := t.account.GetSessionClient()
-	if err != nil {
-		return false, err
-	}
-
-	// Fetch the config chain with the current signer.
-	data, err := cli.GetConfigChain(ctx, sharedObjectID)
-	if err != nil {
-		return false, errors.Wrap(err, "read the listed Space's config")
-	}
-
-	// Decode it and report whether it holds any change.
-	chain := &sobject.SOConfigChainResponse{}
-	if err := chain.UnmarshalVT(data); err != nil {
-		return false, errors.Wrap(err, "read the listed Space's config")
-	}
-	return len(chain.GetConfigChanges()) != 0, nil
-}
-
-// replayHead returns the head of the World the cloud's Space at ref replays,
-// nil when the cloud holds its config but no checkpoint, as after a write
-// that stopped between the two.
-func (t *SpacewaveTransferTarget) replayHead(ctx context.Context, le *logrus.Entry, ref *sobject.SharedObjectRef) ([]byte, error) {
-	// Read the state the cloud holds, refusing to mount a Space without a
-	// checkpoint to replay.
-	soID := ref.GetProviderResourceRef().GetId()
-
-	// Resolve the current signer before the cloud request.
-	cli, err := t.account.GetSessionClient()
-	if err != nil {
-		return nil, err
-	}
-
-	// Read the checkpoint state the cloud currently holds.
-	msg, err := cli.ReadSOState(ctx, soID, 0, provider_spacewave.SeedReasonColdSeed)
-	if err != nil {
-		return nil, errors.Wrap(err, "read the listed Space's state")
-	}
-	if msg.GetSnapshot().GetCheckpoint().SizeVT() == 0 {
-		return nil, nil
-	}
-
-	// Replay its World.
-	world, release, err := replaySharedObject(ctx, le, t.account.SpaceBus(), t.account.GetStepFactorySet(), t.account, ref)
-	if err != nil {
-		return nil, errors.Wrap(err, "replay the listed Space")
-	}
-	defer release()
-	return worldHead(world)
-}
-
-// AddSharedObject creates the Space on the cloud. The cloud lists it with
-// no config. A Space the cloud lists already returns
-// sobject.ErrSharedObjectExists.
+// AddSharedObject records the Space to create with its state. The cloud lists
+// a Space only with its config, checkpoint and origin, all in the one request
+// WriteSharedObjectState sends, so this lists nothing yet, and a listing that
+// appears in between makes that write return ErrTargetChanged.
 func (t *SpacewaveTransferTarget) AddSharedObject(
 	ctx context.Context,
 	ref *sobject.SharedObjectRef,
 	meta *sobject.SharedObjectMeta,
-	_ *TransferOrigin,
+	origin *TransferOrigin,
 ) (*TargetSpace, error) {
-	// Create the Space, refusing an id the cloud lists.
-	soID := ref.GetProviderResourceRef().GetId()
-
-	// Resolve the current signer before the cloud request.
-	cli, err := t.account.GetSessionClient()
-	if err != nil {
-		return nil, err
+	if t.noOrigin {
+		return t.addNoOrigin(ctx, ref, meta)
 	}
-
-	// Create the cloud Space and preserve its existing duplicate handling.
-	err = cli.CreateSharedObject(ctx, soID, "", meta.GetBodyType(), "", "", meta.GetAccountPrivate())
-	if provider_spacewave.IsCloudErrorStatus(err, 409) {
-		return nil, sobject.ErrSharedObjectExists
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &TargetSpace{Holds: TargetHoldsArriving}, nil
+	return &TargetSpace{Holds: TargetHoldsArriving, Expect: cloudCreate{meta: meta}}, nil
 }
 
-// WriteSharedObjectState initializes the cloud Space with the genesis config
-// and key epoch, then its checkpoint. The cloud refuses a genesis config on a
-// Space that has one. WriteSharedObjectState returns that refusal as
-// ErrTargetChanged, so the write is a compare-and-set on a Space with no
-// config.
+// WriteSharedObjectState writes the Space as the read's expect chose: a
+// create with its state and origin, or a checkpoint over this source's own
+// unchanged write, guarded by its written head. Each is a compare-and-set the
+// cloud refuses with 409 when the Space changed, which returns
+// ErrTargetChanged. The Space's owner is the account's own session, the only
+// owner the cloud accepts, so the transfer's owner key is unused.
 func (t *SpacewaveTransferTarget) WriteSharedObjectState(
 	ctx context.Context,
 	le *logrus.Entry,
 	sharedObjectID string,
 	owner crypto.PrivKey,
 	stateData []byte,
-	_ *TransferOrigin,
-	_ *TargetSpace,
+	origin *TransferOrigin,
+	expect *TargetSpace,
 ) error {
-	// Build the genesis.
-	state, genesis, err := sobject.BuildGenesisSOState(le, t.account.GetStepFactorySet(), sharedObjectID, owner, stateData)
-	if err != nil {
-		return err
+	// The target without origins writes as before.
+	if _, ok := expect.GetExpect().(cloudGenesis); ok {
+		return t.writeNoOrigin(ctx, le, sharedObjectID, owner, stateData)
 	}
-	genesisData, err := genesis.MarshalVT()
+
+	// Encode the origin the cloud stores with the write.
+	src, err := origin.MarshalVT()
 	if err != nil {
 		return err
 	}
 
-	// Post its config, which the cloud refuses on a configured Space, then
-	// its checkpoint.
-	cli, err := t.account.GetSessionClient()
-	if err != nil {
-		return err
+	// Write as the read chose.
+	switch exp := expect.GetExpect().(type) {
+	case cloudCreate:
+		err = t.account.CreateSharedObjectWithState(ctx, le, sharedObjectID, exp.meta, stateData, src)
+	case cloudResync:
+		err = t.account.ResyncSharedObjectState(ctx, le, sharedObjectID, stateData, exp.head, src)
+	default:
+		return ErrTargetChanged
 	}
-	err = cli.PostConfigState(ctx, sharedObjectID, genesisData, nil, state.CurrentKeyEpoch(), nil)
 	if provider_spacewave.IsCloudErrorStatus(err, 409) {
 		return ErrTargetChanged
 	}
-	if err != nil {
-		return err
-	}
-	return cli.PostCheckpoint(ctx, sharedObjectID, state.GetCheckpoint())
+	return err
 }
 
 // _ verifies the endpoint contracts.

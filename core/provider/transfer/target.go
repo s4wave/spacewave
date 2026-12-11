@@ -33,12 +33,12 @@ const (
 	// TargetHoldsOther means anything else: a Space created on the target,
 	// moved from another source, or changed since a transfer wrote it.
 	TargetHoldsOther
-	// TargetHoldsNoOrigin means a target that stores no origin, such as a
-	// cloud account, holds a configured Space whose World is not the source's
-	// current one. It cannot tell an earlier copy this source wrote from any
-	// other Space, so the transfer writes nothing over it. Transfer.tla names
-	// the case CloudLimit. The case goes away when the cloud target stores
-	// the origin.
+	// TargetHoldsNoOrigin means the target holds a Space with no stored
+	// origin that it cannot attribute: on a cloud account, a Space an older
+	// client wrote or any Space while the cloud origin is switched off
+	// (CloudOriginEnv). It cannot tell an earlier copy this source wrote from
+	// any other Space, so the transfer writes nothing over it and deletes
+	// nothing for it.
 	TargetHoldsNoOrigin
 )
 

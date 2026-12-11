@@ -38,11 +38,13 @@
 \* checks each Space again just before deleting it; a Space whose source moved
 \* since its copy is moved again first.
 \*
-\* A cloud target stores no origin. It reads a listed Space with no config as
-\* arriving, and a configured one as moved only when its World is the
-\* source's current World; it never writes a configured Space, so a Space it
-\* holds from an earlier run is left not moved once the source moves on
-\* (CloudLimit).
+\* A cloud target stores the origin with the Space's written head, which any
+\* later change to the Space moves, membership included. So it reports a
+\* Space written, and a re-sync over it applies, only while its head is still
+\* the one the transfer wrote. A cloud Space with no stored origin, as an
+\* older client wrote, reads as holding no origin and is never written; the
+\* model's Init holds no such Space, and the code's switch that turns the
+\* cloud origin off is outside the model.
 \*
 \* The person may write to the source at any time except during cleanup, and
 \* may write to, delete or create a Space on the target at any time, or change
@@ -116,7 +118,7 @@ VARIABLES
   lost,     \* a write replaced an edited or foreign target state
   touched,  \* the Spaces the person wrote, deleted, created or changed on the target
   touches,
-  cloudTgt, \* the target is a cloud account, which stores no origin
+  cloudTgt, \* the target is a cloud account, whose written head membership moves
   unjust,   \* a run left a Space not moved that the person did not change
   runs,
   vol,      \* the source volume exists
@@ -199,26 +201,18 @@ Begin(s) ==
   /\ cur' = s /\ step' = "decide"
   /\ UNCHANGED <<mode, picked, pc, entries, expect, cv, moved, notMoved, staged, target, source, runs, faults>>
 
-\* A local target reads the origin it stores; a cloud target stores none and
-\* reads the Space's config and World alone. An arriving Space holds the empty
+\* Each target reads the origin it stores. An arriving Space holds the empty
 \* genesis.
-Arriving(t, o) == t = Empty /\ (cloudTgt \/ o = Added)
-\* The target holds the source's current World, whatever else changed, so no
-\* write follows.
-AtSourceHead(t, o) == (cloudTgt \/ o.ph = "written") /\ t.k = "src" /\ t.v = ver[cur] /\ t.e = 0
-\* A local target holds a state this source wrote and nothing changed since,
-\* so a write replaces only the World the transfer wrote.
-Rewritable(t, o) == ~cloudTgt /\ o.ph = "written" /\ t = Src(o.h)
-\* CloudLimit is a limit of the cloud target, not a choice. It stores no
-\* origin, so it cannot tell an earlier copy this source wrote from a Space
-\* someone else wrote, and leaves both alone. A retry after a fault, or a
-\* second Merge or Mirror, whose source moved on since the cloud copy was
-\* written therefore leaves the Space not moved although the person changed
-\* nothing. No data is lost: the cloud keeps its older copy, and the source
-\* keeps the Space, since a run with a Space not moved cleans up nothing.
-\* NotMovedJustified accepts this case and no other; delete CloudLimit and
-\* the cloud case of Decide when the cloud target stores the origin.
-CloudLimit(s) == cloudTgt /\ tc[s].k = "src" /\ tc[s].v < ver[s]
+Arriving(t, o) == t = Empty /\ o = Added
+\* The target reports the World it holds as written by this source: a local
+\* one whatever else changed, a cloud one only while its written head, which
+\* a membership change moves, is unchanged.
+Unmoved(t) == t.e = 0 /\ (~cloudTgt \/ t.c = 0)
+\* The target holds the source's current World, so no write follows.
+AtSourceHead(t, o) == o.ph = "written" /\ t.k = "src" /\ t.v = ver[cur] /\ Unmoved(t)
+\* The target holds a state this source wrote and nothing changed since, so a
+\* write replaces only the World the transfer wrote.
+Rewritable(t, o) == o.ph = "written" /\ t = Src(o.h)
 
 \* Decide the Space from its target state, its origin and the source head.
 \* Listing an id the target does not list releases every root of its bucket.
@@ -247,11 +241,6 @@ Decide ==
                /\ moved' = moved \cup {cur}
                /\ cur' = "none" /\ step' = "none"
                /\ UNCHANGED <<tc, origin, held, expect, notMoved, unjust>>
-          [] cloudTgt ->
-               /\ notMoved' = notMoved \cup {cur}
-               /\ unjust' = (unjust \/ ~(touched[cur] \/ CloudLimit(cur)))
-               /\ cur' = "none" /\ step' = "none"
-               /\ UNCHANGED <<tc, origin, held, expect, moved>>
           [] Rewritable(t, o) ->
                /\ expect' = t /\ step' = "copy"
                /\ UNCHANGED <<tc, origin, held, cur, moved, notMoved, unjust>>
@@ -332,7 +321,7 @@ CopyKey ==
 \* The target reports the Space written at the source's head: cleanupSpace
 \* reads the target again just before the delete, since a target writer may
 \* have changed the World after the run wrote it.
-TargetAtHead(s) == tc[s].k = "src" /\ tc[s].v = ver[s] /\ tc[s].e = 0
+TargetAtHead(s) == tc[s].k = "src" /\ tc[s].v = ver[s] /\ Unmoved(tc[s])
 
 \* The target holds the Space as written from its current source head, or is
 \* a member of the shared object a local source holds.
@@ -481,12 +470,12 @@ CleanupAtHead == \A s \in Spaces \ src : delOk[s]
 ArrivingUntouched == \A s \in Spaces : origin[s] = Added => tc[s] = Empty
 \* A Space is left not moved only when the target lists a version the person
 \* changed there, or it is a shared object the transfer must not copy, never
-\* for a reason the transfer could resolve itself, except the cloud target's
-\* named limit, CloudLimit. The excuse is judged when the run leaves the Space;
-\* a Space the person deleted is moved again.
+\* for a reason the transfer could resolve itself, on a local or a cloud
+\* target. The excuse is judged when the run leaves the Space; a Space the
+\* person deleted is moved again.
 NotMovedJustified ==
   /\ ~unjust
-  /\ \A s \in notMoved : touched[s] \/ s \in shared \/ CloudLimit(s)
+  /\ \A s \in notMoved : touched[s] \/ s \in shared
 \* A second member of a shared object the source holds keeps reading it.
 MembersKeepShared == alive = shared
 \* No Space the source holds as a member is ever written on the target.

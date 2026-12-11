@@ -27,8 +27,8 @@
     "config": "Transfer-tgt-local-src-local-shared-none.cfg",
     "replace": [
       [
-        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\" /\\ t = Src(o.h)",
-        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\""
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t = Src(o.h)",
+        "Rewritable(t, o) == o.ph = \"written\""
       ]
     ],
     "expect": "NoEditOverwritten"
@@ -38,8 +38,8 @@
     "config": "Transfer-tgt-local-src-local-shared-none.cfg",
     "replace": [
       [
-        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\" /\\ t = Src(o.h)",
-        "Rewritable(t, o) == ~cloudTgt /\\ ((o.ph = \"written\" /\\ t = Src(o.h)) \\/ o = NoOrigin)"
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t = Src(o.h)",
+        "Rewritable(t, o) == ((o.ph = \"written\" /\\ t = Src(o.h)) \\/ o = NoOrigin)"
       ]
     ],
     "expect": "NoEditOverwritten"
@@ -49,8 +49,8 @@
     "config": "Transfer-tgt-local-src-local-shared-none.cfg",
     "replace": [
       [
-        "/\\ t.k = \"src\" /\\ t.v = ver[cur] /\\ t.e = 0",
-        "/\\ t.k = \"src\" /\\ t.e = 0"
+        "/\\ t.k = \"src\" /\\ t.v = ver[cur] /\\ Unmoved(t)",
+        "/\\ t.k = \"src\" /\\ Unmoved(t)"
       ]
     ],
     "expect": "Finishes"
@@ -132,29 +132,12 @@
     "expect": "MigrateKeepsKey"
   },
   {
-    "name": "a cloud target reads a configured Space at the source head as another's",
-    "config": "Transfer-tgt-cloud-src-local-shared-none.cfg",
-    "replace": [
-      [
-        "AtSourceHead(t, o) == (cloudTgt \\/ o.ph = \"written\")",
-        "AtSourceHead(t, o) == (~cloudTgt /\\ o.ph = \"written\")"
-      ]
-    ],
-    "expect": "NotMovedJustified"
-  },
-  {
-    "name": "the cloud limit leaves a local target's Space not moved",
-    "config": "Transfer-tgt-local-src-local-shared-none.cfg",
-    "replace": [["          [] cloudTgt ->\n", "          [] TRUE ->\n"]],
-    "expect": "NotMovedJustified"
-  },
-  {
     "name": "a re-sync copies over a target whose membership changed",
     "config": "Transfer-tgt-local-src-local-shared-none.cfg",
     "replace": [
       [
-        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\" /\\ t = Src(o.h)",
-        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\" /\\ t.k = \"src\" /\\ t.v = o.h /\\ t.e = 0"
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t = Src(o.h)",
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t.k = \"src\" /\\ t.v = o.h /\\ t.e = 0"
       ]
     ],
     "expect": "NoEditOverwritten"
@@ -180,5 +163,27 @@
       ]
     ],
     "expect": "CleanupAtHead"
+  },
+  {
+    "name": "a cloud target trusts an origin whose written head moved",
+    "config": "Transfer-tgt-cloud-src-local-shared-none.cfg",
+    "replace": [
+      [
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t = Src(o.h)",
+        "Rewritable(t, o) == o.ph = \"written\" /\\ (cloudTgt \\/ t = Src(o.h))"
+      ]
+    ],
+    "expect": "NoEditOverwritten"
+  },
+  {
+    "name": "a cloud target never re-syncs a Space it wrote",
+    "config": "Transfer-tgt-cloud-src-local-shared-none.cfg",
+    "replace": [
+      [
+        "Rewritable(t, o) == o.ph = \"written\" /\\ t = Src(o.h)",
+        "Rewritable(t, o) == ~cloudTgt /\\ o.ph = \"written\" /\\ t = Src(o.h)"
+      ]
+    ],
+    "expect": "NotMovedJustified"
   }
 ]
