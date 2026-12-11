@@ -92,6 +92,7 @@ func NewCliCommands(
 		newFunctionCommand(getBus),
 		newAptCommand(getBus),
 		newForgeCommand(getBus),
+		newSandboxCommand(getBus),
 		newVmCommand(getBus),
 		newPluginCommand(getBus),
 		newDebugCommand(getBus, upgrade),

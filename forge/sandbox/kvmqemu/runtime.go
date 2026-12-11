@@ -554,6 +554,7 @@ func (r *Runtime) Attach(
 		}
 		return &forge_sandbox.AttachSession{
 			Kind:                forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+			DisplaySession:      displayAttach.Session(),
 			DisplaySource:       displayAttach.Source(),
 			NewDisplayInput:     displayAttach.NewInput,
 			ReleaseDisplayInput: displayAttach.ReleaseInput,

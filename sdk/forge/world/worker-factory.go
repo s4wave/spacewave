@@ -35,6 +35,7 @@ import (
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_process "github.com/s4wave/spacewave/sdk/process"
+	sandbox_reconciler "github.com/s4wave/spacewave/sdk/sandbox/reconciler"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
@@ -76,7 +77,7 @@ func forgeWorkerFactory(
 	// combine its stopper with Docker's stopper.
 	engineID := objecttype.EngineIDFromContext(ctx)
 	consent := &workerConsentGate{}
-	sandboxRegistry, err := newHostSandboxRegistry(ctx, consent)
+	sandboxRegistry, err := newHostSandboxRegistry(ctx, engine, consent)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "build sandbox runtime registry")
 	}
@@ -91,6 +92,7 @@ func forgeWorkerFactory(
 	consent.bind(admission)
 	resource := &forgeWorkerResource{
 		objectKey:       objectKey,
+		engine:          engine,
 		ws:              ws,
 		b:               b,
 		le:              le,
@@ -157,6 +159,8 @@ func (g *workerConsentGate) CheckConsent(
 type forgeWorkerResource struct {
 	// objectKey identifies the persistent worker object.
 	objectKey string
+	// engine commits World ops for sandbox observations and display objects.
+	engine world.Engine
 	// ws is the borrowed worker world state.
 	ws world.WorldState
 	// b owns the execution's controllers.
@@ -351,6 +355,24 @@ func (r *forgeWorkerResource) Execute(
 	}
 	defer workerRelease()
 
+	// Start the kept spacewave/sandbox reconciler beside WorkerController so
+	// SandboxViewer Boot, Snapshot, Restore, and Stop ops drive host runtimes.
+	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, deviceKey, r.sandboxRegistry, r.sandboxConsent)
+	reconcileCtx, cancelReconcile := context.WithCancel(ctx)
+	reconcileDone := make(chan struct{})
+	go func() {
+		defer close(reconcileDone)
+		reconciler.Run(reconcileCtx)
+	}()
+	defer func() {
+		// Stop watching for new sandbox ops and tear down live sandboxes on exit.
+		cancelReconcile()
+		<-reconcileDone
+		stopCtx, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), forge_runtime.DefaultOwnerLeaseDuration/3)
+		reconciler.Close(stopCtx)
+		cancelStop()
+	}()
+
 	// Read declaration updates on the stream while the owner lease deadline drives renewal.
 	type declarationUpdate struct {
 		declaration *s4wave_device.ForgeWorkerDeclaration
@@ -387,6 +409,7 @@ func (r *forgeWorkerResource) Execute(
 			if update.err != nil {
 				return errors.Wrap(update.err, "watch forge worker declaration")
 			}
+			reconciler.SetDeviceKey(update.deviceKey)
 			if err := r.admission.ApplyDeclaration(ctx, update.deviceKey, update.declaration); err != nil {
 				if !errors.Is(err, ErrWorkerStopPending) {
 					return err

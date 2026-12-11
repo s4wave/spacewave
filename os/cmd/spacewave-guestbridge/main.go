@@ -17,17 +17,28 @@ import (
 )
 
 func main() {
-	// Parse transport listener flags for virtio-vsock or Unix domain socket.
+	// Declare CLI flags for transport listener and optional UI inspection backend.
 	var (
 		listenURI  string
 		vsockPort  uint
 		unixSocket string
 		shellPath  string
+		enableUI   bool
+		uiWidth    uint
+		uiHeight   uint
 	)
+
+	// Bind transport listener flags.
+	defaultUI := strings.TrimSpace(os.Getenv("SPACEWAVE_GRAPHICAL_PROFILE")) != ""
 	flag.StringVar(&listenURI, "listen", "", "GuestBridge listen URI (vsock://0:4242 or unix:///run/spacewave-guestbridge.sock)")
 	flag.UintVar(&vsockPort, "vsock-port", uint(guestbridge.DefaultVsockPort), "virtio-vsock listen port when --listen and --unix-socket are unset")
 	flag.StringVar(&unixSocket, "unix-socket", "", "private Unix domain socket path")
 	flag.StringVar(&shellPath, "shell", "/bin/sh", "default interactive shell path")
+
+	// Bind optional UI inspection flags and parse the command line.
+	flag.BoolVar(&enableUI, "ui", defaultUI, "enable GuestUIInspectionService virtual display and input backend")
+	flag.UintVar(&uiWidth, "ui-width", 1280, "virtual display width in pixels")
+	flag.UintVar(&uiHeight, "ui-height", 720, "virtual display height in pixels")
 	flag.Parse()
 
 	// Resolve the listener address from flags.
@@ -68,6 +79,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	srv := guest.NewServer([]string{shellPath}, nil)
+	if enableUI {
+		srv.SetUIBackend(guest.NewLiveUIBackend(uint32(uiWidth), uint32(uiHeight)))
+	}
 	if err := srv.ServeListener(ctx, ln); err != nil && ctx.Err() == nil {
 		_, _ = os.Stderr.WriteString("spacewave-guestbridge: serve error: " + err.Error() + "\n")
 		os.Exit(1)

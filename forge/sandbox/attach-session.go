@@ -3,6 +3,7 @@ package forge_sandbox
 import (
 	"io"
 
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 )
 
@@ -13,6 +14,9 @@ type AttachSession struct {
 	Kind AttachmentKind
 	// Stream is the bidirectional attachment stream for terminal attachments.
 	Stream io.ReadWriteCloser
+	// DisplaySession is the underlying virtual display session when Kind is
+	// ATTACHMENT_KIND_DISPLAY, suitable for core/display SessionRegistry lookup.
+	DisplaySession *display_virtual.Session
 	// DisplaySource streams encoded pictures for display attachments.
 	DisplaySource frametrack.Source
 	// NewDisplayInput binds one refcounted per-viewer input sink for display

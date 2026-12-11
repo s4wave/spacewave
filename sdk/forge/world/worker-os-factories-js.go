@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/s4wave/spacewave/db/world"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 )
 
@@ -20,6 +21,7 @@ func osImageFactories(bus.Bus) []controller.Factory {
 // targets where native Linux bwrap and s4fs-ns adapters are unavailable.
 func newHostSandboxRegistry(
 	ctx context.Context,
+	_ world.Engine,
 	_ forge_sandbox.PolicyConsent,
 ) (*forge_sandbox.Registry, error) {
 	return forge_sandbox.NewRegistry(ctx)

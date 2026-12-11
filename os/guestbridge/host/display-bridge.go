@@ -85,6 +85,12 @@ func (a *DisplayAttachment) Source() frametrack.Source {
 	return a.session.Source()
 }
 
+// Session returns the underlying virtual display session for registration with
+// core/display's SOURCE_SANDBOX_VIRTUAL registry.
+func (a *DisplayAttachment) Session() *display_virtual.Session {
+	return a.session
+}
+
 // NewInput creates a refcounted per-viewer frametrack.InputSink for this display.
 func (a *DisplayAttachment) NewInput() frametrack.InputSink {
 	return a.session.NewInput()
