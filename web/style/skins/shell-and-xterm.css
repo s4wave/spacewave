@@ -513,6 +513,16 @@
     gap: 1px;
   }
 
+  /* The history buttons share the header row with the menu bar, so their
+   * toolbar centers on the row like the menu triggers instead of sitting on
+   * the tabs' baseline. */
+  :scope
+    > .flexlayout__optimized_layout
+    > .flexlayout__layout
+    .flexlayout__tab_toolbar:has(> .shell-history-buttons) {
+    align-self: center;
+  }
+
   /* Toolbar buttons - compact icon buttons */
   :scope
     > .flexlayout__optimized_layout
