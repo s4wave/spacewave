@@ -217,6 +217,42 @@ describe('AppSession', () => {
     expect(mockUseNavigate).toHaveBeenCalledWith({ path: '/', replace: true })
   })
 
+  it('stays on a new session the watched list has not delivered yet', () => {
+    mockUseParams.mockReturnValue({ sessionIndex: '2' })
+    mockUsePath.mockReturnValue('/u/2')
+    mockUseRootResource.mockReturnValue({ value: {} })
+    mockUseSessionMetadata.mockReturnValue({
+      providerId: 'local',
+      providerAccountId: 'local-2',
+    })
+    mockUseSessionMount.mockReturnValue({
+      value: {} as never,
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+
+    // The list still holds the sessions from before this one was created.
+    mockUseSessionList.mockReturnValue({
+      value: { sessions: [{ sessionIndex: 1 }] },
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+    const { rerender } = render(<AppSession />)
+    expect(mockUseNavigate).not.toHaveBeenCalled()
+
+    // The watch then delivers the new session.
+    mockUseSessionList.mockReturnValue({
+      value: { sessions: [{ sessionIndex: 1 }, { sessionIndex: 2 }] },
+      loading: false,
+      error: null,
+      retry: vi.fn(),
+    })
+    rerender(<AppSession />)
+    expect(mockUseNavigate).not.toHaveBeenCalled()
+  })
+
   it('refreshes a moved account after leaving the pairing flow', () => {
     mockUseParams.mockReturnValue({ sessionIndex: '1' })
     mockUseRootResource.mockReturnValue({ value: null })

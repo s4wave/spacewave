@@ -81,13 +81,14 @@ function useSessionAttachmentVersion(
   return state.version
 }
 
-// isSessionMissingFromList reports when the watched session list has loaded
-// and no longer contains sessionIdx.
-function isSessionMissingFromList(
+// sessionListPresence reports whether the loaded session list contains
+// sessionIdx, or null while the list is loading, errored, or unrelated to a
+// mounted session.
+function sessionListPresence(
   sessionIdx: number | null,
   rootResource: Resource<Root>,
   sessionList: Resource<WatchSessionsResponse>,
-): boolean {
+): boolean | null {
   if (
     !sessionIdx ||
     !rootResource.value ||
@@ -95,15 +96,17 @@ function isSessionMissingFromList(
     sessionList.error ||
     !sessionList.value
   ) {
-    return false
+    return null
   }
   const sessions = sessionList.value.sessions ?? []
-  return !sessions.some((entry) => entry.sessionIndex === sessionIdx)
+  return sessions.some((entry) => entry.sessionIndex === sessionIdx)
 }
 
 // useLeaveMissingSession navigates back to / when the session index does not
 // exist or disappears from the watched session list (e.g. deleted from another
-// tab or client).
+// tab or client). A session disappears only after the list has shown it: a
+// session created just before its route opens can reach the route before the
+// watched list delivers it, and that older list must not send the user away.
 function useLeaveMissingSession(
   rootResource: Resource<Root>,
   sessionIdx: number | null,
@@ -117,11 +120,12 @@ function useLeaveMissingSession(
     !sessionResource.loading &&
     !sessionResource.error &&
     !sessionResource.value
-  const sessionDeleted = isSessionMissingFromList(
-    sessionIdx,
-    rootResource,
-    sessionList,
-  )
+  const presence = sessionListPresence(sessionIdx, rootResource, sessionList)
+  const [listedIdx, setListedIdx] = useState<number | null>(null)
+  if (presence === true && listedIdx !== sessionIdx) {
+    setListedIdx(sessionIdx)
+  }
+  const sessionDeleted = presence === false && listedIdx === sessionIdx
   const shouldLeave = sessionMissing || sessionDeleted
   useEffect(() => {
     if (!shouldLeave) return
