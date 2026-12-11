@@ -46,7 +46,7 @@ require (
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592 // master
-	github.com/aperturerobotics/starpc v0.52.4 // latest
+	github.com/aperturerobotics/starpc v0.52.5 // latest
 	github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
@@ -58,8 +58,8 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/fclairamb/ftpserverlib v0.32.7
 	github.com/ghodss/yaml v1.0.0
-	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261201110919-ce75b4f92640 // main
-	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261209183649-5496cc5de9f8 // main
+	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261210142117-bb7e36604f60 // main
+	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261210122519-888f972252dd // main
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4
@@ -127,7 +127,7 @@ require (
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/aperturerobotics/abseil-cpp v0.0.0-20261118220503-715c128d7a7c // indirect
+	github.com/aperturerobotics/abseil-cpp v0.0.0-20261211001350-20e444ee7b52 // indirect
 	github.com/aperturerobotics/go-multibase v0.4.0 // indirect
 	github.com/aperturerobotics/go-protoc-gen-prost v0.0.0-20261024221648-a1c7ae9a2bb8 // indirect
 	github.com/aperturerobotics/go-protoc-wasi v0.0.0-20261024220153-869f5fcfca4f // indirect
