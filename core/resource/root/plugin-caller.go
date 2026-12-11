@@ -49,6 +49,8 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateLocalPairingOffer"):                    {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AcceptLocalPairingOffer"):                    {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AcceptLocalPairingAnswer"):                   {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "StartNearbyPairing"):                         {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CancelNearbyPairing"):                        {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "StartTransfer"):                              {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CancelTransfer"):                             {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "CreateLinkedLocalSession"):          {},
