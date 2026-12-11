@@ -5,8 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,7 +19,10 @@ import (
 	storage_inmem "github.com/s4wave/spacewave/bldr/storage/inmem"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
+	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
+	spacewave_api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	provider_transfer "github.com/s4wave/spacewave/core/provider/transfer"
+	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -33,6 +41,7 @@ import (
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 	"github.com/s4wave/spacewave/testbed"
 	"github.com/sirupsen/logrus"
 )
@@ -1654,4 +1663,279 @@ func sourceOpCount(ctx context.Context, t *testing.T, so sobject.SharedObject) i
 		t.Fatal(err)
 	}
 	return len(set.Order())
+}
+
+// TestLocalTransferOriginVolumeRoundTrip checks that LocalTransferSource sets
+// the storage volume ID on TransferOrigin and that LocalTransferTarget persists
+// and compares it across devices sharing a provider and account ID.
+func TestLocalTransferOriginVolumeRoundTrip(t *testing.T) {
+	// Start a testbed with a local provider and two accounts: source and target.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	prov, relProv := setupLocalProvider(ctx, t, tb, "local")
+	defer relProv()
+	srcAcc, _, relSrc := createAccount(ctx, t, prov)
+	defer relSrc()
+	tgtAcc, tgtID, relTgt := createAccount(ctx, t, prov)
+	defer relTgt()
+
+	// Confirm LocalTransferSource populates SourceVolumeId from its volume.
+	src := provider_transfer.NewLocalTransferSource(srcAcc, tb.Bus)
+	originA := src.GetOrigin()
+	if originA.GetSourceVolumeId() == "" || originA.GetSourceVolumeId() != srcAcc.GetVolume().GetID() {
+		t.Fatalf("SourceVolumeId = %q; want %q", originA.GetSourceVolumeId(), srcAcc.GetVolume().GetID())
+	}
+
+	// Add and write a Space on the local target from device A.
+	tgt := provider_transfer.NewLocalTransferTarget(tgtAcc, "local", tgtID, tb.Bus)
+	owner, err := tgtAcc.GetVolume().GetPeer(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerKey, err := owner.GetPrivKey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soID := "space-device-a"
+	ref := &sobject.SharedObjectRef{
+		ProviderResourceRef: &provider.ProviderResourceRef{
+			Id:                soID,
+			ProviderId:        "local",
+			ProviderAccountId: tgtID,
+		},
+		BlockStoreId: soID,
+	}
+	meta := &sobject.SharedObjectMeta{BodyType: "space"}
+	arriving, err := tgt.AddSharedObject(ctx, ref, meta, originA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writtenOriginA := originA.CloneVT()
+	writtenOriginA.SourceHead = []byte("head-device-a")
+	if err := tgt.WriteSharedObjectState(ctx, tb.Logger, soID, ownerKey, []byte("world-a"), writtenOriginA, arriving); err != nil {
+		t.Fatal(err)
+	}
+
+	// The same device reads the Space back as TargetHoldsWritten at its head.
+	gotA, err := tgt.ReadSharedObject(ctx, tb.Logger, soID, writtenOriginA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotA.Holds != provider_transfer.TargetHoldsWritten || !bytes.Equal(gotA.Head, writtenOriginA.GetSourceHead()) {
+		t.Fatalf("same device read = (%v, %x); want (TargetHoldsWritten, %x)", gotA.Holds, gotA.Head, writtenOriginA.GetSourceHead())
+	}
+
+	// A second device restored from the same account has a different volume ID
+	// and must see the Space as TargetHoldsOther.
+	originB := writtenOriginA.CloneVT()
+	originB.SourceVolumeId = originA.GetSourceVolumeId() + "-other-device"
+	gotB, err := tgt.ReadSharedObject(ctx, tb.Logger, soID, originB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotB.Holds != provider_transfer.TargetHoldsOther {
+		t.Fatalf("other device read = %v; want TargetHoldsOther", gotB.Holds)
+	}
+
+	// A legacy Space written with no volume ID is treated as TargetHoldsOther
+	// by a client that carries a volume ID.
+	legacyID := "space-legacy"
+	legacyRef := &sobject.SharedObjectRef{
+		ProviderResourceRef: &provider.ProviderResourceRef{
+			Id:                legacyID,
+			ProviderId:        "local",
+			ProviderAccountId: tgtID,
+		},
+		BlockStoreId: legacyID,
+	}
+	legacyOrigin := &provider_transfer.TransferOrigin{
+		SourceProviderId: originA.GetSourceProviderId(),
+		SourceAccountId:  originA.GetSourceAccountId(),
+		SourceHead:       []byte("head-legacy"),
+	}
+	legacyArriving, err := tgt.AddSharedObject(ctx, legacyRef, meta, legacyOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tgt.WriteSharedObjectState(ctx, tb.Logger, legacyID, ownerKey, []byte("world-legacy"), legacyOrigin, legacyArriving); err != nil {
+		t.Fatal(err)
+	}
+	gotLegacy, err := tgt.ReadSharedObject(ctx, tb.Logger, legacyID, writtenOriginA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotLegacy.Holds != provider_transfer.TargetHoldsOther {
+		t.Fatalf("legacy origin read by new device = %v; want TargetHoldsOther", gotLegacy.Holds)
+	}
+}
+
+// TestCloudTransferOriginVolumeRoundTrip checks that SpacewaveTransferTarget
+// persists and compares TransferOrigin.SourceVolumeId across devices sharing a
+// provider and account ID.
+func TestCloudTransferOriginVolumeRoundTrip(t *testing.T) {
+	// Generate keys for the cloud session and account recovery keypair.
+	ctx := t.Context()
+	sessPeer, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessKey, err := sessPeer.GetPrivKey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recoveryPeer, err := peer.NewPeer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Serve the minimal cloud endpoints that store and return TransferOrigin.
+	var (
+		mtx         sync.Mutex
+		listed      bool
+		storedOrig  []byte
+		writtenHead = []byte("written-head-1")
+	)
+	const soID = "space-cloud-device"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mtx.Lock()
+		defer mtx.Unlock()
+		var resp interface{ MarshalVT() ([]byte, error) }
+		switch r.URL.Path {
+		case "/api/account/state":
+			resp = &spacewave_api.AccountStateResponse{
+				AccountId:          "test-account",
+				EntityId:           "alice",
+				SubscriptionStatus: s4wave_provider_spacewave.BillingStatus_BillingStatus_ACTIVE,
+				Keypairs:           []*session.EntityKeypair{{PeerId: recoveryPeer.GetPeerID().String()}},
+			}
+		case "/api/sobject/list":
+			list := &sobject.SharedObjectList{}
+			if listed {
+				list.SharedObjects = []*sobject.SharedObjectListEntry{{
+					Ref: &sobject.SharedObjectRef{
+						ProviderResourceRef: &provider.ProviderResourceRef{Id: soID, ProviderAccountId: "test-account"},
+						BlockStoreId:        soID,
+					},
+					Meta: &sobject.SharedObjectMeta{BodyType: "space"},
+				}}
+			}
+			resp = list
+		case "/api/sobject/" + soID + "/create-with-state":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			req := &spacewave_api.CreateWithStateRequest{}
+			if err := req.UnmarshalVT(body); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			listed = true
+			storedOrig = slices.Clone(req.GetTransferOrigin())
+			w.WriteHeader(http.StatusOK)
+			return
+		case "/api/sobject/" + soID + "/transfer-origin":
+			resp = &spacewave_api.GetTransferOriginResponse{
+				TransferOrigin: slices.Clone(storedOrig),
+				WrittenHead:    slices.Clone(writtenHead),
+				Unchanged:      true,
+			}
+		default:
+			t.Errorf("unexpected cloud request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		data, err := resp.MarshalVT()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+
+	// Construct the cloud target against the fake server.
+	le := logrus.New().WithField("test", t.Name())
+	acc, err := provider_spacewave.NewSessionAccount(le, srv.URL, "test-account", sessKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tgt := provider_transfer.NewSpacewaveTransferTarget(acc, "spacewave", "test-account", nil)
+
+	// Write the Space with device A's origin and confirm the cloud stored the
+	// volume ID in TransferOrigin.
+	originA := &provider_transfer.TransferOrigin{
+		SourceProviderId: "local",
+		SourceAccountId:  "acct-shared",
+		SourceVolumeId:   "vol-device-a",
+		SourceHead:       []byte("head-device-a"),
+	}
+	ref := &sobject.SharedObjectRef{
+		ProviderResourceRef: &provider.ProviderResourceRef{Id: soID, ProviderId: "spacewave", ProviderAccountId: "test-account"},
+		BlockStoreId:        soID,
+	}
+	meta := &sobject.SharedObjectMeta{BodyType: "space"}
+	arriving, err := tgt.AddSharedObject(ctx, ref, meta, originA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tgt.WriteSharedObjectState(ctx, le, soID, sessKey, []byte("world-a"), originA, arriving); err != nil {
+		t.Fatal(err)
+	}
+	mtx.Lock()
+	persisted := &provider_transfer.TransferOrigin{}
+	unmarshalErr := persisted.UnmarshalVT(storedOrig)
+	mtx.Unlock()
+	if unmarshalErr != nil || !persisted.EqualVT(originA) {
+		t.Fatalf("persisted cloud origin = (%v, %v); want %v", persisted, unmarshalErr, originA)
+	}
+
+	// Reading with device A's origin matches as TargetHoldsWritten.
+	gotA, err := tgt.ReadSharedObject(ctx, le, soID, originA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotA.Holds != provider_transfer.TargetHoldsWritten || !bytes.Equal(gotA.Head, originA.GetSourceHead()) {
+		t.Fatalf("same device cloud read = (%v, %x); want (TargetHoldsWritten, %x)", gotA.Holds, gotA.Head, originA.GetSourceHead())
+	}
+
+	// Reading with device B's origin (same provider and account, different
+	// volume ID) returns TargetHoldsOther.
+	originB := originA.CloneVT()
+	originB.SourceVolumeId = "vol-device-b"
+	gotB, err := tgt.ReadSharedObject(ctx, le, soID, originB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotB.Holds != provider_transfer.TargetHoldsOther {
+		t.Fatalf("other device cloud read = %v; want TargetHoldsOther", gotB.Holds)
+	}
+
+	// Replacing the stored cloud origin with a legacy origin (no volume ID)
+	// makes device A see TargetHoldsOther.
+	legacyBytes, err := (&provider_transfer.TransferOrigin{
+		SourceProviderId: originA.GetSourceProviderId(),
+		SourceAccountId:  originA.GetSourceAccountId(),
+		SourceHead:       originA.GetSourceHead(),
+	}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mtx.Lock()
+	storedOrig = legacyBytes
+	mtx.Unlock()
+	gotLegacy, err := tgt.ReadSharedObject(ctx, le, soID, originA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotLegacy.Holds != provider_transfer.TargetHoldsOther {
+		t.Fatalf("legacy cloud origin read by new device = %v; want TargetHoldsOther", gotLegacy.Holds)
+	}
 }

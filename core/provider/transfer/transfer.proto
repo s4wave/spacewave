@@ -94,4 +94,8 @@ message TransferOrigin {
   // SourceHead is the SHA-256 of the encoded World the source replayed for
   // the copy, empty until the transfer writes the Space's state.
   bytes source_head = 3;
+  // SourceVolumeId identifies the source account's local storage volume on the
+  // device that wrote the Space, distinguishing two devices restored from the
+  // same account. Empty in origins written by older clients.
+  string source_volume_id = 4;
 }

@@ -70,9 +70,18 @@ func (s *LocalTransferSource) ReadLinkedCloudAccountID(ctx context.Context, acco
 	return string(data), nil
 }
 
-// GetOrigin returns the origin identifying the source account.
+// GetOrigin returns the origin identifying the source account and its local
+// storage volume.
 func (s *LocalTransferSource) GetOrigin() *TransferOrigin {
-	return &TransferOrigin{SourceProviderId: s.account.GetProviderID(), SourceAccountId: s.account.GetAccountID()}
+	var volumeID string
+	if vol := s.account.GetVolume(); vol != nil {
+		volumeID = vol.GetID()
+	}
+	return &TransferOrigin{
+		SourceProviderId: s.account.GetProviderID(),
+		SourceAccountId:  s.account.GetAccountID(),
+		SourceVolumeId:   volumeID,
+	}
 }
 
 // LeavesSharedObjects returns true: a local delete removes the Space from

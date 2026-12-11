@@ -40,9 +40,18 @@ func NewSpacewaveTransferSource(
 	}
 }
 
-// GetOrigin returns the origin identifying the source account.
+// GetOrigin returns the origin identifying the source account and its local
+// storage volume.
 func (s *SpacewaveTransferSource) GetOrigin() *TransferOrigin {
-	return &TransferOrigin{SourceProviderId: s.providerID, SourceAccountId: s.accountID}
+	var volumeID string
+	if vol := s.account.GetVolume(); vol != nil {
+		volumeID = vol.GetID()
+	}
+	return &TransferOrigin{
+		SourceProviderId: s.providerID,
+		SourceAccountId:  s.accountID,
+		SourceVolumeId:   volumeID,
+	}
 }
 
 // LeavesSharedObjects returns false: the cloud deletes a Space for every

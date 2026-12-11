@@ -298,6 +298,10 @@ type TransferOrigin struct {
 	// SourceHead is the SHA-256 of the encoded World the source replayed for
 	// the copy, empty until the transfer writes the Space's state.
 	SourceHead []byte `protobuf:"bytes,3,opt,name=source_head,json=sourceHead,proto3" json:"sourceHead,omitempty"`
+	// SourceVolumeId identifies the source account's local storage volume on the
+	// device that wrote the Space, distinguishing two devices restored from the
+	// same account. Empty in origins written by older clients.
+	SourceVolumeId string `protobuf:"bytes,4,opt,name=source_volume_id,json=sourceVolumeId,proto3" json:"sourceVolumeId,omitempty"`
 }
 
 func (x *TransferOrigin) Reset() {
@@ -325,6 +329,13 @@ func (x *TransferOrigin) GetSourceHead() []byte {
 		return x.SourceHead
 	}
 	return nil
+}
+
+func (x *TransferOrigin) GetSourceVolumeId() string {
+	if x != nil {
+		return x.SourceVolumeId
+	}
+	return ""
 }
 
 func (m *SpaceTransferState) CloneVT() *SpaceTransferState {
@@ -393,6 +404,7 @@ func (m *TransferOrigin) CloneVT() *TransferOrigin {
 	r := new(TransferOrigin)
 	r.SourceProviderId = m.SourceProviderId
 	r.SourceAccountId = m.SourceAccountId
+	r.SourceVolumeId = m.SourceVolumeId
 	r.SourceHead = protobuf_go_lite.CloneBytes(m.SourceHead)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -510,6 +522,9 @@ func (this *TransferOrigin) EqualVT(that *TransferOrigin) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.SourceHead, that.SourceHead) {
+		return false
+	}
+	if this.SourceVolumeId != that.SourceVolumeId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -873,6 +888,11 @@ func (x *TransferOrigin) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sourceHead")
 		s.WriteBytes(x.SourceHead)
 	}
+	if x.SourceVolumeId != "" || s.HasField("sourceVolumeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourceVolumeId")
+		s.WriteString(x.SourceVolumeId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -899,6 +919,9 @@ func (x *TransferOrigin) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "source_head", "sourceHead":
 			s.AddField("source_head")
 			x.SourceHead = s.ReadBytes()
+		case "source_volume_id", "sourceVolumeId":
+			s.AddField("source_volume_id")
+			x.SourceVolumeId = s.ReadString()
 		}
 	})
 }
@@ -1122,6 +1145,11 @@ func (m *TransferOrigin) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SourceVolumeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SourceVolumeId)
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.SourceHead) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.SourceHead)
 		i--
@@ -1202,6 +1230,7 @@ func (m *TransferOrigin) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceProviderId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceAccountId)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.SourceHead)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceVolumeId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1338,6 +1367,10 @@ func (x *TransferOrigin) MarshalProtoText() string {
 	if len(x.SourceHead) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_head")
 		protobuf_go_lite.TextWriteBytes(&sb, x.SourceHead)
+	}
+	if x.SourceVolumeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_volume_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SourceVolumeId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1676,6 +1709,16 @@ func (m *TransferOrigin) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourceVolumeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourceVolumeId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

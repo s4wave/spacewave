@@ -249,6 +249,12 @@ export interface TransferOrigin {
    * the copy, empty until the transfer writes the Space's state.
    */
   sourceHead?: Uint8Array
+  /**
+   * SourceVolumeId identifies the source account's local storage volume on the
+   * device that wrote the Space, distinguishing two devices restored from the
+   * same account. Empty in origins written by older clients.
+   */
+  sourceVolumeId?: string
 }
 
 export const TransferOrigin: MessageType<TransferOrigin> =
@@ -258,5 +264,6 @@ export const TransferOrigin: MessageType<TransferOrigin> =
       [1, 'source_provider_id', 9],
       [2, 'source_account_id', 9],
       [3, 'source_head', 12],
+      [4, 'source_volume_id', 9],
     ],
   )

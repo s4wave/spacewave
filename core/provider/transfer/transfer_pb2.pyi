@@ -79,11 +79,13 @@ class TransferCheckpoint(_message.Message):
     def __init__(self, state: _Optional[_Union[TransferState, _Mapping]] = ..., space_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class TransferOrigin(_message.Message):
-    __slots__ = ("source_provider_id", "source_account_id", "source_head")
+    __slots__ = ("source_provider_id", "source_account_id", "source_head", "source_volume_id")
     SOURCE_PROVIDER_ID_FIELD_NUMBER: _ClassVar[int]
     SOURCE_ACCOUNT_ID_FIELD_NUMBER: _ClassVar[int]
     SOURCE_HEAD_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_VOLUME_ID_FIELD_NUMBER: _ClassVar[int]
     source_provider_id: str
     source_account_id: str
     source_head: bytes
-    def __init__(self, source_provider_id: _Optional[str] = ..., source_account_id: _Optional[str] = ..., source_head: _Optional[bytes] = ...) -> None: ...
+    source_volume_id: str
+    def __init__(self, source_provider_id: _Optional[str] = ..., source_account_id: _Optional[str] = ..., source_head: _Optional[bytes] = ..., source_volume_id: _Optional[str] = ...) -> None: ...

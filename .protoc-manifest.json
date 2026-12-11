@@ -1,6 +1,22 @@
 {
   "version": 3,
   "runs": {
+    "1cee17e0b386712d176cc57f2c7e62776bd43685a301774e52b1a17331e3e2f6": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/provider/transfer": {
+          "hash": "c72aa367bab5d92545cb885982745bce4ae10c60a088607a282c2428bb19ab53",
+          "generatedFiles": [
+            "core/provider/transfer/transfer.pb.go",
+            "core/provider/transfer/transfer.pb.ts"
+          ],
+          "protoFiles": [
+            "core/provider/transfer/transfer.proto"
+          ]
+        }
+      }
+    },
     "29ce4b5ea3c4b1b6edbf4834554739b3f795de2b659c713236417d7dc5249953": {
       "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",
@@ -1912,7 +1928,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/transfer": {
-          "hash": "20d3061d20bc8c35915721e58aa08de44a33a712234afd21d7110e1586357f59",
+          "hash": "c72aa367bab5d92545cb885982745bce4ae10c60a088607a282c2428bb19ab53",
           "generatedFiles": [
             "core/provider/transfer/transfer.pb.go",
             "core/provider/transfer/transfer.pb.ts"
@@ -5606,7 +5622,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/transfer": {
-          "hash": "20d3061d20bc8c35915721e58aa08de44a33a712234afd21d7110e1586357f59",
+          "hash": "c72aa367bab5d92545cb885982745bce4ae10c60a088607a282c2428bb19ab53",
           "generatedFiles": [
             "core/provider/transfer/transfer_pb2.py",
             "core/provider/transfer/transfer_pb2.pyi"

@@ -99,9 +99,14 @@ func (s *TargetSpace) GetExpect() any {
 	return s.Expect
 }
 
-// sameSource reports whether two origins identify the same source account.
+// sameSource reports whether two origins identify the same source account and
+// storage volume. A legacy origin with no SourceVolumeId does not match an
+// origin with one, because the target cannot tell which device wrote it;
+// ReadSharedObject treats it as TargetHoldsOther and leaves both copies intact.
 func sameSource(a, b *TransferOrigin) bool {
-	return a.GetSourceProviderId() == b.GetSourceProviderId() && a.GetSourceAccountId() == b.GetSourceAccountId()
+	return a.GetSourceProviderId() == b.GetSourceProviderId() &&
+		a.GetSourceAccountId() == b.GetSourceAccountId() &&
+		a.GetSourceVolumeId() == b.GetSourceVolumeId()
 }
 
 // worldHead returns the SHA-256 of the encoded World, identifying the World:
