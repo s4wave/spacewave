@@ -19,6 +19,17 @@ if [ -z "$SIGNING_ID" ]; then
 fi
 ADHOC_SIGN="${BLDR_MACOS_ADHOC_SIGN:-0}"
 
+# Notarization requires a secure timestamp on every signature. Request one
+# explicitly so an unreachable timestamp server fails the signing step here
+# instead of the notarization step minutes later. Ad hoc signatures carry no
+# certificate chain to timestamp, and the nightly ad hoc gate must not depend
+# on Apple's timestamp server.
+if [ "$ADHOC_SIGN" = "1" ] || [ "$SIGNING_ID" = "-" ]; then
+  TIMESTAMP_FLAG="--timestamp=none"
+else
+  TIMESTAMP_FLAG="--timestamp"
+fi
+
 # Notarization keychain profile. Bootstrap once with:
 #   xcrun notarytool store-credentials "$BLDR_MACOS_NOTARIZE_PROFILE" --key ~/path/to/AuthKey_KEYID.p8 --key-id KEYID --issuer ISSUERID
 NOTARIZE_PROFILE="${BLDR_MACOS_NOTARIZE_PROFILE:-spacewave-notarize}"
@@ -54,6 +65,12 @@ if [ -z "$TEAM_ID" ]; then
 fi
 
 mkdir -p "$OUT"
+
+# macho_minos prints the minimum macOS version the linker stamped into a
+# Mach-O executable (LC_BUILD_VERSION minos, e.g. "13.0").
+macho_minos() {
+  vtool -show-build "$1" | awk '$1 == "minos" { print $2; exit }'
+}
 
 # Verify build artifacts exist.
 if [ ! -f "$BINARY" ]; then
@@ -122,8 +139,27 @@ mkdir -p "$APP/Contents/Library/LaunchServices"
 # Info.plist from template. SMPrivilegedExecutables carries the team id so
 # the blessed helper tool's signature can be verified against this main
 # app's entry without any runtime string building.
+#
+# LSMinimumSystemVersion is the highest minimum among the bundle's
+# executables, read from the binaries themselves: the Go toolchain raises its
+# floor between releases, and a bundle that declares a lower version than its
+# main executable launches into a dyld failure instead of Finder's "requires
+# macOS N" message.
+MIN_MACOS=""
+for exe in "$BINARY" "$HELPER" "$PRIV_BIN"; do
+  [ -f "$exe" ] || continue
+  exe_minos="$(macho_minos "$exe")"
+  if [ -z "$exe_minos" ]; then
+    echo "ERROR: no LC_BUILD_VERSION minimum macOS in $exe" >&2
+    exit 1
+  fi
+  MIN_MACOS="$(printf '%s\n%s\n' "$MIN_MACOS" "$exe_minos" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+done
+BUILD_YEAR="$(date -u +%Y)"
 sed -e "s/{{VERSION}}/$VERSION/g" -e "s/{{TEAM_ID}}/$TEAM_ID/g" \
+  -e "s/{{MIN_MACOS}}/$MIN_MACOS/g" -e "s/{{YEAR}}/$BUILD_YEAR/g" \
   "$TEMPLATES_DIR/Info.plist" > "$APP/Contents/Info.plist"
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # Embed the privileged helper tool. SMJobBless copies the file named after
@@ -154,6 +190,7 @@ fi
 if [ -f "$APP/Contents/MacOS/spacewave-helper" ]; then
   codesign --force \
     --sign "$SIGNING_ID" \
+    "$TIMESTAMP_FLAG" \
     --options runtime \
     "$APP/Contents/MacOS/spacewave-helper"
 fi
@@ -169,6 +206,7 @@ else
 fi
 codesign --force \
   --sign "$SIGNING_ID" \
+  "$TIMESTAMP_FLAG" \
   --options runtime \
   --identifier "$HELPER_LABEL" \
   --requirements "=$PRIV_REQ" \
@@ -183,6 +221,7 @@ codesign --force \
 # signatures remain intact.
 codesign --force \
   --sign "$SIGNING_ID" \
+  "$TIMESTAMP_FLAG" \
   --options runtime \
   --entitlements "$ENTITLEMENTS_PATH" \
   "$APP"
@@ -209,7 +248,7 @@ DMG="$OUT/spacewave-macos-${ARCH}.dmg"
 
 # build_installer_dmg emits a branded DMG by stamping a pre-captured Finder
 # layout (.DS_Store + background.png) onto a writable image, then compressing
-# to UDZO. The layout was set up once interactively in Finder and captured
+# it. The layout was set up once interactively in Finder and captured
 # into templates/dmg/ (see the DMG template notes). To re-capture, edit the
 # background in GIMP (saving to templates/dmg/background.png), then redo the
 # Finder dance: create an RW DMG, drop .app + .background/background.png +
@@ -259,9 +298,12 @@ build_installer_dmg() {
   hdiutil_retry create -ov -size "${DMG_SIZE_MB}m" -fs HFS+ -volname "Spacewave" \
     -srcfolder "$STAGE" -format UDRW "$RWDMG"
 
-  # Compress to final read-only UDZO. hdiutil preserves .DS_Store and the
-  # hidden .background/ directory across the convert.
-  hdiutil_retry convert -ov "$RWDMG" -format UDZO -o "$DMG"
+  # Compress to the final read-only image with LZMA (ULMO, readable on macOS
+  # 10.15 and later, below the bundle's own minimum). Measured on the 0.57.18
+  # arm64 app (131 MB): 38.4 MB against 55.2 MB for zlib UDZO, for about 40
+  # seconds more build time. hdiutil preserves .DS_Store and the hidden
+  # .background/ directory across the convert.
+  hdiutil_retry convert -ov "$RWDMG" -format ULMO -o "$DMG"
 
   rm -f "$RWDMG"
   rm -rf "$STAGE"
@@ -275,7 +317,7 @@ build_installer_dmg() {
 if [ "$SKIP_NOTARIZE" = "--skip-notarize" ]; then
   # Unticketed DMG path for iteration / local dev only.
   build_installer_dmg
-  codesign --sign "$SIGNING_ID" "$DMG"
+  codesign --sign "$SIGNING_ID" "$TIMESTAMP_FLAG" "$DMG"
   if [ "$ADHOC_SIGN" = "1" ]; then
     echo "Ad-hoc signing enabled; skipping notarization."
   fi
@@ -298,7 +340,7 @@ rm -f "$APP_ZIP"
 
 # --- 4. Create DMG from the stapled .app ---
 build_installer_dmg
-codesign --sign "$SIGNING_ID" "$DMG"
+codesign --sign "$SIGNING_ID" "$TIMESTAMP_FLAG" "$DMG"
 
 # --- 5. Notarize + staple the DMG ---
 # Apple cross-references the already-notarized .app bytes and returns the

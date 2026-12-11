@@ -3,6 +3,10 @@
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
     <key>CFBundleName</key>
     <string>Spacewave</string>
     <key>CFBundleDisplayName</key>
@@ -22,7 +26,11 @@
     <key>CFBundleSignature</key>
     <string>????</string>
     <key>LSMinimumSystemVersion</key>
-    <string>11.0</string>
+    <string>{{MIN_MACOS}}</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2018-{{YEAR}} Aperture Robotics, LLC.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>SMPrivilegedExecutables</key>
