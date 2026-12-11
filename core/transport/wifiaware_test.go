@@ -8,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
+	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
 	"github.com/s4wave/spacewave/net/transport/wifiaware"
 	"github.com/sirupsen/logrus"
 )
@@ -71,12 +73,14 @@ func TestSessionTransportWiFiAwarePathLocalRangeDropAndReauthorize(t *testing.T)
 	allowAll := transport.WithPeerAuthorizer(func(context.Context, peer.ID) error { return nil })
 	ctx, _, peerA := newTestSessionTransport(
 		t, "", authA,
+		transport.WithLocalTransport(noLocalTransport),
 		transport.WithRendezvousSet(setA),
 		transport.WithWiFiAwareDriver(drvA),
 		transport.WithWiFiAwareCooldown(50*time.Millisecond),
 	)
 	_, _, peerB := newTestSessionTransport(
 		t, "", allowAll,
+		transport.WithLocalTransport(noLocalTransport),
 		transport.WithRendezvousSet(setB),
 		transport.WithWiFiAwareDriver(drvB),
 		transport.WithWiFiAwareCooldown(50*time.Millisecond),
@@ -113,6 +117,15 @@ func TestSessionTransportWiFiAwarePathLocalRangeDropAndReauthorize(t *testing.T)
 	allowPeerB.Store(false)
 	peerA.Reauthorize(ctx)
 	waitPeerUnlinked(ctx, t, peerA, peerB.GetPeerID(), 5*time.Second)
+}
+
+// noLocalTransport attaches a process-local transport that exposes no links.
+// Setting one keeps the rendezvous set from also starting LAN mDNS discovery,
+// so Wi-Fi Aware's PathLocal link is the only path between the peers: a LAN
+// link next to it would let a stream open on whichever link its directive
+// reported first.
+func noLocalTransport(context.Context, *logrus.Entry, bus.Bus, peer.ID) (*transport_controller.Controller, func(), error) {
+	return nil, func() {}, nil
 }
 
 // verifyEchoOverPathLocal opens a stream on peerA to remote, asserts the
