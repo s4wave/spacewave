@@ -145,8 +145,14 @@ func (c *Controller) executeWithRoot(
 	caps *forge_sandbox.BackendCapabilities,
 	rootCursor unixfs.FSCursor,
 ) (retErr error) {
+	// Prepare optional InputMounts and OutputDir bind mounts before reserving capacity.
+	spec, outDir, cleanupIO, ioErr := c.prepareIOMounts(ctx)
+	if ioErr != nil {
+		return ioErr
+	}
+	defer cleanupIO()
+
 	// Reserve Worker capacity and launch under the Worker's drain fence.
-	spec := c.conf.GetSpec()
 	var (
 		grant   Reservation
 		started *forge_sandbox.StartResult
@@ -214,6 +220,9 @@ func (c *Controller) executeWithRoot(
 		if err := c.handle.WriteLog(ctx, "info", output); err != nil {
 			return errors.Wrap(err, "retain sandbox output")
 		}
+	}
+	if outErr := c.publishDeclaredOutputs(ctx, outDir, exitCode); outErr != nil {
+		return errors.Wrap(outErr, "publish sandbox outputs")
 	}
 	if exitCode != 0 {
 		return errors.Errorf("sandbox exited with status %d", exitCode)

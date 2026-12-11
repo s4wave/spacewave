@@ -19,6 +19,8 @@ type fakeHandle struct {
 	accessStorage func(ctx context.Context, ref *bucket.ObjectRef, cb func(*bucket_lookup.Cursor) error) error
 	// logs records messages passed to WriteLog.
 	logs []string
+	// outputs records the latest ValueSlice passed to SetOutputs.
+	outputs forge_value.ValueSlice
 }
 
 // GetExecutionUniqueId returns a synthetic execution identifier.
@@ -44,8 +46,9 @@ func (h *fakeHandle) AccessStorage(ctx context.Context, ref *bucket.ObjectRef, c
 	return nil
 }
 
-// SetOutputs is a no-op for standalone tests.
-func (h *fakeHandle) SetOutputs(_ context.Context, _ forge_value.ValueSlice, _ bool) error {
+// SetOutputs retains the published outputs for test inspection.
+func (h *fakeHandle) SetOutputs(_ context.Context, outps forge_value.ValueSlice, _ bool) error {
+	h.outputs = append(forge_value.ValueSlice(nil), outps...)
 	return nil
 }
 

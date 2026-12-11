@@ -1,0 +1,134 @@
+package forge_lib_sandbox
+
+import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+
+	"github.com/pkg/errors"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	forge_lib_util_inputfs "github.com/s4wave/spacewave/forge/lib/util/inputfs"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	forge_value "github.com/s4wave/spacewave/forge/value"
+)
+
+// prepareIOMounts materializes declared InputMounts into a temporary host directory,
+// allocates a writable temporary host directory for OutputDir when Outputs are declared,
+// and returns a cloned SandboxSpec with the corresponding bind mounts appended.
+func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.SandboxSpec, string, func(), error) {
+	// Return the original spec unchanged when neither input mounts nor outputs are declared.
+	inputMounts := c.conf.GetInputMounts()
+	outputs := c.conf.GetOutputs()
+	if len(inputMounts) == 0 && len(outputs) == 0 {
+		return c.conf.GetSpec(), "", func() {}, nil
+	}
+	spec := c.conf.GetSpec().CloneVT()
+	var cleanups []func()
+	cleanup := func() {
+		for i := len(cleanups) - 1; i >= 0; i-- {
+			cleanups[i]()
+		}
+	}
+
+	// Materialize each declared input mount read-only in sorted name order.
+	if len(inputMounts) > 0 {
+		inDir, err := os.MkdirTemp("", "forge-sandbox-in-*")
+		if err != nil {
+			return nil, "", func() {}, errors.Wrap(err, "create sandbox input mount directory")
+		}
+		cleanups = append(cleanups, func() { _ = os.RemoveAll(inDir) })
+		names := slices.Sorted(maps.Keys(inputMounts))
+		if err := forge_lib_util_inputfs.CheckoutAll(ctx, c.handle, c.inputVals, inDir, names); err != nil {
+			cleanup()
+			return nil, "", func() {}, errors.Wrap(err, "checkout sandbox input mounts")
+		}
+		for _, name := range names {
+			spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
+				Kind:     forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND,
+				Source:   filepath.Join(inDir, name),
+				Target:   inputMounts[name],
+				ReadOnly: true,
+			})
+		}
+	}
+
+	// Allocate a writable output staging directory when declared outputs are requested.
+	var outDir string
+	if len(outputs) > 0 {
+		var err error
+		outDir, err = os.MkdirTemp("", "forge-sandbox-out-*")
+		if err != nil {
+			cleanup()
+			return nil, "", func() {}, errors.Wrap(err, "create sandbox output directory")
+		}
+		cleanups = append(cleanups, func() { _ = os.RemoveAll(outDir) })
+		spec.Mounts = append(spec.Mounts, &forge_sandbox.Mount{
+			Kind:     forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND,
+			Source:   outDir,
+			Target:   c.conf.GetOutputDir(),
+			ReadOnly: false,
+		})
+	}
+	return spec, outDir, cleanup, nil
+}
+
+// publishDeclaredOutputs stores each declared regular file written under outDir plus a
+// structured exit_code value into the Forge Execution's output set.
+func (c *Controller) publishDeclaredOutputs(ctx context.Context, outDir string, exitCode int) error {
+	// Skip when no outputs were declared or no output directory was staged.
+	names := c.conf.GetOutputs()
+	if len(names) == 0 || outDir == "" {
+		return nil
+	}
+
+	// Read present non-symlink output files before entering storage access.
+	files := make(map[string][]byte, len(names)+1)
+	hasExitCode := false
+	for _, name := range names {
+		if name == "exit_code" {
+			hasExitCode = true
+		}
+		p := filepath.Join(outDir, name)
+		info, err := os.Lstat(p)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return errors.Wrapf(err, "stat sandbox output %q", name)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			continue
+		}
+		data, readErr := os.ReadFile(p)
+		if readErr != nil {
+			return errors.Wrapf(readErr, "read sandbox output %q", name)
+		}
+		files[name] = data
+	}
+	if !hasExitCode {
+		files["exit_code"] = []byte(strconv.Itoa(exitCode))
+	}
+
+	// Store every output blob in one storage access and publish them via SetOutputs.
+	var outVals forge_value.ValueSlice
+	if err := c.handle.AccessStorage(ctx, nil, func(cs *bucket_lookup.Cursor) error {
+		// Store each output file in sorted key order so output slices stay deterministic.
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			ref, _, putErr := cs.PutBlock(ctx, files[name], nil)
+			if putErr != nil {
+				return errors.Wrapf(putErr, "store sandbox output %q", name)
+			}
+			outVals = append(outVals, forge_value.NewValueWithBlockRef(name, ref))
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(outVals) == 0 {
+		return nil
+	}
+	return c.handle.SetOutputs(ctx, outVals, true)
+}

@@ -26,6 +26,8 @@ type blockingRuntime struct {
 	// onStart optionally inspects StartRequest (such as RootCursor) and can
 	// finish immediately when returning immediate=true.
 	onStart func(ctx context.Context, req *forge_sandbox.StartRequest) (immediate bool, output string, err error)
+	// exitCode overrides the immediate exit code returned by Wait when non-zero.
+	exitCode int
 
 	// mtx guards dones.
 	mtx sync.Mutex
@@ -61,7 +63,7 @@ func (r *blockingRuntime) Start(ctx context.Context, req *forge_sandbox.StartReq
 					Id:      req.RuntimeID,
 				},
 				Wait: func(context.Context) (int, string, error) {
-					return 0, out, nil
+					return r.exitCode, out, nil
 				},
 			}, nil
 		}
