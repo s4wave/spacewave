@@ -37,6 +37,10 @@ type fakeSandboxRuntime struct {
 	restores int
 	// restoreErr overrides Restore's returned error when non-nil.
 	restoreErr error
+	// attachFail fails the first N Attach calls to simulate GuestBridge boot lag.
+	attachFail int
+	// attaches counts Attach calls.
+	attaches int
 }
 
 // Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
@@ -76,8 +80,19 @@ func (f *fakeSandboxRuntime) Stop(_ context.Context, _ string) (*forge_runtime.C
 	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
 }
 
-// Attach returns a live virtual display Session for ATTACHMENT_KIND_DISPLAY.
+// Attach returns a live virtual display Session for ATTACHMENT_KIND_DISPLAY,
+// optionally failing the first attachFail attempts to simulate guest boot lag.
 func (f *fakeSandboxRuntime) Attach(ctx context.Context, _ string, _ *forge_sandbox.Attachment) (*forge_sandbox.AttachSession, error) {
+	f.mtx.Lock()
+	f.attaches++
+	shouldFail := f.attachFail > 0
+	if shouldFail {
+		f.attachFail--
+	}
+	f.mtx.Unlock()
+	if shouldFail {
+		return nil, errors.New("guestbridge: connect vsock: no such device")
+	}
 	sess := display_virtual.NewSession(
 		ctx,
 		display_virtual.CompositorConfig{Kind: display_virtual.CompositorWlrootsHeadless},
@@ -153,12 +168,14 @@ func TestReconcilerLifecycle(t *testing.T) {
 	SetVirtualDisplayRegistry(vreg)
 	t.Cleanup(func() { SetVirtualDisplayRegistry(nil) })
 
-	fakeRT := &fakeSandboxRuntime{}
+	fakeRT := &fakeSandboxRuntime{attachFail: 2}
 	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
 	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	reconciler.displayAttachInterval = 5 * time.Millisecond
+	reconciler.displayAttachTimeout = 2 * time.Second
 	t.Cleanup(func() { reconciler.Close(context.Background()) })
 
 	// Create a GUI KVM spacewave/sandbox object and request BOOTING.

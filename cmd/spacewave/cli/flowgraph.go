@@ -326,8 +326,9 @@ func buildFlowgraphNodeCommand() *cli.Command {
 // flowgraphNodeSetArgs replaces one node and optionally its placement.
 type flowgraphNodeSetArgs struct {
 	flowgraphArgs
-	typeID  string
-	params  cli.StringSlice
+	typeID string
+	// params keeps each --param key=value flag verbatim without splitting on commas.
+	params  rawStringSlice
 	inputs  cli.StringSlice
 	outputs cli.StringSlice
 	prompt  string
@@ -360,7 +361,7 @@ func (a *flowgraphNodeSetArgs) BuildFlags() []cli.Flag {
 			Required:    true,
 			Destination: &a.typeID,
 		},
-		&cli.StringSliceFlag{Name: "param", Usage: "parameter key=value (repeatable)", Destination: &a.params},
+		&cli.GenericFlag{Name: "param", Usage: "parameter key=value (repeatable)", Value: &a.params},
 		&cli.StringSliceFlag{Name: "in", Usage: "input port name:type (repeatable)", Destination: &a.inputs},
 		&cli.StringSliceFlag{
 			Name:        "out",
@@ -420,7 +421,7 @@ func (a *flowgraphNodeSetArgs) Run(c *cli.Context) error {
 func (a *flowgraphNodeSetArgs) buildNode() (*flowgraph.FlowgraphNode, error) {
 	// Parse the parameters.
 	node := &flowgraph.FlowgraphNode{TypeId: a.typeID, ObjectKey: a.object, Reads: a.reads}
-	for _, param := range a.params.Value() {
+	for _, param := range a.params {
 		key, value, found := strings.Cut(param, "=")
 		if !found {
 			return nil, errors.Errorf("parameter %q must have the form key=value", param)
@@ -743,4 +744,18 @@ func describePlacements(group *flowgraph.FlowgraphPlacements) string {
 		destinations = append(destinations, describePlacement(placement))
 	}
 	return strings.Join(destinations, ", ")
+}
+
+// rawStringSlice collects repeatable CLI flag values without splitting on commas.
+type rawStringSlice []string
+
+// Set appends one verbatim flag value.
+func (s *rawStringSlice) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
+
+// String formats the collected values for help output.
+func (s *rawStringSlice) String() string {
+	return strings.Join(*s, " ")
 }

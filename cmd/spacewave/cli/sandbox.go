@@ -92,7 +92,8 @@ func newSandboxListCommand(statePath *string, sessionIdx *uint, spaceID *string)
 						keys[i] + "\t" + sb.GetName() + "\t" +
 							sb.GetBackendId() + "\t" +
 							sb.GetObservedState().String() + "\t" +
-							sb.GetDisplayObjectKey() + "\n",
+							sb.GetDisplayObjectKey() + "\t" +
+							sb.GetErrorMessage() + "\n",
 					)
 				}
 				return nil
