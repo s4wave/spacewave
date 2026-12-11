@@ -5,6 +5,7 @@
     ":ignoreModulesAndTests",
     "group:all",
     "workarounds:all",
+    "helpers:pinGitHubActionDigests",
     ":gitSignOff"
   ],
   "branchConcurrentLimit": 0,
