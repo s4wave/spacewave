@@ -39,6 +39,79 @@ export interface BreadcrumbInspectorShellProps {
   children: ReactNode
 }
 
+// InspectorTitleProps are the props of InspectorTitle.
+interface InspectorTitleProps {
+  icon: ReactNode
+  title: ReactNode
+  scope?: ReactNode
+  subtitle?: ReactNode
+  titleAddon?: ReactNode
+  // beside is set when lens tabs share the bar with the title.
+  beside: boolean
+  compact: boolean
+}
+
+// InspectorTitle is the shell's leading title block. Beside lens tabs it
+// yields to them below the 2xl container width: the tabs carry the overlay's
+// navigation, and the bottom bar breadcrumb already names what is inspected.
+// The title stays in the accessibility tree as the overlay's h1, and the
+// block clips so no piece of it paints over the tabs.
+function InspectorTitle({
+  icon,
+  title,
+  scope,
+  subtitle,
+  titleAddon,
+  beside,
+  compact,
+}: InspectorTitleProps) {
+  return (
+    <div
+      className={cn(
+        'text-foreground group/header flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-semibold select-none',
+        compact ? 'text-xs' : 'text-sm',
+        beside && 'sr-only @2xl:not-sr-only @2xl:flex',
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'flex shrink-0',
+          compact ? '[&>svg]:size-3.5' : '[&>svg]:size-4',
+        )}
+      >
+        {icon}
+      </span>
+      <div className="min-w-0">
+        {/* The title is the overlay's h1: the frame hides the page beneath,
+            so the lens sections' h2s nest under it. */}
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <h1 className="min-w-0 truncate tracking-tight">{title}</h1>
+          {/* The scope yields to the title below the md container width,
+              or the 4xl width beside lens tabs, since the title names what
+              is inspected. */}
+          {scope ? (
+            <span
+              className={cn(
+                'text-foreground-alt/60 hidden shrink-0 truncate font-normal',
+                beside ? '@4xl:inline' : '@md:inline',
+              )}
+            >
+              · {scope}
+            </span>
+          ) : null}
+        </div>
+        {subtitle ? (
+          <span className="text-foreground-alt/60 block truncate text-xs leading-tight font-normal">
+            {subtitle}
+          </span>
+        ) : null}
+      </div>
+      {titleAddon}
+    </div>
+  )
+}
+
 /**
  * BreadcrumbInspectorShell is the overlay a bottom-bar breadcrumb opens for
  * the Account, a Space or an Object: one h-9 top bar with the scope icon,
@@ -72,42 +145,15 @@ export function BreadcrumbInspectorShell({
           subtitle && !compact && 'py-1.5',
         )}
       >
-        <div
-          className={cn(
-            'text-foreground group/header flex min-w-0 flex-1 items-center gap-2 font-semibold select-none',
-            compact ? 'text-xs' : 'text-sm',
-          )}
-        >
-          <span
-            aria-hidden
-            className={cn(
-              'flex shrink-0',
-              compact ? '[&>svg]:size-3.5' : '[&>svg]:size-4',
-            )}
-          >
-            {icon}
-          </span>
-          <div className="min-w-0">
-            {/* The title is the overlay's h1: the frame hides the page
-                beneath, so the lens sections' h2s nest under it. */}
-            <div className="flex min-w-0 items-baseline gap-1.5">
-              <h1 className="min-w-0 truncate tracking-tight">{title}</h1>
-              {/* The scope yields to the title below the md container
-                  width, since the title names what is inspected. */}
-              {scope && !compact ? (
-                <span className="text-foreground-alt/60 hidden shrink-0 truncate font-normal @md:inline">
-                  · {scope}
-                </span>
-              ) : null}
-            </div>
-            {subtitle ? (
-              <span className="text-foreground-alt/60 block truncate text-xs leading-tight font-normal">
-                {subtitle}
-              </span>
-            ) : null}
-          </div>
-          {titleAddon}
-        </div>
+        <InspectorTitle
+          icon={icon}
+          title={title}
+          scope={compact ? undefined : scope}
+          subtitle={subtitle}
+          titleAddon={titleAddon}
+          beside={!!tabs}
+          compact={compact}
+        />
         {tabs ? <div className="flex min-w-0 shrink-0">{tabs}</div> : null}
         {actions || onClose ? (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">

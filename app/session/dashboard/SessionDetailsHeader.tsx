@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LuLock, LuLogOut, LuUserCog } from 'react-icons/lu'
+import { LuArrowRightLeft, LuLock, LuLogOut } from 'react-icons/lu'
 
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
 import {
@@ -15,8 +15,10 @@ import {
 
 interface HeaderActionProps extends DashboardButtonProps {
   tooltip: string
-  // collapseLabel hides the children below the xl breakpoint, leaving the
-  // lens tabs and title room, and shows the tooltip text only there.
+  // collapseLabel hides the children below the inspector's 5xl container
+  // width, leaving the lens tabs and title room. The tooltip names the
+  // action at every width, since it renders in a portal outside the
+  // container its label measures.
   collapseLabel?: boolean
 }
 
@@ -32,18 +34,13 @@ function HeaderAction({
       <TooltipTrigger asChild>
         <DashboardButton {...props}>
           {collapseLabel ? (
-            <span className="hidden xl:inline">{children}</span>
+            <span className="hidden @5xl:inline">{children}</span>
           ) : (
             children
           )}
         </DashboardButton>
       </TooltipTrigger>
-      <TooltipContent
-        side="bottom"
-        className={collapseLabel ? 'xl:hidden' : undefined}
-      >
-        {tooltip}
-      </TooltipContent>
+      <TooltipContent side="bottom">{tooltip}</TooltipContent>
     </Tooltip>
   )
 }
@@ -72,7 +69,7 @@ export function SessionDetailsHeaderActions({
   return (
     <>
       <HeaderAction
-        icon={<LuUserCog aria-hidden className="size-4" />}
+        icon={<LuArrowRightLeft aria-hidden className="size-4" />}
         onClick={onChangeAccount}
         aria-label="Change Account"
         tooltip="Change Account"
@@ -100,7 +97,7 @@ export function SessionDetailsHeaderActions({
           tooltip="Logout (revoke cloud session)"
           collapseLabel={false}
         >
-          <span className="hidden xl:inline">
+          <span className="hidden @5xl:inline">
             {loggingOut ? 'Logging out…' : 'Logout'}
           </span>
         </HeaderAction>
@@ -113,7 +110,7 @@ export function SessionDetailsHeaderActions({
 // on header hover, and always on a touch screen, which has no hover.
 export function PeerIdBadge({ peerId }: { peerId: string }): ReactNode {
   return (
-    <span className="border-foreground/8 bg-background-card/40 text-foreground-alt/45 ml-1 hidden max-w-36 min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-normal opacity-0 transition-opacity group-focus-within/header:opacity-100 group-hover/header:opacity-100 md:flex [@media(pointer:coarse)]:opacity-100">
+    <span className="border-foreground/8 bg-background-card/40 text-foreground-alt/45 ml-1 hidden max-w-36 min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-normal opacity-0 transition-opacity group-focus-within/header:opacity-100 group-hover/header:opacity-100 @4xl:flex [@media(pointer:coarse)]:opacity-100">
       <MiddleEllipsis value={peerId} />
       <CopyButton
         text={peerId}
