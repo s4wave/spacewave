@@ -74,6 +74,33 @@ describe('SessionSyncStatusButton', () => {
         '0 of 1 Spaces available offline. You can use your account while copying continues.',
     },
     {
+      name: 'copy waiting for a device that holds missing blocks',
+      view: view({
+        access: SyncAccountAccessState.SyncAccountAccessState_LOCAL,
+        peer: {
+          activePeerCount: 1,
+          localCopies: [
+            {
+              sharedObjectId: 'drive',
+              displayName: 'My Drive',
+              complete: true,
+            },
+            {
+              sharedObjectId: 'glados',
+              displayName: 'GLaDOS',
+              complete: false,
+              missingBlocks: 6,
+              error: '6 World blocks, first x: block not found',
+            },
+          ],
+          transfer: {},
+        },
+      }),
+      label: 'Waiting for a device',
+      detail:
+        '1 of 2 Spaces available offline. One Space is waiting for a device that has its latest changes to come online.',
+    },
+    {
       name: 'durable copy with no peer online',
       view: view({
         access: SyncAccountAccessState.SyncAccountAccessState_LOCAL,

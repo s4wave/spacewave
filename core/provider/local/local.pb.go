@@ -229,6 +229,10 @@ type AccountReplicaCopyState struct {
 	// proofs may cover subtrees missing those chunks, so a full-copy walk
 	// trusts none of them.
 	LinkedProofs bool `protobuf:"varint,7,opt,name=linked_proofs,json=linkedProofs,proto3" json:"linkedProofs,omitempty"`
+	// MissingBlocks counts the World blocks the last walk of this head found
+	// that no source served, so the copy waits for a device holding them. It
+	// is zero while the walk runs and when it ends any other way.
+	MissingBlocks uint32 `protobuf:"varint,8,opt,name=missing_blocks,json=missingBlocks,proto3" json:"missingBlocks,omitempty"`
 }
 
 func (x *AccountReplicaCopyState) Reset() {
@@ -284,6 +288,13 @@ func (x *AccountReplicaCopyState) GetLinkedProofs() bool {
 		return x.LinkedProofs
 	}
 	return false
+}
+
+func (x *AccountReplicaCopyState) GetMissingBlocks() uint32 {
+	if x != nil {
+		return x.MissingBlocks
+	}
+	return 0
 }
 
 // SharedObjectOrigin records, beside a shared object, that a caller listed it
@@ -427,6 +438,7 @@ func (m *AccountReplicaCopyState) CloneVT() *AccountReplicaCopyState {
 	r.Complete = m.Complete
 	r.Error = m.Error
 	r.LinkedProofs = m.LinkedProofs
+	r.MissingBlocks = m.MissingBlocks
 	r.Head = protobuf_go_lite.CloneVTValue(m.Head)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -592,6 +604,9 @@ func (this *AccountReplicaCopyState) EqualVT(that *AccountReplicaCopyState) bool
 		return false
 	}
 	if this.LinkedProofs != that.LinkedProofs {
+		return false
+	}
+	if this.MissingBlocks != that.MissingBlocks {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -933,6 +948,11 @@ func (x *AccountReplicaCopyState) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("linkedProofs")
 		s.WriteBool(x.LinkedProofs)
 	}
+	if x.MissingBlocks != 0 || s.HasField("missingBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("missingBlocks")
+		s.WriteUint32(x.MissingBlocks)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -975,6 +995,9 @@ func (x *AccountReplicaCopyState) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "linked_proofs", "linkedProofs":
 			s.AddField("linked_proofs")
 			x.LinkedProofs = s.ReadBool()
+		case "missing_blocks", "missingBlocks":
+			s.AddField("missing_blocks")
+			x.MissingBlocks = s.ReadUint32()
 		}
 	})
 }
@@ -1284,6 +1307,11 @@ func (m *AccountReplicaCopyState) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.MissingBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MissingBlocks))
+		i--
+		dAtA[i] = 0x40
+	}
 	if m.LinkedProofs {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LinkedProofs)
 		i--
@@ -1452,6 +1480,7 @@ func (m *AccountReplicaCopyState) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Complete)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.LinkedProofs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MissingBlocks)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1615,6 +1644,10 @@ func (x *AccountReplicaCopyState) MarshalProtoText() string {
 	if x.LinkedProofs != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "linked_proofs")
 		protobuf_go_lite.TextWriteBool(&sb, x.LinkedProofs)
+	}
+	if x.MissingBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "missing_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.MissingBlocks)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2062,6 +2095,15 @@ func (m *AccountReplicaCopyState) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.LinkedProofs = bool(v)
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MissingBlocks", wireType)
+			}
+			m.MissingBlocks = 0
+			m.MissingBlocks, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

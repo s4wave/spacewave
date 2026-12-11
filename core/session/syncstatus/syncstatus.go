@@ -169,6 +169,7 @@ func buildLocalSyncStatusSnapshot(
 			if current.GetObjectId() == item.SharedObjectId {
 				item.Blocks, item.Bytes = current.GetBlocks(), current.GetBytes()
 				item.Complete, item.Error = current.GetComplete(), current.GetError()
+				item.MissingBlocks = current.GetMissingBlocks()
 				break
 			}
 		}

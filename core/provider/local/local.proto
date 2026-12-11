@@ -106,6 +106,10 @@ message AccountReplicaCopyState {
   // proofs may cover subtrees missing those chunks, so a full-copy walk
   // trusts none of them.
   bool linked_proofs = 7;
+  // MissingBlocks counts the World blocks the last walk of this head found
+  // that no source served, so the copy waits for a device holding them. It
+  // is zero while the walk runs and when it ends any other way.
+  uint32 missing_blocks = 8;
 }
 
 // SharedObjectOrigin records, beside a shared object, that a caller listed it

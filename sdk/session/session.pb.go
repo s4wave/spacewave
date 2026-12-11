@@ -2026,6 +2026,9 @@ type SyncLocalCopyStatus struct {
 	Bytes          uint64 `protobuf:"varint,4,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	Complete       bool   `protobuf:"varint,5,opt,name=complete,proto3" json:"complete,omitempty"`
 	Error          string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	// MissingBlocks counts the World blocks no online device served, so the
+	// copy waits for one that holds them. Zero unless the copy is waiting.
+	MissingBlocks uint32 `protobuf:"varint,7,opt,name=missing_blocks,json=missingBlocks,proto3" json:"missingBlocks,omitempty"`
 }
 
 func (x *SyncLocalCopyStatus) Reset() {
@@ -2074,6 +2077,13 @@ func (x *SyncLocalCopyStatus) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *SyncLocalCopyStatus) GetMissingBlocks() uint32 {
+	if x != nil {
+		return x.MissingBlocks
+	}
+	return 0
 }
 
 // WatchStorageStatsResponse is the response type for WatchStorageStats.
@@ -5527,6 +5537,7 @@ func (m *SyncLocalCopyStatus) CloneVT() *SyncLocalCopyStatus {
 	r.Bytes = m.Bytes
 	r.Complete = m.Complete
 	r.Error = m.Error
+	r.MissingBlocks = m.MissingBlocks
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -8219,6 +8230,9 @@ func (this *SyncLocalCopyStatus) EqualVT(that *SyncLocalCopyStatus) bool {
 		return false
 	}
 	if this.Error != that.Error {
+		return false
+	}
+	if this.MissingBlocks != that.MissingBlocks {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -13119,6 +13133,11 @@ func (x *SyncLocalCopyStatus) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
+	if x.MissingBlocks != 0 || s.HasField("missingBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("missingBlocks")
+		s.WriteUint32(x.MissingBlocks)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -13154,6 +13173,9 @@ func (x *SyncLocalCopyStatus) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
+		case "missing_blocks", "missingBlocks":
+			s.AddField("missing_blocks")
+			x.MissingBlocks = s.ReadUint32()
 		}
 	})
 }
@@ -20251,6 +20273,11 @@ func (m *SyncLocalCopyStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.MissingBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MissingBlocks))
+		i--
+		dAtA[i] = 0x38
+	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
 		i--
@@ -25395,6 +25422,7 @@ func (m *SyncLocalCopyStatus) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Bytes)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Complete)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MissingBlocks)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27721,6 +27749,10 @@ func (x *SyncLocalCopyStatus) MarshalProtoText() string {
 	if x.Error != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	if x.MissingBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "missing_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.MissingBlocks)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -32474,6 +32506,15 @@ func (m *SyncLocalCopyStatus) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MissingBlocks", wireType)
+			}
+			m.MissingBlocks = 0
+			m.MissingBlocks, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

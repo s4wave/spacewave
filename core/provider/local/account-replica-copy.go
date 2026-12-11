@@ -3,6 +3,7 @@ package provider_local
 import (
 	"bytes"
 	"context"
+	"math"
 	"os"
 	"time"
 
@@ -485,6 +486,10 @@ func (a *ProviderAccount) copyAndPersistAccountWorld(
 	}
 	if err != nil {
 		progress.Error = err.Error()
+		var holes *worldHolesError
+		if errors.As(err, &holes) {
+			progress.MissingBlocks = uint32(min(len(holes.refs), math.MaxUint32)) //nolint:gosec // clamped above
+		}
 	} else {
 		progress.Complete = true
 		if mode.full {

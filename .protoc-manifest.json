@@ -410,6 +410,36 @@
         }
       }
     },
+    "a55c8081f0d846c1ff5e1a9605378ea8cf40f98749ce1ef89226d44ef48ab3a1": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/provider/local": {
+          "hash": "35c49396a58a2b67fccffa88cfcf2764df139f75de0394612669e142816b0a16",
+          "generatedFiles": [
+            "core/provider/local/local.pb.go",
+            "core/provider/local/local.pb.ts",
+            "core/provider/local/local_srpc.pb.go",
+            "core/provider/local/local_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "core/provider/local/local.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/session": {
+          "hash": "00a76b59ec8dabe1cbfce68db6aba21963faa66b6dd635b63bc9003d3663e808",
+          "generatedFiles": [
+            "sdk/session/session.pb.go",
+            "sdk/session/session.pb.ts",
+            "sdk/session/session_srpc.pb.go",
+            "sdk/session/session_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/session/session.proto"
+          ]
+        }
+      }
+    },
     "c7c29dc8d864923c6dc00ae527effcc26825ae98ab7acd6080f6b5617a810437": {
       "protocFlagsHash": "288cd7ea466ca646a28b138e8bb617dc10d77541e4c489e3ff858dbbd8ccbfa0",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -1766,7 +1796,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/local": {
-          "hash": "5904b36c15a15e80529eb13ebc187d4298bcf5e636fb36549e69b33e585dbfb4",
+          "hash": "35c49396a58a2b67fccffa88cfcf2764df139f75de0394612669e142816b0a16",
           "generatedFiles": [
             "core/provider/local/local.pb.go",
             "core/provider/local/local.pb.ts",
@@ -5038,7 +5068,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "d89bc3d1766b80f70398eba93343368b3653c53438b1c6192875a76a06d092d5",
+          "hash": "6052ded1cd9b754e238c4fc141fb8220cef434025ec9e97baa7063e68155e8b4",
           "generatedFiles": [
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
@@ -5722,7 +5752,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "8320c4fe36f86362cdfffa3bc95073f8293071d9d667779a40638d1050e0e238",
+          "hash": "00a76b59ec8dabe1cbfce68db6aba21963faa66b6dd635b63bc9003d3663e808",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",

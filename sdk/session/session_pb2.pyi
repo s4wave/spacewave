@@ -535,20 +535,22 @@ class SyncPeerTransferStatus(_message.Message):
     def __init__(self, peer_id: _Optional[str] = ..., uploaded_bytes: _Optional[int] = ..., downloaded_bytes: _Optional[int] = ..., connected: _Optional[bool] = ...) -> None: ...
 
 class SyncLocalCopyStatus(_message.Message):
-    __slots__ = ("shared_object_id", "display_name", "blocks", "bytes", "complete", "error")
+    __slots__ = ("shared_object_id", "display_name", "blocks", "bytes", "complete", "error", "missing_blocks")
     SHARED_OBJECT_ID_FIELD_NUMBER: _ClassVar[int]
     DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
     BLOCKS_FIELD_NUMBER: _ClassVar[int]
     BYTES_FIELD_NUMBER: _ClassVar[int]
     COMPLETE_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
+    MISSING_BLOCKS_FIELD_NUMBER: _ClassVar[int]
     shared_object_id: str
     display_name: str
     blocks: int
     bytes: int
     complete: bool
     error: str
-    def __init__(self, shared_object_id: _Optional[str] = ..., display_name: _Optional[str] = ..., blocks: _Optional[int] = ..., bytes: _Optional[int] = ..., complete: _Optional[bool] = ..., error: _Optional[str] = ...) -> None: ...
+    missing_blocks: int
+    def __init__(self, shared_object_id: _Optional[str] = ..., display_name: _Optional[str] = ..., blocks: _Optional[int] = ..., bytes: _Optional[int] = ..., complete: _Optional[bool] = ..., error: _Optional[str] = ..., missing_blocks: _Optional[int] = ...) -> None: ...
 
 class WatchStorageStatsResponse(_message.Message):
     __slots__ = ("supported", "total_bytes", "block_count")

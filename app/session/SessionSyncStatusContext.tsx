@@ -175,6 +175,15 @@ export function useSessionSyncSummary(): SessionSyncSummary {
   return use(SessionSyncSummaryContext)
 }
 
+// copyDetail is the sentence after the offline count while copies are
+// incomplete: what the copy waits for, or that it continues.
+function copyDetail(paused: boolean, waiting: number): string {
+  if (paused) return 'Waiting for a linked Session.'
+  if (waiting === 0) return 'You can use your account while copying continues.'
+  const subject = waiting === 1 ? 'One Space is' : `${waiting} Spaces are`
+  return `${subject} waiting for a device that has its latest changes to come online.`
+}
+
 export function buildSessionSyncStatusView(
   snapshot: WatchSyncStatusResponse | null,
   loading: boolean,
@@ -224,13 +233,20 @@ export function buildSessionSyncStatusView(
     summaryLabel = 'Storage full'
     detailLabel = `This browser is out of storage, so ${storageFull} ${storageFull === 1 ? 'Space' : 'Spaces'} cannot be stored on this device. Free up space to continue.`
   } else if (local && copies.length && !lastError) {
+    // A copy with missing blocks waits for a device holding them: nothing
+    // is copying, so the labels say what it waits for.
+    const waiting = copies.filter(
+      (copy) => !copy.complete && (copy.missingBlocks ?? 0) > 0,
+    ).length
     summaryLabel = incomplete
       ? paused
         ? 'Copy paused'
-        : 'Copying Spaces'
+        : waiting === incomplete
+          ? 'Waiting for a device'
+          : 'Copying Spaces'
       : 'Available offline'
     detailLabel = incomplete
-      ? `${copies.length - incomplete} of ${copies.length} Spaces available offline. ${paused ? 'Waiting for a linked Session.' : 'You can use your account while copying continues.'}`
+      ? `${copies.length - incomplete} of ${copies.length} Spaces available offline. ${copyDetail(paused, waiting)}`
       : 'The latest received Spaces and their contents are stored on this device.'
   }
   const uploadRateLabel = formatRate(transfer?.uploadBytesPerSecond)

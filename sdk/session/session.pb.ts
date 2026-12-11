@@ -1622,6 +1622,11 @@ export interface SyncLocalCopyStatus {
   bytes?: bigint
   complete?: boolean
   error?: string
+  /**
+   * MissingBlocks counts the World blocks no online device served, so the
+   * copy waits for one that holds them. Zero unless the copy is waiting.
+   */
+  missingBlocks?: number
 }
 
 export const SyncLocalCopyStatus: MessageType<SyncLocalCopyStatus> =
@@ -1634,6 +1639,7 @@ export const SyncLocalCopyStatus: MessageType<SyncLocalCopyStatus> =
       [4, 'bytes', 4],
       [5, 'complete', 8],
       [6, 'error', 9],
+      [7, 'missing_blocks', 13],
     ],
   )
 

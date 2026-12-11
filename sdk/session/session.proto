@@ -599,6 +599,9 @@ message SyncLocalCopyStatus {
   uint64 bytes = 4;
   bool complete = 5;
   string error = 6;
+  // MissingBlocks counts the World blocks no online device served, so the
+  // copy waits for one that holds them. Zero unless the copy is waiting.
+  uint32 missing_blocks = 7;
 }
 
 // WatchStorageStatsResponse is the response type for WatchStorageStats.

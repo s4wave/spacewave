@@ -195,6 +195,12 @@ export interface AccountReplicaCopyState {
    * trusts none of them.
    */
   linkedProofs?: boolean
+  /**
+   * MissingBlocks counts the World blocks the last walk of this head found
+   * that no source served, so the copy waits for a device holding them. It
+   * is zero while the walk runs and when it ends any other way.
+   */
+  missingBlocks?: number
 }
 
 export const AccountReplicaCopyState: MessageType<AccountReplicaCopyState> =
@@ -208,6 +214,7 @@ export const AccountReplicaCopyState: MessageType<AccountReplicaCopyState> =
       [5, 'complete', 8],
       [6, 'error', 9],
       [7, 'linked_proofs', 8],
+      [8, 'missing_blocks', 13],
     ],
   )
 
