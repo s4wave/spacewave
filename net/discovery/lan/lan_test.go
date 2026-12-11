@@ -275,3 +275,97 @@ func testSourceKey(seed byte) []byte {
 	key[31] = seed
 	return key
 }
+
+// gatedDialer records each dial and holds it until release closes.
+type gatedDialer struct {
+	// dials records each dialed peer and address.
+	dials chan testDial
+	// release unblocks every held dial.
+	release chan struct{}
+}
+
+// DialPeerAddr records the dial, waits for release, and reports a link.
+func (d *gatedDialer) DialPeerAddr(ctx context.Context, remote peer.ID, address string) (link.Link, error) {
+	d.dials <- testDial{remote: remote, address: address}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-d.release:
+		return nil, nil
+	}
+}
+
+// TestDialPeerSkipsAddressOnceRaceLinks checks that two beacons for one peer at two
+// interface addresses produce one dial: the remote sees every session from
+// the same local socket and would close the older one as superseded.
+func TestDialPeerSkipsAddressOnceRaceLinks(t *testing.T) {
+	dialer := &gatedDialer{dials: make(chan testDial, 4), release: make(chan struct{})}
+	c, _, _, _ := newTestController(t, testLowPeer, make([]byte, 32), dialer, &testLinked{})
+
+	// Run both queued dials on two workers at once.
+	ctx := t.Context()
+	workersDone := make(chan struct{}, 2)
+	for _, addr := range []string{"192.168.1.20:40001", "10.0.0.20:40001"} {
+		go func() {
+			c.dialPeer(ctx, dialRequest{remote: testRemotePeer, address: addr})
+			workersDone <- struct{}{}
+		}()
+	}
+
+	// One dial starts; the other worker waits for it rather than dialing.
+	first := <-dialer.dials
+	select {
+	case d := <-dialer.dials:
+		t.Fatalf("second concurrent dial of %s at %s while %s was in flight", d.remote, d.address, first.address)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Once the first dial links the peer, the waiting worker skips its dial.
+	close(dialer.release)
+	for range 2 {
+		<-workersDone
+	}
+	select {
+	case d := <-dialer.dials:
+		t.Fatalf("redialed linked peer %s at %s", d.remote, d.address)
+	default:
+	}
+}
+
+// TestDialPeerStaggersUnansweredAddress checks that a dial still in flight
+// after dialStagger lets the peer's next address start, so an unreachable
+// first address cannot hold back a reachable one for dialTimeout.
+func TestDialPeerStaggersUnansweredAddress(t *testing.T) {
+	dialer := &gatedDialer{dials: make(chan testDial, 4), release: make(chan struct{})}
+	c, _, _, _ := newTestController(t, testLowPeer, make([]byte, 32), dialer, &testLinked{})
+
+	// Start two dials to one peer; neither answers until release.
+	ctx := t.Context()
+	workersDone := make(chan struct{}, 2)
+	for _, addr := range []string{"192.168.1.20:40001", "10.0.0.20:40001"} {
+		go func() {
+			c.dialPeer(ctx, dialRequest{remote: testRemotePeer, address: addr})
+			workersDone <- struct{}{}
+		}()
+	}
+
+	// Both dials start, the second after the first has run dialStagger.
+	_ = recvDialGated(t, dialer)
+	_ = recvDialGated(t, dialer)
+	close(dialer.release)
+	for range 2 {
+		<-workersDone
+	}
+}
+
+// recvDialGated returns the next dial a gatedDialer recorded or fails the test.
+func recvDialGated(t *testing.T, dialer *gatedDialer) testDial {
+	t.Helper()
+	select {
+	case d := <-dialer.dials:
+		return d
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for a dial")
+		return testDial{}
+	}
+}
