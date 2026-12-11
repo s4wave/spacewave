@@ -20,6 +20,11 @@ storage uses less CPU and memory and gives disk space back.
   overview, relations, history and storage. Its relations graph expands
   several hops and lets you add or remove links where you may write
   (6c9b8f9d43, 3420129539, 1e2f6fa7ce).
+- Inspectors: the Space, account and object inspectors now show tabs in the
+  header, each with titled settings sections, in place of the old accordion.
+  A tab loads only when you first open it (3a4977f1fb, be7a6bcf21).
+- Desktop navigation: the desktop app's header has back and forward buttons
+  (4e9e186258).
 - Migrate to the cloud: the transfer wizard now offers Migrate into a cloud
   account as well as a local one, so you can move all your Spaces and your
   keypair in any direction between local and cloud accounts (ccdf9419d8).
@@ -32,8 +37,11 @@ storage uses less CPU and memory and gives disk space back.
   or remove a node or cable (8588269b4e).
 - Timeline: a new Timeline object lays out audio, 3D motion, control and cue
   tracks on a timecode ruler, with operator gates between segments and a
-  Scene shown beside the lanes. Its transport previews a run in the viewer
-  (c59c298c6b, 2509cb3f6f).
+  Scene shown beside the lanes. Its transport previews a run in the viewer.
+  On a phone, a Timeline opens into an operator console with the timecode,
+  the current cue, one large button for the next step and an E-STOP that is
+  always on screen
+  (c59c298c6b, 2509cb3f6f, 1c7c50b3ff).
 - Cameras: a camera can read an HTTP MJPEG stream or a V4L2 JPEG device, and
   the camera viewer fills its pane with a fullscreen button. A relay node
   fans one camera out to many viewers, and camera frames can be encrypted
