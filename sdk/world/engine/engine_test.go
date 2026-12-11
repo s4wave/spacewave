@@ -656,12 +656,18 @@ func TestSDKEngine_LookupGraphQuadsBatch(t *testing.T) {
 		t.Fatalf("expected 2 object results, got %d", len(results[1]))
 	}
 
-	// Reject batch requests with invalid limits or predicates.
-	if _, err := sdkReadTx.LookupGraphQuadsBatch(ctx, []world.GraphQuad{
-		world.NewGraphQuadWithKeys("batch/subj-a", "<batch-rel>", "", ""),
-	}, 0); err == nil {
-		t.Fatal("expected zero limit to fail")
+	// Treat a zero limit as unlimited, as in-process WorldState does.
+	unlimited, err := sdkReadTx.LookupGraphQuadsBatch(ctx, []world.GraphQuad{
+		world.NewGraphQuadWithKeys("", "<batch-rel>", "batch/obj", ""),
+	}, 0)
+	if err != nil {
+		t.Fatalf("expected zero limit to return every quad: %v", err)
 	}
+	if len(unlimited) != 1 || len(unlimited[0]) != 2 {
+		t.Fatalf("expected 2 unlimited object results, got %v", unlimited)
+	}
+
+	// Reject batch requests without a predicate.
 	if _, err := sdkReadTx.LookupGraphQuadsBatch(ctx, []world.GraphQuad{
 		world.NewGraphQuadWithKeys("batch/subj-a", "", "", ""),
 	}, 10); err == nil {

@@ -684,7 +684,7 @@ message LookupGraphQuadsBatchRequest {
   // filters to evaluate server-side.
   repeated .quad.Quad filters = 1;
   // LimitPerFilter is the maximum number of quads returned for each filter.
-  // It must be non-zero.
+  // Zero returns every matching quad, as in-process WorldState does.
   uint32 limit_per_filter = 2;
 }
 

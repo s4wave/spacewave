@@ -1669,7 +1669,7 @@ export interface LookupGraphQuadsBatchRequest {
   filters?: Quad[]
   /**
    * LimitPerFilter is the maximum number of quads returned for each filter.
-   * It must be non-zero.
+   * Zero returns every matching quad, as in-process WorldState does.
    */
   limitPerFilter?: number
 }

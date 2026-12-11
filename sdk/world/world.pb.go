@@ -1913,7 +1913,7 @@ type LookupGraphQuadsBatchRequest struct {
 	// filters to evaluate server-side.
 	Filters []*quad.Quad `protobuf:"bytes,1,rep,name=filters,proto3" json:"filters,omitempty"`
 	// LimitPerFilter is the maximum number of quads returned for each filter.
-	// It must be non-zero.
+	// Zero returns every matching quad, as in-process WorldState does.
 	LimitPerFilter uint32 `protobuf:"varint,2,opt,name=limit_per_filter,json=limitPerFilter,proto3" json:"limitPerFilter,omitempty"`
 }
 
