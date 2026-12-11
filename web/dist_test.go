@@ -13,7 +13,81 @@ import (
 	"github.com/s4wave/spacewave/bldr"
 )
 
+// TestDistSourcesCoverManifestEntrypoints checks that every @s4wave/web
+// entrypoint declared in bldr.star has an embedded source.
 func TestDistSourcesCoverManifestEntrypoints(t *testing.T) {
+	entrypoints := manifestWebEntrypoints(t)
+	for _, entrypoint := range entrypoints {
+		exists, err := embeddedEntrypointSource(entrypoint)
+		if err != nil {
+			t.Fatalf("inspect embedded entrypoint %s: %v", entrypoint, err)
+		}
+		if !exists {
+			t.Errorf("DistSources has no source for @s4wave/web/%s", entrypoint)
+		}
+	}
+}
+
+// TestManifestEntrypointsServeRuntimeImports checks that every runtime
+// @s4wave/web import in app/ and plugin/ resolves to a declared entrypoint.
+// Those plugins exclude @s4wave/web and load it from the spacewave-web
+// bundle, which serves only the declared entrypoints: a file directly in a
+// declared directory, or a declared file. Any other subpath is a 404 at
+// runtime, which no typecheck or unit test sees.
+func TestManifestEntrypointsServeRuntimeImports(t *testing.T) {
+	// Index the declared entrypoints by subpath.
+	declared := make(map[string]struct{})
+	for _, entrypoint := range manifestWebEntrypoints(t) {
+		declared[entrypoint] = struct{}{}
+	}
+
+	// Match value imports, side-effect imports and dynamic imports. A
+	// type-only import is erased at build time, so the pattern captures the
+	// type keyword to skip it.
+	importPattern := regexp.MustCompile(`(?:\b(?:import|export)(\s+type)?\s[^'"]*?\bfrom\s*|\bimport\s*\(?\s*)['"]@s4wave/web/([^'"]+)['"]`)
+
+	// Walk the runtime sources of the plugins that import the bundle.
+	for _, root := range []string{"../app", "../plugin"} {
+		err := fs.WalkDir(os.DirFS(root), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+			// Skip dependency trees and test sources.
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.IsDir() {
+				if name == "node_modules" || strings.HasPrefix(entry.Name(), ".") && name != "." {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !isRuntimeSource(name) {
+				return nil
+			}
+
+			// Check each imported subpath against the declared entrypoints.
+			source, err := os.ReadFile(path.Join(root, name))
+			if err != nil {
+				return err
+			}
+			for _, match := range importPattern.FindAllSubmatch(source, -1) {
+				if len(match[1]) != 0 {
+					continue
+				}
+				subpath := string(match[2])
+				if !webImportServed(declared, subpath) {
+					t.Errorf("%s imports @s4wave/web/%s, which no @s4wave/web entrypoint in bldr.star serves; declare its directory or file there", path.Join(root, name), subpath)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// manifestWebEntrypoints returns the @s4wave/web entrypoints declared in
+// bldr.star without their leading "./".
+func manifestWebEntrypoints(t *testing.T) []string {
 	// Read the build manifest that declares the web entrypoints.
 	manifest, err := os.ReadFile("../bldr.star")
 	if err != nil {
@@ -44,18 +118,35 @@ func TestDistSourcesCoverManifestEntrypoints(t *testing.T) {
 	if len(entrypoints) == 0 {
 		t.Fatal("@s4wave/web has no entrypoints")
 	}
-
-	// Require each declared entrypoint to have embedded TypeScript or CSS.
-	for _, entrypoint := range entrypoints {
-		entrypoint = strings.TrimPrefix(entrypoint, "./")
-		exists, err := embeddedEntrypointSource(entrypoint)
-		if err != nil {
-			t.Fatalf("inspect embedded entrypoint %s: %v", entrypoint, err)
-		}
-		if !exists {
-			t.Errorf("DistSources has no source for @s4wave/web/%s", entrypoint)
-		}
+	for i, entrypoint := range entrypoints {
+		entrypoints[i] = strings.TrimPrefix(entrypoint, "./")
 	}
+	return entrypoints
+}
+
+// webImportServed reports whether the spacewave-web bundle serves an
+// @s4wave/web subpath. bldr/web/pkg resolves a declared directory to its
+// index and the files directly in it, and a declared file to itself. Asset
+// imports such as images and stylesheets go through the bundler, not the
+// package bundle, so they always pass.
+func webImportServed(declared map[string]struct{}, subpath string) bool {
+	ext := path.Ext(subpath)
+	if ext != "" && ext != ".js" {
+		return true
+	}
+	module := strings.TrimSuffix(subpath, ".js")
+	if _, ok := declared[module]; ok {
+		return true
+	}
+	_, ok := declared[path.Dir(module)]
+	return ok
+}
+
+func isRuntimeSource(name string) bool {
+	if !strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".tsx") {
+		return false
+	}
+	return !isDistTestSource(name) && !strings.HasSuffix(name, ".d.ts")
 }
 
 // TestDistSourcesAreClosed checks that every local import of an embedded

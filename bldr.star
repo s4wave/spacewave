@@ -514,7 +514,7 @@ manifest("spacewave",
 
 manifest("spacewave-web",
     builder="bldr/plugin/compiler/js",
-    rev=13,
+    rev=14,
     config={
         "webPluginId": "web",
         "modules": [
@@ -525,7 +525,7 @@ manifest("spacewave-web",
                 "./command", "./configtype", "./contexts", "./debug", "./devtools",
                 "./dnd", "./download", "./editors/file-browser", "./forge", "./frame",
                 "./hooks", "./images", "./launcher", "./layout", "./object",
-                "./platform", "./router", "./sdk/app", "./space", "./state",
+                "./object/relations", "./platform", "./router", "./sdk/app", "./space", "./state",
                 "./style", "./style/theme", "./sync", "./title", "./transform", "./ui", "./ui/credential",
                 "./ui/list", "./ui/loading", "./ui/table/Table", "./ui/tree", "./urls",
             ]),
