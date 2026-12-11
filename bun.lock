@@ -7,7 +7,7 @@
       "dependencies": {
         "3d-tiles-renderer": "0.5.4",
         "3d-tiles-rendererjs-3dgs-plugin": "0.3.1",
-        "@aptre/flex-layout": "^0.6.4",
+        "@aptre/flex-layout": "^0.6.5",
         "@aptre/it-ws": "^1.1.2",
         "@aptre/pragmasevka": "^1.0.5",
         "@aptre/protobuf-es-lite": "1.2.6",
@@ -131,9 +131,6 @@
       "version": "0.1.0",
     },
   },
-  "patchedDependencies": {
-    "@aptre/flex-layout@0.6.4": "patches/@aptre%2Fflex-layout@0.6.4.patch",
-  },
   "overrides": {
     "@aptre/protobuf-es-lite": "1.2.6",
     "quickjs-wasi-reactor": "0.17.0",
@@ -145,7 +142,7 @@
 
     "@aptre/common": ["@aptre/common@0.38.4", "", { "dependencies": { "@aptre/protobuf-es-lite": "1.2.6", "starpc": "^0.52.3", "tla-ts": "0.0.10", "vitest": "^5.1.0" }, "bin": { "aptre-tla": "dist/tla/check.js" } }, "sha512-aloQSwIjczaNa8J4+cmobm6ReEMM1cSYlkTv2JeAHkBXuKfQ4pqByemSYi0xkjlohbM2RQ/6hcu9pd/9yJ4aQw=="],
 
-    "@aptre/flex-layout": ["@aptre/flex-layout@0.6.4", "", { "peerDependencies": { "react": "^19.2.5", "react-dom": "^19.2.5" } }, "sha512-ROKbbJSoDGv1wbLcQq6VryPtWsqZBIF3R2z5q9hRpBjdltC7/71i2e4erpKqn2gTFckZrjuXssIHTdHMs60/Ag=="],
+    "@aptre/flex-layout": ["@aptre/flex-layout@0.6.5", "", { "peerDependencies": { "react": "^19.2.5", "react-dom": "^19.2.5" } }, "sha512-MAsF6AFKgoDQLndAo5H4yuIAazyw3DENZcXOiZcNdRWcneuotrIGkeS4JDlAqKnpwZG0gkWgso1NozMnl4S34A=="],
 
     "@aptre/it-ws": ["@aptre/it-ws@1.1.2", "", { "dependencies": { "@types/ws": "^8.2.2", "event-iterator": "^2.0.0", "it-stream-types": "^2.0.1", "ws": "^8.17.1" } }, "sha512-llC/rTR1YXs3sNven2QRyHp3PoUwxpe0/iohiFNIfUTjbThlv1vGuq6GZysOGwCqEgbYRJGMhu4A4pTjwqztJQ=="],
 

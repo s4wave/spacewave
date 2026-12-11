@@ -299,7 +299,7 @@
   "dependencies": {
     "3d-tiles-renderer": "0.5.4",
     "3d-tiles-rendererjs-3dgs-plugin": "0.3.1",
-    "@aptre/flex-layout": "^0.6.4",
+    "@aptre/flex-layout": "^0.6.5",
     "@aptre/it-ws": "^1.1.2",
     "@aptre/pragmasevka": "^1.0.5",
     "@aptre/protobuf-es-lite": "1.2.6",
@@ -385,8 +385,5 @@
   "overrides": {
     "@aptre/protobuf-es-lite": "1.2.6",
     "quickjs-wasi-reactor": "0.17.0"
-  },
-  "patchedDependencies": {
-    "@aptre/flex-layout@0.6.4": "patches/@aptre%2Fflex-layout@0.6.4.patch"
   }
 }
