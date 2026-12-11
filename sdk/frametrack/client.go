@@ -33,11 +33,28 @@ type Client struct {
 	capabilityID string
 	// kind is the kind of capability the viewer can open.
 	kind string
+	// frameKeys resolves the Space keys that decrypt encrypted frames. Nil
+	// plays only unencrypted tracks.
+	frameKeys FrameKeys
+	// requireEncrypted rejects unencrypted frames.
+	requireEncrypted bool
 }
+
+// FrameKeys resolves, for one Play call, the Space ID and key provider that
+// decrypt Space-epoch encrypted frames. release ends the provider.
+type FrameKeys func(ctx context.Context) (spaceID string, keys track.KeyProvider, release func(), err error)
 
 // NewClient uses the viewer's Session and World to follow the named Device.
 func NewClient(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, deviceKey, capabilityID, kind string) *Client {
 	return &Client{b: b, ws: ws, sessionPeer: sessionPeer, deviceKey: deviceKey, capabilityID: capabilityID, kind: kind}
+}
+
+// WithFrameKeys makes Play decrypt Space-epoch encrypted frames with the keys
+// frameKeys resolves. Unencrypted frames still play unless requireEncrypted
+// is set. It returns c.
+func (c *Client) WithFrameKeys(frameKeys FrameKeys, requireEncrypted bool) *Client {
+	c.frameKeys, c.requireEncrypted = frameKeys, requireEncrypted
+	return c
 }
 
 // WatchDevice reports the Device's reachability from the viewer's Session.
@@ -63,6 +80,10 @@ func (c *Client) Play(
 		return err
 	}
 
+	// Resolve the Space keys this call decrypts frames with.
+	spaceID, keys, releaseKeys := c.resolveFrameKeys(ctx)
+	defer releaseKeys()
+
 	// Start the resource's input only after the control stream is accepted.
 	opened := func(control stream.Stream) error {
 		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
@@ -74,14 +95,14 @@ func (c *Client) Play(
 		return nil
 	}
 
-	// Only the subscription's loop writes pictures to the RPC.
+	// Only the subscription's loop writes pictures to the RPC. Each
+	// subscription starts a decryptor at its first group.
 	subscribe := func(targetPeer peer.ID, targetProto protocol.ID, onOpened func(stream.Stream) error) error {
-		var pictures frametrack.Pictures
-		return track_client.Subscribe(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, onOpened, func(packet *track.Packet) error {
-			picture := pictures.Packet(packet)
-			if picture == nil {
-				return nil
-			}
+		dec := track.NewDecryptor(spaceID, keys)
+		if c.requireEncrypted {
+			dec.RequireEncrypted()
+		}
+		return SubscribePictures(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, dec, onOpened, func(picture *frametrack.FramePacket) error {
 			return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
 		})
 	}
@@ -100,6 +121,74 @@ func (c *Client) Play(
 	}
 	return subscribe(devicePeer, protocolID, opened)
 }
+
+// SubscribePictures subscribes through localPeer's Session to the track
+// remotePeer serves on id, authenticates and decrypts each frame with dec,
+// and passes each picture to send in order. A frame dec rejects, such as one
+// a relay tampered with, ends the subscription with the cause. Its other
+// arguments and results are those of track_client.Subscribe.
+func SubscribePictures(
+	ctx context.Context,
+	b bus.Bus,
+	localPeer, remotePeer peer.ID,
+	id protocol.ID,
+	window int,
+	dec *track.Decryptor,
+	opened func(control stream.Stream) error,
+	send func(*frametrack.FramePacket) error,
+) error {
+	var pictures frametrack.Pictures
+	return track_client.Subscribe(ctx, b, localPeer, remotePeer, id, window, opened, func(packet *track.Packet) error {
+		// Open the frame before it reaches the picture decoder.
+		packet, err := dec.DecryptPacket(ctx, packet)
+		if err != nil {
+			return errors.Wrap(err, "reject track frame")
+		}
+
+		// Forward each picture of a decodable group.
+		picture := pictures.Packet(packet)
+		if picture == nil {
+			return nil
+		}
+		return send(picture)
+	})
+}
+
+// resolveFrameKeys resolves the Space keys of one Play call. A viewer without
+// keys still plays unencrypted tracks; an encrypted frame then fails with the
+// resolution error.
+func (c *Client) resolveFrameKeys(ctx context.Context) (string, track.KeyProvider, func()) {
+	// Play unencrypted tracks only when no key resolver is configured.
+	if c.frameKeys == nil {
+		return "", nil, func() {}
+	}
+
+	// Report a failed resolution on the first encrypted frame.
+	spaceID, keys, release, err := c.frameKeys(ctx)
+	if err != nil {
+		return "", failedKeys{err: err}, func() {}
+	}
+	return spaceID, keys, release
+}
+
+// failedKeys is a KeyProvider that reports why the Space keys are missing.
+type failedKeys struct {
+	// err is the key resolution failure.
+	err error
+}
+
+// CurrentKey returns the key resolution failure.
+func (k failedKeys) CurrentKey(context.Context) (uint64, []byte, error) {
+	return 0, nil, errors.Wrap(k.err, "resolve space frame keys")
+}
+
+// KeyForEpoch returns the key resolution failure.
+func (k failedKeys) KeyForEpoch(context.Context, uint64) ([]byte, error) {
+	return nil, errors.Wrap(k.err, "resolve space frame keys")
+}
+
+// _ is a type assertion.
+var _ track.KeyProvider = failedKeys{}
 
 // resolveRelay finds a running track-relay node connected to this capability's
 // Flowgraph node on another Device.

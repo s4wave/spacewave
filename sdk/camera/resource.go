@@ -1,9 +1,14 @@
 package s4wave_camera
 
 import (
+	"context"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
+	"github.com/s4wave/spacewave/core/space"
+	"github.com/s4wave/spacewave/core/track"
+	track_spacekeys "github.com/s4wave/spacewave/core/track/spacekeys"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -20,12 +25,19 @@ type CameraResource struct {
 	mux srpc.Mux
 }
 
-// NewCameraResource creates a CameraResource for a viewer's Session.
-func NewCameraResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, camera *Camera) *CameraResource {
+// NewCameraResource creates a CameraResource for a viewer's Session. When
+// engineID is a Space World engine, the viewer decrypts frames the camera
+// encrypts with that Space's key epochs.
+func NewCameraResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, engineID string, camera *Camera) *CameraResource {
 	// Resolve the track through the Device object for each connection.
 	track := s4wave_frametrack.NewClient(
 		b, ws, sessionPeer, camera.GetDeviceObjectKey(), camera.GetCapabilityId(), s4wave_device.DeviceCapabilityKindCamera,
 	)
+
+	// Follow the Space's key epochs on each connection to open encrypted frames.
+	if _, ok := space.SpaceIdFromEngineId(engineID); ok {
+		track.WithFrameKeys(spaceFrameKeys(b, engineID), false)
+	}
 
 	// Bind the watch and track to this Camera resource.
 	r := &CameraResource{track: track, camera: camera}
@@ -33,6 +45,17 @@ func NewCameraResource(b bus.Bus, ws world.WorldState, sessionPeer peer.ID, came
 		return SRPCRegisterCameraResourceService(mux, r)
 	})
 	return r
+}
+
+// spaceFrameKeys resolves the key epochs of the Space behind engineID.
+func spaceFrameKeys(b bus.Bus, engineID string) s4wave_frametrack.FrameKeys {
+	return func(ctx context.Context) (string, track.KeyProvider, func(), error) {
+		spaceID, ring, release, err := track_spacekeys.MountSpace(ctx, b, engineID)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		return spaceID, ring, release, nil
+	}
 }
 
 // GetMux returns the SRPC mux for this resource.

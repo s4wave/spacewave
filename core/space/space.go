@@ -61,6 +61,26 @@ func SpaceIdFromEngineId(engineID string) (string, bool) {
 	return rest[idx+1:], true
 }
 
+// SharedObjectRefFromEngineId returns the SharedObjectRef of the Space whose
+// world engine id SpaceEngineId built, and whether engineID is one. Provider,
+// account, and resource IDs are DNS labels with no slash, and a Space's block
+// store ID is its shared object ID unchanged.
+func SharedObjectRefFromEngineId(engineID string) (*sobject.SharedObjectRef, bool) {
+	// Require the Space body type and exactly three non-empty segments.
+	rest, ok := strings.CutPrefix(engineID, SpaceBodyType+"/")
+	if !ok {
+		return nil, false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return nil, false
+	}
+
+	// Build the ref the provider account mounts the Space by.
+	ref := sobject.NewSharedObjectRef(parts[0], parts[1], parts[2], parts[2])
+	return ref, ref.Validate() == nil
+}
+
 // NewSpaceSoMeta constructs a new SpaceSoMeta.
 func NewSpaceSoMeta(name string) *SpaceSoMeta {
 	return &SpaceSoMeta{Name: name}

@@ -8,7 +8,6 @@ import (
 
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/sobject"
-	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/peer"
@@ -183,28 +182,6 @@ func extractRendezvousKey(soID string, localPid peer.ID, localPriv crypto.PrivKe
 	}
 
 	// Extract the symmetric key from the block-encryption transform step.
-	for _, step := range inner.GetTransformConf().GetSteps() {
-		if step.GetId() != transform_blockenc.ConfigID {
-			continue
-		}
-		data := step.GetConfig()
-		if len(data) == 0 {
-			continue
-		}
-		conf := &transform_blockenc.Config{}
-		if data[0] == '{' {
-			if err := conf.UnmarshalJSON(data); err != nil {
-				continue
-			}
-		}
-		if data[0] != '{' {
-			if err := conf.UnmarshalVT(data); err != nil {
-				continue
-			}
-		}
-		if key := conf.GetKey(); len(key) >= 16 {
-			return bytes.Clone(key), epoch, true
-		}
-	}
-	return nil, epoch, false
+	key := inner.BlockEncKey()
+	return key, epoch, key != nil
 }

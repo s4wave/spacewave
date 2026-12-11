@@ -55,6 +55,6 @@ func cameraFactory(
 	}
 
 	// Expose the Camera Resource through its RPC mux.
-	resource := s4wave_camera.NewCameraResource(b, ws, objecttype.SessionPeerIDFromContext(ctx), camera)
+	resource := s4wave_camera.NewCameraResource(b, ws, objecttype.SessionPeerIDFromContext(ctx), objecttype.EngineIDFromContext(ctx), camera)
 	return resource.GetMux(), func() {}, nil
 }

@@ -14,6 +14,14 @@ import (
 	"golang.org/x/crypto/hkdf"
 )
 
+// ErrNoFrameKeys reports an encrypted frame reaching a viewer that holds no
+// Space key provider.
+var ErrNoFrameKeys = errors.New("track frame is encrypted but no space key provider is attached")
+
+// ErrUnencryptedFrame reports a plaintext frame reaching a viewer that requires
+// Space-epoch encryption.
+var ErrUnencryptedFrame = errors.New("track frame is not encrypted")
+
 // frameCryptSalt binds derived track frame keys to the Spacewave frame-encryption domain.
 var frameCryptSalt = []byte("spacewave/track/frame/v1")
 
@@ -201,8 +209,10 @@ func (s *encryptingSource) ReadFrame(ctx context.Context) (*GroupHeader, *Frame,
 type Decryptor struct {
 	// spaceID binds frame AAD to the Space.
 	spaceID string
-	// keys resolves Space epoch keys on demand.
+	// keys resolves Space epoch keys on demand. Nil rejects encrypted frames.
 	keys KeyProvider
+	// requireEncrypted rejects frames of groups with key_epoch == 0.
+	requireEncrypted bool
 
 	// ciphers caches derived FrameCiphers by key epoch.
 	ciphers map[uint64]*FrameCipher
@@ -212,13 +222,22 @@ type Decryptor struct {
 	activeSalt uint32
 }
 
-// NewDecryptor constructs a packet decryptor for spaceID.
+// NewDecryptor constructs a packet decryptor for spaceID. A nil keys passes
+// unencrypted frames through and rejects encrypted ones with ErrNoFrameKeys.
 func NewDecryptor(spaceID string, keys KeyProvider) *Decryptor {
 	return &Decryptor{
 		spaceID: spaceID,
 		keys:    keys,
 		ciphers: make(map[uint64]*FrameCipher),
 	}
+}
+
+// RequireEncrypted makes the decryptor reject unencrypted groups with
+// ErrUnencryptedFrame, so a relay cannot substitute plaintext frames. It
+// returns d.
+func (d *Decryptor) RequireEncrypted() *Decryptor {
+	d.requireEncrypted = true
+	return d
 }
 
 // DecryptPacket unwraps pkt's encrypted frame payload when its group uses a
@@ -230,9 +249,15 @@ func (d *Decryptor) DecryptPacket(ctx context.Context, pkt *Packet) (*Packet, er
 		d.activeSalt = pkt.Header.GetSenderSalt()
 	}
 
-	// Pass unencrypted legacy/transport-only packets through unchanged.
+	// Pass unencrypted legacy/transport-only packets through unless required.
 	if d.activeEpoch == 0 {
+		if d.requireEncrypted {
+			return nil, ErrUnencryptedFrame
+		}
 		return pkt, nil
+	}
+	if d.keys == nil {
+		return nil, ErrNoFrameKeys
 	}
 
 	// Look up or derive the cipher for the active key epoch.
