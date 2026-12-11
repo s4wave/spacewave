@@ -420,6 +420,12 @@ service WorldStateResourceService {
 
   rpc ApplyWorldOp(ApplyWorldOpRequest) returns (ApplyWorldOpResponse);
 
+  // InspectObjectStorage walks the block graph under one object's root from
+  // local storage, up to a block cap, and reports what is stored and missing.
+  rpc InspectObjectStorage(InspectObjectStorageRequest) returns (InspectObjectStorageResponse);
+  // ListObjectChangelog lists the retained World changelog entries that touch
+  // one object, newest first, in pages.
+  rpc ListObjectChangelog(ListObjectChangelogRequest) returns (ListObjectChangelogResponse);
 }
 
 service WatchWorldStateResourceService {
@@ -1581,4 +1587,99 @@ message ObjectRecordChanges {
 message CompareObjectRecordsResponse {
   // Changes corresponds to Bases in request order.
   repeated ObjectRecordChanges changes = 1;
+}
+
+// InspectObjectStorageRequest is the request type for InspectObjectStorage.
+message InspectObjectStorageRequest {
+  // ObjectKey is the object to inspect.
+  string object_key = 1;
+  // MaxBlocks caps the blocks the walk visits. Zero selects 10000; larger
+  // values are capped at 100000.
+  uint32 max_blocks = 2;
+  // FetchMissing asks the network for blocks missing locally, up to 16 of
+  // them, and counts each fetched block as stored.
+  bool fetch_missing = 3;
+}
+
+// InspectObjectStorageResponse is the response type for InspectObjectStorage.
+message InspectObjectStorageResponse {
+  // StoredBlocks is the number of distinct blocks found in local storage.
+  uint64 stored_blocks = 1;
+  // StoredBytes is the stored (encoded) size of those blocks.
+  uint64 stored_bytes = 2;
+  // MissingCount is the number of distinct referenced blocks missing locally.
+  uint64 missing_count = 3;
+  // MissingRefs holds up to 16 missing block refs, as base58 strings.
+  repeated string missing_refs = 4;
+  // OfflineComplete is set when the walk finished and found no missing block.
+  bool offline_complete = 5;
+  // Truncated is set when the walk stopped at the block cap or time budget
+  // before visiting every block.
+  bool truncated = 6;
+  // EmptyRoot is set when the object has no root block.
+  bool empty_root = 7;
+  // FetchedBlocks is the number of missing blocks FetchMissing fetched.
+  uint64 fetched_blocks = 8;
+}
+
+// ObjectChangeKind is the kind of a change to one object.
+enum ObjectChangeKind {
+  // OBJECT_CHANGE_KIND_UNKNOWN is an unrecognized change.
+  OBJECT_CHANGE_KIND_UNKNOWN = 0;
+  // OBJECT_CHANGE_KIND_SET sets the object root.
+  OBJECT_CHANGE_KIND_SET = 1;
+  // OBJECT_CHANGE_KIND_INC_REV increments the object revision.
+  OBJECT_CHANGE_KIND_INC_REV = 2;
+  // OBJECT_CHANGE_KIND_DELETE deletes the object.
+  OBJECT_CHANGE_KIND_DELETE = 3;
+  // OBJECT_CHANGE_KIND_RENAME renames the object to or from its key.
+  OBJECT_CHANGE_KIND_RENAME = 4;
+  // OBJECT_CHANGE_KIND_GRAPH_SET sets a graph quad on the object.
+  OBJECT_CHANGE_KIND_GRAPH_SET = 5;
+  // OBJECT_CHANGE_KIND_GRAPH_DELETE deletes a graph quad on the object.
+  OBJECT_CHANGE_KIND_GRAPH_DELETE = 6;
+}
+
+// ListObjectChangelogRequest is the request type for ListObjectChangelog.
+message ListObjectChangelogRequest {
+  // ObjectKey is the object whose changes to list.
+  string object_key = 1;
+  // BeforeSeqno lists entries below this seqno. Zero starts at the newest.
+  uint64 before_seqno = 2;
+  // AfterSeqno lists entries above this seqno.
+  uint64 after_seqno = 3;
+  // Limit is the maximum entries to return. Zero selects 25; larger values
+  // are capped at 100.
+  uint32 limit = 4;
+}
+
+// ObjectChangelogEntry is one changelog entry that touches an object.
+message ObjectChangelogEntry {
+  // Seqno is the World seqno the entry recorded.
+  uint64 seqno = 1;
+  // ChangeKind is the kind of the entry's first change to the object.
+  ObjectChangeKind change_kind = 2;
+  // UndoComplete is set when every change to the object in the entry keeps
+  // the data needed to undo it.
+  bool undo_complete = 3;
+  // Summary describes the entry's changes to the object in one line.
+  string summary = 4;
+  // ChangeCount is the number of the entry's changes that touch the object.
+  uint32 change_count = 5;
+  // ObjectRev is the object revision after the entry, when it records one.
+  uint64 object_rev = 6;
+}
+
+// ListObjectChangelogResponse is the response type for ListObjectChangelog.
+message ListObjectChangelogResponse {
+  // Entries are the matching entries, newest first.
+  repeated ObjectChangelogEntry entries = 1;
+  // NextCursor is the before_seqno of the next older page. Zero when no
+  // older retained entry remains.
+  uint64 next_cursor = 2;
+  // ChangelogDisabled is set when the World keeps no changelog.
+  bool changelog_disabled = 3;
+  // ScanTruncated is set when the scan budget ended the page before it
+  // filled; NextCursor resumes the scan.
+  bool scan_truncated = 4;
 }

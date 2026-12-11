@@ -40,7 +40,8 @@ import "embed"
 //go:embed hooks/useEmailManagement.ts hooks/useMediaQuery.ts hooks/useMountAccount.ts
 //go:embed hooks/useObjectTypeMetadata.ts hooks/usePhoneShell.ts hooks/usePromise.tsx hooks/useRootResource.tsx hooks/useSessionInfo.ts
 //go:embed hooks/useTypedObjectState.ts hooks/useUnixFSHandle.tsx hooks/useViewerRegistry.tsx
-//go:embed hooks/useClock.ts hooks/useWatchTypedHandle.ts hooks/useWorldQuery.ts images/AppLogo.tsx
+//go:embed hooks/useClock.ts hooks/useOnlineStatus.ts hooks/useWatchTypedHandle.ts hooks/useWorldQuery.ts
+//go:embed images/AppLogo.tsx
 //go:embed images/spacewave-icon.png launcher/UpdateNotifier.tsx layout/BaseLayout.tsx
 //go:embed layout/BaseLayoutContext.tsx layout/FlexTabContextMenu.tsx layout/FlexTabNameInput.tsx
 //go:embed layout/layout.ts object/ComponentSelector.tsx object/DebugObjectViewer.tsx
@@ -51,6 +52,8 @@ import "embed"
 //go:embed object/SandboxedViewerFrame.tsx object/viewer-sandbox-policy.ts
 //go:embed object/relations/ObjectRelations.tsx object/relations/RelationGraph.tsx
 //go:embed object/relations/index.ts object/relations/relation-graph.ts object/relations/relations.ts
+//go:embed object/inspector/LensNote.tsx object/inspector/ObjectHistoryLens.tsx
+//go:embed object/inspector/ObjectStorageLens.tsx object/inspector/index.ts
 //go:embed object/object-viewer-space-actions.ts object/object.pb.ts object/object.ts object/useObjectViewer.tsx
 //go:embed object/useObjectViewerSetup.ts platform/detect-platform.ts router/HashRouter.tsx
 //go:embed router/HistoryRouter.tsx router/NavigatePath.tsx router/Redirect.tsx router/app-path.ts

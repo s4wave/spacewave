@@ -667,7 +667,8 @@ var pluginCallerAllowed = map[string][]string{
 		"LookupGraphQuadsBatch", "ListGraphEdgeBuckets", "ListObjectsWithType",
 		"GetObjectRootRefsBatch", "GetObjectMetadataBatch", "GetObjectBodiesBatch",
 		"QueryGraphPath", "DeleteGraphObject", "ApplyWorldOp", "ListTypeCounts",
-		"WatchTypeCounts", "SearchObjectsWithType",
+		"WatchTypeCounts", "SearchObjectsWithType", "InspectObjectStorage",
+		"ListObjectChangelog",
 	},
 	s4wave_world.SRPCWatchWorldStateResourceServiceServiceID: {
 		"WatchWorldState",

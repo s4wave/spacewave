@@ -1,0 +1,124 @@
+[
+  {
+    "name": "opening reads every lens",
+    "replace": [
+      [
+        "  /\\ lens' = \"overview\"\n  /\\ UNCHANGED <<read, visited, more, paging, holes>>",
+        "  /\\ lens' = \"overview\"\n  /\\ read' = [l \\in Lazy |-> \"loading\"]\n  /\\ UNCHANGED <<visited, more, paging, holes>>"
+      ]
+    ],
+    "expect": "LazyReads",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "closing keeps the lens reads",
+    "replace": [
+      [
+        "  /\\ open' = FALSE\n  /\\ lens' = \"overview\"\n  /\\ read' = Idle\n  /\\ visited' = {}\n  /\\ more' = FALSE\n  /\\ paging' = FALSE\n  /\\ holes' = FALSE\n\n\\* Selecting",
+        "  /\\ open' = FALSE\n  /\\ lens' = \"overview\"\n  /\\ UNCHANGED <<read, visited, more, paging, holes>>\n\n\\* Selecting"
+      ]
+    ],
+    "expect": "ClosedReadsNothing",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "a failed lens hides Retry",
+    "replace": [
+      [
+        "    \\cup (IF lens \\in Lazy /\\ read[lens] = \"failed\" THEN {\"retry\"} ELSE {})\n",
+        ""
+      ]
+    ],
+    "expect": "FailureOffersRetry",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "Retry shows while the lens reads",
+    "replace": [
+      [
+        "    \\cup (IF lens \\in Lazy /\\ read[lens] = \"failed\" THEN {\"retry\"} ELSE {})",
+        "    \\cup (IF lens \\in Lazy /\\ read[lens] \\in {\"loading\", \"failed\"} THEN {\"retry\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "Load more shows while a page reads",
+    "replace": [
+      [
+        "    \\cup (IF lens = \"history\" /\\ read[\"history\"] = \"ready\" /\\ more /\\ ~paging",
+        "    \\cup (IF lens = \"history\" /\\ read[\"history\"] = \"ready\" /\\ more"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "Fetch missing shows offline",
+    "replace": [
+      [
+        "    \\cup (IF lens = \"storage\" /\\ read[\"storage\"] = \"ready\" /\\ holes /\\ online",
+        "    \\cup (IF lens = \"storage\" /\\ read[\"storage\"] = \"ready\" /\\ holes"
+      ],
+      [
+        "  \\/ b = \"fetch\" /\\ open /\\ read[\"storage\"] = \"ready\" /\\ holes /\\ online",
+        "  \\/ b = \"fetch\" /\\ open /\\ read[\"storage\"] = \"ready\" /\\ holes"
+      ]
+    ],
+    "expect": "OfflineIsReadOnly",
+    "config": "ObjectInspector-offline.cfg"
+  },
+  {
+    "name": "Delete shows offline",
+    "replace": [
+      [
+        "    \\cup (IF lens = \"overview\" /\\ Writable /\\ online THEN {\"delete\"} ELSE {})",
+        "    \\cup (IF lens = \"overview\" /\\ Writable THEN {\"delete\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "ObjectInspector-offline.cfg"
+  },
+  {
+    "name": "Delete shows without permission",
+    "replace": [
+      [
+        "    \\cup (IF lens = \"overview\" /\\ Writable /\\ online THEN {\"delete\"} ELSE {})",
+        "    \\cup (IF lens = \"overview\" /\\ online THEN {\"delete\"} ELSE {})"
+      ],
+      [
+        "  \\/ b = \"delete\" /\\ open /\\ Writable /\\ online",
+        "  \\/ b = \"delete\" /\\ open /\\ online"
+      ]
+    ],
+    "expect": "DeleteNeedsPermission",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "Fetch missing keeps the old holes while it reads",
+    "replace": [
+      [
+        "  /\\ read' = [read EXCEPT ![\"storage\"] = \"loading\"]\n  /\\ holes' = FALSE\n",
+        "  /\\ read' = [read EXCEPT ![\"storage\"] = \"loading\"]\n"
+      ],
+      [
+        "  /\\ UNCHANGED <<open, lens, visited, more, paging>>\n\n\\* Delete",
+        "  /\\ UNCHANGED <<open, lens, visited, more, paging, holes>>\n\n\\* Delete"
+      ]
+    ],
+    "expect": "HolesOnlyReady",
+    "config": "ObjectInspector-read-only.cfg"
+  },
+  {
+    "name": "a failed History page fails the lens",
+    "replace": [
+      [
+        "  /\\ paging' = FALSE\n  /\\ UNCHANGED <<open, lens, read, visited, more, holes>>",
+        "  /\\ paging' = FALSE\n  /\\ read' = [read EXCEPT ![\"history\"] = \"failed\"]\n  /\\ UNCHANGED <<open, lens, visited, more, holes>>"
+      ]
+    ],
+    "expect": "PagingOnlyReady",
+    "config": "ObjectInspector-read-only.cfg"
+  }
+]

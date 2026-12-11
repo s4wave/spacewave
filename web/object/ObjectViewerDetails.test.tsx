@@ -151,7 +151,28 @@ function renderRelations(
       {...overrides}
     />,
   )
+  selectLens('Relations')
   return { onOpenObject, onCloseClick }
+}
+
+// selectLens picks an Inspector lens tab.
+function selectLens(name: string) {
+  fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 })
+}
+
+// spyWorld is a World whose inspector reads are spies that answer nothing.
+function spyWorld() {
+  const state = {
+    inspectObjectStorage: vi.fn(() => new Promise(() => {})),
+    listObjectChangelog: vi.fn(() => new Promise(() => {})),
+  }
+  const resource: Resource<IWorldState> = {
+    value: state as unknown as IWorldState,
+    loading: false,
+    error: null,
+    retry: () => {},
+  }
+  return { state, resource }
 }
 
 describe('ObjectViewerDetails', () => {
@@ -417,5 +438,52 @@ describe('ObjectViewerDetails', () => {
     expect(
       screen.getByText('Showing the first 200 relations each way'),
     ).toBeDefined()
+  })
+
+  it('reads nothing until a lens is selected, and keeps a visited lens', async () => {
+    readRelations({ loading: true })
+    const { state, resource } = spyWorld()
+    render(
+      <ObjectViewerDetails
+        objectKey="gizmo/worklist/1"
+        typeID="gizmo/worklist"
+        availableComponents={[]}
+        onComponentSelect={vi.fn()}
+        world={resource}
+      />,
+    )
+
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeDefined()
+    expect(screen.queryByRole('region', { name: 'Relations' })).toBeNull()
+    expect(state.inspectObjectStorage).not.toHaveBeenCalled()
+    expect(state.listObjectChangelog).not.toHaveBeenCalled()
+
+    selectLens('History')
+    await waitFor(() => {
+      expect(state.listObjectChangelog).toHaveBeenCalledTimes(1)
+    })
+    expect(state.inspectObjectStorage).not.toHaveBeenCalled()
+
+    selectLens('Storage')
+    await waitFor(() => {
+      expect(state.inspectObjectStorage).toHaveBeenCalledTimes(1)
+    })
+    selectLens('History')
+    expect(screen.getByRole('region', { name: 'History' })).toBeDefined()
+    expect(state.listObjectChangelog).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides deletion while offline', () => {
+    render(
+      <ObjectViewerDetails
+        objectKey="gizmo/worklist/1"
+        typeID="gizmo/worklist"
+        availableComponents={[]}
+        onComponentSelect={vi.fn()}
+        onDeleteConfirm={vi.fn()}
+        world={offlineWorld}
+      />,
+    )
+    expect(screen.queryByText('Danger Zone')).toBeNull()
   })
 })

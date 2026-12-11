@@ -42,30 +42,71 @@ func ReadChangeLogEntriesFromCursor(
 	rootBcs *block.Cursor,
 	opts ChangeLogReadOptions,
 ) ([]*ChangeLogEntry, error) {
-	// Unmarshal the World root and stop when it has no changelog.
-	worldRoot, err := UnmarshalWorld(ctx, rootBcs)
-	if err != nil || worldRoot == nil || worldRoot.GetLastChange().GetSeqno() == 0 {
+	// Collect visited entries until the limit.
+	var entries []*ChangeLogEntry
+	walkOpts := ChangeLogWalkOptions{AfterSeqno: opts.AfterSeqno}
+	_, err := WalkChangeLogFromCursor(ctx, rootBcs, walkOpts, func(entry *ChangeLogEntry) (bool, error) {
+		entries = append(entries, entry)
+		return opts.Limit == 0 || uint64(len(entries)) < opts.Limit, nil
+	})
+	if err != nil {
 		return nil, err
 	}
+	return entries, nil
+}
 
-	// Walk changelog nodes and collect entries until the limit or cursor.
+// ChangeLogWalkOptions bounds a changelog walk.
+type ChangeLogWalkOptions struct {
+	// BeforeSeqno skips entries at or above this seqno without reading their
+	// change batches. Zero skips nothing.
+	BeforeSeqno uint64
+	// AfterSeqno stops the walk before entries at or below this seqno.
+	AfterSeqno uint64
+}
+
+// WalkChangeLogFromCursor visits retained changelog entries from a cursor at
+// the World root, newest first, until visit returns false, the walk reaches
+// AfterSeqno, or it passes the oldest retained entry. Entries at or above
+// BeforeSeqno are stepped over without reading their change batches. The walk
+// reads at most the two retained segments. It returns whether the World
+// disables its changelog.
+func WalkChangeLogFromCursor(
+	ctx context.Context,
+	rootBcs *block.Cursor,
+	opts ChangeLogWalkOptions,
+	visit func(entry *ChangeLogEntry) (bool, error),
+) (bool, error) {
+	// Unmarshal the World root and stop when it has no changelog.
+	worldRoot, err := UnmarshalWorld(ctx, rootBcs)
+	if err != nil || worldRoot == nil {
+		return false, err
+	}
+	if worldRoot.GetLastChangeDisable() {
+		return true, nil
+	}
+	if worldRoot.GetLastChange().GetSeqno() == 0 {
+		return false, nil
+	}
+
+	// Visit changelog nodes until visit stops or the cursor is reached.
 	entryBcs := rootBcs.FollowSubBlock(3)
 	entry := worldRoot.GetLastChange()
 	prevSegment := worldRoot.GetPrevChanges()
-	entries := make([]*ChangeLogEntry, 0)
 	for entry.GetSeqno() > opts.AfterSeqno {
-		changes, err := readWorldChangeBatch(ctx, entryBcs.FollowSubBlock(3), entry.GetChangeBatch())
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, &ChangeLogEntry{
-			Seqno:      entry.GetSeqno(),
-			ChangeType: entry.GetChangeType(),
-			TotalSize:  entry.GetChangeBatch().GetTotalSize(),
-			Changes:    changes,
-		})
-		if opts.Limit != 0 && uint64(len(entries)) >= opts.Limit {
-			break
+		if opts.BeforeSeqno == 0 || entry.GetSeqno() < opts.BeforeSeqno {
+			changes, err := readWorldChangeBatch(ctx, entryBcs.FollowSubBlock(3), entry.GetChangeBatch())
+			if err != nil {
+				return false, err
+			}
+			cont, err := visit(&ChangeLogEntry{
+				Seqno:      entry.GetSeqno(),
+				ChangeType: entry.GetChangeType(),
+				TotalSize:  entry.GetChangeBatch().GetTotalSize(),
+				Changes:    changes,
+			})
+			if err != nil || !cont {
+				return false, err
+			}
 		}
 
 		// Step to the previous entry, crossing into the previous segment once.
@@ -76,14 +117,14 @@ func ReadChangeLogEntriesFromCursor(
 			entryBcs = rootBcs.FollowRef(7, prevSegment)
 			prevSegment = nil
 		default:
-			return entries, nil
+			return false, nil
 		}
 		entry, err = UnmarshalChangeLogLL(ctx, entryBcs)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 	}
-	return entries, nil
+	return false, nil
 }
 
 func readWorldChangeBatch(

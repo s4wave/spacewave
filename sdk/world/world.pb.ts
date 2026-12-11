@@ -200,6 +200,61 @@ export const WorldErrorCode_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * ObjectChangeKind is the kind of a change to one object.
+ *
+ * @generated from enum s4wave.world.ObjectChangeKind
+ */
+export enum ObjectChangeKind {
+  /**
+   * OBJECT_CHANGE_KIND_UNKNOWN is an unrecognized change.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * OBJECT_CHANGE_KIND_SET sets the object root.
+   */
+  SET = 1,
+
+  /**
+   * OBJECT_CHANGE_KIND_INC_REV increments the object revision.
+   */
+  INC_REV = 2,
+
+  /**
+   * OBJECT_CHANGE_KIND_DELETE deletes the object.
+   */
+  DELETE = 3,
+
+  /**
+   * OBJECT_CHANGE_KIND_RENAME renames the object to or from its key.
+   */
+  RENAME = 4,
+
+  /**
+   * OBJECT_CHANGE_KIND_GRAPH_SET sets a graph quad on the object.
+   */
+  GRAPH_SET = 5,
+
+  /**
+   * OBJECT_CHANGE_KIND_GRAPH_DELETE deletes a graph quad on the object.
+   */
+  GRAPH_DELETE = 6,
+}
+
+export const ObjectChangeKind_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.world.ObjectChangeKind',
+  [
+    [0, 'OBJECT_CHANGE_KIND_UNKNOWN'],
+    [1, 'OBJECT_CHANGE_KIND_SET'],
+    [2, 'OBJECT_CHANGE_KIND_INC_REV'],
+    [3, 'OBJECT_CHANGE_KIND_DELETE'],
+    [4, 'OBJECT_CHANGE_KIND_RENAME'],
+    [5, 'OBJECT_CHANGE_KIND_GRAPH_SET'],
+    [6, 'OBJECT_CHANGE_KIND_GRAPH_DELETE'],
+  ],
+)
+
+/**
  * ReleaseRootsRequest is the request type for ReleaseRoots.
  *
  * @generated from message s4wave.world.ReleaseRootsRequest
@@ -3682,4 +3737,211 @@ export const CompareObjectRecordsResponse: MessageType<CompareObjectRecordsRespo
   /* @__PURE__ */ createMessageType<CompareObjectRecordsResponse>(
     's4wave.world.CompareObjectRecordsResponse',
     () => [[1, 'changes', 11, 1, ObjectRecordChanges.codec]],
+  )
+
+/**
+ * InspectObjectStorageRequest is the request type for InspectObjectStorage.
+ *
+ * @generated from message s4wave.world.InspectObjectStorageRequest
+ */
+export interface InspectObjectStorageRequest {
+  /**
+   * ObjectKey is the object to inspect.
+   */
+  objectKey?: string
+  /**
+   * MaxBlocks caps the blocks the walk visits. Zero selects 10000; larger
+   * values are capped at 100000.
+   */
+  maxBlocks?: number
+  /**
+   * FetchMissing asks the network for blocks missing locally, up to 16 of
+   * them, and counts each fetched block as stored.
+   */
+  fetchMissing?: boolean
+}
+
+export const InspectObjectStorageRequest: MessageType<InspectObjectStorageRequest> =
+  /* @__PURE__ */ createMessageType<InspectObjectStorageRequest>(
+    's4wave.world.InspectObjectStorageRequest',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'max_blocks', 13],
+      [3, 'fetch_missing', 8],
+    ],
+  )
+
+/**
+ * InspectObjectStorageResponse is the response type for InspectObjectStorage.
+ *
+ * @generated from message s4wave.world.InspectObjectStorageResponse
+ */
+export interface InspectObjectStorageResponse {
+  /**
+   * StoredBlocks is the number of distinct blocks found in local storage.
+   */
+  storedBlocks?: bigint
+  /**
+   * StoredBytes is the stored (encoded) size of those blocks.
+   */
+  storedBytes?: bigint
+  /**
+   * MissingCount is the number of distinct referenced blocks missing locally.
+   */
+  missingCount?: bigint
+  /**
+   * MissingRefs holds up to 16 missing block refs, as base58 strings.
+   */
+  missingRefs?: string[]
+  /**
+   * OfflineComplete is set when the walk finished and found no missing block.
+   */
+  offlineComplete?: boolean
+  /**
+   * Truncated is set when the walk stopped at the block cap or time budget
+   * before visiting every block.
+   */
+  truncated?: boolean
+  /**
+   * EmptyRoot is set when the object has no root block.
+   */
+  emptyRoot?: boolean
+  /**
+   * FetchedBlocks is the number of missing blocks FetchMissing fetched.
+   */
+  fetchedBlocks?: bigint
+}
+
+export const InspectObjectStorageResponse: MessageType<InspectObjectStorageResponse> =
+  /* @__PURE__ */ createMessageType<InspectObjectStorageResponse>(
+    's4wave.world.InspectObjectStorageResponse',
+    () => [
+      [1, 'stored_blocks', 4],
+      [2, 'stored_bytes', 4],
+      [3, 'missing_count', 4],
+      [4, 'missing_refs', 9, 1],
+      [5, 'offline_complete', 8],
+      [6, 'truncated', 8],
+      [7, 'empty_root', 8],
+      [8, 'fetched_blocks', 4],
+    ],
+  )
+
+/**
+ * ListObjectChangelogRequest is the request type for ListObjectChangelog.
+ *
+ * @generated from message s4wave.world.ListObjectChangelogRequest
+ */
+export interface ListObjectChangelogRequest {
+  /**
+   * ObjectKey is the object whose changes to list.
+   */
+  objectKey?: string
+  /**
+   * BeforeSeqno lists entries below this seqno. Zero starts at the newest.
+   */
+  beforeSeqno?: bigint
+  /**
+   * AfterSeqno lists entries above this seqno.
+   */
+  afterSeqno?: bigint
+  /**
+   * Limit is the maximum entries to return. Zero selects 25; larger values
+   * are capped at 100.
+   */
+  limit?: number
+}
+
+export const ListObjectChangelogRequest: MessageType<ListObjectChangelogRequest> =
+  /* @__PURE__ */ createMessageType<ListObjectChangelogRequest>(
+    's4wave.world.ListObjectChangelogRequest',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'before_seqno', 4],
+      [3, 'after_seqno', 4],
+      [4, 'limit', 13],
+    ],
+  )
+
+/**
+ * ObjectChangelogEntry is one changelog entry that touches an object.
+ *
+ * @generated from message s4wave.world.ObjectChangelogEntry
+ */
+export interface ObjectChangelogEntry {
+  /**
+   * Seqno is the World seqno the entry recorded.
+   */
+  seqno?: bigint
+  /**
+   * ChangeKind is the kind of the entry's first change to the object.
+   */
+  changeKind?: ObjectChangeKind
+  /**
+   * UndoComplete is set when every change to the object in the entry keeps
+   * the data needed to undo it.
+   */
+  undoComplete?: boolean
+  /**
+   * Summary describes the entry's changes to the object in one line.
+   */
+  summary?: string
+  /**
+   * ChangeCount is the number of the entry's changes that touch the object.
+   */
+  changeCount?: number
+  /**
+   * ObjectRev is the object revision after the entry, when it records one.
+   */
+  objectRev?: bigint
+}
+
+export const ObjectChangelogEntry: MessageType<ObjectChangelogEntry> =
+  /* @__PURE__ */ createMessageType<ObjectChangelogEntry>(
+    's4wave.world.ObjectChangelogEntry',
+    () => [
+      [1, 'seqno', 4],
+      [2, 'change_kind', 14, 0, ObjectChangeKind_Enum],
+      [3, 'undo_complete', 8],
+      [4, 'summary', 9],
+      [5, 'change_count', 13],
+      [6, 'object_rev', 4],
+    ],
+  )
+
+/**
+ * ListObjectChangelogResponse is the response type for ListObjectChangelog.
+ *
+ * @generated from message s4wave.world.ListObjectChangelogResponse
+ */
+export interface ListObjectChangelogResponse {
+  /**
+   * Entries are the matching entries, newest first.
+   */
+  entries?: ObjectChangelogEntry[]
+  /**
+   * NextCursor is the before_seqno of the next older page. Zero when no
+   * older retained entry remains.
+   */
+  nextCursor?: bigint
+  /**
+   * ChangelogDisabled is set when the World keeps no changelog.
+   */
+  changelogDisabled?: boolean
+  /**
+   * ScanTruncated is set when the scan budget ended the page before it
+   * filled; NextCursor resumes the scan.
+   */
+  scanTruncated?: boolean
+}
+
+export const ListObjectChangelogResponse: MessageType<ListObjectChangelogResponse> =
+  /* @__PURE__ */ createMessageType<ListObjectChangelogResponse>(
+    's4wave.world.ListObjectChangelogResponse',
+    () => [
+      [1, 'entries', 11, 1, ObjectChangelogEntry.codec],
+      [2, 'next_cursor', 4],
+      [3, 'changelog_disabled', 8],
+      [4, 'scan_truncated', 8],
+    ],
   )

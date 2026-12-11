@@ -22,7 +22,11 @@ import {
   type ExecuteWorldBatchResponse,
   type WorldMutation,
   type GetRootRefResponse,
+  type InspectObjectStorageRequest,
+  type InspectObjectStorageResponse,
   type ListGraphEdgeBucketsResponse,
+  type ListObjectChangelogRequest,
+  type ListObjectChangelogResponse,
   type ListObjectsRequest,
   type ListObjectsResponse,
   type ListObjectsWithTypeResponse,
@@ -364,6 +368,28 @@ export class EngineWorldState implements IWorldState {
         limitPerOrigin,
         options,
       )
+    })
+  }
+
+  // inspectObjectStorage walks the object's block graph in local storage
+  // through a read transaction.
+  public async inspectObjectStorage(
+    req: InspectObjectStorageRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InspectObjectStorageResponse> {
+    return this.performRead(abortSignal, async (tx) => {
+      return await tx.inspectObjectStorage(req, abortSignal)
+    })
+  }
+
+  // listObjectChangelog lists one page of an object's changelog entries
+  // through a read transaction.
+  public async listObjectChangelog(
+    req: ListObjectChangelogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListObjectChangelogResponse> {
+    return this.performRead(abortSignal, async (tx) => {
+      return await tx.listObjectChangelog(req, abortSignal)
     })
   }
 

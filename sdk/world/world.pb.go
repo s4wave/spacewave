@@ -213,6 +213,62 @@ func (x WorldErrorCode) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// ObjectChangeKind is the kind of a change to one object.
+type ObjectChangeKind int32
+
+const (
+	// OBJECT_CHANGE_KIND_UNKNOWN is an unrecognized change.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_UNKNOWN ObjectChangeKind = 0
+	// OBJECT_CHANGE_KIND_SET sets the object root.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_SET ObjectChangeKind = 1
+	// OBJECT_CHANGE_KIND_INC_REV increments the object revision.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_INC_REV ObjectChangeKind = 2
+	// OBJECT_CHANGE_KIND_DELETE deletes the object.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_DELETE ObjectChangeKind = 3
+	// OBJECT_CHANGE_KIND_RENAME renames the object to or from its key.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_RENAME ObjectChangeKind = 4
+	// OBJECT_CHANGE_KIND_GRAPH_SET sets a graph quad on the object.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_GRAPH_SET ObjectChangeKind = 5
+	// OBJECT_CHANGE_KIND_GRAPH_DELETE deletes a graph quad on the object.
+	ObjectChangeKind_OBJECT_CHANGE_KIND_GRAPH_DELETE ObjectChangeKind = 6
+)
+
+// Enum value maps for ObjectChangeKind.
+var (
+	ObjectChangeKind_name = map[int32]string{
+		0: "OBJECT_CHANGE_KIND_UNKNOWN",
+		1: "OBJECT_CHANGE_KIND_SET",
+		2: "OBJECT_CHANGE_KIND_INC_REV",
+		3: "OBJECT_CHANGE_KIND_DELETE",
+		4: "OBJECT_CHANGE_KIND_RENAME",
+		5: "OBJECT_CHANGE_KIND_GRAPH_SET",
+		6: "OBJECT_CHANGE_KIND_GRAPH_DELETE",
+	}
+	ObjectChangeKind_value = map[string]int32{
+		"OBJECT_CHANGE_KIND_UNKNOWN":      0,
+		"OBJECT_CHANGE_KIND_SET":          1,
+		"OBJECT_CHANGE_KIND_INC_REV":      2,
+		"OBJECT_CHANGE_KIND_DELETE":       3,
+		"OBJECT_CHANGE_KIND_RENAME":       4,
+		"OBJECT_CHANGE_KIND_GRAPH_SET":    5,
+		"OBJECT_CHANGE_KIND_GRAPH_DELETE": 6,
+	}
+)
+
+func (x ObjectChangeKind) Enum() *ObjectChangeKind {
+	p := new(ObjectChangeKind)
+	*p = x
+	return p
+}
+
+func (x ObjectChangeKind) String() string {
+	name, valid := ObjectChangeKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // ReleaseRootsRequest is the request type for ReleaseRoots.
 type ReleaseRootsRequest struct {
 	unknownFields []byte
@@ -4501,6 +4557,293 @@ func (x *CompareObjectRecordsResponse) GetChanges() []*ObjectRecordChanges {
 	return nil
 }
 
+// InspectObjectStorageRequest is the request type for InspectObjectStorage.
+type InspectObjectStorageRequest struct {
+	unknownFields []byte
+	// ObjectKey is the object to inspect.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// MaxBlocks caps the blocks the walk visits. Zero selects 10000; larger
+	// values are capped at 100000.
+	MaxBlocks uint32 `protobuf:"varint,2,opt,name=max_blocks,json=maxBlocks,proto3" json:"maxBlocks,omitempty"`
+	// FetchMissing asks the network for blocks missing locally, up to 16 of
+	// them, and counts each fetched block as stored.
+	FetchMissing bool `protobuf:"varint,3,opt,name=fetch_missing,json=fetchMissing,proto3" json:"fetchMissing,omitempty"`
+}
+
+func (x *InspectObjectStorageRequest) Reset() {
+	*x = InspectObjectStorageRequest{}
+}
+
+func (*InspectObjectStorageRequest) ProtoMessage() {}
+
+func (x *InspectObjectStorageRequest) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *InspectObjectStorageRequest) GetMaxBlocks() uint32 {
+	if x != nil {
+		return x.MaxBlocks
+	}
+	return 0
+}
+
+func (x *InspectObjectStorageRequest) GetFetchMissing() bool {
+	if x != nil {
+		return x.FetchMissing
+	}
+	return false
+}
+
+// InspectObjectStorageResponse is the response type for InspectObjectStorage.
+type InspectObjectStorageResponse struct {
+	unknownFields []byte
+	// StoredBlocks is the number of distinct blocks found in local storage.
+	StoredBlocks uint64 `protobuf:"varint,1,opt,name=stored_blocks,json=storedBlocks,proto3" json:"storedBlocks,omitempty"`
+	// StoredBytes is the stored (encoded) size of those blocks.
+	StoredBytes uint64 `protobuf:"varint,2,opt,name=stored_bytes,json=storedBytes,proto3" json:"storedBytes,omitempty"`
+	// MissingCount is the number of distinct referenced blocks missing locally.
+	MissingCount uint64 `protobuf:"varint,3,opt,name=missing_count,json=missingCount,proto3" json:"missingCount,omitempty"`
+	// MissingRefs holds up to 16 missing block refs, as base58 strings.
+	MissingRefs []string `protobuf:"bytes,4,rep,name=missing_refs,json=missingRefs,proto3" json:"missingRefs,omitempty"`
+	// OfflineComplete is set when the walk finished and found no missing block.
+	OfflineComplete bool `protobuf:"varint,5,opt,name=offline_complete,json=offlineComplete,proto3" json:"offlineComplete,omitempty"`
+	// Truncated is set when the walk stopped at the block cap or time budget
+	// before visiting every block.
+	Truncated bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// EmptyRoot is set when the object has no root block.
+	EmptyRoot bool `protobuf:"varint,7,opt,name=empty_root,json=emptyRoot,proto3" json:"emptyRoot,omitempty"`
+	// FetchedBlocks is the number of missing blocks FetchMissing fetched.
+	FetchedBlocks uint64 `protobuf:"varint,8,opt,name=fetched_blocks,json=fetchedBlocks,proto3" json:"fetchedBlocks,omitempty"`
+}
+
+func (x *InspectObjectStorageResponse) Reset() {
+	*x = InspectObjectStorageResponse{}
+}
+
+func (*InspectObjectStorageResponse) ProtoMessage() {}
+
+func (x *InspectObjectStorageResponse) GetStoredBlocks() uint64 {
+	if x != nil {
+		return x.StoredBlocks
+	}
+	return 0
+}
+
+func (x *InspectObjectStorageResponse) GetStoredBytes() uint64 {
+	if x != nil {
+		return x.StoredBytes
+	}
+	return 0
+}
+
+func (x *InspectObjectStorageResponse) GetMissingCount() uint64 {
+	if x != nil {
+		return x.MissingCount
+	}
+	return 0
+}
+
+func (x *InspectObjectStorageResponse) GetMissingRefs() []string {
+	if x != nil {
+		return x.MissingRefs
+	}
+	return nil
+}
+
+func (x *InspectObjectStorageResponse) GetOfflineComplete() bool {
+	if x != nil {
+		return x.OfflineComplete
+	}
+	return false
+}
+
+func (x *InspectObjectStorageResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *InspectObjectStorageResponse) GetEmptyRoot() bool {
+	if x != nil {
+		return x.EmptyRoot
+	}
+	return false
+}
+
+func (x *InspectObjectStorageResponse) GetFetchedBlocks() uint64 {
+	if x != nil {
+		return x.FetchedBlocks
+	}
+	return 0
+}
+
+// ListObjectChangelogRequest is the request type for ListObjectChangelog.
+type ListObjectChangelogRequest struct {
+	unknownFields []byte
+	// ObjectKey is the object whose changes to list.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// BeforeSeqno lists entries below this seqno. Zero starts at the newest.
+	BeforeSeqno uint64 `protobuf:"varint,2,opt,name=before_seqno,json=beforeSeqno,proto3" json:"beforeSeqno,omitempty"`
+	// AfterSeqno lists entries above this seqno.
+	AfterSeqno uint64 `protobuf:"varint,3,opt,name=after_seqno,json=afterSeqno,proto3" json:"afterSeqno,omitempty"`
+	// Limit is the maximum entries to return. Zero selects 25; larger values
+	// are capped at 100.
+	Limit uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+}
+
+func (x *ListObjectChangelogRequest) Reset() {
+	*x = ListObjectChangelogRequest{}
+}
+
+func (*ListObjectChangelogRequest) ProtoMessage() {}
+
+func (x *ListObjectChangelogRequest) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *ListObjectChangelogRequest) GetBeforeSeqno() uint64 {
+	if x != nil {
+		return x.BeforeSeqno
+	}
+	return 0
+}
+
+func (x *ListObjectChangelogRequest) GetAfterSeqno() uint64 {
+	if x != nil {
+		return x.AfterSeqno
+	}
+	return 0
+}
+
+func (x *ListObjectChangelogRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+// ObjectChangelogEntry is one changelog entry that touches an object.
+type ObjectChangelogEntry struct {
+	unknownFields []byte
+	// Seqno is the World seqno the entry recorded.
+	Seqno uint64 `protobuf:"varint,1,opt,name=seqno,proto3" json:"seqno,omitempty"`
+	// ChangeKind is the kind of the entry's first change to the object.
+	ChangeKind ObjectChangeKind `protobuf:"varint,2,opt,name=change_kind,json=changeKind,proto3" json:"changeKind,omitempty"`
+	// UndoComplete is set when every change to the object in the entry keeps
+	// the data needed to undo it.
+	UndoComplete bool `protobuf:"varint,3,opt,name=undo_complete,json=undoComplete,proto3" json:"undoComplete,omitempty"`
+	// Summary describes the entry's changes to the object in one line.
+	Summary string `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	// ChangeCount is the number of the entry's changes that touch the object.
+	ChangeCount uint32 `protobuf:"varint,5,opt,name=change_count,json=changeCount,proto3" json:"changeCount,omitempty"`
+	// ObjectRev is the object revision after the entry, when it records one.
+	ObjectRev uint64 `protobuf:"varint,6,opt,name=object_rev,json=objectRev,proto3" json:"objectRev,omitempty"`
+}
+
+func (x *ObjectChangelogEntry) Reset() {
+	*x = ObjectChangelogEntry{}
+}
+
+func (*ObjectChangelogEntry) ProtoMessage() {}
+
+func (x *ObjectChangelogEntry) GetSeqno() uint64 {
+	if x != nil {
+		return x.Seqno
+	}
+	return 0
+}
+
+func (x *ObjectChangelogEntry) GetChangeKind() ObjectChangeKind {
+	if x != nil {
+		return x.ChangeKind
+	}
+	return ObjectChangeKind_OBJECT_CHANGE_KIND_UNKNOWN
+}
+
+func (x *ObjectChangelogEntry) GetUndoComplete() bool {
+	if x != nil {
+		return x.UndoComplete
+	}
+	return false
+}
+
+func (x *ObjectChangelogEntry) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ObjectChangelogEntry) GetChangeCount() uint32 {
+	if x != nil {
+		return x.ChangeCount
+	}
+	return 0
+}
+
+func (x *ObjectChangelogEntry) GetObjectRev() uint64 {
+	if x != nil {
+		return x.ObjectRev
+	}
+	return 0
+}
+
+// ListObjectChangelogResponse is the response type for ListObjectChangelog.
+type ListObjectChangelogResponse struct {
+	unknownFields []byte
+	// Entries are the matching entries, newest first.
+	Entries []*ObjectChangelogEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// NextCursor is the before_seqno of the next older page. Zero when no
+	// older retained entry remains.
+	NextCursor uint64 `protobuf:"varint,2,opt,name=next_cursor,json=nextCursor,proto3" json:"nextCursor,omitempty"`
+	// ChangelogDisabled is set when the World keeps no changelog.
+	ChangelogDisabled bool `protobuf:"varint,3,opt,name=changelog_disabled,json=changelogDisabled,proto3" json:"changelogDisabled,omitempty"`
+	// ScanTruncated is set when the scan budget ended the page before it
+	// filled; NextCursor resumes the scan.
+	ScanTruncated bool `protobuf:"varint,4,opt,name=scan_truncated,json=scanTruncated,proto3" json:"scanTruncated,omitempty"`
+}
+
+func (x *ListObjectChangelogResponse) Reset() {
+	*x = ListObjectChangelogResponse{}
+}
+
+func (*ListObjectChangelogResponse) ProtoMessage() {}
+
+func (x *ListObjectChangelogResponse) GetEntries() []*ObjectChangelogEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ListObjectChangelogResponse) GetNextCursor() uint64 {
+	if x != nil {
+		return x.NextCursor
+	}
+	return 0
+}
+
+func (x *ListObjectChangelogResponse) GetChangelogDisabled() bool {
+	if x != nil {
+		return x.ChangelogDisabled
+	}
+	return false
+}
+
+func (x *ListObjectChangelogResponse) GetScanTruncated() bool {
+	if x != nil {
+		return x.ScanTruncated
+	}
+	return false
+}
+
 func (m *ReleaseRootsRequest) CloneVT() *ReleaseRootsRequest {
 	if m == nil {
 		return (*ReleaseRootsRequest)(nil)
@@ -7093,6 +7436,106 @@ func (m *CompareObjectRecordsResponse) CloneVT() *CompareObjectRecordsResponse {
 }
 
 func (m *CompareObjectRecordsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InspectObjectStorageRequest) CloneVT() *InspectObjectStorageRequest {
+	if m == nil {
+		return (*InspectObjectStorageRequest)(nil)
+	}
+	r := new(InspectObjectStorageRequest)
+	r.ObjectKey = m.ObjectKey
+	r.MaxBlocks = m.MaxBlocks
+	r.FetchMissing = m.FetchMissing
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InspectObjectStorageRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InspectObjectStorageResponse) CloneVT() *InspectObjectStorageResponse {
+	if m == nil {
+		return (*InspectObjectStorageResponse)(nil)
+	}
+	r := new(InspectObjectStorageResponse)
+	r.StoredBlocks = m.StoredBlocks
+	r.StoredBytes = m.StoredBytes
+	r.MissingCount = m.MissingCount
+	r.OfflineComplete = m.OfflineComplete
+	r.Truncated = m.Truncated
+	r.EmptyRoot = m.EmptyRoot
+	r.FetchedBlocks = m.FetchedBlocks
+	r.MissingRefs = protobuf_go_lite.CloneSlice(m.MissingRefs)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InspectObjectStorageResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ListObjectChangelogRequest) CloneVT() *ListObjectChangelogRequest {
+	if m == nil {
+		return (*ListObjectChangelogRequest)(nil)
+	}
+	r := new(ListObjectChangelogRequest)
+	r.ObjectKey = m.ObjectKey
+	r.BeforeSeqno = m.BeforeSeqno
+	r.AfterSeqno = m.AfterSeqno
+	r.Limit = m.Limit
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ListObjectChangelogRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ObjectChangelogEntry) CloneVT() *ObjectChangelogEntry {
+	if m == nil {
+		return (*ObjectChangelogEntry)(nil)
+	}
+	r := new(ObjectChangelogEntry)
+	r.Seqno = m.Seqno
+	r.ChangeKind = m.ChangeKind
+	r.UndoComplete = m.UndoComplete
+	r.Summary = m.Summary
+	r.ChangeCount = m.ChangeCount
+	r.ObjectRev = m.ObjectRev
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ObjectChangelogEntry) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ListObjectChangelogResponse) CloneVT() *ListObjectChangelogResponse {
+	if m == nil {
+		return (*ListObjectChangelogResponse)(nil)
+	}
+	r := new(ListObjectChangelogResponse)
+	r.NextCursor = m.NextCursor
+	r.ChangelogDisabled = m.ChangelogDisabled
+	r.ScanTruncated = m.ScanTruncated
+	r.Entries = protobuf_go_lite.CloneVTSlice(m.Entries)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ListObjectChangelogResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -10563,6 +11006,166 @@ func (this *CompareObjectRecordsResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *InspectObjectStorageRequest) EqualVT(that *InspectObjectStorageRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.MaxBlocks != that.MaxBlocks {
+		return false
+	}
+	if this.FetchMissing != that.FetchMissing {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InspectObjectStorageRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InspectObjectStorageRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InspectObjectStorageResponse) EqualVT(that *InspectObjectStorageResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.StoredBlocks != that.StoredBlocks {
+		return false
+	}
+	if this.StoredBytes != that.StoredBytes {
+		return false
+	}
+	if this.MissingCount != that.MissingCount {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.MissingRefs, that.MissingRefs) {
+		return false
+	}
+	if this.OfflineComplete != that.OfflineComplete {
+		return false
+	}
+	if this.Truncated != that.Truncated {
+		return false
+	}
+	if this.EmptyRoot != that.EmptyRoot {
+		return false
+	}
+	if this.FetchedBlocks != that.FetchedBlocks {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InspectObjectStorageResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InspectObjectStorageResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ListObjectChangelogRequest) EqualVT(that *ListObjectChangelogRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.BeforeSeqno != that.BeforeSeqno {
+		return false
+	}
+	if this.AfterSeqno != that.AfterSeqno {
+		return false
+	}
+	if this.Limit != that.Limit {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ListObjectChangelogRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ListObjectChangelogRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ObjectChangelogEntry) EqualVT(that *ObjectChangelogEntry) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Seqno != that.Seqno {
+		return false
+	}
+	if this.ChangeKind != that.ChangeKind {
+		return false
+	}
+	if this.UndoComplete != that.UndoComplete {
+		return false
+	}
+	if this.Summary != that.Summary {
+		return false
+	}
+	if this.ChangeCount != that.ChangeCount {
+		return false
+	}
+	if this.ObjectRev != that.ObjectRev {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ObjectChangelogEntry) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ObjectChangelogEntry)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ListObjectChangelogResponse) EqualVT(that *ListObjectChangelogResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Entries, that.Entries, func() *ObjectChangelogEntry { return &ObjectChangelogEntry{} }) {
+		return false
+	}
+	if this.NextCursor != that.NextCursor {
+		return false
+	}
+	if this.ChangelogDisabled != that.ChangelogDisabled {
+		return false
+	}
+	if this.ScanTruncated != that.ScanTruncated {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ListObjectChangelogResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ListObjectChangelogResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the GraphEdgeBucketDirection to JSON.
 func (x GraphEdgeBucketDirection) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), GraphEdgeBucketDirection_name)
@@ -10680,6 +11283,46 @@ func (x *WorldErrorCode) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the WorldErrorCode from JSON.
 func (x *WorldErrorCode) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ObjectChangeKind to JSON.
+func (x ObjectChangeKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), ObjectChangeKind_name)
+}
+
+// MarshalText marshals the ObjectChangeKind to text.
+func (x ObjectChangeKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), ObjectChangeKind_name)), nil
+}
+
+// MarshalJSON marshals the ObjectChangeKind to JSON.
+func (x ObjectChangeKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ObjectChangeKind from JSON.
+func (x *ObjectChangeKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(ObjectChangeKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read ObjectChangeKind enum: %v", err)
+		return
+	}
+	*x = ObjectChangeKind(v)
+}
+
+// UnmarshalText unmarshals the ObjectChangeKind from text.
+func (x *ObjectChangeKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), ObjectChangeKind_value)
+	if err != nil {
+		return err
+	}
+	*x = ObjectChangeKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the ObjectChangeKind from JSON.
+func (x *ObjectChangeKind) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -18254,6 +18897,401 @@ func (x *CompareObjectRecordsResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the InspectObjectStorageRequest message to JSON.
+func (x *InspectObjectStorageRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.MaxBlocks != 0 || s.HasField("maxBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("maxBlocks")
+		s.WriteUint32(x.MaxBlocks)
+	}
+	if x.FetchMissing || s.HasField("fetchMissing") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fetchMissing")
+		s.WriteBool(x.FetchMissing)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InspectObjectStorageRequest to JSON.
+func (x *InspectObjectStorageRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InspectObjectStorageRequest message from JSON.
+func (x *InspectObjectStorageRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "max_blocks", "maxBlocks":
+			s.AddField("max_blocks")
+			x.MaxBlocks = s.ReadUint32()
+		case "fetch_missing", "fetchMissing":
+			s.AddField("fetch_missing")
+			x.FetchMissing = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InspectObjectStorageRequest from JSON.
+func (x *InspectObjectStorageRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InspectObjectStorageResponse message to JSON.
+func (x *InspectObjectStorageResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.StoredBlocks != 0 || s.HasField("storedBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storedBlocks")
+		s.WriteUint64(x.StoredBlocks)
+	}
+	if x.StoredBytes != 0 || s.HasField("storedBytes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storedBytes")
+		s.WriteUint64(x.StoredBytes)
+	}
+	if x.MissingCount != 0 || s.HasField("missingCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("missingCount")
+		s.WriteUint64(x.MissingCount)
+	}
+	if len(x.MissingRefs) > 0 || s.HasField("missingRefs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("missingRefs")
+		s.WriteStringArray(x.MissingRefs)
+	}
+	if x.OfflineComplete || s.HasField("offlineComplete") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offlineComplete")
+		s.WriteBool(x.OfflineComplete)
+	}
+	if x.Truncated || s.HasField("truncated") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("truncated")
+		s.WriteBool(x.Truncated)
+	}
+	if x.EmptyRoot || s.HasField("emptyRoot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("emptyRoot")
+		s.WriteBool(x.EmptyRoot)
+	}
+	if x.FetchedBlocks != 0 || s.HasField("fetchedBlocks") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fetchedBlocks")
+		s.WriteUint64(x.FetchedBlocks)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InspectObjectStorageResponse to JSON.
+func (x *InspectObjectStorageResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InspectObjectStorageResponse message from JSON.
+func (x *InspectObjectStorageResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "stored_blocks", "storedBlocks":
+			s.AddField("stored_blocks")
+			x.StoredBlocks = s.ReadUint64()
+		case "stored_bytes", "storedBytes":
+			s.AddField("stored_bytes")
+			x.StoredBytes = s.ReadUint64()
+		case "missing_count", "missingCount":
+			s.AddField("missing_count")
+			x.MissingCount = s.ReadUint64()
+		case "missing_refs", "missingRefs":
+			s.AddField("missing_refs")
+			if s.ReadNil() {
+				x.MissingRefs = nil
+				return
+			}
+			x.MissingRefs = s.ReadStringArray()
+		case "offline_complete", "offlineComplete":
+			s.AddField("offline_complete")
+			x.OfflineComplete = s.ReadBool()
+		case "truncated":
+			s.AddField("truncated")
+			x.Truncated = s.ReadBool()
+		case "empty_root", "emptyRoot":
+			s.AddField("empty_root")
+			x.EmptyRoot = s.ReadBool()
+		case "fetched_blocks", "fetchedBlocks":
+			s.AddField("fetched_blocks")
+			x.FetchedBlocks = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InspectObjectStorageResponse from JSON.
+func (x *InspectObjectStorageResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ListObjectChangelogRequest message to JSON.
+func (x *ListObjectChangelogRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.BeforeSeqno != 0 || s.HasField("beforeSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("beforeSeqno")
+		s.WriteUint64(x.BeforeSeqno)
+	}
+	if x.AfterSeqno != 0 || s.HasField("afterSeqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("afterSeqno")
+		s.WriteUint64(x.AfterSeqno)
+	}
+	if x.Limit != 0 || s.HasField("limit") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("limit")
+		s.WriteUint32(x.Limit)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ListObjectChangelogRequest to JSON.
+func (x *ListObjectChangelogRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ListObjectChangelogRequest message from JSON.
+func (x *ListObjectChangelogRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "before_seqno", "beforeSeqno":
+			s.AddField("before_seqno")
+			x.BeforeSeqno = s.ReadUint64()
+		case "after_seqno", "afterSeqno":
+			s.AddField("after_seqno")
+			x.AfterSeqno = s.ReadUint64()
+		case "limit":
+			s.AddField("limit")
+			x.Limit = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ListObjectChangelogRequest from JSON.
+func (x *ListObjectChangelogRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ObjectChangelogEntry message to JSON.
+func (x *ObjectChangelogEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Seqno != 0 || s.HasField("seqno") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("seqno")
+		s.WriteUint64(x.Seqno)
+	}
+	if x.ChangeKind != 0 || s.HasField("changeKind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changeKind")
+		x.ChangeKind.MarshalProtoJSON(s)
+	}
+	if x.UndoComplete || s.HasField("undoComplete") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("undoComplete")
+		s.WriteBool(x.UndoComplete)
+	}
+	if x.Summary != "" || s.HasField("summary") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("summary")
+		s.WriteString(x.Summary)
+	}
+	if x.ChangeCount != 0 || s.HasField("changeCount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changeCount")
+		s.WriteUint32(x.ChangeCount)
+	}
+	if x.ObjectRev != 0 || s.HasField("objectRev") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectRev")
+		s.WriteUint64(x.ObjectRev)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ObjectChangelogEntry to JSON.
+func (x *ObjectChangelogEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ObjectChangelogEntry message from JSON.
+func (x *ObjectChangelogEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "seqno":
+			s.AddField("seqno")
+			x.Seqno = s.ReadUint64()
+		case "change_kind", "changeKind":
+			s.AddField("change_kind")
+			x.ChangeKind.UnmarshalProtoJSON(s)
+		case "undo_complete", "undoComplete":
+			s.AddField("undo_complete")
+			x.UndoComplete = s.ReadBool()
+		case "summary":
+			s.AddField("summary")
+			x.Summary = s.ReadString()
+		case "change_count", "changeCount":
+			s.AddField("change_count")
+			x.ChangeCount = s.ReadUint32()
+		case "object_rev", "objectRev":
+			s.AddField("object_rev")
+			x.ObjectRev = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ObjectChangelogEntry from JSON.
+func (x *ObjectChangelogEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ListObjectChangelogResponse message to JSON.
+func (x *ListObjectChangelogResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Entries) > 0 || s.HasField("entries") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("entries")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Entries {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("entries"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.NextCursor != 0 || s.HasField("nextCursor") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nextCursor")
+		s.WriteUint64(x.NextCursor)
+	}
+	if x.ChangelogDisabled || s.HasField("changelogDisabled") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("changelogDisabled")
+		s.WriteBool(x.ChangelogDisabled)
+	}
+	if x.ScanTruncated || s.HasField("scanTruncated") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scanTruncated")
+		s.WriteBool(x.ScanTruncated)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ListObjectChangelogResponse to JSON.
+func (x *ListObjectChangelogResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ListObjectChangelogResponse message from JSON.
+func (x *ListObjectChangelogResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "entries":
+			s.AddField("entries")
+			if s.ReadNil() {
+				x.Entries = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Entries = append(x.Entries, nil)
+					return
+				}
+				v := &ObjectChangelogEntry{}
+				v.UnmarshalProtoJSON(s.WithField("entries", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Entries = append(x.Entries, v)
+			})
+		case "next_cursor", "nextCursor":
+			s.AddField("next_cursor")
+			x.NextCursor = s.ReadUint64()
+		case "changelog_disabled", "changelogDisabled":
+			s.AddField("changelog_disabled")
+			x.ChangelogDisabled = s.ReadBool()
+		case "scan_truncated", "scanTruncated":
+			s.AddField("scan_truncated")
+			x.ScanTruncated = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ListObjectChangelogResponse from JSON.
+func (x *ListObjectChangelogResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *ReleaseRootsRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -24741,6 +25779,300 @@ func (m *CompareObjectRecordsResponse) MarshalToSizedBufferVT(dAtA []byte) (int,
 	return len(dAtA) - i, nil
 }
 
+func (m *InspectObjectStorageRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InspectObjectStorageRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InspectObjectStorageRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FetchMissing {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.FetchMissing)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.MaxBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MaxBlocks))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InspectObjectStorageResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InspectObjectStorageResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InspectObjectStorageResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FetchedBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FetchedBlocks))
+		i--
+		dAtA[i] = 0x40
+	}
+	if m.EmptyRoot {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.EmptyRoot)
+		i--
+		dAtA[i] = 0x38
+	}
+	if m.Truncated {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Truncated)
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.OfflineComplete {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.OfflineComplete)
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.MissingRefs) > 0 {
+		for iNdEx := len(m.MissingRefs) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.MissingRefs[iNdEx])
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if m.MissingCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.MissingCount))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.StoredBytes != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.StoredBytes))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.StoredBlocks != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.StoredBlocks))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ListObjectChangelogRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ListObjectChangelogRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ListObjectChangelogRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Limit != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Limit))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.AfterSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.AfterSeqno))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.BeforeSeqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BeforeSeqno))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ObjectChangelogEntry) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ObjectChangelogEntry) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ObjectChangelogEntry) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ObjectRev != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ObjectRev))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.ChangeCount != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ChangeCount))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.Summary) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Summary)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.UndoComplete {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.UndoComplete)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.ChangeKind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ChangeKind))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Seqno != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Seqno))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ListObjectChangelogResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ListObjectChangelogResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ListObjectChangelogResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ScanTruncated {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ScanTruncated)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.ChangelogDisabled {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ChangelogDisabled)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.NextCursor != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.NextCursor))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Entries) > 0 {
+		for iNdEx := len(m.Entries) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Entries[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *ReleaseRootsRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -26777,6 +28109,84 @@ func (m *CompareObjectRecordsResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *InspectObjectStorageRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MaxBlocks)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.FetchMissing)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InspectObjectStorageResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.StoredBlocks)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.StoredBytes)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.MissingCount)
+	n += protobuf_go_lite.SizeStringSlice(1, m.MissingRefs)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.OfflineComplete)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Truncated)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.EmptyRoot)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FetchedBlocks)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ListObjectChangelogRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BeforeSeqno)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.AfterSeqno)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Limit)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ObjectChangelogEntry) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Seqno)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ChangeKind)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.UndoComplete)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Summary)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ChangeCount)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ObjectRev)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ListObjectChangelogResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Entries {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.NextCursor)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ChangelogDisabled)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ScanTruncated)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x GraphEdgeBucketDirection) MarshalProtoText() string {
 	return x.String()
 }
@@ -26786,6 +28196,10 @@ func (x GraphPathDirection) MarshalProtoText() string {
 }
 
 func (x WorldErrorCode) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x ObjectChangeKind) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -30005,6 +31419,183 @@ func (x *CompareObjectRecordsResponse) MarshalProtoText() string {
 }
 
 func (x *CompareObjectRecordsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InspectObjectStorageRequest) MarshalProtoText() string {
+	if x == nil {
+		return "InspectObjectStorageRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InspectObjectStorageRequest")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.MaxBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "max_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.MaxBlocks)
+	}
+	if x.FetchMissing != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fetch_missing")
+		protobuf_go_lite.TextWriteBool(&sb, x.FetchMissing)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InspectObjectStorageRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InspectObjectStorageResponse) MarshalProtoText() string {
+	if x == nil {
+		return "InspectObjectStorageResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InspectObjectStorageResponse")
+	if x.StoredBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stored_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.StoredBlocks)
+	}
+	if x.StoredBytes != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "stored_bytes")
+		protobuf_go_lite.TextWriteUint(&sb, x.StoredBytes)
+	}
+	if x.MissingCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "missing_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.MissingCount)
+	}
+	if len(x.MissingRefs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "missing_refs")
+		for i, v := range x.MissingRefs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.OfflineComplete != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offline_complete")
+		protobuf_go_lite.TextWriteBool(&sb, x.OfflineComplete)
+	}
+	if x.Truncated != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "truncated")
+		protobuf_go_lite.TextWriteBool(&sb, x.Truncated)
+	}
+	if x.EmptyRoot != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "empty_root")
+		protobuf_go_lite.TextWriteBool(&sb, x.EmptyRoot)
+	}
+	if x.FetchedBlocks != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fetched_blocks")
+		protobuf_go_lite.TextWriteUint(&sb, x.FetchedBlocks)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InspectObjectStorageResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ListObjectChangelogRequest) MarshalProtoText() string {
+	if x == nil {
+		return "ListObjectChangelogRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ListObjectChangelogRequest")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.BeforeSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "before_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.BeforeSeqno)
+	}
+	if x.AfterSeqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "after_seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.AfterSeqno)
+	}
+	if x.Limit != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "limit")
+		protobuf_go_lite.TextWriteUint(&sb, x.Limit)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ListObjectChangelogRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ObjectChangelogEntry) MarshalProtoText() string {
+	if x == nil {
+		return "ObjectChangelogEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ObjectChangelogEntry")
+	if x.Seqno != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "seqno")
+		protobuf_go_lite.TextWriteUint(&sb, x.Seqno)
+	}
+	if x.ChangeKind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "change_kind")
+		protobuf_go_lite.TextWriteStringer(&sb, ObjectChangeKind(x.ChangeKind))
+	}
+	if x.UndoComplete != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "undo_complete")
+		protobuf_go_lite.TextWriteBool(&sb, x.UndoComplete)
+	}
+	if x.Summary != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "summary")
+		protobuf_go_lite.TextWriteString(&sb, x.Summary)
+	}
+	if x.ChangeCount != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "change_count")
+		protobuf_go_lite.TextWriteUint(&sb, x.ChangeCount)
+	}
+	if x.ObjectRev != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_rev")
+		protobuf_go_lite.TextWriteUint(&sb, x.ObjectRev)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ObjectChangelogEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ListObjectChangelogResponse) MarshalProtoText() string {
+	if x == nil {
+		return "ListObjectChangelogResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ListObjectChangelogResponse")
+	if len(x.Entries) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "entries")
+		for i, v := range x.Entries {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &ObjectChangelogEntry{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.NextCursor != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "next_cursor")
+		protobuf_go_lite.TextWriteUint(&sb, x.NextCursor)
+	}
+	if x.ChangelogDisabled != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "changelog_disabled")
+		protobuf_go_lite.TextWriteBool(&sb, x.ChangelogDisabled)
+	}
+	if x.ScanTruncated != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "scan_truncated")
+		protobuf_go_lite.TextWriteBool(&sb, x.ScanTruncated)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ListObjectChangelogResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -39027,6 +40618,463 @@ func (m *CompareObjectRecordsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InspectObjectStorageRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InspectObjectStorageRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InspectObjectStorageRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MaxBlocks", wireType)
+			}
+			m.MaxBlocks = 0
+			m.MaxBlocks, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FetchMissing", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FetchMissing = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InspectObjectStorageResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InspectObjectStorageResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InspectObjectStorageResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StoredBlocks", wireType)
+			}
+			m.StoredBlocks = 0
+			m.StoredBlocks, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StoredBytes", wireType)
+			}
+			m.StoredBytes = 0
+			m.StoredBytes, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MissingCount", wireType)
+			}
+			m.MissingCount = 0
+			m.MissingCount, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field MissingRefs", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.MissingRefs = append(m.MissingRefs, v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OfflineComplete", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OfflineComplete = bool(v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Truncated", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Truncated = bool(v)
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EmptyRoot", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EmptyRoot = bool(v)
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FetchedBlocks", wireType)
+			}
+			m.FetchedBlocks = 0
+			m.FetchedBlocks, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ListObjectChangelogRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ListObjectChangelogRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ListObjectChangelogRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BeforeSeqno", wireType)
+			}
+			m.BeforeSeqno = 0
+			m.BeforeSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AfterSeqno", wireType)
+			}
+			m.AfterSeqno = 0
+			m.AfterSeqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Limit", wireType)
+			}
+			m.Limit = 0
+			m.Limit, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ObjectChangelogEntry) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ObjectChangelogEntry: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ObjectChangelogEntry: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Seqno", wireType)
+			}
+			m.Seqno = 0
+			m.Seqno, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeKind", wireType)
+			}
+			m.ChangeKind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.ChangeKind = ObjectChangeKind(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UndoComplete", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.UndoComplete = bool(v)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Summary", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Summary = v
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangeCount", wireType)
+			}
+			m.ChangeCount = 0
+			m.ChangeCount, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectRev", wireType)
+			}
+			m.ObjectRev = 0
+			m.ObjectRev, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ListObjectChangelogResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ListObjectChangelogResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ListObjectChangelogResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Entries", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Entries = append(m.Entries, &ObjectChangelogEntry{})
+			if err := m.Entries[len(m.Entries)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NextCursor", wireType)
+			}
+			m.NextCursor = 0
+			m.NextCursor, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ChangelogDisabled", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ChangelogDisabled = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ScanTruncated", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ScanTruncated = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -58,12 +58,16 @@ import {
   GetWorldRootSnapshotRequest,
   IncrementRevRequest,
   IncrementRevResponse,
+  InspectObjectStorageRequest,
+  InspectObjectStorageResponse,
   IterateObjectsRequest,
   IterateObjectsResponse,
   KeyRequest,
   KeyResponse,
   ListGraphEdgeBucketsRequest,
   ListGraphEdgeBucketsResponse,
+  ListObjectChangelogRequest,
+  ListObjectChangelogResponse,
   ListObjectsRequest,
   ListObjectsResponse,
   ListObjectsWithTypeRequest,
@@ -1569,6 +1573,30 @@ export const WorldStateResourceServiceDefinition = {
       O: ApplyWorldOpResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * InspectObjectStorage walks the block graph under one object's root from
+     * local storage, up to a block cap, and reports what is stored and missing.
+     *
+     * @generated from rpc s4wave.world.WorldStateResourceService.InspectObjectStorage
+     */
+    InspectObjectStorage: {
+      name: 'InspectObjectStorage',
+      I: InspectObjectStorageRequest,
+      O: InspectObjectStorageResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ListObjectChangelog lists the retained World changelog entries that touch
+     * one object, newest first, in pages.
+     *
+     * @generated from rpc s4wave.world.WorldStateResourceService.ListObjectChangelog
+     */
+    ListObjectChangelog: {
+      name: 'ListObjectChangelog',
+      I: ListObjectChangelogRequest,
+      O: ListObjectChangelogResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -1842,6 +1870,28 @@ export interface WorldStateResourceService {
     request: ApplyWorldOpRequest,
     abortSignal?: AbortSignal,
   ): Promise<ApplyWorldOpResponse>
+
+  /**
+   * InspectObjectStorage walks the block graph under one object's root from
+   * local storage, up to a block cap, and reports what is stored and missing.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.InspectObjectStorage
+   */
+  InspectObjectStorage(
+    request: InspectObjectStorageRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InspectObjectStorageResponse>
+
+  /**
+   * ListObjectChangelog lists the retained World changelog entries that touch
+   * one object, newest first, in pages.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.ListObjectChangelog
+   */
+  ListObjectChangelog(
+    request: ListObjectChangelogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListObjectChangelogResponse>
 }
 
 /**
@@ -2148,6 +2198,30 @@ export interface WorldStateResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ApplyWorldOpResponse>
+
+  /**
+   * InspectObjectStorage walks the block graph under one object's root from
+   * local storage, up to a block cap, and reports what is stored and missing.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.InspectObjectStorage
+   */
+  InspectObjectStorage(
+    request: InspectObjectStorageRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<InspectObjectStorageResponse>
+
+  /**
+   * ListObjectChangelog lists the retained World changelog entries that touch
+   * one object, newest first, in pages.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.ListObjectChangelog
+   */
+  ListObjectChangelog(
+    request: ListObjectChangelogRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ListObjectChangelogResponse>
 }
 
 export const WorldStateResourceServiceServiceName =
@@ -2190,6 +2264,8 @@ export class WorldStateResourceServiceClient implements WorldStateResourceServic
     this.QueryGraphPath = this.QueryGraphPath.bind(this)
     this.DeleteGraphObject = this.DeleteGraphObject.bind(this)
     this.ApplyWorldOp = this.ApplyWorldOp.bind(this)
+    this.InspectObjectStorage = this.InspectObjectStorage.bind(this)
+    this.ListObjectChangelog = this.ListObjectChangelog.bind(this)
   }
   /**
    * CompareObjectRecords compares immutable record roots within this snapshot.
@@ -2738,6 +2814,46 @@ export class WorldStateResourceServiceClient implements WorldStateResourceServic
       abortSignal || undefined,
     )
     return ApplyWorldOpResponse.fromBinary(result)
+  }
+
+  /**
+   * InspectObjectStorage walks the block graph under one object's root from
+   * local storage, up to a block cap, and reports what is stored and missing.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.InspectObjectStorage
+   */
+  async InspectObjectStorage(
+    request: InspectObjectStorageRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InspectObjectStorageResponse> {
+    const requestMsg = InspectObjectStorageRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      WorldStateResourceServiceDefinition.methods.InspectObjectStorage.name,
+      InspectObjectStorageRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return InspectObjectStorageResponse.fromBinary(result)
+  }
+
+  /**
+   * ListObjectChangelog lists the retained World changelog entries that touch
+   * one object, newest first, in pages.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.ListObjectChangelog
+   */
+  async ListObjectChangelog(
+    request: ListObjectChangelogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListObjectChangelogResponse> {
+    const requestMsg = ListObjectChangelogRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      WorldStateResourceServiceDefinition.methods.ListObjectChangelog.name,
+      ListObjectChangelogRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ListObjectChangelogResponse.fromBinary(result)
   }
 }
 /**

@@ -26,7 +26,11 @@ import type {
   ObjectRecordBase,
   GetObjectBodiesBatchResponse,
   GraphEdgeBucketDirection,
+  InspectObjectStorageRequest,
+  InspectObjectStorageResponse,
   ListGraphEdgeBucketsResponse,
+  ListObjectChangelogRequest,
+  ListObjectChangelogResponse,
   ListObjectsRequest,
   ListObjectsResponse,
   LookupGraphQuadsResponse,
@@ -228,6 +232,22 @@ export interface IWorldState {
     limitPerOrigin: number,
     options?: ListGraphEdgeBucketsOptions,
   ): Promise<ListGraphEdgeBucketsResponse>
+
+  // inspectObjectStorage walks the object's block graph in local storage and
+  // reports the stored and missing blocks, up to a block cap. fetchMissing
+  // first asks peers for the sampled missing blocks.
+  inspectObjectStorage(
+    req: InspectObjectStorageRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InspectObjectStorageResponse>
+
+  // listObjectChangelog lists one page of the World changelog entries that
+  // touch an object, newest first. Pass nextCursor as beforeSeqno for the
+  // next page.
+  listObjectChangelog(
+    req: ListObjectChangelogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListObjectChangelogResponse>
 
   /**
    * listObjectsWithType collects the matching keys in stable graph-index
@@ -675,6 +695,24 @@ export class WorldStateResource extends Resource implements IWorldState {
       },
       options.abortSignal,
     )
+  }
+
+  // inspectObjectStorage walks the object's block graph in local storage and
+  // reports the stored and missing blocks.
+  public async inspectObjectStorage(
+    req: InspectObjectStorageRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InspectObjectStorageResponse> {
+    return await this.service.InspectObjectStorage(req, abortSignal)
+  }
+
+  // listObjectChangelog lists one page of the changelog entries that touch
+  // an object, newest first.
+  public async listObjectChangelog(
+    req: ListObjectChangelogRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ListObjectChangelogResponse> {
+    return await this.service.ListObjectChangelog(req, abortSignal)
   }
 
   /**

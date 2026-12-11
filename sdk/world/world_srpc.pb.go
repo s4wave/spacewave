@@ -1166,6 +1166,12 @@ type SRPCWorldStateResourceServiceClient interface {
 	DeleteGraphObject(ctx context.Context, in *DeleteGraphObjectRequest) (*DeleteGraphObjectResponse, error)
 
 	ApplyWorldOp(ctx context.Context, in *ApplyWorldOpRequest) (*ApplyWorldOpResponse, error)
+	// InspectObjectStorage walks the block graph under one object's root from
+	// local storage, up to a block cap, and reports what is stored and missing.
+	InspectObjectStorage(ctx context.Context, in *InspectObjectStorageRequest) (*InspectObjectStorageResponse, error)
+	// ListObjectChangelog lists the retained World changelog entries that touch
+	// one object, newest first, in pages.
+	ListObjectChangelog(ctx context.Context, in *ListObjectChangelogRequest) (*ListObjectChangelogResponse, error)
 }
 
 type srpcWorldStateResourceServiceClient struct {
@@ -1537,6 +1543,24 @@ func (c *srpcWorldStateResourceServiceClient) ApplyWorldOp(ctx context.Context, 
 	return out, nil
 }
 
+func (c *srpcWorldStateResourceServiceClient) InspectObjectStorage(ctx context.Context, in *InspectObjectStorageRequest) (*InspectObjectStorageResponse, error) {
+	out := new(InspectObjectStorageResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "InspectObjectStorage", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcWorldStateResourceServiceClient) ListObjectChangelog(ctx context.Context, in *ListObjectChangelogRequest) (*ListObjectChangelogResponse, error) {
+	out := new(ListObjectChangelogResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "ListObjectChangelog", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCWorldStateResourceServiceServer interface {
 	// CompareObjectRecords compares immutable record roots within this snapshot.
 	CompareObjectRecords(context.Context, *CompareObjectRecordsRequest) (*CompareObjectRecordsResponse, error)
@@ -1606,6 +1630,12 @@ type SRPCWorldStateResourceServiceServer interface {
 	DeleteGraphObject(context.Context, *DeleteGraphObjectRequest) (*DeleteGraphObjectResponse, error)
 
 	ApplyWorldOp(context.Context, *ApplyWorldOpRequest) (*ApplyWorldOpResponse, error)
+	// InspectObjectStorage walks the block graph under one object's root from
+	// local storage, up to a block cap, and reports what is stored and missing.
+	InspectObjectStorage(context.Context, *InspectObjectStorageRequest) (*InspectObjectStorageResponse, error)
+	// ListObjectChangelog lists the retained World changelog entries that touch
+	// one object, newest first, in pages.
+	ListObjectChangelog(context.Context, *ListObjectChangelogRequest) (*ListObjectChangelogResponse, error)
 }
 
 const SRPCWorldStateResourceServiceServiceID = "s4wave.world.WorldStateResourceService"
@@ -1665,6 +1695,8 @@ func (SRPCWorldStateResourceServiceHandler) GetMethodIDs() []string {
 		"QueryGraphPath",
 		"DeleteGraphObject",
 		"ApplyWorldOp",
+		"InspectObjectStorage",
+		"ListObjectChangelog",
 	}
 }
 
@@ -1739,6 +1771,10 @@ func (d *SRPCWorldStateResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_DeleteGraphObject(d.impl, strm)
 	case "ApplyWorldOp":
 		return true, d.InvokeMethod_ApplyWorldOp(d.impl, strm)
+	case "InspectObjectStorage":
+		return true, d.InvokeMethod_InspectObjectStorage(d.impl, strm)
+	case "ListObjectChangelog":
+		return true, d.InvokeMethod_ListObjectChangelog(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -2107,6 +2143,30 @@ func (SRPCWorldStateResourceServiceHandler) InvokeMethod_ApplyWorldOp(impl SRPCW
 	return strm.MsgSend(out)
 }
 
+func (SRPCWorldStateResourceServiceHandler) InvokeMethod_InspectObjectStorage(impl SRPCWorldStateResourceServiceServer, strm srpc.Stream) error {
+	req := new(InspectObjectStorageRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.InspectObjectStorage(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCWorldStateResourceServiceHandler) InvokeMethod_ListObjectChangelog(impl SRPCWorldStateResourceServiceServer, strm srpc.Stream) error {
+	req := new(ListObjectChangelogRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.ListObjectChangelog(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 type SRPCWorldStateResourceService_CompareObjectRecordsStream interface {
 	srpc.Stream
 }
@@ -2397,6 +2457,22 @@ type SRPCWorldStateResourceService_ApplyWorldOpStream interface {
 }
 
 type srpcWorldStateResourceService_ApplyWorldOpStream struct {
+	srpc.Stream
+}
+
+type SRPCWorldStateResourceService_InspectObjectStorageStream interface {
+	srpc.Stream
+}
+
+type srpcWorldStateResourceService_InspectObjectStorageStream struct {
+	srpc.Stream
+}
+
+type SRPCWorldStateResourceService_ListObjectChangelogStream interface {
+	srpc.Stream
+}
+
+type srpcWorldStateResourceService_ListObjectChangelogStream struct {
 	srpc.Stream
 }
 

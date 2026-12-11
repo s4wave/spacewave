@@ -351,6 +351,18 @@ func (ws *WorldState) LookupGraphQuadsBatch(ctx context.Context, filters []world
 	return results, nil
 }
 
+// InspectObjectStorage reports how much of an object's block graph local
+// storage holds and samples its missing blocks.
+func (ws *WorldState) InspectObjectStorage(ctx context.Context, req *InspectObjectStorageRequest) (*InspectObjectStorageResponse, error) {
+	return ws.service.InspectObjectStorage(ctx, req)
+}
+
+// ListObjectChangelog lists one page of the changelog entries that touch an
+// object, newest first.
+func (ws *WorldState) ListObjectChangelog(ctx context.Context, req *ListObjectChangelogRequest) (*ListObjectChangelogResponse, error) {
+	return ws.service.ListObjectChangelog(ctx, req)
+}
+
 // ListGraphEdgeBuckets lists grouped inbound/outbound graph edge buckets.
 func (ws *WorldState) ListGraphEdgeBuckets(ctx context.Context, query *world.GraphEdgeBucketQuery) ([]*world.GraphEdgeBucket, error) {
 	// Request the grouped graph edges for the selected origins.
