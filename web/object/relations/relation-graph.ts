@@ -75,7 +75,7 @@ export interface GraphNode {
 }
 
 // GraphEdge is one drawn relation line.
-export interface GraphEdge {
+interface GraphEdge {
   id: string
   // d is the SVG path, ending at the arrow's head.
   d: string
@@ -343,7 +343,7 @@ function graphEdges(
 // edgePath routes the edge between the center and a hop-1 node through the
 // bus halfway between their rows, pointing from the object that holds the
 // relation to the one it reaches.
-export function edgePath(center: GraphNode, node: GraphNode): string {
+function edgePath(center: GraphNode, node: GraphNode): string {
   const above = node.side === 'out'
   const nodeEnd = node.y + (above ? 1 : -1) * (node.height / 2)
   const centerEnd = center.y + (above ? -1 : 1) * (center.height / 2)

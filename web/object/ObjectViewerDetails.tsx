@@ -44,7 +44,7 @@ import { ObjectHistoryLens } from './inspector/ObjectHistoryLens.js'
 import { ObjectStorageLens } from './inspector/ObjectStorageLens.js'
 
 // ObjectLens is one of the Inspector's views of the object.
-export type ObjectLens = 'overview' | 'relations' | 'history' | 'storage'
+type ObjectLens = 'overview' | 'relations' | 'history' | 'storage'
 
 // ObjectViewerDetailsProps are the props of ObjectViewerDetails.
 export interface ObjectViewerDetailsProps {

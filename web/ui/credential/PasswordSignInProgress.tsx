@@ -13,7 +13,7 @@ import {
 
 // slowKeyDerivationSeconds is how long key derivation runs before the card
 // explains why it is still running.
-export const slowKeyDerivationSeconds = 5
+const slowKeyDerivationSeconds = 5
 
 // slowKeyDerivationNote explains a long key derivation. The derivation is
 // memory hard by design and runs on this device before any request is sent.

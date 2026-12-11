@@ -84,11 +84,7 @@ interface GitObjectFactProps {
  * worktree's repository: an ObjectLink that opens the object beside this
  * viewer and carries its own copy and new tab presses.
  */
-export function GitObjectFact({
-  label,
-  objectKey,
-  objectType,
-}: GitObjectFactProps) {
+function GitObjectFact({ label, objectKey, objectType }: GitObjectFactProps) {
   return (
     <div className={cn(factGrid, 'items-center py-0.5 text-xs')}>
       <span className="text-foreground-alt min-w-0 truncate select-none">

@@ -30,7 +30,7 @@ export type FramePlayEvent =
   | { kind: 'failed'; detail: string }
 
 // FrameAckReport carries viewer draw/drop timing for closed-loop FrameAck pacing.
-export interface FrameAckReport {
+interface FrameAckReport {
   groupSequence: bigint
   frameSequence: bigint
   viewerWaitUs: number

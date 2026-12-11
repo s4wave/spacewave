@@ -1,7 +1,7 @@
 import type { SmpteTimebase } from '@s4wave/sdk/timeline/timeline.pb.js'
 
 // NS_PER_SECOND is one second in nanoseconds.
-export const NS_PER_SECOND = 1_000_000_000
+const NS_PER_SECOND = 1_000_000_000
 
 // nominalFps returns the timebase's integer frame count per timecode second,
 // the rational rate rounded to the nearest frame, or 1 for an unset timebase.

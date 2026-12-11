@@ -15,7 +15,7 @@
 
 // ExternalTargetKind names a runtime reached over a transport, which owns its
 // own state directory and its single s4db writer.
-export type ExternalTargetKind = 'local_daemon' | 'remote_ssh' | 'remote_quic'
+type ExternalTargetKind = 'local_daemon' | 'remote_ssh' | 'remote_quic'
 
 // RuntimeTargetKind names every runtime the shell can attach to.
 export type RuntimeTargetKind = ExternalTargetKind | 'embedded'
@@ -37,7 +37,7 @@ export interface EmbeddedTarget {
 export type RuntimeTarget = ExternalTarget | EmbeddedTarget
 
 // EMBEDDED_URI is the URI that names the embedded core.
-export const EMBEDDED_URI = 'embedded'
+const EMBEDDED_URI = 'embedded'
 
 // EMBEDDED_TARGET is the one embedded target.
 export const EMBEDDED_TARGET: EmbeddedTarget = {
@@ -54,7 +54,7 @@ export type RuntimeTargetPhase =
   | 'error'
 
 // TargetError is why the last attempt on target failed or dropped.
-export interface TargetError {
+interface TargetError {
   target: RuntimeTarget
   message: string
 }
@@ -67,7 +67,7 @@ type Occupied<K extends 'activeTarget' | 'pendingTarget'> =
 
 // RuntimeTargetSession is the connection part of the state, one case per
 // phase, each holding only the values that phase can have.
-export type RuntimeTargetSession =
+type RuntimeTargetSession =
   // disconnected: nothing attached, nothing pending.
   | {
       phase: 'disconnected'
@@ -128,7 +128,7 @@ export type RuntimeTargetUserEvent =
   | { type: 'ForgetTarget'; uri: string }
 
 // RuntimeTargetDialerEvent is a result the dialer reports for attempt.
-export type RuntimeTargetDialerEvent =
+type RuntimeTargetDialerEvent =
   | { type: 'ConnectSucceed'; attempt: number }
   | { type: 'ConnectFail'; attempt: number; message: string }
   | { type: 'ConnectionLost'; attempt: number; message?: string }
@@ -420,7 +420,7 @@ export function parseTargetDisplay(uri: string): TargetDisplay | null {
 export type ReadPlane = 'none' | 'srpc' | 's4db_ro'
 
 // MountedTargetPhase is the connection phase of one concurrently mounted target.
-export type MountedTargetPhase = 'connecting' | 'attached' | 'reconnecting'
+type MountedTargetPhase = 'connecting' | 'attached' | 'reconnecting'
 
 // MountedTarget holds one concurrently mounted runtime target's isolated state.
 export interface MountedTarget {
@@ -448,7 +448,7 @@ export type MultiTargetUserEvent =
   | { type: 'ForgetTarget'; uri: string }
 
 // MultiTargetDialerEvent is a transport/storage event reported for one target URI.
-export type MultiTargetDialerEvent =
+type MultiTargetDialerEvent =
   | { type: 'ConnectSucceed'; uri: string; directReadAvailable?: boolean }
   | { type: 'ConnectFail'; uri: string; message: string }
   | { type: 'TargetConnectionLost'; uri: string; message?: string }

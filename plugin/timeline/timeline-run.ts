@@ -12,16 +12,6 @@ export type RunPhase =
   | 'holding'
   | 'estop'
 
-// RUN_PHASES lists every RunPhase in the order the chart draws them.
-export const RUN_PHASES: readonly RunPhase[] = [
-  'stopped',
-  'simulate',
-  'armed',
-  'playing',
-  'holding',
-  'estop',
-]
-
 // GateHold is the gate a run waits at: a WAIT_OPERATOR segment, or an operator
 // Hold with an empty segment id.
 export interface GateHold {
@@ -174,7 +164,7 @@ function canMove(run: RunState): boolean {
 }
 
 // isLive reports whether a phase has armed hardware TriggerEstop can halt.
-export function isLive(phase: RunPhase): boolean {
+function isLive(phase: RunPhase): boolean {
   return phase === 'armed' || phase === 'playing' || phase === 'holding'
 }
 
@@ -310,7 +300,7 @@ export function runLabel(run: RunState): string {
 // Each names one or more TimelineRun.tla phases: STANDBY is stopped, SIMULATE
 // is simulate, READY is armed, RUNNING is playing, HOLDING is holding, and
 // ESTOP is estop.
-export type OperatorCue =
+type OperatorCue =
   | 'STANDBY'
   | 'SIMULATE'
   | 'READY'

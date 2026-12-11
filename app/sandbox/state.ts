@@ -27,7 +27,7 @@ export type SandboxWorkspaceTab =
   | 'files'
   | 'checkpoints'
 
-export interface SandboxMountSummary {
+interface SandboxMountSummary {
   target: string
   source: string
   kind: string
@@ -69,7 +69,7 @@ export interface SandboxViewerState {
   deviceName: string
 }
 
-export interface SandboxWorldSyncPayload {
+interface SandboxWorldSyncPayload {
   phase: SandboxViewerPhase
   hasCheckpoint: boolean
   hasCrashArtifacts: boolean
@@ -177,7 +177,7 @@ export function shownActions(
  * allowedActions returns the exact set of actions permitted in the current
  * state, matching AllowedActions in SandboxViewerScreen.tla.
  */
-export function allowedActions(
+function allowedActions(
   state: SandboxViewerState,
 ): ReadonlySet<SandboxViewerActionId> {
   return shownActions(state)

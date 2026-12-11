@@ -1,4 +1,4 @@
-export type ViewerTrustTier =
+type ViewerTrustTier =
   | 'builtin'
   | 'personal-plugin-space'
   | 'space-local-private'

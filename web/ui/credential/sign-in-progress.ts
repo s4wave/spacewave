@@ -13,7 +13,7 @@ export type ActiveSignInPhase =
 
 // ReportedSignInPhase names a phase that the caller of a password request can
 // report while the request runs.
-export type ReportedSignInPhase = Exclude<ActiveSignInPhase, 'deriving_key'>
+type ReportedSignInPhase = Exclude<ActiveSignInPhase, 'deriving_key'>
 
 // SignInProgressReporter reports that the running password request reached a
 // later phase. A report for a finished, failed, or superseded attempt, or for

@@ -11,7 +11,7 @@ import {
 export type LaneKind = 'audio' | 'spatial' | 'control' | 'signal'
 
 // LANE_KINDS orders the lane groups top to bottom.
-export const LANE_KINDS: readonly LaneKind[] = [
+const LANE_KINDS: readonly LaneKind[] = [
   'audio',
   'spatial',
   'control',
@@ -28,7 +28,7 @@ export const LANE_LABELS: Record<LaneKind, string> = {
 
 // ClipView is one clip block: where it starts and how long it runs, in
 // nanoseconds, and a short detail line from its body.
-export interface ClipView {
+interface ClipView {
   id: string
   name: string
   startNs: number
@@ -37,7 +37,7 @@ export interface ClipView {
 }
 
 // LaneView is one track's lane.
-export interface LaneView {
+interface LaneView {
   id: string
   name: string
   kind: LaneKind

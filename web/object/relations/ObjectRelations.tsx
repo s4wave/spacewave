@@ -51,7 +51,7 @@ export const relationLimit = 200
 
 // expansionLimit bounds the relations read in each direction of an expanded
 // object, which the graph draws one row further out.
-export const expansionLimit = 50
+const expansionLimit = 50
 
 // ObjectRelations is an object and its relations, grouped for the graph and
 // the list.
@@ -78,7 +78,7 @@ const relationsViewOptions = [
 
 // LinkDirection is which end of a new link the open object holds: out when
 // it points to the target, in when the target points to it.
-export type LinkDirection = 'out' | 'in'
+type LinkDirection = 'out' | 'in'
 
 // linkDirectionOptions are the choices of a new link's direction.
 const linkDirectionOptions = [
@@ -87,7 +87,7 @@ const linkDirectionOptions = [
 ] as const
 
 // NewLink is a link the person asks to add from the open object.
-export interface NewLink {
+interface NewLink {
   direction: LinkDirection
   // predicate is the relation as an IRI, such as <glados/pursues>.
   predicate: string
@@ -107,7 +107,7 @@ export interface RelationEditor {
 
 // readObjectRelations reads the relations of each key in both directions, up
 // to limit each way, and what the types at both ends declare, in key order.
-export async function readObjectRelations(
+async function readObjectRelations(
   state: IWorldState,
   keys: readonly string[],
   limit: number,
@@ -167,7 +167,7 @@ export function useObjectRelations(
 // expansionLimit each way, in one read per World revision. It keeps the
 // previous read while a changed set of keys reads, so expanding one more
 // object does not blank the others.
-export function useRelationExpansions(
+function useRelationExpansions(
   world: Resource<IWorldState>,
   objectKey: string,
   keys: readonly string[],
@@ -193,7 +193,7 @@ export function useRelationExpansions(
 // collapseExpansion drops key from the expanded objects with every object
 // expanded beneath it. expanded maps each expanded key to the object it was
 // expanded from.
-export function collapseExpansion(
+function collapseExpansion(
   expanded: ReadonlyMap<string, string>,
   key: string,
 ): Map<string, string> {

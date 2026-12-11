@@ -7,7 +7,7 @@ export interface FrameScheduler {
 }
 
 // browserFrames schedules on the browser's display frames.
-export const browserFrames: FrameScheduler = {
+const browserFrames: FrameScheduler = {
   request: (callback) => requestAnimationFrame(callback),
   cancel: (id) => cancelAnimationFrame(id),
   now: () => performance.now(),
