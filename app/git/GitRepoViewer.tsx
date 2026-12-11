@@ -18,7 +18,6 @@ import type { ViewerSideState } from '@s4wave/web/object/ViewerSide.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useHistory } from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
 import { PanelSizeGate } from '@s4wave/web/ui/PanelSizeGate.js'
 
 import { buildProjectedFileInlineURL } from '@s4wave/app/space/projected-url.js'
@@ -36,7 +35,8 @@ import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'
 import { useGitBrowsingState } from './useGitBrowsingState.js'
 import { useGitFileEntries } from './useGitFileEntries.js'
-import { useGitNavigation } from './useGitNavigation.js'
+import { useGitNavigate } from './layout/route.js'
+import { refBarPropsFor, useGitNavigation } from './useGitNavigation.js'
 
 // useGitRepoController owns repository resources, route projection, and
 // navigation callbacks independently from the repository presentation.
@@ -49,7 +49,7 @@ function useGitRepoController({
   const sessionIndex = useSessionIndex()
   const { httpPathPrefix } = useAppEnvironment()
   const spaceCtx = SpaceContainerContext.useContextSafe()
-  const navigate = useNavigate()
+  const navigate = useGitNavigate()
   const history = useHistory()
 
   // Open the repository and load its info and refs.
@@ -148,22 +148,7 @@ function useGitRepoController({
     ) : undefined
 
   // The ref bar shows the tip commit and links to its views.
-  const tipCommit = tipCommitResource.value
-  const tipCommitHash = tipCommit?.hash ?? null
-  const refBarProps = {
-    lastCommit: tipCommit ?? undefined,
-    loading: tipCommitResource.loading,
-    error: tipCommitResource.error,
-    onClickCommit: tipCommitHash
-      ? () => navigate({ path: '/commit/' + tipCommitHash })
-      : undefined,
-    onClickTree: effectiveRef
-      ? () => navigate({ path: '/tree/' + effectiveRef })
-      : undefined,
-    onClickLog: effectiveRef
-      ? () => navigate({ path: '/commits/' + effectiveRef })
-      : undefined,
-  }
+  const refBarProps = refBarPropsFor(tipCommitResource, effectiveRef, navigate)
 
   return {
     cloneAddress,
@@ -178,7 +163,6 @@ function useGitRepoController({
     inlineFileURL,
     isDir,
     nav,
-    navigate,
     objectKey,
     pathHandle,
     pendingName,
@@ -370,7 +354,6 @@ function GitRepoRouteBody({ controller, handle }: GitRepoRouteBodyProps) {
     effectiveRef,
     fileEntries,
     nav,
-    navigate,
     readmeContent,
     readmePath,
     route,
@@ -396,7 +379,7 @@ function GitRepoRouteBody({ controller, handle }: GitRepoRouteBodyProps) {
           <CommitLog
             handle={handle}
             refName={effectiveRef}
-            onCommitClick={(hash) => navigate({ path: '/commit/' + hash })}
+            onCommitClick={nav.openCommit}
           />
         )
       )
@@ -406,7 +389,7 @@ function GitRepoRouteBody({ controller, handle }: GitRepoRouteBodyProps) {
           <CommitDetail
             handle={handle}
             commitHash={route.commitHash}
-            onNavigateCommit={(hash) => navigate({ path: '/commit/' + hash })}
+            onNavigateCommit={nav.openCommit}
           />
         )
       )

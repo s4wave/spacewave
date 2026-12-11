@@ -26,7 +26,6 @@ import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useHistory } from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { PanelSizeGate } from '@s4wave/web/ui/PanelSizeGate.js'
 
@@ -41,13 +40,14 @@ import { CommitDetail } from './commits/CommitDetail.js'
 import { CommitLog } from './commits/CommitLog.js'
 import { FileTree } from './files/FileTree.js'
 import { commitReadOnly, FileViewer } from './files/FileViewer.js'
+import { gitCloneAddress, GitWorktreeFacts } from './GitRepoFacts.js'
 import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
 import { getGitWorktreeInlinePreviewObjectKey } from './inline-preview.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'
-import type { ViewMode } from './layout/route.js'
+import { gitPath, useGitNavigate, type ViewMode } from './layout/route.js'
 import { useGitBrowsingState } from './useGitBrowsingState.js'
 import { useGitFileEntries } from './useGitFileEntries.js'
-import { useGitNavigation } from './useGitNavigation.js'
+import { refBarPropsFor, useGitNavigation } from './useGitNavigation.js'
 
 type GitFileEntries = ReturnType<typeof useGitFileEntries>
 
@@ -245,32 +245,6 @@ function useStatusEntryRenderer(statusEntries: StatusEntry[]) {
   )
 }
 
-/** refBarPropsFor builds the selected ref bar props from the tip commit. */
-function refBarPropsFor(
-  tipCommitResource: ReturnType<
-    typeof useGitBrowsingState
-  >['tipCommitResource'],
-  effectiveRef: string | null,
-  navigate: ReturnType<typeof useNavigate>,
-) {
-  const tipCommit = tipCommitResource.value
-  const tipCommitHash = tipCommit?.hash ?? null
-  return {
-    lastCommit: tipCommit ?? undefined,
-    loading: tipCommitResource.loading,
-    error: tipCommitResource.error,
-    onClickCommit: tipCommitHash
-      ? () => navigate({ path: '/commit/' + tipCommitHash })
-      : undefined,
-    onClickTree: effectiveRef
-      ? () => navigate({ path: '/tree/' + effectiveRef })
-      : undefined,
-    onClickLog: effectiveRef
-      ? () => navigate({ path: '/commits/' + effectiveRef })
-      : undefined,
-  }
-}
-
 // useGitWorktreeController owns worktree resources, status projection, and
 // navigation callbacks independently from presentation.
 function useGitWorktreeController({
@@ -281,7 +255,7 @@ function useGitWorktreeController({
   const sessionIndex = useSessionIndex()
   const { httpPathPrefix } = useAppEnvironment()
   const spaceCtx = SpaceContainerContext.useContextSafe()
-  const navigate = useNavigate()
+  const navigate = useGitNavigate()
   const history = useHistory()
   const {
     worktreeResource,
@@ -381,7 +355,7 @@ function useGitWorktreeController({
   )
   const handleChangesFileClick = useCallback(
     (filePath: string) => {
-      navigate({ path: '/workdir/' + filePath })
+      navigate(gitPath.workdir(filePath))
     },
     [navigate],
   )
@@ -401,15 +375,27 @@ function useGitWorktreeController({
   }
   const refBarProps = refBarPropsFor(tipCommitResource, effectiveRef, navigate)
 
+  // List the worktree's facts for its Details: its repository opens as a
+  // linked object, so the worktree never routes to it by path.
+  const worktreeInfo = infoResource.value
+  const cloneAddress = gitCloneAddress(
+    sessionIndex,
+    spaceCtx?.spaceId,
+    worktreeInfo?.repoObjectKey ?? '',
+  )
+  const facts: ReactNode = worktreeInfo ? (
+    <GitWorktreeFacts info={worktreeInfo} cloneAddress={cloneAddress} />
+  ) : undefined
+
   return {
     availableModes,
     displayPath,
     effectiveRef,
+    facts,
     files,
     filesSource,
     handleChangesFileClick,
     nav,
-    navigate,
     objectKey,
     pendingName,
     readmePath,
@@ -487,8 +473,8 @@ function WorktreeSourceStatus({
   frameProps,
 }: WorktreeSourceStatusProps) {
   const { route, nav, pendingName, renderEntry, staleEntries } = controller
-  const { toolbarProps, refBarProps } = frameProps
-  const bareFrameProps = { toolbarProps, refBarProps }
+  const { toolbarProps, refBarProps, facts } = frameProps
+  const bareFrameProps = { toolbarProps, refBarProps, facts }
   const stat = source.files.statResource.value
 
   if (view === 'file' && stat) {
@@ -603,7 +589,7 @@ function WorktreeDetailPanel({
     displayPath,
     effectiveRef,
     files,
-    navigate,
+    nav,
     readmePath,
     repoHandleResource,
     route,
@@ -627,7 +613,7 @@ function WorktreeDetailPanel({
           <CommitLog
             handle={repoHandle}
             refName={effectiveRef}
-            onCommitClick={(hash) => navigate({ path: '/commit/' + hash })}
+            onCommitClick={nav.openCommit}
           />
         )
       )
@@ -638,7 +624,7 @@ function WorktreeDetailPanel({
           <CommitDetail
             handle={repoHandle}
             commitHash={route.commitHash}
-            onNavigateCommit={(hash) => navigate({ path: '/commit/' + hash })}
+            onNavigateCommit={nav.openCommit}
           />
         )
       )
@@ -673,6 +659,7 @@ function GitWorktreeReadyContent({
   const {
     availableModes,
     effectiveRef,
+    facts,
     nav,
     objectKey,
     readmePath,
@@ -688,6 +675,7 @@ function GitWorktreeReadyContent({
     onModeChange: isCommit ? undefined : nav.handleModeChange,
     hasReadme: !!readmePath,
     availableModes,
+    facts,
   }
 
   if (

@@ -1,7 +1,11 @@
+import { RepoTypeID } from '@go/github.com/s4wave/spacewave/db/git/block/git_typeid.pb.js'
 import type { GetRepoInfoResponse } from '@s4wave/sdk/git/repo.pb.js'
+import type { GetWorktreeInfoResponse } from '@s4wave/sdk/git/worktree.pb.js'
 import { escapeObjectKey } from '@s4wave/sdk/space/object-uri.js'
+import { ObjectLink } from '@s4wave/web/object/ObjectLink.js'
+import { cn } from '@s4wave/web/style/utils.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
-import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import { FactList, FactRow, factGrid } from '@s4wave/web/ui/FactList.js'
 
 // gitCloneAddress is the spacewave:// address Git clones the repository
 // object from: spacewave:///u/<session>/so/<space>/-/<key>, with the Space and
@@ -65,5 +69,72 @@ export function GitCloneAction({ address }: { address: string | null }) {
         <GitCloneFact address={address} />
       </FactList>
     </div>
+  )
+}
+
+// GitObjectFactProps configures a GitObjectFact.
+interface GitObjectFactProps {
+  label: string
+  objectKey: string
+  objectType: string
+}
+
+/**
+ * GitObjectFact is a fact whose value is another World object, such as a
+ * worktree's repository: an ObjectLink that opens the object beside this
+ * viewer and carries its own copy and new tab presses.
+ */
+export function GitObjectFact({
+  label,
+  objectKey,
+  objectType,
+}: GitObjectFactProps) {
+  return (
+    <div className={cn(factGrid, 'items-center py-0.5 text-xs')}>
+      <span className="text-foreground-alt min-w-0 truncate select-none">
+        {label}
+      </span>
+      <span className="col-span-2 flex min-w-0">
+        <ObjectLink objectKey={objectKey} objectType={objectType} compact />
+      </span>
+    </div>
+  )
+}
+
+// GitWorktreeFactsProps configures GitWorktreeFacts.
+interface GitWorktreeFactsProps {
+  // info is the worktree's info, or null while the info loads.
+  info: GetWorktreeInfoResponse | null | undefined
+  // cloneAddress is the repository's address from gitCloneAddress, or null.
+  cloneAddress: string | null
+}
+
+/**
+ * GitWorktreeFacts lists a worktree's facts for its Details: the repository
+ * it checks out as a link, the checked-out ref and its commit, and the
+ * repository's Clone address.
+ */
+export function GitWorktreeFacts({
+  info,
+  cloneAddress,
+}: GitWorktreeFactsProps) {
+  return (
+    <>
+      {info?.repoObjectKey ? (
+        <GitObjectFact
+          label="Repository"
+          objectKey={info.repoObjectKey}
+          objectType={RepoTypeID}
+        />
+      ) : null}
+      {info?.checkedOutRef ? (
+        <FactRow
+          label="Checked out"
+          value={info.checkedOutRef}
+          sub={info.headCommitHash || undefined}
+        />
+      ) : null}
+      {cloneAddress ? <GitCloneFact address={cloneAddress} /> : null}
+    </>
   )
 }

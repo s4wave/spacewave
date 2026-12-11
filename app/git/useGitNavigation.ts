@@ -1,20 +1,27 @@
 import { useCallback } from 'react'
 
-import type { useNavigate } from '@s4wave/web/router/router.js'
 import type { useHistory } from '@s4wave/web/router/HistoryRouter.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 
-import type { RouteInfo, ViewMode } from './layout/route.js'
+import {
+  childPath,
+  gitPath,
+  parentPath,
+  type RouteInfo,
+  type ViewMode,
+} from './layout/route.js'
+import type { useGitBrowsingState } from './useGitBrowsingState.js'
 
 // useGitNavigation encapsulates the shared toolbar navigation callbacks
 // for git viewers: back, forward, up, ref select, mode change, path change,
 // and file open. The hook takes route state, effectiveRef, and an optional
-// workdir path for dual-mode worktree browsing.
+// workdir path for dual-mode worktree browsing. navigate is useGitNavigate's,
+// so every route stays inside the viewer.
 export function useGitNavigation(opts: {
   route: RouteInfo
   effectiveRef: string | null
   displayPath: string
-  navigate: ReturnType<typeof useNavigate>
+  navigate: (path: string) => void
   history: ReturnType<typeof useHistory>
   workdirPath?: string
   onPendingName?: (entryId: string | null) => void
@@ -28,11 +35,7 @@ export function useGitNavigation(opts: {
     workdirPath,
     onPendingName,
   } = opts
-
-  const buildTreePath = useCallback((ref: string, subpath?: string) => {
-    const clean = subpath && subpath !== '/' ? subpath.replace(/^\//, '') : ''
-    return clean ? '/tree/' + ref + '/' + clean : '/tree/' + ref
-  }, [])
+  const inWorkdir = route.mode === 'workdir' && workdirPath !== undefined
 
   const handleBack = useCallback(() => {
     onPendingName?.(null)
@@ -45,41 +48,36 @@ export function useGitNavigation(opts: {
   }, [history, onPendingName])
 
   const handleUp = useCallback(() => {
-    if (route.mode === 'workdir' && workdirPath !== undefined) {
+    if (inWorkdir) {
       if (workdirPath === '/') return
-      const parent = workdirPath.replace(/\/[^/]+\/?$/, '') || '/'
-      const clean = parent === '/' ? '' : parent.replace(/^\//, '')
       onPendingName?.(null)
-      navigate({ path: clean ? '/workdir/' + clean : '/workdir' })
+      navigate(gitPath.workdir(parentPath(workdirPath)))
       return
     }
     if (displayPath === '/' || !effectiveRef) return
-    const parent = displayPath.replace(/\/[^/]+\/?$/, '') || '/'
     onPendingName?.(null)
-    navigate({ path: buildTreePath(effectiveRef, parent) })
+    navigate(gitPath.tree(effectiveRef, parentPath(displayPath)))
   }, [
-    route.mode,
+    inWorkdir,
     workdirPath,
     displayPath,
     effectiveRef,
     navigate,
-    buildTreePath,
     onPendingName,
   ])
 
   const handlePathChange = useCallback(
     (newPath: string) => {
       if (route.mode === 'workdir') {
-        const clean = newPath === '/' ? '' : newPath.replace(/^\//, '')
         onPendingName?.(null)
-        navigate({ path: clean ? '/workdir/' + clean : '/workdir' })
+        navigate(gitPath.workdir(newPath))
         return
       }
       if (!effectiveRef) return
       onPendingName?.(null)
-      navigate({ path: buildTreePath(effectiveRef, newPath) })
+      navigate(gitPath.tree(effectiveRef, newPath))
     },
-    [route.mode, effectiveRef, navigate, buildTreePath, onPendingName],
+    [route.mode, effectiveRef, navigate, onPendingName],
   )
 
   const handleOpen = useCallback(
@@ -87,26 +85,18 @@ export function useGitNavigation(opts: {
       if (!entries.length) return
       const entry = entries[0]
 
-      if (route.mode === 'workdir' && workdirPath !== undefined) {
-        const sub =
-          workdirPath === '/'
-            ? entry.name
-            : workdirPath.replace(/^\//, '') + '/' + entry.name
+      if (inWorkdir) {
         onPendingName?.(entry.id)
-        navigate({ path: '/workdir/' + sub })
+        navigate(gitPath.workdir(childPath(workdirPath, entry.name)))
         return
       }
 
       if (!effectiveRef) return
-      const sub =
-        displayPath === '/'
-          ? entry.name
-          : displayPath.replace(/^\//, '') + '/' + entry.name
       onPendingName?.(entry.id)
-      navigate({ path: '/tree/' + effectiveRef + '/' + sub })
+      navigate(gitPath.tree(effectiveRef, childPath(displayPath, entry.name)))
     },
     [
-      route.mode,
+      inWorkdir,
       effectiveRef,
       displayPath,
       workdirPath,
@@ -119,11 +109,11 @@ export function useGitNavigation(opts: {
     (refName: string) => {
       onPendingName?.(null)
       if (route.mode === 'log') {
-        navigate({ path: '/commits/' + refName })
+        navigate(gitPath.commits(refName))
       } else if (route.mode === 'readme') {
-        navigate({ path: '/readme/' + refName })
+        navigate(gitPath.readme(refName))
       } else {
-        navigate({ path: '/tree/' + refName })
+        navigate(gitPath.tree(refName))
       }
     },
     [route.mode, navigate, onPendingName],
@@ -133,23 +123,36 @@ export function useGitNavigation(opts: {
     (mode: ViewMode) => {
       const ref = effectiveRef
       onPendingName?.(null)
-      if (mode === 'files') {
-        navigate({ path: ref ? '/tree/' + ref : '/' })
-      } else if (mode === 'readme') {
-        navigate({ path: ref ? '/readme/' + ref : '/' })
-      } else if (mode === 'log') {
-        navigate({ path: ref ? '/commits/' + ref : '/' })
-      } else if (mode === 'workdir') {
-        navigate({ path: '/workdir' })
-      } else if (mode === 'changes') {
-        navigate({ path: '/changes' })
+      switch (mode) {
+        case 'files':
+          navigate(ref ? gitPath.tree(ref) : gitPath.root())
+          return
+        case 'readme':
+          navigate(ref ? gitPath.readme(ref) : gitPath.root())
+          return
+        case 'log':
+          navigate(ref ? gitPath.commits(ref) : gitPath.root())
+          return
+        case 'workdir':
+          navigate(gitPath.workdir())
+          return
+        case 'changes':
+          navigate(gitPath.changes())
+          return
+        case 'commit':
+          return
       }
     },
     [effectiveRef, navigate, onPendingName],
   )
 
+  // openCommit opens one commit's detail view.
+  const openCommit = useCallback(
+    (hash: string) => navigate(gitPath.commit(hash)),
+    [navigate],
+  )
+
   return {
-    buildTreePath,
     handleBack,
     handleForward,
     handleUp,
@@ -157,5 +160,33 @@ export function useGitNavigation(opts: {
     handleOpen,
     handleRefSelect,
     handleModeChange,
+    openCommit,
+  }
+}
+
+// refBarPropsFor builds the selected ref bar's props: the tip commit and its
+// links to the commit, tree, and log views.
+export function refBarPropsFor(
+  tipCommitResource: ReturnType<
+    typeof useGitBrowsingState
+  >['tipCommitResource'],
+  effectiveRef: string | null,
+  navigate: (path: string) => void,
+) {
+  const tipCommit = tipCommitResource.value
+  const tipCommitHash = tipCommit?.hash ?? null
+  return {
+    lastCommit: tipCommit ?? undefined,
+    loading: tipCommitResource.loading,
+    error: tipCommitResource.error,
+    onClickCommit: tipCommitHash
+      ? () => navigate(gitPath.commit(tipCommitHash))
+      : undefined,
+    onClickTree: effectiveRef
+      ? () => navigate(gitPath.tree(effectiveRef))
+      : undefined,
+    onClickLog: effectiveRef
+      ? () => navigate(gitPath.commits(effectiveRef))
+      : undefined,
   }
 }

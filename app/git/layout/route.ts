@@ -1,3 +1,8 @@
+import { useCallback } from 'react'
+
+import { localNavigation } from '@s4wave/web/router/HistoryRouter.js'
+import { useNavigate } from '@s4wave/web/router/router.js'
+
 // ViewMode controls which content panel is displayed.
 export type ViewMode =
   | 'files'
@@ -67,4 +72,66 @@ export function parseViewerRoute(viewerPath: string): RouteInfo {
     return { mode: 'changes', ref: null, subpath: '/', commitHash: null }
   }
   return { mode: 'files', ref: null, subpath: '/', commitHash: null }
+}
+
+// gitPath builds the viewer-local paths parseViewerRoute reads back. Every Git
+// viewer route goes through these builders, so a path and its parser change
+// together.
+export const gitPath = {
+  // tree is a ref's tree at subpath, or the ref's root for an empty or '/'
+  // subpath.
+  tree(ref: string, subpath?: string): string {
+    const clean = trimSlash(subpath)
+    return clean ? '/tree/' + ref + '/' + clean : '/tree/' + ref
+  },
+  readme(ref: string): string {
+    return '/readme/' + ref
+  },
+  commits(ref: string): string {
+    return '/commits/' + ref
+  },
+  commit(hash: string): string {
+    return '/commit/' + hash
+  },
+  // workdir is the working directory at subpath, or its root.
+  workdir(subpath?: string): string {
+    const clean = trimSlash(subpath)
+    return clean ? '/workdir/' + clean : '/workdir'
+  },
+  changes(): string {
+    return '/changes'
+  },
+  // root is the viewer's default route: the head ref's files.
+  root(): string {
+    return '/'
+  },
+}
+
+// trimSlash strips the leading slash of a subpath, mapping '/' to ''.
+function trimSlash(subpath: string | undefined): string {
+  if (!subpath || subpath === '/') return ''
+  return subpath.replace(/^\//, '')
+}
+
+// childPath joins an entry name onto a viewer subpath without a leading slash.
+export function childPath(subpath: string, name: string): string {
+  const parent = trimSlash(subpath)
+  return parent ? parent + '/' + name : name
+}
+
+// parentPath returns the parent of a viewer subpath, '/' at the root.
+export function parentPath(subpath: string): string {
+  return subpath.replace(/\/[^/]+\/?$/, '') || '/'
+}
+
+// useGitNavigate returns the Git viewers' only navigate: it opens a viewer
+// path from gitPath inside this viewer. A bare absolute path would leave the
+// viewer, since its host sends unmarked absolute paths to the app router
+// (SpaceObjectContainer), so every path is marked local here.
+export function useGitNavigate(): (path: string) => void {
+  const navigate = useNavigate()
+  return useCallback(
+    (path: string) => navigate(localNavigation({ path })),
+    [navigate],
+  )
 }
