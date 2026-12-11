@@ -1,5 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 
+import { cn } from '@s4wave/web/style/utils.js'
+
 import {
   BreadcrumbInspectorShell,
   type BreadcrumbInspectorShellProps,
@@ -23,6 +25,10 @@ export interface InspectorLens<L extends string> {
   label: string
   icon: ReactNode
   content: ReactNode
+  // fill gives the lens the overlay's whole height, for content that
+  // scrolls itself, such as a virtual list; other lenses scroll with the
+  // overlay body.
+  fill?: boolean
 }
 
 // InspectorLensTabsProps are the props of InspectorLensTabs.
@@ -80,14 +86,24 @@ export function InspectorLensTabs<L extends string>({
       variant="bar"
       className="h-full w-full"
     >
-      <BreadcrumbInspectorShell {...shell} tabs={tabs}>
+      <BreadcrumbInspectorShell
+        {...shell}
+        tabs={tabs}
+        bodyClassName={cn(
+          shell.bodyClassName,
+          lenses.find((tab) => tab.id === lens)?.fill && 'flex h-full flex-col',
+        )}
+      >
         {lenses.map((tab) =>
           visited.has(tab.id) ? (
             <TabsContent
               key={tab.id}
               value={tab.id}
               forceMount
-              className="data-[state=inactive]:hidden"
+              className={cn(
+                'data-[state=inactive]:hidden',
+                tab.fill && 'flex min-h-0 flex-1 flex-col',
+              )}
             >
               {tab.content}
             </TabsContent>

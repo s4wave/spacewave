@@ -46,6 +46,8 @@ export interface ObjectBrowserViewProps {
   trees: Record<Grouping, TreeStateHandle>
   levelActions: LevelActions
   writes: ObjectWrites
+  // openKey is the object the Space's viewer shows, marked in the tree.
+  openKey?: string
   onEvent: (event: BrowserEvent) => void
   onRetry: () => void
   // onAdd opens the Space's object wizard.
@@ -69,6 +71,7 @@ export function ObjectBrowserView({
   trees,
   levelActions,
   writes,
+  openKey,
   onEvent,
   onRetry,
   onAdd,
@@ -118,6 +121,7 @@ export function ObjectBrowserView({
         trees={trees}
         levelActions={levelActions}
         writes={writes}
+        openKey={openKey}
         onRetry={onRetry}
       />
     </section>
@@ -310,6 +314,7 @@ function BrowserBody({
   trees,
   levelActions,
   writes,
+  openKey,
   onRetry,
 }: {
   state: BrowserState
@@ -322,6 +327,7 @@ function BrowserBody({
   trees: Record<Grouping, TreeStateHandle>
   levelActions: LevelActions
   writes: ObjectWrites
+  openKey?: string
   onRetry: () => void
 }) {
   // A read that is not ready says what it waits for or why it failed.
@@ -353,6 +359,7 @@ function BrowserBody({
       trees={trees}
       levelActions={levelActions}
       writes={writes}
+      openKey={openKey}
     />
   )
 }
@@ -369,6 +376,7 @@ function ReadyBody({
   trees,
   levelActions,
   writes,
+  openKey,
 }: {
   state: BrowserState
   screen: BrowserScreen
@@ -379,6 +387,7 @@ function ReadyBody({
   trees: Record<Grouping, TreeStateHandle>
   levelActions: LevelActions
   writes: ObjectWrites
+  openKey?: string
 }) {
   const openObject = shown.has('openObject') ? writes.openViewer : undefined
   switch (data.view) {
@@ -397,6 +406,7 @@ function ReadyBody({
             typeIcon={typeIcon}
             onOpenObject={openObject}
             writes={shown.has('rowActions') ? writes : undefined}
+            openKey={openKey}
           />
         </div>
       )

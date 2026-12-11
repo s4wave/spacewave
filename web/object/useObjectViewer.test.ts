@@ -452,7 +452,7 @@ describe('useObjectViewer bottom bar button', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Canvas' }))
     expect(onClick).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'visible-doc' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Visible Doc' }))
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 })

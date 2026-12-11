@@ -300,12 +300,25 @@ function useObjectNameReport(objectKey: string | undefined) {
   return { objectName, setObjectName }
 }
 
+// viewerTitle names what the viewer shows in words a person reads: the
+// object's reported name, else the last segment of its key. The bottom bar,
+// its context menu and the document title all use it, so a long key path
+// never stands in for the name.
+function viewerTitle(
+  objectKey: string | undefined,
+  objectName: string,
+  isUnixfs: boolean,
+): string {
+  if (objectKey)
+    return objectName || getObjectDisplayName(objectKey) || 'Object'
+  return isUnixfs ? 'Files' : 'Object'
+}
+
 // useViewerTitle sets the document title while the viewer's tab is active.
 function useViewerTitle(
   spaceContext: SpaceContext,
   objectKey: string | undefined,
-  objectName: string,
-  isUnixfs: boolean,
+  objectTitle: string,
   visibleComponents: ObjectViewerComponent[],
   selectedComponent: ObjectViewerComponent | undefined,
 ) {
@@ -317,11 +330,6 @@ function useViewerTitle(
     tabContext?.isObjectLayout === true &&
     !!tabContext.tabId &&
     tabContext.tabId === focusedTabId
-  const objectTitle = objectKey
-    ? objectName || getObjectDisplayName(objectKey) || 'Object'
-    : isUnixfs
-      ? 'Files'
-      : 'Object'
   const viewTitle =
     visibleComponents.length > 1 && selectedComponent?.name
       ? `${objectTitle} · ${selectedComponent.name}`
@@ -386,7 +394,10 @@ const barLabelDivider = <div className="bg-border mx-2 h-3 w-px" />
 
 interface ViewerButtonOptions {
   barId: string
-  displayKey: string
+  // title names the object; objectKey, when set, is its full key, shown on
+  // hover since the title is a short form of it.
+  title: string
+  objectKey: string | undefined
   typeID: string | undefined
   visibleComponents: ObjectViewerComponent[]
   selectedComponent: ObjectViewerComponent | undefined
@@ -396,7 +407,8 @@ interface ViewerButtonOptions {
 // useViewerButton renders the bottom bar button of the viewer.
 function useViewerButton({
   barId,
-  displayKey,
+  title,
+  objectKey,
   typeID,
   visibleComponents,
   selectedComponent,
@@ -437,7 +449,12 @@ function useViewerButton({
           className={className}
           trailing={selector}
         >
-          <div className="flex-shrink flex-grow truncate">{displayKey}</div>
+          <div
+            className="max-w-56 min-w-0 flex-shrink flex-grow truncate"
+            title={objectKey && objectKey !== title ? objectKey : undefined}
+          >
+            {title}
+          </div>
           {label !== null && !selector && (
             <>
               {barLabelDivider}
@@ -448,7 +465,8 @@ function useViewerButton({
       )
     },
     [
-      displayKey,
+      title,
+      objectKey,
       isLastItem,
       selectedComponent,
       selectorOpen,
@@ -558,7 +576,7 @@ function useViewerOverlay({
 function useViewerContextMenu(
   spaceContext: SpaceContext,
   objectKey: string | undefined,
-  displayKey: string,
+  title: string,
   hasDetails: boolean,
 ) {
   const tabContext = useTabContext()
@@ -619,7 +637,7 @@ function useViewerContextMenu(
   )
   return {
     contextMenuItems,
-    contextMenuLabel: `${displayKey} actions`,
+    contextMenuLabel: `${title} actions`,
   }
 }
 
@@ -646,10 +664,10 @@ export function useObjectViewer({
   })
   const { selectedComponent, missingComponentID } = selection
   const onSelectComponent = selection.handleSelectComponent
-  const displayKey = objectKey ?? (source.isUnixfs ? 'UnixFS' : 'No object')
   const objectExportUrl = objectExportURL(exportUrl, objectKey)
 
   const { objectName, setObjectName } = useObjectNameReport(objectKey)
+  const displayTitle = viewerTitle(objectKey, objectName, source.isUnixfs)
   const viewerContextValue = useMemo(
     () => ({ ...selection.viewerContextValue, setObjectName }),
     [selection.viewerContextValue, setObjectName],
@@ -657,15 +675,15 @@ export function useObjectViewer({
   useViewerTitle(
     spaceContext,
     objectKey,
-    objectName,
-    source.isUnixfs,
+    displayTitle,
     visibleComponents,
     selectedComponent,
   )
   useExportCommand(objectExportUrl)
   const buttonRender = useViewerButton({
     barId: bottomBarId ?? 'objectViewer',
-    displayKey,
+    title: displayTitle,
+    objectKey,
     typeID,
     visibleComponents,
     selectedComponent,
@@ -686,7 +704,7 @@ export function useObjectViewer({
   const contextMenu = useViewerContextMenu(
     spaceContext,
     objectKey,
-    displayKey,
+    displayTitle,
     !!overlayContent,
   )
 

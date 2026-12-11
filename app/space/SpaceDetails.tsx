@@ -20,7 +20,6 @@ export interface SpaceDetailsProps {
   onExport: () => void
   onDelete: () => void
   onRename: () => void
-  onCreateObject: () => void
   onOrgClick: () => void
 }
 
@@ -36,10 +35,9 @@ export function SpaceDetails({
   onExport,
   onDelete,
   onRename,
-  onCreateObject,
   onOrgClick,
 }: SpaceDetailsProps) {
-  const { orgState, spaceObjectTargets } = SpaceContainerContext.useContext()
+  const { orgState } = SpaceContainerContext.useContext()
   const org = orgId ? orgState?.organization : undefined
 
   return (
@@ -76,13 +74,7 @@ export function SpaceDetails({
           />
         ) : undefined
       }
-      objectCount={
-        spaceObjectTargets
-          ? `${spaceObjectTargets.targets.length}${spaceObjectTargets.more ? '+' : ''}`
-          : undefined
-      }
-      onCreateObject={onCreateObject}
-      objectsSection={<ObjectBrowser className="h-96 flex-none" />}
+      objectsSection={<ObjectBrowser onOpened={onClose} />}
       settingsSection={
         <SpaceSettingsEditor
           canEdit={true}

@@ -15,6 +15,9 @@ export interface TreeNode<T = void> {
   // muted draws the row as a status line, such as Loading, rather than an
   // item.
   muted?: boolean
+  // current marks the item open elsewhere, such as the object a viewer
+  // shows, so a person browsing sees where they are.
+  current?: boolean
   data?: T
   draggable?: boolean
   onDragStart?: TreeNodeOnDragStart<T>

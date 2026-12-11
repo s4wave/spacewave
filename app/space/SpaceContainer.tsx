@@ -55,7 +55,6 @@ import { AddUserDialog } from '@s4wave/app/sobject/AddUserDialog.js'
 import { DeleteSpaceDialog } from '@s4wave/app/sobject/DeleteSpaceDialog.js'
 import { RenameSpaceDialog } from '@s4wave/app/sobject/RenameSpaceDialog.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { useOpenCommand } from '@s4wave/web/command/CommandContext.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
@@ -111,7 +110,6 @@ function useSpaceContainerController() {
   const sessionIndex = useSessionIndex()
   const tabId = useTabId()
   const { updateTabPath } = useShellTabs()
-  const openCommand = useOpenCommand()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [sharingOpen, setSharingOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
@@ -446,10 +444,6 @@ function useSpaceContainerController() {
       toast.error('Export failed', { description: String(err) })
     })
   }, [buildExportUrl])
-  const handleCreateObject = useCallback(() => {
-    openCommand('spacewave.create-object')
-  }, [openCommand])
-
   const handleDeleteConfirm = useCallback(async () => {
     if (!session) return
     const nextPath = `/u/${sessionIndex}`
@@ -477,7 +471,6 @@ function useSpaceContainerController() {
     deleteOpen,
     handleCloseDetails,
     handleOpenRecovery,
-    handleCreateObject,
     handleDeleteClick,
     handleExportClick,
     handleDeleteConfirm,
@@ -535,7 +528,6 @@ export function SpaceContainer() {
     deleteOpen,
     handleCloseDetails,
     handleOpenRecovery,
-    handleCreateObject,
     handleDeleteClick,
     handleExportClick,
     handleDeleteConfirm,
@@ -653,7 +645,6 @@ export function SpaceContainer() {
                     onExport={handleExportClick}
                     onDelete={handleDeleteClick}
                     onRename={handleRenameStart}
-                    onCreateObject={handleCreateObject}
                     onOrgClick={() =>
                       navigate({ path: `../../org/${spaceOrgId}` })
                     }

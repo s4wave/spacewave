@@ -239,19 +239,13 @@ describe('SharedObjectDetails', () => {
       expect(screen.getByText('No users added yet')).toBeDefined()
     })
 
-    it('opens on Objects with its count and New object', () => {
-      const onCreateObject = vi.fn()
+    it('opens on Objects with the browser alone, without a second title', () => {
       renderWithContext(
-        <SharedObjectDetails
-          objectCount="2"
-          objectsSection={<div>Tree</div>}
-          onCreateObject={onCreateObject}
-        />,
+        <SharedObjectDetails objectsSection={<div>Tree</div>} />,
       )
       expect(screen.getByText('Tree')).toBeDefined()
-      expect(screen.getByText('2 objects')).toBeDefined()
-      fireEvent.click(screen.getByRole('button', { name: 'New object' }))
-      expect(onCreateObject).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('heading', { name: 'Objects' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'New object' })).toBeNull()
     })
 
     it('mounts the Settings lens only once selected', () => {

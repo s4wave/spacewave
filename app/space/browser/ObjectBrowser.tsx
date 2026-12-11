@@ -21,6 +21,9 @@ export interface ObjectBrowserProps {
   // className sizes the browser in its host. It fills a flex column by
   // default; a host that scrolls gives it a height.
   className?: string
+  // onOpened runs after an object opens in the Space's viewer, such as to
+  // close the overlay the browser sits in so the opened object shows.
+  onOpened?: () => void
 }
 
 /**
@@ -30,8 +33,9 @@ export interface ObjectBrowserProps {
  * draws through ObjectBrowserView, whose presses follow ObjectBrowser.tla. It
  * keeps each tree's expansion, so Back returns to the tree as it was left.
  */
-export function ObjectBrowser({ className }: ObjectBrowserProps) {
-  const { spaceState, spaceWorldResource } = SpaceContainerContext.useContext()
+export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
+  const { spaceState, spaceWorldResource, objectKey } =
+    SpaceContainerContext.useContext()
   const rootResource = RootContext.useContext()
   const metadataById = useObjectTypeMetadata(rootResource, spaceState.engineId)
   const nameType = useMemo(() => nameTypeWith(metadataById), [metadataById])
@@ -49,7 +53,7 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
     { types: typeTree[0].expandedIds, keys: keyTree[0].expandedIds },
     metadataById,
   )
-  const writes = useObjectWrites()
+  const writes = useObjectWrites(onOpened)
 
   return (
     <ObjectBrowserView
@@ -63,6 +67,7 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
       trees={{ types: typeTree, keys: keyTree }}
       levelActions={read.levelActions}
       writes={writes}
+      openKey={objectKey}
       onEvent={dispatch}
       onRetry={read.retry}
       onAdd={() => openCommand('spacewave.create-object')}
@@ -71,8 +76,9 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
 }
 
 // useObjectWrites binds the row actions to the Space: its World, its index
-// setting and the object open in the Space's viewer.
-function useObjectWrites(): ObjectWrites {
+// setting and the object open in the Space's viewer. onOpened follows a press
+// that opens an object, and not a rename that moves the open one.
+function useObjectWrites(onOpened?: () => void): ObjectWrites {
   const {
     spaceState,
     spaceWorld,
@@ -84,13 +90,16 @@ function useObjectWrites(): ObjectWrites {
   const indexPath = spaceState.settings?.indexPath ?? ''
 
   return useMemo((): ObjectWrites => {
-    const openViewer = (objectKey: string) => navigateToObjects([objectKey])
+    const showObject = (objectKey: string) => navigateToObjects([objectKey])
     const setIndex = async (objectKey: string) => {
       await applySpaceIndexPath(spaceWorld, objectKey)
       toast.success(`${objectKey} opens with the Space`)
     }
     return {
-      openViewer,
+      openViewer: (objectKey) => {
+        showObject(objectKey)
+        onOpened?.()
+      },
       setIndex,
       // A rename moves the keys below the object too, so the index and the
       // open object follow it when they lie below.
@@ -102,7 +111,7 @@ function useObjectWrites(): ObjectWrites {
         const nextIndex = movedKey(indexPath, objectKey, nextKey)
         if (nextIndex !== indexPath) await setIndex(nextIndex)
         const nextOpen = movedKey(openKey ?? '', objectKey, nextKey)
-        if (nextOpen !== (openKey ?? '')) openViewer(nextOpen)
+        if (nextOpen !== (openKey ?? '')) showObject(nextOpen)
       },
       remove: async (objectKey) => {
         await spaceWorld.deleteObject(objectKey)
@@ -118,6 +127,7 @@ function useObjectWrites(): ObjectWrites {
     openKey,
     openCommand,
     canDeleteObjects,
+    onOpened,
   ])
 }
 

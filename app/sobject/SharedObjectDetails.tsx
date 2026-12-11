@@ -3,7 +3,6 @@ import {
   LuBox,
   LuDownload,
   LuPencil,
-  LuPlus,
   LuSettings,
   LuTrash2,
   LuUserPlus,
@@ -46,12 +45,10 @@ export interface SharedObjectDetailsProps {
   onExportClick?: () => void
   onDeleteClick?: () => void
   onRenameStart?: () => void
-  // onCreateObject offers New object on the Objects lens.
-  onCreateObject?: () => void
   orgIndicator?: ReactNode
   orgInfoSection?: ReactNode
-  // objectCount is the number of objects, such as "12" or "200+".
-  objectCount?: string
+  // objectsSection is the Objects lens: a browser that names, counts and
+  // adds objects in its own bar.
   objectsSection?: ReactNode
   settingsSection?: ReactNode
   dataSection?: ReactNode
@@ -243,10 +240,8 @@ export function SharedObjectDetails({
   onExportClick,
   onDeleteClick,
   onRenameStart,
-  onCreateObject,
   orgIndicator,
   orgInfoSection,
-  objectCount,
   objectsSection,
   settingsSection,
   dataSection,
@@ -281,29 +276,8 @@ export function SharedObjectDetails({
       id: 'objects',
       label: 'Objects',
       icon: <LuBox aria-hidden className="size-3.5" />,
-      content: (
-        <SettingsSection
-          title="Objects"
-          description={
-            objectCount
-              ? `${objectCount} ${objectCount === '1' ? 'object' : 'objects'}`
-              : undefined
-          }
-          action={
-            onCreateObject && (
-              <DashboardButton
-                variant="primary"
-                icon={<LuPlus aria-hidden className="size-3.5" />}
-                onClick={onCreateObject}
-              >
-                New object
-              </DashboardButton>
-            )
-          }
-        >
-          {objectsSection}
-        </SettingsSection>
-      ),
+      content: objectsSection,
+      fill: true,
     })
   }
   lenses.push(

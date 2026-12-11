@@ -120,6 +120,7 @@ function TreeRowContent<T>({
         className={cn(
           'min-w-0 flex-1 truncate',
           node.muted ? 'text-foreground-alt' : 'text-foreground',
+          node.current && 'font-medium',
         )}
       >
         {node.name}
@@ -284,6 +285,39 @@ function useTreeRowHandlers<T>({
   }
 }
 
+// treeRowClass styles a row: a selected row is tinted, the current row is
+// tinted fainter, and either carries a bar at its start, full brand for the
+// current one.
+function treeRowClass(
+  isSelected: boolean,
+  current: boolean,
+  index: number,
+): string {
+  return cn(
+    'tree-row-indent group/row relative flex h-full cursor-pointer items-center gap-1 py-1 text-xs select-none',
+    'border-foreground/6 border-b outline-none transition-colors',
+    'focus-visible:ring-brand/30 focus-visible:ring-1 focus-visible:ring-inset',
+    (isSelected || current) &&
+      'before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full',
+    isSelected && 'bg-brand/10 before:bg-brand/60',
+    current && 'before:bg-brand',
+    !isSelected && 'hover:bg-background-card/50',
+    !isSelected && index % 2 === 1 && 'bg-background-card/20',
+    current && !isSelected && 'bg-brand/5',
+  )
+}
+
+// treeRowDescription reads a row's level and its open, selected and focused
+// states to a screen reader.
+function treeRowDescription(
+  level: number,
+  current: boolean,
+  isSelected: boolean,
+  isFocused: boolean,
+): string {
+  return `Level ${level + 1}${current ? ', open' : ''}${isSelected ? ', selected' : ''}${isFocused ? ', focused' : ''}`
+}
+
 // TreeRowImpl renders one row from its own selection, focus, and expansion, so
 // a change of the tree state renders only the rows it changes.
 function TreeRowImpl<T = void>(props: TreeRowProps<T>) {
@@ -294,15 +328,7 @@ function TreeRowImpl<T = void>(props: TreeRowProps<T>) {
 
   return (
     <div
-      className={cn(
-        'tree-row-indent group/row relative flex h-full cursor-pointer items-center gap-1 py-1 text-xs select-none',
-        'border-foreground/6 border-b outline-none transition-colors',
-        'focus-visible:ring-brand/30 focus-visible:ring-1 focus-visible:ring-inset',
-        isSelected &&
-          'bg-brand/10 before:bg-brand/60 before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full',
-        !isSelected && 'hover:bg-background-card/50',
-        !isSelected && index % 2 === 1 && 'bg-background-card/20',
-      )}
+      className={treeRowClass(isSelected, !!node.current, index)}
       draggable={!!node.onDragStart}
       onDragStart={handlers.onDragStart}
       style={{
@@ -318,11 +344,16 @@ function TreeRowImpl<T = void>(props: TreeRowProps<T>) {
       aria-selected={isSelected}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-level={level + 1}
-      aria-current={isFocused ? 'true' : undefined}
+      aria-current={node.current ? 'true' : undefined}
       aria-setsize={node.children?.length}
       aria-posinset={level + 1}
       aria-label={treeRowLabel(node, hasChildren, isExpanded)}
-      aria-description={`Level ${level + 1}${isSelected ? ', selected' : ''}${isFocused ? ', focused' : ''}`}
+      aria-description={treeRowDescription(
+        level,
+        !!node.current,
+        isSelected,
+        isFocused,
+      )}
       tabIndex={isFocused ? 0 : -1}
       onFocus={handlers.handleTreeItemFocus}
       ref={handlers.handleRef}

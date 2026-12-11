@@ -40,6 +40,8 @@ export interface BrowseTreeProps {
   // writes are the rows' actions; absent where the screen offers none, as
   // offline.
   writes?: ObjectWrites
+  // openKey is the object the Space's viewer shows, marked as current.
+  openKey?: string
 }
 
 /**
@@ -57,6 +59,7 @@ export function BrowseTree({
   typeIcon,
   onOpenObject,
   writes,
+  openKey,
 }: BrowseTreeProps) {
   const [treeState, update] = state
   const menu = useObjectActionsMenu()
@@ -75,8 +78,22 @@ export function BrowseTree({
             levelActions,
           )
         : levelNodes('', tree.levels, expandedIds, levelActions)
-    return decorateObjects(nested, typeIcon, writes && { writes, openMenu })
-  }, [tree, treeState, levelActions, nameType, typeIcon, writes, openMenu])
+    return decorateObjects(
+      nested,
+      typeIcon,
+      writes && { writes, openMenu },
+      openKey,
+    )
+  }, [
+    tree,
+    treeState,
+    levelActions,
+    nameType,
+    typeIcon,
+    writes,
+    openMenu,
+    openKey,
+  ])
 
   // An object opens in its viewer; a type or key group opens in place.
   const handleDefault = useCallback(
@@ -152,22 +169,26 @@ interface RowActions {
 }
 
 // decorateObjects gives each object row its type's icon where its level drew
-// none, as under a type, and its presses when the screen offers them: open the
-// viewer, and the actions menu at the press.
+// none, as under a type, marks the object open in the viewer as current, and
+// gives its presses when the screen offers them: open the viewer, and the
+// actions menu at the press.
 function decorateObjects(
   nodes: readonly TreeNode<ObjectTreeNode>[],
   typeIcon: TypeIcon,
   actions: RowActions | undefined,
+  openKey: string | undefined,
 ): TreeNode<ObjectTreeNode>[] {
   return nodes.map((node) => {
     const children =
-      node.children && decorateObjects(node.children, typeIcon, actions)
+      node.children &&
+      decorateObjects(node.children, typeIcon, actions, openKey)
     const data = node.data
     if (!data || data.isVirtual) return children ? { ...node, children } : node
     const { objectKey } = data
     return {
       ...node,
       children,
+      current: !!openKey && objectKey === openKey,
       icon: node.icon ?? typeIcon(data.objectType),
       icons: actions && [
         {
