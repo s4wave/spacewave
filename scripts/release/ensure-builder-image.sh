@@ -8,25 +8,25 @@ set -euo pipefail
 # instead of each racing to `docker build` it.
 #
 # Smoke test runs after `docker image inspect` and after a fresh build: it
-# exercises each cross-compilation tool the image is supposed to provide
-# (zig, appimagetool) so a stale image from a prior version of the
-# Dockerfile surfaces as a clear failure here instead of deep into a
-# release run. Set REBUILD_ON_SMOKE_FAIL=1 to auto-rebuild when the smoke
-# check trips.
+# exercises each tool the image is supposed to provide (zig, appimagetool,
+# appstreamcli, the pinned AppImage runtimes) so a stale image from a prior
+# version of the Dockerfile surfaces as a clear failure here instead of deep
+# into a release run. Set REBUILD_ON_SMOKE_FAIL=1 to auto-rebuild when the
+# smoke check trips.
 
 IMAGE="spacewave-builder"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 smoke_test() {
-  # Each check must exit 0 for the image to be considered healthy. Probes
-  # each tool the image provides so a stale image missing zig or
-  # appimagetool surfaces as a clear failure here instead of deep into a
-  # release run.
+  # Each check must exit 0 for the image to be considered healthy.
   docker run --rm --platform linux/amd64 "$IMAGE" zig version >/dev/null
   docker run --rm --platform linux/amd64 \
       -e APPIMAGE_EXTRACT_AND_RUN=1 \
       "$IMAGE" appimagetool --version >/dev/null
+  docker run --rm --platform linux/amd64 "$IMAGE" appstreamcli --version >/dev/null
+  docker run --rm --platform linux/amd64 "$IMAGE" \
+      test -s /opt/appimage-runtime/runtime-x86_64 -a -s /opt/appimage-runtime/runtime-aarch64
 }
 
 rebuild_image() {
