@@ -14,10 +14,5 @@ let package = Package(
             dependencies: ["SpacewaveUpdateSupport"],
             path: "Sources/SpacewaveHelper"
         ),
-        .executableTarget(
-            name: "SpacewaveHelperPrivileged",
-            dependencies: ["SpacewaveUpdateSupport"],
-            path: "Sources/SpacewaveHelperPrivileged"
-        ),
     ]
 )

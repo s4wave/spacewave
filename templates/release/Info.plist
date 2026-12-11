@@ -33,10 +33,5 @@
     <string>Copyright © 2018-{{YEAR}} Aperture Robotics, LLC.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>SMPrivilegedExecutables</key>
-    <dict>
-        <key>us.aperture.spacewave.helper</key>
-        <string>anchor apple generic and identifier "us.aperture.spacewave.helper" and certificate leaf[subject.OU] = "{{TEAM_ID}}"</string>
-    </dict>
 </dict>
 </plist>

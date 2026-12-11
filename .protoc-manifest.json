@@ -1309,7 +1309,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/web/plugin/compiler": {
-          "hash": "06d888ddee696335b1333d5d542991f36d735e947db12168a9002897fc52bb7d",
+          "hash": "16ae9db9c581a0c7c3db5bcd58d7c30a7b6291f71521e1ee0ec2fc5f43b27f9a",
           "generatedFiles": [
             "bldr/web/plugin/compiler/config.pb.go",
             "bldr/web/plugin/compiler/config.pb.ts"
@@ -1329,7 +1329,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/web/plugin/electron": {
-          "hash": "15f2557ae723b9f34ca144ba50718de31d0dd64fa9a5df565d56ce80fd849214",
+          "hash": "74ccff9afb32719370dc40ff3218b37e3b20141ed60302b72e98fa0c1b1a150e",
           "generatedFiles": [
             "bldr/web/plugin/electron/electron.pb.go",
             "bldr/web/plugin/electron/electron.pb.ts"

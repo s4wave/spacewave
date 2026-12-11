@@ -81,5 +81,5 @@ func writeDownloadSection(b *strings.Builder, version string) {
 	b.WriteString(base)
 	b.WriteString("spacewave-windows-amd64.exe) | [Linux (amd64)](")
 	b.WriteString(base)
-	b.WriteString("spacewave-linux-amd64.AppImage)")
+	b.WriteString("spacewave-linux-amd64)")
 }

@@ -335,7 +335,7 @@ func TestValidatePackagedArtifactsAcceptsCompleteMatrix(t *testing.T) {
 		case "darwin":
 			writeTestFile(t, filepath.Join(dir, "dist", "installers", "spacewave-macos-"+goarch+".dmg"))
 		case "linux":
-			writeTestFile(t, filepath.Join(dir, "dist", "installers", "spacewave-linux-"+goarch+".AppImage"))
+			writeTestFile(t, filepath.Join(dir, "dist", "installers", "spacewave-linux-"+goarch))
 		case "windows":
 			writeTestFile(t, filepath.Join(dir, "dist", "installers", "spacewave-windows-"+goarch+".exe"))
 		}

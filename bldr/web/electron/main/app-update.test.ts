@@ -1,9 +1,13 @@
 import { spawn, execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { startAppBundleUpdate, startLauncherUpdate } from "./app-update.js";
+import {
+  installedAppVersion,
+  startAppBundleUpdate,
+  startLauncherUpdate,
+} from "./app-update.js";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const { EventEmitter } = await import("node:events");
@@ -93,6 +97,27 @@ describe("startAppBundleUpdate", () => {
     ).rejects.toThrow("not opened from an installed .app");
     expect(spawn).not.toHaveBeenCalled();
   });
+
+  it("refuses with an administrator message when the app parent directory is not writable", async () => {
+    const root = path.join(process.cwd(), ".tmp", "daemon-phase4-targets");
+    await mkdir(root, { recursive: true });
+    const fixture = await mkdtemp(path.join(root, "app-ro-"));
+    fixtures.push(fixture);
+    const lockedDir = path.join(fixture, "Applications");
+    const currentApp = path.join(lockedDir, "Spacewave.app");
+    const stagedApp = path.join(fixture, "Staged.app");
+    await mkdir(currentApp, { recursive: true });
+    await mkdir(stagedApp, { recursive: true });
+    await chmod(lockedDir, 0o555);
+    try {
+      await expect(
+        startAppBundleUpdate(stagedApp, currentApp, path.join(fixture, "state"), 1),
+      ).rejects.toThrow("An administrator must update Spacewave");
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      await chmod(lockedDir, 0o755);
+    }
+  });
 });
 
 describe("startLauncherUpdate", () => {
@@ -122,5 +147,24 @@ describe("startLauncherUpdate", () => {
       startLauncherUpdate("C:\\staged\\Spacewave.exe", "", 1),
     ).rejects.toThrow("not opened from an installed launcher");
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("reads the sibling version stamp on Linux without spawning a subprocess", async () => {
+    const origPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "linux" });
+    try {
+      const root = path.join(process.cwd(), ".tmp", "launcher-version");
+      await mkdir(root, { recursive: true });
+      const fixture = await mkdtemp(path.join(root, "linux-ver-"));
+      fixtures.push(fixture);
+      const installed = path.join(fixture, "spacewave");
+      await writeFile(installed, "launcher");
+      await writeFile(path.join(fixture, "version"), "0.57.34\n");
+
+      await expect(installedAppVersion(installed)).resolves.toBe("0.57.34");
+      expect(execFile).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(process, "platform", { value: origPlatform });
+    }
   });
 });

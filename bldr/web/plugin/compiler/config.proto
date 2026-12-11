@@ -71,4 +71,6 @@ message NativeAppConfig {
   // MacosTemplateTrayIconPath is the path to a macOS template tray icon
   // (relative to project root).
   string macos_template_tray_icon_path = 11;
+  // AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+  string app_id = 12;
 }

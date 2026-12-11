@@ -60,9 +60,9 @@ describe('ChangelogReleaseDownloads', () => {
       'https://github.com/s4wave/spacewave/releases/download/v0.53.1/spacewave-macos-arm64.dmg',
     )
 
-    const archTile = screen.getByText('spacewave-linux-amd64.AppImage')
+    const archTile = screen.getByText('spacewave-linux-amd64')
     expect(archTile.closest('a')?.getAttribute('href')).toBe(
-      'https://github.com/s4wave/spacewave/releases/download/v0.53.1/spacewave-linux-amd64.AppImage',
+      'https://github.com/s4wave/spacewave/releases/download/v0.53.1/spacewave-linux-amd64',
     )
   })
 
@@ -76,7 +76,7 @@ describe('ChangelogReleaseDownloads', () => {
     expect(
       screen.getByText(/could not detect a supported build for this device/i),
     ).toBeTruthy()
-    expect(screen.getByText('spacewave-linux-amd64.AppImage')).toBeTruthy()
+    expect(screen.getByText('spacewave-linux-amd64')).toBeTruthy()
   })
 
   it.each(['', ' 0.53.1', '0.53.1 ', 'v0.53.1', 'garbage'])(

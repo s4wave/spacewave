@@ -355,6 +355,7 @@ func (c *Controller) BundleElectronHook(
 
 	// Copy native app branding from compiler config to electron config.
 	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp.SizeVT() != 0 {
+		electronConf.AppId = nativeApp.GetAppId()
 		electronConf.AppName = nativeApp.GetAppName()
 		electronConf.WindowTitle = nativeApp.GetWindowTitle()
 		electronConf.WindowWidth = nativeApp.GetWindowWidth()

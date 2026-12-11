@@ -158,6 +158,8 @@ type ElectronInit struct {
 	MacosTemplateTrayIconPath string `protobuf:"bytes,11,opt,name=macos_template_tray_icon_path,json=macosTemplateTrayIconPath,proto3" json:"macosTemplateTrayIconPath,omitempty"`
 	// ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
 	ManagedCliRelease *ManagedCLIRelease `protobuf:"bytes,12,opt,name=managed_cli_release,json=managedCliRelease,proto3" json:"managedCliRelease,omitempty"`
+	// AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+	AppId string `protobuf:"bytes,13,opt,name=app_id,json=appId,proto3" json:"appId,omitempty"`
 }
 
 func (x *ElectronInit) Reset() {
@@ -248,6 +250,13 @@ func (x *ElectronInit) GetManagedCliRelease() *ManagedCLIRelease {
 		return x.ManagedCliRelease
 	}
 	return nil
+}
+
+func (x *ElectronInit) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
 }
 
 // ManagedCLIRelease identifies a release-selected managed CLI binary.
@@ -369,6 +378,8 @@ type Config struct {
 	MacosTemplateTrayIconPath string `protobuf:"bytes,16,opt,name=macos_template_tray_icon_path,json=macosTemplateTrayIconPath,proto3" json:"macosTemplateTrayIconPath,omitempty"`
 	// ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
 	ManagedCliRelease *ManagedCLIRelease `protobuf:"bytes,17,opt,name=managed_cli_release,json=managedCliRelease,proto3" json:"managedCliRelease,omitempty"`
+	// AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+	AppId string `protobuf:"bytes,18,opt,name=app_id,json=appId,proto3" json:"appId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -496,6 +507,13 @@ func (x *Config) GetManagedCliRelease() *ManagedCLIRelease {
 	return nil
 }
 
+func (x *Config) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
 func (m *ElectronInit) CloneVT() *ElectronInit {
 	if m == nil {
 		return (*ElectronInit)(nil)
@@ -512,6 +530,7 @@ func (m *ElectronInit) CloneVT() *ElectronInit {
 	r.DesktopPresencePolicy = m.DesktopPresencePolicy
 	r.TrayIconPath = m.TrayIconPath
 	r.MacosTemplateTrayIconPath = m.MacosTemplateTrayIconPath
+	r.AppId = m.AppId
 	r.ManagedCliRelease = protobuf_go_lite.CloneVTValue(m.ManagedCliRelease)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -565,6 +584,7 @@ func (m *Config) CloneVT() *Config {
 	r.DesktopPresencePolicy = m.DesktopPresencePolicy
 	r.TrayIconPath = m.TrayIconPath
 	r.MacosTemplateTrayIconPath = m.MacosTemplateTrayIconPath
+	r.AppId = m.AppId
 	r.ElectronFlags = protobuf_go_lite.CloneSlice(m.ElectronFlags)
 	r.ManagedCliRelease = protobuf_go_lite.CloneVTValue(m.ManagedCliRelease)
 	if len(m.unknownFields) > 0 {
@@ -617,6 +637,9 @@ func (this *ElectronInit) EqualVT(that *ElectronInit) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.ManagedCliRelease, that.ManagedCliRelease) {
+		return false
+	}
+	if this.AppId != that.AppId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -723,6 +746,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.ManagedCliRelease, that.ManagedCliRelease) {
+		return false
+	}
+	if this.AppId != that.AppId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -924,6 +950,11 @@ func (x *ElectronInit) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("managedCliRelease")
 		x.ManagedCliRelease.MarshalProtoJSON(s.WithField("managedCliRelease"))
 	}
+	if x.AppId != "" || s.HasField("appId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("appId")
+		s.WriteString(x.AppId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -981,6 +1012,9 @@ func (x *ElectronInit) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ManagedCliRelease = &ManagedCLIRelease{}
 			x.ManagedCliRelease.UnmarshalProtoJSON(s.WithField("managed_cli_release", true))
+		case "app_id", "appId":
+			s.AddField("app_id")
+			x.AppId = s.ReadString()
 		}
 	})
 }
@@ -1173,6 +1207,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("managedCliRelease")
 		x.ManagedCliRelease.MarshalProtoJSON(s.WithField("managedCliRelease"))
 	}
+	if x.AppId != "" || s.HasField("appId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("appId")
+		s.WriteString(x.AppId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1249,6 +1288,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ManagedCliRelease = &ManagedCLIRelease{}
 			x.ManagedCliRelease.UnmarshalProtoJSON(s.WithField("managed_cli_release", true))
+		case "app_id", "appId":
+			s.AddField("app_id")
+			x.AppId = s.ReadString()
 		}
 	})
 }
@@ -1286,6 +1328,11 @@ func (m *ElectronInit) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.AppId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AppId)
+		i--
+		dAtA[i] = 0x6a
 	}
 	if m.ManagedCliRelease != nil {
 		size, err := m.ManagedCliRelease.MarshalToSizedBufferVT(dAtA[:i])
@@ -1451,6 +1498,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.AppId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AppId)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x92
+	}
 	if m.ManagedCliRelease != nil {
 		size, err := m.ManagedCliRelease.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1571,6 +1625,7 @@ func (m *ElectronInit) SizeVT() (n int) {
 		l = m.ManagedCliRelease.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AppId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1618,6 +1673,7 @@ func (m *Config) SizeVT() (n int) {
 		l = m.ManagedCliRelease.SizeVT()
 		n += protobuf_go_lite.SizeMessage(2, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.AppId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1687,6 +1743,10 @@ func (x *ElectronInit) MarshalProtoText() string {
 	if x.ManagedCliRelease != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "managed_cli_release")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ManagedCliRelease)
+	}
+	if x.AppId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "app_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AppId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1813,6 +1873,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.ManagedCliRelease != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "managed_cli_release")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ManagedCliRelease)
+	}
+	if x.AppId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "app_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AppId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1967,6 +2031,16 @@ func (m *ElectronInit) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AppId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AppId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2298,6 +2372,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 18:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AppId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AppId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

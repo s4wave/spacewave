@@ -24,7 +24,7 @@ func TestRenderReleaseMarkdownIncludesDownloadLinks(t *testing.T) {
 		"## Downloads",
 		"[MacOS (arm64)](https://github.com/s4wave/spacewave/releases/download/v0.51.6/spacewave-macos-arm64.dmg)",
 		"[Windows (amd64)](https://github.com/s4wave/spacewave/releases/download/v0.51.6/spacewave-windows-amd64.exe)",
-		"[Linux (amd64)](https://github.com/s4wave/spacewave/releases/download/v0.51.6/spacewave-linux-amd64.AppImage)",
+		"[Linux (amd64)](https://github.com/s4wave/spacewave/releases/download/v0.51.6/spacewave-linux-amd64)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("rendered notes missing %q:\n%s", want, got)

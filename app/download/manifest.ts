@@ -16,9 +16,10 @@ export type DownloadArch = PlatformArch
 export type DownloadKind = 'installer' | 'cli'
 
 // DownloadExt enumerates every artifact extension in DOWNLOAD_MANIFEST.
-// Installer extensions: dmg, exe, AppImage. CLI extensions: tar.gz
-// (Linux archives) and zip (macOS notarized archives, Windows archives).
-export type DownloadExt = 'dmg' | 'exe' | 'zip' | 'AppImage' | 'tar.gz'
+// Installer extensions: dmg, exe, bin (Linux self-installing ELF). CLI
+// extensions: tar.gz (Linux archives) and zip (macOS notarized archives,
+// Windows archives).
+export type DownloadExt = 'dmg' | 'exe' | 'zip' | 'bin' | 'tar.gz'
 
 // DownloadEntry describes one downloadable release artifact. The kind
 // discriminator distinguishes desktop installers from standalone CLI
@@ -148,9 +149,9 @@ export const DOWNLOAD_MANIFEST: readonly DownloadEntry[] = [
     arch: 'amd64',
     osLabel: 'Linux',
     archLabel: 'x86_64',
-    filename: 'spacewave-linux-amd64.AppImage',
-    ext: 'AppImage',
-    url: assetUrl('spacewave-linux-amd64.AppImage'),
+    filename: 'spacewave-linux-amd64',
+    ext: 'bin',
+    url: assetUrl('spacewave-linux-amd64'),
   },
   {
     kind: 'installer',
@@ -158,9 +159,9 @@ export const DOWNLOAD_MANIFEST: readonly DownloadEntry[] = [
     arch: 'arm64',
     osLabel: 'Linux',
     archLabel: 'ARM64',
-    filename: 'spacewave-linux-arm64.AppImage',
-    ext: 'AppImage',
-    url: assetUrl('spacewave-linux-arm64.AppImage'),
+    filename: 'spacewave-linux-arm64',
+    ext: 'bin',
+    url: assetUrl('spacewave-linux-arm64'),
   },
   {
     kind: 'cli',

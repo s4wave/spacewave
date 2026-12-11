@@ -164,6 +164,10 @@ export interface NativeAppConfig {
    * (relative to project root).
    */
   macosTemplateTrayIconPath?: string
+  /**
+   * AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+   */
+  appId?: string
 }
 
 export const NativeAppConfig: MessageType<NativeAppConfig> =
@@ -181,5 +185,6 @@ export const NativeAppConfig: MessageType<NativeAppConfig> =
       [9, 'desktop_presence_policy', 14, 0, DesktopPresencePolicy_Enum],
       [10, 'tray_icon_path', 9],
       [11, 'macos_template_tray_icon_path', 9],
+      [12, 'app_id', 9],
     ],
   )

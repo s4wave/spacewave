@@ -234,6 +234,9 @@ case "$PLATFORM" in
     build_via_docker "linux/$ARCH" "$TRIPLE" "linux-${ARCH}.cmake" \
         "/build/spacewave-helper" \
         "$OUT/linux-${ARCH}/spacewave-helper"
+    # The Linux desktop launcher embeds the helper to install itself.
+    cp "$OUT/linux-${ARCH}/spacewave-helper" \
+        "$REPO_ROOT/core/launcher/install/helper/linux-${ARCH}/spacewave-helper"
     echo "Built Linux helper ($ARCH) in $OUT/linux-${ARCH}/"
     ;;
   windows)

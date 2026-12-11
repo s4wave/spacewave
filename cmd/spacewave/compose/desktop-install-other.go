@@ -1,4 +1,4 @@
-//go:build !windows && !js
+//go:build !windows && !linux && !js
 
 package spacewave_compose
 

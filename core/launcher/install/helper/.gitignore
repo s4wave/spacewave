@@ -1,3 +1,5 @@
-# The release and local builds place the signed helper here before
-# compiling the Windows desktop entrypoint.
+# The release and local builds place the built helper and version stamp here
+# before compiling the Windows and Linux desktop entrypoints.
 *.exe
+spacewave-helper
+version

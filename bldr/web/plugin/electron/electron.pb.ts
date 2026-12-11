@@ -148,6 +148,10 @@ export interface ElectronInit {
    * ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
    */
   managedCliRelease?: ManagedCLIRelease
+  /**
+   * AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+   */
+  appId?: string
 }
 
 export const ElectronInit: MessageType<ElectronInit> =
@@ -166,6 +170,7 @@ export const ElectronInit: MessageType<ElectronInit> =
       [10, 'tray_icon_path', 9],
       [11, 'macos_template_tray_icon_path', 9],
       [12, 'managed_cli_release', 11, 0, ManagedCLIRelease.codec],
+      [13, 'app_id', 9],
     ],
   )
 
@@ -301,6 +306,10 @@ export interface Config {
    * ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
    */
   managedCliRelease?: ManagedCLIRelease
+  /**
+   * AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+   */
+  appId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -322,4 +331,5 @@ export const Config: MessageType<Config> =
     [15, 'tray_icon_path', 9],
     [16, 'macos_template_tray_icon_path', 9],
     [17, 'managed_cli_release', 11, 0, ManagedCLIRelease.codec],
+    [18, 'app_id', 9],
   ])
