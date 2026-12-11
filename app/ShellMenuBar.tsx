@@ -250,9 +250,12 @@ export function ShellMenuBar() {
               <button
                 type="button"
                 aria-label="Open app menu"
-                className="text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover rounded-menu-button flex size-7 items-center justify-center pointer-coarse:size-11"
+                className="text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover data-[state=open]:text-topbar-button-text-hi data-[state=open]:bg-pulldown-hover rounded-menu-button focus-visible:ring-ui-outline-active ml-0.5 flex h-5 w-6 items-center justify-center transition-colors focus-visible:ring-1 focus-visible:outline-none pointer-coarse:size-11"
               >
-                <LuMenu className="size-5" />
+                <LuMenu
+                  className="size-3.5 pointer-coarse:size-5"
+                  strokeWidth={1.75}
+                />
               </button>
             </MenubarTrigger>
             <MenubarContent align="start" data-phone-menu>
