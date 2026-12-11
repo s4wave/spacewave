@@ -5,6 +5,7 @@ import "github.com/s4wave/spacewave/core/session/session.proto";
 import "github.com/s4wave/spacewave/core/provider/provider.proto";
 import "github.com/s4wave/spacewave/core/sobject/sobject.proto";
 import "github.com/s4wave/spacewave/db/block/store/s3/s3.proto";
+import "github.com/s4wave/spacewave/net/peer/peer.proto";
 import "github.com/s4wave/spacewave/sdk/command/command.proto";
 import "github.com/s4wave/spacewave/sdk/secret/secret.proto";
 
@@ -277,6 +278,12 @@ message AccountSession {
   // RevokedByStoragePeerId owns the signed configuration changes for revocation.
   // Other replicas import that writer's lineage instead of signing competing changes.
   string revoked_by_storage_peer_id = 4;
+  // PeerKeyBundle is the Session's verified self-signed PQ key bundle when
+  // PeerId is derived from a PeerKeyBundle rather than an embedded Ed25519 key.
+  .peer.PeerKeyBundle peer_key_bundle = 5;
+  // StorageKeyBundle is the storage peer's verified self-signed PQ key bundle
+  // when StoragePeerId is derived from a PeerKeyBundle.
+  .peer.PeerKeyBundle storage_key_bundle = 6;
 }
 
 // AccountCatalogEntry records one account object or its durable deletion.

@@ -13,6 +13,7 @@ import (
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/object"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // Info identifies the provider's current account authority before migration.
@@ -35,6 +36,9 @@ type Info struct {
 	// participants: the Session peers and, for a local account, the storage
 	// peers that hold its objects.
 	ParticipantPeers []string
+	// KeyBundles maps base58 peer ID to verified PQ PeerKeyBundle for PQ peers
+	// in SessionPeers and ParticipantPeers.
+	KeyBundles map[string]*peer.PeerKeyBundle
 	// Transition is the account's committed transition, nil before one.
 	Transition *provider.AccountTransition
 }
@@ -114,10 +118,17 @@ func Merge(ctx context.Context, source Account, mounted session.Session, destina
 	}
 
 	// Build the account transition and derive its stable operation id.
+	sessionPeers := uniquePeers(sourceInfo.SessionPeers)
+	var sessionBundles []*peer.PeerKeyBundle
+	for _, id := range sessionPeers {
+		if b := sourceInfo.KeyBundles[id]; b != nil {
+			sessionBundles = append(sessionBundles, b.CloneVT())
+		}
+	}
 	transition := &provider.AccountTransition{
 		Source: sourceInfo.Settings.GetProviderResourceRef().CloneVT(), Destination: targetInfo.Settings.GetProviderResourceRef().CloneVT(),
-		DestinationEndpoint: targetInfo.Endpoint, DestinationPeerIds: uniquePeers(targetInfo.SessionPeers), SessionPeerIds: uniquePeers(sourceInfo.SessionPeers),
-		SourceEndpoint: sourceInfo.Endpoint,
+		DestinationEndpoint: targetInfo.Endpoint, DestinationPeerIds: uniquePeers(targetInfo.SessionPeers), SessionPeerIds: sessionPeers,
+		SourceEndpoint: sourceInfo.Endpoint, SessionKeyBundles: sessionBundles,
 	}
 	identity, err := transition.MarshalVT()
 	if err != nil {
@@ -181,7 +192,10 @@ func Merge(ctx context.Context, source Account, mounted session.Session, destina
 		if entry.GetRef().GetProviderResourceRef().GetId() == sourceInfo.Settings.GetProviderResourceRef().GetId() {
 			continue
 		}
-		state, err := AuthorizeObject(ctx, objects[i], targetInfo.ParticipantPeers, targetInfo.ParticipantEntity, targetInfo.ParticipantUsername)
+		state, err := AuthorizeObjectWithBundles(
+			ctx, objects[i], targetInfo.ParticipantPeers, targetInfo.KeyBundles,
+			targetInfo.ParticipantEntity, targetInfo.ParticipantUsername,
+		)
 		if err != nil {
 			return nil, errors.Wrapf(err, "authorize resource %s", objects[i].GetSharedObjectID())
 		}
@@ -209,7 +223,10 @@ func Merge(ctx context.Context, source Account, mounted session.Session, destina
 			if entry.GetRef().GetProviderResourceRef().GetId() != sourceInfo.Settings.GetProviderResourceRef().GetId() {
 				continue
 			}
-			state, err := AuthorizeObject(ctx, objects[i], targetInfo.ParticipantPeers, targetInfo.ParticipantEntity, targetInfo.ParticipantUsername)
+			state, err := AuthorizeObjectWithBundles(
+				ctx, objects[i], targetInfo.ParticipantPeers, targetInfo.KeyBundles,
+				targetInfo.ParticipantEntity, targetInfo.ParticipantUsername,
+			)
 			if err != nil {
 				return nil, err
 			}

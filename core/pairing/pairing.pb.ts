@@ -5,6 +5,7 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { PeerKeyBundle } from '../../net/peer/peer.pb.js'
 import { SessionRef } from '../session/session.pb.js'
 import {
   SharedObjectListEntry,
@@ -141,6 +142,10 @@ export interface AccountOffer {
    */
   spaceCount?: number
   sessionCount?: number
+  /**
+   * PeerKeyBundle carries the offering Session's verified PQ PeerKeyBundle when PQ.
+   */
+  peerKeyBundle?: PeerKeyBundle
 }
 
 export const AccountOffer: MessageType<AccountOffer> =
@@ -160,6 +165,7 @@ export const AccountOffer: MessageType<AccountOffer> =
       [11, 'machine_name', 9],
       [12, 'space_count', 13],
       [13, 'session_count', 13],
+      [14, 'peer_key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

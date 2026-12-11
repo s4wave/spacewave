@@ -66,8 +66,20 @@ func ParsePrivKeyPem(pemDat []byte) (crypto.PrivKey, error) {
 	return crypto.UnmarshalPrivateKey(b.Bytes)
 }
 
-// MarshalPrivKeyPem marshals a private key to pem.
+// MarshalPrivKeyPem marshals a private key to pem. When key carries a
+// post-quantum PeerKeyBundle (peer.BundlePrivKey), the KEM key and bundle
+// blocks are appended via MarshalIdentityPem while keeping the signing key
+// block first for backward compatibility.
 func MarshalPrivKeyPem(key crypto.PrivKey) ([]byte, error) {
+	// Preserve PQ KEM key and PeerKeyBundle blocks when key is a wrapped identity.
+	if bpk, ok := key.(peer.BundlePrivKey); ok {
+		return MarshalIdentityPem(key, bpk.GetKemPrivKey(), bpk.GetKeyBundle())
+	}
+	return marshalSigningPrivKeyPem(key)
+}
+
+// marshalSigningPrivKeyPem encodes only the primary signing private key block.
+func marshalSigningPrivKeyPem(key crypto.PrivKey) ([]byte, error) {
 	dat, err := crypto.MarshalPrivateKey(key)
 	if err != nil {
 		return nil, err
@@ -112,8 +124,21 @@ func MarshalIdentityPem(
 	kemKey crypto.KemPrivKey,
 	bundle *peer.PeerKeyBundle,
 ) ([]byte, error) {
+	// Resolve optional PQ components from wrapped identities and verify binding.
+	if bpk, ok := sigKey.(peer.BundlePrivKey); ok {
+		if kemKey == nil {
+			kemKey = bpk.GetKemPrivKey()
+		}
+		if bundle == nil {
+			bundle = bpk.GetKeyBundle()
+		}
+	}
+	if err := validateIdentityBinding(sigKey, kemKey, bundle); err != nil {
+		return nil, err
+	}
+
 	// Encode the primary signing private key first.
-	out, err := MarshalPrivKeyPem(sigKey)
+	out, err := marshalSigningPrivKeyPem(sigKey)
 	if err != nil {
 		return nil, err
 	}
@@ -187,5 +212,38 @@ func ParseIdentityPem(pemDat []byte) (crypto.PrivKey, crypto.KemPrivKey, *peer.P
 			return nil, nil, nil, errors.Wrap(ErrUnexpectedPemType, blk.Type)
 		}
 	}
+
+	// Require a signing key whenever PQ blocks are present and verify binding.
+	if sigKey == nil && (kemKey != nil || bundle != nil) {
+		return nil, nil, nil, errors.New("identity PEM is missing primary signing private key")
+	}
+	if err := validateIdentityBinding(sigKey, kemKey, bundle); err != nil {
+		return nil, nil, nil, err
+	}
 	return sigKey, kemKey, bundle, nil
+}
+
+// validateIdentityBinding checks that bundle (when non-nil) verifies and binds
+// both sigKey's public key and kemKey's public key.
+func validateIdentityBinding(sigKey crypto.PrivKey, kemKey crypto.KemPrivKey, bundle *peer.PeerKeyBundle) error {
+	// Nothing to cross-check when no PeerKeyBundle is attached.
+	if bundle == nil {
+		return nil
+	}
+	if sigKey == nil {
+		return errors.New("signing key is required when PeerKeyBundle is present")
+	}
+
+	// Verify the bundle and check that its keys match sigKey and kemKey.
+	bundleSigPub, bundleKemPub, err := bundle.Verify()
+	if err != nil {
+		return errors.Wrap(err, "verify peer key bundle")
+	}
+	if !bundleSigPub.Equals(sigKey.GetPublic()) {
+		return errors.New("peer key bundle signing key does not match signing private key")
+	}
+	if kemKey != nil && (bundleKemPub == nil || !bundleKemPub.Equals(kemKey.GetPublic())) {
+		return errors.New("peer key bundle KEM key does not match KEM private key")
+	}
+	return nil
 }

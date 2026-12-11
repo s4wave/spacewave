@@ -12,6 +12,7 @@ import (
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	peer "github.com/s4wave/spacewave/net/peer"
 )
 
 // ProviderFeature is a list of available provider features.
@@ -429,6 +430,8 @@ type AccountTransition struct {
 	// SourceEndpoint identifies cloud authority. An empty SourceEndpoint
 	// identifies a local account.
 	SourceEndpoint string `protobuf:"bytes,7,opt,name=source_endpoint,json=sourceEndpoint,proto3" json:"sourceEndpoint,omitempty"`
+	// SessionKeyBundles carries self-signed PQ PeerKeyBundles for PQ peers in session_peer_ids.
+	SessionKeyBundles []*peer.PeerKeyBundle `protobuf:"bytes,8,rep,name=session_key_bundles,json=sessionKeyBundles,proto3" json:"sessionKeyBundles,omitempty"`
 }
 
 func (x *AccountTransition) Reset() {
@@ -484,6 +487,13 @@ func (x *AccountTransition) GetSourceEndpoint() string {
 		return x.SourceEndpoint
 	}
 	return ""
+}
+
+func (x *AccountTransition) GetSessionKeyBundles() []*peer.PeerKeyBundle {
+	if x != nil {
+		return x.SessionKeyBundles
+	}
+	return nil
 }
 
 func (m *ProviderInfo) CloneVT() *ProviderInfo {
@@ -625,6 +635,7 @@ func (m *AccountTransition) CloneVT() *AccountTransition {
 	r.Destination = protobuf_go_lite.CloneVTValue(m.Destination)
 	r.DestinationPeerIds = protobuf_go_lite.CloneSlice(m.DestinationPeerIds)
 	r.SessionPeerIds = protobuf_go_lite.CloneSlice(m.SessionPeerIds)
+	r.SessionKeyBundles = protobuf_go_lite.CloneVTSlice(m.SessionKeyBundles)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -845,6 +856,9 @@ func (this *AccountTransition) EqualVT(that *AccountTransition) bool {
 		return false
 	}
 	if this.SourceEndpoint != that.SourceEndpoint {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.SessionKeyBundles, that.SessionKeyBundles, func() *peer.PeerKeyBundle { return &peer.PeerKeyBundle{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1462,6 +1476,17 @@ func (x *AccountTransition) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sourceEndpoint")
 		s.WriteString(x.SourceEndpoint)
 	}
+	if len(x.SessionKeyBundles) > 0 || s.HasField("sessionKeyBundles") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionKeyBundles")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.SessionKeyBundles {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("sessionKeyBundles"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1516,6 +1541,24 @@ func (x *AccountTransition) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "source_endpoint", "sourceEndpoint":
 			s.AddField("source_endpoint")
 			x.SourceEndpoint = s.ReadString()
+		case "session_key_bundles", "sessionKeyBundles":
+			s.AddField("session_key_bundles")
+			if s.ReadNil() {
+				x.SessionKeyBundles = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.SessionKeyBundles = append(x.SessionKeyBundles, nil)
+					return
+				}
+				v := &peer.PeerKeyBundle{}
+				v.UnmarshalProtoJSON(s.WithField("session_key_bundles", false))
+				if s.Err() != nil {
+					return
+				}
+				x.SessionKeyBundles = append(x.SessionKeyBundles, v)
+			})
 		}
 	})
 }
@@ -1900,6 +1943,18 @@ func (m *AccountTransition) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SessionKeyBundles) > 0 {
+		for iNdEx := len(m.SessionKeyBundles) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.SessionKeyBundles[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x42
+		}
+	}
 	if len(m.SourceEndpoint) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SourceEndpoint)
 		i--
@@ -2069,6 +2124,10 @@ func (m *AccountTransition) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringSlice(1, m.DestinationPeerIds)
 	n += protobuf_go_lite.SizeStringSlice(1, m.SessionPeerIds)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceEndpoint)
+	for _, e := range m.SessionKeyBundles {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2321,6 +2380,18 @@ func (x *AccountTransition) MarshalProtoText() string {
 	if x.SourceEndpoint != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_endpoint")
 		protobuf_go_lite.TextWriteString(&sb, x.SourceEndpoint)
+	}
+	if len(x.SessionKeyBundles) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "session_key_bundles")
+		for i, v := range x.SessionKeyBundles {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &peer.PeerKeyBundle{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3028,6 +3099,19 @@ func (m *AccountTransition) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SourceEndpoint = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionKeyBundles", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionKeyBundles = append(m.SessionKeyBundles, &peer.PeerKeyBundle{})
+			if err := m.SessionKeyBundles[len(m.SessionKeyBundles)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -136,16 +136,22 @@ func ListenSession(
 
 // DetermineSessionIdentity determines the identity from the session cert chain.
 func DetermineSessionIdentity(sess *quic.Conn) (peer.ID, crypto.PubKey, error) {
-	// Extract the remote public key from the session certificate chain.
+	// Extract the remote public key and optional PQ PeerKeyBundle from the cert chain.
 	connState := sess.ConnectionState()
 	certs := connState.TLS.PeerCertificates
-	remotePubKey, err := p2ptls.PubKeyFromCertChain(certs)
+	remotePubKey, bundle, err := p2ptls.PubKeyAndBundleFromCertChain(certs)
 	if err != nil {
 		return "", nil, err
 	}
 
-	// Derive the remote peer identity from its public key.
-	remotePeerID, err := peer.IDFromPublicKey(remotePubKey)
+	// Derive the remote peer identity from its PeerKeyBundle when present,
+	// falling back to the signing public key for legacy peers.
+	var remotePeerID peer.ID
+	if bundle != nil {
+		remotePeerID, err = peer.IDFromBundle(bundle)
+	} else {
+		remotePeerID, err = peer.IDFromPublicKey(remotePubKey)
+	}
 	if err != nil {
 		return "", nil, err
 	}

@@ -315,7 +315,7 @@ func (t *sessionTracker) loadSessionPrivateKey(
 			return nil, err
 		}
 		defer scrub.Scrub(privPEM)
-		return keypem.ParsePrivKeyPem(privPEM)
+		return parseSessionIdentityPem(privPEM)
 	}
 
 	// Read the auto-unlock key from the account's Session store.
@@ -331,7 +331,7 @@ func (t *sessionTracker) loadSessionPrivateKey(
 			return nil, errors.Wrap(err, "decrypt auto-unlock key")
 		}
 		defer scrub.Scrub(privPEM)
-		return keypem.ParsePrivKeyPem(privPEM)
+		return parseSessionIdentityPem(privPEM)
 	}
 
 	// Create the first key for this Session and serialize it for encrypted storage.
@@ -354,4 +354,18 @@ func (t *sessionTracker) loadSessionPrivateKey(
 		return nil, errors.Wrap(err, "write auto-unlock key")
 	}
 	return priv, nil
+}
+
+// parseSessionIdentityPem decodes a legacy single-block PEM or a PQ identity
+// PEM and wraps any PeerKeyBundle + KEM key into a peer.BundlePrivKey.
+func parseSessionIdentityPem(privPEM []byte) (crypto.PrivKey, error) {
+	// Parse the signing key alongside optional PQ KEM key and bundle blocks.
+	sigKey, kemKey, bundle, err := keypem.ParseIdentityPem(privPEM)
+	if err != nil {
+		return nil, err
+	}
+	if bundle != nil {
+		return peer.WrapBundlePrivKey(sigKey, kemKey, bundle), nil
+	}
+	return sigKey, nil
 }

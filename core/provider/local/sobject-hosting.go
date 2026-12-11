@@ -107,7 +107,11 @@ func (a *ProviderAccount) reconcileSOHosting(ctx context.Context, soID string, s
 	}
 	owners := own.SigningOwners()
 	if st != nil && own.Settled() && !config.IsGroupControl() && own.Owns(so.localPid.String()) {
-		if err := a.enrollSOSession(ctx, soID, so, st.GetPeerID(), owners); err != nil {
+		var sessionBundle *peer.PeerKeyBundle
+		if bpk, ok := st.GetPrivKey().(peer.BundlePrivKey); ok {
+			sessionBundle = bpk.GetKeyBundle()
+		}
+		if err := a.enrollSOSession(ctx, soID, so, st.GetPeerID(), sessionBundle, owners); err != nil {
 			return err
 		}
 	}
@@ -204,15 +208,23 @@ func soLinkPeers(config *sobject.SharedObjectConfig, owners []string, local map[
 // The storage identity writes every operation of so, so the Session never
 // builds on the checkpointer's edits and on the roster would hold the stable
 // point at zero.
-func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *SharedObject, session peer.ID, owners []string) error {
+func (a *ProviderAccount) enrollSOSession(ctx context.Context, soID string, so *SharedObject, session peer.ID, sessionBundle *peer.PeerKeyBundle, owners []string) error {
 	// The storage identity signs the Session's addition.
 	if !slices.Contains(owners, session.String()) {
-		pub, err := peer.ResolveSigningKey(nil, session)
+		var (
+			pub crypto.PubKey
+			err error
+		)
+		if sessionBundle.SizeVT() != 0 {
+			pub, _, err = sessionBundle.Verify()
+		} else {
+			pub, err = peer.ResolveSigningKey(nil, session)
+		}
 		if err != nil {
 			return err
 		}
 		role := sobject.SOParticipantRole_SOParticipantRole_OWNER
-		_, _, _, err = sobject.AddSOParticipant(ctx, so.soHost, soID, so.localPriv, so.localPid.String(), session.String(), pub, role, "", "", nil)
+		_, _, _, err = sobject.AddSOParticipantWithBundle(ctx, so.soHost, soID, so.localPriv, so.localPid.String(), session.String(), pub, sessionBundle, role, "", "", nil)
 		if err != nil {
 			return err
 		}

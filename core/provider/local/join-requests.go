@@ -249,6 +249,7 @@ func (a *ProviderAccount) enrollInvitee(
 	result *sobject_invite.InviteLookupResult,
 	inviteePeerID peer.ID,
 	inviteePubKey crypto.PubKey,
+	inviteeBundle *peer.PeerKeyBundle,
 	claim *sobject.SOAccountClaim,
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
 	// Drop the claim when the switch is off. Refuse a claim to the owner's own
@@ -265,7 +266,7 @@ func (a *ProviderAccount) enrollInvitee(
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	grant, outcome, held, err := sobject.AddSOParticipant(
+	grant, outcome, held, err := sobject.AddSOParticipantWithBundle(
 		ctx,
 		result.Host,
 		result.SharedObjectID,
@@ -273,6 +274,7 @@ func (a *ProviderAccount) enrollInvitee(
 		ownerPeerID.String(),
 		inviteePeerID.String(),
 		inviteePubKey,
+		inviteeBundle,
 		result.Invite.GetRole(),
 		"",
 		"",

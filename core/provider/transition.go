@@ -32,7 +32,7 @@ func (t *AccountTransition) Validate() error {
 		}
 		seen := make(map[string]bool, len(peers))
 		for _, id := range peers {
-			if _, _, err := peer.ParsePeerIDWithPubKey(id); err != nil {
+			if _, err := peer.ParsePeerID(id); err != nil {
 				return err
 			}
 			if seen[id] {
@@ -40,6 +40,29 @@ func (t *AccountTransition) Validate() error {
 			}
 			seen[id] = true
 		}
+	}
+
+	// Verify each PQ session key bundle belongs to an authorized Session peer without duplicates.
+	sessionSet := make(map[string]struct{}, len(t.GetSessionPeerIds()))
+	for _, id := range t.GetSessionPeerIds() {
+		sessionSet[id] = struct{}{}
+	}
+	seenBundles := make(map[string]struct{}, len(t.GetSessionKeyBundles()))
+	for _, bundle := range t.GetSessionKeyBundles() {
+		if _, _, err := bundle.Verify(); err != nil {
+			return errors.Wrap(err, "account transition session key bundle")
+		}
+		bundleID, err := peer.IDFromBundle(bundle)
+		if err != nil {
+			return errors.Wrap(err, "account transition session key bundle peer ID")
+		}
+		if _, ok := sessionSet[bundleID.String()]; !ok {
+			return errors.Errorf("account transition key bundle %s is not in session_peer_ids", bundleID.String())
+		}
+		if _, dup := seenBundles[bundleID.String()]; dup {
+			return errors.New("account transition repeats a Session key bundle")
+		}
+		seenBundles[bundleID.String()] = struct{}{}
 	}
 	return nil
 }

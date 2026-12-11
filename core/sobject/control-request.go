@@ -206,11 +206,27 @@ func ChangeSOConfig(
 	revInfo *SORevocationInfo,
 	fn func(state *SOState) error,
 ) error {
+	return changeSOConfigWithBundles(ctx, host, state, next, changeType, signer, revInfo, nil, fn)
+}
+
+// changeSOConfigWithBundles makes one change of state's config to next,
+// attaching any newly introduced PQ PeerKeyBundles to the signed config record.
+func changeSOConfigWithBundles(
+	ctx context.Context,
+	host *SOHost,
+	state *SOState,
+	next *SharedObjectConfig,
+	changeType SOConfigChangeType,
+	signer crypto.PrivKey,
+	revInfo *SORevocationInfo,
+	keyBundles []*peer.PeerKeyBundle,
+	fn func(state *SOState) error,
+) error {
 	// Under owner control the owner applies the change at once.
 	sharedObjectID := host.GetSharedObjectID()
 	current := state.GetConfig()
 	if !current.IsGroupControl() {
-		return applyOwnerConfigChange(ctx, host, state, next, changeType, signer, revInfo, fn)
+		return applyOwnerConfigChange(ctx, host, state, next, changeType, signer, revInfo, keyBundles, fn)
 	}
 	if !isGroupConfigChange(changeType) {
 		return errors.Errorf("a group does not decide %v", changeType)
@@ -221,6 +237,11 @@ func ChangeSOConfig(
 	next.SealedCheckpoint = nil
 	entry := newSOConfigChange(sharedObjectID, current, next, changeType)
 	entry.RevocationInfo = revInfo
+	for _, b := range keyBundles {
+		if b != nil {
+			entry.KeyBundles = append(entry.KeyBundles, b.CloneVT())
+		}
+	}
 	value, err := configChangeSignedBody(entry)
 	if err != nil {
 		return err
@@ -303,6 +324,7 @@ func applyOwnerConfigChange(
 	changeType SOConfigChangeType,
 	signer crypto.PrivKey,
 	revInfo *SORevocationInfo,
+	keyBundles []*peer.PeerKeyBundle,
 	fn func(state *SOState) error,
 ) error {
 	// Seal the held checkpoint when the group takes control.
@@ -316,7 +338,7 @@ func applyOwnerConfigChange(
 	}
 
 	// Sign and apply the change.
-	entry, err := BuildSOConfigChange(host.GetSharedObjectID(), state.GetConfig(), next, changeType, signer, revInfo)
+	entry, err := BuildSOConfigChangeWithBundles(host.GetSharedObjectID(), state.GetConfig(), next, changeType, signer, revInfo, keyBundles)
 	if err != nil {
 		return errors.Wrap(err, "build config change")
 	}
@@ -337,10 +359,56 @@ func applyOwnerConfigChange(
 	})
 }
 
+// loadConfigChainResolver builds a KeyResolver populated with every verified
+// PeerKeyBundle carried in host's config lineage up to state.
+func loadConfigChainResolver(ctx context.Context, host *SOHost, state *SOState) peer.KeyResolver {
+	// Skip lookup when no host or state is available.
+	if host == nil || state == nil {
+		return nil
+	}
+
+	// Read the config chain lineage and register every verified PeerKeyBundle.
+	history, err := host.ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
+	if err != nil || len(history) == 0 {
+		return nil
+	}
+	resolver := peer.NewMemoryKeyResolver()
+	if err := RegisterConfigChainBundles(resolver, history); err != nil {
+		return nil
+	}
+	return resolver
+}
+
+// encryptGrantForPeerID seals inner for peerIDStr using hybrid PQ KEM when
+// resolver supplies a KEM key, falling back to legacy Ed25519 wrapping.
+func encryptGrantForPeerID(
+	signer crypto.PrivKey,
+	resolver peer.KeyResolver,
+	peerIDStr string,
+	sharedObjectID string,
+	inner *SOGrantInner,
+) (*SOGrant, error) {
+	// Prefer hybrid PQ KEM wrapping when resolver holds a KEM key for peerIDStr.
+	if resolver != nil {
+		if pid, err := peer.IDB58Decode(peerIDStr); err == nil {
+			if kemPub, kemErr := resolver.ResolveKEMKey(pid); kemErr == nil {
+				return EncryptSOGrantWithKem(signer, pid, kemPub, sharedObjectID, inner)
+			}
+		}
+	}
+
+	// Fall back to legacy Ed25519 grant wrapping.
+	_, pub, err := peer.ParsePeerIDWithPubKey(peerIDStr)
+	if err != nil {
+		return nil, err
+	}
+	return EncryptSOGrant(signer, pub, sharedObjectID, inner)
+}
+
 // reconcileGroupGrants hands the key of each epoch the voter of privKey reads
 // to the members the held config lets read, and takes it from the rest. A
 // grant the config no longer authorizes is wrapped again by the voter.
-func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.PrivKey, self string) error {
+func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.PrivKey, self string, resolver peer.KeyResolver) error {
 	// Find the readers.
 	cfg := state.GetConfig()
 	var readers []string
@@ -373,11 +441,7 @@ func reconcileGroupGrants(sharedObjectID string, state *SOState, privKey crypto.
 			if i != -1 && epoch.Grants[i].ValidateSignature(sharedObjectID, cfg) == nil {
 				continue
 			}
-			_, pub, err := peer.ParsePeerIDWithPubKey(reader)
-			if err != nil {
-				return err
-			}
-			grant, err := EncryptSOGrant(privKey, pub, sharedObjectID, inner)
+			grant, err := encryptGrantForPeerID(privKey, resolver, reader, sharedObjectID, inner)
 			if err != nil {
 				return errors.Wrapf(err, "key epoch %d", epoch.GetEpoch())
 			}

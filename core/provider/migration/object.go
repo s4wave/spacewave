@@ -26,7 +26,7 @@ func CheckObject(ctx context.Context, object sobject.SharedObject, peers []strin
 	// Track the incoming peers not already participants.
 	remaining := make(map[string]bool, len(peers))
 	for _, id := range peers {
-		if _, _, err := peer.ParsePeerIDWithPubKey(id); err != nil {
+		if _, err := peer.ParsePeerID(id); err != nil {
 			return err
 		}
 		remaining[id] = true
@@ -54,6 +54,18 @@ func CheckObject(ctx context.Context, object sobject.SharedObject, peers []strin
 // AuthorizeObject extends the existing signed lineage without replacing roles,
 // grants, roots, or external participants. Existing peers keep their exact role.
 func AuthorizeObject(ctx context.Context, object sobject.SharedObject, peers []string, entityID, username string) (*sobject.SOState, error) {
+	return AuthorizeObjectWithBundles(ctx, object, peers, nil, entityID, username)
+}
+
+// AuthorizeObjectWithBundles behaves like AuthorizeObject and seals PQ grants
+// for peers whose verified PeerKeyBundle appears in bundles.
+func AuthorizeObjectWithBundles(
+	ctx context.Context,
+	object sobject.SharedObject,
+	peers []string,
+	bundles map[string]*peer.PeerKeyBundle,
+	entityID, username string,
+) (*sobject.SOState, error) {
 	if err := CheckObject(ctx, object, peers); err != nil {
 		return nil, err
 	}
@@ -73,20 +85,45 @@ func AuthorizeObject(ctx context.Context, object sobject.SharedObject, peers []s
 		if present {
 			continue
 		}
-		_, public, err := peer.ParsePeerIDWithPubKey(id)
-		if err != nil {
-			return nil, err
+		var (
+			public crypto.PubKey
+			bundle *peer.PeerKeyBundle
+		)
+		if b := bundles[id]; b.SizeVT() != 0 {
+			bundleID, err := peer.IDFromBundle(b)
+			if err != nil {
+				return nil, err
+			}
+			if bundleID.String() != id {
+				return nil, errors.Errorf("key bundle peer ID %s does not match %s", bundleID.String(), id)
+			}
+			public, _, err = b.Verify()
+			if err != nil {
+				return nil, err
+			}
+			bundle = b
+		} else {
+			_, public, err = peer.ParsePeerIDWithPubKey(id)
+			if err != nil {
+				return nil, err
+			}
 		}
-		if remote, ok := object.(interface {
+		if remotePQ, ok := object.(interface {
+			AddParticipantWithBundle(
+				context.Context, string, crypto.PubKey, *peer.PeerKeyBundle, sobject.SOParticipantRole, string, string,
+			) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error)
+		}); ok {
+			_, _, _, err = remotePQ.AddParticipantWithBundle(ctx, id, public, bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, entityID, username)
+		} else if remote, ok := object.(interface {
 			AddParticipant(
 				context.Context, string, crypto.PubKey, sobject.SOParticipantRole, string, string,
 			) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error)
 		}); ok {
 			_, _, _, err = remote.AddParticipant(ctx, id, public, sobject.SOParticipantRole_SOParticipantRole_OWNER, entityID, username)
 		} else {
-			_, _, _, err = sobject.AddSOParticipant(
+			_, _, _, err = sobject.AddSOParticipantWithBundle(
 				ctx, host.GetSOHost(), object.GetSharedObjectID(), host.GetPrivKey(), object.GetPeerID().String(),
-				id, public, sobject.SOParticipantRole_SOParticipantRole_OWNER, entityID, username, nil,
+				id, public, bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, entityID, username, nil,
 			)
 		}
 		if err != nil {

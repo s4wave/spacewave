@@ -86,12 +86,14 @@ func (m *SignedMsg) ExtractPubKey() (crypto.PubKey, ID, error) {
 		return nil, ID(""), errors.Wrap(err, "message peer id")
 	}
 
-	// Prefer an explicit public key carried in the signature (required for
-	// hash-based peer IDs such as ML-DSA-65) and verify it matches fromPeerID.
-	if pubKey, err := m.GetSignature().ParsePubKey(); err != nil {
-		return nil, fromPeerID, err
-	} else if pubKey != nil {
-		if !fromPeerID.MatchesPublicKey(pubKey) {
+	// Prefer an explicit public key (and optional PQ PeerKeyBundle) carried in
+	// the signature and verify the derived signer matches fromPeerID.
+	if sig := m.GetSignature(); len(sig.GetPubKey()) != 0 || sig.GetKeyBundle().SizeVT() != 0 {
+		pubKey, signer, err := sig.Signer()
+		if err != nil {
+			return nil, fromPeerID, err
+		}
+		if signer != fromPeerID {
 			return nil, fromPeerID, errors.New("signature public key does not match from_peer_id")
 		}
 		return pubKey, fromPeerID, nil

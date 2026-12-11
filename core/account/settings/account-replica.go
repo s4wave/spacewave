@@ -29,10 +29,29 @@ func (s *AccountSettings) FindCatalogEntry(objectID string) *AccountCatalogEntry
 
 // applyAccountSession preserves the storage identity approved for a Session.
 func (s *AccountSettings) applyAccountSession(member *AccountSession) error {
-	// Validate the Session's peer and storage identities.
+	// Validate the Session's peer and storage identities (both legacy IDENTITY
+	// and SHA-256 multihash PQ peer IDs).
 	for _, id := range []string{member.GetPeerId(), member.GetStoragePeerId()} {
-		if _, _, err := peer.ParsePeerIDWithPubKey(id); err != nil {
+		if _, err := peer.ParsePeerID(id); err != nil {
 			return errors.Wrap(err, "invalid account Session identity")
+		}
+	}
+	if bundle := member.GetPeerKeyBundle(); bundle.SizeVT() != 0 {
+		if _, _, err := bundle.Verify(); err != nil {
+			return errors.Wrap(err, "invalid account Session peer key bundle")
+		}
+		bundleID, err := peer.IDFromBundle(bundle)
+		if err != nil || bundleID.String() != member.GetPeerId() {
+			return errors.New("account Session peer key bundle does not match peer ID")
+		}
+	}
+	if bundle := member.GetStorageKeyBundle(); bundle.SizeVT() != 0 {
+		if _, _, err := bundle.Verify(); err != nil {
+			return errors.Wrap(err, "invalid account Session storage key bundle")
+		}
+		bundleID, err := peer.IDFromBundle(bundle)
+		if err != nil || bundleID.String() != member.GetStoragePeerId() {
+			return errors.New("account Session storage key bundle does not match storage peer ID")
 		}
 	}
 
@@ -41,7 +60,7 @@ func (s *AccountSettings) applyAccountSession(member *AccountSession) error {
 		if !member.GetRevoked() {
 			return errors.New("active account Session cannot have a revocation writer")
 		}
-		if _, _, err := peer.ParsePeerIDWithPubKey(writer); err != nil {
+		if _, err := peer.ParsePeerID(writer); err != nil {
 			return errors.Wrap(err, "invalid revocation writer")
 		}
 	}
@@ -49,16 +68,26 @@ func (s *AccountSettings) applyAccountSession(member *AccountSession) error {
 		return errors.New("account Session storage identity cannot be reassigned")
 	}
 
-	// Keep an already-revoked Session unchanged.
-	if current := s.FindAccountSession(member.GetPeerId()); current != nil && current.GetRevoked() {
-		return nil
+	// Keep an already-revoked Session unchanged, and preserve existing PQ
+	// bundles if an update omits them.
+	next := member.CloneVT()
+	if current := s.FindAccountSession(member.GetPeerId()); current != nil {
+		if current.GetRevoked() {
+			return nil
+		}
+		if next.GetPeerKeyBundle().SizeVT() == 0 && current.GetPeerKeyBundle().SizeVT() != 0 {
+			next.PeerKeyBundle = current.GetPeerKeyBundle().CloneVT()
+		}
+		if next.GetStorageKeyBundle().SizeVT() == 0 && current.GetStorageKeyBundle().SizeVT() != 0 {
+			next.StorageKeyBundle = current.GetStorageKeyBundle().CloneVT()
+		}
 	}
 
 	// Replace the Session's stored copy with the incoming member.
 	s.Sessions = slices.DeleteFunc(s.Sessions, func(current *AccountSession) bool {
 		return current.GetPeerId() == member.GetPeerId()
 	})
-	s.Sessions = append(s.Sessions, member.CloneVT())
+	s.Sessions = append(s.Sessions, next)
 	return nil
 }
 

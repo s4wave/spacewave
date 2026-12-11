@@ -20,6 +20,11 @@ func (c *AccountChoice) ValidateAccounts() error {
 		if offer.GetAccountId() == "" || offer.GetOperationId() == "" || offer.GetSelectionContext() != "" {
 			return errors.New("pairing account description is incomplete or already selected")
 		}
+		if bundle := offer.GetPeerKeyBundle(); bundle.SizeVT() != 0 {
+			if _, _, err := bundle.Verify(); err != nil {
+				return errors.Wrap(err, "pairing account offer peer key bundle")
+			}
+		}
 	}
 	return nil
 }

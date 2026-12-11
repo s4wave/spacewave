@@ -1016,6 +1016,21 @@ func (s *SharedObject) AddParticipant(
 	entityID string,
 	username string,
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
+	return s.AddParticipantWithBundle(ctx, targetPeerIDStr, targetPub, nil, role, entityID, username)
+}
+
+// AddParticipantWithBundle behaves like AddParticipant, wrapping the target's
+// grant with X-Wing hybrid PQ KEM and recording targetBundle in the config
+// change when targetBundle is provided.
+func (s *SharedObject) AddParticipantWithBundle(
+	ctx context.Context,
+	targetPeerIDStr string,
+	targetPub crypto.PubKey,
+	targetBundle *peer.PeerKeyBundle,
+	role sobject.SOParticipantRole,
+	entityID string,
+	username string,
+) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
 	// Reject roles a participant add may not grant.
 	if err := sobject.ValidateSOParticipantRole(role, false); err != nil {
 		return nil, 0, 0, err
@@ -1027,7 +1042,7 @@ func (s *SharedObject) AddParticipant(
 	var held sobject.SOParticipantRole
 	err := s.host.withConfigWriter(ctx, func() error {
 		var err error
-		grant, outcome, held, err = s.addParticipantLocked(ctx, targetPeerIDStr, targetPub, role, entityID, username)
+		grant, outcome, held, err = s.addParticipantLocked(ctx, targetPeerIDStr, targetPub, targetBundle, role, entityID, username)
 		return err
 	})
 	return grant, outcome, held, err
@@ -1038,6 +1053,7 @@ func (s *SharedObject) addParticipantLocked(
 	ctx context.Context,
 	targetPeerIDStr string,
 	targetPub crypto.PubKey,
+	targetBundle *peer.PeerKeyBundle,
 	role sobject.SOParticipantRole,
 	entityID string,
 	username string,
@@ -1117,13 +1133,18 @@ func (s *SharedObject) addParticipantLocked(
 			} else {
 				nextCfg.Participants = append(nextCfg.Participants, nextParticipant)
 			}
-			entry, err = sobject.BuildSOConfigChange(
+			var keyBundles []*peer.PeerKeyBundle
+			if targetBundle.SizeVT() != 0 {
+				keyBundles = []*peer.PeerKeyBundle{targetBundle}
+			}
+			entry, err = sobject.BuildSOConfigChangeWithBundles(
 				s.GetSharedObjectID(),
 				currentCfg,
 				nextCfg,
 				sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT,
 				s.privKey,
 				nil,
+				keyBundles,
 			)
 			if err != nil {
 				return nil, 0, 0, errors.Wrap(err, "build config change")
@@ -1133,12 +1154,36 @@ func (s *SharedObject) addParticipantLocked(
 		// Create the target peer's grant only when it is missing.
 		var grant *sobject.SOGrant
 		if !grantExists {
-			grant, err = sobject.EncryptSOGrant(
-				s.privKey,
-				targetPub,
-				s.GetSharedObjectID(),
-				grantInner,
-			)
+			if targetBundle.SizeVT() != 0 {
+				bundlePub, targetKem, verifyErr := targetBundle.Verify()
+				if verifyErr != nil {
+					return nil, 0, 0, errors.Wrap(verifyErr, "verify target key bundle")
+				}
+				if targetPub != nil && !bundlePub.Equals(targetPub) {
+					return nil, 0, 0, errors.New("target key bundle does not match target public key")
+				}
+				targetPeerID, idErr := peer.IDFromBundle(targetBundle)
+				if idErr != nil {
+					return nil, 0, 0, errors.Wrap(idErr, "derive target bundle peer ID")
+				}
+				if targetPeerID.String() != targetPeerIDStr {
+					return nil, 0, 0, errors.New("target key bundle does not match target peer ID")
+				}
+				grant, err = sobject.EncryptSOGrantWithKem(
+					s.privKey,
+					targetPeerID,
+					targetKem,
+					s.GetSharedObjectID(),
+					grantInner,
+				)
+			} else {
+				grant, err = sobject.EncryptSOGrant(
+					s.privKey,
+					targetPub,
+					s.GetSharedObjectID(),
+					grantInner,
+				)
+			}
 			if err != nil {
 				return nil, 0, 0, errors.Wrap(err, "encrypt grant for target peer")
 			}

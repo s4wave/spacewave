@@ -16,6 +16,7 @@ import (
 	session "github.com/s4wave/spacewave/core/session"
 	sobject "github.com/s4wave/spacewave/core/sobject"
 	s3 "github.com/s4wave/spacewave/db/block/store/s3"
+	peer "github.com/s4wave/spacewave/net/peer"
 	command "github.com/s4wave/spacewave/sdk/command"
 	secret "github.com/s4wave/spacewave/sdk/secret"
 )
@@ -801,6 +802,12 @@ type AccountSession struct {
 	// RevokedByStoragePeerId owns the signed configuration changes for revocation.
 	// Other replicas import that writer's lineage instead of signing competing changes.
 	RevokedByStoragePeerId string `protobuf:"bytes,4,opt,name=revoked_by_storage_peer_id,json=revokedByStoragePeerId,proto3" json:"revokedByStoragePeerId,omitempty"`
+	// PeerKeyBundle is the Session's verified self-signed PQ key bundle when
+	// PeerId is derived from a PeerKeyBundle rather than an embedded Ed25519 key.
+	PeerKeyBundle *peer.PeerKeyBundle `protobuf:"bytes,5,opt,name=peer_key_bundle,json=peerKeyBundle,proto3" json:"peerKeyBundle,omitempty"`
+	// StorageKeyBundle is the storage peer's verified self-signed PQ key bundle
+	// when StoragePeerId is derived from a PeerKeyBundle.
+	StorageKeyBundle *peer.PeerKeyBundle `protobuf:"bytes,6,opt,name=storage_key_bundle,json=storageKeyBundle,proto3" json:"storageKeyBundle,omitempty"`
 }
 
 func (x *AccountSession) Reset() {
@@ -835,6 +842,20 @@ func (x *AccountSession) GetRevokedByStoragePeerId() string {
 		return x.RevokedByStoragePeerId
 	}
 	return ""
+}
+
+func (x *AccountSession) GetPeerKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.PeerKeyBundle
+	}
+	return nil
+}
+
+func (x *AccountSession) GetStorageKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.StorageKeyBundle
+	}
+	return nil
 }
 
 // AccountCatalogEntry records one account object or its durable deletion.
@@ -2235,6 +2256,8 @@ func (m *AccountSession) CloneVT() *AccountSession {
 	r.StoragePeerId = m.StoragePeerId
 	r.Revoked = m.Revoked
 	r.RevokedByStoragePeerId = m.RevokedByStoragePeerId
+	r.PeerKeyBundle = protobuf_go_lite.CloneVTValue(m.PeerKeyBundle)
+	r.StorageKeyBundle = protobuf_go_lite.CloneVTValue(m.StorageKeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3360,6 +3383,12 @@ func (this *AccountSession) EqualVT(that *AccountSession) bool {
 		return false
 	}
 	if this.RevokedByStoragePeerId != that.RevokedByStoragePeerId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.PeerKeyBundle, that.PeerKeyBundle) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.StorageKeyBundle, that.StorageKeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -5466,6 +5495,16 @@ func (x *AccountSession) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("revokedByStoragePeerId")
 		s.WriteString(x.RevokedByStoragePeerId)
 	}
+	if x.PeerKeyBundle != nil || s.HasField("peerKeyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("peerKeyBundle")
+		x.PeerKeyBundle.MarshalProtoJSON(s.WithField("peerKeyBundle"))
+	}
+	if x.StorageKeyBundle != nil || s.HasField("storageKeyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("storageKeyBundle")
+		x.StorageKeyBundle.MarshalProtoJSON(s.WithField("storageKeyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -5495,6 +5534,20 @@ func (x *AccountSession) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "revoked_by_storage_peer_id", "revokedByStoragePeerId":
 			s.AddField("revoked_by_storage_peer_id")
 			x.RevokedByStoragePeerId = s.ReadString()
+		case "peer_key_bundle", "peerKeyBundle":
+			if s.ReadNil() {
+				x.PeerKeyBundle = nil
+				return
+			}
+			x.PeerKeyBundle = &peer.PeerKeyBundle{}
+			x.PeerKeyBundle.UnmarshalProtoJSON(s.WithField("peer_key_bundle", true))
+		case "storage_key_bundle", "storageKeyBundle":
+			if s.ReadNil() {
+				x.StorageKeyBundle = nil
+				return
+			}
+			x.StorageKeyBundle = &peer.PeerKeyBundle{}
+			x.StorageKeyBundle.UnmarshalProtoJSON(s.WithField("storage_key_bundle", true))
 		}
 	})
 }
@@ -7917,6 +7970,26 @@ func (m *AccountSession) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.StorageKeyBundle != nil {
+		size, err := m.StorageKeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
+	if m.PeerKeyBundle != nil {
+		size, err := m.PeerKeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.RevokedByStoragePeerId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.RevokedByStoragePeerId)
 		i--
@@ -9914,6 +9987,14 @@ func (m *AccountSession) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StoragePeerId)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Revoked)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RevokedByStoragePeerId)
+	if m.PeerKeyBundle != nil {
+		l = m.PeerKeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.StorageKeyBundle != nil {
+		l = m.StorageKeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -11115,6 +11196,14 @@ func (x *AccountSession) MarshalProtoText() string {
 	if x.RevokedByStoragePeerId != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revoked_by_storage_peer_id")
 		protobuf_go_lite.TextWriteString(&sb, x.RevokedByStoragePeerId)
+	}
+	if x.PeerKeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "peer_key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.PeerKeyBundle)
+	}
+	if x.StorageKeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "storage_key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.StorageKeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -12985,6 +13074,36 @@ func (m *AccountSession) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RevokedByStoragePeerId = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PeerKeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.PeerKeyBundle == nil {
+				m.PeerKeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.PeerKeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field StorageKeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.StorageKeyBundle == nil {
+				m.StorageKeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.StorageKeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

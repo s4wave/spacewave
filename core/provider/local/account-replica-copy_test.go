@@ -83,7 +83,11 @@ func TestAccountReplicaCopyFollowsParticipantGrants(t *testing.T) {
 	starts := peers.exchanges[1].GetSessionStarts()
 
 	// Restore the same Session's grant on the same published graph and stream.
-	if _, _, _, err := sobject.AddSOParticipant(ctx, owner.soHost, owner.GetSharedObjectID(), owner.GetPrivKey(), owner.GetPeerID().String(), requester, peers.sessions[1].GetPrivKey().GetPublic(), sobject.SOParticipantRole_SOParticipantRole_WRITER, "", "", nil); err != nil {
+	var requesterBundle *peer.PeerKeyBundle
+	if bpk, ok := peers.sessions[1].GetPrivKey().(peer.BundlePrivKey); ok {
+		requesterBundle = bpk.GetKeyBundle()
+	}
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, owner.soHost, owner.GetSharedObjectID(), owner.GetPrivKey(), owner.GetPeerID().String(), requester, peers.sessions[1].GetPrivKey().GetPublic(), requesterBundle, sobject.SOParticipantRole_SOParticipantRole_WRITER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	completed := waitReplicaCopyProgress(ctx, t, state, replica.GetSharedObjectID(), true)

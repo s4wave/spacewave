@@ -80,6 +80,9 @@ func VerifyConfigChain(sharedObjectID string, entries []*SOConfigChange) error {
 	if err := currentConfig.Validate(); err != nil {
 		return errors.Wrap(err, "genesis entry")
 	}
+	if err := validateConfigChangeKeyBundles(genesis, currentConfig); err != nil {
+		return errors.Wrap(err, "genesis entry")
+	}
 	if currentConfig.IsGroupControl() {
 		return errors.New("genesis entry must start under owner control")
 	}
@@ -164,7 +167,41 @@ func configChangeResult(entry *SOConfigChange) (*SharedObjectConfig, error) {
 	if err := next.Validate(); err != nil {
 		return nil, errors.Wrap(err, "config change result")
 	}
+	if err := validateConfigChangeKeyBundles(entry, next); err != nil {
+		return nil, errors.Wrap(err, "config change key bundles")
+	}
 	return next, nil
+}
+
+// validateConfigChangeKeyBundles verifies every PeerKeyBundle attached to
+// entry and requires each bundle's derived peer ID to name a participant in cfg.
+func validateConfigChangeKeyBundles(entry *SOConfigChange, cfg *SharedObjectConfig) error {
+	// Skip work when no bundles are attached.
+	bundles := entry.GetKeyBundles()
+	if len(bundles) == 0 {
+		return nil
+	}
+
+	// Index the resulting config's participants once.
+	participants := make(map[string]struct{}, len(cfg.GetParticipants()))
+	for _, p := range cfg.GetParticipants() {
+		participants[p.GetPeerId()] = struct{}{}
+	}
+
+	// Verify each attached bundle and bind it to a participant in cfg.
+	for i, bundle := range bundles {
+		if _, _, err := bundle.Verify(); err != nil {
+			return errors.Wrapf(err, "key_bundles[%d]", i)
+		}
+		bundleID, err := peer.IDFromBundle(bundle)
+		if err != nil {
+			return errors.Wrapf(err, "key_bundles[%d]: derive peer ID", i)
+		}
+		if _, ok := participants[bundleID.String()]; !ok {
+			return errors.Errorf("key_bundles[%d]: bundle peer %s is not a participant", i, bundleID.String())
+		}
+	}
+	return nil
 }
 
 // VerifyConfigChainSuffix authenticates a candidate configuration from a held,
@@ -336,8 +373,28 @@ func BuildSOConfigChange(
 	signerPrivKey crypto.PrivKey,
 	revInfo *SORevocationInfo,
 ) (*SOConfigChange, error) {
+	return BuildSOConfigChangeWithBundles(sharedObjectID, currentConfig, nextConfig, changeType, signerPrivKey, revInfo, nil)
+}
+
+// BuildSOConfigChangeWithBundles constructs and signs a SOConfigChange entry,
+// carrying optional self-signed PQ PeerKeyBundles for newly admitted peers.
+func BuildSOConfigChangeWithBundles(
+	sharedObjectID string,
+	currentConfig *SharedObjectConfig,
+	nextConfig *SharedObjectConfig,
+	changeType SOConfigChangeType,
+	signerPrivKey crypto.PrivKey,
+	revInfo *SORevocationInfo,
+	keyBundles []*peer.PeerKeyBundle,
+) (*SOConfigChange, error) {
+	// Build the unsigned config change, attach optional PQ bundles, and sign it.
 	entry := newSOConfigChange(sharedObjectID, currentConfig, nextConfig, changeType)
 	entry.RevocationInfo = revInfo
+	for _, b := range keyBundles {
+		if b != nil {
+			entry.KeyBundles = append(entry.KeyBundles, b.CloneVT())
+		}
+	}
 	if err := signSOConfigChange(entry, signerPrivKey); err != nil {
 		return nil, err
 	}

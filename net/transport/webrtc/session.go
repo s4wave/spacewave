@@ -122,7 +122,8 @@ type presence struct {
 // newSessionTracker constructs a new sessionTracker.
 func (w *WebRTC) newSessionTracker(peerIDStr string) (keyed.Routine, *sessionTracker) {
 	// addSessionTrackerRef validated the peer id before adding the key.
-	peerID, peerPub, _ := peer.ParsePeerIDWithPubKey(peerIDStr)
+	peerID, _ := peer.ParsePeerID(peerIDStr)
+	peerPub, _ := peerID.ExtractPublicKey()
 	localPeerIDStr := w.peerID.String()
 	offerer := isOfferer(localPeerIDStr, peerIDStr)
 	le := w.le.WithField("remote-peer-id", peerIDStr)

@@ -22,7 +22,7 @@ func (a *ProviderAccount) RecordPairedDevice(
 	if remotePeerID == "" {
 		return errors.New("paired Device peer ID is required")
 	}
-	pendingPeerID, _, err := peer.ParsePeerIDWithPubKey(remotePeerID)
+	pendingPeerID, err := peer.ParsePeerID(remotePeerID)
 	if err != nil {
 		return errors.Wrap(err, "parse paired Device peer id")
 	}

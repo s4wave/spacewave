@@ -259,6 +259,9 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	}
 
 	// Install a new credential generation before publishing the unlocked Session.
+	if bundle != nil {
+		privKey = peer.WrapBundlePrivKey(privKey, kemKey, bundle)
+	}
 	credential := newSessionCredential(s.lifecycleCtx, privKey)
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		s.sessionPriv = credential
