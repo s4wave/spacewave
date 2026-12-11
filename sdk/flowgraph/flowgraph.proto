@@ -474,6 +474,28 @@ message FlowgraphRun {
   // ClusterKey is the Forge Cluster assigned to this run's Job, inherited by
   // nested composite child runs.
   string cluster_key = 15;
+  // ParentCallback links a dynamically started child run to the parent Step
+  // activation that receives its terminal outcome as a live input.
+  FlowgraphParentCallback parent_callback = 16;
+  // ParentDelivered records that ParentCallback has already been delivered in
+  // the same transaction that settled this run, preventing duplicate delivery.
+  bool parent_delivered = 17;
+}
+
+// FlowgraphParentCallback links a dynamically started child FlowgraphRun to
+// the parent Step activation that awaits its terminal outcome as a live input.
+message FlowgraphParentCallback {
+  // ParentRunKey identifies the parent FlowgraphRun.
+  string parent_run_key = 1;
+  // ParentTaskKey identifies the awaiting parent activation's Task key.
+  string parent_task_key = 2;
+  // ParentNodeId identifies the parent Step node ID.
+  string parent_node_id = 3;
+  // ParentPort identifies the input port on the parent Step receiving the
+  // child run's outcome.
+  string parent_port = 4;
+  // ParentKey is the parent activation's arrival key for keyed Steps.
+  string parent_key = 5;
 }
 
 // FlowgraphPausedBranch records one paused Step and arrival key.

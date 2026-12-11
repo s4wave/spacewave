@@ -1125,6 +1125,16 @@ export interface FlowgraphRun {
    * nested composite child runs.
    */
   clusterKey?: string
+  /**
+   * ParentCallback links a dynamically started child run to the parent Step
+   * activation that receives its terminal outcome as a live input.
+   */
+  parentCallback?: FlowgraphParentCallback
+  /**
+   * ParentDelivered records that ParentCallback has already been delivered in
+   * the same transaction that settled this run, preventing duplicate delivery.
+   */
+  parentDelivered?: boolean
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1146,6 +1156,50 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [13, 'placements', 11, 584, FlowgraphPlacements.codec],
       [14, 'paused_branches', 11, 1, FlowgraphPausedBranch.codec],
       [15, 'cluster_key', 9],
+      [16, 'parent_callback', 11, 0, FlowgraphParentCallback.codec],
+      [17, 'parent_delivered', 8],
+    ],
+  )
+
+/**
+ * FlowgraphParentCallback links a dynamically started child FlowgraphRun to
+ * the parent Step activation that awaits its terminal outcome as a live input.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphParentCallback
+ */
+export interface FlowgraphParentCallback {
+  /**
+   * ParentRunKey identifies the parent FlowgraphRun.
+   */
+  parentRunKey?: string
+  /**
+   * ParentTaskKey identifies the awaiting parent activation's Task key.
+   */
+  parentTaskKey?: string
+  /**
+   * ParentNodeId identifies the parent Step node ID.
+   */
+  parentNodeId?: string
+  /**
+   * ParentPort identifies the input port on the parent Step receiving the
+   * child run's outcome.
+   */
+  parentPort?: string
+  /**
+   * ParentKey is the parent activation's arrival key for keyed Steps.
+   */
+  parentKey?: string
+}
+
+export const FlowgraphParentCallback: MessageType<FlowgraphParentCallback> =
+  /* @__PURE__ */ createMessageType<FlowgraphParentCallback>(
+    's4wave.flowgraph.FlowgraphParentCallback',
+    () => [
+      [1, 'parent_run_key', 9],
+      [2, 'parent_task_key', 9],
+      [3, 'parent_node_id', 9],
+      [4, 'parent_port', 9],
+      [5, 'parent_key', 9],
     ],
   )
 

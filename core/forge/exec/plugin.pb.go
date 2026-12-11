@@ -179,6 +179,13 @@ type PluginExecRequest struct {
 	// It is fixed for this invocation, even if the stored Execution is reclaimed.
 	// Zero indicates an access-only handle with no Execution claim.
 	ClaimEpoch uint64 `protobuf:"varint,6,opt,name=claim_epoch,json=claimEpoch,proto3" json:"claimEpoch,omitempty"`
+	// RunObjectKey identifies the owning FlowgraphRun when this Execution runs a
+	// Flowgraph Step activation. Empty outside a Flowgraph run.
+	RunObjectKey string `protobuf:"bytes,7,opt,name=run_object_key,json=runObjectKey,proto3" json:"runObjectKey,omitempty"`
+	// TaskObjectKey identifies the Flowgraph Step activation's Forge Task key
+	// (matching FlowgraphActivationContext.activation_id). Empty outside a
+	// Flowgraph run.
+	TaskObjectKey string `protobuf:"bytes,8,opt,name=task_object_key,json=taskObjectKey,proto3" json:"taskObjectKey,omitempty"`
 }
 
 func (x *PluginExecRequest) Reset() {
@@ -227,6 +234,20 @@ func (x *PluginExecRequest) GetClaimEpoch() uint64 {
 		return x.ClaimEpoch
 	}
 	return 0
+}
+
+func (x *PluginExecRequest) GetRunObjectKey() string {
+	if x != nil {
+		return x.RunObjectKey
+	}
+	return ""
+}
+
+func (x *PluginExecRequest) GetTaskObjectKey() string {
+	if x != nil {
+		return x.TaskObjectKey
+	}
+	return ""
 }
 
 // PluginExecLog is a log entry emitted by a plugin execution controller.
@@ -386,6 +407,8 @@ func (m *PluginExecRequest) CloneVT() *PluginExecRequest {
 	r.AttachedEngineResourceId = m.AttachedEngineResourceId
 	r.ExecutionObjectKey = m.ExecutionObjectKey
 	r.ClaimEpoch = m.ClaimEpoch
+	r.RunObjectKey = m.RunObjectKey
+	r.TaskObjectKey = m.TaskObjectKey
 	r.ControllerConfig = protobuf_go_lite.CloneBytes(m.ControllerConfig)
 	r.Inputs = protobuf_go_lite.CloneVTSlice(m.Inputs)
 	if len(m.unknownFields) > 0 {
@@ -546,6 +569,12 @@ func (this *PluginExecRequest) EqualVT(that *PluginExecRequest) bool {
 		return false
 	}
 	if this.ClaimEpoch != that.ClaimEpoch {
+		return false
+	}
+	if this.RunObjectKey != that.RunObjectKey {
+		return false
+	}
+	if this.TaskObjectKey != that.TaskObjectKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -850,6 +879,16 @@ func (x *PluginExecRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("claimEpoch")
 		s.WriteUint64(x.ClaimEpoch)
 	}
+	if x.RunObjectKey != "" || s.HasField("runObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("runObjectKey")
+		s.WriteString(x.RunObjectKey)
+	}
+	if x.TaskObjectKey != "" || s.HasField("taskObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("taskObjectKey")
+		s.WriteString(x.TaskObjectKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -900,6 +939,12 @@ func (x *PluginExecRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "claim_epoch", "claimEpoch":
 			s.AddField("claim_epoch")
 			x.ClaimEpoch = s.ReadUint64()
+		case "run_object_key", "runObjectKey":
+			s.AddField("run_object_key")
+			x.RunObjectKey = s.ReadString()
+		case "task_object_key", "taskObjectKey":
+			s.AddField("task_object_key")
+			x.TaskObjectKey = s.ReadString()
 		}
 	})
 }
@@ -1296,6 +1341,16 @@ func (m *PluginExecRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.TaskObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TaskObjectKey)
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.RunObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.RunObjectKey)
+		i--
+		dAtA[i] = 0x3a
+	}
 	if m.ClaimEpoch != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ClaimEpoch))
 		i--
@@ -1541,6 +1596,8 @@ func (m *PluginExecRequest) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.AttachedEngineResourceId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ExecutionObjectKey)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ClaimEpoch)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RunObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TaskObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1707,6 +1764,14 @@ func (x *PluginExecRequest) MarshalProtoText() string {
 	if x.ClaimEpoch != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "claim_epoch")
 		protobuf_go_lite.TextWriteUint(&sb, x.ClaimEpoch)
+	}
+	if x.RunObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "run_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.RunObjectKey)
+	}
+	if x.TaskObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "task_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.TaskObjectKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2101,6 +2166,26 @@ func (m *PluginExecRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RunObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RunObjectKey = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TaskObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TaskObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

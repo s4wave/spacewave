@@ -142,6 +142,17 @@ export interface PluginExecRequest {
    * Zero indicates an access-only handle with no Execution claim.
    */
   claimEpoch?: bigint
+  /**
+   * RunObjectKey identifies the owning FlowgraphRun when this Execution runs a
+   * Flowgraph Step activation. Empty outside a Flowgraph run.
+   */
+  runObjectKey?: string
+  /**
+   * TaskObjectKey identifies the Flowgraph Step activation's Forge Task key
+   * (matching FlowgraphActivationContext.activation_id). Empty outside a
+   * Flowgraph run.
+   */
+  taskObjectKey?: string
 }
 
 export const PluginExecRequest: MessageType<PluginExecRequest> =
@@ -154,6 +165,8 @@ export const PluginExecRequest: MessageType<PluginExecRequest> =
       [4, 'attached_engine_resource_id', 13],
       [5, 'execution_object_key', 9],
       [6, 'claim_epoch', 4],
+      [7, 'run_object_key', 9],
+      [8, 'task_object_key', 9],
     ],
   )
 

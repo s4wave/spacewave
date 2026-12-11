@@ -1684,7 +1684,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/forge/exec": {
-          "hash": "65a33b43e9eb2f4ad40d5f7e5056fae71f713469582384510b1dd36bc0cac4eb",
+          "hash": "6d9f73902fc5932f6fff73ad2e500feec1bbc64f3e66e75778b60e084e3e9c07",
           "generatedFiles": [
             "core/forge/exec/plugin.pb.go",
             "core/forge/exec/plugin.pb.ts",
@@ -4739,7 +4739,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph": {
-          "hash": "f4d9536b28c83b502ec27937a37d3aab9fc4e9eb957e1665027fa1b6610fe8ae",
+          "hash": "a4e46bd9a6469f9a66bad529283d6c05a25f2493c354aac72f9690ade1f74524",
           "generatedFiles": [
             "sdk/flowgraph/flowgraph.pb.go",
             "sdk/flowgraph/flowgraph.pb.ts",

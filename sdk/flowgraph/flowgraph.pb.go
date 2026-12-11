@@ -1443,6 +1443,12 @@ type FlowgraphRun struct {
 	// ClusterKey is the Forge Cluster assigned to this run's Job, inherited by
 	// nested composite child runs.
 	ClusterKey string `protobuf:"bytes,15,opt,name=cluster_key,json=clusterKey,proto3" json:"clusterKey,omitempty"`
+	// ParentCallback links a dynamically started child run to the parent Step
+	// activation that receives its terminal outcome as a live input.
+	ParentCallback *FlowgraphParentCallback `protobuf:"bytes,16,opt,name=parent_callback,json=parentCallback,proto3" json:"parentCallback,omitempty"`
+	// ParentDelivered records that ParentCallback has already been delivered in
+	// the same transaction that settled this run, preventing duplicate delivery.
+	ParentDelivered bool `protobuf:"varint,17,opt,name=parent_delivered,json=parentDelivered,proto3" json:"parentDelivered,omitempty"`
 }
 
 func (x *FlowgraphRun) Reset() {
@@ -1552,6 +1558,78 @@ func (x *FlowgraphRun) GetPausedBranches() []*FlowgraphPausedBranch {
 func (x *FlowgraphRun) GetClusterKey() string {
 	if x != nil {
 		return x.ClusterKey
+	}
+	return ""
+}
+
+func (x *FlowgraphRun) GetParentCallback() *FlowgraphParentCallback {
+	if x != nil {
+		return x.ParentCallback
+	}
+	return nil
+}
+
+func (x *FlowgraphRun) GetParentDelivered() bool {
+	if x != nil {
+		return x.ParentDelivered
+	}
+	return false
+}
+
+// FlowgraphParentCallback links a dynamically started child FlowgraphRun to
+// the parent Step activation that awaits its terminal outcome as a live input.
+type FlowgraphParentCallback struct {
+	unknownFields []byte
+	// ParentRunKey identifies the parent FlowgraphRun.
+	ParentRunKey string `protobuf:"bytes,1,opt,name=parent_run_key,json=parentRunKey,proto3" json:"parentRunKey,omitempty"`
+	// ParentTaskKey identifies the awaiting parent activation's Task key.
+	ParentTaskKey string `protobuf:"bytes,2,opt,name=parent_task_key,json=parentTaskKey,proto3" json:"parentTaskKey,omitempty"`
+	// ParentNodeId identifies the parent Step node ID.
+	ParentNodeId string `protobuf:"bytes,3,opt,name=parent_node_id,json=parentNodeId,proto3" json:"parentNodeId,omitempty"`
+	// ParentPort identifies the input port on the parent Step receiving the
+	// child run's outcome.
+	ParentPort string `protobuf:"bytes,4,opt,name=parent_port,json=parentPort,proto3" json:"parentPort,omitempty"`
+	// ParentKey is the parent activation's arrival key for keyed Steps.
+	ParentKey string `protobuf:"bytes,5,opt,name=parent_key,json=parentKey,proto3" json:"parentKey,omitempty"`
+}
+
+func (x *FlowgraphParentCallback) Reset() {
+	*x = FlowgraphParentCallback{}
+}
+
+func (*FlowgraphParentCallback) ProtoMessage() {}
+
+func (x *FlowgraphParentCallback) GetParentRunKey() string {
+	if x != nil {
+		return x.ParentRunKey
+	}
+	return ""
+}
+
+func (x *FlowgraphParentCallback) GetParentTaskKey() string {
+	if x != nil {
+		return x.ParentTaskKey
+	}
+	return ""
+}
+
+func (x *FlowgraphParentCallback) GetParentNodeId() string {
+	if x != nil {
+		return x.ParentNodeId
+	}
+	return ""
+}
+
+func (x *FlowgraphParentCallback) GetParentPort() string {
+	if x != nil {
+		return x.ParentPort
+	}
+	return ""
+}
+
+func (x *FlowgraphParentCallback) GetParentKey() string {
+	if x != nil {
+		return x.ParentKey
 	}
 	return ""
 }
@@ -2992,6 +3070,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.PauseReason = m.PauseReason
 	r.Standing = m.Standing
 	r.ClusterKey = m.ClusterKey
+	r.ParentDelivered = m.ParentDelivered
 	r.GraphRef = protobuf_go_lite.CloneVTValue(m.GraphRef)
 	r.Activations = protobuf_go_lite.CloneVTSlice(m.Activations)
 	r.Arrivals = protobuf_go_lite.CloneVTSlice(m.Arrivals)
@@ -2999,6 +3078,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.Cursor = protobuf_go_lite.CloneBytesMap(m.Cursor)
 	r.Placements = protobuf_go_lite.CloneVTMap(m.Placements)
 	r.PausedBranches = protobuf_go_lite.CloneVTSlice(m.PausedBranches)
+	r.ParentCallback = protobuf_go_lite.CloneVTValue(m.ParentCallback)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3006,6 +3086,26 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 }
 
 func (m *FlowgraphRun) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *FlowgraphParentCallback) CloneVT() *FlowgraphParentCallback {
+	if m == nil {
+		return (*FlowgraphParentCallback)(nil)
+	}
+	r := new(FlowgraphParentCallback)
+	r.ParentRunKey = m.ParentRunKey
+	r.ParentTaskKey = m.ParentTaskKey
+	r.ParentNodeId = m.ParentNodeId
+	r.ParentPort = m.ParentPort
+	r.ParentKey = m.ParentKey
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *FlowgraphParentCallback) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -4125,11 +4225,49 @@ func (this *FlowgraphRun) EqualVT(that *FlowgraphRun) bool {
 	if this.ClusterKey != that.ClusterKey {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.ParentCallback, that.ParentCallback) {
+		return false
+	}
+	if this.ParentDelivered != that.ParentDelivered {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *FlowgraphRun) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*FlowgraphRun)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *FlowgraphParentCallback) EqualVT(that *FlowgraphParentCallback) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ParentRunKey != that.ParentRunKey {
+		return false
+	}
+	if this.ParentTaskKey != that.ParentTaskKey {
+		return false
+	}
+	if this.ParentNodeId != that.ParentNodeId {
+		return false
+	}
+	if this.ParentPort != that.ParentPort {
+		return false
+	}
+	if this.ParentKey != that.ParentKey {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *FlowgraphParentCallback) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*FlowgraphParentCallback)
 	if !ok {
 		return false
 	}
@@ -7419,6 +7557,16 @@ func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("clusterKey")
 		s.WriteString(x.ClusterKey)
 	}
+	if x.ParentCallback != nil || s.HasField("parentCallback") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentCallback")
+		x.ParentCallback.MarshalProtoJSON(s.WithField("parentCallback"))
+	}
+	if x.ParentDelivered || s.HasField("parentDelivered") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentDelivered")
+		s.WriteBool(x.ParentDelivered)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -7555,12 +7703,96 @@ func (x *FlowgraphRun) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "cluster_key", "clusterKey":
 			s.AddField("cluster_key")
 			x.ClusterKey = s.ReadString()
+		case "parent_callback", "parentCallback":
+			if s.ReadNil() {
+				x.ParentCallback = nil
+				return
+			}
+			x.ParentCallback = &FlowgraphParentCallback{}
+			x.ParentCallback.UnmarshalProtoJSON(s.WithField("parent_callback", true))
+		case "parent_delivered", "parentDelivered":
+			s.AddField("parent_delivered")
+			x.ParentDelivered = s.ReadBool()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the FlowgraphRun from JSON.
 func (x *FlowgraphRun) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the FlowgraphParentCallback message to JSON.
+func (x *FlowgraphParentCallback) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ParentRunKey != "" || s.HasField("parentRunKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentRunKey")
+		s.WriteString(x.ParentRunKey)
+	}
+	if x.ParentTaskKey != "" || s.HasField("parentTaskKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentTaskKey")
+		s.WriteString(x.ParentTaskKey)
+	}
+	if x.ParentNodeId != "" || s.HasField("parentNodeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentNodeId")
+		s.WriteString(x.ParentNodeId)
+	}
+	if x.ParentPort != "" || s.HasField("parentPort") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentPort")
+		s.WriteString(x.ParentPort)
+	}
+	if x.ParentKey != "" || s.HasField("parentKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parentKey")
+		s.WriteString(x.ParentKey)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the FlowgraphParentCallback to JSON.
+func (x *FlowgraphParentCallback) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the FlowgraphParentCallback message from JSON.
+func (x *FlowgraphParentCallback) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "parent_run_key", "parentRunKey":
+			s.AddField("parent_run_key")
+			x.ParentRunKey = s.ReadString()
+		case "parent_task_key", "parentTaskKey":
+			s.AddField("parent_task_key")
+			x.ParentTaskKey = s.ReadString()
+		case "parent_node_id", "parentNodeId":
+			s.AddField("parent_node_id")
+			x.ParentNodeId = s.ReadString()
+		case "parent_port", "parentPort":
+			s.AddField("parent_port")
+			x.ParentPort = s.ReadString()
+		case "parent_key", "parentKey":
+			s.AddField("parent_key")
+			x.ParentKey = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the FlowgraphParentCallback from JSON.
+func (x *FlowgraphParentCallback) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -9989,6 +10221,25 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ParentDelivered {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ParentDelivered)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x88
+	}
+	if m.ParentCallback != nil {
+		size, err := m.ParentCallback.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	}
 	if len(m.ClusterKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ClusterKey)
 		i--
@@ -10127,6 +10378,63 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.FlowgraphKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FlowgraphKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FlowgraphParentCallback) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *FlowgraphParentCallback) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FlowgraphParentCallback) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ParentKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentKey)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.ParentPort) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentPort)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.ParentNodeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentNodeId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.ParentTaskKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentTaskKey)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ParentRunKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ParentRunKey)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -11353,6 +11661,26 @@ func (m *FlowgraphRun) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ClusterKey)
+	if m.ParentCallback != nil {
+		l = m.ParentCallback.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
+	n += protobuf_go_lite.SizeBoolNonZero(2, m.ParentDelivered)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *FlowgraphParentCallback) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentRunKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentTaskKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentNodeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentPort)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ParentKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -12820,10 +13148,51 @@ func (x *FlowgraphRun) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cluster_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ClusterKey)
 	}
+	if x.ParentCallback != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_callback")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ParentCallback)
+	}
+	if x.ParentDelivered != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_delivered")
+		protobuf_go_lite.TextWriteBool(&sb, x.ParentDelivered)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *FlowgraphRun) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *FlowgraphParentCallback) MarshalProtoText() string {
+	if x == nil {
+		return "FlowgraphParentCallback {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "FlowgraphParentCallback")
+	if x.ParentRunKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_run_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentRunKey)
+	}
+	if x.ParentTaskKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_task_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentTaskKey)
+	}
+	if x.ParentNodeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_node_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentNodeId)
+	}
+	if x.ParentPort != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_port")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentPort)
+	}
+	if x.ParentKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "parent_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ParentKey)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *FlowgraphParentCallback) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -15943,6 +16312,124 @@ func (m *FlowgraphRun) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ClusterKey = v
+		case 16:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentCallback", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ParentCallback == nil {
+				m.ParentCallback = &FlowgraphParentCallback{}
+			}
+			if err := m.ParentCallback.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 17:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentDelivered", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentDelivered = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *FlowgraphParentCallback) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: FlowgraphParentCallback: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: FlowgraphParentCallback: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentRunKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentRunKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentTaskKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentTaskKey = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentNodeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentNodeId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentPort", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentPort = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ParentKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ParentKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
