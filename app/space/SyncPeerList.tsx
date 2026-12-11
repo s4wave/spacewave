@@ -7,7 +7,8 @@ import { deviceName } from './device-name.js'
 
 // SyncPeerList shows this device's sync stream with each other device that
 // has synced the Space since this device started, and whether the stream still
-// runs. Peer IDs show only with the technical details.
+// runs. A device that drops is ordinary, so a disconnected row stays neutral;
+// the transport error and the IDs show only with the technical details.
 export function SyncPeerList({
   state,
   peers,
@@ -25,34 +26,66 @@ export function SyncPeerList({
           No other device has synced since this device started.
         </p>
       ) : (
-        <ul className="space-y-1" aria-label="Other devices">
+        <ul
+          className="divide-foreground/6 border-foreground/6 divide-y rounded-md border"
+          aria-label="Other devices"
+        >
           {peers.map((peer) => (
-            <li key={peer.peerId} className="space-y-0.5 text-xs">
-              <div className="flex flex-wrap justify-between gap-x-2">
-                <span className="text-foreground">
-                  {deviceName(state, peer.peerId ?? '', 'Unknown device')}
-                </span>
-                <span
-                  className={cn(
-                    peer.connected ? 'text-foreground-alt' : 'text-warning',
-                  )}
-                >
-                  {peerStatus(peer)}
-                </span>
-              </div>
-              {!peer.connected && peer.error && (
-                <p className="text-warning break-words">{peer.error}</p>
-              )}
-              {showDetails && peer.peerId && (
-                <FactList>
-                  <FactRow label="Peer ID" value={peer.peerId} />
-                </FactList>
-              )}
-            </li>
+            <SyncPeerRow
+              key={peer.peerId}
+              state={state}
+              peer={peer}
+              showDetails={showDetails}
+            />
           ))}
         </ul>
       )}
     </div>
+  )
+}
+
+// SyncPeerRow is one device: a status dot, the device's name and its
+// connection state on one line, then its error and IDs under the technical
+// details.
+function SyncPeerRow({
+  state,
+  peer,
+  showDetails,
+}: {
+  state: SpaceSharingState
+  peer: SOSyncPeer
+  showDetails: boolean
+}) {
+  const name = deviceName(state, peer.peerId ?? '', 'Unknown device')
+  return (
+    <li className="space-y-1 px-2.5 py-1.5 text-xs">
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          aria-hidden
+          className={cn(
+            'size-1.5 shrink-0 rounded-full',
+            peer.connected ? 'bg-success' : 'bg-foreground-alt/40',
+          )}
+        />
+        <span className="text-foreground min-w-0 flex-1 truncate" title={name}>
+          {name}
+        </span>
+        <span className="text-foreground-alt shrink-0 tabular-nums">
+          {peerStatus(peer)}
+        </span>
+      </div>
+      {showDetails && peer.peerId && (
+        <FactList>
+          <FactRow label="Peer ID" value={peer.peerId} />
+        </FactList>
+      )}
+      {showDetails && !peer.connected && peer.error && (
+        <p className="text-foreground-alt break-words">
+          <span className="text-foreground-alt/60">Last error: </span>
+          {peer.error}
+        </p>
+      )}
+    </li>
   )
 }
 

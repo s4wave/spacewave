@@ -263,10 +263,11 @@ describe('SpaceSyncSection', () => {
     expect(within(rows[0]).getByText(/^Connected since /)).toBeDefined()
     expect(within(rows[1]).getByText('Unknown device')).toBeDefined()
     expect(within(rows[1]).getByText(/^Disconnected since /)).toBeDefined()
-    expect(within(rows[1]).getByText('stream reset')).toBeDefined()
+    expect(screen.queryByText(/stream reset/)).toBeNull()
     expect(screen.queryByTitle(lostPeer)).toBeNull()
     fireEvent.click(screen.getByText('Show technical details'))
     expect(screen.getByTitle(lostPeer)).toBeDefined()
+    expect(screen.getByText(/stream reset/)).toBeDefined()
   })
 
   it('says when no other device has synced', () => {
