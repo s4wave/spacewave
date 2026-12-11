@@ -163,11 +163,13 @@ func TestRendezvousRevocationTeardown(t *testing.T) {
 
 	// Open an authorized Space stream from member to owner and hold it open.
 	const spaceProto = protocol.ID("test/rendezvous-revoke-stream/1")
+	streamAdmitted := make(chan error, 1)
 	streamClosed := make(chan struct{}, 1)
 	spaceHandler := &spaceHoldStreamHandler{
-		st:      ownerST,
-		spaceID: spaceID,
-		closed:  streamClosed,
+		st:       ownerST,
+		spaceID:  spaceID,
+		admitted: streamAdmitted,
+		closed:   streamClosed,
 	}
 	releaseHandler, err := ownerST.GetChildBus().AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
 		dir, ok := di.GetDirective().(link.HandleMountedStream)
@@ -190,6 +192,17 @@ func TestRendezvousRevocationTeardown(t *testing.T) {
 	}
 	defer relStream()
 	defer ms.GetStream().Close()
+
+	// Wait for the owner to admit the stream. Opening returns before the
+	// owner handles it, and revoking first would refuse it instead.
+	select {
+	case err := <-streamAdmitted:
+		if err != nil {
+			t.Fatalf("owner refused the member's Space stream: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("owner did not admit the member's Space stream")
+	}
 
 	// Remove the member from the Space and rotate SOKeyEpoch: RendezvousSet
 	// drops the old token, and Reauthorize closes the live UDP link and Space stream.
@@ -305,6 +318,8 @@ type spaceHoldStreamHandler struct {
 	st *transport.SessionTransport
 	// spaceID is the Space whose readers are admitted.
 	spaceID string
+	// admitted receives each stream's admission result.
+	admitted chan error
 	// closed receives once an admitted stream closes.
 	closed chan struct{}
 }
@@ -313,6 +328,10 @@ type spaceHoldStreamHandler struct {
 func (h *spaceHoldStreamHandler) HandleMountedStream(ctx context.Context, ms link.MountedStream) error {
 	go func() {
 		strm, err := h.st.AdmitSpaceStream(ctx, ms, h.spaceID)
+		select {
+		case h.admitted <- err:
+		default:
+		}
 		if err != nil {
 			_ = ms.GetStream().Close()
 			return
