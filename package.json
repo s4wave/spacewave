@@ -388,6 +388,7 @@
     "quickjs-wasi-reactor": "0.17.0"
   },
   "patchedDependencies": {
-    "orga@4.7.1": "patches/orga@4.7.1.patch"
+    "orga@4.7.1": "patches/orga@4.7.1.patch",
+    "@aptre/flex-layout@0.6.4": "patches/@aptre%2Fflex-layout@0.6.4.patch"
   }
 }

@@ -1,0 +1,15 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 89da259efbd3fea172cdbf8f06085beae38a313d..4cb46886c8e9c32f346f1d7b603efa85b51344b7 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -3583,8 +3583,8 @@ var useTabOverflow = (node, orientation, toolbarRef, stickyButtonsRef) => {
+     return { endPos, lastChild, nodeRect: nodeRect2, tabMargin };
+   };
+   const clampPosition = (nextPosition, endPos, lastChild, tabMargin) => {
+-    const minPosition = Math.min(0, endPos - (getFar(lastChild.getTabRect()) + tabMargin));
+-    return Math.min(0, Math.max(minPosition, nextPosition));
++    const minPosition = Math.min(0, endPos - (getFar(lastChild.getTabRect()) - position + tabMargin));
++    return Math.round(Math.min(0, Math.max(minPosition, nextPosition)));
+   };
+   const getHiddenTabs = (nodeRect2, endPos, nextPosition) => {
+     const diff = nextPosition - position;
