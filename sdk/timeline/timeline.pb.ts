@@ -127,6 +127,88 @@ export const CurveInterpolation_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * MidiMessageKind selects the MIDI channel voice message a MidiLane emits.
+ *
+ * @generated from enum s4wave.timeline.MidiMessageKind
+ */
+export enum MidiMessageKind {
+  /**
+   * MIDI_MESSAGE_KIND_UNKNOWN is the unset message kind.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * MIDI_MESSAGE_KIND_CONTROL_CHANGE emits a 7-bit control change on number.
+   */
+  CONTROL_CHANGE = 1,
+
+  /**
+   * MIDI_MESSAGE_KIND_NOTE emits note-on with the value as velocity on note
+   * number; a zero velocity releases the note.
+   */
+  NOTE = 2,
+
+  /**
+   * MIDI_MESSAGE_KIND_PITCH_BEND emits a 14-bit pitch bend; 0.5 is center.
+   */
+  PITCH_BEND = 3,
+
+  /**
+   * MIDI_MESSAGE_KIND_PROGRAM_CHANGE emits a program change; the value selects
+   * the 7-bit program.
+   */
+  PROGRAM_CHANGE = 4,
+
+  /**
+   * MIDI_MESSAGE_KIND_CHANNEL_PRESSURE emits 7-bit channel aftertouch.
+   */
+  CHANNEL_PRESSURE = 5,
+}
+
+export const MidiMessageKind_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.MidiMessageKind',
+  [
+    [0, 'MIDI_MESSAGE_KIND_UNKNOWN'],
+    [1, 'MIDI_MESSAGE_KIND_CONTROL_CHANGE'],
+    [2, 'MIDI_MESSAGE_KIND_NOTE'],
+    [3, 'MIDI_MESSAGE_KIND_PITCH_BEND'],
+    [4, 'MIDI_MESSAGE_KIND_PROGRAM_CHANGE'],
+    [5, 'MIDI_MESSAGE_KIND_CHANNEL_PRESSURE'],
+  ],
+)
+
+/**
+ * OscArgType selects the OSC 1.0 argument type carrying the curve value.
+ *
+ * @generated from enum s4wave.timeline.OscArgType
+ */
+export enum OscArgType {
+  /**
+   * OSC_ARG_TYPE_UNKNOWN defaults to OSC_ARG_TYPE_FLOAT32.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * OSC_ARG_TYPE_FLOAT32 sends the value as a big-endian float32 ("f").
+   */
+  FLOAT32 = 1,
+
+  /**
+   * OSC_ARG_TYPE_INT32 sends the rounded value as a big-endian int32 ("i").
+   */
+  INT32 = 2,
+}
+
+export const OscArgType_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.timeline.OscArgType',
+  [
+    [0, 'OSC_ARG_TYPE_UNKNOWN'],
+    [1, 'OSC_ARG_TYPE_FLOAT32'],
+    [2, 'OSC_ARG_TYPE_INT32'],
+  ],
+)
+
+/**
  * Timeline is the world-block state of a spatial timeline: its SMPTE timebase,
  * ordered segments (with optional operator gates), typed tracks carrying clips
  * and 3D motion curves, safety bounds, and optional beat markers.
@@ -451,6 +533,12 @@ export interface ControlClip {
    * Keyframes are ordered by non-decreasing offset_ns within the clip.
    */
   keyframes?: ControlKeyframe[]
+  /**
+   * Lane optionally binds the curve to a raw device-native output (a DMX512
+   * slot, a MIDI message, or an OSC address) beside the abstract 3D Spatial
+   * tracks. Unset leaves the curve an abstract named parameter.
+   */
+  lane?: ControlLane
 }
 
 export const ControlClip: MessageType<ControlClip> =
@@ -459,8 +547,120 @@ export const ControlClip: MessageType<ControlClip> =
     () => [
       [1, 'channel', 9],
       [2, 'keyframes', 11, 1, ControlKeyframe.codec],
+      [3, 'lane', 11, 0, ControlLane.codec],
     ],
   )
+
+/**
+ * ControlLane binds a control curve to one raw device-native output.
+ *
+ * @generated from message s4wave.timeline.ControlLane
+ */
+export interface ControlLane {
+  /**
+   * Target selects the device-native protocol and address.
+   *
+   * @generated from oneof s4wave.timeline.ControlLane.target
+   */
+  target?:
+    | { value?: undefined; case: undefined }
+    | { value: DmxLane; case: 'dmx' }
+    | { value: MidiLane; case: 'midi' }
+    | { value: OscLane; case: 'osc' }
+}
+
+export const ControlLane: MessageType<ControlLane> =
+  /* @__PURE__ */ createMessageType<ControlLane>(
+    's4wave.timeline.ControlLane',
+    () => [
+      [1, 'dmx', 11, 0, DmxLane.codec, 'target'],
+      [2, 'midi', 11, 0, MidiLane.codec, 'target'],
+      [3, 'osc', 11, 0, OscLane.codec, 'target'],
+    ],
+  )
+
+/**
+ * DmxLane addresses one 8-bit or 16-bit DMX512 slot. Curve values are
+ * normalized to [0, 1] and scaled to the slot resolution.
+ *
+ * @generated from message s4wave.timeline.DmxLane
+ */
+export interface DmxLane {
+  /**
+   * Universe is the sACN (E1.31) universe number, from 1 to 63999.
+   */
+  universe?: number
+  /**
+   * Address is the 1-based DMX512 start slot, from 1 to 512.
+   */
+  address?: number
+  /**
+   * Fine writes a 16-bit value: the coarse byte at address and the fine byte
+   * at address + 1.
+   */
+  fine?: boolean
+}
+
+export const DmxLane: MessageType<DmxLane> =
+  /* @__PURE__ */ createMessageType<DmxLane>('s4wave.timeline.DmxLane', () => [
+    [1, 'universe', 13],
+    [2, 'address', 13],
+    [3, 'fine', 8],
+  ])
+
+/**
+ * MidiLane addresses one MIDI channel voice message. Curve values are
+ * normalized to [0, 1] and scaled to the message resolution.
+ *
+ * @generated from message s4wave.timeline.MidiLane
+ */
+export interface MidiLane {
+  /**
+   * Channel is the 1-based MIDI channel, from 1 to 16.
+   */
+  channel?: number
+  /**
+   * Kind selects the channel voice message.
+   */
+  kind?: MidiMessageKind
+  /**
+   * Number is the controller or note number, from 0 to 127. Pitch bend,
+   * program change, and channel pressure ignore it.
+   */
+  number?: number
+}
+
+export const MidiLane: MessageType<MidiLane> =
+  /* @__PURE__ */ createMessageType<MidiLane>(
+    's4wave.timeline.MidiLane',
+    () => [
+      [1, 'channel', 13],
+      [2, 'kind', 14, 0, MidiMessageKind_Enum],
+      [3, 'number', 13],
+    ],
+  )
+
+/**
+ * OscLane addresses one OSC message. Curve values pass through unscaled.
+ *
+ * @generated from message s4wave.timeline.OscLane
+ */
+export interface OscLane {
+  /**
+   * Address is the OSC address pattern, starting with "/".
+   */
+  address?: string
+  /**
+   * ArgType selects the argument type carrying the value.
+   */
+  argType?: OscArgType
+}
+
+export const OscLane: MessageType<OscLane> =
+  /* @__PURE__ */ createMessageType<OscLane>('s4wave.timeline.OscLane', () => [
+    [1, 'address', 9],
+    [2, 'arg_type', 14, 0, OscArgType_Enum],
+  ])
 
 /**
  * SignalClip emits a discrete named cue or event payload at clip start.
@@ -559,6 +759,18 @@ export interface SpatialClip {
    * Curve is the 3D motion curve evaluated over the clip's duration.
    */
   curve?: MotionCurve3D
+  /**
+   * FollowFrameKey optionally names a live-tracked SpatialFrame the curve
+   * lands on. Over the last follow_blend_ns of the clip the evaluated position
+   * blends from the curve onto the frame's live pose, and after the clip ends
+   * it stays on that live pose until the track's next clip starts.
+   */
+  followFrameKey?: string
+  /**
+   * FollowBlendNs is the landing blend window before the clip end, in
+   * nanoseconds. Zero lands at the clip end without a blend.
+   */
+  followBlendNs?: bigint
 }
 
 export const SpatialClip: MessageType<SpatialClip> =
@@ -567,6 +779,38 @@ export const SpatialClip: MessageType<SpatialClip> =
     () => [
       [1, 'frame_key', 9],
       [2, 'curve', 11, 0, MotionCurve3D.codec],
+      [3, 'follow_frame_key', 9],
+      [4, 'follow_blend_ns', 4],
+    ],
+  )
+
+/**
+ * ColorRGB is a linear RGB color with each component in [0, 1].
+ *
+ * @generated from message s4wave.timeline.ColorRGB
+ */
+export interface ColorRGB {
+  /**
+   * R is the red component.
+   */
+  r?: number
+  /**
+   * G is the green component.
+   */
+  g?: number
+  /**
+   * B is the blue component.
+   */
+  b?: number
+}
+
+export const ColorRGB: MessageType<ColorRGB> =
+  /* @__PURE__ */ createMessageType<ColorRGB>(
+    's4wave.timeline.ColorRGB',
+    () => [
+      [1, 'r', 1],
+      [2, 'g', 1],
+      [3, 'b', 1],
     ],
   )
 

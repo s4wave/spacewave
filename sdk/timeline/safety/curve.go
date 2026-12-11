@@ -8,6 +8,7 @@ import (
 	"math"
 
 	s4wave_scene "github.com/s4wave/spacewave/sdk/scene"
+	s4wave_posetrack "github.com/s4wave/spacewave/sdk/scene/posetrack"
 	s4wave_timeline "github.com/s4wave/spacewave/sdk/timeline"
 )
 
@@ -112,6 +113,24 @@ func (q Quat) Normalize() Quat {
 	return Quat{X: q.X / n, Y: q.Y / n, Z: q.Z / n, W: q.W / n}
 }
 
+// Conjugate returns the inverse rotation of the unit quaternion q.
+func (q Quat) Conjugate() Quat {
+	return Quat{X: -q.X, Y: -q.Y, Z: -q.Z, W: q.W}
+}
+
+// Rotate returns v rotated by the unit quaternion q.
+func (q Quat) Rotate(v Vec3) Vec3 {
+	// Compute t = 2 * cross(q.xyz, v), then v + w*t + cross(q.xyz, t).
+	tx := 2 * (q.Y*v.Z - q.Z*v.Y)
+	ty := 2 * (q.Z*v.X - q.X*v.Z)
+	tz := 2 * (q.X*v.Y - q.Y*v.X)
+	return Vec3{
+		X: v.X + q.W*tx + (q.Y*tz - q.Z*ty),
+		Y: v.Y + q.W*ty + (q.Z*tx - q.X*tz),
+		Z: v.Z + q.W*tz + (q.X*ty - q.Y*tx),
+	}
+}
+
 // SlerpQuat spherically interpolates between unit quaternions a and b at
 // fraction u in [0, 1].
 func SlerpQuat(a, b Quat, u float64) Quat {
@@ -208,41 +227,113 @@ func EvaluateCurve(curve *s4wave_timeline.MotionCurve3D, offsetNs uint64) (Vec3,
 	}
 }
 
+// LivePositionFunc returns the newest live position of a tracked SpatialFrame,
+// and false when no live pose has arrived for it.
+type LivePositionFunc func(frameKey string) (Vec3, bool)
+
+// LivePositions adapts a posetrack Live registry into a LivePositionFunc.
+func LivePositions(live *s4wave_posetrack.Live) LivePositionFunc {
+	return func(frameKey string) (Vec3, bool) {
+		// Report no position until a pose with a transform has arrived.
+		pose := live.Pose(frameKey)
+		if pose.GetTransform().SizeVT() == 0 {
+			return Vec3{}, false
+		}
+		return Vec3FromProto(pose.GetTransform().GetPosition()), true
+	}
+}
+
 // EvaluateTrack evaluates a spatial Track at timeNs, returning the active
-// PoseSample and true if an active clip covers timeNs.
+// PoseSample and true if an active clip covers timeNs. Clips that follow a
+// live frame evaluate their authored curve only.
 func EvaluateTrack(trk *s4wave_timeline.Track, timeNs uint64) (PoseSample, bool) {
+	return EvaluateTrackLive(trk, timeNs, nil)
+}
+
+// EvaluateTrackLive evaluates a spatial Track at timeNs like EvaluateTrack and
+// lands clips with a follow_frame_key on that frame's live position from live:
+// the curve blends onto the live position over the clip's follow_blend_ns and
+// stays on it after the clip ends until the track's next clip starts. A nil
+// live, or a frame with no live pose, evaluates the authored curve.
+func EvaluateTrackLive(trk *s4wave_timeline.Track, timeNs uint64, live LivePositionFunc) (PoseSample, bool) {
 	// Skip non-spatial or muted tracks.
 	if trk.SizeVT() == 0 || trk.GetMuted() || trk.GetKind() != s4wave_timeline.TrackKind_TRACK_KIND_SPATIAL {
 		return PoseSample{}, false
 	}
 
-	// Find the clip covering timeNs and evaluate its 3D motion curve.
+	// Evaluate the clip covering timeNs, remembering the latest ended clip.
+	var ended *s4wave_timeline.Clip
 	for _, clip := range trk.GetClips() {
 		start := clip.GetStartNs()
 		end := start + clip.GetDurationNs()
-		if timeNs < start || timeNs > end {
+		sc := clip.GetSpatial()
+		if sc.SizeVT() == 0 || timeNs < start {
 			continue
 		}
-		sc := clip.GetSpatial()
-		if sc.SizeVT() == 0 {
+		if timeNs > end {
+			if ended == nil || end > ended.GetStartNs()+ended.GetDurationNs() {
+				ended = clip
+			}
 			continue
 		}
 		pos, orient, ok := EvaluateCurve(sc.GetCurve(), timeNs-start)
 		if !ok {
 			continue
 		}
-		frameKey := sc.GetFrameKey()
-		if frameKey == "" {
-			frameKey = trk.GetTargetObjectKey()
-		}
-		return PoseSample{
-			Position:    pos,
-			Orientation: orient,
-			ClipID:      clip.GetId(),
-			FrameKey:    frameKey,
-		}, true
+		pos = blendFollow(sc, pos, end-timeNs, live)
+		return newPoseSample(trk, clip, pos, orient), true
 	}
-	return PoseSample{}, false
+
+	// Hold the latest ended clip on its live follow frame.
+	if ended == nil || live == nil || ended.GetSpatial().GetFollowFrameKey() == "" {
+		return PoseSample{}, false
+	}
+	pos, ok := live(ended.GetSpatial().GetFollowFrameKey())
+	if !ok {
+		return PoseSample{}, false
+	}
+	_, orient, _ := EvaluateCurve(ended.GetSpatial().GetCurve(), ended.GetDurationNs())
+	return newPoseSample(trk, ended, pos, orient), true
+}
+
+// blendFollow blends the curve position pos onto the clip's live follow frame
+// over its follow_blend_ns window, where remainNs is the time left in the clip.
+func blendFollow(sc *s4wave_timeline.SpatialClip, pos Vec3, remainNs uint64, live LivePositionFunc) Vec3 {
+	// Keep the authored curve without a follow frame or its live position.
+	if live == nil || sc.GetFollowFrameKey() == "" {
+		return pos
+	}
+	livePos, ok := live(sc.GetFollowFrameKey())
+	if !ok {
+		return pos
+	}
+
+	// Weight the live position by how far the blend window has elapsed.
+	blend := sc.GetFollowBlendNs()
+	if remainNs >= blend {
+		if remainNs == 0 {
+			return livePos
+		}
+		return pos
+	}
+	w := 1 - float64(remainNs)/float64(blend)
+	return pos.Add(livePos.Sub(pos).Scale(w))
+}
+
+// newPoseSample builds the PoseSample for clip on trk, defaulting the frame
+// key to the track's target object.
+func newPoseSample(trk *s4wave_timeline.Track, clip *s4wave_timeline.Clip, pos Vec3, orient Quat) PoseSample {
+	// Fall back to the track target when the clip names no frame.
+	frameKey := clip.GetSpatial().GetFrameKey()
+	if frameKey == "" {
+		frameKey = trk.GetTargetObjectKey()
+	}
+	return PoseSample{
+		Position:    pos,
+		Orientation: orient,
+		ClipID:      clip.GetId(),
+		FrameKey:    frameKey,
+	}
 }
 
 // keyframePose extracts the Vec3 position from a MotionKeyframe3D.

@@ -177,6 +177,83 @@ message ControlClip {
   string channel = 1;
   // Keyframes are ordered by non-decreasing offset_ns within the clip.
   repeated ControlKeyframe keyframes = 2;
+  // Lane optionally binds the curve to a raw device-native output (a DMX512
+  // slot, a MIDI message, or an OSC address) beside the abstract 3D Spatial
+  // tracks. Unset leaves the curve an abstract named parameter.
+  ControlLane lane = 3;
+}
+
+// ControlLane binds a control curve to one raw device-native output.
+message ControlLane {
+  // Target selects the device-native protocol and address.
+  oneof target {
+    // Dmx writes the curve into a DMX512 universe slot.
+    DmxLane dmx = 1;
+    // Midi emits the curve as a MIDI channel message.
+    MidiLane midi = 2;
+    // Osc emits the curve as an OSC message argument.
+    OscLane osc = 3;
+  }
+}
+
+// DmxLane addresses one 8-bit or 16-bit DMX512 slot. Curve values are
+// normalized to [0, 1] and scaled to the slot resolution.
+message DmxLane {
+  // Universe is the sACN (E1.31) universe number, from 1 to 63999.
+  uint32 universe = 1;
+  // Address is the 1-based DMX512 start slot, from 1 to 512.
+  uint32 address = 2;
+  // Fine writes a 16-bit value: the coarse byte at address and the fine byte
+  // at address + 1.
+  bool fine = 3;
+}
+
+// MidiMessageKind selects the MIDI channel voice message a MidiLane emits.
+enum MidiMessageKind {
+  // MIDI_MESSAGE_KIND_UNKNOWN is the unset message kind.
+  MIDI_MESSAGE_KIND_UNKNOWN = 0;
+  // MIDI_MESSAGE_KIND_CONTROL_CHANGE emits a 7-bit control change on number.
+  MIDI_MESSAGE_KIND_CONTROL_CHANGE = 1;
+  // MIDI_MESSAGE_KIND_NOTE emits note-on with the value as velocity on note
+  // number; a zero velocity releases the note.
+  MIDI_MESSAGE_KIND_NOTE = 2;
+  // MIDI_MESSAGE_KIND_PITCH_BEND emits a 14-bit pitch bend; 0.5 is center.
+  MIDI_MESSAGE_KIND_PITCH_BEND = 3;
+  // MIDI_MESSAGE_KIND_PROGRAM_CHANGE emits a program change; the value selects
+  // the 7-bit program.
+  MIDI_MESSAGE_KIND_PROGRAM_CHANGE = 4;
+  // MIDI_MESSAGE_KIND_CHANNEL_PRESSURE emits 7-bit channel aftertouch.
+  MIDI_MESSAGE_KIND_CHANNEL_PRESSURE = 5;
+}
+
+// MidiLane addresses one MIDI channel voice message. Curve values are
+// normalized to [0, 1] and scaled to the message resolution.
+message MidiLane {
+  // Channel is the 1-based MIDI channel, from 1 to 16.
+  uint32 channel = 1;
+  // Kind selects the channel voice message.
+  MidiMessageKind kind = 2;
+  // Number is the controller or note number, from 0 to 127. Pitch bend,
+  // program change, and channel pressure ignore it.
+  uint32 number = 3;
+}
+
+// OscArgType selects the OSC 1.0 argument type carrying the curve value.
+enum OscArgType {
+  // OSC_ARG_TYPE_UNKNOWN defaults to OSC_ARG_TYPE_FLOAT32.
+  OSC_ARG_TYPE_UNKNOWN = 0;
+  // OSC_ARG_TYPE_FLOAT32 sends the value as a big-endian float32 ("f").
+  OSC_ARG_TYPE_FLOAT32 = 1;
+  // OSC_ARG_TYPE_INT32 sends the rounded value as a big-endian int32 ("i").
+  OSC_ARG_TYPE_INT32 = 2;
+}
+
+// OscLane addresses one OSC message. Curve values pass through unscaled.
+message OscLane {
+  // Address is the OSC address pattern, starting with "/".
+  string address = 1;
+  // ArgType selects the argument type carrying the value.
+  OscArgType arg_type = 2;
 }
 
 // SignalClip emits a discrete named cue or event payload at clip start.
@@ -213,6 +290,24 @@ message SpatialClip {
   string frame_key = 1;
   // Curve is the 3D motion curve evaluated over the clip's duration.
   MotionCurve3D curve = 2;
+  // FollowFrameKey optionally names a live-tracked SpatialFrame the curve
+  // lands on. Over the last follow_blend_ns of the clip the evaluated position
+  // blends from the curve onto the frame's live pose, and after the clip ends
+  // it stays on that live pose until the track's next clip starts.
+  string follow_frame_key = 3;
+  // FollowBlendNs is the landing blend window before the clip end, in
+  // nanoseconds. Zero lands at the clip end without a blend.
+  uint64 follow_blend_ns = 4;
+}
+
+// ColorRGB is a linear RGB color with each component in [0, 1].
+message ColorRGB {
+  // R is the red component.
+  double r = 1;
+  // G is the green component.
+  double g = 2;
+  // B is the blue component.
+  double b = 3;
 }
 
 // SafetyBounds constrains spatial envelopes, velocities, accelerations, and

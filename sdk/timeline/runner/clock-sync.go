@@ -237,6 +237,31 @@ func ProbeClockSync(rw io.ReadWriter, seq uint64, clock ClockFunc) (ClockSyncSam
 	return ComputeClockSyncSample(req, resp, t4)
 }
 
+// FollowClock probes the track/clock stream rw immediately and then every
+// interval, passing each completed sample to apply, until rw fails or ctx is
+// canceled. It returns the probe error, or the context error on cancel.
+func FollowClock(ctx context.Context, rw io.ReadWriter, interval time.Duration, clock ClockFunc, apply func(ClockSyncSample)) error {
+	// Pace probes on a ticker owned by this loop.
+	//gostyle:timer external
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for seq := uint64(1); ; seq++ {
+		// Probe the runner and apply the sample.
+		sample, err := ProbeClockSync(rw, seq, clock)
+		if err != nil {
+			return err
+		}
+		apply(sample)
+
+		// Wait for the next probe or cancellation.
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-ticker.C:
+		}
+	}
+}
+
 // NewBifrostStreamHandler returns a Bifrost stream handler that serves RTT
 // clock sync probes for run on each incoming stream.
 func NewBifrostStreamHandler(run *TimelineRun, clock ClockFunc) func(ctx context.Context, strm stream.Stream) {

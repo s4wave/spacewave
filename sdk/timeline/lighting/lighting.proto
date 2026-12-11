@@ -1,0 +1,100 @@
+syntax = "proto3";
+package s4wave.timeline.lighting;
+
+import "github.com/s4wave/spacewave/sdk/timeline/timeline.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline/lighting;s4wave_timeline_lighting";
+
+// TrackInput identifies an upstream Bifrost track stream connected to a
+// spatial-lighting input port (track/clock or track/pose).
+message TrackInput {
+  // RemotePeerId is the peer ID of the Device serving the upstream port.
+  string remote_peer_id = 1;
+  // ProtocolId is the Bifrost protocol ID of the upstream port.
+  string protocol_id = 2;
+}
+
+// FixtureProfile maps a moving-head fixture's pan, tilt, dimmer, and RGB
+// attributes onto DMX512 slots. Channel fields are 1-based offsets from the
+// patch address; zero omits the attribute. At pan 0 and tilt 0 the beam
+// points along the fixture frame's -Z axis, pan turns about +Y, and tilt
+// raises the beam toward +Y.
+message FixtureProfile {
+  // PanRangeDeg is the full pan travel in degrees, centered on pan 0.
+  double pan_range_deg = 1;
+  // TiltRangeDeg is the full tilt travel in degrees, centered on tilt 0.
+  double tilt_range_deg = 2;
+  // PanChannel is the pan coarse slot offset.
+  uint32 pan_channel = 3;
+  // PanFineChannel is the pan fine slot offset.
+  uint32 pan_fine_channel = 4;
+  // TiltChannel is the tilt coarse slot offset.
+  uint32 tilt_channel = 5;
+  // TiltFineChannel is the tilt fine slot offset.
+  uint32 tilt_fine_channel = 6;
+  // DimmerChannel is the intensity slot offset.
+  uint32 dimmer_channel = 7;
+  // RedChannel is the red slot offset.
+  uint32 red_channel = 8;
+  // GreenChannel is the green slot offset.
+  uint32 green_channel = 9;
+  // BlueChannel is the blue slot offset.
+  uint32 blue_channel = 10;
+}
+
+// FixturePatch places one moving-head fixture on its SpatialFrame and DMX512
+// address, and binds it to the spatial track it lights.
+message FixturePatch {
+  // FrameKey is the fixture's SpatialFrame World key.
+  string frame_key = 1;
+  // Universe is the sACN (E1.31) universe, from 1 to 63999.
+  uint32 universe = 2;
+  // Address is the 1-based DMX512 start slot.
+  uint32 address = 3;
+  // Profile maps the fixture's attributes to slots. Unset uses the 8-slot
+  // default moving-head profile.
+  FixtureProfile profile = 4;
+  // TrackId selects the spatial Track the fixture aims at.
+  string track_id = 5;
+  // Color is the beam color. Unset defaults to white.
+  .s4wave.timeline.ColorRGB color = 6;
+  // Intensity scales the dimmer. Zero defaults to 1.
+  double intensity = 7;
+}
+
+// Patch is the ordered list of fixtures one spatial-lighting node drives.
+message Patch {
+  // Fixtures are the patched fixtures.
+  repeated FixturePatch fixtures = 1;
+}
+
+// Config configures a spatial-lighting Flowgraph node that aims fixture
+// SpatialFrames at Timeline spatial tracks and emits sACN (E1.31) DMX512.
+message Config {
+  // EngineId is the World engine holding the Timeline object.
+  string engine_id = 1;
+  // TimelineKey is the World object key of the lit Timeline.
+  string timeline_key = 2;
+  // FlowgraphKey is the Flowgraph object holding this node.
+  string flowgraph_key = 3;
+  // NodeId is the node's ID within the Flowgraph.
+  string node_id = 4;
+  // LocalPeerId is the peer ID of the Device running the node.
+  string local_peer_id = 5;
+  // Patch lists the driven fixtures.
+  Patch patch = 6;
+  // ClockInput is the track/clock input connected to the clock port.
+  TrackInput clock_input = 7;
+  // PoseInput is the track/pose input carrying live SpatialFrame poses.
+  TrackInput pose_input = 8;
+  // Destination is the sACN UDP destination host:port. Empty sends each
+  // universe to its E1.31 multicast group on port 5568.
+  string destination = 9;
+  // SourceName is the E1.31 source name. Empty defaults to "spacewave".
+  string source_name = 10;
+  // Priority is the E1.31 priority, from 1 to 200. Zero defaults to 100.
+  uint32 priority = 11;
+  // RefreshIntervalMs is the keep-alive refresh period in ms. Zero defaults
+  // to 25 ms (40 Hz).
+  uint64 refresh_interval_ms = 12;
+}

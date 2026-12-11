@@ -357,6 +357,44 @@
         }
       }
     },
+    "7bc9bc6efce7237ad7a7965da27905a001dedfa56a8ace827736b97f4de433c4": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/sdk/timeline": {
+          "hash": "736f0213ff9ea1c7e5d4726fdbca16aeb3ee1265fa1a449e6349f65b26a49d82",
+          "generatedFiles": [
+            "sdk/timeline/timeline.pb.go",
+            "sdk/timeline/timeline.pb.ts",
+            "sdk/timeline/timeline_typeid.pb.go",
+            "sdk/timeline/timeline_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/timeline.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/displaywall": {
+          "hash": "76235c5ebd1c743208eb1d24f2385919b15af2fdfe4cf19f1e31d4e2ea83b81b",
+          "generatedFiles": [
+            "sdk/timeline/displaywall/displaywall.pb.go",
+            "sdk/timeline/displaywall/displaywall.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/displaywall/displaywall.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/lighting": {
+          "hash": "c910885c9a0febb628d5ece9aeb91c1974db7690c5a3f36a76fbc030f989c63f",
+          "generatedFiles": [
+            "sdk/timeline/lighting/lighting.pb.go",
+            "sdk/timeline/lighting/lighting.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/lighting/lighting.proto"
+          ]
+        }
+      }
+    },
     "83714e81bc6b1451d16234e8a72aa8f7b7cd2e633b2cf26be629ed5ce9e3edc9": {
       "protocFlagsHash": "5ccaa377e861277b2e03a408dda66bff27fde27f8a320cddddc15a1741d521e0",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -5252,7 +5290,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline": {
-          "hash": "b011d35600975d9a94a339fca1644a94fc38a2ad8ea4436c08ef0f79e19a3095",
+          "hash": "736f0213ff9ea1c7e5d4726fdbca16aeb3ee1265fa1a449e6349f65b26a49d82",
           "generatedFiles": [
             "sdk/timeline/timeline.pb.go",
             "sdk/timeline/timeline.pb.ts",
@@ -5261,6 +5299,16 @@
           ],
           "protoFiles": [
             "sdk/timeline/timeline.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/displaywall": {
+          "hash": "76235c5ebd1c743208eb1d24f2385919b15af2fdfe4cf19f1e31d4e2ea83b81b",
+          "generatedFiles": [
+            "sdk/timeline/displaywall/displaywall.pb.go",
+            "sdk/timeline/displaywall/displaywall.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/displaywall/displaywall.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/dronefollower": {
@@ -5281,6 +5329,16 @@
           ],
           "protoFiles": [
             "sdk/timeline/dronesim/dronesim.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/timeline/lighting": {
+          "hash": "c910885c9a0febb628d5ece9aeb91c1974db7690c5a3f36a76fbc030f989c63f",
+          "generatedFiles": [
+            "sdk/timeline/lighting/lighting.pb.go",
+            "sdk/timeline/lighting/lighting.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/timeline/lighting/lighting.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/timeline/runner": {

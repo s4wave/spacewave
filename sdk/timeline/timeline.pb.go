@@ -154,6 +154,100 @@ func (x CurveInterpolation) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// MidiMessageKind selects the MIDI channel voice message a MidiLane emits.
+type MidiMessageKind int32
+
+const (
+	// MIDI_MESSAGE_KIND_UNKNOWN is the unset message kind.
+	MidiMessageKind_MIDI_MESSAGE_KIND_UNKNOWN MidiMessageKind = 0
+	// MIDI_MESSAGE_KIND_CONTROL_CHANGE emits a 7-bit control change on number.
+	MidiMessageKind_MIDI_MESSAGE_KIND_CONTROL_CHANGE MidiMessageKind = 1
+	// MIDI_MESSAGE_KIND_NOTE emits note-on with the value as velocity on note
+	// number; a zero velocity releases the note.
+	MidiMessageKind_MIDI_MESSAGE_KIND_NOTE MidiMessageKind = 2
+	// MIDI_MESSAGE_KIND_PITCH_BEND emits a 14-bit pitch bend; 0.5 is center.
+	MidiMessageKind_MIDI_MESSAGE_KIND_PITCH_BEND MidiMessageKind = 3
+	// MIDI_MESSAGE_KIND_PROGRAM_CHANGE emits a program change; the value selects
+	// the 7-bit program.
+	MidiMessageKind_MIDI_MESSAGE_KIND_PROGRAM_CHANGE MidiMessageKind = 4
+	// MIDI_MESSAGE_KIND_CHANNEL_PRESSURE emits 7-bit channel aftertouch.
+	MidiMessageKind_MIDI_MESSAGE_KIND_CHANNEL_PRESSURE MidiMessageKind = 5
+)
+
+// Enum value maps for MidiMessageKind.
+var (
+	MidiMessageKind_name = map[int32]string{
+		0: "MIDI_MESSAGE_KIND_UNKNOWN",
+		1: "MIDI_MESSAGE_KIND_CONTROL_CHANGE",
+		2: "MIDI_MESSAGE_KIND_NOTE",
+		3: "MIDI_MESSAGE_KIND_PITCH_BEND",
+		4: "MIDI_MESSAGE_KIND_PROGRAM_CHANGE",
+		5: "MIDI_MESSAGE_KIND_CHANNEL_PRESSURE",
+	}
+	MidiMessageKind_value = map[string]int32{
+		"MIDI_MESSAGE_KIND_UNKNOWN":          0,
+		"MIDI_MESSAGE_KIND_CONTROL_CHANGE":   1,
+		"MIDI_MESSAGE_KIND_NOTE":             2,
+		"MIDI_MESSAGE_KIND_PITCH_BEND":       3,
+		"MIDI_MESSAGE_KIND_PROGRAM_CHANGE":   4,
+		"MIDI_MESSAGE_KIND_CHANNEL_PRESSURE": 5,
+	}
+)
+
+func (x MidiMessageKind) Enum() *MidiMessageKind {
+	p := new(MidiMessageKind)
+	*p = x
+	return p
+}
+
+func (x MidiMessageKind) String() string {
+	name, valid := MidiMessageKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// OscArgType selects the OSC 1.0 argument type carrying the curve value.
+type OscArgType int32
+
+const (
+	// OSC_ARG_TYPE_UNKNOWN defaults to OSC_ARG_TYPE_FLOAT32.
+	OscArgType_OSC_ARG_TYPE_UNKNOWN OscArgType = 0
+	// OSC_ARG_TYPE_FLOAT32 sends the value as a big-endian float32 ("f").
+	OscArgType_OSC_ARG_TYPE_FLOAT32 OscArgType = 1
+	// OSC_ARG_TYPE_INT32 sends the rounded value as a big-endian int32 ("i").
+	OscArgType_OSC_ARG_TYPE_INT32 OscArgType = 2
+)
+
+// Enum value maps for OscArgType.
+var (
+	OscArgType_name = map[int32]string{
+		0: "OSC_ARG_TYPE_UNKNOWN",
+		1: "OSC_ARG_TYPE_FLOAT32",
+		2: "OSC_ARG_TYPE_INT32",
+	}
+	OscArgType_value = map[string]int32{
+		"OSC_ARG_TYPE_UNKNOWN": 0,
+		"OSC_ARG_TYPE_FLOAT32": 1,
+		"OSC_ARG_TYPE_INT32":   2,
+	}
+)
+
+func (x OscArgType) Enum() *OscArgType {
+	p := new(OscArgType)
+	*p = x
+	return p
+}
+
+func (x OscArgType) String() string {
+	name, valid := OscArgType_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // Timeline is the world-block state of a spatial timeline: its SMPTE timebase,
 // ordered segments (with optional operator gates), typed tracks carrying clips
 // and 3D motion curves, safety bounds, and optional beat markers.
@@ -663,6 +757,10 @@ type ControlClip struct {
 	Channel string `protobuf:"bytes,1,opt,name=channel,proto3" json:"channel,omitempty"`
 	// Keyframes are ordered by non-decreasing offset_ns within the clip.
 	Keyframes []*ControlKeyframe `protobuf:"bytes,2,rep,name=keyframes,proto3" json:"keyframes,omitempty"`
+	// Lane optionally binds the curve to a raw device-native output (a DMX512
+	// slot, a MIDI message, or an OSC address) beside the abstract 3D Spatial
+	// tracks. Unset leaves the curve an abstract named parameter.
+	Lane *ControlLane `protobuf:"bytes,3,opt,name=lane,proto3" json:"lane,omitempty"`
 }
 
 func (x *ControlClip) Reset() {
@@ -683,6 +781,193 @@ func (x *ControlClip) GetKeyframes() []*ControlKeyframe {
 		return x.Keyframes
 	}
 	return nil
+}
+
+func (x *ControlClip) GetLane() *ControlLane {
+	if x != nil {
+		return x.Lane
+	}
+	return nil
+}
+
+// ControlLane binds a control curve to one raw device-native output.
+type ControlLane struct {
+	unknownFields []byte
+	// Target selects the device-native protocol and address.
+	//
+	// Types that are assignable to Target:
+	//	*ControlLane_Dmx
+	//	*ControlLane_Midi
+	//	*ControlLane_Osc
+	Target isControlLane_Target `protobuf_oneof:"target"`
+}
+
+func (x *ControlLane) Reset() {
+	*x = ControlLane{}
+}
+
+func (*ControlLane) ProtoMessage() {}
+
+func (m *ControlLane) GetTarget() isControlLane_Target {
+	if m != nil {
+		return m.Target
+	}
+	return nil
+}
+
+func (x *ControlLane) GetDmx() *DmxLane {
+	if x, ok := x.GetTarget().(*ControlLane_Dmx); ok {
+		return x.Dmx
+	}
+	return nil
+}
+
+func (x *ControlLane) GetMidi() *MidiLane {
+	if x, ok := x.GetTarget().(*ControlLane_Midi); ok {
+		return x.Midi
+	}
+	return nil
+}
+
+func (x *ControlLane) GetOsc() *OscLane {
+	if x, ok := x.GetTarget().(*ControlLane_Osc); ok {
+		return x.Osc
+	}
+	return nil
+}
+
+type isControlLane_Target interface {
+	isControlLane_Target()
+}
+
+type ControlLane_Dmx struct {
+	// Dmx writes the curve into a DMX512 universe slot.
+	Dmx *DmxLane `protobuf:"bytes,1,opt,name=dmx,proto3,oneof"`
+}
+
+type ControlLane_Midi struct {
+	// Midi emits the curve as a MIDI channel message.
+	Midi *MidiLane `protobuf:"bytes,2,opt,name=midi,proto3,oneof"`
+}
+
+type ControlLane_Osc struct {
+	// Osc emits the curve as an OSC message argument.
+	Osc *OscLane `protobuf:"bytes,3,opt,name=osc,proto3,oneof"`
+}
+
+func (*ControlLane_Dmx) isControlLane_Target() {}
+
+func (*ControlLane_Midi) isControlLane_Target() {}
+
+func (*ControlLane_Osc) isControlLane_Target() {}
+
+// DmxLane addresses one 8-bit or 16-bit DMX512 slot. Curve values are
+// normalized to [0, 1] and scaled to the slot resolution.
+type DmxLane struct {
+	unknownFields []byte
+	// Universe is the sACN (E1.31) universe number, from 1 to 63999.
+	Universe uint32 `protobuf:"varint,1,opt,name=universe,proto3" json:"universe,omitempty"`
+	// Address is the 1-based DMX512 start slot, from 1 to 512.
+	Address uint32 `protobuf:"varint,2,opt,name=address,proto3" json:"address,omitempty"`
+	// Fine writes a 16-bit value: the coarse byte at address and the fine byte
+	// at address + 1.
+	Fine bool `protobuf:"varint,3,opt,name=fine,proto3" json:"fine,omitempty"`
+}
+
+func (x *DmxLane) Reset() {
+	*x = DmxLane{}
+}
+
+func (*DmxLane) ProtoMessage() {}
+
+func (x *DmxLane) GetUniverse() uint32 {
+	if x != nil {
+		return x.Universe
+	}
+	return 0
+}
+
+func (x *DmxLane) GetAddress() uint32 {
+	if x != nil {
+		return x.Address
+	}
+	return 0
+}
+
+func (x *DmxLane) GetFine() bool {
+	if x != nil {
+		return x.Fine
+	}
+	return false
+}
+
+// MidiLane addresses one MIDI channel voice message. Curve values are
+// normalized to [0, 1] and scaled to the message resolution.
+type MidiLane struct {
+	unknownFields []byte
+	// Channel is the 1-based MIDI channel, from 1 to 16.
+	Channel uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	// Kind selects the channel voice message.
+	Kind MidiMessageKind `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// Number is the controller or note number, from 0 to 127. Pitch bend,
+	// program change, and channel pressure ignore it.
+	Number uint32 `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+}
+
+func (x *MidiLane) Reset() {
+	*x = MidiLane{}
+}
+
+func (*MidiLane) ProtoMessage() {}
+
+func (x *MidiLane) GetChannel() uint32 {
+	if x != nil {
+		return x.Channel
+	}
+	return 0
+}
+
+func (x *MidiLane) GetKind() MidiMessageKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MidiMessageKind_MIDI_MESSAGE_KIND_UNKNOWN
+}
+
+func (x *MidiLane) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+// OscLane addresses one OSC message. Curve values pass through unscaled.
+type OscLane struct {
+	unknownFields []byte
+	// Address is the OSC address pattern, starting with "/".
+	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	// ArgType selects the argument type carrying the value.
+	ArgType OscArgType `protobuf:"varint,2,opt,name=arg_type,json=argType,proto3" json:"argType,omitempty"`
+}
+
+func (x *OscLane) Reset() {
+	*x = OscLane{}
+}
+
+func (*OscLane) ProtoMessage() {}
+
+func (x *OscLane) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *OscLane) GetArgType() OscArgType {
+	if x != nil {
+		return x.ArgType
+	}
+	return OscArgType_OSC_ARG_TYPE_UNKNOWN
 }
 
 // SignalClip emits a discrete named cue or event payload at clip start.
@@ -797,6 +1082,14 @@ type SpatialClip struct {
 	FrameKey string `protobuf:"bytes,1,opt,name=frame_key,json=frameKey,proto3" json:"frameKey,omitempty"`
 	// Curve is the 3D motion curve evaluated over the clip's duration.
 	Curve *MotionCurve3D `protobuf:"bytes,2,opt,name=curve,proto3" json:"curve,omitempty"`
+	// FollowFrameKey optionally names a live-tracked SpatialFrame the curve
+	// lands on. Over the last follow_blend_ns of the clip the evaluated position
+	// blends from the curve onto the frame's live pose, and after the clip ends
+	// it stays on that live pose until the track's next clip starts.
+	FollowFrameKey string `protobuf:"bytes,3,opt,name=follow_frame_key,json=followFrameKey,proto3" json:"followFrameKey,omitempty"`
+	// FollowBlendNs is the landing blend window before the clip end, in
+	// nanoseconds. Zero lands at the clip end without a blend.
+	FollowBlendNs uint64 `protobuf:"varint,4,opt,name=follow_blend_ns,json=followBlendNs,proto3" json:"followBlendNs,omitempty"`
 }
 
 func (x *SpatialClip) Reset() {
@@ -817,6 +1110,58 @@ func (x *SpatialClip) GetCurve() *MotionCurve3D {
 		return x.Curve
 	}
 	return nil
+}
+
+func (x *SpatialClip) GetFollowFrameKey() string {
+	if x != nil {
+		return x.FollowFrameKey
+	}
+	return ""
+}
+
+func (x *SpatialClip) GetFollowBlendNs() uint64 {
+	if x != nil {
+		return x.FollowBlendNs
+	}
+	return 0
+}
+
+// ColorRGB is a linear RGB color with each component in [0, 1].
+type ColorRGB struct {
+	unknownFields []byte
+	// R is the red component.
+	R float64 `protobuf:"fixed64,1,opt,name=r,proto3" json:"r,omitempty"`
+	// G is the green component.
+	G float64 `protobuf:"fixed64,2,opt,name=g,proto3" json:"g,omitempty"`
+	// B is the blue component.
+	B float64 `protobuf:"fixed64,3,opt,name=b,proto3" json:"b,omitempty"`
+}
+
+func (x *ColorRGB) Reset() {
+	*x = ColorRGB{}
+}
+
+func (*ColorRGB) ProtoMessage() {}
+
+func (x *ColorRGB) GetR() float64 {
+	if x != nil {
+		return x.R
+	}
+	return 0
+}
+
+func (x *ColorRGB) GetG() float64 {
+	if x != nil {
+		return x.G
+	}
+	return 0
+}
+
+func (x *ColorRGB) GetB() float64 {
+	if x != nil {
+		return x.B
+	}
+	return 0
 }
 
 // SafetyBounds constrains spatial envelopes, velocities, accelerations, and
@@ -1527,6 +1872,7 @@ func (m *ControlClip) CloneVT() *ControlClip {
 	r := new(ControlClip)
 	r.Channel = m.Channel
 	r.Keyframes = protobuf_go_lite.CloneVTSlice(m.Keyframes)
+	r.Lane = protobuf_go_lite.CloneVTValue(m.Lane)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1534,6 +1880,116 @@ func (m *ControlClip) CloneVT() *ControlClip {
 }
 
 func (m *ControlClip) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ControlLane) CloneVT() *ControlLane {
+	if m == nil {
+		return (*ControlLane)(nil)
+	}
+	r := new(ControlLane)
+	if m.Target != nil {
+		r.Target = m.Target.(interface{ CloneOneofVT() isControlLane_Target }).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ControlLane) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ControlLane_Dmx) CloneVT() *ControlLane_Dmx {
+	if m == nil {
+		return (*ControlLane_Dmx)(nil)
+	}
+	r := new(ControlLane_Dmx)
+	r.Dmx = protobuf_go_lite.CloneVTValue(m.Dmx)
+	return r
+}
+
+func (m *ControlLane_Dmx) CloneOneofVT() isControlLane_Target {
+	return m.CloneVT()
+}
+
+func (m *ControlLane_Midi) CloneVT() *ControlLane_Midi {
+	if m == nil {
+		return (*ControlLane_Midi)(nil)
+	}
+	r := new(ControlLane_Midi)
+	r.Midi = protobuf_go_lite.CloneVTValue(m.Midi)
+	return r
+}
+
+func (m *ControlLane_Midi) CloneOneofVT() isControlLane_Target {
+	return m.CloneVT()
+}
+
+func (m *ControlLane_Osc) CloneVT() *ControlLane_Osc {
+	if m == nil {
+		return (*ControlLane_Osc)(nil)
+	}
+	r := new(ControlLane_Osc)
+	r.Osc = protobuf_go_lite.CloneVTValue(m.Osc)
+	return r
+}
+
+func (m *ControlLane_Osc) CloneOneofVT() isControlLane_Target {
+	return m.CloneVT()
+}
+
+func (m *DmxLane) CloneVT() *DmxLane {
+	if m == nil {
+		return (*DmxLane)(nil)
+	}
+	r := new(DmxLane)
+	r.Universe = m.Universe
+	r.Address = m.Address
+	r.Fine = m.Fine
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DmxLane) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *MidiLane) CloneVT() *MidiLane {
+	if m == nil {
+		return (*MidiLane)(nil)
+	}
+	r := new(MidiLane)
+	r.Channel = m.Channel
+	r.Kind = m.Kind
+	r.Number = m.Number
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *MidiLane) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *OscLane) CloneVT() *OscLane {
+	if m == nil {
+		return (*OscLane)(nil)
+	}
+	r := new(OscLane)
+	r.Address = m.Address
+	r.ArgType = m.ArgType
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *OscLane) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1596,6 +2052,8 @@ func (m *SpatialClip) CloneVT() *SpatialClip {
 	}
 	r := new(SpatialClip)
 	r.FrameKey = m.FrameKey
+	r.FollowFrameKey = m.FollowFrameKey
+	r.FollowBlendNs = m.FollowBlendNs
 	r.Curve = protobuf_go_lite.CloneVTValue(m.Curve)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -1604,6 +2062,24 @@ func (m *SpatialClip) CloneVT() *SpatialClip {
 }
 
 func (m *SpatialClip) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ColorRGB) CloneVT() *ColorRGB {
+	if m == nil {
+		return (*ColorRGB)(nil)
+	}
+	r := new(ColorRGB)
+	r.R = m.R
+	r.G = m.G
+	r.B = m.B
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ColorRGB) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2137,11 +2613,169 @@ func (this *ControlClip) EqualVT(that *ControlClip) bool {
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Keyframes, that.Keyframes, func() *ControlKeyframe { return &ControlKeyframe{} }) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.Lane, that.Lane) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *ControlClip) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ControlClip)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ControlLane) EqualVT(that *ControlLane) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Target == nil && that.Target != nil {
+		return false
+	} else if this.Target != nil {
+		if that.Target == nil {
+			return false
+		}
+		if !this.Target.(interface {
+			EqualVT(isControlLane_Target) bool
+		}).EqualVT(that.Target) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ControlLane) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ControlLane)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ControlLane_Dmx) EqualVT(thatIface isControlLane_Target) bool {
+	that, ok := thatIface.(*ControlLane_Dmx)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Dmx, that.Dmx, func() *DmxLane { return &DmxLane{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *ControlLane_Midi) EqualVT(thatIface isControlLane_Target) bool {
+	that, ok := thatIface.(*ControlLane_Midi)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Midi, that.Midi, func() *MidiLane { return &MidiLane{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *ControlLane_Osc) EqualVT(thatIface isControlLane_Target) bool {
+	that, ok := thatIface.(*ControlLane_Osc)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Osc, that.Osc, func() *OscLane { return &OscLane{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *DmxLane) EqualVT(that *DmxLane) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Universe != that.Universe {
+		return false
+	}
+	if this.Address != that.Address {
+		return false
+	}
+	if this.Fine != that.Fine {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DmxLane) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DmxLane)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *MidiLane) EqualVT(that *MidiLane) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Channel != that.Channel {
+		return false
+	}
+	if this.Kind != that.Kind {
+		return false
+	}
+	if this.Number != that.Number {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *MidiLane) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*MidiLane)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *OscLane) EqualVT(that *OscLane) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Address != that.Address {
+		return false
+	}
+	if this.ArgType != that.ArgType {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *OscLane) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*OscLane)
 	if !ok {
 		return false
 	}
@@ -2235,11 +2869,43 @@ func (this *SpatialClip) EqualVT(that *SpatialClip) bool {
 	if !protobuf_go_lite.IsEqualVT(this.Curve, that.Curve) {
 		return false
 	}
+	if this.FollowFrameKey != that.FollowFrameKey {
+		return false
+	}
+	if this.FollowBlendNs != that.FollowBlendNs {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SpatialClip) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SpatialClip)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ColorRGB) EqualVT(that *ColorRGB) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.R != that.R {
+		return false
+	}
+	if this.G != that.G {
+		return false
+	}
+	if this.B != that.B {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ColorRGB) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ColorRGB)
 	if !ok {
 		return false
 	}
@@ -2676,6 +3342,86 @@ func (x *CurveInterpolation) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the CurveInterpolation from JSON.
 func (x *CurveInterpolation) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the MidiMessageKind to JSON.
+func (x MidiMessageKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), MidiMessageKind_name)
+}
+
+// MarshalText marshals the MidiMessageKind to text.
+func (x MidiMessageKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), MidiMessageKind_name)), nil
+}
+
+// MarshalJSON marshals the MidiMessageKind to JSON.
+func (x MidiMessageKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the MidiMessageKind from JSON.
+func (x *MidiMessageKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(MidiMessageKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read MidiMessageKind enum: %v", err)
+		return
+	}
+	*x = MidiMessageKind(v)
+}
+
+// UnmarshalText unmarshals the MidiMessageKind from text.
+func (x *MidiMessageKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), MidiMessageKind_value)
+	if err != nil {
+		return err
+	}
+	*x = MidiMessageKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the MidiMessageKind from JSON.
+func (x *MidiMessageKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the OscArgType to JSON.
+func (x OscArgType) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), OscArgType_name)
+}
+
+// MarshalText marshals the OscArgType to text.
+func (x OscArgType) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), OscArgType_name)), nil
+}
+
+// MarshalJSON marshals the OscArgType to JSON.
+func (x OscArgType) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the OscArgType from JSON.
+func (x *OscArgType) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(OscArgType_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read OscArgType enum: %v", err)
+		return
+	}
+	*x = OscArgType(v)
+}
+
+// UnmarshalText unmarshals the OscArgType from text.
+func (x *OscArgType) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), OscArgType_value)
+	if err != nil {
+		return err
+	}
+	*x = OscArgType(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the OscArgType from JSON.
+func (x *OscArgType) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -3401,6 +4147,11 @@ func (x *ControlClip) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.Lane != nil || s.HasField("lane") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("lane")
+		x.Lane.MarshalProtoJSON(s.WithField("lane"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3439,12 +4190,262 @@ func (x *ControlClip) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Keyframes = append(x.Keyframes, v)
 			})
+		case "lane":
+			if s.ReadNil() {
+				x.Lane = nil
+				return
+			}
+			x.Lane = &ControlLane{}
+			x.Lane.UnmarshalProtoJSON(s.WithField("lane", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the ControlClip from JSON.
 func (x *ControlClip) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ControlLane message to JSON.
+func (x *ControlLane) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Target != nil {
+		switch ov := x.Target.(type) {
+		case *ControlLane_Dmx:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("dmx")
+			ov.Dmx.MarshalProtoJSON(s.WithField("dmx"))
+		case *ControlLane_Midi:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("midi")
+			ov.Midi.MarshalProtoJSON(s.WithField("midi"))
+		case *ControlLane_Osc:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("osc")
+			ov.Osc.MarshalProtoJSON(s.WithField("osc"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ControlLane to JSON.
+func (x *ControlLane) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ControlLane message from JSON.
+func (x *ControlLane) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "dmx":
+			ov := &ControlLane_Dmx{}
+			x.Target = ov
+			if s.ReadNil() {
+				ov.Dmx = nil
+				return
+			}
+			ov.Dmx = &DmxLane{}
+			ov.Dmx.UnmarshalProtoJSON(s.WithField("dmx", true))
+		case "midi":
+			ov := &ControlLane_Midi{}
+			x.Target = ov
+			if s.ReadNil() {
+				ov.Midi = nil
+				return
+			}
+			ov.Midi = &MidiLane{}
+			ov.Midi.UnmarshalProtoJSON(s.WithField("midi", true))
+		case "osc":
+			ov := &ControlLane_Osc{}
+			x.Target = ov
+			if s.ReadNil() {
+				ov.Osc = nil
+				return
+			}
+			ov.Osc = &OscLane{}
+			ov.Osc.UnmarshalProtoJSON(s.WithField("osc", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ControlLane from JSON.
+func (x *ControlLane) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DmxLane message to JSON.
+func (x *DmxLane) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Universe != 0 || s.HasField("universe") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("universe")
+		s.WriteUint32(x.Universe)
+	}
+	if x.Address != 0 || s.HasField("address") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("address")
+		s.WriteUint32(x.Address)
+	}
+	if x.Fine || s.HasField("fine") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("fine")
+		s.WriteBool(x.Fine)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DmxLane to JSON.
+func (x *DmxLane) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DmxLane message from JSON.
+func (x *DmxLane) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "universe":
+			s.AddField("universe")
+			x.Universe = s.ReadUint32()
+		case "address":
+			s.AddField("address")
+			x.Address = s.ReadUint32()
+		case "fine":
+			s.AddField("fine")
+			x.Fine = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DmxLane from JSON.
+func (x *DmxLane) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the MidiLane message to JSON.
+func (x *MidiLane) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Channel != 0 || s.HasField("channel") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("channel")
+		s.WriteUint32(x.Channel)
+	}
+	if x.Kind != 0 || s.HasField("kind") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kind")
+		x.Kind.MarshalProtoJSON(s)
+	}
+	if x.Number != 0 || s.HasField("number") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("number")
+		s.WriteUint32(x.Number)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the MidiLane to JSON.
+func (x *MidiLane) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the MidiLane message from JSON.
+func (x *MidiLane) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "channel":
+			s.AddField("channel")
+			x.Channel = s.ReadUint32()
+		case "kind":
+			s.AddField("kind")
+			x.Kind.UnmarshalProtoJSON(s)
+		case "number":
+			s.AddField("number")
+			x.Number = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the MidiLane from JSON.
+func (x *MidiLane) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the OscLane message to JSON.
+func (x *OscLane) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Address != "" || s.HasField("address") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("address")
+		s.WriteString(x.Address)
+	}
+	if x.ArgType != 0 || s.HasField("argType") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("argType")
+		x.ArgType.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the OscLane to JSON.
+func (x *OscLane) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the OscLane message from JSON.
+func (x *OscLane) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "address":
+			s.AddField("address")
+			x.Address = s.ReadString()
+		case "arg_type", "argType":
+			s.AddField("arg_type")
+			x.ArgType.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the OscLane from JSON.
+func (x *OscLane) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -3665,6 +4666,16 @@ func (x *SpatialClip) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("curve")
 		x.Curve.MarshalProtoJSON(s.WithField("curve"))
 	}
+	if x.FollowFrameKey != "" || s.HasField("followFrameKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("followFrameKey")
+		s.WriteString(x.FollowFrameKey)
+	}
+	if x.FollowBlendNs != 0 || s.HasField("followBlendNs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("followBlendNs")
+		s.WriteUint64(x.FollowBlendNs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3692,12 +4703,76 @@ func (x *SpatialClip) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Curve = &MotionCurve3D{}
 			x.Curve.UnmarshalProtoJSON(s.WithField("curve", true))
+		case "follow_frame_key", "followFrameKey":
+			s.AddField("follow_frame_key")
+			x.FollowFrameKey = s.ReadString()
+		case "follow_blend_ns", "followBlendNs":
+			s.AddField("follow_blend_ns")
+			x.FollowBlendNs = s.ReadUint64()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SpatialClip from JSON.
 func (x *SpatialClip) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ColorRGB message to JSON.
+func (x *ColorRGB) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.R != 0 || s.HasField("r") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("r")
+		s.WriteFloat64(x.R)
+	}
+	if x.G != 0 || s.HasField("g") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("g")
+		s.WriteFloat64(x.G)
+	}
+	if x.B != 0 || s.HasField("b") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("b")
+		s.WriteFloat64(x.B)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ColorRGB to JSON.
+func (x *ColorRGB) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ColorRGB message from JSON.
+func (x *ColorRGB) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "r":
+			s.AddField("r")
+			x.R = s.ReadFloat64()
+		case "g":
+			s.AddField("g")
+			x.G = s.ReadFloat64()
+		case "b":
+			s.AddField("b")
+			x.B = s.ReadFloat64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ColorRGB from JSON.
+func (x *ColorRGB) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -5096,6 +6171,16 @@ func (m *ControlClip) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Lane != nil {
+		size, err := m.Lane.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Keyframes) > 0 {
 		for iNdEx := len(m.Keyframes) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Keyframes[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -5110,6 +6195,255 @@ func (m *ControlClip) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Channel) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Channel)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ControlLane) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ControlLane) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ControlLane) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.Target.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ControlLane_Dmx) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ControlLane_Dmx) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Dmx != nil {
+		size, err := m.Dmx.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ControlLane_Midi) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ControlLane_Midi) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Midi != nil {
+		size, err := m.Midi.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ControlLane_Osc) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ControlLane_Osc) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Osc != nil {
+		size, err := m.Osc.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DmxLane) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DmxLane) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DmxLane) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Fine {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Fine)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Address != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Address))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Universe != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Universe))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MidiLane) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MidiLane) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *MidiLane) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Number != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Number))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Kind != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Kind))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Channel != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Channel))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *OscLane) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *OscLane) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *OscLane) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ArgType != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ArgType))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Address) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Address)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -5303,6 +6637,16 @@ func (m *SpatialClip) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.FollowBlendNs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FollowBlendNs))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.FollowFrameKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FollowFrameKey)
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.Curve != nil {
 		size, err := m.Curve.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -5317,6 +6661,53 @@ func (m *SpatialClip) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrameKey)
 		i--
 		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ColorRGB) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ColorRGB) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ColorRGB) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.B != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.B))))
+		i--
+		dAtA[i] = 0x19
+	}
+	if m.G != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.G))))
+		i--
+		dAtA[i] = 0x11
+	}
+	if m.R != 0 {
+		i = protobuf_go_lite.EncodeFixed64(dAtA, i, uint64(math.Float64bits(float64(m.R))))
+		i--
+		dAtA[i] = 0x9
 	}
 	return len(dAtA) - i, nil
 }
@@ -6181,6 +7572,106 @@ func (m *ControlClip) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.Lane != nil {
+		l = m.Lane.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ControlLane) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.Target.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ControlLane_Dmx) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Dmx != nil {
+		l = m.Dmx.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *ControlLane_Midi) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Midi != nil {
+		l = m.Midi.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *ControlLane_Osc) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Osc != nil {
+		l = m.Osc.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *DmxLane) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Universe)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Address)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Fine)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *MidiLane) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Channel)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Kind)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Number)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *OscLane) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Address)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ArgType)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6246,6 +7737,21 @@ func (m *SpatialClip) SizeVT() (n int) {
 		l = m.Curve.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FollowFrameKey)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.FollowBlendNs)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ColorRGB) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.R)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.G)
+	n += protobuf_go_lite.SizeFixed64NonZero(1, m.B)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6465,6 +7971,14 @@ func (x TrackKind) MarshalProtoText() string {
 }
 
 func (x CurveInterpolation) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x MidiMessageKind) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x OscArgType) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -6795,10 +8309,121 @@ func (x *ControlClip) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.Lane != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "lane")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Lane)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *ControlClip) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ControlLane) MarshalProtoText() string {
+	if x == nil {
+		return "ControlLane {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ControlLane")
+	switch body := x.Target.(type) {
+	case *ControlLane_Dmx:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "dmx")
+		if body.Dmx == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &DmxLane{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Dmx)
+		}
+	case *ControlLane_Midi:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "midi")
+		if body.Midi == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &MidiLane{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Midi)
+		}
+	case *ControlLane_Osc:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "osc")
+		if body.Osc == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &OscLane{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Osc)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ControlLane) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DmxLane) MarshalProtoText() string {
+	if x == nil {
+		return "DmxLane {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DmxLane")
+	if x.Universe != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "universe")
+		protobuf_go_lite.TextWriteUint(&sb, x.Universe)
+	}
+	if x.Address != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "address")
+		protobuf_go_lite.TextWriteUint(&sb, x.Address)
+	}
+	if x.Fine != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fine")
+		protobuf_go_lite.TextWriteBool(&sb, x.Fine)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DmxLane) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *MidiLane) MarshalProtoText() string {
+	if x == nil {
+		return "MidiLane {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "MidiLane")
+	if x.Channel != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "channel")
+		protobuf_go_lite.TextWriteUint(&sb, x.Channel)
+	}
+	if x.Kind != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kind")
+		protobuf_go_lite.TextWriteStringer(&sb, MidiMessageKind(x.Kind))
+	}
+	if x.Number != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "number")
+		protobuf_go_lite.TextWriteUint(&sb, x.Number)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *MidiLane) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *OscLane) MarshalProtoText() string {
+	if x == nil {
+		return "OscLane {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "OscLane")
+	if x.Address != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "address")
+		protobuf_go_lite.TextWriteString(&sb, x.Address)
+	}
+	if x.ArgType != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "arg_type")
+		protobuf_go_lite.TextWriteStringer(&sb, OscArgType(x.ArgType))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *OscLane) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -6895,10 +8520,43 @@ func (x *SpatialClip) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "curve")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Curve)
 	}
+	if x.FollowFrameKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "follow_frame_key")
+		protobuf_go_lite.TextWriteString(&sb, x.FollowFrameKey)
+	}
+	if x.FollowBlendNs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "follow_blend_ns")
+		protobuf_go_lite.TextWriteUint(&sb, x.FollowBlendNs)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SpatialClip) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ColorRGB) MarshalProtoText() string {
+	if x == nil {
+		return "ColorRGB {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ColorRGB")
+	if x.R != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "r")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.R)
+	}
+	if x.G != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "g")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.G)
+	}
+	if x.B != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "b")
+		protobuf_go_lite.TextWriteFloat64(&sb, x.B)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ColorRGB) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -8053,6 +9711,331 @@ func (m *ControlClip) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Lane", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Lane == nil {
+				m.Lane = &ControlLane{}
+			}
+			if err := m.Lane.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ControlLane) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ControlLane: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ControlLane: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Dmx", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Target.(*ControlLane_Dmx); ok {
+				if err := oneof.Dmx.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &DmxLane{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Target = &ControlLane_Dmx{Dmx: v}
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Midi", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Target.(*ControlLane_Midi); ok {
+				if err := oneof.Midi.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &MidiLane{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Target = &ControlLane_Midi{Midi: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Osc", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Target.(*ControlLane_Osc); ok {
+				if err := oneof.Osc.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &OscLane{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Target = &ControlLane_Osc{Osc: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DmxLane) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DmxLane: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DmxLane: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Universe", wireType)
+			}
+			m.Universe = 0
+			m.Universe, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Address", wireType)
+			}
+			m.Address = 0
+			m.Address, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Fine", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Fine = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *MidiLane) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MidiLane: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MidiLane: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Channel", wireType)
+			}
+			m.Channel = 0
+			m.Channel, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kind", wireType)
+			}
+			m.Kind = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Kind = MidiMessageKind(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Number", wireType)
+			}
+			m.Number = 0
+			m.Number, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *OscLane) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: OscLane: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: OscLane: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Address", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Address = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ArgType", wireType)
+			}
+			m.ArgType = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.ArgType = OscArgType(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -8346,6 +10329,104 @@ func (m *SpatialClip) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FollowFrameKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FollowFrameKey = v
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FollowBlendNs", wireType)
+			}
+			m.FollowBlendNs = 0
+			m.FollowBlendNs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ColorRGB) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ColorRGB: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ColorRGB: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field R", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.R = float64(math.Float64frombits(v))
+		case 2:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field G", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.G = float64(math.Float64frombits(v))
+		case 3:
+			if wireType != 1 {
+				return fmt.Errorf("proto: wrong wireType = %d for field B", wireType)
+			}
+			var v uint64
+			var _v64 uint64
+			_v64, iNdEx, err = protobuf_go_lite.DecodeFixed64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint64(_v64)
+			m.B = float64(math.Float64frombits(v))
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

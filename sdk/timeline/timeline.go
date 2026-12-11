@@ -364,15 +364,25 @@ func (a *AudioClip) Validate() error {
 	return nil
 }
 
-// Validate checks that the ControlClip has a channel and non-decreasing finite
-// keyframes.
+// Validate checks that the ControlClip has a channel, an optional valid raw
+// lane, and non-decreasing finite keyframes within the lane's value range.
 func (c *ControlClip) Validate() error {
 	// Require a non-empty control channel name.
 	if len(c.GetChannel()) == 0 {
 		return errors.New("control clip channel is empty")
 	}
 
-	// Require monotonically non-decreasing offsets and finite scalar values.
+	// Validate the optional raw device-native lane.
+	lane := c.GetLane()
+	if lane != nil {
+		if err := lane.Validate(); err != nil {
+			return errors.Wrapf(err, "control clip %q", c.GetChannel())
+		}
+	}
+
+	// Require monotonically non-decreasing offsets and finite scalar values,
+	// normalized to [0, 1] on DMX and MIDI lanes.
+	normalized := lane.Normalized()
 	var prev uint64
 	for i, kf := range c.GetKeyframes() {
 		if i > 0 && kf.GetOffsetNs() < prev {
@@ -381,6 +391,9 @@ func (c *ControlClip) Validate() error {
 		prev = kf.GetOffsetNs()
 		if math.IsNaN(kf.GetValue()) || math.IsInf(kf.GetValue(), 0) {
 			return errors.Errorf("control clip %q: keyframe %d value is not finite", c.GetChannel(), i)
+		}
+		if normalized && (kf.GetValue() < 0 || kf.GetValue() > 1) {
+			return errors.Errorf("control clip %q: keyframe %d value %v outside [0, 1]", c.GetChannel(), i, kf.GetValue())
 		}
 		if err := validateInterpolation(kf.GetInterpolation()); err != nil {
 			return err

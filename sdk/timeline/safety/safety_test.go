@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -257,6 +258,13 @@ func TestSafetyInterlockAtomicHandoffAndLocalPersistence(t *testing.T) {
 			Orientation: IdentityQuat(),
 		}))
 	}
+
+	// Let the reader observe the published setpoint before stopping it, since
+	// the producer can finish before the reader is first scheduled.
+	readDeadline := time.Now().Add(5 * time.Second)
+	for reads.Load() == 0 && time.Now().Before(readDeadline) {
+		runtime.Gosched()
+	}
 	close(stopCh)
 	wg.Wait()
 	assert.Assert(t, reads.Load() > 0)
@@ -320,4 +328,42 @@ func TestSafetyInterlockWatchdogAndLatchedEStop(t *testing.T) {
 	assert.Assert(t, time.Since(estopAt) <= 250*time.Millisecond)
 	assert.Assert(t, si.EStopLatched())
 	assert.Assert(t, errors.Is(si.ClearEStop(), ErrInterlockNotSafeToClear))
+}
+
+// TestEvaluateTrackLiveFollow verifies that a clip with a follow frame blends
+// onto the frame's live position over its blend window, lands on it at the
+// clip end, and holds on it after the clip ends.
+func TestEvaluateTrackLiveFollow(t *testing.T) {
+	// Author a 1 s clip from the origin to (2, 0, 0) that blends onto the
+	// performer over its last 400 ms.
+	trk := makeSpatialTrack("cue", "frame/cue", 1e9, makeKF(0, 0, 0, 0), makeKF(1e9, 2, 0, 0))
+	sc := trk.GetClips()[0].GetSpatial()
+	sc.FollowFrameKey = "frame/performer"
+	sc.FollowBlendNs = 4e8
+	performer := Vec3{X: 2, Y: 0, Z: 4}
+	live := func(frameKey string) (Vec3, bool) {
+		return performer, frameKey == "frame/performer"
+	}
+
+	// Evaluate the authored curve before the blend window and without live poses.
+	s, ok := EvaluateTrackLive(trk, 5e8, live)
+	assert.Assert(t, ok)
+	assert.Assert(t, s.Position.Distance(Vec3{X: 1}) < 1e-9)
+	s, _ = EvaluateTrackLive(trk, 8e8, nil)
+	assert.Assert(t, s.Position.Distance(Vec3{X: 1.6}) < 1e-9)
+
+	// Blend halfway inside the window and land on the performer at the end.
+	s, _ = EvaluateTrackLive(trk, 8e8, live)
+	assert.Assert(t, s.Position.Distance(Vec3{X: 1.8, Z: 2}) < 1e-9, "blend %v", s.Position)
+	s, _ = EvaluateTrackLive(trk, 1e9, live)
+	assert.Assert(t, s.Position.Distance(performer) < 1e-9)
+
+	// Hold on the moving performer after the clip ends, and only with live poses.
+	performer = Vec3{X: -1, Y: 1, Z: 3}
+	s, ok = EvaluateTrackLive(trk, 5e9, live)
+	assert.Assert(t, ok)
+	assert.Equal(t, s.ClipID, "clip-cue")
+	assert.Assert(t, s.Position.Distance(performer) < 1e-9)
+	_, ok = EvaluateTrackLive(trk, 5e9, nil)
+	assert.Assert(t, !ok)
 }

@@ -1,0 +1,77 @@
+syntax = "proto3";
+package s4wave.timeline.displaywall;
+
+import "github.com/s4wave/spacewave/sdk/timeline/timeline.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/timeline/displaywall;s4wave_timeline_displaywall";
+
+// TrackInput identifies an upstream Bifrost track stream connected to a
+// display-wall input port (track/clock or track/pose).
+message TrackInput {
+  // RemotePeerId is the peer ID of the Device serving the upstream port.
+  string remote_peer_id = 1;
+  // ProtocolId is the Bifrost protocol ID of the upstream port.
+  string protocol_id = 2;
+}
+
+// WallGeometry describes a flat zero-bezel display wall placed on a
+// SpatialFrame. The frame origin is the wall center, local +X points right,
+// +Y points up, and +Z is the viewing normal. Tiles abut with no gap, so one
+// uniform pixel pitch spans the whole wall.
+message WallGeometry {
+  // WidthM is the active-area width in meters.
+  double width_m = 1;
+  // HeightM is the active-area height in meters.
+  double height_m = 2;
+  // TileCols is the number of panel columns. Zero defaults to 1.
+  uint32 tile_cols = 3;
+  // TileRows is the number of panel rows. Zero defaults to 1.
+  uint32 tile_rows = 4;
+  // TileWidthPx is the pixel width of one panel.
+  uint32 tile_width_px = 5;
+  // TileHeightPx is the pixel height of one panel.
+  uint32 tile_height_px = 6;
+  // HandoffDepthM is the distance from the wall plane over which the wall
+  // fades a cue out so spatial lighting can take it over. Zero defaults to
+  // 0.5 m.
+  double handoff_depth_m = 7;
+}
+
+// WallCue renders one spatial track as a 3D radial field on the wall.
+message WallCue {
+  // TrackId selects the spatial Track on the Timeline.
+  string track_id = 1;
+  // RadiusM is the field radius in meters. Zero defaults to 0.25 m.
+  double radius_m = 2;
+  // Color is the field color. Unset defaults to white.
+  .s4wave.timeline.ColorRGB color = 3;
+  // Intensity scales the field. Zero defaults to 1.
+  double intensity = 4;
+}
+
+// Config configures a display-wall Flowgraph node: a pixel canvas placed on a
+// SpatialFrame that renders 3D spatial cues from a Timeline.
+message Config {
+  // EngineId is the World engine holding the Timeline object.
+  string engine_id = 1;
+  // TimelineKey is the World object key of the rendered Timeline.
+  string timeline_key = 2;
+  // FlowgraphKey is the Flowgraph object holding this display-wall node.
+  string flowgraph_key = 3;
+  // NodeId is the display-wall node's ID within the Flowgraph.
+  string node_id = 4;
+  // LocalPeerId is the peer ID of the Device driving the wall.
+  string local_peer_id = 5;
+  // FrameKey is the SpatialFrame World key the wall is placed on.
+  string frame_key = 6;
+  // Geometry is the wall's physical size and panel tiling.
+  WallGeometry geometry = 7;
+  // Cues are the spatial tracks rendered on the wall.
+  repeated WallCue cues = 8;
+  // ClockInput is the track/clock input connected to the clock port.
+  TrackInput clock_input = 9;
+  // PoseInput is the track/pose input carrying live SpatialFrame poses.
+  TrackInput pose_input = 10;
+  // FrameIntervalMs is the render period in ms. Zero defaults to 16 ms.
+  uint64 frame_interval_ms = 11;
+}
