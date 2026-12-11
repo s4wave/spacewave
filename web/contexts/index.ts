@@ -17,7 +17,7 @@ export {
   SpaceContainerContext,
   type SpaceContainerContextValue,
   type NavigateToObjectsFunc,
-  type BuildObjectUrlsFunc,
+  type OpenObjectInNewTabFunc,
 } from './SpaceContainerContext.js'
 export {
   SpacewaveOnboardingContext,

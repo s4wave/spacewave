@@ -50,7 +50,7 @@ interface SpaceContainerProviderProps {
   objectKey?: string
   objectPath?: string
   navigateToObjects: (objectKeys: string[]) => void
-  buildObjectUrls: (objectKeys: string[]) => string[]
+  openObjectInNewTab: (objectKey: string) => void
 }
 
 const h = vi.hoisted(() => ({
@@ -127,12 +127,10 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => {
 vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => {
   function Provider(props: SpaceContainerProviderProps) {
     h.spaceContainerProvider(props)
-    const retargetUrl = props.buildObjectUrls(['dashboards/status'])[0] ?? ''
     return (
       <div data-testid="display-space-container">
         <p>Space object: {props.objectKey ?? ''}</p>
         <p>Space object path: {props.objectPath ?? ''}</p>
-        <p>Retarget URL: {retargetUrl}</p>
         <button
           type="button"
           onClick={() => props.navigateToObjects(['dashboards/status'])}

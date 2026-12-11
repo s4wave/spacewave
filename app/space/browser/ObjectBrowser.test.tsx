@@ -167,7 +167,7 @@ describe('ObjectBrowser', () => {
         canDeleteObjects={canDeleteObjects}
         navigateToRoot={vi.fn()}
         navigateToObjects={mockNavigateToObjects}
-        buildObjectUrls={vi.fn()}
+        openObjectInNewTab={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
         <ObjectBrowser />

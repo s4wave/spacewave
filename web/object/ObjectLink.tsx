@@ -107,12 +107,7 @@ function useObjectLinkActions({
 
   const openInNewTab = useCallback(() => {
     if (!targetKey) return
-    const url = spaceContainer?.buildObjectUrls([targetKey])[0]
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer')
-      return
-    }
-    spaceContainer?.navigateToObjects([targetKey])
+    spaceContainer?.openObjectInNewTab(targetKey)
   }, [spaceContainer, targetKey])
 
   return {
@@ -120,10 +115,7 @@ function useObjectLinkActions({
     open,
     copy,
     openInNewTab,
-    canOpenInNewTab: Boolean(
-      targetKey && spaceContainer?.buildObjectUrls([targetKey])[0],
-    ),
-    hasSpaceContainer: !!spaceContainer,
+    canOpenInNewTab: Boolean(targetKey && spaceContainer),
   }
 }
 
@@ -265,9 +257,7 @@ export function ObjectLink({
               <button
                 type="button"
                 aria-label={'Open ' + accessibleLabel + ' in new tab'}
-                disabled={
-                  !actions.canOpenInNewTab && !actions.hasSpaceContainer
-                }
+                disabled={!actions.canOpenInNewTab}
                 onClick={actions.openInNewTab}
                 className={cn(
                   'border-foreground/8 hover:bg-foreground/5 disabled:text-foreground-alt/30 inline-flex shrink-0 items-center justify-center rounded-r-md border-l transition-colors disabled:cursor-not-allowed disabled:hover:bg-transparent',

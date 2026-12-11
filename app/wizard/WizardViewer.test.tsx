@@ -145,7 +145,7 @@ describe('WizardViewer', () => {
           spaceWorld={mocks.t.world}
           navigateToRoot={vi.fn()}
           navigateToObjects={mocks.navigateToObjects}
-          buildObjectUrls={vi.fn()}
+          openObjectInNewTab={vi.fn()}
           navigateToSubPath={vi.fn()}
         >
           <WizardViewer

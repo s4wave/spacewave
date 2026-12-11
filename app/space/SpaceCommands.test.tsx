@@ -150,7 +150,7 @@ function SpaceHarness({
             spaceWorld={world as never}
             navigateToRoot={vi.fn()}
             navigateToObjects={h.navigateToObjects}
-            buildObjectUrls={vi.fn()}
+            openObjectInNewTab={vi.fn()}
             navigateToSubPath={vi.fn()}
           >
             <SpaceCommands

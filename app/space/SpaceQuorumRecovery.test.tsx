@@ -76,7 +76,7 @@ function JourneyHarness() {
       spaceWorld={{} as EngineWorldState}
       navigateToRoot={vi.fn()}
       navigateToObjects={vi.fn()}
-      buildObjectUrls={vi.fn()}
+      openObjectInNewTab={vi.fn()}
       navigateToSubPath={vi.fn()}
     >
       <SpaceQuorumBanner />

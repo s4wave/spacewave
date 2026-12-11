@@ -25,14 +25,11 @@ function renderWithSpace(
   children: ReactNode,
   overrides: {
     navigateToObjects?: (keys: string[]) => void
-    buildObjectUrls?: (keys: string[]) => string[]
+    openObjectInNewTab?: (key: string) => void
   } = {},
 ) {
   const navigateToObjects = overrides.navigateToObjects ?? vi.fn()
-  const buildObjectUrls =
-    overrides.buildObjectUrls ??
-    ((keys: string[]) =>
-      keys.map((key) => '/space/-/' + encodeURIComponent(key)))
+  const openObjectInNewTab = overrides.openObjectInNewTab ?? vi.fn()
 
   const result = render(
     <SpaceContainerContext.Provider
@@ -42,14 +39,14 @@ function renderWithSpace(
       spaceWorld={{} as never}
       navigateToRoot={vi.fn()}
       navigateToObjects={navigateToObjects}
-      buildObjectUrls={buildObjectUrls}
+      openObjectInNewTab={openObjectInNewTab}
       navigateToSubPath={vi.fn()}
     >
       {children}
     </SpaceContainerContext.Provider>,
   )
 
-  return { ...result, navigateToObjects, buildObjectUrls }
+  return { ...result, navigateToObjects, openObjectInNewTab }
 }
 
 describe('ObjectLink', () => {
@@ -148,7 +145,7 @@ describe('ObjectLink', () => {
   })
 
   it('copies and opens the referenced object through secondary actions', () => {
-    renderWithSpace(
+    const { openObjectInNewTab } = renderWithSpace(
       <ObjectLink
         objectKey="gizmo/evidence/result"
         objectType="gizmo/evidence"
@@ -166,11 +163,8 @@ describe('ObjectLink', () => {
         name: 'Open Evidence result in new tab',
       }),
     )
-    expect(window.open).toHaveBeenCalledWith(
-      '/space/-/gizmo%2Fevidence%2Fresult',
-      '_blank',
-      'noopener,noreferrer',
-    )
+    expect(openObjectInNewTab).toHaveBeenCalledWith('gizmo/evidence/result')
+    expect(window.open).not.toHaveBeenCalled()
   })
 
   it('does not report copy success when clipboard write fails', async () => {

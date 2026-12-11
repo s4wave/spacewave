@@ -124,7 +124,7 @@ describe('SharedObjectDetails', () => {
         spaceWorld={{} as never}
         navigateToRoot={vi.fn()}
         navigateToObjects={vi.fn()}
-        buildObjectUrls={vi.fn()}
+        openObjectInNewTab={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
         <SharedObjectContext.Provider

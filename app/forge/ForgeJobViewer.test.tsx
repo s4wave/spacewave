@@ -132,7 +132,7 @@ describe('ForgeJobViewer', () => {
         spaceWorld={mockSpaceWorld as never}
         navigateToRoot={vi.fn()}
         navigateToObjects={mockNavigateToObjects}
-        buildObjectUrls={vi.fn()}
+        openObjectInNewTab={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
         <ForgeJobViewer

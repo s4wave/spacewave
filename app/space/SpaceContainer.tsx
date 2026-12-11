@@ -109,7 +109,7 @@ function useSpaceContainerController() {
   const orgListCtx = SpacewaveOrgListContext.useContextSafe()
   const sessionIndex = useSessionIndex()
   const tabId = useTabId()
-  const { updateTabPath } = useShellTabs()
+  const { updateTabPath, openPathInNewTab } = useShellTabs()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [sharingOpen, setSharingOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
@@ -226,15 +226,17 @@ function useSpaceContainerController() {
     }
   }, [subPath, objectKey, navigate, parentPaths])
 
-  const buildObjectUrls = useCallback(
-    (objectKeys: string[]): string[] =>
-      objectKeys.map((objectKey) =>
-        new URL(
-          joinPath([...parentPaths, 'k', objectKey], true),
-          window.location.origin,
-        ).toString(),
-      ),
-    [parentPaths],
+  // openObjectInNewTab opens the object as a new tab of the shell layout
+  // beside this one, in the desktop app and the browser alike: a browser
+  // tab would start a second app instance for one object.
+  const openObjectInNewTab = useCallback(
+    (objectKey: string) => {
+      openPathInNewTab(joinPath([...parentPaths, 'k', objectKey], true), {
+        afterTabId: tabId ?? undefined,
+        select: true,
+      })
+    },
+    [openPathInNewTab, parentPaths, tabId],
   )
 
   const navigateToRoot = useCallback(() => {
@@ -464,7 +466,7 @@ function useSpaceContainerController() {
 
   return {
     buildExportUrl,
-    buildObjectUrls,
+    openObjectInNewTab,
     canDeleteObjects,
     canManageSharing,
     canRename,
@@ -521,7 +523,7 @@ function useSpaceContainerController() {
 export function SpaceContainer() {
   const {
     buildExportUrl,
-    buildObjectUrls,
+    openObjectInNewTab,
     canDeleteObjects,
     canManageSharing,
     canRename,
@@ -628,7 +630,7 @@ export function SpaceContainer() {
                 onOpenRecovery={handleOpenRecovery}
                 orgState={spaceOrgState}
                 canDeleteObjects={canDeleteObjects}
-                buildObjectUrls={buildObjectUrls}
+                openObjectInNewTab={openObjectInNewTab}
                 buildExportUrl={buildExportUrl}
                 objectKey={objectKey}
                 objectPath={objectPath || undefined}

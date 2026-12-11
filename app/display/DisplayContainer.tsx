@@ -333,19 +333,10 @@ function useDisplayNavigation({
     },
     [objectKey, replaceDisplayPath],
   )
-  const buildObjectUrls = useCallback(
-    (objectKeys: string[]): string[] =>
-      objectKeys.map((key) => {
-        const next = new URL(window.location.href)
-        setDisplayTargetPath(
-          next,
-          key,
-          displayTarget.componentID,
-          displayTarget.routePathTarget,
-        )
-        return next.toString()
-      }),
-    [displayTarget.componentID, displayTarget.routePathTarget],
+  // A display has no shell tabs, so a new tab retargets the display.
+  const openObjectInNewTab = useCallback(
+    (key: string) => navigateToObjects([key]),
+    [navigateToObjects],
   )
 
   return {
@@ -353,7 +344,7 @@ function useDisplayNavigation({
     navigateToRoot,
     navigateToObjects,
     navigateToSubPath,
-    buildObjectUrls,
+    openObjectInNewTab,
   }
 }
 
@@ -575,7 +566,7 @@ function DisplayViewer({
 }) {
   const {
     buildExportUrl,
-    buildObjectUrls,
+    openObjectInNewTab,
     displayTarget,
     exportUrl,
     navigateToObjects,
@@ -612,7 +603,7 @@ function DisplayViewer({
                   spaceWorld={spaceWorld as EngineWorldState}
                   navigateToRoot={navigateToRoot}
                   navigateToObjects={navigateToObjects}
-                  buildObjectUrls={buildObjectUrls}
+                  openObjectInNewTab={openObjectInNewTab}
                   buildExportUrl={buildExportUrl}
                   objectKey={parsedPath.objectKey}
                   objectPath={parsedPath.path || undefined}

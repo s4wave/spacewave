@@ -26,8 +26,9 @@ export type SwitchObjectAtCurrentPositionFunc = (
   target: SwitchObjectAtCurrentPositionTarget,
 ) => void | Promise<void>
 
-// BuildObjectUrlsFunc builds the URLs for a list of object keys.
-export type BuildObjectUrlsFunc = (objectKeys: string[]) => string[]
+// OpenObjectInNewTabFunc opens an object in a new tab of the enclosing
+// shell layout, or navigates to it where no shell layout encloses the Space.
+export type OpenObjectInNewTabFunc = (objectKey: string) => void
 
 // BuildExportUrlFunc builds the URL for exporting the current space.
 export type BuildExportUrlFunc = () => string
@@ -61,8 +62,8 @@ export interface SpaceContainerContextValue {
   navigateToObjects: NavigateToObjectsFunc
   // switchObjectAtCurrentPosition replaces the object at the current route position.
   switchObjectAtCurrentPosition?: SwitchObjectAtCurrentPositionFunc
-  // buildObjectUrls builds urls for the given object keys.
-  buildObjectUrls: BuildObjectUrlsFunc
+  // openObjectInNewTab opens an object in a new shell tab.
+  openObjectInNewTab: OpenObjectInNewTabFunc
   // buildExportUrl builds the export URL for the current space.
   buildExportUrl?: BuildExportUrlFunc
   // objectKey is the current object key being displayed (navigated to).
@@ -79,7 +80,7 @@ const Provider: React.FC<
   SpaceContainerContextValue & { children?: ReactNode }
 > = ({
   children,
-  buildObjectUrls,
+  openObjectInNewTab,
   buildExportUrl,
   navigateToObjects,
   switchObjectAtCurrentPosition,
@@ -101,7 +102,7 @@ const Provider: React.FC<
 }) => {
   const contextValue: SpaceContainerContextValue = useMemo(
     () => ({
-      buildObjectUrls,
+      openObjectInNewTab,
       buildExportUrl,
       navigateToObjects,
       switchObjectAtCurrentPosition,
@@ -122,7 +123,7 @@ const Provider: React.FC<
       navigateToSubPath,
     }),
     [
-      buildObjectUrls,
+      openObjectInNewTab,
       buildExportUrl,
       navigateToObjects,
       switchObjectAtCurrentPosition,

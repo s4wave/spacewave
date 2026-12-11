@@ -52,7 +52,7 @@ function renderPanel(spaceSharingState: SpaceSharingState) {
         spaceWorld={{} as never}
         navigateToRoot={vi.fn()}
         navigateToObjects={vi.fn()}
-        buildObjectUrls={vi.fn()}
+        openObjectInNewTab={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
         <SpaceMembersPanel />
