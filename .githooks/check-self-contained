@@ -7,6 +7,10 @@
 # It reads only the added lines of the staged diff in one awk pass, so it
 # costs milliseconds.
 #
+# awk runs in the C locale: the patterns are ASCII, and a UTF-8 locale makes
+# macOS awk abort on the first added line that is not valid UTF-8, such as a
+# generated binary file git diffs as text.
+#
 # PRE_COMMIT_BASE names the revision to diff the index against, as in
 # pre-commit; HEAD when unset.
 set -eu
@@ -17,7 +21,7 @@ git diff --cached -U0 --no-color --no-ext-diff --diff-filter=ACMR ${base:+"$base
 	':(exclude)*_pb.ts' ':(exclude)*.d.ts' ':(exclude)go.sum' \
 	':(exclude)bun.lock' ':(exclude).githooks/check-self-contained' \
 	':(exclude).githooks/pre-commit.test.sh' |
-	awk '
+	LC_ALL=C awk '
 /^\+\+\+ / { file = substr($0, 7); next }
 /^@@/ {
 	split($0, field, " ")

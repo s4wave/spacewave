@@ -104,6 +104,7 @@ STUB
 	chmod +x "$test_dir/repo/.git/hooks/pre-commit" "$test_dir/repo/.git/hooks/pre-push"
 	mkdir -p "$test_dir/repo/.githooks"
 	cp "$(dirname "$hook_under_test")/check-excuse-comments" "$test_dir/repo/.githooks/"
+	cp "$(dirname "$hook_under_test")/check-self-contained" "$test_dir/repo/.githooks/"
 }
 
 seed_commit() {
@@ -495,6 +496,28 @@ test_excuse_comment_context_passes() {
 	cleanup
 }
 
+test_self_contained_reads_non_utf8_bytes() {
+	label='self-contained: a non-UTF-8 added line passes under a UTF-8 locale'
+	new_repo
+	printf 'seed\n' >"$test_dir/repo/notes.txt"
+	seed_commit
+	printf 'a\377\376b\nc\n' >"$test_dir/repo/changelog.bin"
+	git -C "$test_dir/repo" add changelog.bin
+	LC_ALL=en_US.UTF-8 try_commit ok
+	note_result $? "$label"
+	cleanup
+
+	label='self-contained: a logbook path is still refused'
+	new_repo
+	printf 'seed\n' >"$test_dir/repo/notes.txt"
+	seed_commit
+	printf 'see plans/2026/x\n' >"$test_dir/repo/notes.txt"
+	git -C "$test_dir/repo" add notes.txt
+	LC_ALL=en_US.UTF-8 try_commit fail && out_says 'logbook-path'
+	note_result $? "$label"
+	cleanup
+}
+
 # --- runner ------------------------------------------------------------------
 
 for t in \
@@ -515,7 +538,8 @@ for t in \
 	test_push_master_refuses_red_stack_head \
 	test_excuse_comment_refused \
 	test_excuse_comment_cited_passes \
-	test_excuse_comment_context_passes
+	test_excuse_comment_context_passes \
+	test_self_contained_reads_non_utf8_bytes
 do
 	"$t"
 done
