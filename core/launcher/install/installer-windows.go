@@ -86,7 +86,7 @@ func (i *Installer) InstallLauncher(source string) error {
 	if err := writeShortcut(i.shortcut, i.launcher, "Spacewave"); err != nil {
 		return err
 	}
-	if err := writeUninstallEntry(i.dir, i.launcher); err != nil {
+	if err := writeUninstallEntry(i.dir, i.launcher, source); err != nil {
 		return err
 	}
 
