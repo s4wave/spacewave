@@ -356,9 +356,9 @@ export function ForgeClusterViewer({
                       </div>
                       <div className="bg-foreground/8 h-1.5 w-full overflow-hidden rounded-full">
                         <div
-                          className="bg-brand forge-progress-width progress-width-transition h-full"
+                          className="bg-brand progress-fill h-full"
                           style={{
-                            '--forge-progress-width': `${progressPercent}%`,
+                            '--progress-width': `${progressPercent}%`,
                           }}
                         />
                       </div>

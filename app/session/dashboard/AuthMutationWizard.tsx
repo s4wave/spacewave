@@ -659,7 +659,7 @@ function Step1Unlock({
 
       <div className="bg-foreground/5 h-1.5 w-full overflow-hidden rounded-full">
         <div
-          className="bg-brand progress-width progress-width-transition-medium h-full"
+          className="bg-brand progress-fill h-full"
           style={{
             '--progress-width': `${Math.min(100, (unlockedCount / required) * 100)}%`,
           }}

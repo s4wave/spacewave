@@ -136,8 +136,8 @@ function UploadProgressOverlay({
       <div className="border-popover-border px-5 py-4">
         <div className="bg-muted h-2 overflow-hidden rounded-full">
           <div
-            className="bg-brand upload-progress-width progress-width-transition h-full rounded-full"
-            style={{ '--upload-progress-width': `${overallProgress}%` }}
+            className="bg-brand progress-fill h-full rounded-full"
+            style={{ '--progress-width': `${overallProgress}%` }}
           />
         </div>
         <div className="text-foreground-alt mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -243,8 +243,8 @@ function UploadItemProgress({ item }: { item: UploadItem }) {
     <div className="flex flex-wrap items-center gap-3">
       <div className="bg-muted h-1.5 min-w-40 flex-1 overflow-hidden rounded-full">
         <div
-          className="bg-brand upload-progress-width progress-width-transition h-full rounded-full"
-          style={{ '--upload-progress-width': `${progress}%` }}
+          className="bg-brand progress-fill h-full rounded-full"
+          style={{ '--progress-width': `${progress}%` }}
         />
       </div>
       <span className="text-foreground-alt text-xs tabular-nums">

@@ -232,10 +232,7 @@ function UsageBar(props: {
       </div>
       <div className="bg-foreground/8 h-1.5 w-full overflow-hidden rounded-full">
         <div
-          className={cn(
-            'progress-width h-full rounded-full transition-all',
-            barClassName,
-          )}
+          className={cn('progress-fill h-full rounded-full', barClassName)}
           style={{ '--progress-width': `${pct}%` }}
         />
       </div>

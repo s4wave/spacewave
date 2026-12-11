@@ -207,7 +207,7 @@ function ProgressBar({ progress }: { progress: WatchProgressResponse }) {
       </div>
       <div className="bg-background-dark h-2 overflow-hidden rounded-full">
         <div
-          className="bg-primary progress-width progress-width-transition-medium h-full rounded-full"
+          className="bg-primary progress-fill h-full rounded-full"
           style={{ '--progress-width': `${progress.percentComplete ?? 0}%` }}
         />
       </div>

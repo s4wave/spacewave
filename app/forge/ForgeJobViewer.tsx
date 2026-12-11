@@ -253,8 +253,8 @@ export function ForgeJobViewer({
               </div>
               <div className="bg-foreground/8 mt-3 h-1.5 w-full overflow-hidden rounded-full">
                 <div
-                  className="bg-brand forge-progress-width progress-width-transition h-full"
-                  style={{ '--forge-progress-width': `${progressPercent}%` }}
+                  className="bg-brand progress-fill h-full"
+                  style={{ '--progress-width': `${progressPercent}%` }}
                 />
               </div>
             </InfoCard>
