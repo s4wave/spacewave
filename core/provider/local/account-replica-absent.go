@@ -2,6 +2,8 @@ package provider_local
 
 import (
 	"context"
+	"errors"
+	"sync"
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/db/block"
@@ -14,7 +16,10 @@ import (
 //
 // Invariant: a ref is in the set only if a read through every tier, peers
 // included, found it absent after the last peer session start and under the
-// current authority config. Only a new peer session or a config change can make
+// current authority config. A peer read that stalled (errPeerStalled) found
+// nothing: the peer may hold the block on a link that dropped with its session
+// left open, so a stalled ref never enters the set and is read again on a
+// backoff (waitWorldHoles). Only a new peer session or a config change can make
 // such a block servable, and each one resets the set, advancing its
 // generation. A walk or probe adds refs only under the generation it started
 // in, so a ref read before a reset never survives the reset. A local write of
@@ -113,6 +118,8 @@ type absentSource struct {
 	block.StoreOps
 	// absent is the set of refs answered as not found.
 	absent *knownAbsent
+	// stalled collects the refs whose peer read stalled.
+	stalled *stalledRefs
 }
 
 // GetStoredBlock reads ref unless it is known absent.
@@ -120,7 +127,9 @@ func (s *absentSource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) 
 	if s.absent.has(ref) {
 		return nil, block.NotFoundError(ref)
 	}
-	return s.StoreOps.GetStoredBlock(ctx, ref)
+	blk, err := s.StoreOps.GetStoredBlock(ctx, ref)
+	s.stalled.note(ref, err)
+	return blk, err
 }
 
 // GetStoredBlockBatch answers the known-absent refs as not found and reads
@@ -136,7 +145,10 @@ func (s *absentSource) GetStoredBlockBatch(ctx context.Context, refs []*block.Bl
 			return err
 		}
 	}
-	return block.GetStoredBlockBatchAt(ctx, s.StoreOps, refs, rest, fn)
+	return block.GetStoredBlockBatchAt(ctx, s.StoreOps, refs, rest, func(i int, blk *block.StoredBlock, err error) error {
+		s.stalled.note(refs[i], err)
+		return fn(i, blk, err)
+	})
 }
 
 // GetCopySource returns the store's own copy source behind the same set, so a
@@ -146,5 +158,48 @@ func (s *absentSource) GetCopySource() block.StoreOps {
 	if cs, ok := src.(block.CopySource); ok {
 		src = cs.GetCopySource()
 	}
-	return &absentSource{StoreOps: src, absent: s.absent}
+	return &absentSource{StoreOps: src, absent: s.absent, stalled: s.stalled}
+}
+
+// stalledRefs is the set of refs whose peer read stalled during one walk. The
+// walk reads blocks concurrently, so a mutex guards the set.
+type stalledRefs struct {
+	mtx  sync.Mutex
+	refs map[string]struct{}
+}
+
+// note records ref when err is a stalled peer read.
+func (s *stalledRefs) note(ref *block.BlockRef, err error) {
+	// Keep only stalls: any other outcome is a real answer about the block.
+	if !errors.Is(err, errPeerStalled) {
+		return
+	}
+
+	// Record the ref for the walk's split.
+	s.mtx.Lock()
+	if s.refs == nil {
+		s.refs = make(map[string]struct{})
+	}
+	s.refs[ref.MarshalString()] = struct{}{}
+	s.mtx.Unlock()
+}
+
+// split returns the refs of holes that did not stall, which are known absent,
+// and the count that stalled.
+func (s *stalledRefs) split(holes []*block.BlockRef) ([]*block.BlockRef, int) {
+	// With no stall, every hole is known absent.
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	if len(s.refs) == 0 {
+		return holes, 0
+	}
+
+	// Drop the stalled refs from the known-absent list.
+	absent := make([]*block.BlockRef, 0, len(holes))
+	for _, ref := range holes {
+		if _, ok := s.refs[ref.MarshalString()]; !ok {
+			absent = append(absent, ref)
+		}
+	}
+	return absent, len(holes) - len(absent)
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aperturerobotics/util/ccontainer"
@@ -799,6 +800,97 @@ func TestWorldHolesProbeIgnoresCancelledRead(t *testing.T) {
 	if absent.has(ref) {
 		t.Fatal("cancelled read recorded the block as known absent")
 	}
+}
+
+// stallStore answers each read the way readPeers answers one whose bound
+// passed with nothing arriving, until stalls reads have stalled; later reads
+// find the block.
+type stallStore struct {
+	block.StoreOps
+	stalls int
+	reads  atomic.Int32
+}
+
+// GetBlock stalls the first stalls reads and then finds the block.
+func (s *stallStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	if int(s.reads.Add(1)) <= s.stalls {
+		readCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		return nil, false, peerReadErr(ctx, readCtx, ref, context.Canceled)
+	}
+	return []byte("hole"), true, nil
+}
+
+// GetStoredBlock reads through GetBlock.
+func (s *stallStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	data, found, err := s.GetBlock(ctx, ref)
+	if !found || err != nil {
+		return nil, err
+	}
+	return &block.StoredBlock{Data: data}, nil
+}
+
+// TestWorldHolesProbeStallIsNotAbsent checks that a stalled peer read leaves
+// the block out of the known-absent set and stops the probe there: a stall
+// proves nothing about the block, and the next read on the same link would
+// stall too.
+func TestWorldHolesProbeStallIsNotAbsent(t *testing.T) {
+	a, err := block.BuildBlockRef([]byte("a"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := block.BuildBlockRef([]byte("b"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absent := &knownAbsent{}
+	gen := absent.generation()
+	store := &stallStore{stalls: 2}
+	holes := &worldHolesError{refs: []*block.BlockRef{a, b}}
+	arrived, err := holes.probe(t.Context(), store, absent, gen)
+	if arrived || err != nil {
+		t.Fatalf("probe = %v/%v, want false/nil", arrived, err)
+	}
+	if absent.has(a) || absent.has(b) {
+		t.Fatal("stalled read recorded a block as known absent")
+	}
+	if holes.stalled != 1 || store.reads.Load() != 1 {
+		t.Fatalf("stalled %d after %d reads, want 1 after 1", holes.stalled, store.reads.Load())
+	}
+
+	// The walk's source keeps a stalled ref out of the set it replaces.
+	stalled := &stalledRefs{}
+	src := &absentSource{StoreOps: store, absent: absent, stalled: stalled}
+	if _, err := src.GetStoredBlock(t.Context(), a); !errors.Is(err, errPeerStalled) {
+		t.Fatalf("read = %v, want a stall", err)
+	}
+	known, n := stalled.split([]*block.BlockRef{a, b})
+	if n != 1 || len(known) != 1 || !known[0].EqualsRef(b) {
+		t.Fatalf("split = %v/%d, want [b]/1", known, n)
+	}
+}
+
+// TestWaitWorldHolesRetriesStall checks that a wait on a hole whose peer read
+// stalled ends once the block arrives, with no peer session start: a link can
+// drop and recover under one open session.
+func TestWaitWorldHolesRetriesStall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ref, err := block.BuildBlockRef([]byte("hole"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		absent := &knownAbsent{}
+		gen := absent.generation()
+		store := &stallStore{stalls: 2}
+		holes := &worldHolesError{refs: []*block.BlockRef{ref}, stalled: 1}
+		start := time.Now()
+		if err := waitWorldHoles(t.Context(), store, absent, gen, holes); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := time.Since(start), holeRetryMin+2*holeRetryMin+holeRetryMin*4; got != want {
+			t.Fatalf("waited %v, want %v", got, want)
+		}
+	})
 }
 
 // TestLinkedAnswerPeersAdmitsOnlyWriters tries to get a linked answer honoured

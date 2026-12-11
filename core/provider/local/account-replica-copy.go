@@ -348,6 +348,12 @@ func (a *ProviderAccount) copyAccountWorldHead(
 // function reads each once and waits on until one of them arrives, keeping
 // the rest in absent so the next walk does not read them again. A walk stopped
 // by a block without its refs walks again on the next reset.
+//
+// While a peer read of a hole stalled, no reset may come: a link can drop
+// with its peer session left open, and the session's next answers end the
+// stall without a new session. The wait then also probes again after a
+// backoff from holeRetryMin doubling to holeRetryMax, each probe costing at
+// most one stalled read.
 func waitWorldHoles(
 	ctx context.Context,
 	store block.StoreOps,
@@ -355,9 +361,16 @@ func waitWorldHoles(
 	gen uint64,
 	holes *worldHolesError,
 ) error {
+	retry := holeRetryMin
 	for {
-		if err := absent.waitReset(ctx, gen); err != nil {
+		if holes == nil || holes.stalled == 0 {
+			if err := absent.waitReset(ctx, gen); err != nil {
+				return err
+			}
+		} else if reset, err := waitResetOrRetry(ctx, absent, gen, retry); err != nil {
 			return err
+		} else if !reset {
+			retry = min(retry*2, holeRetryMax)
 		}
 		if holes == nil {
 			return nil
@@ -370,12 +383,37 @@ func waitWorldHoles(
 	}
 }
 
+// holeRetryMin and holeRetryMax bound the backoff between probes of holes
+// whose peer read stalled.
+const (
+	holeRetryMin = 5 * time.Second
+	holeRetryMax = 2 * time.Minute
+)
+
+// waitResetOrRetry waits for absent to reset after gen or for d to pass, and
+// reports whether the reset came.
+func waitResetOrRetry(ctx context.Context, absent *knownAbsent, gen uint64, d time.Duration) (bool, error) {
+	// End the wait at the reset, ctx's end, or d, whichever comes first.
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	timer := time.AfterFunc(d, cancel) //gostyle:timer backoff
+	defer timer.Stop()
+	err := absent.waitReset(waitCtx, gen)
+	if ctx.Err() != nil {
+		return false, context.Cause(ctx)
+	}
+	return err == nil, nil
+}
+
 // worldHolesError reports the blocks a completed World walk could not read.
 // The walk persisted the proofs of every complete subtree, so the next walk
 // reads only the paths down to these blocks.
 type worldHolesError struct {
 	// refs are the missing blocks.
 	refs []*block.BlockRef
+	// stalled counts the refs whose last peer read stalled rather than
+	// finding the block absent. The wait reads them again on a backoff.
+	stalled int
 }
 
 // Error describes the missing blocks.
@@ -390,15 +428,23 @@ func (e *worldHolesError) Unwrap() error {
 
 // probe reads each missing block through store and reports whether any
 // arrived. A block no source serves yet has not arrived, and is added to
-// absent under gen. A read that ctx ended proves nothing about the block, and
-// the peer exchange reports it as unavailable, so it ends the probe without
-// adding the block: a newer head cancels the wait while the reset that woke it
-// is the one that can make the block servable.
+// absent under gen. A read that stalled found nothing either way: the probe
+// stops there and counts the stall in e.stalled, leaving the block and the
+// rest out of absent, since the next read of each would stall on the same
+// link. A read that ctx ended proves nothing about the block, and the peer
+// exchange reports it as unavailable, so it ends the probe without adding the
+// block: a newer head cancels the wait while the reset that woke it is the one
+// that can make the block servable.
 func (e *worldHolesError) probe(ctx context.Context, store block.StoreOps, absent *knownAbsent, gen uint64) (bool, error) {
+	e.stalled = 0
 	for _, ref := range e.refs {
 		_, found, err := store.GetBlock(ctx, ref)
 		if ctx.Err() != nil {
 			return false, context.Cause(ctx)
+		}
+		if errors.Is(err, errPeerStalled) {
+			e.stalled++
+			return false, nil
 		}
 		if block.IsNotAvailable(err) || (err == nil && !found) {
 			absent.add(gen, ref)
@@ -530,7 +576,7 @@ func writeCopyProgress(ctx context.Context, local kvtx.Store, progress *AccountR
 // missing block does not stop the walk: the walk completes, keeps the proofs
 // of every complete subtree, and returns a worldHolesError without moving the
 // root. A block in absent is recorded as a hole without a read. The holes
-// this walk finds become absent's set. mode sets how the walk treats the
+// this walk finds become absent's set, except those whose peer read stalled. mode sets how the walk treats the
 // chunks a linked file serves (copyWorldGraph).
 func (a *ProviderAccount) copyAccountWorld(
 	ctx context.Context,
@@ -557,7 +603,8 @@ func (a *ProviderAccount) copyAccountWorld(
 	holes := &worldHolesError{}
 	missing := func(ref *block.BlockRef) { holes.refs = append(holes.refs, ref.CloneVT()) }
 	store := so.GetBlockStore()
-	src := &absentSource{StoreOps: store, absent: absent}
+	stalled := &stalledRefs{}
+	src := &absentSource{StoreOps: store, absent: absent, stalled: stalled}
 
 	// Copy the World, proving listed refs while sync verification is on,
 	// then make its holes the known-absent set.
@@ -566,7 +613,9 @@ func (a *ProviderAccount) copyAccountWorld(
 	if err := copyWorldGraph(ctx, store, src, head.GetRootRef(), visited, missing, verify, mode); err != nil {
 		return err
 	}
-	absent.replace(gen, holes.refs)
+	known, nstalled := stalled.split(holes.refs)
+	absent.replace(gen, known)
+	holes.stalled = nstalled
 	if len(holes.refs) != 0 {
 		return holes
 	}

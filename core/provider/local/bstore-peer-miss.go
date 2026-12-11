@@ -33,6 +33,12 @@ const (
 // peerReadBound is the bound of a read from peers, SetPeerReadWait's value.
 var peerReadBound atomic.Int64
 
+// errPeerStalled marks a peer read that ended because nothing arrived within
+// its bound. Unlike a peer's answer that it lacks the block, a stall proves
+// nothing about whether any peer holds the block: the link may have dropped
+// with the session left open, so the block may arrive without a new session.
+var errPeerStalled = errors.New("nothing arrived")
+
 // SetPeerReadWait bounds each read from peers, from the next read on. Zero or
 // less restores peerReadWait. Within the bound a failed read, such as one the
 // peer answered with an error because a tier of its own was away, asks again
@@ -445,14 +451,14 @@ func (p *peerMissLog) StatBlock(ctx context.Context, ref *block.BlockRef) (*bloc
 // identifying ref, so the reader learns which block no peer served. A read
 // that outlived its bound keeps its last failure as text only: the failure is
 // often the bound's own deadline or cancellation, which must not read as the
-// caller's. An error that already is block.ErrUnavailable comes from the peer
-// store and identifies the block.
+// caller's, and wraps errPeerStalled. An error that already is
+// block.ErrUnavailable comes from the peer store and identifies the block.
 func peerReadErr(ctx, readCtx context.Context, ref *block.BlockRef, err error) error {
 	switch {
 	case err == nil, ctx.Err() != nil:
 		return err
 	case readCtx.Err() != nil:
-		return fmt.Errorf("%w: no peer served block %s: nothing arrived for %v: %v", block.ErrUnavailable, ref.MarshalString(), peerReadLimit(), err)
+		return fmt.Errorf("%w: no peer served block %s: %w for %v: %v", block.ErrUnavailable, ref.MarshalString(), errPeerStalled, peerReadLimit(), err)
 	case errors.Is(err, block.ErrUnavailable), errors.Is(err, block.ErrBlockCorrupt):
 		return err
 	default:
