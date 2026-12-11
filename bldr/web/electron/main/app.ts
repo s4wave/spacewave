@@ -225,6 +225,19 @@ export class BldrElectronApp {
       app.setName(init.appName)
     }
 
+    if (init.appId) {
+      if (isWindows) {
+        app.setAppUserModelId(init.appId)
+      } else if (
+        process.platform === 'linux' &&
+        typeof (app as { setDesktopName?: (name: string) => void }).setDesktopName === 'function'
+      ) {
+        ;(app as { setDesktopName: (name: string) => void }).setDesktopName(
+          init.appId,
+        )
+      }
+    }
+
     if (init.themeSource) {
       nativeTheme.themeSource = init.themeSource as 'dark' | 'light' | 'system'
     }
@@ -363,9 +376,10 @@ export class BldrElectronApp {
     ipcMain.handle(
       'BLDR_ELECTRON_APPLY_APP_UPDATE',
       async (event, webViewId: string) => {
-        if (!isMac && !isWindows) {
+        const isLinux = process.platform === 'linux'
+        if (!isMac && !isWindows && !isLinux) {
           throw new Error(
-            'installed app updates are only supported on macOS and Windows',
+            'installed app updates are only supported on macOS, Windows, and Linux',
           )
         }
         const documentId = Object.entries(this.browserWindows).find(
@@ -393,7 +407,7 @@ export class BldrElectronApp {
           ApplyUpdateRequest.toBinary({ target: UpdateTarget.APP }),
         )
         const update = ApplyUpdateResponse.fromBinary(reply)
-        if (isWindows) {
+        if (isWindows || isLinux) {
           await startLauncherUpdate(
             update.stagedPath ?? '',
             this.installedApp,

@@ -1,13 +1,14 @@
 import { spawn, execFile } from "node:child_process";
-import { copyFile, lstat, mkdir, mkdtemp, chmod } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { access, copyFile, lstat, mkdir, mkdtemp, chmod, readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
 /**
- * installedAppVersion reads the version of an installed macOS app bundle or
- * Windows launcher.
+ * installedAppVersion reads the version of an installed macOS app bundle,
+ * Windows launcher, or Linux launcher.
  */
 export async function installedAppVersion(
   installedApp: string,
@@ -27,6 +28,22 @@ export async function installedAppVersion(
         windowsHide: true,
       },
     );
+    return stdout.trim();
+  }
+
+  // The Linux launcher writes a sibling version file on install and update.
+  if (process.platform === "linux") {
+    try {
+      const stamped = (
+        await readFile(path.join(path.dirname(installedApp), "version"), "utf8")
+      ).trim();
+      if (stamped) {
+        return stamped;
+      }
+    } catch {
+      // Fall back to querying the binary directly when no version file exists.
+    }
+    const { stdout } = await execFileAsync(installedApp, ["--version"]);
     return stdout.trim();
   }
 
@@ -56,6 +73,13 @@ export async function startAppBundleUpdate(
   const installedInfo = await lstat(installedAppDir);
   if (!installedInfo.isDirectory() || installedInfo.isSymbolicLink()) {
     throw new Error("installed app is not a real .app directory");
+  }
+  try {
+    await access(path.dirname(installedAppDir), fsConstants.W_OK);
+  } catch {
+    throw new Error(
+      "An administrator must update Spacewave. Download the latest release at https://spacewave.app/download.",
+    );
   }
 
   // Recheck the artifact after the daemon's verified handoff.
@@ -116,17 +140,19 @@ export async function startAppBundleUpdate(
 }
 
 /**
- * startLauncherUpdate has the staged Windows launcher replace the installed
- * one. The staged exe waits for this Electron PID, installs itself and its
- * helper, and starts the installed launcher, which reopens the desktop.
+ * startLauncherUpdate has the staged Windows or Linux launcher replace the
+ * installed one. The staged binary waits for this Electron PID, installs
+ * itself and its helper, and starts the installed launcher, which reopens the
+ * desktop.
  */
 export async function startLauncherUpdate(
-  stagedExe: string,
+  stagedLauncher: string,
   installedLauncher: string,
   pid: number,
 ): Promise<void> {
+  const isWin = process.platform === "win32";
   // The installed launcher comes from the launch that opened the desktop.
-  if (!isAbsoluteExe(installedLauncher)) {
+  if (isWin ? !isAbsoluteExe(installedLauncher) : !path.isAbsolute(installedLauncher)) {
     throw new Error("desktop was not opened from an installed launcher");
   }
   const installedInfo = await lstat(installedLauncher);
@@ -135,16 +161,21 @@ export async function startLauncherUpdate(
   }
 
   // Recheck the artifact after the daemon's verified handoff.
-  if (!isAbsoluteExe(stagedExe)) {
-    throw new Error("staged update is not an absolute .exe");
+  if (isWin ? !isAbsoluteExe(stagedLauncher) : !path.isAbsolute(stagedLauncher)) {
+    throw new Error(
+      isWin ? "staged update is not an absolute .exe" : "staged update is not an absolute path",
+    );
   }
-  const stagedInfo = await lstat(stagedExe);
+  const stagedInfo = await lstat(stagedLauncher);
   if (!stagedInfo.isFile() || stagedInfo.isSymbolicLink()) {
     throw new Error("staged update is not a regular file");
   }
+  if (!isWin) {
+    await chmod(stagedLauncher, 0o755);
+  }
 
   // The staged launcher outlives this process to finish the replacement.
-  const child = spawn(stagedExe, ["apply-update", "--pid", String(pid)], {
+  const child = spawn(stagedLauncher, ["apply-update", "--pid", String(pid)], {
     detached: true,
     stdio: "ignore",
     windowsHide: true,

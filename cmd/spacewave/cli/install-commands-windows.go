@@ -13,11 +13,32 @@ import (
 )
 
 // appendInstallCommands adds the commands the installed app runs on itself:
-// uninstall from Settings > Apps and applying a staged update.
+// silent install for winget, uninstall from Settings > Apps, and applying a
+// staged update.
 func appendInstallCommands(commands []*cli.Command) []*cli.Command {
 	var pid uint
+	var silent bool
 	return append(
 		commands,
+		&cli.Command{
+			Name:   "install",
+			Usage:  "install Spacewave for the current user without opening the desktop",
+			Hidden: true,
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:        "silent",
+					Usage:       "suppress error dialogs during unattended install",
+					Destination: &silent,
+				},
+			},
+			Action: func(*cli.Context) error {
+				err := runSilentInstall()
+				if err != nil && !silent {
+					launcher_install.ShowError("Spacewave was not installed", err)
+				}
+				return err
+			},
+		},
 		&cli.Command{
 			Name:   "uninstall",
 			Usage:  "remove the installed Spacewave app",
@@ -50,6 +71,30 @@ func appendInstallCommands(commands []*cli.Command) []*cli.Command {
 			},
 		},
 	)
+}
+
+// runSilentInstall installs the helper, Start menu shortcut, Settings > Apps
+// entry, and launcher without starting the daemon or opening the desktop UI.
+func runSilentInstall() error {
+	// Require the embedded helper and resolve this executable's path.
+	helper := launcher_install.EmbeddedHelper()
+	if helper == nil {
+		return errors.New("this Spacewave build carries no helper")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	// Publish the helper and launcher idempotently for unattended installs.
+	installer, err := launcher_install.NewInstaller()
+	if err != nil {
+		return err
+	}
+	if err := installer.InstallHelper(helper); err != nil {
+		return err
+	}
+	return installer.InstallLauncher(executable)
 }
 
 // runUninstall confirms the uninstall, stops the desktop's daemon, and removes

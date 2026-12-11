@@ -23,7 +23,33 @@ var (
 	iidShellLinkW = windows.GUID{Data1: 0x000214f9, Data4: [8]byte{0xc0, 0, 0, 0, 0, 0, 0, 0x46}}
 	// iidPersistFile is IID_IPersistFile.
 	iidPersistFile = windows.GUID{Data1: 0x0000010b, Data4: [8]byte{0xc0, 0, 0, 0, 0, 0, 0, 0x46}}
+	// iidPropertyStore is IID_IPropertyStore.
+	iidPropertyStore = windows.GUID{Data1: 0x886d8eeb, Data2: 0x8cf2, Data3: 0x4446, Data4: [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
+	// pkeyAppUserModelID is System.AppUserModel.ID ({9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 5).
+	pkeyAppUserModelID = propertyKey{
+		fmtid: windows.GUID{Data1: 0x9f4c2855, Data2: 0x9f79, Data3: 0x4b39, Data4: [8]byte{0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3}},
+		pid:   5,
+	}
 )
+
+// propertyKey matches the Windows PROPERTYKEY struct layout.
+type propertyKey struct {
+	fmtid windows.GUID
+	pid   uint32
+}
+
+// propVariant matches the 64-bit Windows PROPVARIANT layout for VT_LPWSTR.
+type propVariant struct {
+	vt        uint16
+	reserved1 uint16
+	reserved2 uint16
+	reserved3 uint16
+	ptr       uintptr
+	pad       uintptr
+}
+
+// vtLPWSTR is the PROPVARIANT type code for a wide string pointer.
+const vtLPWSTR = 31
 
 // Vtable slots of the COM methods writeShortcut calls.
 const (
@@ -41,6 +67,10 @@ const (
 	slotSetPath = 20
 	// slotSave is IPersistFile::Save.
 	slotSave = 6
+	// slotSetValue is IPropertyStore::SetValue.
+	slotSetValue = 6
+	// slotCommit is IPropertyStore::Commit.
+	slotCommit = 7
 )
 
 // comObject is the memory layout of a COM interface pointer.
@@ -121,6 +151,11 @@ func writeShortcut(path, target, description string) error {
 		return errors.Wrap(err, "set shell link icon")
 	}
 
+	// Attach System.AppUserModel.ID so Windows groups pinned shortcuts and running windows.
+	if err := setShortcutAppUserModelID(link, AppID); err != nil {
+		return err
+	}
+
 	// Save the link at path, replacing an earlier one.
 	pathPtr, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -129,5 +164,34 @@ func writeShortcut(path, target, description string) error {
 	if err := file.call(slotSave, uintptr(unsafe.Pointer(pathPtr)), 1); err != nil {
 		return errors.Wrap(err, "save Start menu shortcut")
 	}
+	return nil
+}
+
+// setShortcutAppUserModelID writes System.AppUserModel.ID onto an IShellLinkW via IPropertyStore.
+func setShortcutAppUserModelID(link *comObject, appID string) error {
+	// Query IPropertyStore on the shell link object.
+	var store *comObject
+	if err := link.call(slotQueryInterface, uintptr(unsafe.Pointer(&iidPropertyStore)), uintptr(unsafe.Pointer(&store))); err != nil {
+		return errors.Wrap(err, "query shell link property store")
+	}
+	defer store.release()
+
+	// Encode appID as VT_LPWSTR and commit it to the property store.
+	idPtr, err := windows.UTF16PtrFromString(appID)
+	if err != nil {
+		return err
+	}
+	pv := propVariant{
+		vt:  vtLPWSTR,
+		ptr: uintptr(unsafe.Pointer(idPtr)),
+	}
+	key := pkeyAppUserModelID
+	if err := store.call(slotSetValue, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&pv))); err != nil {
+		return errors.Wrap(err, "set shortcut AppUserModelID")
+	}
+	if err := store.call(slotCommit); err != nil {
+		return errors.Wrap(err, "commit shortcut property store")
+	}
+	runtime.KeepAlive(idPtr)
 	return nil
 }

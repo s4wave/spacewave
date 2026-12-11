@@ -177,6 +177,8 @@ type NativeAppConfig struct {
 	// MacosTemplateTrayIconPath is the path to a macOS template tray icon
 	// (relative to project root).
 	MacosTemplateTrayIconPath string `protobuf:"bytes,11,opt,name=macos_template_tray_icon_path,json=macosTemplateTrayIconPath,proto3" json:"macosTemplateTrayIconPath,omitempty"`
+	// AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+	AppId string `protobuf:"bytes,12,opt,name=app_id,json=appId,proto3" json:"appId,omitempty"`
 }
 
 func (x *NativeAppConfig) Reset() {
@@ -262,6 +264,13 @@ func (x *NativeAppConfig) GetMacosTemplateTrayIconPath() string {
 	return ""
 }
 
+func (x *NativeAppConfig) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -297,6 +306,7 @@ func (m *NativeAppConfig) CloneVT() *NativeAppConfig {
 	r.DesktopPresencePolicy = m.DesktopPresencePolicy
 	r.TrayIconPath = m.TrayIconPath
 	r.MacosTemplateTrayIconPath = m.MacosTemplateTrayIconPath
+	r.AppId = m.AppId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -373,6 +383,9 @@ func (this *NativeAppConfig) EqualVT(that *NativeAppConfig) bool {
 		return false
 	}
 	if this.MacosTemplateTrayIconPath != that.MacosTemplateTrayIconPath {
+		return false
+	}
+	if this.AppId != that.AppId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -599,6 +612,11 @@ func (x *NativeAppConfig) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("macosTemplateTrayIconPath")
 		s.WriteString(x.MacosTemplateTrayIconPath)
 	}
+	if x.AppId != "" || s.HasField("appId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("appId")
+		s.WriteString(x.AppId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -649,6 +667,9 @@ func (x *NativeAppConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "macos_template_tray_icon_path", "macosTemplateTrayIconPath":
 			s.AddField("macos_template_tray_icon_path")
 			x.MacosTemplateTrayIconPath = s.ReadString()
+		case "app_id", "appId":
+			s.AddField("app_id")
+			x.AppId = s.ReadString()
 		}
 	})
 }
@@ -744,6 +765,11 @@ func (m *NativeAppConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.AppId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AppId)
+		i--
+		dAtA[i] = 0x62
+	}
 	if len(m.MacosTemplateTrayIconPath) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.MacosTemplateTrayIconPath)
 		i--
@@ -836,6 +862,7 @@ func (m *NativeAppConfig) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.DesktopPresencePolicy)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TrayIconPath)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.MacosTemplateTrayIconPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AppId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -926,6 +953,10 @@ func (x *NativeAppConfig) MarshalProtoText() string {
 	if x.MacosTemplateTrayIconPath != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "macos_template_tray_icon_path")
 		protobuf_go_lite.TextWriteString(&sb, x.MacosTemplateTrayIconPath)
+	}
+	if x.AppId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "app_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AppId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1152,6 +1183,16 @@ func (m *NativeAppConfig) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.MacosTemplateTrayIconPath = v
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AppId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AppId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

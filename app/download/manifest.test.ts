@@ -39,7 +39,7 @@ describe('resolvePrimaryEntry', () => {
       'installer',
     )
     expect(entry?.kind).toBe('installer')
-    expect(entry?.filename).toBe('spacewave-linux-arm64.AppImage')
+    expect(entry?.filename).toBe('spacewave-linux-arm64')
   })
 
   it('returns null for a tuple absent from the manifest', () => {

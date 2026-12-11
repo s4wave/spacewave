@@ -18,6 +18,7 @@ func TestFactoryCopiesPoliciesToElectronInit(t *testing.T) {
 		WebRuntimeId:              "runtime",
 		QuitPolicy:                QuitPolicy_QUIT_POLICY_EXIT,
 		ExternalLinks:             ExternalLinks_EXTERNAL_LINKS_DENY,
+		AppId:                     "us.aperture.spacewave",
 		AppName:                   "Spacewave",
 		WindowTitle:               "Spacewave",
 		WindowWidth:               1200,
@@ -32,9 +33,12 @@ func TestFactoryCopiesPoliciesToElectronInit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Assert the electron init carried the configured policies.
+	// Assert the electron init carried the configured policies and identity.
 	electronCtrl := ctrl.(*Controller)
 	init := electronCtrl.electronInit
+	if got := init.GetAppId(); got != "us.aperture.spacewave" {
+		t.Fatalf("app id = %q, want %q", got, "us.aperture.spacewave")
+	}
 	if got := init.GetQuitPolicy(); got != QuitPolicy_QUIT_POLICY_EXIT {
 		t.Fatalf("quit policy = %v, want %v", got, QuitPolicy_QUIT_POLICY_EXIT)
 	}

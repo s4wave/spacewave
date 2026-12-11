@@ -1,81 +1,39 @@
 import Foundation
 
-public let privilegedAppPath = "/Applications/Spacewave.app"
-public let privilegedBundleIdentifier = "us.aperture.spacewave"
-
-public enum BundleSwapError: Error, Equatable {
-    case invalidCurrentPath(String)
-    case invalidStagedPath(String)
+public enum BundleSwapError: Error, Equatable, CustomStringConvertible {
+    case installLocationNotWritable(String)
     case currentMoveFailed(String)
     case stagedMoveFailed(String)
-}
 
-public struct ValidatedUpdatePaths: Equatable {
-    public let currentPath: String
-    public let stagedPath: String
-
-    public init(currentPath: String, stagedPath: String) {
-        self.currentPath = currentPath
-        self.stagedPath = stagedPath
+    public var description: String {
+        switch self {
+        case .installLocationNotWritable(let parent):
+            return "An administrator must update Spacewave (cannot write to \(parent)). Download the latest release at https://spacewave.app/download."
+        case .currentMoveFailed(let msg):
+            return msg
+        case .stagedMoveFailed(let msg):
+            return msg
+        }
     }
 }
 
-public func canonicalizePath(_ path: String) -> String {
-    URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
-}
-
-public func updateStagingRoot(forHomeDirectory homeDirectory: String) -> String {
-    canonicalizePath(
-        (homeDirectory as NSString).appendingPathComponent(
-            "Library/Application Support/Spacewave/updates"
-        )
-    )
-}
-
-public func validatePrivilegedUpdatePaths(
-    currentPath: String,
-    stagedPath: String,
-    homeDirectory: String,
-) throws -> ValidatedUpdatePaths {
-    let resolvedCurrentPath = canonicalizePath(currentPath)
-    if resolvedCurrentPath != privilegedAppPath {
-        throw BundleSwapError.invalidCurrentPath(
-            "refusing privileged swap for \(resolvedCurrentPath)"
-        )
+public func verifyInstallParentWritable(
+    fileManager: FileManager = .default,
+    currentPath: String
+) throws {
+    let parent = (currentPath as NSString).deletingLastPathComponent
+    guard fileManager.isWritableFile(atPath: parent) else {
+        throw BundleSwapError.installLocationNotWritable(parent)
     }
-
-    let resolvedStagedPath = canonicalizePath(stagedPath)
-    let stagingRoot = updateStagingRoot(forHomeDirectory: homeDirectory)
-    let allowedPrefix = stagingRoot + "/"
-    if resolvedStagedPath != stagingRoot &&
-        !resolvedStagedPath.hasPrefix(allowedPrefix) {
-        throw BundleSwapError.invalidStagedPath(
-            "staged app must live under \(stagingRoot)"
-        )
-    }
-    if !resolvedStagedPath.hasSuffix(".app") {
-        throw BundleSwapError.invalidStagedPath(
-            "staged path must be a .app bundle"
-        )
-    }
-    let bundleID = readBundleIdentifier(appPath: resolvedStagedPath)
-    if bundleID != privilegedBundleIdentifier {
-        throw BundleSwapError.invalidStagedPath(
-            "staged app bundle identifier mismatch"
-        )
-    }
-
-    return ValidatedUpdatePaths(
-        currentPath: resolvedCurrentPath,
-        stagedPath: resolvedStagedPath
-    )
 }
 
 public func performBundleSwap(
     fileManager: FileManager = .default,
     currentPath: String,
-    stagedPath: String,
+    stagedPath: String
 ) throws {
+    try verifyInstallParentWritable(fileManager: fileManager, currentPath: currentPath)
+
     let backupPath = currentPath + ".old"
     try? fileManager.removeItem(atPath: backupPath)
 
@@ -103,17 +61,4 @@ public func performBundleSwap(
     }
 
     try? fileManager.removeItem(atPath: backupPath)
-}
-
-private func readBundleIdentifier(appPath: String) -> String? {
-    let plistPath = (appPath as NSString).appendingPathComponent(
-        "Contents/Info.plist"
-    )
-    guard
-        let plist = NSDictionary(contentsOfFile: plistPath),
-        let bundleID = plist["CFBundleIdentifier"] as? String
-    else {
-        return nil
-    }
-    return bundleID
 }

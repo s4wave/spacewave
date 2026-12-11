@@ -312,10 +312,6 @@ func runDesktopDistributionPackaging(t *testing.T, repoRoot string, artifactDir 
 		env  []string
 	}{
 		{
-			name: "generate desktop metadata",
-			args: []string{"bash", "scripts/release/gen-desktop.sh"},
-		},
-		{
 			name: "generate icons",
 			args: []string{"bash", "scripts/release/gen-icons.sh", filepath.Join(repoRoot, "web", "images", "spacewave-icon.png")},
 		},

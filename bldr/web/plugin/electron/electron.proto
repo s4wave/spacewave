@@ -56,6 +56,8 @@ message ElectronInit {
   string macos_template_tray_icon_path = 11;
   // ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
   ManagedCLIRelease managed_cli_release = 12;
+  // AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+  string app_id = 13;
 }
 
 // ManagedCLIRelease identifies a release-selected managed CLI binary.
@@ -126,4 +128,6 @@ message Config {
   string macos_template_tray_icon_path = 16;
   // ManagedCliRelease identifies the release-selected CLI source for desktop-managed installs.
   ManagedCLIRelease managed_cli_release = 17;
+  // AppId is the canonical reverse-DNS application identifier (e.g. "us.aperture.spacewave").
+  string app_id = 18;
 }

@@ -308,6 +308,7 @@ manifest("web",
     rev=6,
     config={
         "nativeApp": {
+            "appId": "us.aperture.spacewave",
             "appName": "Spacewave",
             "windowTitle": "Spacewave",
             "themeSource": "dark",

@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// AppID is the canonical reverse-DNS application identifier shared across
+// macOS, Windows AppUserModelID, and Linux desktop entries.
+const AppID = "us.aperture.spacewave"
+
 // formatProductVersion formats the two halves of a fixed product version. The
 // release stamps three parts, so a zero fourth part is omitted, and an all
 // zero version means none was stamped.

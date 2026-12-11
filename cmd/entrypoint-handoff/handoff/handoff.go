@@ -450,10 +450,7 @@ func splitPlatform(platform string) (string, string) {
 }
 
 func prepareSupportFiles(ctx context.Context, repoDir string, platforms []string) error {
-	// Generate the desktop scripts and icon assets for the platforms.
-	if err := runScript(ctx, repoDir, filepath.Join("scripts", "release", "gen-desktop.sh")); err != nil {
-		return errors.Wrap(err, "gen-desktop")
-	}
+	// Generate icon assets for the platforms.
 	iconPath := filepath.Join(repoDir, "web", "images", "spacewave-icon.png")
 	needsDarwin := false
 	for _, platform := range platforms {
@@ -489,6 +486,21 @@ func buildHelpers(ctx context.Context, repoDir string, platforms []string) error
 // release version, which the desktop reads from an installed launcher to tell
 // whether a staged update is newer.
 func stampWindowsVersion(ctx context.Context, repoDir, version string, platforms []string) error {
+	// Stamp the Linux launcher embedded version files when Linux is built.
+	for _, platform := range platforms {
+		goos, goarch := splitPlatform(platform)
+		if goos != "linux" {
+			continue
+		}
+		verPath := filepath.Join(repoDir, "core", "launcher", "install", "helper", "linux-"+goarch, "version")
+		if err := os.MkdirAll(filepath.Dir(verPath), 0o755); err != nil {
+			return errors.Wrap(err, "mkdir Linux version dir")
+		}
+		if err := os.WriteFile(verPath, []byte(strings.TrimSpace(version)+"\n"), 0o644); err != nil {
+			return errors.Wrap(err, "write Linux launcher version")
+		}
+	}
+
 	// Skip the generator when no Windows launcher is built.
 	if !slices.ContainsFunc(platforms, func(platform string) bool {
 		return strings.HasPrefix(platform, "windows-")
@@ -1032,7 +1044,7 @@ func notarizeMacOSCliArchives(ctx context.Context, repoDir string, platforms []s
 
 // packageInstallers builds each platform's installer under dist/installers:
 // a notarized DMG on macOS, the signed self-installing launcher on Windows and
-// an AppImage on Linux.
+// the self-installing launcher binary on Linux.
 func packageInstallers(ctx context.Context, repoDir, version string, platforms []string, skipNotarize bool) error {
 	// Run each platform's packaging step with the release version.
 	for _, platform := range platforms {
@@ -1051,14 +1063,30 @@ func packageInstallers(ctx context.Context, repoDir, version string, platforms [
 				return err
 			}
 		case "linux":
-			if err := runScript(ctx, repoDir, filepath.Join("scripts", "release", "build-appimage.sh"), goarch, version); err != nil {
-				return errors.Wrap(err, "build-appimage "+platform)
+			if err := packageLinuxLauncher(repoDir, goarch); err != nil {
+				return err
 			}
 		default:
 			return errors.New("unknown platform " + platform)
 		}
 	}
 	return nil
+}
+
+// packageLinuxLauncher publishes the desktop executable as the Linux download.
+// The launcher installs itself into $XDG_DATA_HOME/spacewave on first run.
+func packageLinuxLauncher(repoDir, goarch string) error {
+	// Copy the built launcher into the installers directory with executable mode.
+	outDir := filepath.Join(repoDir, "dist", "installers")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return errors.Wrap(err, "mkdir installers dir")
+	}
+	src := filepath.Join(repoDir, ".tmp", "dist", "linux-"+goarch, "spacewave")
+	dst := filepath.Join(outDir, "spacewave-linux-"+goarch)
+	if err := copyFile(src, dst); err != nil {
+		return errors.Wrap(err, "copy Linux launcher "+goarch)
+	}
+	return errors.Wrap(os.Chmod(dst, 0o755), "chmod Linux launcher "+goarch)
 }
 
 // packageWindowsLauncher publishes the desktop executable as the Windows
@@ -1151,7 +1179,7 @@ func validatePackagedArtifacts(repoDir string, platforms []string) error {
 				return err
 			}
 		case "linux":
-			if err := requireNonEmptyFile(filepath.Join(installersDir, "spacewave-linux-"+goarch+".AppImage"), "Linux installer "+platform); err != nil {
+			if err := requireNonEmptyFile(filepath.Join(installersDir, "spacewave-linux-"+goarch), "Linux launcher "+platform); err != nil {
 				return err
 			}
 		case "windows":

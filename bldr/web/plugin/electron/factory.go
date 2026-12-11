@@ -46,6 +46,7 @@ func NewFactory(b bus.Bus) controller.Factory {
 				cc.GetElectronFlags(),
 				&ElectronInit{
 					ExternalLinks:             cc.GetExternalLinks(),
+					AppId:                     cc.GetAppId(),
 					AppName:                   cc.GetAppName(),
 					WindowTitle:               cc.GetWindowTitle(),
 					WindowWidth:               cc.GetWindowWidth(),
