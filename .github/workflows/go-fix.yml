@@ -9,9 +9,14 @@ on:
       - 'go.sum'
       - '.github/workflows/go-fix.yml'
 
+# Let a running pass finish: a whole-tree go fix takes about ten minutes, and on
+# a busy master each new push cancelled the last run before it could commit
+# (runs 48721312401, 48723160079, 48723866194). GitHub keeps one run going and
+# only the newest push waiting. push-to-stack replays the commit onto the
+# newest stack, so a run that finishes on an older commit still lands cleanly.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   actions: write
