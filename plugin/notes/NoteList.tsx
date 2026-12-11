@@ -43,7 +43,7 @@ import {
   type NoteFileFormat,
 } from './note-files.js'
 
-const defaultNoteFormats: NoteFileFormat[] = ['markdown', 'org']
+const defaultNoteFormats: NoteFileFormat[] = ['markdown']
 
 interface NoteListEntry {
   name: string
@@ -291,7 +291,6 @@ function useNoteListController({
   }, [])
 
   const handleCreateNote = onCreateNote ?? (() => handleCreateNoteDefault())
-  const canCreateOrg = (allowedFormats ?? defaultNoteFormats).includes('org')
   const hasFilter = !!filterTag || !!filterStatus
   const showEmptyState =
     filteredDirEntries.length === 0 && filteredNoteEntries.length === 0
@@ -302,7 +301,6 @@ function useNoteListController({
     fileEntries.length === 0
 
   return {
-    canCreateOrg,
     closeDeleteDialog,
     closeRenameDialog,
     currentPath,
@@ -377,22 +375,11 @@ function NoteListToolbar({
 }: {
   controller: Pick<
     NoteListController,
-    | 'canCreateOrg'
-    | 'handleCreateFolder'
-    | 'handleCreateNote'
-    | 'handleCreateNoteDefault'
-    | 'searchQuery'
-    | 'setSearchQuery'
+    'handleCreateFolder' | 'handleCreateNote' | 'searchQuery' | 'setSearchQuery'
   >
 }) {
-  const {
-    canCreateOrg,
-    handleCreateFolder,
-    handleCreateNote,
-    handleCreateNoteDefault,
-    searchQuery,
-    setSearchQuery,
-  } = controller
+  const { handleCreateFolder, handleCreateNote, searchQuery, setSearchQuery } =
+    controller
 
   return (
     <div className="border-border flex min-w-0 items-center gap-1 border-b px-2 py-1.5">
@@ -423,16 +410,6 @@ function NoteListToolbar({
       >
         <LuPlus className="size-3.5" />
       </button>
-      {canCreateOrg && (
-        <button
-          type="button"
-          className="text-foreground-alt hover:bg-list-hover-background hover:text-foreground flex size-11 shrink-0 items-center justify-center rounded text-xs font-medium md:pointer-fine:size-auto md:pointer-fine:px-1.5 md:pointer-fine:py-1"
-          onClick={() => void handleCreateNoteDefault('org')}
-          title="New Org note"
-        >
-          Org
-        </button>
-      )}
     </div>
   )
 }

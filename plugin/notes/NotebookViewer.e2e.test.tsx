@@ -144,7 +144,6 @@ describe('NotebookViewer phone layout', () => {
       for (const name of [
         'New folder',
         'New note',
-        'New Org note',
         'Rename note',
         'Delete note',
       ]) {

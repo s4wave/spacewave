@@ -183,7 +183,7 @@ describe('NoteList', () => {
     expect(screen.getByText('Create your first note')).toBeDefined()
   })
 
-  it('renders Markdown and Org file entries while ignoring other files', async () => {
+  it('renders Markdown notes while ignoring other files', async () => {
     mockDirectory(
       [
         { name: 'hello.md', isDir: false },
@@ -199,7 +199,8 @@ describe('NoteList', () => {
     renderList()
     await waitFor(() => {
       expect(screen.getByText('hello')).toBeDefined()
-      expect(screen.getByText('World')).toBeDefined()
+      expect(screen.queryByText('World')).toBeNull()
+      expect(screen.queryByText('world')).toBeNull()
       expect(screen.queryByText('image')).toBeNull()
     })
   })
@@ -384,32 +385,6 @@ describe('NoteList', () => {
     expect(text).toContain('# untitled')
   })
 
-  it('creates an Org note with template content atomically', async () => {
-    const handle = mockDirectory([])
-    const onSelectNote = vi.fn()
-
-    renderList({ currentPath: 'projects', onSelectNote })
-
-    fireEvent.click(screen.getByTitle('New Org note'))
-
-    await waitFor(() => {
-      expect(handle.uploadFile).toHaveBeenCalledWith(
-        'untitled.org',
-        expect.anything(),
-        expect.anything(),
-      )
-      expect(onSelectNote).toHaveBeenCalledWith('projects/untitled.org')
-    })
-
-    const uploadCall = handle.uploadFile.mock.calls[0] as unknown as [
-      string,
-      bigint,
-      ReadableStream<Uint8Array>,
-    ]
-    const text = new TextDecoder().decode(await readStreamBytes(uploadCall[2]))
-    expect(text).toBe('#+TITLE: untitled\n\n* untitled\n\n')
-  })
-
   it('renames a note and reports the path change', async () => {
     const handle = mockDirectory([{ name: 'draft.md', isDir: false }], {
       'draft.md': '# Draft',
@@ -431,31 +406,6 @@ describe('NoteList', () => {
       expect(onNoteRenamed).toHaveBeenCalledWith(
         'projects/draft.md',
         'projects/final.md',
-      )
-    })
-  })
-
-  it('renames an Org note without changing its extension', async () => {
-    const handle = mockDirectory([{ name: 'draft.org', isDir: false }], {
-      'draft.org': '#+TITLE: Draft\n\n* Draft',
-    })
-    const onNoteRenamed = vi.fn()
-
-    renderList({ currentPath: 'projects', onNoteRenamed })
-
-    await waitFor(() => {
-      fireEvent.click(screen.getByTitle('Rename note'))
-    })
-    fireEvent.change(screen.getByLabelText('Note name'), {
-      target: { value: 'final' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
-
-    await waitFor(() => {
-      expect(handle.rename).toHaveBeenCalledWith('draft.org', 'final.org')
-      expect(onNoteRenamed).toHaveBeenCalledWith(
-        'projects/draft.org',
-        'projects/final.org',
       )
     })
   })

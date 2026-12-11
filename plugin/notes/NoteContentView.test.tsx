@@ -96,7 +96,7 @@ vi.mock('./FrontmatterDisplay.js', () => ({
 }))
 
 import NoteContentView from './NoteContentView.js'
-import * as org from './org/org.js'
+import * as frontmatter from './frontmatter.js'
 import {
   useUnixFSHandle,
   useUnixFSHandleTextContent,
@@ -130,10 +130,10 @@ describe('NoteContentView', () => {
   })
 
   it.each([
-    ['metadata', 'path', 'first/-/docs', 'other.org'],
-    ['editor', 'path', 'first/-/docs', 'other.org'],
-    ['metadata', 'source', 'second/-/docs', 'note.org'],
-    ['editor', 'source', 'second/-/docs', 'note.org'],
+    ['metadata', 'path', 'first/-/docs', 'other.md'],
+    ['editor', 'path', 'first/-/docs', 'other.md'],
+    ['metadata', 'source', 'second/-/docs', 'note.md'],
+    ['editor', 'source', 'second/-/docs', 'note.md'],
   ])(
     'contains a %s parse failure and recovers after changing %s',
     (failurePoint, _selection, nextSource, nextNote) => {
@@ -142,7 +142,7 @@ describe('NoteContentView', () => {
       const consoleError = vi
         .spyOn(console, 'error')
         .mockImplementation(() => {})
-      const splitMetadata = vi.spyOn(org, 'splitOrgMetadata')
+      const splitMetadata = vi.spyOn(frontmatter, 'parseNote')
       if (failurePoint === 'metadata') {
         splitMetadata.mockImplementation(() => {
           throw parserError
@@ -154,14 +154,14 @@ describe('NoteContentView', () => {
       }
       mockWritableHandle()
       vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-        value: '* Note',
+        value: '# Note',
         loading: false,
         error: null,
         retry: vi.fn(),
       })
 
       // The failed note retains its title and leaves notebook controls mounted.
-      const view = (sourceRef: string, noteName = 'note.org') => (
+      const view = (sourceRef: string, noteName = 'note.md') => (
         <>
           <nav aria-label="Notebook">
             <button type="button">Other note</button>
@@ -304,97 +304,6 @@ describe('NoteContentView', () => {
     const fm = screen.getByTestId('frontmatter-display')
     expect(fm).toBeDefined()
     expect(fm.textContent).toContain('alpha,beta')
-  })
-
-  it('opens Org metadata outside Lexical and saves through the shared writer', async () => {
-    // Provide Org metadata and a writable file handle.
-    const orgContent =
-      '#+TITLE: Org Note\n#+SETUPFILE: ../../setup.org\n\n* TODO Heading\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n'
-    const writeAt = vi.fn(() => Promise.resolve(0n))
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: orgContent,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open the Org body in the editor.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.org"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
-    // Keep the metadata outside the editable body.
-    const editor = screen.getByTestId('lexical-editor')
-    expect(editor.getAttribute('data-format')).toBe('org')
-    expect(editor.getAttribute('data-content')).toBe(
-      '* TODO Heading\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n',
-    )
-    expect(screen.queryByTestId('frontmatter-display')).toBeNull()
-    expect(screen.getByText('note')).toBeDefined()
-
-    // Save the edited body with the original metadata restored.
-    const expectedContent =
-      '#+TITLE: Org Note\n#+SETUPFILE: ../../setup.org\n\nsaved-content'
-    const expectedEncoded = new TextEncoder().encode(expectedContent)
-    fireEvent.click(screen.getByText('mock-save'))
-
-    // Require both the write and final truncation to use complete bytes.
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
-    expect(writeAt).toHaveBeenCalledWith(0n, expectedEncoded)
-    expect(truncate).toHaveBeenCalledWith(BigInt(expectedEncoded.byteLength))
-  })
-
-  it('saves untouched Org content byte-stable through the WYSIWYG path', async () => {
-    // Provide an unchanged Org note and a writable handle.
-    const orgContent =
-      '#+TITLE: Org Note\n#+SETUPFILE: ../../setup.org\n\n* TODO Heading\n:PROPERTIES:\n:CUSTOM_ID: h\n:END:\n'
-    const writeAt = vi.fn(() => Promise.resolve(0n))
-    const truncate = vi.fn(() => Promise.resolve())
-    vi.mocked(useUnixFSHandle).mockReturnValue({
-      value: { writeAt, truncate } as never,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-    vi.mocked(useUnixFSHandleTextContent).mockReturnValue({
-      value: orgContent,
-      loading: false,
-      error: null,
-      retry: vi.fn(),
-    })
-
-    // Open the original body in formatted mode.
-    render(
-      <NoteContentView
-        worldState={mockWorldState as never}
-        sourceRef="obj-key/-/docs"
-        noteName="note.org"
-        editing={false}
-        onToggleEdit={vi.fn()}
-      />,
-    )
-
-    // Save the editor content without changing the note.
-    fireEvent.click(screen.getByText('mock-save-current'))
-
-    // Compare the written bytes with the complete original note.
-    const expectedEncoded = new TextEncoder().encode(orgContent)
-    await waitFor(() => expect(writeAt).toHaveBeenCalledOnce())
-    expect(writeAt).toHaveBeenCalledWith(0n, expectedEncoded)
-    expect(truncate).toHaveBeenCalledWith(BigInt(expectedEncoded.byteLength))
   })
 
   it('renders textarea in source mode', () => {

@@ -3,8 +3,6 @@ import { useCallback, useMemo, useRef } from 'react'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LuList } from 'react-icons/lu'
 
-import type { NoteFileFormat } from '../note-files.js'
-
 interface TocHeading {
   level: number
   text: string
@@ -13,18 +11,16 @@ interface TocHeading {
 
 interface DocsTocProps {
   content: string
-  format: NoteFileFormat
 }
 
-// parseHeadings extracts h1-h4 headings from Markdown or Org content.
-function parseHeadings(content: string, format: NoteFileFormat): TocHeading[] {
+// parseHeadings extracts h1-h4 headings from Markdown content.
+function parseHeadings(content: string): TocHeading[] {
   const headings: TocHeading[] = []
-  const regex =
-    format === 'org' ? /^(\*{1,4})\s+(.+)$/gm : /^(#{1,4})\s+(.+)$/gm
+  const regex = /^(#{1,4})\s+(.+)$/gm
   let match: RegExpExecArray | null
   while ((match = regex.exec(content)) !== null) {
     const level = match[1].length
-    const text = cleanHeadingText(match[2], format)
+    const text = match[2].trim()
     const id = text
       .toLowerCase()
       .replace(/[^\w\s-]/g, '')
@@ -34,22 +30,10 @@ function parseHeadings(content: string, format: NoteFileFormat): TocHeading[] {
   return headings
 }
 
-function cleanHeadingText(text: string, format: NoteFileFormat): string {
-  const trimmed = text.trim()
-  if (format === 'markdown') return trimmed
-  return trimmed
-    .replace(/^(TODO|DONE)\s+/, '')
-    .replace(/\s+:[\w@#%:]+:\s*$/, '')
-    .trim()
-}
-
 // DocsToc renders a table of contents extracted from note headings.
 // Clicking a heading scrolls the Lexical editor to the corresponding element.
-function DocsToc({ content, format }: DocsTocProps) {
-  const headings = useMemo(
-    () => parseHeadings(content, format),
-    [content, format],
-  )
+function DocsToc({ content }: DocsTocProps) {
+  const headings = useMemo(() => parseHeadings(content), [content])
   const containerRef = useRef<HTMLDivElement>(null)
 
   const handleClick = useCallback((heading: TocHeading) => {

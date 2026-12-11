@@ -6,21 +6,8 @@ import DocsToc from './DocsToc.js'
 describe('DocsToc', () => {
   afterEach(() => cleanup())
 
-  it('renders Org headings with TODO keywords and tags stripped', () => {
-    render(
-      <DocsToc
-        content={'* TODO Overview :docs:\n** Details\n***** Ignored\n'}
-        format="org"
-      />,
-    )
-
-    expect(screen.getByRole('button', { name: 'Overview' })).toBeDefined()
-    expect(screen.getByRole('button', { name: 'Details' })).toBeDefined()
-    expect(screen.queryByRole('button', { name: 'Ignored' })).toBeNull()
-  })
-
-  it('keeps Markdown heading parsing for Markdown pages', () => {
-    render(<DocsToc content={'# Overview\n## Details\n'} format="markdown" />)
+  it('lists Markdown headings', () => {
+    render(<DocsToc content={'# Overview\n## Details\n'} />)
 
     expect(screen.getByRole('button', { name: 'Overview' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Details' })).toBeDefined()

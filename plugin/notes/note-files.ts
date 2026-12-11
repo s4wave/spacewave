@@ -1,15 +1,13 @@
-export type NoteFileFormat = 'markdown' | 'org'
+// NoteFileFormat is a note file's text format. Org was supported through the
+// orga parser and is dropped for now; it returns as a second member here.
+export type NoteFileFormat = 'markdown'
 
 const NOTE_FILE_EXTENSIONS: Record<NoteFileFormat, string> = {
   markdown: '.md',
-  org: '.org',
 }
-
-const orgTitlePattern = /^#\+TITLE:\s*(.+)$/im
 
 export function getNoteFileFormat(name: string): NoteFileFormat | null {
   const lower = name.toLowerCase()
-  if (lower.endsWith(NOTE_FILE_EXTENSIONS.org)) return 'org'
   if (lower.endsWith(NOTE_FILE_EXTENSIONS.markdown)) return 'markdown'
   return null
 }
@@ -23,15 +21,10 @@ export function noteFileExtension(format: NoteFileFormat): string {
 }
 
 export function stripNoteFileExtension(name: string): string {
-  return name.replace(/\.(md|org)$/i, '')
+  return name.replace(/\.md$/i, '')
 }
 
-export function noteTitleFromContent(name: string, content: string): string {
-  const format = getNoteFileFormat(name)
-  if (format === 'org') {
-    const title = content.match(orgTitlePattern)?.[1]?.trim()
-    if (title) return title
-  }
+export function noteTitleFromContent(name: string, _content: string): string {
   return stripNoteFileExtension(name)
 }
 
@@ -62,10 +55,9 @@ export function normalizeNoteRename(
 
 export function createNoteTemplate(
   name: string,
-  format: NoteFileFormat,
+  _format: NoteFileFormat,
   date = new Date(),
 ): string {
   const title = stripNoteFileExtension(name)
-  if (format === 'org') return `#+TITLE: ${title}\n\n* ${title}\n\n`
   return `---\ncreated: ${date.toISOString().slice(0, 10)}\ntags: []\n---\n\n# ${title}\n\n`
 }

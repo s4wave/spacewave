@@ -31,7 +31,6 @@ import {
   SpacewaveEmbedNode,
   SPACEWAVE_EMBED_TRANSFORMER,
 } from './editor/SpacewaveEmbedNode.js'
-import { OrgPassthroughNode } from './editor/OrgPassthroughNode.js'
 import ToolbarPlugin from './editor/ToolbarPlugin.js'
 import FloatingToolbarPlugin from './editor/FloatingToolbarPlugin.js'
 import SlashCommandPlugin from './editor/SlashCommandPlugin.js'
@@ -39,7 +38,6 @@ import TabIndentPlugin from './editor/TabIndentPlugin.js'
 import CodeHighlightPlugin from './editor/CodeHighlightPlugin.js'
 import SavePlugin from './editor/SavePlugin.js'
 import EditorCommandsPlugin from './editor/EditorCommandsPlugin.js'
-import { $convertFromOrgString, $convertToOrgString } from './org/lexical.js'
 import type { NoteFileFormat } from './note-files.js'
 
 // validateLinkUrl rejects dangerous URL schemes (javascript:, data:, vbscript:).
@@ -73,7 +71,6 @@ const EDITOR_NODES = [
   ListItemNode,
   HorizontalRuleNode,
   SpacewaveEmbedNode,
-  OrgPassthroughNode,
   TableNode,
   TableCellNode,
   TableRowNode,
@@ -104,11 +101,10 @@ function LexicalEditor({
 
   const handleSave = useCallback((body: string) => onSave(body), [onSave])
 
-  const exportContent = useCallback(() => {
-    return format === 'org'
-      ? $convertToOrgString()
-      : $convertToMarkdownString(ALL_TRANSFORMERS, undefined, true)
-  }, [format])
+  const exportContent = useCallback(
+    () => $convertToMarkdownString(ALL_TRANSFORMERS, undefined, true),
+    [],
+  )
 
   const initialConfig = useMemo(
     () => ({
@@ -117,14 +113,10 @@ function LexicalEditor({
       theme: editorTheme,
       onError: (error: Error) => console.error('[LexicalEditor]', error),
       editorState: () => {
-        if (format === 'org') {
-          $convertFromOrgString(content)
-          return
-        }
         $convertFromMarkdownString(content, ALL_TRANSFORMERS, undefined, true)
       },
     }),
-    [content, format],
+    [content],
   )
 
   return (

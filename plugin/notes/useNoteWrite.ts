@@ -6,7 +6,6 @@ import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 
 import { parseNote, reassembleNote } from './frontmatter.js'
 import type { NoteFileFormat } from './note-files.js'
-import { reassembleOrgMetadata, splitOrgMetadata } from './org/org.js'
 
 interface UseNoteWriteOptions {
   fileHandle: Resource<FSHandle>
@@ -50,16 +49,8 @@ export function useNoteWrite({
     if (!content || noteFormat !== 'markdown') return null
     return parseNote(content)
   }, [content, noteFormat])
-  const orgNote = useMemo(() => {
-    if (noteFormat !== 'org') return null
-    return splitOrgMetadata(content)
-  }, [content, noteFormat])
-  const rawMetadata =
-    noteFormat === 'org'
-      ? (orgNote?.metadata ?? '')
-      : (parsedNote?.rawFrontmatter ?? '')
-  const editorContent =
-    noteFormat === 'org' ? (orgNote?.body ?? '') : (parsedNote?.body ?? '')
+  const rawMetadata = parsedNote?.rawFrontmatter ?? ''
+  const editorContent = parsedNote?.body ?? ''
 
   useEffect(() => {
     mounted.current = true
@@ -121,10 +112,7 @@ export function useNoteWrite({
 
   const handleWysiwygDraftChange = useCallback(
     (body: string) => {
-      const full =
-        noteFormat === 'org'
-          ? reassembleOrgMetadata(rawMetadata, body)
-          : reassembleNote(rawMetadata, body)
+      const full = reassembleNote(rawMetadata, body)
       if (full !== lastSettledContent.current) {
         // Real edit: supersede in-flight completions and drop stale status.
         saveRevision.current += 1
@@ -133,20 +121,17 @@ export function useNoteWrite({
       if (failedWrite.current === null) return
       failedWrite.current = full
     },
-    [noteFormat, rawMetadata, lastSettledContent],
+    [rawMetadata, lastSettledContent],
   )
 
   // Reassemble format metadata and the exported body for a WYSIWYG save,
   // then write.
   const handleWysiwygSave = useCallback(
     async (body: string) => {
-      const full =
-        noteFormat === 'org'
-          ? reassembleOrgMetadata(rawMetadata, body)
-          : reassembleNote(rawMetadata, body)
+      const full = reassembleNote(rawMetadata, body)
       await writeFile(full)
     },
-    [noteFormat, rawMetadata, writeFile],
+    [rawMetadata, writeFile],
   )
 
   // Source mode blur: write the raw content.

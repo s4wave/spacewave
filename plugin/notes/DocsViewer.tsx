@@ -21,7 +21,6 @@ import { useWorldObjectMessageState } from './useWorldObjectMessageState.js'
 
 import DocsSidebar from './docs/DocsSidebar.js'
 import DocsToc from './docs/DocsToc.js'
-import { getNoteFileFormat } from './note-files.js'
 import NoteContentView from './NoteContentView.js'
 
 // DocsViewer is the viewer for Notes Documentation objects.
@@ -60,21 +59,19 @@ function DocsViewer({ objectInfo, worldState }: ObjectViewerComponentProps) {
   const rootHandle = useUnixFSRootHandle(worldState, sourceObjectKey)
   const rootPathHandle = useUnixFSHandle(rootHandle, sourceSubpath)
   const rootEntries = useUnixFSHandleEntries(rootPathHandle)
-  // Auto-select index.md or index.org when no page is selected.
+  // Auto-select index.md when no page is selected.
   const autoSelectedRef = useRef(false)
   useEffect(() => {
     if (selectedPage || autoSelectedRef.current) return
     if (!rootEntries.value) return
     const indexEntry = rootEntries.value.find(
-      (e) => !e.isDir && (e.name === 'index.md' || e.name === 'index.org'),
+      (e) => !e.isDir && e.name === 'index.md',
     )
     if (indexEntry) {
       autoSelectedRef.current = true
       setSelectedPage(indexEntry.name)
     }
   }, [selectedPage, rootEntries.value, setSelectedPage])
-
-  const selectedPageFormat = getNoteFileFormat(selectedPage) ?? 'markdown'
 
   // Read the selected file's text content for the TOC panel.
   const filePath = useMemo(() => {
@@ -143,7 +140,7 @@ function DocsViewer({ objectInfo, worldState }: ObjectViewerComponentProps) {
       {/* TOC panel (shown when viewing a page with headings, not editing) */}
       {selectedPage && !editing && tocContent && (
         <div className="border-border w-45 min-w-45 border-l">
-          <DocsToc content={tocContent} format={selectedPageFormat} />
+          <DocsToc content={tocContent} />
         </div>
       )}
     </div>
