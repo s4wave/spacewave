@@ -1636,7 +1636,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/display": {
-          "hash": "5e31d5766076c719edaabb68e9d8bf28f8279e1647cb2158f54e11f7d1c47b01",
+          "hash": "23fb5fb9e3c7485701c04a928990402ad2304a10ca6a81ea4cc1d3adb8bf031e",
           "generatedFiles": [
             "core/display/display.pb.go",
             "core/display/display.pb.ts"
