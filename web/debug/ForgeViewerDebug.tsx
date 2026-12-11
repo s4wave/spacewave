@@ -12,6 +12,7 @@ import {
 } from 'react-icons/lu'
 
 import { useNavigate } from '@s4wave/web/router/router.js'
+import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 // ForgeViewerDebug renders prototype variants for the Forge ObjectViewer
@@ -76,8 +77,8 @@ function Intro() {
       </p>
       <ul className="text-foreground-alt/70 mt-1 list-disc space-y-0.5 pl-5 text-xs leading-relaxed">
         <li>
-          State badge: B (tinted pill) is default, C (dot + label) is the list
-          variant via prop.
+          State badge: StateBadge (web/forge/StateBadge.tsx), a neutral pill
+          that colors only a retry. Variants A to C are its history.
         </li>
         <li>Entity rows: C (compact dense single-line) for ForgeEntityList.</li>
         <li>
@@ -155,14 +156,46 @@ const STATES: StateSpec[] = [
   { label: 'RETRY', tone: 'error' },
 ]
 
+// PRODUCTION_STATES is every label a Forge state enum gives StateBadge, by
+// state number.
+const PRODUCTION_STATES = [
+  'UNKNOWN',
+  'PENDING',
+  'RUNNING',
+  'CHECKING',
+  'COMPLETE',
+  'RETRY',
+]
+
 function StateBadgeSection() {
   return (
     <Section
       title="State badges"
-      description="Forge enums (TaskState, PassState, ExecutionState, JobState) all render through StateBadge. Heavy solid colors fight the rest of the UI; opacity-tinted pills match billing/session badges."
+      description="Forge enums (TaskState, PassState, ExecutionState, JobState) all render through StateBadge. COMPLETE holds failed results too, so it stays neutral and the viewer states the result beside it."
     >
       <Variant
-        label="A. Current (web/forge/StateBadge.tsx)"
+        label="Production (web/forge/StateBadge.tsx)"
+        note="neutral pill at one width, pulsing dot while working, color only for a retry"
+      >
+        <div className="flex flex-wrap gap-2">
+          {PRODUCTION_STATES.map((label, state) => (
+            <StateBadge key={label} state={state} labels={PRODUCTION_STATES} />
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-3">
+          {PRODUCTION_STATES.map((label, state) => (
+            <StateBadge
+              key={label}
+              state={state}
+              labels={PRODUCTION_STATES}
+              variant="dot"
+            />
+          ))}
+        </div>
+      </Variant>
+
+      <Variant
+        label="A. First production look"
         note="bg-blue-600 / bg-green-600 / bg-red-600 + white text"
       >
         <div className="flex flex-wrap gap-2">

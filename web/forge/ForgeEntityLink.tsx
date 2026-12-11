@@ -37,7 +37,7 @@ export function ForgeEntityLink({
       onClick={onClick}
       className={cn(
         className ??
-          'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-left transition-all duration-150',
+          'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-left transition-colors duration-150',
       )}
     >
       {icon}

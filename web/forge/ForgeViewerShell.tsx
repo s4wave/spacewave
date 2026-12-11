@@ -177,7 +177,7 @@ function ForgeViewerBody({
                   key={tab.id}
                   onClick={() => onTabClick(tab.id)}
                   className={cn(
-                    'rounded border px-3 py-1 text-xs font-medium transition-all duration-150 select-none sm:px-2.5',
+                    'rounded border px-3 py-1 text-xs font-medium transition-colors duration-150 select-none sm:px-2.5',
                     resolvedTab?.id === tab.id
                       ? 'border-brand/30 bg-brand/10 text-foreground'
                       : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',

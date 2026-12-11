@@ -63,7 +63,7 @@ function DenseEntityRow({ entity, icon }: DenseEntityRowProps) {
     container?.navigateToObjects([entity.objectKey])
   }, [container, entity.objectKey])
   const className = cn(
-    'hover:bg-background-card/50 hover:border-foreground/12 flex w-full items-center gap-2.5 border border-transparent px-3 py-2 text-left transition-all duration-150 first:rounded-t-lg last:rounded-b-lg',
+    'hover:bg-background-card/50 hover:border-foreground/12 flex w-full items-center gap-2.5 border border-transparent px-3 py-2 text-left transition-colors duration-150 first:rounded-t-lg last:rounded-b-lg',
   )
   if (!container) {
     return (

@@ -3,7 +3,9 @@ import { cn } from '@s4wave/web/style/utils.js'
 
 export type StateBadgeVariant = 'pill' | 'dot'
 
-export type StateBadgeTone = 'idle' | 'active' | 'success' | 'warning' | 'error'
+// StateBadgeTone is what a state asks of the reader: waiting has not started,
+// active is working now, settled has ended, and failed needs attention.
+export type StateBadgeTone = 'waiting' | 'active' | 'settled' | 'failed'
 
 interface StateBadgeProps {
   state: number
@@ -11,34 +13,36 @@ interface StateBadgeProps {
   variant?: StateBadgeVariant
 }
 
-// stateTone maps a state label keyword to a semantic tone bucket.
+// stateTone maps a state label keyword to its tone. COMPLETE is settled and
+// not a success, because a completed Forge state holds failed results too; the
+// viewer states the result beside the badge.
 function stateTone(label: string): StateBadgeTone {
   const l = label.toLowerCase()
-  if (l.includes('complete')) return 'success'
-  if (l.includes('running') || l.includes('checking') || l.includes('starting'))
-    return 'active'
-  if (l.includes('stopping')) return 'warning'
-  if (l.includes('retry') || l.includes('error')) return 'error'
-  return 'idle'
+  if (l.includes('complete')) return 'settled'
+  if (l.includes('running') || l.includes('checking')) return 'active'
+  if (l.includes('retry')) return 'failed'
+  return 'waiting'
 }
 
+// PILL_TONE colors a pill from the status tokens. Only a failed state takes a
+// color, so color in a list of states always marks the row to look at.
 const PILL_TONE: Record<StateBadgeTone, string> = {
-  idle: 'border-foreground/15 bg-foreground/5 text-foreground-alt/70',
-  active: 'border-blue-400/20 bg-blue-400/8 text-blue-300',
-  success: 'border-emerald-400/20 bg-emerald-400/8 text-emerald-300',
-  warning: 'border-amber-400/20 bg-amber-400/8 text-amber-300',
-  error: 'border-destructive/30 bg-destructive/8 text-destructive',
+  waiting: 'border-foreground/10 bg-foreground/5 text-foreground-alt',
+  active: 'border-foreground/15 bg-foreground/5 text-foreground',
+  settled: 'border-foreground/15 bg-foreground/5 text-foreground',
+  failed: 'border-destructive/30 bg-destructive/8 text-destructive',
 }
 
 const DOT_TONE: Record<StateBadgeTone, string> = {
-  idle: 'bg-foreground/30',
-  active: 'bg-blue-400',
-  success: 'bg-emerald-400',
-  warning: 'bg-amber-400',
-  error: 'bg-destructive',
+  waiting: 'bg-foreground/30',
+  active: 'bg-foreground animate-pulse motion-reduce:animate-none',
+  settled: 'bg-foreground/60',
+  failed: 'bg-destructive',
 }
 
-// StateBadge renders a tone-tinted pill or dot+label for a proto enum state.
+// StateBadge renders a proto enum state as a pill, or as a dot and label. Every
+// pill takes the width of the longest state label with its label centered, so
+// pills line up down a list. An active pill carries a pulsing dot.
 export function StateBadge({
   state,
   labels,
@@ -48,8 +52,11 @@ export function StateBadge({
   const tone = useMemo(() => stateTone(label), [label])
   if (variant === 'dot') {
     return (
-      <span className="text-foreground-alt/70 micro-text inline-flex items-center gap-1.5 font-medium tracking-widest uppercase select-none">
-        <span className={cn('h-1.5 w-1.5 rounded-full', DOT_TONE[tone])} />
+      <span className="text-foreground-alt micro-ten inline-flex items-center gap-1.5 font-semibold tracking-widest uppercase select-none">
+        <span
+          aria-hidden
+          className={cn('size-1.5 rounded-full', DOT_TONE[tone])}
+        />
         {label}
       </span>
     )
@@ -57,10 +64,16 @@ export function StateBadge({
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full border px-2 py-0.5 micro-text font-medium tracking-widest uppercase select-none',
+        'micro-ten inline-flex min-w-22 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2 py-0.5 font-semibold tracking-widest uppercase select-none',
         PILL_TONE[tone],
       )}
     >
+      {tone === 'active' && (
+        <span
+          aria-hidden
+          className="size-1.5 rounded-full bg-current motion-safe:animate-pulse"
+        />
+      )}
       {label}
     </span>
   )

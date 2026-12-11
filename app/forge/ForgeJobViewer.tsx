@@ -272,7 +272,7 @@ export function ForgeJobViewer({
                   type="button"
                   onClick={() => setTasksView('list')}
                   className={cn(
-                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-all duration-150 select-none',
+                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
                     tasksView === 'list'
                       ? 'border-brand/30 bg-brand/10 text-foreground'
                       : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',
@@ -285,7 +285,7 @@ export function ForgeJobViewer({
                   type="button"
                   onClick={() => setTasksView('dag')}
                   className={cn(
-                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-all duration-150 select-none',
+                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
                     tasksView === 'dag'
                       ? 'border-brand/30 bg-brand/10 text-foreground'
                       : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',
