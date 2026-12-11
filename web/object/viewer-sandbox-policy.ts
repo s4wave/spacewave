@@ -34,9 +34,9 @@ export interface IframeBridgeResponse {
   error?: string
 }
 
-export type IframeBridgeHandler = (
-  params: unknown,
-) => Promise<unknown> | unknown
+// IframeBridgeHandler answers one bridge request. The dispatcher awaits the
+// result, so a handler may return a value or a Promise of one.
+export type IframeBridgeHandler = (params: unknown) => unknown
 
 // Strict sandbox attribute: allows script execution inside an opaque origin
 // while blocking parent DOM, cookies, localStorage, and top-level navigation.

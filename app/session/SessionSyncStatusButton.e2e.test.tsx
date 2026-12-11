@@ -203,7 +203,7 @@ async function capture(name: string) {
 
 describe('SessionSyncStatusButton surface', () => {
   afterEach(() => {
-    cleanup()
+    void cleanup()
   })
 
   it.each(states)(
