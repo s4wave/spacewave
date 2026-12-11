@@ -1,0 +1,22 @@
+---
+title: "Keyboard shortcuts: one command row"
+---
+stateDiagram-v2
+  s0: Row lists its shortcuts
+  s1: Recording: press the new shortcut
+  s2: Saving to your account
+  s3: That key is already used
+  s4: Your account did not save
+  [*] --> s0
+  s0 --> s1: presses Change
+  s0 --> s2: presses Remove or presses Reset or presses Reset all
+  s1 --> s0: presses a free key, or Esc or presses a free key
+  s1 --> s3: presses a key another command uses
+  s1 --> s2: presses a free key
+  s2 --> s0: the account saves
+  s2 --> s4: the account refuses or is offline
+  s3 --> s0: presses Take it, Keep both or Cancel
+  s3 --> s1: presses Try another
+  s3 --> s2: presses Keep both or presses Take it
+  s4 --> s0: presses Discard or Save on this device
+  s4 --> s2: presses Try again

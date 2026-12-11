@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 
-import type { KeybindingEditorProps } from '@s4wave/web/command/KeybindingEditor.js'
 import { BuiltinCommands } from './BuiltinCommands.js'
 
 interface RegisteredCommand {
@@ -30,7 +29,13 @@ interface BuiltinCommandMocks {
   openPathInActiveTabset: (path: string, opts: ShellTabOpenOptions) => void
   appPath: string
   setAppPath: (path: string) => void
-  keybindingEditors: KeybindingEditorProps[]
+  tabs: { id: string; path: string }[]
+  cheatSheets: CheatSheetProps[]
+}
+
+interface CheatSheetProps {
+  open: boolean
+  onCustomize: () => void
 }
 
 let builtinCommandMocks: BuiltinCommandMocks
@@ -48,15 +53,15 @@ vi.mock('@s4wave/web/command/useCommand.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/command/KeybindingEditor.js', () => ({
-  KeybindingEditor: (props: KeybindingEditorProps) => {
-    builtinCommandMocks.keybindingEditors.push(props)
-    return props.open ? (
-      <div data-testid="keybinding-editor">
-        {props.initialScope}:{props.initialCommandId}
-      </div>
-    ) : null
+vi.mock('@s4wave/web/command/ShortcutsCheatSheet.js', () => ({
+  ShortcutsCheatSheet: (props: CheatSheetProps) => {
+    builtinCommandMocks.cheatSheets.push(props)
+    return null
   },
+}))
+
+vi.mock('@s4wave/web/command/FocusContext.js', () => ({
+  useFocusContextResolver: () => () => [],
 }))
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({
@@ -95,6 +100,7 @@ vi.mock('@s4wave/app/session/SelectAccountCommand.js', () => ({
 }))
 vi.mock('@s4wave/app/ShellTabContext.js', () => ({
   useShellTabs: () => ({
+    tabs: builtinCommandMocks.tabs,
     activeTabId: 'home',
     openPathInActiveTabset: builtinCommandMocks.openPathInActiveTabset,
     resetShellTabs: builtinCommandMocks.resetShellTabs,
@@ -122,7 +128,8 @@ describe('BuiltinCommands', () => {
       openPathInActiveTabset: vi.fn(),
       appPath: '/',
       setAppPath: vi.fn(),
-      keybindingEditors: [],
+      tabs: [{ id: 'home', path: '/' }],
+      cheatSheets: [],
     }
   })
 
@@ -214,42 +221,58 @@ describe('BuiltinCommands', () => {
     expect(builtinCommandMocks.resetShellTabs).toHaveBeenCalledTimes(1)
   })
 
-  it('registers the keyboard shortcut preference command and opens the keybinding editor for its target command', () => {
+  it('opens the shortcuts tab of the session the person is working in', () => {
+    builtinCommandMocks.tabs = [{ id: 'home', path: '/u/3/so/abc' }]
     render(<BuiltinCommands />)
 
     expect(
       findCommand('spacewave.preferences.keyboard-shortcuts'),
     ).toMatchObject({
-      label: 'Edit Keyboard Shortcuts',
+      label: 'Customize Keyboard Shortcuts',
       menuPath: 'Tools/Keyboard Shortcuts',
       menuGroup: 10,
       menuOrder: 1,
     })
 
     act(() => {
-      findCommand('spacewave.preferences.keyboard-shortcuts')?.handler({
-        commandId: 'spacewave.file.open',
-        scope: 'space',
-      })
+      findCommand('spacewave.preferences.keyboard-shortcuts')?.handler({})
     })
 
-    expect(builtinCommandMocks.keybindingEditors.at(-1)).toMatchObject({
-      open: true,
-      initialScope: 'space',
-      initialCommandId: 'spacewave.file.open',
-    })
+    expect(builtinCommandMocks.openPathInActiveTabset).toHaveBeenCalledWith(
+      '/u/3/settings/shortcuts',
+      { afterTabId: 'home', focusExisting: true },
+    )
   })
 
-  it('opens the shortcuts workbench from the help command', () => {
+  it('opens the shortcuts tab outside a session', () => {
     render(<BuiltinCommands />)
+
+    act(() => {
+      findCommand('spacewave.preferences.keyboard-shortcuts')?.handler({})
+    })
+
+    expect(builtinCommandMocks.openPathInActiveTabset).toHaveBeenCalledWith(
+      '/shortcuts',
+      { afterTabId: 'home', focusExisting: true },
+    )
+  })
+
+  it('shows the shortcut list from the help command and leaves it for the tab', () => {
+    render(<BuiltinCommands />)
+    expect(builtinCommandMocks.cheatSheets.at(-1)?.open).toBe(false)
 
     act(() => {
       findCommand('spacewave.help.shortcuts')?.handler({})
     })
+    expect(builtinCommandMocks.cheatSheets.at(-1)?.open).toBe(true)
 
-    expect(builtinCommandMocks.keybindingEditors.at(-1)).toMatchObject({
-      open: true,
-      initialScope: 'local',
+    act(() => {
+      builtinCommandMocks.cheatSheets.at(-1)?.onCustomize()
     })
+    expect(builtinCommandMocks.cheatSheets.at(-1)?.open).toBe(false)
+    expect(builtinCommandMocks.openPathInActiveTabset).toHaveBeenCalledWith(
+      '/shortcuts',
+      { afterTabId: 'home', focusExisting: true },
+    )
   })
 })

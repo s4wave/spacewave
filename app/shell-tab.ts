@@ -58,6 +58,9 @@ export function getTabNameFromPath(path: string): string {
   if (normalized === 'setup/link-device') {
     return 'Link device'
   }
+  if (normalized === 'shortcuts') {
+    return 'Shortcuts'
+  }
   if (normalized === 'settings/cli/terminal') {
     return 'Terminal'
   }
@@ -88,6 +91,13 @@ export function getTabNameFromPath(path: string): string {
       parts[4] === 'terminal'
     ) {
       return 'Terminal'
+    }
+    if (
+      parts.length >= 4 &&
+      parts[2] === 'settings' &&
+      parts[3] === 'shortcuts'
+    ) {
+      return 'Shortcuts'
     }
     if (parts.length >= 4 && parts[2] === 'settings') {
       return 'Settings'

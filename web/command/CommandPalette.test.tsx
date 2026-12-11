@@ -15,11 +15,8 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
 
-import {
-  CommandPalette,
-  formatKeybinding,
-  formatKeybindingHint,
-} from './CommandPalette.js'
+import { formatKeyCombo } from './key-combo.js'
+import { CommandPalette, formatKeybindingHint } from './CommandPalette.js'
 import { createSubItemQueryId } from './sub-item-navigation.js'
 
 if (typeof document === 'undefined') {
@@ -246,25 +243,24 @@ describe('CommandPalette', () => {
     act(() => paletteHandler?.())
 
     expect(
-      view.getByText(textContentMatches('Alt+ArrowLeft', '\u2325ArrowLeft')),
+      view.getByText(textContentMatches('Alt+\u2190', '\u2325\u2190')),
     ).toBeTruthy()
     expect(
       view.queryByText(
         textContentMatches(
-          'Alt+ArrowLeft / Alt+ArrowLeft / Alt+ArrowLeft',
-          '\u2325ArrowLeft / \u2325ArrowLeft / \u2325ArrowLeft',
+          'Alt+\u2190 / Alt+\u2190 / Alt+\u2190',
+          '\u2325\u2190 / \u2325\u2190 / \u2325\u2190',
         ),
       ),
     ).toBeNull()
   })
 
   it('formats Option as the platform Alt modifier', () => {
-    const formatted = formatKeybinding('Option+ArrowLeft')
-
-    expect(formatted).toMatch(/^(Alt\+ArrowLeft|\u2325ArrowLeft)$/)
+    expect(formatKeyCombo('Option+ArrowLeft', 'mac')).toBe('\u2325\u2190')
+    expect(formatKeyCombo('Option+ArrowLeft', 'other')).toBe('Alt+\u2190')
     expect(
-      formatKeybindingHint(['Alt+ArrowLeft', 'Alt+ArrowLeft', 'Alt+ArrowLeft']),
-    ).toMatch(/^(Alt\+ArrowLeft|\u2325ArrowLeft)$/)
+      formatKeybindingHint(['\u2325\u2190', '\u2325\u2190', '\u2325\u2190']),
+    ).toBe('\u2325\u2190')
   })
 
   it('shows plural typed default bindings on command rows', () => {
@@ -301,7 +297,7 @@ describe('CommandPalette', () => {
     expect(view.getByText('Open File')).toBeTruthy()
     expect(
       view.getByText(
-        textContentMatches('⌃O / Leader F O', 'Ctrl+O / Leader F O'),
+        textContentMatches('⌃O / ⌃Space F O', 'Ctrl+O / Ctrl+Space F O'),
       ),
     ).toBeTruthy()
   })
@@ -349,22 +345,12 @@ describe('CommandPalette', () => {
 
     expect(view.getByText('Command Palette')).toBeTruthy()
     expect(
-      view.getByText(
-        textContentMatches(
-          '⌘K (Global)',
-          'CmdOrCtrl+K (Global)',
-          'Ctrl+K (Global)',
-        ),
-      ),
+      view.getByText(textContentMatches('⌘K anywhere', 'Ctrl+K anywhere')),
     ).toBeTruthy()
     expect(view.getByText('Insert Link')).toBeTruthy()
     expect(
       view.getByText(
-        textContentMatches(
-          '⌘K (Editor)',
-          'CmdOrCtrl+K (Editor)',
-          'Ctrl+K (Editor)',
-        ),
+        textContentMatches('⌘K in an editor', 'Ctrl+K in an editor'),
       ),
     ).toBeTruthy()
   })

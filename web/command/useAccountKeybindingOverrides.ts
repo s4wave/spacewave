@@ -44,6 +44,7 @@ export interface AccountKeybindingOverridesValue {
     overrideSet: KeybindingOverrideSet,
     changedCommandIds: string[],
   ) => void
+  replaceOverrideSet: (overrideSet: KeybindingOverrideSet) => Promise<void>
   setCommandBindings: (commandId: string, bindings: CommandBinding[]) => void
   addCommandBinding: (commandId: string, binding: CommandBinding) => void
   clearCommandBindings: (commandId: string) => void
@@ -92,19 +93,25 @@ export function useAccountKeybindingOverrides(
     [available, overrideSet],
   )
 
-  const setOverrideSet = useCallback(
-    (next: KeybindingOverrideSet) => {
+  // replaceOverrideSet writes this surface's keymap to the account as a
+  // compare and swap against the keymap last seen. It rejects when the
+  // account is not writable here, when it is offline, and when another
+  // device changed the keymap first.
+  const replaceOverrideSet = useCallback(
+    (next: KeybindingOverrideSet): Promise<void> => {
       const account = accountResource.value
-      if (!account || readOnly) return
-      const normalized = normalizeKeybindingOverrideSet(next)
+      const expectedOverrideSet = accountOverrides.value?.overrideSet
+      if (!account || readOnly || !expectedOverrideSet) {
+        return Promise.reject(
+          new Error('Your account cannot save shortcuts right now.'),
+        )
+      }
       const combined = mergeKeybindingOverridePartitions(
-        accountOverrides.value?.overrideSet,
-        normalized,
+        expectedOverrideSet,
+        normalizeKeybindingOverrideSet(next),
         surface,
       )
-      const expectedOverrideSet = accountOverrides.value?.overrideSet
-      if (!expectedOverrideSet) return
-      void account
+      return account
         .replaceKeybindingOverrideSet({
           expected_override_set_presence: {
             case: 'expectedOverrideSet',
@@ -112,11 +119,26 @@ export function useAccountKeybindingOverrides(
           },
           overrideSet: combined,
         })
+        .then(() => undefined)
+    },
+    [
+      accountResource.value,
+      accountOverrides.value?.overrideSet,
+      readOnly,
+      surface,
+    ],
+  )
+
+  const setOverrideSet = useCallback(
+    (next: KeybindingOverrideSet) => {
+      const expected = accountOverrides.value?.overrideSet
+      if (!accountResource.value || readOnly || !expected) return
+      replaceOverrideSet(next)
         .then(() => setWriteFailure(null))
         .catch((error: unknown) =>
           setWriteFailure({
             error: error instanceof Error ? error : new Error(String(error)),
-            expected: expectedOverrideSet,
+            expected,
           }),
         )
     },
@@ -124,7 +146,7 @@ export function useAccountKeybindingOverrides(
       accountResource.value,
       accountOverrides.value?.overrideSet,
       readOnly,
-      surface,
+      replaceOverrideSet,
     ],
   )
 
@@ -229,6 +251,7 @@ export function useAccountKeybindingOverrides(
       activeWriteError,
     setCommandOverride: applyOverride,
     setOverrideSet,
+    replaceOverrideSet,
     setSettings,
     setCommandBindings,
     addCommandBinding,

@@ -106,13 +106,11 @@ export function SessionActionsSection({
         <SettingsCard>
           <SettingsRow
             title="Keyboard shortcuts"
-            description="Override shortcuts for this account."
+            description="See and change the keys that run each command."
             action={
               <OpenButton
                 onClick={() =>
-                  invokeCommand('spacewave.preferences.keyboard-shortcuts', {
-                    scope: 'account',
-                  })
+                  invokeCommand('spacewave.preferences.keyboard-shortcuts')
                 }
               />
             }

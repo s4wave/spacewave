@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 
 import { Routes, Route } from '@s4wave/web/router/router.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
+import { ShortcutsEditor } from '@s4wave/web/command/ShortcutsEditor.js'
 
 import { AppQuickstart } from '../AppQuickstart.js'
 
@@ -134,6 +135,9 @@ export function AppRoutes() {
       </Route>
       <Route path="/quickstart/:quickstartId">
         <AppQuickstart />
+      </Route>
+      <Route path="/shortcuts">
+        <ShortcutsEditor />
       </Route>
       <Route path="/u/:sessionIndex/*">
         <LazyRoute component={LazyAppSession} />

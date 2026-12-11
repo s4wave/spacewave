@@ -9,9 +9,9 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { comboCandidatesFromKeyboardEvent, isModifierKey } from './key-combo.js'
 import {
-  comboFromKeyboardEvent,
-  isModifierKey,
+  createSequenceNode,
   selectActiveComboMatch,
   selectActiveSequenceNode,
   type KeybindingConflict,
@@ -39,6 +39,9 @@ export interface KeyDispatcherPrefixState {
   query?: string
   selectedIndex?: number
   whichKeyDelayMs: number
+  // chooser is set when the panel is open because several commands tie on
+  // the key just pressed. The person picks one; the hint delay does not apply.
+  chooser?: boolean
 }
 
 interface PrefixSession {
@@ -110,6 +113,7 @@ export function KeyDispatcher({ children }: { children?: ReactNode }) {
         query,
         selectedIndex: nextSelectedIndex,
         whichKeyDelayMs: graph.whichKeyDelayMs,
+        chooser: node.conflicts.length > 0,
       })
     },
   )
@@ -129,7 +133,9 @@ export function KeyDispatcher({ children }: { children?: ReactNode }) {
       return
     }
     if (isModifierKey(event)) return
-    const combo = comboFromKeyboardEvent(event)
+    // One press can mean several stored shortcuts (see key-combo.ts). The
+    // first candidate that is bound decides.
+    const candidates = comboCandidatesFromKeyboardEvent(event)
     const prefix = prefixRef.current
     if (prefix) {
       event.preventDefault()
@@ -173,8 +179,11 @@ export function KeyDispatcher({ children }: { children?: ReactNode }) {
         return
       }
 
-      const nextNode = prefix.node.children.get(combo)
-      if (nextNode) {
+      const combo = candidates.find((candidate) =>
+        prefix.node.children.has(candidate),
+      )
+      const nextNode = combo ? prefix.node.children.get(combo) : undefined
+      if (combo && nextNode) {
         if (nextNode.conflicts.length) {
           publishPrefix([...prefix.activePath, combo], nextNode)
           return
@@ -197,23 +206,35 @@ export function KeyDispatcher({ children }: { children?: ReactNode }) {
     }
 
     const activeFocusContexts = resolveFocusContexts(event.target)
-    const comboMatch = selectActiveComboMatch(graph, activeFocusContexts, combo)
-    if (comboMatch?.conflict) {
-      event.preventDefault()
-      return
-    }
-    if (comboMatch?.binding) {
-      event.preventDefault()
-      invokeCommand(comboMatch.binding.commandId)
-      return
-    }
-    const sequenceNode = graph.sequenceTrie.children.get(combo)
-    const prefixNode = sequenceNode
-      ? selectActiveSequenceNode(sequenceNode, activeFocusContexts)
-      : undefined
-    if (prefixNode) {
-      event.preventDefault()
-      publishPrefix([combo], prefixNode)
+    for (const combo of candidates) {
+      const comboMatch = selectActiveComboMatch(
+        graph,
+        activeFocusContexts,
+        combo,
+      )
+      if (comboMatch?.conflict) {
+        // Several commands tie on this key. Running neither would make the
+        // key look dead, and running one would be a guess, so ask.
+        event.preventDefault()
+        const chooser = createSequenceNode(combo)
+        chooser.conflicts.push(comboMatch.conflict)
+        publishPrefix([combo], chooser)
+        return
+      }
+      if (comboMatch?.binding) {
+        event.preventDefault()
+        invokeCommand(comboMatch.binding.commandId)
+        return
+      }
+      const sequenceNode = graph.sequenceTrie.children.get(combo)
+      const prefixNode = sequenceNode
+        ? selectActiveSequenceNode(sequenceNode, activeFocusContexts)
+        : undefined
+      if (prefixNode) {
+        event.preventDefault()
+        publishPrefix([combo], prefixNode)
+        return
+      }
     }
   })
 

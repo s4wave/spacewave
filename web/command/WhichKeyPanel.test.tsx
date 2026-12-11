@@ -156,14 +156,12 @@ describe('WhichKeyPanel', () => {
       </KeyDispatcher>,
     )
 
-    expect(
-      view.queryByRole('region', { name: 'Key sequence continuations' }),
-    ).toBeNull()
+    expect(view.queryByRole('region', { name: 'Next keys' })).toBeNull()
 
     dispatchKeydown({ key: ' ', ctrlKey: true })
 
     const panel = await view.findByRole('region', {
-      name: 'Key sequence continuations',
+      name: 'Next keys',
     })
     expect(
       view.getByRole('option', { name: /Open File/ }).textContent,
@@ -189,9 +187,7 @@ describe('WhichKeyPanel', () => {
 
     expect(mockInvokeCommand).toHaveBeenCalledWith('spacewave.file.open')
     await waitFor(() => {
-      expect(
-        view.queryByRole('region', { name: 'Key sequence continuations' }),
-      ).toBeNull()
+      expect(view.queryByRole('region', { name: 'Next keys' })).toBeNull()
     })
   })
 
@@ -219,7 +215,7 @@ describe('WhichKeyPanel', () => {
 
     dispatchKeydown({ key: ' ', ctrlKey: true })
     const panel = await view.findByRole('region', {
-      name: 'Key sequence continuations',
+      name: 'Next keys',
     })
 
     dispatchKeydown({ key: 'z' })
@@ -255,7 +251,7 @@ describe('WhichKeyPanel', () => {
     )
 
     dispatchKeydown({ key: ' ', ctrlKey: true })
-    await view.findByRole('region', { name: 'Key sequence continuations' })
+    await view.findByRole('region', { name: 'Next keys' })
     dispatchKeydown({ key: 'z' })
 
     const first = view.getByRole('option', { name: /First Zoom/ })
@@ -274,13 +270,11 @@ describe('WhichKeyPanel', () => {
 
     expect(mockInvokeCommand).toHaveBeenCalledWith('spacewave.second.zoom')
     await waitFor(() => {
-      expect(
-        view.queryByRole('region', { name: 'Key sequence continuations' }),
-      ).toBeNull()
+      expect(view.queryByRole('region', { name: 'Next keys' })).toBeNull()
     })
   })
 
-  it('renders conflict hints without dispatching duplicate sequences', async () => {
+  it('asks which command to run when two share a key sequence', async () => {
     mockCommands = [
       commandState(
         command('spacewave.first', {
@@ -303,16 +297,16 @@ describe('WhichKeyPanel', () => {
     dispatchKeydown({ key: ' ', ctrlKey: true })
 
     const panel = await view.findByRole('region', {
-      name: 'Key sequence continuations',
+      name: 'Next keys',
     })
     expect(panel.textContent).toContain('O')
-    expect(panel.textContent).toContain('Conflict')
 
     dispatchKeydown({ key: 'o' })
 
-    await waitFor(() => {
-      expect(panel.textContent).toContain('Conflict')
+    const chooser = await view.findByRole('region', {
+      name: 'Commands that share this key',
     })
+    expect(chooser.textContent).toContain('2 commands use this key. Pick one.')
     expect(mockInvokeCommand).not.toHaveBeenCalled()
   })
 
@@ -336,9 +330,7 @@ describe('WhichKeyPanel', () => {
 
     dispatchKeydown({ key: ' ', ctrlKey: true })
 
-    expect(
-      view.queryByRole('region', { name: 'Key sequence continuations' }),
-    ).toBeNull()
+    expect(view.queryByRole('region', { name: 'Next keys' })).toBeNull()
 
     dispatchKeydown({ key: 'o' })
     expect(mockInvokeCommand).toHaveBeenCalledWith('spacewave.file.open')
@@ -346,9 +338,7 @@ describe('WhichKeyPanel', () => {
     act(() => {
       vi.advanceTimersByTime(100)
     })
-    expect(
-      view.queryByRole('region', { name: 'Key sequence continuations' }),
-    ).toBeNull()
+    expect(view.queryByRole('region', { name: 'Next keys' })).toBeNull()
     vi.useRealTimers()
   })
 })

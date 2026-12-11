@@ -3,11 +3,12 @@ import { isDesktop, quitDesktopRuntime } from '@aptre/bldr'
 
 import { useAppNavigation } from '@s4wave/web/sdk/app/environment.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
-import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
+import { useFocusContextResolver } from '@s4wave/web/command/FocusContext.js'
+import { ShortcutsCheatSheet } from '@s4wave/web/command/ShortcutsCheatSheet.js'
 import {
-  KeybindingEditor,
-  type KeybindingEditorScope,
-} from '@s4wave/web/command/KeybindingEditor.js'
+  CommandFocusContext,
+  CommandSurface,
+} from '@s4wave/sdk/command/command.pb.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { AboutDialog } from '@s4wave/app/AboutDialog.js'
 import { EmailSupportDialog } from '@s4wave/app/EmailSupportDialog.js'
@@ -17,17 +18,20 @@ import { useAddSpaceRootAlias } from '@s4wave/app/hooks/useAddSpaceRootAlias.js'
 import { useShellTabs } from '@s4wave/app/ShellTabContext.js'
 import { SelectAccountCommand } from '@s4wave/app/session/SelectAccountCommand.js'
 
+const noFocusContexts: readonly CommandFocusContext[] = []
+
 // BuiltinCommands registers built-in commands with the command registry.
 // BuiltinCommands returns null (no UI).
 export function BuiltinCommands() {
   const { getAppPath, setAppPath } = useAppNavigation()
-  const { activeTabId, openPathInActiveTabset, resetShellTabs } = useShellTabs()
-  const [keybindingEditorOpen, setKeybindingEditorOpen] = useState(false)
-  const [keybindingEditorScope, setKeybindingEditorScope] =
-    useState<KeybindingEditorScope>('local')
-  const [keybindingEditorCommandId, setKeybindingEditorCommandId] = useState<
-    string | undefined
-  >()
+  const { tabs, activeTabId, openPathInActiveTabset, resetShellTabs } =
+    useShellTabs()
+  const resolveFocusContexts = useFocusContextResolver()
+  // cheatSheet holds where the person was working when they asked for the
+  // shortcut list, or null while it is closed.
+  const [cheatSheet, setCheatSheet] = useState<
+    readonly CommandFocusContext[] | null
+  >(null)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [emailSupportOpen, setEmailSupportOpen] = useState(false)
   const { add: addRootAlias, canAdd: canAddRootAlias } = useAddSpaceRootAlias()
@@ -46,14 +50,16 @@ export function BuiltinCommands() {
     [activeTabId, openPathInActiveTabset],
   )
 
-  const openKeybindingEditor = useCallback(
-    (scope: KeybindingEditorScope = 'local', commandId?: string) => {
-      setKeybindingEditorScope(scope)
-      setKeybindingEditorCommandId(commandId)
-      setKeybindingEditorOpen(true)
-    },
-    [],
-  )
+  // openShortcutsTab opens the keyboard shortcuts tab. Inside a session the
+  // tab lives under that session's path, so it edits that account's keymap.
+  const openShortcutsTab = useCallback(() => {
+    const activePath = tabs.find((tab) => tab.id === activeTabId)?.path ?? ''
+    const session = /^\/u\/(\d+)(?:\/|$)/.exec(activePath)
+    setCheatSheet(null)
+    handleOpenPathInTabset(
+      session ? `/u/${session[1]}/settings/shortcuts` : '/shortcuts',
+    )
+  }, [tabs, activeTabId, handleOpenPathInTabset])
 
   useCommand({
     commandId: 'spacewave.root.add',
@@ -126,33 +132,32 @@ export function BuiltinCommands() {
 
   useCommand({
     commandId: 'spacewave.help.shortcuts',
-    label: 'Keyboard Shortcuts',
+    label: 'Show Keyboard Shortcuts',
+    description: 'List the shortcuts that work where you are',
     menuPath: 'Help/Keyboard Shortcuts',
     menuGroup: 10,
     menuOrder: 2,
+    defaultBindings: [
+      {
+        id: 'default',
+        binding: { case: 'combo', value: { combo: '?' } },
+        surface: CommandSurface.WEB,
+      },
+    ],
     handler: useCallback(
-      () => openKeybindingEditor('local'),
-      [openKeybindingEditor],
+      () => setCheatSheet(resolveFocusContexts(document.activeElement)),
+      [resolveFocusContexts],
     ),
   })
 
   useCommand({
     commandId: 'spacewave.preferences.keyboard-shortcuts',
-    label: 'Edit Keyboard Shortcuts',
-    description: 'Customize local keyboard shortcuts',
+    label: 'Customize Keyboard Shortcuts',
+    description: 'See and change the keys that run each command',
     menuPath: 'Tools/Keyboard Shortcuts',
     menuGroup: 10,
     menuOrder: 1,
-    handler: useCallback(
-      (args: Record<string, string>) => {
-        const scope =
-          args.scope === 'account' || args.scope === 'space'
-            ? args.scope
-            : 'local'
-        openKeybindingEditor(scope, args.commandId || undefined)
-      },
-      [openKeybindingEditor],
-    ),
+    handler: openShortcutsTab,
   })
 
   useCommand({
@@ -221,11 +226,13 @@ export function BuiltinCommands() {
     <>
       <SelectAccountCommand />
       {isDesktop && <DesktopBuiltinCommands />}
-      <KeybindingEditor
-        open={keybindingEditorOpen}
-        onOpenChange={setKeybindingEditorOpen}
-        initialScope={keybindingEditorScope}
-        initialCommandId={keybindingEditorCommandId}
+      <ShortcutsCheatSheet
+        open={cheatSheet !== null}
+        onOpenChange={(open) => {
+          if (!open) setCheatSheet(null)
+        }}
+        focusContexts={cheatSheet ?? noFocusContexts}
+        onCustomize={openShortcutsTab}
       />
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       <EmailSupportDialog

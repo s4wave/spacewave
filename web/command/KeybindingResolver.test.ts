@@ -11,6 +11,7 @@ import {
   contextKey,
   getCommandDisplayBindings,
   getCommandMenuBinding,
+  listActiveBindings,
   normalizeKeyCombo,
   resolveKeybindings,
   selectActiveComboMatch,
@@ -95,7 +96,7 @@ describe('KeybindingResolver', () => {
         bindingId: 'typed-open',
         combo: 'alt+o',
         context: CommandFocusContext.EDITOR,
-        display: 'Alt+O',
+        display: '⌥O',
       },
     ])
     expect(
@@ -236,7 +237,7 @@ describe('KeybindingResolver', () => {
     expect(binding?.context).toBe(CommandFocusContext.GLOBAL)
     expect(binding?.kind).toBe('sequence')
     expect(binding?.sequence).toEqual(['ctrl+space', 'o'])
-    expect(binding?.display).toBe('Leader O')
+    expect(binding?.display).toBe('⌃Space O')
     expect(openNode?.conflicts).toEqual([])
   })
 
@@ -419,11 +420,11 @@ describe('KeybindingResolver', () => {
     )
 
     expect(getCommandDisplayBindings(graph, 'spacewave.palette')).toEqual([
-      'CmdOrCtrl+K (Global)',
-      'Ctrl+/',
+      '⌘K anywhere',
+      '⌃/',
     ])
     expect(getCommandDisplayBindings(graph, 'notes.insert.link')).toEqual([
-      'CmdOrCtrl+K (Editor)',
+      '⌘K in an editor',
     ])
   })
 
@@ -456,9 +457,7 @@ describe('KeybindingResolver', () => {
       { surface: CommandSurface.WEB, platform: 'mac' },
     )
 
-    expect(getCommandMenuBinding(graph, 'spacewave.nav.back')).toBe(
-      'Alt+ArrowLeft',
-    )
+    expect(getCommandMenuBinding(graph, 'spacewave.nav.back')).toBe('⌥←')
   })
 
   it('uses the last resolved combo when a command has different menu bindings', () => {
@@ -476,9 +475,7 @@ describe('KeybindingResolver', () => {
       { surface: CommandSurface.WEB, platform: 'mac' },
     )
 
-    expect(getCommandMenuBinding(graph, 'spacewave.nav.forward')).toBe(
-      'Option+ArrowRight',
-    )
+    expect(getCommandMenuBinding(graph, 'spacewave.nav.forward')).toBe('⌥→')
   })
 
   it('applies a local override layer above defaults for clearing, replacement, addition, disabling, and reset fallback', () => {
@@ -916,5 +913,153 @@ describe('KeybindingResolver', () => {
       'spacewave.sequence.open',
     )
     expect(graph.sequenceTrie.children.has('alt+space')).toBe(false)
+  })
+
+  it('lets the key a person set beat a built-in default on the same key', () => {
+    const commands = [
+      commandState(
+        command('builtin.search', {
+          defaultBindings: [comboBinding('default', 'CmdOrCtrl+K')],
+        }),
+      ),
+      commandState(command('notes.link')),
+    ]
+    const account: KeybindingOverrideLayer = {
+      scope: 'account',
+      label: 'Account',
+      overrideSet: {
+        settings: {},
+        overrides: {
+          'notes.link': {
+            replaceBindings: true,
+            bindings: [comboBinding('mine', 'CmdOrCtrl+K')],
+          },
+        },
+      },
+    }
+    const graph = resolveKeybindings(commands, {
+      surface: CommandSurface.WEB,
+      platform: 'mac',
+      overrideLayers: [account],
+    })
+
+    expect(graph.conflicts).toEqual([])
+    expect(
+      selectActiveComboMatch(graph, [CommandFocusContext.GLOBAL], 'meta+k')
+        ?.binding?.commandId,
+    ).toBe('notes.link')
+    const loser = graph.bindingsByCommandId.get('builtin.search')?.[0]
+    expect(loser?.shadowedBy).toBe('notes.link')
+    // A key that no longer runs the command is not advertised for it.
+    expect(getCommandDisplayBindings(graph, 'builtin.search')).toEqual([])
+    expect(getCommandMenuBinding(graph, 'builtin.search')).toBeUndefined()
+  })
+
+  it('never picks silently between two defaults on one key', () => {
+    const graph = resolveKeybindings(
+      [
+        commandState(
+          command('builtin.search', {
+            defaultBindings: [comboBinding('default', 'CmdOrCtrl+K')],
+          }),
+        ),
+        commandState(
+          command('plugin.search', {
+            defaultBindings: [comboBinding('default', 'CmdOrCtrl+K')],
+          }),
+        ),
+      ],
+      { surface: CommandSurface.WEB, platform: 'mac' },
+    )
+
+    const match = selectActiveComboMatch(
+      graph,
+      [CommandFocusContext.GLOBAL],
+      'meta+k',
+    )
+    expect(match?.binding).toBeUndefined()
+    expect(
+      match?.conflict?.bindings.map((binding) => binding.commandId).sort(),
+    ).toEqual(['builtin.search', 'plugin.search'])
+  })
+
+  it('resolves commands that are not usable right now only when asked', () => {
+    const commands = [
+      commandState(
+        command('canvas.zoom', {
+          defaultBindings: [comboBinding('default', 'CmdOrCtrl++')],
+        }),
+        { active: false },
+      ),
+    ]
+    const dispatch = resolveKeybindings(commands, {
+      surface: CommandSurface.WEB,
+      platform: 'mac',
+    })
+    const editor = resolveKeybindings(commands, {
+      surface: CommandSurface.WEB,
+      platform: 'mac',
+      includeInactive: true,
+    })
+
+    expect(dispatch.bindingsByCommandId.has('canvas.zoom')).toBe(false)
+    expect(editor.bindingsByCommandId.get('canvas.zoom')?.[0]?.display).toBe(
+      '⌘+',
+    )
+  })
+
+  it('lists the shortcuts that run for a focus, nearest place first', () => {
+    const graph = resolveKeybindings(
+      [
+        commandState(
+          command('shell.palette', {
+            defaultBindings: [comboBinding('default', 'CmdOrCtrl+K')],
+          }),
+        ),
+        commandState(
+          command('shell.help', {
+            defaultBindings: [comboBinding('default', '?')],
+          }),
+        ),
+        commandState(
+          command('notes.link', {
+            defaultBindings: [
+              comboBinding(
+                'default',
+                'CmdOrCtrl+K',
+                CommandFocusContext.EDITOR,
+              ),
+            ],
+          }),
+        ),
+        commandState(
+          command('canvas.zoom', {
+            defaultBindings: [
+              comboBinding(
+                'default',
+                'CmdOrCtrl+0',
+                CommandFocusContext.CANVAS,
+              ),
+            ],
+          }),
+        ),
+      ],
+      { surface: CommandSurface.WEB, platform: 'mac' },
+    )
+
+    expect(
+      listActiveBindings(graph, [
+        CommandFocusContext.GLOBAL,
+        CommandFocusContext.SHELL_TAB,
+      ]).map((binding) => binding.commandId),
+    ).toEqual(['shell.palette', 'shell.help'])
+    // In an editor the editor's own key hides the wider one, and bare keys
+    // that would type a character do not run.
+    expect(
+      listActiveBindings(graph, [
+        CommandFocusContext.GLOBAL,
+        CommandFocusContext.EDITOR,
+      ]).map((binding) => binding.commandId),
+    ).toEqual(['notes.link'])
   })
 })

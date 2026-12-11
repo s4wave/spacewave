@@ -6,13 +6,24 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
 import {
+  detectPlatform,
+  formatKeySteps,
+  normalizeKeyCombo,
+  type KeybindingPlatform,
+} from './key-combo.js'
+import {
   defaultKeybindingSettings,
   resolveKeybindingSettings,
   type KeybindingOverrideLayer,
   type KeybindingOverrideScope,
 } from './keybinding-overrides.js'
 
-export type KeybindingPlatform = 'mac' | 'other'
+export {
+  comboFromKeyboardEvent,
+  isModifierKey,
+  normalizeKeyCombo,
+  type KeybindingPlatform,
+} from './key-combo.js'
 
 export type ResolvedBindingKind = 'combo' | 'sequence'
 
@@ -20,7 +31,13 @@ export interface KeybindingResolverOptions {
   platform?: KeybindingPlatform
   surface: import('@s4wave/sdk/command/command.pb.js').CommandSurface
   leaderCombo?: string
+  // overrideLayers are the person's keymaps, weakest first. A later layer
+  // replaces an earlier one's keys for a command and outranks it on a key.
   overrideLayers?: KeybindingOverrideLayer[]
+  // includeInactive also resolves commands that are registered but not
+  // active or enabled right now. The dispatcher leaves it off; the shortcuts
+  // editor turns it on so every command can be found and rebound.
+  includeInactive?: boolean
 }
 
 export interface SelectedKeybindingMatch {
@@ -36,11 +53,22 @@ export interface ResolvedCommandBinding {
   context: CommandFocusContext
   combo?: string
   sequence?: string[]
+  // steps is the shortcut as stored, one entry per step, with the Leader
+  // step replaced by the leader key. It is the form the screen draws.
+  steps: string[]
+  // display is steps written as text for this platform.
   display: string
   command: Command
   source: CommandBinding
   sourceLayer: KeybindingOverrideScope | 'default'
   sourceLayerLabel: string
+  // rank orders who wins a key: 0 for a built-in default, then one more for
+  // each of the person's layers. On one key in one place the single highest
+  // rank answers. A tie at the top is a conflict.
+  rank: number
+  // shadowedBy is the command that outranks this binding on its key. A
+  // shadowed binding never runs and is left off menus and hints.
+  shadowedBy?: string
 }
 
 export interface KeybindingConflict {
@@ -65,6 +93,7 @@ export interface KeybindingGraph {
   conflicts: KeybindingConflict[]
   leaderCombo: string
   whichKeyDelayMs: number
+  platform: KeybindingPlatform
 }
 
 export function resolveKeybindings(
@@ -89,6 +118,7 @@ export function resolveKeybindings(
     leaderCombo,
     overrideLayers,
     opts.surface,
+    opts.includeInactive ?? false,
   )
   const bindingsByCommandId = groupBindingsByCommandId(bindings)
   const comboBuckets = bucketBindings(
@@ -104,24 +134,26 @@ export function resolveKeybindings(
   const conflicts: KeybindingConflict[] = []
 
   for (const [key, bucket] of comboBuckets) {
-    if (bucket.length > 1) {
-      const conflict = buildConflict(bucket, 'combo', key)
+    const winners = settleBucket(bucket)
+    if (winners.length > 1) {
+      const conflict = buildConflict(winners, 'combo', key)
       comboConflicts.set(key, conflict)
       conflicts.push(conflict)
       continue
     }
-    comboBindings.set(key, bucket[0])
+    comboBindings.set(key, winners[0])
   }
 
   const sequenceTrie = createSequenceNode()
   for (const [key, bucket] of sequenceBuckets) {
-    if (bucket.length > 1) {
-      const conflict = buildConflict(bucket, 'sequence', key)
+    const winners = settleBucket(bucket)
+    if (winners.length > 1) {
+      const conflict = buildConflict(winners, 'sequence', key)
       conflicts.push(conflict)
-      insertSequence(sequenceTrie, bucket[0].sequence ?? [], [], conflict)
+      insertSequence(sequenceTrie, winners[0].sequence ?? [], [], conflict)
       continue
     }
-    insertSequence(sequenceTrie, bucket[0].sequence ?? [], bucket, undefined)
+    insertSequence(sequenceTrie, winners[0].sequence ?? [], winners, undefined)
   }
 
   return {
@@ -132,81 +164,30 @@ export function resolveKeybindings(
     conflicts,
     leaderCombo,
     whichKeyDelayMs: settings.whichKeyDelayMs,
+    platform,
   }
 }
 
-export function normalizeKeyCombo(
-  binding: string,
-  platform: KeybindingPlatform = detectPlatform(),
-): string {
-  const parts = binding.split('+').flatMap((part) => {
-    const trimmed = part.trim()
-    return trimmed ? [trimmed] : []
-  })
-  let meta = false
-  let ctrl = false
-  let alt = false
-  let shift = false
-  let key = ''
-
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    if (i === parts.length - 1) {
-      key = normalizeKey(part)
-      continue
-    }
-    switch (part.toLowerCase()) {
-      case 'cmdorctrl':
-        if (platform === 'mac') {
-          meta = true
-        } else {
-          ctrl = true
-        }
-        break
-      case 'cmd':
-      case 'meta':
-        meta = true
-        break
-      case 'ctrl':
-      case 'control':
-        ctrl = true
-        break
-      case 'alt':
-      case 'option':
-        alt = true
-        break
-      case 'shift':
-        shift = true
-        break
-    }
+// settleBucket decides who answers one key in one place. The bindings with
+// the highest rank win and every other binding is marked shadowed. One
+// winner runs. Several winners from different commands are a conflict: the
+// person chooses when the key is pressed, and nothing is picked for them.
+function settleBucket(
+  bucket: ResolvedCommandBinding[],
+): ResolvedCommandBinding[] {
+  let top = 0
+  for (const binding of bucket) top = Math.max(top, binding.rank)
+  const winners: ResolvedCommandBinding[] = []
+  const seen = new Set<string>()
+  for (const binding of bucket) {
+    if (binding.rank !== top || seen.has(binding.commandId)) continue
+    seen.add(binding.commandId)
+    winners.push(binding)
   }
-
-  const normalized: string[] = []
-  if (meta) normalized.push('meta')
-  if (ctrl) normalized.push('ctrl')
-  if (alt) normalized.push('alt')
-  if (shift) normalized.push('shift')
-  normalized.push(key)
-  return normalized.join('+')
-}
-
-export function comboFromKeyboardEvent(event: KeyboardEvent): string {
-  const parts: string[] = []
-  if (event.metaKey) parts.push('meta')
-  if (event.ctrlKey) parts.push('ctrl')
-  if (event.altKey) parts.push('alt')
-  if (event.shiftKey) parts.push('shift')
-  parts.push(normalizeKey(event.key))
-  return parts.join('+')
-}
-
-export function isModifierKey(event: KeyboardEvent): boolean {
-  return (
-    event.key === 'Shift' ||
-    event.key === 'Control' ||
-    event.key === 'Alt' ||
-    event.key === 'Meta'
-  )
+  for (const binding of bucket) {
+    if (binding.rank < top) binding.shadowedBy = winners[0].commandId
+  }
+  return winners
 }
 
 export function createSequenceNode(step?: string): KeybindingSequenceNode {
@@ -222,80 +203,74 @@ export function contextKey(context: CommandFocusContext, key: string): string {
   return `${context}:${key}`
 }
 
+// getCommandDisplayBindings returns the shortcuts that run a command, written
+// as text for this platform. A shortcut that means another command elsewhere
+// is followed by the place it works in.
 export function getCommandDisplayBindings(
   graph: KeybindingGraph,
   commandId: string,
   kind?: ResolvedBindingKind,
 ): string[] {
-  const commandBindings = graph.bindingsByCommandId.get(commandId) ?? []
-  const bindings = kind
-    ? commandBindings.filter((binding) => binding.kind === kind)
-    : commandBindings
-  const allBindings = [...graph.bindingsByCommandId.values()]
-    .flat()
-    .filter((binding) => !kind || binding.kind === kind)
-  return bindings.map((binding) =>
-    bindingNeedsContextLabel(binding, allBindings)
-      ? `${binding.display} (${focusContextLabel(binding.context)})`
-      : binding.display,
-  )
+  const allBindings = liveBindings(graph, kind)
+  return (graph.bindingsByCommandId.get(commandId) ?? [])
+    .filter(
+      (binding) => !binding.shadowedBy && (!kind || binding.kind === kind),
+    )
+    .map((binding) => displayWithContext(binding, allBindings))
 }
 
-// getCommandMenuBinding returns one canonical combo binding for a menu row.
+// getCommandMenuBinding returns one canonical combo binding for a menu row:
+// the person's own key when they set one, else the default.
 export function getCommandMenuBinding(
   graph: KeybindingGraph,
   commandId: string,
 ): string | undefined {
-  const commandBindings = graph.bindingsByCommandId.get(commandId) ?? []
   let binding: ResolvedCommandBinding | undefined
-  for (const candidate of commandBindings) {
-    if (candidate.kind !== 'combo') continue
-    if (
-      !binding ||
-      bindingLayerPrecedence(candidate) >= bindingLayerPrecedence(binding)
-    ) {
-      binding = candidate
-    }
+  for (const candidate of graph.bindingsByCommandId.get(commandId) ?? []) {
+    if (candidate.kind !== 'combo' || candidate.shadowedBy) continue
+    if (!binding || candidate.rank >= binding.rank) binding = candidate
   }
   if (!binding) return undefined
+  return displayWithContext(binding, liveBindings(graph, 'combo'))
+}
 
-  const allBindings = [...graph.bindingsByCommandId.values()]
+function liveBindings(
+  graph: KeybindingGraph,
+  kind?: ResolvedBindingKind,
+): ResolvedCommandBinding[] {
+  return [...graph.bindingsByCommandId.values()]
     .flat()
-    .filter((candidate) => candidate.kind === 'combo')
+    .filter(
+      (binding) => !binding.shadowedBy && (!kind || binding.kind === kind),
+    )
+}
+
+function displayWithContext(
+  binding: ResolvedCommandBinding,
+  allBindings: ResolvedCommandBinding[],
+): string {
   return bindingNeedsContextLabel(binding, allBindings)
-    ? `${binding.display} (${focusContextLabel(binding.context)})`
+    ? `${binding.display} ${focusContextPlace(binding.context).toLowerCase()}`
     : binding.display
 }
 
-function bindingLayerPrecedence(binding: ResolvedCommandBinding): number {
-  switch (binding.sourceLayer) {
-    case 'space':
-      return 3
-    case 'account':
-      return 2
-    case 'local':
-      return 1
-    default:
-      return 0
-  }
-}
-
-export function focusContextLabel(context: CommandFocusContext): string {
+// focusContextPlace says where a shortcut works, as a person would.
+export function focusContextPlace(context: CommandFocusContext): string {
   switch (context) {
     case CommandFocusContext.SHELL_TAB:
-      return 'Shell Tab'
+      return 'In a tab'
     case CommandFocusContext.EDITOR:
-      return 'Editor'
+      return 'In an editor'
     case CommandFocusContext.LIST:
-      return 'List'
+      return 'In a list'
     case CommandFocusContext.CANVAS:
-      return 'Canvas'
+      return 'On a canvas'
     case CommandFocusContext.MODAL:
-      return 'Modal'
+      return 'In a dialog'
     case CommandFocusContext.TEXT_INPUT:
-      return 'Text Input'
+      return 'While typing'
     default:
-      return 'Global'
+      return 'Anywhere'
   }
 }
 
@@ -316,6 +291,34 @@ export function selectActiveComboMatch(
   return undefined
 }
 
+/**
+ * listActiveBindings returns the shortcuts that would run for a focus, with
+ * the most specific place first. A key a more specific place already answers
+ * is left out of the wider places, as the dispatcher would never reach it.
+ */
+export function listActiveBindings(
+  graph: KeybindingGraph,
+  activeFocusContexts: readonly CommandFocusContext[],
+): ResolvedCommandBinding[] {
+  const all = [...graph.bindingsByCommandId.values()].flat()
+  const claimed = new Set<string>()
+  const active: ResolvedCommandBinding[] = []
+  for (const context of reverseContexts(
+    activeBindingContexts(activeFocusContexts),
+  )) {
+    const keys: string[] = []
+    for (const binding of all) {
+      if (binding.context !== context || binding.shadowedBy) continue
+      const key = `${binding.kind}:${binding.combo ?? (binding.sequence ?? []).join(' ')}`
+      if (claimed.has(key)) continue
+      keys.push(key)
+      active.push(binding)
+    }
+    for (const key of keys) claimed.add(key)
+  }
+  return active
+}
+
 export function selectActiveSequenceNode(
   node: KeybindingSequenceNode,
   activeFocusContexts: readonly CommandFocusContext[],
@@ -327,6 +330,7 @@ interface LayeredCommandBinding {
   binding: CommandBinding
   sourceLayer: KeybindingOverrideScope | 'default'
   sourceLayerLabel: string
+  rank: number
 }
 
 function collectBindings(
@@ -335,6 +339,7 @@ function collectBindings(
   leaderCombo: string,
   overrideLayers: KeybindingOverrideLayer[],
   surface: import('@s4wave/sdk/command/command.pb.js').CommandSurface,
+  includeInactive: boolean,
 ): ResolvedCommandBinding[] {
   const bindings: ResolvedCommandBinding[] = []
   const leaderStep = normalizeKeyCombo(leaderCombo, platform)
@@ -342,7 +347,8 @@ function collectBindings(
   for (const state of commands) {
     const command = state.command
     const commandId = command?.commandId
-    if (!command || !commandId || !state.active || state.enabled === false) {
+    if (!command || !commandId) continue
+    if (!includeInactive && (!state.active || state.enabled === false)) {
       continue
     }
 
@@ -357,6 +363,7 @@ function collectBindings(
         layeredBinding,
         platform,
         leaderStep,
+        leaderCombo,
       )
       if (resolved && resolved.source.surface === surface)
         bindings.push(resolved)
@@ -380,10 +387,11 @@ function commandEffectiveBindings(
       binding,
       sourceLayer: 'default',
       sourceLayerLabel: 'Default',
+      rank: 0,
     }),
   )
 
-  for (const layer of overrideLayers) {
+  for (const [index, layer] of overrideLayers.entries()) {
     const override = layer.overrideSet.overrides[commandId]
     if (!override) continue
     if (override.disabled) {
@@ -403,6 +411,7 @@ function commandEffectiveBindings(
         binding,
         sourceLayer: layer.scope,
         sourceLayerLabel: layer.label,
+        rank: index + 1,
       })),
     )
   }
@@ -416,6 +425,7 @@ function resolveCommandBinding(
   layeredBinding: LayeredCommandBinding,
   platform: KeybindingPlatform,
   leaderStep: string,
+  leaderCombo: string,
 ): ResolvedCommandBinding | null {
   const binding = layeredBinding.binding
   const context =
@@ -431,6 +441,9 @@ function resolveCommandBinding(
       return normalized ? [normalized] : []
     })
     if (!sequence.length) return null
+    const steps = sourceSequence.map((step) =>
+      step === 'Leader' ? leaderCombo : step,
+    )
     return {
       commandId,
       label: command.label ?? commandId,
@@ -438,11 +451,13 @@ function resolveCommandBinding(
       kind: 'sequence',
       context,
       sequence,
-      display: sourceSequence.join(' ') || sequence.join(' '),
+      steps,
+      display: formatKeySteps(steps, platform),
       command,
       source: binding,
       sourceLayer: layeredBinding.sourceLayer,
       sourceLayerLabel: layeredBinding.sourceLayerLabel,
+      rank: layeredBinding.rank,
     }
   }
 
@@ -458,11 +473,13 @@ function resolveCommandBinding(
     kind: 'combo',
     context,
     combo,
-    display: comboText,
+    steps: [comboText],
+    display: formatKeySteps([comboText], platform),
     command,
     source: binding,
     sourceLayer: layeredBinding.sourceLayer,
     sourceLayerLabel: layeredBinding.sourceLayerLabel,
+    rank: layeredBinding.rank,
   }
 }
 
@@ -637,16 +654,4 @@ function insertSequence(
     return
   }
   node.bindings.push(...bindings)
-}
-
-function normalizeKey(key: string): string {
-  if (key === ' ') return 'space'
-  return key.trim().toLowerCase()
-}
-
-function detectPlatform(): KeybindingPlatform {
-  if (typeof navigator !== 'undefined' && navigator.platform.includes('Mac')) {
-    return 'mac'
-  }
-  return 'other'
 }

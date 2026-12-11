@@ -59,59 +59,14 @@ import {
   type KeybindingGraph,
   type KeybindingSequenceNode,
 } from './KeybindingResolver.js'
+import { formatKeyCombo, formatKeySteps } from './key-combo.js'
 import { useKeybindingGraph } from './useKeybindingGraph.js'
 import { getSubItemQuery } from './sub-item-navigation.js'
 
-// isMacPlatform is true when the current platform is macOS.
-const isMacPlatform =
-  typeof navigator !== 'undefined' && navigator.platform.includes('Mac')
-
-// formatKeybinding converts a keybinding string to a display string.
-// On Mac: CmdOrCtrl -> special char, Shift -> special char, etc.
-export function formatKeybinding(binding: string): string {
-  const parts = binding.split('+')
-  const display: string[] = []
-
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    if (i === parts.length - 1) {
-      display.push(part.length === 1 ? part.toUpperCase() : part)
-      continue
-    }
-    switch (part) {
-      case 'CmdOrCtrl':
-        display.push(isMacPlatform ? '\u2318' : 'Ctrl')
-        break
-      case 'Cmd':
-        display.push('\u2318')
-        break
-      case 'meta':
-        display.push(isMacPlatform ? '\u2318' : 'Meta')
-        break
-      case 'Ctrl':
-      case 'ctrl':
-        display.push(isMacPlatform ? '\u2303' : 'Ctrl')
-        break
-      case 'Shift':
-      case 'shift':
-        display.push(isMacPlatform ? '\u21E7' : 'Shift')
-        break
-      case 'Alt':
-      case 'alt':
-      case 'Option':
-      case 'option':
-        display.push(isMacPlatform ? '\u2325' : 'Alt')
-        break
-      default:
-        display.push(part)
-    }
-  }
-
-  return display.join(isMacPlatform ? '' : '+')
-}
-
+// formatKeybindingHint joins a command's shortcuts, already written for this
+// platform, into the one hint a menu row or palette row shows.
 export function formatKeybindingHint(bindings: string[]): string {
-  return [...new Set(bindings.map(formatKeybinding))].join(' / ')
+  return [...new Set(bindings)].join(' / ')
 }
 
 function commandSearchValue(
@@ -441,7 +396,7 @@ function CommandChordItem({
       variant={continuation.conflict ? 'conflict' : undefined}
     >
       <kbd className="bg-brand/10 text-brand min-w-10 rounded px-2 py-0.5 text-center font-mono text-xs">
-        {formatResolvedKey(continuation.key)}
+        {formatKeyCombo(continuation.key)}
       </kbd>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">{continuation.label}</span>
@@ -890,7 +845,7 @@ export function CommandPalette() {
             {subItemCommandId
               ? activeSubItemCommand?.command?.label
               : paletteMode === 'chord'
-                ? `Chord · ${chordPath.map(formatResolvedKey).join(' ')}`
+                ? `Key sequence · ${formatKeySteps(chordPath)}`
                 : 'Filtering'}
           </span>
         </div>
@@ -993,7 +948,7 @@ function continuationsFromNode(
 function chordLabel(key: string, node: KeybindingSequenceNode): string {
   const binding = node.bindings[0]
   if (binding) return binding.label
-  return `${formatResolvedKey(key)} commands`
+  return `${formatKeyCombo(key)} commands`
 }
 
 function nodeForPath(
@@ -1012,26 +967,4 @@ function isPrintableKey(event: KeyboardEvent): boolean {
   return (
     event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey
   )
-}
-
-function formatResolvedKey(key: string): string {
-  return key
-    .split('+')
-    .map((part) => {
-      switch (part) {
-        case 'ctrl':
-          return 'Ctrl'
-        case 'meta':
-          return 'Cmd'
-        case 'shift':
-          return 'Shift'
-        case 'alt':
-          return 'Alt'
-        case 'space':
-          return 'Space'
-        default:
-          return part.length === 1 ? part.toUpperCase() : part
-      }
-    })
-    .join('+')
 }

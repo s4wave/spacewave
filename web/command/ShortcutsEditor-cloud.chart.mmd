@@ -1,0 +1,13 @@
+---
+title: "Keyboard shortcuts: one command row"
+---
+stateDiagram-v2
+  s0: Row lists its shortcuts
+  s1: Recording: press the new shortcut
+  s2: That key is already used
+  [*] --> s0
+  s0 --> s1: presses Change
+  s1 --> s0: presses a free key, or Esc or presses a free key
+  s1 --> s2: presses a key another command uses
+  s2 --> s0: presses Take it, Keep both or Cancel
+  s2 --> s1: presses Try another

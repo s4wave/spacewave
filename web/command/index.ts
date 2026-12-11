@@ -16,11 +16,10 @@ export {
   type KeyDispatcherPrefixState,
 } from './KeyDispatcher.js'
 export { WhichKeyPanel } from './WhichKeyPanel.js'
-export {
-  KeybindingEditor,
-  type KeybindingEditorProps,
-  type KeybindingEditorScope,
-} from './KeybindingEditor.js'
+export { ShortcutsEditor } from './ShortcutsEditor.js'
+export { ShortcutsCheatSheet } from './ShortcutsCheatSheet.js'
+export { Shortcut } from './Shortcut.js'
+export { formatKeyCombo, formatKeySteps, keyCaps } from './key-combo.js'
 export {
   useLocalKeybindingOverrides,
   type LocalKeybindingOverridesValue,
@@ -50,11 +49,7 @@ export {
   useFocusContextResolver,
   useFocusContextStack,
 } from './FocusContext.js'
-export {
-  CommandPalette,
-  formatKeybinding,
-  formatKeybindingHint,
-} from './CommandPalette.js'
+export { CommandPalette, formatKeybindingHint } from './CommandPalette.js'
 export {
   comboFromKeyboardEvent,
   contextKey,

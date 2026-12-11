@@ -386,3 +386,15 @@
 @utility grid-cols-command-finder {
   grid-template-columns: minmax(18rem, 0.8fr) minmax(24rem, 1.2fr);
 }
+
+/* The keyboard shortcuts tab's row: command, where the shortcut works, and
+   the shortcut. The middle column exists only in a pane 42rem or wider. */
+@utility shortcut-row-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  @container (min-width: 42rem) {
+    grid-template-columns: minmax(0, 1fr) 8rem minmax(9rem, 14rem);
+  }
+}

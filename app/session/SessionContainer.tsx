@@ -94,6 +94,7 @@ import { SessionSyncStatusButton } from './SessionSyncStatusButton.js'
 import { ReactDevStatusButton } from './ReactDevStatusButton.js'
 import { SessionSyncStatusProvider } from './SessionSyncStatusContext.js'
 import { SessionStorageStatsProvider } from './SessionStorageStatsContext.js'
+import { ShortcutsEditor } from '@s4wave/web/command/ShortcutsEditor.js'
 import { SessionBackgroundPluginsButton } from './SessionBackgroundPluginsButton.js'
 import { SessionSelfEnrollmentStatusButton } from './SessionSelfEnrollmentStatusButton.js'
 import { SessionSelfEnrollmentStatusProvider } from './SessionSelfEnrollmentStatusContext.js'
@@ -469,6 +470,9 @@ export function SessionContainer(props: SessionContainerProps) {
                       </Route>
                       <Route path="/settings/cli">
                         <CommandLineSetupPage />
+                      </Route>
+                      <Route path="/settings/shortcuts">
+                        <ShortcutsEditor />
                       </Route>
                       <Route path="/settings/plugins">
                         <PluginRepositoriesPage />

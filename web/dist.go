@@ -8,16 +8,13 @@ import "embed"
 // internal source directories and assets.
 //
 //go:embed command/CommandContext.tsx command/CommandPalette.tsx command/FocusContext.tsx
-//go:embed command/KeyDispatcher.tsx command/KeybindingBindingsSection.tsx
-//go:embed command/KeybindingCommandDetails.tsx command/KeybindingCommandList.tsx
-//go:embed command/KeybindingConflictList.tsx command/KeybindingDiscoverySettings.tsx
-//go:embed command/KeybindingEditor.tsx command/KeybindingEditorContext.ts
-//go:embed command/KeybindingResolver.ts command/KeyboardManager.tsx
-//go:embed command/WhichKeyPanel.tsx command/component.ts command/index.ts command/keybinding-editor-helpers.ts
-//go:embed command/keybinding-overrides.ts command/sub-item-navigation.ts
-//go:embed command/useAccountKeybindingOverrides.ts command/useCommand.ts command/useKeybindingEditorLayers.ts
-//go:embed command/useKeybindingEditorModel.ts command/useKeybindingGraph.ts command/useKeybindingRecorder.ts
-//go:embed command/useLocalKeybindingOverrides.ts command/useSpaceKeybindingOverrides.ts
+//go:embed command/KeyDispatcher.tsx command/KeybindingResolver.ts command/KeyboardManager.tsx
+//go:embed command/Shortcut.tsx command/ShortcutsCheatSheet.tsx command/ShortcutsEditor.tsx
+//go:embed command/WhichKeyPanel.tsx command/index.ts command/key-combo.ts command/keybinding-overrides.ts
+//go:embed command/keymap-edit.ts command/shortcuts-editor-state.ts command/sub-item-navigation.ts
+//go:embed command/useAccountKeybindingOverrides.ts command/useCommand.ts command/useKeybindingGraph.ts
+//go:embed command/useLocalKeybindingOverrides.ts command/useShortcutRecorder.ts command/useShortcutsEditor.ts
+//go:embed command/useSpaceKeybindingOverrides.ts
 //go:embed configtype/ConfigTypeRegistryContext.tsx configtype/configtype.ts configtype/useConfigEditor.tsx
 //go:embed contexts/SessionContext.tsx contexts/SessionIndexContext.tsx contexts/SpaceContainerContext.tsx
 //go:embed contexts/SpacewaveOnboardingContext.tsx contexts/SpacewaveOrgListContext.tsx
