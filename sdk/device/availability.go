@@ -8,6 +8,7 @@ import (
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
@@ -75,11 +76,13 @@ func WatchDeviceAvailability(ctx context.Context, b bus.Bus, sessionPeerID peer.
 		remote, peerErr := peer.IDB58Decode(device.GetPeerId())
 		if peerErr == nil && sessionPeerID != "" {
 			current.State = DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_OFFLINE
+			current.LinkPathClass = DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_OFFLINE
 			if st != nil {
-				linked, linkChanged := st.GetLinkedPeerIDsSnapshotWithWait([]peer.ID{remote})
+				bestPath, linked, linkChanged := st.PeerPathWithWait(remote)
 				wait = append(wait, linkChanged...)
-				if _, ok := linked[remote]; ok {
+				if linked {
 					current.State = DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_ONLINE
+					current.LinkPathClass = DeviceLinkPathClassFromLinkPath(bestPath)
 				}
 			}
 		}
@@ -101,5 +104,18 @@ func WatchDeviceAvailability(ctx context.Context, b bus.Bus, sessionPeerID peer.
 		if err := broadcast.WaitAny(ctx, wait...); err != nil {
 			return err
 		}
+	}
+}
+
+// DeviceLinkPathClassFromLinkPath classifies a live Bifrost link.Path into the
+// reactive UI transport badge class (Direct nearby, LAN, or Cloud).
+func DeviceLinkPathClassFromLinkPath(p link.Path) DeviceLinkPathClass {
+	switch p {
+	case link.PathLocal:
+		return DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY
+	case link.PathLAN:
+		return DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_LAN
+	default:
+		return DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_CLOUD
 	}
 }

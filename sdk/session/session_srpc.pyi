@@ -340,6 +340,18 @@ class SessionResourceServiceClient:
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
     ): ...
+    async def start_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse
+    ): ...
+    async def cancel_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse
+    ): ...
 
 class SessionResourceServiceServer(Protocol):
     async def get_session_info(
@@ -663,6 +675,18 @@ class SessionResourceServiceServer(Protocol):
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
+    ): ...
+    async def start_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse
+    ): ...
+    async def cancel_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse
     ): ...
 
 def register_session_resource_service(

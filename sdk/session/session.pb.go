@@ -556,6 +556,70 @@ func (x MoveSpaceStoragePhase) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// NearbyTransportUnavailableReason classifies why Wi-Fi Aware nearby transport
+// is unavailable on this host.
+type NearbyTransportUnavailableReason int32
+
+const (
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN means availability is
+	// unspecified or Wi-Fi Aware is available.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN NearbyTransportUnavailableReason = 0
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER means web browsers
+	// do not expose a Wi-Fi Aware API.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER NearbyTransportUnavailableReason = 1
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS means macOS lacks
+	// native Wi-Fi Aware hardware or OS API support.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS NearbyTransportUnavailableReason = 2
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM means this
+	// operating system does not have a Wi-Fi Aware driver.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM NearbyTransportUnavailableReason = 3
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE means no Wi-Fi adapter
+	// on this Linux host reports NL80211_IFTYPE_NAN support.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE NearbyTransportUnavailableReason = 4
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT means the Linux
+	// wpa_supplicant NAN control socket is not available.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT NearbyTransportUnavailableReason = 5
+	// NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED means probing the Wi-Fi
+	// Aware driver failed with an unexpected error.
+	NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED NearbyTransportUnavailableReason = 6
+)
+
+// Enum value maps for NearbyTransportUnavailableReason.
+var (
+	NearbyTransportUnavailableReason_name = map[int32]string{
+		0: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN",
+		1: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER",
+		2: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS",
+		3: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM",
+		4: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE",
+		5: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT",
+		6: "NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED",
+	}
+	NearbyTransportUnavailableReason_value = map[string]int32{
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN":              0,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER":  1,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS":    2,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM": 3,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE":      4,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT":        5,
+		"NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED":         6,
+	}
+)
+
+func (x NearbyTransportUnavailableReason) Enum() *NearbyTransportUnavailableReason {
+	p := new(NearbyTransportUnavailableReason)
+	*p = x
+	return p
+}
+
+func (x NearbyTransportUnavailableReason) String() string {
+	name, valid := NearbyTransportUnavailableReason_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // GetSessionInfoRequest is the request type for GetSessionInfo.
 type GetSessionInfoRequest struct {
 	unknownFields []byte
@@ -586,6 +650,9 @@ type GetSessionInfoResponse struct {
 	// Capabilities describes hosted and provider-scoped features supported by
 	// this session's provider.
 	Capabilities *provider.ProviderCapabilities `protobuf:"bytes,6,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	// NearbyTransport reports whether Wi-Fi Aware nearby transport is available
+	// on this host, or the honest reason it is unavailable.
+	NearbyTransport *NearbyTransportCapability `protobuf:"bytes,7,opt,name=nearby_transport,json=nearbyTransport,proto3" json:"nearbyTransport,omitempty"`
 }
 
 func (x *GetSessionInfoResponse) Reset() {
@@ -632,6 +699,13 @@ func (x *GetSessionInfoResponse) GetSigningPeerId() string {
 func (x *GetSessionInfoResponse) GetCapabilities() *provider.ProviderCapabilities {
 	if x != nil {
 		return x.Capabilities
+	}
+	return nil
+}
+
+func (x *GetSessionInfoResponse) GetNearbyTransport() *NearbyTransportCapability {
+	if x != nil {
+		return x.NearbyTransport
 	}
 	return nil
 }
@@ -4754,6 +4828,131 @@ func (x *ApproveSpaceLinkResponse) GetCompletionMode() spacewave.SpaceLinkComple
 	return spacewave.SpaceLinkCompletionMode(0)
 }
 
+// NearbyTransportCapability describes whether this host can use Wi-Fi Aware
+// for direct nearby pairing and local links.
+type NearbyTransportCapability struct {
+	unknownFields []byte
+	// Available reports whether Wi-Fi Aware nearby transport is ready on this host.
+	Available bool `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	// UnavailableReason classifies why Wi-Fi Aware is unavailable when Available is false.
+	UnavailableReason NearbyTransportUnavailableReason `protobuf:"varint,2,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailableReason,omitempty"`
+	// UnavailableMessage is an honest user-facing explanation when Available is false.
+	UnavailableMessage string `protobuf:"bytes,3,opt,name=unavailable_message,json=unavailableMessage,proto3" json:"unavailableMessage,omitempty"`
+}
+
+func (x *NearbyTransportCapability) Reset() {
+	*x = NearbyTransportCapability{}
+}
+
+func (*NearbyTransportCapability) ProtoMessage() {}
+
+func (x *NearbyTransportCapability) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *NearbyTransportCapability) GetUnavailableReason() NearbyTransportUnavailableReason {
+	if x != nil {
+		return x.UnavailableReason
+	}
+	return NearbyTransportUnavailableReason_NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN
+}
+
+func (x *NearbyTransportCapability) GetUnavailableMessage() string {
+	if x != nil {
+		return x.UnavailableMessage
+	}
+	return ""
+}
+
+// StartNearbyPairingRequest configures an explicit user-gated nearby pairing beacon.
+type StartNearbyPairingRequest struct {
+	unknownFields []byte
+	// Offering selects whether this Session offers its account (true) or joins
+	// a nearby device's account (false).
+	Offering bool `protobuf:"varint,1,opt,name=offering,proto3" json:"offering,omitempty"`
+	// OfferCurrentAccount includes this Session's current account in the account
+	// choice when Offering is false.
+	OfferCurrentAccount bool `protobuf:"varint,2,opt,name=offer_current_account,json=offerCurrentAccount,proto3" json:"offerCurrentAccount,omitempty"`
+	// Label identifies this device to the nearby peer on the SAS approval screen.
+	// An empty Label uses the machine name.
+	Label string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	// TimeoutSeconds bounds how long the pairing beacon stays active, in seconds.
+	// Zero uses the 600-second (10-minute) maximum; values above 600 are rejected.
+	TimeoutSeconds uint32 `protobuf:"varint,4,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeoutSeconds,omitempty"`
+}
+
+func (x *StartNearbyPairingRequest) Reset() {
+	*x = StartNearbyPairingRequest{}
+}
+
+func (*StartNearbyPairingRequest) ProtoMessage() {}
+
+func (x *StartNearbyPairingRequest) GetOffering() bool {
+	if x != nil {
+		return x.Offering
+	}
+	return false
+}
+
+func (x *StartNearbyPairingRequest) GetOfferCurrentAccount() bool {
+	if x != nil {
+		return x.OfferCurrentAccount
+	}
+	return false
+}
+
+func (x *StartNearbyPairingRequest) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *StartNearbyPairingRequest) GetTimeoutSeconds() uint32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+// StartNearbyPairingResponse acknowledges that the nearby pairing beacon
+// started and WatchPairingStatus is now tracking the exchange.
+type StartNearbyPairingResponse struct {
+	unknownFields []byte
+}
+
+func (x *StartNearbyPairingResponse) Reset() {
+	*x = StartNearbyPairingResponse{}
+}
+
+func (*StartNearbyPairingResponse) ProtoMessage() {}
+
+// CancelNearbyPairingRequest requests canceling any active nearby pairing
+// beacon or pairing attempt.
+type CancelNearbyPairingRequest struct {
+	unknownFields []byte
+}
+
+func (x *CancelNearbyPairingRequest) Reset() {
+	*x = CancelNearbyPairingRequest{}
+}
+
+func (*CancelNearbyPairingRequest) ProtoMessage() {}
+
+// CancelNearbyPairingResponse acknowledges that nearby pairing was canceled.
+type CancelNearbyPairingResponse struct {
+	unknownFields []byte
+}
+
+func (x *CancelNearbyPairingResponse) Reset() {
+	*x = CancelNearbyPairingResponse{}
+}
+
+func (*CancelNearbyPairingResponse) ProtoMessage() {}
+
 type AccessPeerTransportRequest_UdpPeerAddrsEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -4832,6 +5031,7 @@ func (m *GetSessionInfoResponse) CloneVT() *GetSessionInfoResponse {
 	r.SessionRef = protobuf_go_lite.CloneVTValue(m.SessionRef)
 	r.CryptoInfo = protobuf_go_lite.CloneVTValue(m.CryptoInfo)
 	r.Capabilities = protobuf_go_lite.CloneVTValue(m.Capabilities)
+	r.NearbyTransport = protobuf_go_lite.CloneVTValue(m.NearbyTransport)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7110,6 +7310,88 @@ func (m *ApproveSpaceLinkResponse) CloneMessageVT() protobuf_go_lite.CloneMessag
 	return m.CloneVT()
 }
 
+func (m *NearbyTransportCapability) CloneVT() *NearbyTransportCapability {
+	if m == nil {
+		return (*NearbyTransportCapability)(nil)
+	}
+	r := new(NearbyTransportCapability)
+	r.Available = m.Available
+	r.UnavailableReason = m.UnavailableReason
+	r.UnavailableMessage = m.UnavailableMessage
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *NearbyTransportCapability) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *StartNearbyPairingRequest) CloneVT() *StartNearbyPairingRequest {
+	if m == nil {
+		return (*StartNearbyPairingRequest)(nil)
+	}
+	r := new(StartNearbyPairingRequest)
+	r.Offering = m.Offering
+	r.OfferCurrentAccount = m.OfferCurrentAccount
+	r.Label = m.Label
+	r.TimeoutSeconds = m.TimeoutSeconds
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *StartNearbyPairingRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *StartNearbyPairingResponse) CloneVT() *StartNearbyPairingResponse {
+	if m == nil {
+		return (*StartNearbyPairingResponse)(nil)
+	}
+	r := new(StartNearbyPairingResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *StartNearbyPairingResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CancelNearbyPairingRequest) CloneVT() *CancelNearbyPairingRequest {
+	if m == nil {
+		return (*CancelNearbyPairingRequest)(nil)
+	}
+	r := new(CancelNearbyPairingRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CancelNearbyPairingRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CancelNearbyPairingResponse) CloneVT() *CancelNearbyPairingResponse {
+	if m == nil {
+		return (*CancelNearbyPairingResponse)(nil)
+	}
+	r := new(CancelNearbyPairingResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CancelNearbyPairingResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (this *GetSessionInfoRequest) EqualVT(that *GetSessionInfoRequest) bool {
 	if this == that {
 		return true
@@ -7149,6 +7431,9 @@ func (this *GetSessionInfoResponse) EqualVT(that *GetSessionInfoResponse) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Capabilities, that.Capabilities) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.NearbyTransport, that.NearbyTransport) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -10270,6 +10555,112 @@ func (this *ApproveSpaceLinkResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *NearbyTransportCapability) EqualVT(that *NearbyTransportCapability) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Available != that.Available {
+		return false
+	}
+	if this.UnavailableReason != that.UnavailableReason {
+		return false
+	}
+	if this.UnavailableMessage != that.UnavailableMessage {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *NearbyTransportCapability) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*NearbyTransportCapability)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *StartNearbyPairingRequest) EqualVT(that *StartNearbyPairingRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Offering != that.Offering {
+		return false
+	}
+	if this.OfferCurrentAccount != that.OfferCurrentAccount {
+		return false
+	}
+	if this.Label != that.Label {
+		return false
+	}
+	if this.TimeoutSeconds != that.TimeoutSeconds {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *StartNearbyPairingRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*StartNearbyPairingRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *StartNearbyPairingResponse) EqualVT(that *StartNearbyPairingResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *StartNearbyPairingResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*StartNearbyPairingResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CancelNearbyPairingRequest) EqualVT(that *CancelNearbyPairingRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CancelNearbyPairingRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CancelNearbyPairingRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CancelNearbyPairingResponse) EqualVT(that *CancelNearbyPairingResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CancelNearbyPairingResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CancelNearbyPairingResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 // MarshalProtoJSON marshals the SyncStatusState to JSON.
 func (x SyncStatusState) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), SyncStatusState_name)
@@ -10670,6 +11061,46 @@ func (x *MoveSpaceStoragePhase) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the NearbyTransportUnavailableReason to JSON.
+func (x NearbyTransportUnavailableReason) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), NearbyTransportUnavailableReason_name)
+}
+
+// MarshalText marshals the NearbyTransportUnavailableReason to text.
+func (x NearbyTransportUnavailableReason) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), NearbyTransportUnavailableReason_name)), nil
+}
+
+// MarshalJSON marshals the NearbyTransportUnavailableReason to JSON.
+func (x NearbyTransportUnavailableReason) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NearbyTransportUnavailableReason from JSON.
+func (x *NearbyTransportUnavailableReason) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(NearbyTransportUnavailableReason_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read NearbyTransportUnavailableReason enum: %v", err)
+		return
+	}
+	*x = NearbyTransportUnavailableReason(v)
+}
+
+// UnmarshalText unmarshals the NearbyTransportUnavailableReason from text.
+func (x *NearbyTransportUnavailableReason) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), NearbyTransportUnavailableReason_value)
+	if err != nil {
+		return err
+	}
+	*x = NearbyTransportUnavailableReason(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the NearbyTransportUnavailableReason from JSON.
+func (x *NearbyTransportUnavailableReason) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the GetSessionInfoRequest message to JSON.
 func (x *GetSessionInfoRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -10738,6 +11169,11 @@ func (x *GetSessionInfoResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("capabilities")
 		x.Capabilities.MarshalProtoJSON(s.WithField("capabilities"))
 	}
+	if x.NearbyTransport != nil || s.HasField("nearbyTransport") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nearbyTransport")
+		x.NearbyTransport.MarshalProtoJSON(s.WithField("nearbyTransport"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -10785,6 +11221,13 @@ func (x *GetSessionInfoResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.Capabilities = &provider.ProviderCapabilities{}
 			x.Capabilities.UnmarshalProtoJSON(s.WithField("capabilities", true))
+		case "nearby_transport", "nearbyTransport":
+			if s.ReadNil() {
+				x.NearbyTransport = nil
+				return
+			}
+			x.NearbyTransport = &NearbyTransportCapability{}
+			x.NearbyTransport.UnmarshalProtoJSON(s.WithField("nearby_transport", true))
 		}
 	})
 }
@@ -17963,6 +18406,220 @@ func (x *ApproveSpaceLinkResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the NearbyTransportCapability message to JSON.
+func (x *NearbyTransportCapability) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Available || s.HasField("available") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("available")
+		s.WriteBool(x.Available)
+	}
+	if x.UnavailableReason != 0 || s.HasField("unavailableReason") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("unavailableReason")
+		x.UnavailableReason.MarshalProtoJSON(s)
+	}
+	if x.UnavailableMessage != "" || s.HasField("unavailableMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("unavailableMessage")
+		s.WriteString(x.UnavailableMessage)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the NearbyTransportCapability to JSON.
+func (x *NearbyTransportCapability) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the NearbyTransportCapability message from JSON.
+func (x *NearbyTransportCapability) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "available":
+			s.AddField("available")
+			x.Available = s.ReadBool()
+		case "unavailable_reason", "unavailableReason":
+			s.AddField("unavailable_reason")
+			x.UnavailableReason.UnmarshalProtoJSON(s)
+		case "unavailable_message", "unavailableMessage":
+			s.AddField("unavailable_message")
+			x.UnavailableMessage = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the NearbyTransportCapability from JSON.
+func (x *NearbyTransportCapability) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the StartNearbyPairingRequest message to JSON.
+func (x *StartNearbyPairingRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Offering || s.HasField("offering") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offering")
+		s.WriteBool(x.Offering)
+	}
+	if x.OfferCurrentAccount || s.HasField("offerCurrentAccount") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("offerCurrentAccount")
+		s.WriteBool(x.OfferCurrentAccount)
+	}
+	if x.Label != "" || s.HasField("label") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("label")
+		s.WriteString(x.Label)
+	}
+	if x.TimeoutSeconds != 0 || s.HasField("timeoutSeconds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("timeoutSeconds")
+		s.WriteUint32(x.TimeoutSeconds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the StartNearbyPairingRequest to JSON.
+func (x *StartNearbyPairingRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the StartNearbyPairingRequest message from JSON.
+func (x *StartNearbyPairingRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "offering":
+			s.AddField("offering")
+			x.Offering = s.ReadBool()
+		case "offer_current_account", "offerCurrentAccount":
+			s.AddField("offer_current_account")
+			x.OfferCurrentAccount = s.ReadBool()
+		case "label":
+			s.AddField("label")
+			x.Label = s.ReadString()
+		case "timeout_seconds", "timeoutSeconds":
+			s.AddField("timeout_seconds")
+			x.TimeoutSeconds = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the StartNearbyPairingRequest from JSON.
+func (x *StartNearbyPairingRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the StartNearbyPairingResponse message to JSON.
+func (x *StartNearbyPairingResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the StartNearbyPairingResponse to JSON.
+func (x *StartNearbyPairingResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the StartNearbyPairingResponse message from JSON.
+func (x *StartNearbyPairingResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the StartNearbyPairingResponse from JSON.
+func (x *StartNearbyPairingResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CancelNearbyPairingRequest message to JSON.
+func (x *CancelNearbyPairingRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CancelNearbyPairingRequest to JSON.
+func (x *CancelNearbyPairingRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CancelNearbyPairingRequest message from JSON.
+func (x *CancelNearbyPairingRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the CancelNearbyPairingRequest from JSON.
+func (x *CancelNearbyPairingRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CancelNearbyPairingResponse message to JSON.
+func (x *CancelNearbyPairingResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CancelNearbyPairingResponse to JSON.
+func (x *CancelNearbyPairingResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CancelNearbyPairingResponse message from JSON.
+func (x *CancelNearbyPairingResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the CancelNearbyPairingResponse from JSON.
+func (x *CancelNearbyPairingResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *GetSessionInfoRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -18023,6 +18680,16 @@ func (m *GetSessionInfoResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.NearbyTransport != nil {
+		size, err := m.NearbyTransport.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
 	}
 	if m.Capabilities != nil {
 		size, err := m.Capabilities.MarshalToSizedBufferVT(dAtA[:i])
@@ -24077,6 +24744,201 @@ func (m *ApproveSpaceLinkResponse) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *NearbyTransportCapability) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *NearbyTransportCapability) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *NearbyTransportCapability) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.UnavailableMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.UnavailableMessage)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.UnavailableReason != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.UnavailableReason))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Available {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Available)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *StartNearbyPairingRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *StartNearbyPairingRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartNearbyPairingRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.TimeoutSeconds != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TimeoutSeconds))
+		i--
+		dAtA[i] = 0x20
+	}
+	if len(m.Label) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Label)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.OfferCurrentAccount {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.OfferCurrentAccount)
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Offering {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Offering)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *StartNearbyPairingResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *StartNearbyPairingResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StartNearbyPairingResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CancelNearbyPairingRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CancelNearbyPairingRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CancelNearbyPairingRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CancelNearbyPairingResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CancelNearbyPairingResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CancelNearbyPairingResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *GetSessionInfoRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -24106,6 +24968,10 @@ func (m *GetSessionInfoResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SigningPeerId)
 	if m.Capabilities != nil {
 		l = m.Capabilities.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.NearbyTransport != nil {
+		l = m.NearbyTransport.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += len(m.unknownFields)
@@ -25871,6 +26737,63 @@ func (m *ApproveSpaceLinkResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *NearbyTransportCapability) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Available)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.UnavailableReason)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.UnavailableMessage)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *StartNearbyPairingRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Offering)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.OfferCurrentAccount)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Label)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TimeoutSeconds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *StartNearbyPairingResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CancelNearbyPairingRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CancelNearbyPairingResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x SyncStatusState) MarshalProtoText() string {
 	return x.String()
 }
@@ -25908,6 +26831,10 @@ func (x JoinSpaceViaInviteResult) MarshalProtoText() string {
 }
 
 func (x MoveSpaceStoragePhase) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x NearbyTransportUnavailableReason) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -25953,6 +26880,10 @@ func (x *GetSessionInfoResponse) MarshalProtoText() string {
 	if x.Capabilities != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "capabilities")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Capabilities)
+	}
+	if x.NearbyTransport != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "nearby_transport")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.NearbyTransport)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -28997,6 +29928,99 @@ func (x *ApproveSpaceLinkResponse) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *NearbyTransportCapability) MarshalProtoText() string {
+	if x == nil {
+		return "NearbyTransportCapability {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "NearbyTransportCapability")
+	if x.Available != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "available")
+		protobuf_go_lite.TextWriteBool(&sb, x.Available)
+	}
+	if x.UnavailableReason != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unavailable_reason")
+		protobuf_go_lite.TextWriteStringer(&sb, NearbyTransportUnavailableReason(x.UnavailableReason))
+	}
+	if x.UnavailableMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "unavailable_message")
+		protobuf_go_lite.TextWriteString(&sb, x.UnavailableMessage)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *NearbyTransportCapability) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *StartNearbyPairingRequest) MarshalProtoText() string {
+	if x == nil {
+		return "StartNearbyPairingRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "StartNearbyPairingRequest")
+	if x.Offering != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offering")
+		protobuf_go_lite.TextWriteBool(&sb, x.Offering)
+	}
+	if x.OfferCurrentAccount != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "offer_current_account")
+		protobuf_go_lite.TextWriteBool(&sb, x.OfferCurrentAccount)
+	}
+	if x.Label != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "label")
+		protobuf_go_lite.TextWriteString(&sb, x.Label)
+	}
+	if x.TimeoutSeconds != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "timeout_seconds")
+		protobuf_go_lite.TextWriteUint(&sb, x.TimeoutSeconds)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *StartNearbyPairingRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *StartNearbyPairingResponse) MarshalProtoText() string {
+	if x == nil {
+		return "StartNearbyPairingResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "StartNearbyPairingResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *StartNearbyPairingResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CancelNearbyPairingRequest) MarshalProtoText() string {
+	if x == nil {
+		return "CancelNearbyPairingRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "CancelNearbyPairingRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CancelNearbyPairingRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CancelNearbyPairingResponse) MarshalProtoText() string {
+	if x == nil {
+		return "CancelNearbyPairingResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "CancelNearbyPairingResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CancelNearbyPairingResponse) String() string {
+	return x.MarshalProtoText()
+}
+
 func (m *GetSessionInfoRequest) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -29132,6 +30156,21 @@ func (m *GetSessionInfoResponse) UnmarshalVT(dAtA []byte) error {
 				m.Capabilities = &provider.ProviderCapabilities{}
 			}
 			if err := m.Capabilities.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NearbyTransport", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.NearbyTransport == nil {
+				m.NearbyTransport = &NearbyTransportCapability{}
+			}
+			if err := m.NearbyTransport.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex
@@ -37895,6 +38934,291 @@ func (m *ApproveSpaceLinkResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *NearbyTransportCapability) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: NearbyTransportCapability: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: NearbyTransportCapability: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Available", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Available = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnavailableReason", wireType)
+			}
+			m.UnavailableReason = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.UnavailableReason = NearbyTransportUnavailableReason(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnavailableMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.UnavailableMessage = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *StartNearbyPairingRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: StartNearbyPairingRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: StartNearbyPairingRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Offering", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Offering = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OfferCurrentAccount", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OfferCurrentAccount = bool(v)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Label", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Label = v
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TimeoutSeconds", wireType)
+			}
+			m.TimeoutSeconds = 0
+			m.TimeoutSeconds, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *StartNearbyPairingResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: StartNearbyPairingResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: StartNearbyPairingResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CancelNearbyPairingRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CancelNearbyPairingRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CancelNearbyPairingRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CancelNearbyPairingResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CancelNearbyPairingResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CancelNearbyPairingResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

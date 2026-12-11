@@ -118,6 +118,13 @@ service SessionResourceService {
   // ApproveSpaceLink verifies a signed SpaceLink Device ticket for a target
   // Space and returns the completion payload for either local or cloud sessions.
   rpc ApproveSpaceLink(ApproveSpaceLinkRequest) returns (ApproveSpaceLinkResponse);
+  // StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
+  // beacon and hands the resulting PathLocal link to the Session's pairing
+  // engine. Clients observe progress reactively through WatchPairingStatus.
+  rpc StartNearbyPairing(StartNearbyPairingRequest) returns (StartNearbyPairingResponse);
+  // CancelNearbyPairing stops any active nearby pairing beacon or in-progress
+  // pairing exchange and returns WatchPairingStatus to IDLE.
+  rpc CancelNearbyPairing(CancelNearbyPairingRequest) returns (CancelNearbyPairingResponse);
 }
 
 // GetSessionInfoRequest is the request type for GetSessionInfo.
@@ -141,6 +148,9 @@ message GetSessionInfoResponse {
   // Capabilities describes hosted and provider-scoped features supported by
   // this session's provider.
   .provider.ProviderCapabilities capabilities = 6;
+  // NearbyTransport reports whether Wi-Fi Aware nearby transport is available
+  // on this host, or the honest reason it is unavailable.
+  NearbyTransportCapability nearby_transport = 7;
 }
 
 // SessionCryptoInfo contains session crypto identity and storage summary.
@@ -1455,4 +1465,71 @@ message ApproveSpaceLinkResponse {
   string device_object_key = 3;
   // CompletionMode is the SpaceLink completion mode from the ticket.
   .s4wave.provider.spacewave.SpaceLinkCompletionMode completion_mode = 4;
+}
+
+// NearbyTransportUnavailableReason classifies why Wi-Fi Aware nearby transport
+// is unavailable on this host.
+enum NearbyTransportUnavailableReason {
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN means availability is
+  // unspecified or Wi-Fi Aware is available.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN = 0;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER means web browsers
+  // do not expose a Wi-Fi Aware API.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER = 1;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS means macOS lacks
+  // native Wi-Fi Aware hardware or OS API support.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS = 2;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM means this
+  // operating system does not have a Wi-Fi Aware driver.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM = 3;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE means no Wi-Fi adapter
+  // on this Linux host reports NL80211_IFTYPE_NAN support.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE = 4;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT means the Linux
+  // wpa_supplicant NAN control socket is not available.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT = 5;
+  // NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED means probing the Wi-Fi
+  // Aware driver failed with an unexpected error.
+  NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED = 6;
+}
+
+// NearbyTransportCapability describes whether this host can use Wi-Fi Aware
+// for direct nearby pairing and local links.
+message NearbyTransportCapability {
+  // Available reports whether Wi-Fi Aware nearby transport is ready on this host.
+  bool available = 1;
+  // UnavailableReason classifies why Wi-Fi Aware is unavailable when Available is false.
+  NearbyTransportUnavailableReason unavailable_reason = 2;
+  // UnavailableMessage is an honest user-facing explanation when Available is false.
+  string unavailable_message = 3;
+}
+
+// StartNearbyPairingRequest configures an explicit user-gated nearby pairing beacon.
+message StartNearbyPairingRequest {
+  // Offering selects whether this Session offers its account (true) or joins
+  // a nearby device's account (false).
+  bool offering = 1;
+  // OfferCurrentAccount includes this Session's current account in the account
+  // choice when Offering is false.
+  bool offer_current_account = 2;
+  // Label identifies this device to the nearby peer on the SAS approval screen.
+  // An empty Label uses the machine name.
+  string label = 3;
+  // TimeoutSeconds bounds how long the pairing beacon stays active, in seconds.
+  // Zero uses the 600-second (10-minute) maximum; values above 600 are rejected.
+  uint32 timeout_seconds = 4;
+}
+
+// StartNearbyPairingResponse acknowledges that the nearby pairing beacon
+// started and WatchPairingStatus is now tracking the exchange.
+message StartNearbyPairingResponse {
+}
+
+// CancelNearbyPairingRequest requests canceling any active nearby pairing
+// beacon or pairing attempt.
+message CancelNearbyPairingRequest {
+}
+
+// CancelNearbyPairingResponse acknowledges that nearby pairing was canceled.
+message CancelNearbyPairingResponse {
 }

@@ -430,6 +430,58 @@ func (x DeviceAvailabilityState) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// DeviceLinkPathClass classifies the highest-ranked active transport path to a
+// Device for reactive UI transport badges.
+type DeviceLinkPathClass int32
+
+const (
+	// DEVICE_LINK_PATH_CLASS_UNKNOWN means observer or Device identity is unavailable.
+	DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_UNKNOWN DeviceLinkPathClass = 0
+	// DEVICE_LINK_PATH_CLASS_OFFLINE means the Device has no live authenticated link.
+	DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_OFFLINE DeviceLinkPathClass = 1
+	// DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY means the best live link is a direct
+	// local radio (such as Wi-Fi Aware) or in-process link.
+	DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY DeviceLinkPathClass = 2
+	// DEVICE_LINK_PATH_CLASS_LAN means the best live link is a direct shared-LAN
+	// UDP link.
+	DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_LAN DeviceLinkPathClass = 3
+	// DEVICE_LINK_PATH_CLASS_CLOUD means the best live link reaches the Device
+	// over a public internet or cloud-relayed transport path.
+	DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_CLOUD DeviceLinkPathClass = 4
+)
+
+// Enum value maps for DeviceLinkPathClass.
+var (
+	DeviceLinkPathClass_name = map[int32]string{
+		0: "DEVICE_LINK_PATH_CLASS_UNKNOWN",
+		1: "DEVICE_LINK_PATH_CLASS_OFFLINE",
+		2: "DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY",
+		3: "DEVICE_LINK_PATH_CLASS_LAN",
+		4: "DEVICE_LINK_PATH_CLASS_CLOUD",
+	}
+	DeviceLinkPathClass_value = map[string]int32{
+		"DEVICE_LINK_PATH_CLASS_UNKNOWN":       0,
+		"DEVICE_LINK_PATH_CLASS_OFFLINE":       1,
+		"DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY": 2,
+		"DEVICE_LINK_PATH_CLASS_LAN":           3,
+		"DEVICE_LINK_PATH_CLASS_CLOUD":         4,
+	}
+)
+
+func (x DeviceLinkPathClass) Enum() *DeviceLinkPathClass {
+	p := new(DeviceLinkPathClass)
+	*p = x
+	return p
+}
+
+func (x DeviceLinkPathClass) String() string {
+	name, valid := DeviceLinkPathClass_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // DevicePlatform summarizes the daemon runtime platform.
 type DevicePlatform struct {
 	unknownFields []byte
@@ -1182,6 +1234,8 @@ type DeviceAvailability struct {
 	Device *Device `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
 	// State is reachability from the observing Session's authenticated transport.
 	State DeviceAvailabilityState `protobuf:"varint,2,opt,name=state,proto3" json:"state,omitempty"`
+	// LinkPathClass is the highest-ranked active link path class to the Device.
+	LinkPathClass DeviceLinkPathClass `protobuf:"varint,3,opt,name=link_path_class,json=linkPathClass,proto3" json:"linkPathClass,omitempty"`
 }
 
 func (x *DeviceAvailability) Reset() {
@@ -1202,6 +1256,13 @@ func (x *DeviceAvailability) GetState() DeviceAvailabilityState {
 		return x.State
 	}
 	return DeviceAvailabilityState_DEVICE_AVAILABILITY_STATE_UNKNOWN
+}
+
+func (x *DeviceAvailability) GetLinkPathClass() DeviceLinkPathClass {
+	if x != nil {
+		return x.LinkPathClass
+	}
+	return DeviceLinkPathClass_DEVICE_LINK_PATH_CLASS_UNKNOWN
 }
 
 // WatchDeviceAvailabilityRequest subscribes to Device and authenticated link changes.
@@ -1741,6 +1802,7 @@ func (m *DeviceAvailability) CloneVT() *DeviceAvailability {
 	}
 	r := new(DeviceAvailability)
 	r.State = m.State
+	r.LinkPathClass = m.LinkPathClass
 	r.Device = protobuf_go_lite.CloneVTValue(m.Device)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -2316,6 +2378,9 @@ func (this *DeviceAvailability) EqualVT(that *DeviceAvailability) bool {
 	if this.State != that.State {
 		return false
 	}
+	if this.LinkPathClass != that.LinkPathClass {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -2854,6 +2919,46 @@ func (x *DeviceAvailabilityState) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the DeviceAvailabilityState from JSON.
 func (x *DeviceAvailabilityState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeviceLinkPathClass to JSON.
+func (x DeviceLinkPathClass) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), DeviceLinkPathClass_name)
+}
+
+// MarshalText marshals the DeviceLinkPathClass to text.
+func (x DeviceLinkPathClass) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), DeviceLinkPathClass_name)), nil
+}
+
+// MarshalJSON marshals the DeviceLinkPathClass to JSON.
+func (x DeviceLinkPathClass) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeviceLinkPathClass from JSON.
+func (x *DeviceLinkPathClass) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(DeviceLinkPathClass_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read DeviceLinkPathClass enum: %v", err)
+		return
+	}
+	*x = DeviceLinkPathClass(v)
+}
+
+// UnmarshalText unmarshals the DeviceLinkPathClass from text.
+func (x *DeviceLinkPathClass) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), DeviceLinkPathClass_value)
+	if err != nil {
+		return err
+	}
+	*x = DeviceLinkPathClass(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the DeviceLinkPathClass from JSON.
+func (x *DeviceLinkPathClass) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -4034,6 +4139,11 @@ func (x *DeviceAvailability) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("state")
 		x.State.MarshalProtoJSON(s)
 	}
+	if x.LinkPathClass != 0 || s.HasField("linkPathClass") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("linkPathClass")
+		x.LinkPathClass.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4061,6 +4171,9 @@ func (x *DeviceAvailability) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "state":
 			s.AddField("state")
 			x.State.UnmarshalProtoJSON(s)
+		case "link_path_class", "linkPathClass":
+			s.AddField("link_path_class")
+			x.LinkPathClass.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -5368,6 +5481,11 @@ func (m *DeviceAvailability) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.LinkPathClass != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.LinkPathClass))
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.State != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.State))
 		i--
@@ -5990,6 +6108,7 @@ func (m *DeviceAvailability) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.State)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.LinkPathClass)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6129,6 +6248,10 @@ func (x GraphicsCardVendor) MarshalProtoText() string {
 }
 
 func (x DeviceAvailabilityState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x DeviceLinkPathClass) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -6635,6 +6758,10 @@ func (x *DeviceAvailability) MarshalProtoText() string {
 	if x.State != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "state")
 		protobuf_go_lite.TextWriteStringer(&sb, DeviceAvailabilityState(x.State))
+	}
+	if x.LinkPathClass != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "link_path_class")
+		protobuf_go_lite.TextWriteStringer(&sb, DeviceLinkPathClass(x.LinkPathClass))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -8205,6 +8332,17 @@ func (m *DeviceAvailability) UnmarshalVT(dAtA []byte) error {
 			var _v uint64
 			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
 			m.State = DeviceAvailabilityState(_v)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LinkPathClass", wireType)
+			}
+			m.LinkPathClass = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.LinkPathClass = DeviceLinkPathClass(_v)
 			if err != nil {
 				return err
 			}

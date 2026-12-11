@@ -80,6 +80,9 @@ func RunPairingBeacon(ctx context.Context, le *logrus.Entry, conf PairingBeaconC
 	if timeout <= 0 || timeout > PairingBeaconTimeout {
 		timeout = PairingBeaconTimeout
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := conf.Driver.Available(ctx); err != nil {
 		return nil, err
 	}
@@ -119,6 +122,10 @@ func RunPairingBeacon(ctx context.Context, le *logrus.Entry, conf PairingBeaconC
 	}
 
 	// Publish the explicit pairing beacon under the bounded beacon timeout.
+	if err := ctx.Err(); err != nil {
+		cleanupTransport()
+		return nil, err
+	}
 	beaconCtx, beaconCancel := context.WithTimeout(ctx, timeout)
 	defer beaconCancel()
 	cancelPub, err := conf.Driver.Publish(beaconCtx, ServiceSpec{

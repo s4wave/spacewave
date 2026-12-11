@@ -110,6 +110,16 @@ class MoveSpaceStoragePhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     MoveSpaceStoragePhase_FETCH: _ClassVar[MoveSpaceStoragePhase]
     MoveSpaceStoragePhase_UPLOAD: _ClassVar[MoveSpaceStoragePhase]
     MoveSpaceStoragePhase_DONE: _ClassVar[MoveSpaceStoragePhase]
+
+class NearbyTransportUnavailableReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT: _ClassVar[NearbyTransportUnavailableReason]
+    NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED: _ClassVar[NearbyTransportUnavailableReason]
 SyncStatusState_UNKNOWN: SyncStatusState
 SyncStatusState_SYNCED: SyncStatusState
 SyncStatusState_ACTIVE: SyncStatusState
@@ -170,26 +180,35 @@ MoveSpaceStoragePhase_UNKNOWN: MoveSpaceStoragePhase
 MoveSpaceStoragePhase_FETCH: MoveSpaceStoragePhase
 MoveSpaceStoragePhase_UPLOAD: MoveSpaceStoragePhase
 MoveSpaceStoragePhase_DONE: MoveSpaceStoragePhase
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT: NearbyTransportUnavailableReason
+NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED: NearbyTransportUnavailableReason
 
 class GetSessionInfoRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
 class GetSessionInfoResponse(_message.Message):
-    __slots__ = ("session_ref", "peer_id", "crypto_info", "username", "signing_peer_id", "capabilities")
+    __slots__ = ("session_ref", "peer_id", "crypto_info", "username", "signing_peer_id", "capabilities", "nearby_transport")
     SESSION_REF_FIELD_NUMBER: _ClassVar[int]
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     CRYPTO_INFO_FIELD_NUMBER: _ClassVar[int]
     USERNAME_FIELD_NUMBER: _ClassVar[int]
     SIGNING_PEER_ID_FIELD_NUMBER: _ClassVar[int]
     CAPABILITIES_FIELD_NUMBER: _ClassVar[int]
+    NEARBY_TRANSPORT_FIELD_NUMBER: _ClassVar[int]
     session_ref: _session_pb2.SessionRef
     peer_id: str
     crypto_info: SessionCryptoInfo
     username: str
     signing_peer_id: str
     capabilities: _provider_pb2.ProviderCapabilities
-    def __init__(self, session_ref: _Optional[_Union[_session_pb2.SessionRef, _Mapping]] = ..., peer_id: _Optional[str] = ..., crypto_info: _Optional[_Union[SessionCryptoInfo, _Mapping]] = ..., username: _Optional[str] = ..., signing_peer_id: _Optional[str] = ..., capabilities: _Optional[_Union[_provider_pb2.ProviderCapabilities, _Mapping]] = ...) -> None: ...
+    nearby_transport: NearbyTransportCapability
+    def __init__(self, session_ref: _Optional[_Union[_session_pb2.SessionRef, _Mapping]] = ..., peer_id: _Optional[str] = ..., crypto_info: _Optional[_Union[SessionCryptoInfo, _Mapping]] = ..., username: _Optional[str] = ..., signing_peer_id: _Optional[str] = ..., capabilities: _Optional[_Union[_provider_pb2.ProviderCapabilities, _Mapping]] = ..., nearby_transport: _Optional[_Union[NearbyTransportCapability, _Mapping]] = ...) -> None: ...
 
 class SessionCryptoInfo(_message.Message):
     __slots__ = ("key_type", "public_key_base58", "space_count", "total_storage_bytes", "public_key_pem")
@@ -1308,3 +1327,37 @@ class ApproveSpaceLinkResponse(_message.Message):
     device_object_key: str
     completion_mode: _spacewave_pb2.SpaceLinkCompletionMode
     def __init__(self, cloud_completion: _Optional[_Union[_spacewave_pb2.SpaceLinkCallback, _Mapping]] = ..., local_completion: _Optional[_Union[LocalSpaceLinkCompletion, _Mapping]] = ..., device_object_key: _Optional[str] = ..., completion_mode: _Optional[_Union[_spacewave_pb2.SpaceLinkCompletionMode, str]] = ...) -> None: ...
+
+class NearbyTransportCapability(_message.Message):
+    __slots__ = ("available", "unavailable_reason", "unavailable_message")
+    AVAILABLE_FIELD_NUMBER: _ClassVar[int]
+    UNAVAILABLE_REASON_FIELD_NUMBER: _ClassVar[int]
+    UNAVAILABLE_MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    available: bool
+    unavailable_reason: NearbyTransportUnavailableReason
+    unavailable_message: str
+    def __init__(self, available: _Optional[bool] = ..., unavailable_reason: _Optional[_Union[NearbyTransportUnavailableReason, str]] = ..., unavailable_message: _Optional[str] = ...) -> None: ...
+
+class StartNearbyPairingRequest(_message.Message):
+    __slots__ = ("offering", "offer_current_account", "label", "timeout_seconds")
+    OFFERING_FIELD_NUMBER: _ClassVar[int]
+    OFFER_CURRENT_ACCOUNT_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    TIMEOUT_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    offering: bool
+    offer_current_account: bool
+    label: str
+    timeout_seconds: int
+    def __init__(self, offering: _Optional[bool] = ..., offer_current_account: _Optional[bool] = ..., label: _Optional[str] = ..., timeout_seconds: _Optional[int] = ...) -> None: ...
+
+class StartNearbyPairingResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class CancelNearbyPairingRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class CancelNearbyPairingResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...

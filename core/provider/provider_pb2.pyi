@@ -45,6 +45,20 @@ class ProviderInfo(_message.Message):
     provider_features: _containers.RepeatedScalarFieldContainer[ProviderFeature]
     def __init__(self, provider_id: _Optional[str] = ..., provider_features: _Optional[_Iterable[_Union[ProviderFeature, str]]] = ...) -> None: ...
 
+class ProviderCapabilities(_message.Message):
+    __slots__ = ("has_hosted_billing", "has_organizations", "has_email_auth", "has_hosted_relay", "has_public_read_hosting")
+    HAS_HOSTED_BILLING_FIELD_NUMBER: _ClassVar[int]
+    HAS_ORGANIZATIONS_FIELD_NUMBER: _ClassVar[int]
+    HAS_EMAIL_AUTH_FIELD_NUMBER: _ClassVar[int]
+    HAS_HOSTED_RELAY_FIELD_NUMBER: _ClassVar[int]
+    HAS_PUBLIC_READ_HOSTING_FIELD_NUMBER: _ClassVar[int]
+    has_hosted_billing: bool
+    has_organizations: bool
+    has_email_auth: bool
+    has_hosted_relay: bool
+    has_public_read_hosting: bool
+    def __init__(self, has_hosted_billing: _Optional[bool] = ..., has_organizations: _Optional[bool] = ..., has_email_auth: _Optional[bool] = ..., has_hosted_relay: _Optional[bool] = ..., has_public_read_hosting: _Optional[bool] = ...) -> None: ...
+
 class ProviderFeatureMap(_message.Message):
     __slots__ = ("map_items",)
     MAP_ITEMS_FIELD_NUMBER: _ClassVar[int]

@@ -227,7 +227,7 @@
     },
     "53093e1ed555e25c8d1d89eb0be100d9e4215fdf9b3274a801b8f2a5baf3e7ea": {
       "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
-      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/bldr/frontend": {
           "hash": "acd1b52fb0678bb4d99c27c21adf25654f0e9d038e5018297300678c6593ad93",
@@ -325,7 +325,7 @@
     },
     "6bd23979cea2e40897e2a211924519ddfd8105c316d5e1183fc66409cfff45da": {
       "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
-      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/bldr/resource": {
           "hash": "3a1110a030ada9a3a14fb0c59970c2c7b92cbe6c72fafe819983e440230694ff",
@@ -4653,7 +4653,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/device": {
-          "hash": "4c232b74749e02edb7888d2f5ae6764a4b975e03b16cff81aa7faf90355b88f7",
+          "hash": "03c6414f940de08b1872f16c4b8d7311edcb236e2f2970c41d533666a2ced5e8",
           "generatedFiles": [
             "sdk/device/device.pb.go",
             "sdk/device/device.pb.ts",
@@ -5038,7 +5038,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "27fae6c23a50ba650183210b785dd6b41db656e1ff064ac89d8f5584847f2273",
+          "hash": "d89bc3d1766b80f70398eba93343368b3653c53438b1c6192875a76a06d092d5",
           "generatedFiles": [
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
@@ -5533,7 +5533,7 @@
     },
     "ddaf294fadf4a8fe1111bcb97ed88e93a98ca6fd6495bba65083d180fd58ce0b": {
       "protocFlagsHash": "641054ce8cacc6009c9e5e7b7a0f04a99a13b3f78d4959e5ee499fe353b65951",
-      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=eb7e86b53920db4322466841553323987384c870afbe32b19f6361ef1b94b827",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/core/account/settings": {
           "hash": "39ce9ca82adb2e023bfee7e74691af33a67b4bb52e0e300611a0e2024eb34efa",
@@ -5686,7 +5686,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/provider/spacewave": {
-          "hash": "cb20f5b1950e21494c56deba1f16dce2408b4c308bc4b10adf25958ff56f3b7e",
+          "hash": "e5a371944ad40f25d4889519fe6e7f123309443c6c5b60c8b4137a1206dcf784",
           "generatedFiles": [
             "sdk/provider/spacewave/spacewave_pb2.py",
             "sdk/provider/spacewave/spacewave_pb2.pyi",
@@ -5722,7 +5722,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "b9b6b324b2bf53c985ac9b80f7e63b74b796e3382de04d5c80570659fa66b637",
+          "hash": "8320c4fe36f86362cdfffa3bc95073f8293071d9d667779a40638d1050e0e238",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",

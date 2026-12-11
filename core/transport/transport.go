@@ -383,6 +383,34 @@ func (t *SessionTransport) GetLinkSnapshotsWithWait() ([]transport_controller.Li
 	return links, waitChs
 }
 
+// PeerPathWithWait returns the highest-ranked live link path class currently
+// held to remote across all active transport controllers, whether any link
+// exists, and wait channels that close when controllers or their links change.
+func (t *SessionTransport) PeerPathWithWait(remote peer.ID) (link.Path, bool, []<-chan struct{}) {
+	// Snapshot controller membership together with its notification channel.
+	var controllers []*transport_controller.Controller
+	var waitChs []<-chan struct{}
+	t.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		controllers = slices.Clone(t.linkControllers)
+		waitChs = []<-chan struct{}{getWaitCh()}
+	})
+
+	// Pick the highest-ranked live link path for remote across controllers.
+	var (
+		best  link.Path
+		found bool
+	)
+	for _, ctrl := range controllers {
+		path, ok, waitCh := ctrl.GetPeerBestPathWithWait(remote)
+		waitChs = append(waitChs, waitCh)
+		if ok && (!found || link.PathRank(path) > link.PathRank(best)) {
+			best = path
+			found = true
+		}
+	}
+	return best, found, waitChs
+}
+
 // PeerPath returns the highest-ranked live link path class currently held to
 // remote across all active transport controllers, and whether any link exists.
 func (t *SessionTransport) PeerPath(remote peer.ID) (link.Path, bool) {

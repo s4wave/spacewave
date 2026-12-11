@@ -164,6 +164,27 @@ func (c *Controller) GetPeerLinks(peerID peer.ID) []link.Link {
 	return lnks
 }
 
+// GetPeerBestPathWithWait returns the highest-ranked live link path to peerID,
+// whether any live link exists, and a wait channel that closes when the
+// transport link set changes.
+func (c *Controller) GetPeerBestPathWithWait(peerID peer.ID) (link.Path, bool, <-chan struct{}) {
+	// Snapshot the best link path for peerID alongside the link-change wait channel.
+	var best link.Path
+	var found bool
+	var waitCh <-chan struct{}
+	c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+		waitCh = getWaitCh()
+		for _, reg := range c.linksByPeerID[peerID] {
+			path := link.GetPath(reg.lnk)
+			if !found || link.PathRank(path) > link.PathRank(best) {
+				best = path
+				found = true
+			}
+		}
+	})
+	return best, found, waitCh
+}
+
 // GetLinkedPeerIDsSnapshotWithWait returns linked peer IDs and a wait channel
 // that closes when the transport link set changes.
 func (c *Controller) GetLinkedPeerIDsSnapshotWithWait(peerIDs []peer.ID) (map[peer.ID]struct{}, <-chan struct{}) {

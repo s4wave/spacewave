@@ -562,6 +562,70 @@ export const MoveSpaceStoragePhase_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * NearbyTransportUnavailableReason classifies why Wi-Fi Aware nearby transport
+ * is unavailable on this host.
+ *
+ * @generated from enum s4wave.session.NearbyTransportUnavailableReason
+ */
+export enum NearbyTransportUnavailableReason {
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN means availability is
+   * unspecified or Wi-Fi Aware is available.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER means web browsers
+   * do not expose a Wi-Fi Aware API.
+   */
+  UNSUPPORTED_BROWSER = 1,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS means macOS lacks
+   * native Wi-Fi Aware hardware or OS API support.
+   */
+  UNSUPPORTED_MACOS = 2,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM means this
+   * operating system does not have a Wi-Fi Aware driver.
+   */
+  UNSUPPORTED_PLATFORM = 3,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE means no Wi-Fi adapter
+   * on this Linux host reports NL80211_IFTYPE_NAN support.
+   */
+  NO_NAN_HARDWARE = 4,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT means the Linux
+   * wpa_supplicant NAN control socket is not available.
+   */
+  NO_SUPPLICANT = 5,
+
+  /**
+   * NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED means probing the Wi-Fi
+   * Aware driver failed with an unexpected error.
+   */
+  PROBE_FAILED = 6,
+}
+
+export const NearbyTransportUnavailableReason_Enum =
+  /* @__PURE__ */ createEnumType(
+    's4wave.session.NearbyTransportUnavailableReason',
+    [
+      [0, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNKNOWN'],
+      [1, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_BROWSER'],
+      [2, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_MACOS'],
+      [3, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_UNSUPPORTED_PLATFORM'],
+      [4, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_NAN_HARDWARE'],
+      [5, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_NO_SUPPLICANT'],
+      [6, 'NEARBY_TRANSPORT_UNAVAILABLE_REASON_PROBE_FAILED'],
+    ],
+  )
+
+/**
  * GetSessionInfoRequest is the request type for GetSessionInfo.
  *
  * @generated from message s4wave.session.GetSessionInfoRequest
@@ -608,6 +672,11 @@ export interface GetSessionInfoResponse {
    * this session's provider.
    */
   capabilities?: ProviderCapabilities
+  /**
+   * NearbyTransport reports whether Wi-Fi Aware nearby transport is available
+   * on this host, or the honest reason it is unavailable.
+   */
+  nearbyTransport?: NearbyTransportCapability
 }
 
 export const GetSessionInfoResponse: MessageType<GetSessionInfoResponse> =
@@ -620,6 +689,7 @@ export const GetSessionInfoResponse: MessageType<GetSessionInfoResponse> =
       [4, 'username', 9],
       [5, 'signing_peer_id', 9],
       [6, 'capabilities', 11, 0, ProviderCapabilities.codec],
+      [7, 'nearby_transport', 11, 0, NearbyTransportCapability.codec],
     ],
   )
 
@@ -3939,4 +4009,115 @@ export const ApproveSpaceLinkResponse: MessageType<ApproveSpaceLinkResponse> =
       [3, 'device_object_key', 9],
       [4, 'completion_mode', 14, 0, SpaceLinkCompletionMode_Enum],
     ],
+  )
+
+/**
+ * NearbyTransportCapability describes whether this host can use Wi-Fi Aware
+ * for direct nearby pairing and local links.
+ *
+ * @generated from message s4wave.session.NearbyTransportCapability
+ */
+export interface NearbyTransportCapability {
+  /**
+   * Available reports whether Wi-Fi Aware nearby transport is ready on this host.
+   */
+  available?: boolean
+  /**
+   * UnavailableReason classifies why Wi-Fi Aware is unavailable when Available is false.
+   */
+  unavailableReason?: NearbyTransportUnavailableReason
+  /**
+   * UnavailableMessage is an honest user-facing explanation when Available is false.
+   */
+  unavailableMessage?: string
+}
+
+export const NearbyTransportCapability: MessageType<NearbyTransportCapability> =
+  /* @__PURE__ */ createMessageType<NearbyTransportCapability>(
+    's4wave.session.NearbyTransportCapability',
+    () => [
+      [1, 'available', 8],
+      [2, 'unavailable_reason', 14, 0, NearbyTransportUnavailableReason_Enum],
+      [3, 'unavailable_message', 9],
+    ],
+  )
+
+/**
+ * StartNearbyPairingRequest configures an explicit user-gated nearby pairing beacon.
+ *
+ * @generated from message s4wave.session.StartNearbyPairingRequest
+ */
+export interface StartNearbyPairingRequest {
+  /**
+   * Offering selects whether this Session offers its account (true) or joins
+   * a nearby device's account (false).
+   */
+  offering?: boolean
+  /**
+   * OfferCurrentAccount includes this Session's current account in the account
+   * choice when Offering is false.
+   */
+  offerCurrentAccount?: boolean
+  /**
+   * Label identifies this device to the nearby peer on the SAS approval screen.
+   * An empty Label uses the machine name.
+   */
+  label?: string
+  /**
+   * TimeoutSeconds bounds how long the pairing beacon stays active, in seconds.
+   * Zero uses the 600-second (10-minute) maximum; values above 600 are rejected.
+   */
+  timeoutSeconds?: number
+}
+
+export const StartNearbyPairingRequest: MessageType<StartNearbyPairingRequest> =
+  /* @__PURE__ */ createMessageType<StartNearbyPairingRequest>(
+    's4wave.session.StartNearbyPairingRequest',
+    () => [
+      [1, 'offering', 8],
+      [2, 'offer_current_account', 8],
+      [3, 'label', 9],
+      [4, 'timeout_seconds', 13],
+    ],
+  )
+
+/**
+ * StartNearbyPairingResponse acknowledges that the nearby pairing beacon
+ * started and WatchPairingStatus is now tracking the exchange.
+ *
+ * @generated from message s4wave.session.StartNearbyPairingResponse
+ */
+export interface StartNearbyPairingResponse {}
+
+export const StartNearbyPairingResponse: MessageType<StartNearbyPairingResponse> =
+  /* @__PURE__ */ createMessageType<StartNearbyPairingResponse>(
+    's4wave.session.StartNearbyPairingResponse',
+    () => [],
+  )
+
+/**
+ * CancelNearbyPairingRequest requests canceling any active nearby pairing
+ * beacon or pairing attempt.
+ *
+ * @generated from message s4wave.session.CancelNearbyPairingRequest
+ */
+export interface CancelNearbyPairingRequest {}
+
+export const CancelNearbyPairingRequest: MessageType<CancelNearbyPairingRequest> =
+  /* @__PURE__ */ createMessageType<CancelNearbyPairingRequest>(
+    's4wave.session.CancelNearbyPairingRequest',
+    () => [],
+  )
+
+/**
+ * CancelNearbyPairingResponse acknowledges that nearby pairing was canceled.
+ *
+ * @generated from message s4wave.session.CancelNearbyPairingResponse
+ */
+export interface CancelNearbyPairingResponse {}
+
+export const CancelNearbyPairingResponse: MessageType<CancelNearbyPairingResponse> =
+  /* @__PURE__ */ createMessageType<CancelNearbyPairingResponse>(
+    's4wave.session.CancelNearbyPairingResponse',
+    () => [],
   )

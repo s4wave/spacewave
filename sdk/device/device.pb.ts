@@ -365,6 +365,53 @@ export const DeviceAvailabilityState_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * DeviceLinkPathClass classifies the highest-ranked active transport path to a
+ * Device for reactive UI transport badges.
+ *
+ * @generated from enum s4wave.device.DeviceLinkPathClass
+ */
+export enum DeviceLinkPathClass {
+  /**
+   * DEVICE_LINK_PATH_CLASS_UNKNOWN means observer or Device identity is unavailable.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * DEVICE_LINK_PATH_CLASS_OFFLINE means the Device has no live authenticated link.
+   */
+  OFFLINE = 1,
+
+  /**
+   * DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY means the best live link is a direct
+   * local radio (such as Wi-Fi Aware) or in-process link.
+   */
+  DIRECT_NEARBY = 2,
+
+  /**
+   * DEVICE_LINK_PATH_CLASS_LAN means the best live link is a direct shared-LAN
+   * UDP link.
+   */
+  LAN = 3,
+
+  /**
+   * DEVICE_LINK_PATH_CLASS_CLOUD means the best live link reaches the Device
+   * over a public internet or cloud-relayed transport path.
+   */
+  CLOUD = 4,
+}
+
+export const DeviceLinkPathClass_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.device.DeviceLinkPathClass',
+  [
+    [0, 'DEVICE_LINK_PATH_CLASS_UNKNOWN'],
+    [1, 'DEVICE_LINK_PATH_CLASS_OFFLINE'],
+    [2, 'DEVICE_LINK_PATH_CLASS_DIRECT_NEARBY'],
+    [3, 'DEVICE_LINK_PATH_CLASS_LAN'],
+    [4, 'DEVICE_LINK_PATH_CLASS_CLOUD'],
+  ],
+)
+
+/**
  * DevicePlatform summarizes the daemon runtime platform.
  *
  * @generated from message s4wave.device.DevicePlatform
@@ -920,6 +967,10 @@ export interface DeviceAvailability {
    * State is reachability from the observing Session's authenticated transport.
    */
   state?: DeviceAvailabilityState
+  /**
+   * LinkPathClass is the highest-ranked active link path class to the Device.
+   */
+  linkPathClass?: DeviceLinkPathClass
 }
 
 export const DeviceAvailability: MessageType<DeviceAvailability> =
@@ -928,6 +979,7 @@ export const DeviceAvailability: MessageType<DeviceAvailability> =
     () => [
       [1, 'device', 11, 0, Device.codec],
       [2, 'state', 14, 0, DeviceAvailabilityState_Enum],
+      [3, 'link_path_class', 14, 0, DeviceLinkPathClass_Enum],
     ],
   )
 

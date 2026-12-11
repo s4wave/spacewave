@@ -38,6 +38,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/transport/wifiaware"
 	"github.com/s4wave/spacewave/net/util/confparse"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
@@ -77,6 +78,11 @@ type SessionResource struct {
 	localPairingMu sync.Mutex
 	// localPairing retains the current local pairing exchange.
 	localPairing *localPairingState
+
+	// nearbyMu guards wifiAwareDriver.
+	nearbyMu sync.Mutex
+	// wifiAwareDriver optionally overrides the Wi-Fi Aware driver for nearby pairing.
+	wifiAwareDriver wifiaware.Driver
 
 	// cdnMtx guards cdnRootChangedRelease. The session no longer owns the
 	// CDN SharedObject itself (that moved to core/resource/cdn.Registry).
@@ -276,10 +282,11 @@ func (r *SessionResource) AccessStateAtom(
 func (r *SessionResource) GetSessionInfo(ctx context.Context, req *s4wave_session.GetSessionInfoRequest) (*s4wave_session.GetSessionInfoResponse, error) {
 	// Build the base session identity response.
 	resp := &s4wave_session.GetSessionInfoResponse{
-		SessionRef:    r.session.GetSessionRef(),
-		PeerId:        r.session.GetPeerId().String(),
-		SigningPeerId: r.session.GetPeerId().String(),
-		CryptoInfo:    r.buildCryptoInfo(),
+		SessionRef:      r.session.GetSessionRef(),
+		PeerId:          r.session.GetPeerId().String(),
+		SigningPeerId:   r.session.GetPeerId().String(),
+		CryptoInfo:      r.buildCryptoInfo(),
+		NearbyTransport: r.probeNearbyTransportCapability(ctx),
 	}
 
 	// Populate provider capabilities and identity metadata through typed interfaces.

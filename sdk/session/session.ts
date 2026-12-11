@@ -37,6 +37,8 @@ import {
   MoveSpaceStorageResponse,
   RevokeSpaceInviteResponse,
   SetDisplayNameResponse,
+  StartNearbyPairingRequest,
+  StartNearbyPairingResponse,
   StartTransferRequest,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
@@ -595,6 +597,19 @@ export class Session extends Resource {
       { answerPayload },
       abortSignal,
     )
+  }
+
+  // startNearbyPairing starts an explicit user-gated Wi-Fi Aware pairing beacon.
+  public async startNearbyPairing(
+    request: Partial<StartNearbyPairingRequest> = {},
+    abortSignal?: AbortSignal,
+  ): Promise<StartNearbyPairingResponse> {
+    return await this.service.StartNearbyPairing(request, abortSignal)
+  }
+
+  // cancelNearbyPairing stops any active nearby pairing beacon or exchange.
+  public async cancelNearbyPairing(abortSignal?: AbortSignal): Promise<void> {
+    await this.service.CancelNearbyPairing({}, abortSignal)
   }
 
   // setDisplayName updates the account's friendly display name in AccountSettings.

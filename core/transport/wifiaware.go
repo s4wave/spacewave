@@ -156,6 +156,26 @@ func awaitWiFiAwareListenPort(
 	}
 }
 
+// WiFiAwareDriver returns the configured Wi-Fi Aware driver override, or nil
+// when the transport uses the platform default driver.
+func (t *SessionTransport) WiFiAwareDriver() wifiaware.Driver {
+	return t.wifiAwareDriver
+}
+
+// NearbyTransportCapability probes whether Wi-Fi Aware nearby transport is
+// available on this transport's driver and returns the honest reason when not.
+func (t *SessionTransport) NearbyTransportCapability(ctx context.Context) wifiaware.Capability {
+	// Probe the configured override driver when present.
+	if t.wifiAwareDriver != nil {
+		return wifiaware.ProbeCapability(ctx, t.wifiAwareDriver)
+	}
+
+	// Fall back to the platform default driver and close it after probing.
+	drv := wifiaware.NewDefaultDriver(t.le)
+	defer func() { _ = drv.Close() }()
+	return wifiaware.ProbeCapability(ctx, drv)
+}
+
 // WithWiFiAwareCooldown overrides the Wi-Fi Aware discovery per-handle dial
 // cooldown duration. Intended for tests exercising fast range-drop recovery.
 func WithWiFiAwareCooldown(d time.Duration) SessionTransportOption {

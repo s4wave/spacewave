@@ -257,6 +257,20 @@ func (s *Session) AcceptLocalPairingAnswer(ctx context.Context, answerPayload st
 	return s.service.AcceptLocalPairingAnswer(ctx, &AcceptLocalPairingAnswerRequest{AnswerPayload: answerPayload})
 }
 
+// StartNearbyPairing starts an explicit user-gated Wi-Fi Aware pairing beacon.
+func (s *Session) StartNearbyPairing(ctx context.Context, req *StartNearbyPairingRequest) (*StartNearbyPairingResponse, error) {
+	if req == nil {
+		req = &StartNearbyPairingRequest{}
+	}
+	return s.service.StartNearbyPairing(ctx, req)
+}
+
+// CancelNearbyPairing stops any active nearby pairing beacon or exchange.
+func (s *Session) CancelNearbyPairing(ctx context.Context) error {
+	_, err := s.service.CancelNearbyPairing(ctx, &CancelNearbyPairingRequest{})
+	return err
+}
+
 // CreateSpaceInvite creates an invite for a space shared object.
 func (s *Session) CreateSpaceInvite(ctx context.Context, req *CreateSpaceInviteRequest) (*CreateSpaceInviteResponse, error) {
 	return s.service.CreateSpaceInvite(ctx, req)

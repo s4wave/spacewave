@@ -111,6 +111,35 @@ func (d *LinuxDriver) Available(ctx context.Context) error {
 	return nil
 }
 
+// ProbeCapability reports whether Linux nl80211 NAN hardware and
+// wpa_supplicant control access are available, with a specific reason when not.
+func (d *LinuxDriver) ProbeCapability(ctx context.Context) Capability {
+	// Check kernel nl80211 NAN hardware capability first.
+	if _, err := detectNL80211NAN(ctx); err != nil {
+		if errors.Is(err, ErrUnsupported) {
+			return UnsupportedCapabilityForGOOS("linux")
+		}
+		return Capability{
+			Available: false,
+			Reason:    AvailabilityReasonProbeFailed,
+			Message:   err.Error(),
+		}
+	}
+
+	// Check whether a wpa_supplicant control socket is accessible.
+	if _, err := d.resolveControlSocket(); err != nil {
+		return Capability{
+			Available: false,
+			Reason:    AvailabilityReasonNoSupplicant,
+			Message:   "wpa_supplicant NAN control socket is not available on this Linux host.",
+		}
+	}
+	return Capability{
+		Available: true,
+		Reason:    AvailabilityReasonAvailable,
+	}
+}
+
 // Start ensures the NAN Data Interface (nan0) has an IPv6 link-local address
 // and binds an ephemeral udp6 PacketConn on that interface.
 func (d *LinuxDriver) Start(ctx context.Context) (net.PacketConn, error) {
@@ -716,5 +745,9 @@ func (c *wpaCtrl) close() error {
 	return closeErr
 }
 
-// _ is a type assertion.
-var _ Driver = (*LinuxDriver)(nil)
+var (
+	// _ is a type assertion.
+	_ Driver = (*LinuxDriver)(nil)
+	// _ is a type assertion.
+	_ CapabilityProber = (*LinuxDriver)(nil)
+)

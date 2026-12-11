@@ -454,6 +454,20 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
             False,
         ),
+        MethodDescriptor(
+            "StartNearbyPairing",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "CancelNearbyPairing",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse,
+            False,
+            False,
+        ),
     ),
 )
 
@@ -1778,6 +1792,52 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def start_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse
+    ):
+        call = await self._client.open_call(
+            self._service,
+            "StartNearbyPairing",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def cancel_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse
+    ):
+        call = await self._client.open_call(
+            self._service,
+            "CancelNearbyPairing",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
 
 class SessionResourceServiceServer(Protocol):
     async def get_session_info(
@@ -2101,6 +2161,18 @@ class SessionResourceServiceServer(Protocol):
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkRequest,
     ) -> (
         _github_com_s4wave_spacewave_sdk_session_session_pb2.ApproveSpaceLinkResponse
+    ): ...
+    async def start_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingResponse
+    ): ...
+    async def cancel_nearby_pairing(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingResponse
     ): ...
 
 
@@ -2842,3 +2914,25 @@ def register_session_resource_service(
         await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "ApproveSpaceLink", approve_space_link_handler)
+
+    async def start_nearby_pairing_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.StartNearbyPairingRequest()
+        request.ParseFromString(first)
+        response = await implementation.start_nearby_pairing(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "StartNearbyPairing", start_nearby_pairing_handler)
+
+    async def cancel_nearby_pairing_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.CancelNearbyPairingRequest()
+        request.ParseFromString(first)
+        response = await implementation.cancel_nearby_pairing(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "CancelNearbyPairing", cancel_nearby_pairing_handler)

@@ -15,6 +15,8 @@ import {
   AddStorageBackendResponse,
   ApproveSpaceLinkRequest,
   ApproveSpaceLinkResponse,
+  CancelNearbyPairingRequest,
+  CancelNearbyPairingResponse,
   CancelTransferRequest,
   CancelTransferResponse,
   CheckStorageBackendRequest,
@@ -92,6 +94,8 @@ import {
   SetSpaceBackupResponse,
   SetStorageBackendPricingRequest,
   SetStorageBackendPricingResponse,
+  StartNearbyPairingRequest,
+  StartNearbyPairingResponse,
   StartTransferRequest,
   StartTransferResponse,
   UnlockSessionRequest,
@@ -768,6 +772,31 @@ export const SessionResourceServiceDefinition = {
       O: ApproveSpaceLinkResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
+     * beacon and hands the resulting PathLocal link to the Session's pairing
+     * engine. Clients observe progress reactively through WatchPairingStatus.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.StartNearbyPairing
+     */
+    StartNearbyPairing: {
+      name: 'StartNearbyPairing',
+      I: StartNearbyPairingRequest,
+      O: StartNearbyPairingResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * CancelNearbyPairing stops any active nearby pairing beacon or in-progress
+     * pairing exchange and returns WatchPairingStatus to IDLE.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.CancelNearbyPairing
+     */
+    CancelNearbyPairing: {
+      name: 'CancelNearbyPairing',
+      I: CancelNearbyPairingRequest,
+      O: CancelNearbyPairingResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -1334,6 +1363,29 @@ export interface SessionResourceService {
     request: ApproveSpaceLinkRequest,
     abortSignal?: AbortSignal,
   ): Promise<ApproveSpaceLinkResponse>
+
+  /**
+   * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
+   * beacon and hands the resulting PathLocal link to the Session's pairing
+   * engine. Clients observe progress reactively through WatchPairingStatus.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.StartNearbyPairing
+   */
+  StartNearbyPairing(
+    request: StartNearbyPairingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartNearbyPairingResponse>
+
+  /**
+   * CancelNearbyPairing stops any active nearby pairing beacon or in-progress
+   * pairing exchange and returns WatchPairingStatus to IDLE.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CancelNearbyPairing
+   */
+  CancelNearbyPairing(
+    request: CancelNearbyPairingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelNearbyPairingResponse>
 }
 
 /**
@@ -1961,6 +2013,31 @@ export interface SessionResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ApproveSpaceLinkResponse>
+
+  /**
+   * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
+   * beacon and hands the resulting PathLocal link to the Session's pairing
+   * engine. Clients observe progress reactively through WatchPairingStatus.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.StartNearbyPairing
+   */
+  StartNearbyPairing(
+    request: StartNearbyPairingRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<StartNearbyPairingResponse>
+
+  /**
+   * CancelNearbyPairing stops any active nearby pairing beacon or in-progress
+   * pairing exchange and returns WatchPairingStatus to IDLE.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CancelNearbyPairing
+   */
+  CancelNearbyPairing(
+    request: CancelNearbyPairingRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CancelNearbyPairingResponse>
 }
 
 export const SessionResourceServiceServiceName =
@@ -2034,6 +2111,8 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.WatchDisplayName = this.WatchDisplayName.bind(this)
     this.PreviewSpaceLink = this.PreviewSpaceLink.bind(this)
     this.ApproveSpaceLink = this.ApproveSpaceLink.bind(this)
+    this.StartNearbyPairing = this.StartNearbyPairing.bind(this)
+    this.CancelNearbyPairing = this.CancelNearbyPairing.bind(this)
   }
   /**
    * @generated from rpc s4wave.session.SessionResourceService.GetSessionInfo
@@ -3151,5 +3230,46 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return ApproveSpaceLinkResponse.fromBinary(result)
+  }
+
+  /**
+   * StartNearbyPairing starts an explicit, user-gated Wi-Fi Aware pairing
+   * beacon and hands the resulting PathLocal link to the Session's pairing
+   * engine. Clients observe progress reactively through WatchPairingStatus.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.StartNearbyPairing
+   */
+  async StartNearbyPairing(
+    request: StartNearbyPairingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<StartNearbyPairingResponse> {
+    const requestMsg = StartNearbyPairingRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.StartNearbyPairing.name,
+      StartNearbyPairingRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return StartNearbyPairingResponse.fromBinary(result)
+  }
+
+  /**
+   * CancelNearbyPairing stops any active nearby pairing beacon or in-progress
+   * pairing exchange and returns WatchPairingStatus to IDLE.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CancelNearbyPairing
+   */
+  async CancelNearbyPairing(
+    request: CancelNearbyPairingRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelNearbyPairingResponse> {
+    const requestMsg = CancelNearbyPairingRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.CancelNearbyPairing.name,
+      CancelNearbyPairingRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CancelNearbyPairingResponse.fromBinary(result)
   }
 }

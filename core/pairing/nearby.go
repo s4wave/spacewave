@@ -41,3 +41,105 @@ func (e *Engine) StartNearby(
 	e.StartDirect(pl.Link, offering, offerCurrent)
 	return pl, nil
 }
+
+// StartNearbyAsync verifies driver availability, publishes StatusWaitingForPeer
+// immediately, and runs the explicit user-gated Wi-Fi Aware pairing beacon in
+// the background. When a complementary nearby peer connects over PathLocal, it
+// retains the link's release callback on the active attempt and runs the SAS
+// approval and enrollment exchange directly. Calling Engine.Clear cancels the
+// beacon and releases all resources cleanly.
+func (e *Engine) StartNearbyAsync(
+	ctx context.Context,
+	driver wifiaware.Driver,
+	offering bool,
+	offerCurrent bool,
+	label string,
+	timeout time.Duration,
+	releaseDriver func(),
+) error {
+	// Verify driver availability synchronously so unsupported hosts fail fast.
+	if driver == nil {
+		if releaseDriver != nil {
+			releaseDriver()
+		}
+		return wifiaware.ErrUnsupported
+	}
+	if err := driver.Available(ctx); err != nil {
+		if releaseDriver != nil {
+			releaseDriver()
+		}
+		return err
+	}
+
+	// Select the NAN pairing role matching offering vs joining.
+	role := wifiaware.PairingRoleJoin
+	if offering {
+		role = wifiaware.PairingRoleOffer
+	}
+
+	// Publish StatusWaitingForPeer immediately so WatchPairingStatus updates
+	// reactively while the beacon listens for a nearby peer.
+	attemptCtx, active := e.begin(offering, offerCurrent, label, "", "", StatusWaitingForPeer)
+	if releaseDriver != nil {
+		if !e.retain(active, releaseDriver) {
+			return nil
+		}
+	}
+
+	// Run the bounded pairing beacon in the background and wait for its
+	// unpublish/close on attempt cancellation so Clear guarantees no stale beacon.
+	beaconDone := make(chan struct{})
+	if !e.retain(active, func() { <-beaconDone }) {
+		return nil
+	}
+	go e.runNearbyAttempt(attemptCtx, active, driver, role, timeout, beaconDone)
+	return nil
+}
+
+// runNearbyAttempt executes the Wi-Fi Aware pairing beacon and transitions the
+// active attempt into the direct SAS pairing stream once a peer links.
+func (e *Engine) runNearbyAttempt(
+	attemptCtx context.Context,
+	active *attempt,
+	driver wifiaware.Driver,
+	role wifiaware.PairingRole,
+	timeout time.Duration,
+	beaconDone chan struct{},
+) {
+	// Run the bounded pairing beacon until a nearby peer links or ctx ends.
+	pl, err := wifiaware.RunPairingBeacon(attemptCtx, e.le, wifiaware.PairingBeaconConfig{
+		Driver:  driver,
+		PrivKey: e.key,
+		Role:    role,
+		Timeout: timeout,
+	})
+	close(beaconDone)
+	if err != nil {
+		if attemptCtx.Err() != nil {
+			return
+		}
+		status := StatusFailed
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = StatusConnectionTimeout
+		}
+		e.fail(active, status, err)
+		e.releaseResources(active)
+		return
+	}
+
+	// Retain the PairingLink lifetime on this attempt and publish the peer.
+	if !e.retain(active, pl.Release) {
+		return
+	}
+	e.update(active, func(a *attempt) {
+		a.snapshot.Status = StatusPeerConnected
+		a.snapshot.RemotePeerID = pl.RemotePeerID
+	})
+
+	// Run the direct SAS and enrollment exchange, releasing resources on failure.
+	e.runDirect(attemptCtx, active, pl.Link)
+	snapshot, _ := e.Snapshot()
+	if snapshot.Status != StatusBothConfirmed {
+		e.releaseResources(active)
+	}
+}
