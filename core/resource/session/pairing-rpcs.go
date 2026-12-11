@@ -98,7 +98,7 @@ func (r *SessionResource) CompletePairing(ctx context.Context, req *s4wave_sessi
 	}
 
 	// Use the peer the page resolved before boot, or resolve the code now.
-	remotePeerID, _, err := peer.ParsePeerIDWithPubKey(req.GetRemotePeerId())
+	remotePeerID, err := peer.ParsePeerID(req.GetRemotePeerId())
 	if req.GetRemotePeerId() == "" {
 		remotePeerID, err = pairing.ResolveCode(ctx, relay, req.GetCode())
 	}

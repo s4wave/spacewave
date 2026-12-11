@@ -15,18 +15,24 @@ import (
 )
 
 // RegisterConfigChainBundles registers every verified PeerKeyBundle carried in
-// history into resolver so grant sealing and verification resolve PQ keys
-// without extra network round trips.
+// history (including branches absorbed by MERGE records) into resolver so grant
+// sealing and verification resolve PQ keys without extra network round trips.
 func RegisterConfigChainBundles(resolver *peer.MemoryKeyResolver, history []*SOConfigChange) error {
-	// Walk each config-chain entry and register any newly introduced bundles.
-	for _, change := range history {
-		for _, bundle := range change.GetKeyBundles() {
-			if _, err := resolver.RegisterBundle(bundle); err != nil {
-				return errors.Wrapf(err, "config change %d: register key bundle", change.GetConfigSeqno())
+	// Walk every top-level and merge-absorbed config-chain entry.
+	register := func(changes []*SOConfigChange) error {
+		for _, change := range changes {
+			for _, bundle := range change.GetKeyBundles() {
+				if _, err := resolver.RegisterBundle(bundle); err != nil {
+					return errors.Wrapf(err, "config change %d: register key bundle", change.GetConfigSeqno())
+				}
 			}
 		}
+		return nil
 	}
-	return nil
+	if err := register(history); err != nil {
+		return err
+	}
+	return register(AbsorbedConfigChanges(history))
 }
 
 // RotateTransformKey generates a new transform key and grants it to every

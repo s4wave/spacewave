@@ -246,9 +246,11 @@ func (a *ProviderAccount) startSessionTransportLocked(
 		transport.WithSpaceWriterAuthorizer(a.authorizeSpaceWriter),
 		transport.WithSpaceMemberWatch(a.watchSpaceMembers),
 		transport.WithDEXRequestAuthorizer(a.authorizeDEXRequest),
-		transport.WithRendezvousSet(a.rendezvous.Set()),
 		a.t.p.localNetwork,
 	)
+	if a.rendezvous != nil {
+		options = append(options, transport.WithRendezvousSet(a.rendezvous.Set()))
+	}
 	st, err := transport.NewSessionTransport(a.le, a.t.p.b, sessionKey, signalingURL, signingEnvPrefix, options...)
 	if err != nil {
 		return nil, errors.Wrap(err, "create session transport")

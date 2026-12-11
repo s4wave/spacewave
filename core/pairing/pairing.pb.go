@@ -14,6 +14,7 @@ import (
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	session "github.com/s4wave/spacewave/core/session"
 	sobject "github.com/s4wave/spacewave/core/sobject"
+	peer "github.com/s4wave/spacewave/net/peer"
 )
 
 // AccountOutcome selects the account relationship created by bilateral approval.
@@ -133,6 +134,8 @@ type AccountOffer struct {
 	// SpaceCount and SessionCount describe the current migration preview.
 	SpaceCount   uint32 `protobuf:"varint,12,opt,name=space_count,json=spaceCount,proto3" json:"spaceCount,omitempty"`
 	SessionCount uint32 `protobuf:"varint,13,opt,name=session_count,json=sessionCount,proto3" json:"sessionCount,omitempty"`
+	// PeerKeyBundle carries the offering Session's verified PQ PeerKeyBundle when PQ.
+	PeerKeyBundle *peer.PeerKeyBundle `protobuf:"bytes,14,opt,name=peer_key_bundle,json=peerKeyBundle,proto3" json:"peerKeyBundle,omitempty"`
 }
 
 func (x *AccountOffer) Reset() {
@@ -230,6 +233,13 @@ func (x *AccountOffer) GetSessionCount() uint32 {
 		return x.SessionCount
 	}
 	return 0
+}
+
+func (x *AccountOffer) GetPeerKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.PeerKeyBundle
+	}
+	return nil
 }
 
 // AccountChoice carries the two account identities and the selected relationship.
@@ -497,6 +507,7 @@ func (m *AccountOffer) CloneVT() *AccountOffer {
 	r.SessionCount = m.SessionCount
 	r.RevokedSessionPeerIds = protobuf_go_lite.CloneSlice(m.RevokedSessionPeerIds)
 	r.ActiveSessionPeerIds = protobuf_go_lite.CloneSlice(m.ActiveSessionPeerIds)
+	r.PeerKeyBundle = protobuf_go_lite.CloneVTValue(m.PeerKeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -726,6 +737,9 @@ func (this *AccountOffer) EqualVT(that *AccountOffer) bool {
 		return false
 	}
 	if this.SessionCount != that.SessionCount {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.PeerKeyBundle, that.PeerKeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1117,6 +1131,11 @@ func (x *AccountOffer) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sessionCount")
 		s.WriteUint32(x.SessionCount)
 	}
+	if x.PeerKeyBundle != nil || s.HasField("peerKeyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("peerKeyBundle")
+		x.PeerKeyBundle.MarshalProtoJSON(s.WithField("peerKeyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1181,6 +1200,13 @@ func (x *AccountOffer) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "session_count", "sessionCount":
 			s.AddField("session_count")
 			x.SessionCount = s.ReadUint32()
+		case "peer_key_bundle", "peerKeyBundle":
+			if s.ReadNil() {
+				x.PeerKeyBundle = nil
+				return
+			}
+			x.PeerKeyBundle = &peer.PeerKeyBundle{}
+			x.PeerKeyBundle.UnmarshalProtoJSON(s.WithField("peer_key_bundle", true))
 		}
 	})
 }
@@ -1596,6 +1622,16 @@ func (m *AccountOffer) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.PeerKeyBundle != nil {
+		size, err := m.PeerKeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x72
 	}
 	if m.SessionCount != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SessionCount))
@@ -2047,6 +2083,10 @@ func (m *AccountOffer) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.MachineName)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SpaceCount)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SessionCount)
+	if m.PeerKeyBundle != nil {
+		l = m.PeerKeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2301,6 +2341,10 @@ func (x *AccountOffer) MarshalProtoText() string {
 	if x.SessionCount != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_count")
 		protobuf_go_lite.TextWriteUint(&sb, x.SessionCount)
+	}
+	if x.PeerKeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "peer_key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.PeerKeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2662,6 +2706,21 @@ func (m *AccountOffer) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PeerKeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.PeerKeyBundle == nil {
+				m.PeerKeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.PeerKeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

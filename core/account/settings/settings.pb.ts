@@ -9,6 +9,7 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { Secret } from '../../../sdk/secret/secret.pb.js'
 import { Pricing } from '../../../db/block/store/s3/s3.pb.js'
+import { PeerKeyBundle } from '../../../net/peer/peer.pb.js'
 import { SharedObjectListEntry } from '../../sobject/sobject.pb.js'
 
 /**
@@ -575,6 +576,16 @@ export interface AccountSession {
    * Other replicas import that writer's lineage instead of signing competing changes.
    */
   revokedByStoragePeerId?: string
+  /**
+   * PeerKeyBundle is the Session's verified self-signed PQ key bundle when
+   * PeerId is derived from a PeerKeyBundle rather than an embedded Ed25519 key.
+   */
+  peerKeyBundle?: PeerKeyBundle
+  /**
+   * StorageKeyBundle is the storage peer's verified self-signed PQ key bundle
+   * when StoragePeerId is derived from a PeerKeyBundle.
+   */
+  storageKeyBundle?: PeerKeyBundle
 }
 
 export const AccountSession: MessageType<AccountSession> =
@@ -585,6 +596,8 @@ export const AccountSession: MessageType<AccountSession> =
       [2, 'storage_peer_id', 9],
       [3, 'revoked', 8],
       [4, 'revoked_by_storage_peer_id', 9],
+      [5, 'peer_key_bundle', 11, 0, PeerKeyBundle.codec],
+      [6, 'storage_key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

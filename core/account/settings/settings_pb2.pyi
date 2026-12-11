@@ -2,6 +2,7 @@ from core.session import session_pb2 as _session_pb2
 from core.provider import provider_pb2 as _provider_pb2
 from core.sobject import sobject_pb2 as _sobject_pb2
 from db.block.store.s3 import s3_pb2 as _s3_pb2
+from net.peer import peer_pb2 as _peer_pb2
 from sdk.command import command_pb2 as _command_pb2
 from sdk.secret import secret_pb2 as _secret_pb2
 from google.protobuf.internal import containers as _containers
@@ -175,16 +176,20 @@ class BlockStoreCache(_message.Message):
     def __init__(self, settle_seconds: _Optional[int] = ..., max_pending_bytes: _Optional[int] = ..., resident_high_bytes: _Optional[int] = ..., resident_low_bytes: _Optional[int] = ..., skip_backfill: _Optional[bool] = ..., max_upload_reads: _Optional[int] = ..., upload_read_slow_millis: _Optional[int] = ..., fill_queue_bytes: _Optional[int] = ...) -> None: ...
 
 class AccountSession(_message.Message):
-    __slots__ = ("peer_id", "storage_peer_id", "revoked", "revoked_by_storage_peer_id")
+    __slots__ = ("peer_id", "storage_peer_id", "revoked", "revoked_by_storage_peer_id", "peer_key_bundle", "storage_key_bundle")
     PEER_ID_FIELD_NUMBER: _ClassVar[int]
     STORAGE_PEER_ID_FIELD_NUMBER: _ClassVar[int]
     REVOKED_FIELD_NUMBER: _ClassVar[int]
     REVOKED_BY_STORAGE_PEER_ID_FIELD_NUMBER: _ClassVar[int]
+    PEER_KEY_BUNDLE_FIELD_NUMBER: _ClassVar[int]
+    STORAGE_KEY_BUNDLE_FIELD_NUMBER: _ClassVar[int]
     peer_id: str
     storage_peer_id: str
     revoked: bool
     revoked_by_storage_peer_id: str
-    def __init__(self, peer_id: _Optional[str] = ..., storage_peer_id: _Optional[str] = ..., revoked: _Optional[bool] = ..., revoked_by_storage_peer_id: _Optional[str] = ...) -> None: ...
+    peer_key_bundle: _peer_pb2.PeerKeyBundle
+    storage_key_bundle: _peer_pb2.PeerKeyBundle
+    def __init__(self, peer_id: _Optional[str] = ..., storage_peer_id: _Optional[str] = ..., revoked: _Optional[bool] = ..., revoked_by_storage_peer_id: _Optional[str] = ..., peer_key_bundle: _Optional[_Union[_peer_pb2.PeerKeyBundle, _Mapping]] = ..., storage_key_bundle: _Optional[_Union[_peer_pb2.PeerKeyBundle, _Mapping]] = ...) -> None: ...
 
 class AccountCatalogEntry(_message.Message):
     __slots__ = ("entry", "deleted", "deleted_generations")

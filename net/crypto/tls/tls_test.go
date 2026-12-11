@@ -171,6 +171,13 @@ func TestIdentityHandshakeExchangesPeerKeyBundles(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Verify the compact ML-DSA-65 + PeerKeyBundle certificate stays well below
+	// QUIC's 16 KiB crypto stream limit (cert + 3,309-byte CertificateVerify + framing).
+	const maxQUICBundleCertDER = 12000
+	if got := len(clientIdentity.config.Certificates[0].Certificate[0]); got > maxQUICBundleCertDER {
+		t.Fatalf("client PQ bundle cert DER = %d bytes, want <= %d for QUIC 16 KiB crypto stream", got, maxQUICBundleCertDER)
+	}
+
 	// Authenticate by bundle-derived SHA-256 peer IDs over TLS 1.3.
 	clientConf, _ := clientIdentity.ConfigForPeer(serverBundleID)
 	serverConf, _ := serverIdentity.ConfigForPeer(clientBundleID)
@@ -199,6 +206,41 @@ func TestIdentityHandshakeExchangesPeerKeyBundles(t *testing.T) {
 	gotClientKem, err := serverResolver.ResolveKEMKey(clientBundleID)
 	if err != nil || !gotClientKem.Equals(clientKemPub) {
 		t.Fatalf("server resolver did not receive client X-Wing KEM key: err=%v", err)
+	}
+
+	// Dialing a bundle-bearing peer by its non-bundle IDFromPublicKey must fail
+	// so ConfigForPeer and DetermineSessionIdentity never disagree. Use loopback
+	// TCP rather than unbuffered net.Pipe so TLS alert writes never deadlock.
+	rawServerID, err := peer.IDFromPublicKey(serverSig.GetPublic())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatchClientConf, _ := clientIdentity.ConfigForPeer(rawServerID)
+	mismatchServerConf, _ := serverIdentity.ConfigForPeer(clientBundleID)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	serverErrCh := make(chan error, 1)
+	go func() {
+		conn, acceptErr := ln.Accept()
+		if acceptErr != nil {
+			serverErrCh <- acceptErr
+			return
+		}
+		defer conn.Close()
+		serverErrCh <- tls.Server(conn, mismatchServerConf).Handshake()
+	}()
+	clientConn2, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientConn2.Close()
+	clientErr := tls.Client(clientConn2, mismatchClientConf).Handshake()
+	serverErr := <-serverErrCh
+	if clientErr == nil && serverErr == nil {
+		t.Fatal("expected bundle-bearing certificate to be rejected when dialing raw IDFromPublicKey")
 	}
 }
 

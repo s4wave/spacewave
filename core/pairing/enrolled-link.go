@@ -21,7 +21,7 @@ func BindEnrolledLink(connection link.Link, offer *AccountOffer, identity *Ident
 	if (local != source || remote != receiving) && (local != receiving || remote != source) {
 		return nil, errors.New("enrollment proof belongs to another authenticated connection")
 	}
-	enrolled, _, err := peer.ParsePeerIDWithPubKey(identity.GetSessionProof().GetResponderPeerId())
+	enrolled, err := peer.ParsePeerID(identity.GetSessionProof().GetResponderPeerId())
 	if err != nil {
 		return nil, err
 	}

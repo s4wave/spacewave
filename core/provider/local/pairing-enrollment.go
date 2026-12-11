@@ -53,6 +53,9 @@ func (a *ProviderAccount) OfferPairingAccount(ctx context.Context, key crypto.Pr
 		name = "Local account"
 	}
 	offer := &pairing.AccountOffer{ProviderId: a.GetProviderID(), RevokedSessionPeerIds: nil, AccountId: a.GetAccountID(), SettingsId: settings.GetProviderResourceRef().GetId(), OperationId: ulid.NewULID(), StoragePeerId: storagePeer.GetPeerID().String(), DisplayName: name}
+	if bpk, ok := key.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
+		offer.PeerKeyBundle = bpk.GetKeyBundle().CloneVT()
+	}
 	current, err := peer.IDFromPrivateKey(key)
 	if err != nil {
 		return nil, err
@@ -89,7 +92,7 @@ func (a *ProviderAccount) PreparePairingReceiver(ctx context.Context, offer *pai
 	if offer.GetSettingsId() == "" || offer.GetAccountId() != a.GetAccountID() {
 		return nil, errors.New("pairing source did not offer this local account")
 	}
-	if _, _, err := peer.ParsePeerIDWithPubKey(offer.GetStoragePeerId()); err != nil {
+	if _, err := peer.ParsePeerID(offer.GetStoragePeerId()); err != nil {
 		return nil, err
 	}
 
@@ -176,13 +179,7 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 
 	// Both approved Sessions must read blocks from either replica immediately.
 	// Hosting reconciliation may start after these checkpoints are exported.
-	members := []*account_settings.AccountSession{
-		{PeerId: sourcePeer.String(), StoragePeerId: offer.GetStoragePeerId()},
-		{PeerId: identity.GetSessionProof().GetResponderPeerId(), StoragePeerId: identity.GetStorageProof().GetResponderPeerId()},
-	}
-	if enrollment.Choice.Merging() {
-		members = append(members, &account_settings.AccountSession{PeerId: receivingPeer.String(), StoragePeerId: identity.GetStorageProof().GetResponderPeerId()})
-	}
+	members := pairingEnrollmentMembers(enrollment, sourcePeer, receivingPeer)
 
 	// Export once after granting every binding registered by this enrollment.
 	for _, entry := range a.soListCtr.GetValue().GetSharedObjects() {
@@ -196,7 +193,7 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 	}
 
 	// Retain the paired peer and acknowledge completion.
-	remotePeer, _, err := peer.ParsePeerIDWithPubKey(identity.GetSessionProof().GetResponderPeerId())
+	remotePeer, err := peer.ParsePeerID(identity.GetSessionProof().GetResponderPeerId())
 	if err != nil {
 		return err
 	}

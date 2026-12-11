@@ -81,6 +81,11 @@ func (id ID) MatchesPublicKey(pk crypto.PubKey) bool {
 
 // MatchesPrivateKey tests whether this ID was derived from the secret key sk.
 func (id ID) MatchesPrivateKey(sk crypto.PrivKey) bool {
+	if b, ok := sk.(BundlePrivKey); ok {
+		if bundle := b.GetKeyBundle(); bundle != nil {
+			return id.MatchesBundle(bundle)
+		}
+	}
 	return id.MatchesPublicKey(sk.GetPublic())
 }
 
@@ -150,6 +155,11 @@ func IDFromPublicKey(pk crypto.PubKey) (ID, error) {
 
 // IDFromPrivateKey returns the peer ID corresponding to sk.
 func IDFromPrivateKey(sk crypto.PrivKey) (ID, error) {
+	if b, ok := sk.(BundlePrivKey); ok {
+		if bundle := b.GetKeyBundle(); bundle != nil {
+			return IDFromBundle(bundle)
+		}
+	}
 	return IDFromPublicKey(sk.GetPublic())
 }
 

@@ -235,6 +235,9 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	if err != nil {
 		return errors.Wrap(err, "parse unlocked key")
 	}
+	if bundle != nil {
+		privKey = peer.WrapBundlePrivKey(privKey, kemKey, bundle)
+	}
 
 	// Install the unlocked private key and optional PQ identity on the session.
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -670,7 +673,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 				if err != nil {
 					return errors.Wrap(err, "parse session seed key")
 				}
-			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") == "1" {
+			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") != "0" {
 				sessionPriv, sessionKemPriv, sessionBundle, _, err = peer.GeneratePQIdentity(rand.Reader)
 				if err != nil {
 					return err
@@ -709,13 +712,14 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 		}
 	}
 
-	// Derive the session peer id from the bundle (PQ) or signing key (legacy).
-	var sessionPeerID peer.ID
+	// Wrap PQ signing keys with their KEM key and bundle so every consumer
+	// (transport, TLS, signatures, grants) derives the same bundle peer ID.
 	if sessionBundle != nil {
-		sessionPeerID, err = peer.IDFromBundle(sessionBundle)
-	} else {
-		sessionPeerID, err = peer.IDFromPrivateKey(sessionPriv)
+		sessionPriv = peer.WrapBundlePrivKey(sessionPriv, sessionKemPriv, sessionBundle)
 	}
+
+	// Derive the session peer id from the bundle (PQ) or signing key (legacy).
+	sessionPeerID, err := peer.IDFromPrivateKey(sessionPriv)
 	if err != nil {
 		return err
 	}
@@ -952,8 +956,16 @@ func (a *ProviderAccount) ResetPINSession(ctx context.Context, ref *session.Sess
 		return errors.Wrap(err, "envelope recovery")
 	}
 
-	// Re-encrypt recovered key in auto-unlock mode.
-	pemData, err := keypem.MarshalPrivKeyPem(recoveredKey)
+	// Re-encrypt recovered key (with optional PQ KEM key and bundle) in auto-unlock mode.
+	var (
+		recoveredKem    crypto.KemPrivKey
+		recoveredBundle *peer.PeerKeyBundle
+	)
+	if bpk, ok := recoveredKey.(peer.BundlePrivKey); ok {
+		recoveredKem = bpk.GetKemPrivKey()
+		recoveredBundle = bpk.GetKeyBundle()
+	}
+	pemData, err := keypem.MarshalIdentityPem(recoveredKey, recoveredKem, recoveredBundle)
 	if err != nil {
 		return errors.Wrap(err, "marshal recovered key")
 	}

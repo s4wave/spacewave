@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/transport/inproc"
 )
 
@@ -128,6 +129,9 @@ func enrollMeshReplica(ctx context.Context, t *testing.T, source *ProviderAccoun
 		t.Fatal(err)
 	}
 	offer := &pairing.AccountOffer{AccountId: source.GetAccountID(), SettingsId: settings.GetProviderResourceRef().GetId(), StoragePeerId: storage.GetPeerID().String(), OperationId: ulid.NewULID()}
+	if bpk, ok := sourceSession.GetPrivKey().(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
+		offer.PeerKeyBundle = bpk.GetKeyBundle().CloneVT()
+	}
 
 	// The receiver opens the offered account.
 	account, releaseAccount, err := receiving.t.p.AccessProviderAccount(ctx, source.GetAccountID(), nil)
@@ -163,7 +167,12 @@ func enrollMeshReplica(ctx context.Context, t *testing.T, source *ProviderAccoun
 
 	// The source enrolls the replica in every object it lists.
 	for _, entry := range source.soListCtr.GetValue().GetSharedObjects() {
-		object, err := source.enrollAccountMemberObject(ctx, entry, &account_settings.AccountSession{PeerId: sess.GetPeerId().String(), StoragePeerId: identity.GetStorageProof().GetResponderPeerId()})
+		object, err := source.enrollAccountMemberObject(ctx, entry, &account_settings.AccountSession{
+			PeerId:           sess.GetPeerId().String(),
+			StoragePeerId:    identity.GetStorageProof().GetResponderPeerId(),
+			PeerKeyBundle:    identity.GetSessionProof().GetSignature().GetKeyBundle().CloneVT(),
+			StorageKeyBundle: identity.GetStorageProof().GetSignature().GetKeyBundle().CloneVT(),
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

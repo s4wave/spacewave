@@ -135,7 +135,7 @@ func (a *ProviderAccount) EnrollPairingReceiver(ctx context.Context, stream *str
 	if err := pairing.ValidateIdentity(offer, identity, sourcePeer, receivingPeer); err != nil {
 		return err
 	}
-	remotePeer, _, err := peer.ParsePeerIDWithPubKey(identity.GetSessionProof().GetResponderPeerId())
+	remotePeer, err := peer.ParsePeerID(identity.GetSessionProof().GetResponderPeerId())
 	if err != nil {
 		return err
 	}

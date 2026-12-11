@@ -162,6 +162,6 @@ func ResolveCode(ctx context.Context, relay Relay, code string) (peer.ID, error)
 	if err := response.UnmarshalVT(body); err != nil {
 		return "", err
 	}
-	remotePeer, _, err := peer.ParsePeerIDWithPubKey(response.GetPeerId())
+	remotePeer, err := peer.ParsePeerID(response.GetPeerId())
 	return remotePeer, err
 }

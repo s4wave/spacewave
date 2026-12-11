@@ -97,10 +97,43 @@ func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time,
 	return pid, nil
 }
 
-// resolveRequestPubKey resolves the signing key for pid from X-Peer-PubKey,
-// resolver, or legacy inline IDENTITY multihashes.
+// resolveRequestPubKey resolves the signing key for pid from X-Peer-Key-Bundle,
+// X-Peer-PubKey, resolver, or legacy inline IDENTITY multihashes.
 func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolver) (crypto.PubKey, error) {
-	// Prefer an explicit X-Peer-PubKey header verified against pid (required for ML-DSA-65).
+	// Prefer a verified X-Peer-Key-Bundle header when present (for PQ bundle peer IDs).
+	if rawBundle := r.Header.Get("X-Peer-Key-Bundle"); rawBundle != "" {
+		bundleBytes, err := base64.StdEncoding.DecodeString(rawBundle)
+		if err != nil {
+			return nil, errors.Wrap(err, "decode X-Peer-Key-Bundle")
+		}
+		bundle := &peer.PeerKeyBundle{}
+		if err := bundle.UnmarshalVT(bundleBytes); err != nil {
+			return nil, errors.Wrap(err, "unmarshal X-Peer-Key-Bundle")
+		}
+		bundlePub, _, err := bundle.Verify()
+		if err != nil {
+			return nil, errors.Wrap(err, "verify X-Peer-Key-Bundle")
+		}
+		if !pid.MatchesBundle(bundle) {
+			return nil, ErrInvalidSignature
+		}
+		if rawPub := r.Header.Get("X-Peer-PubKey"); rawPub != "" {
+			pubBytes, err := base64.StdEncoding.DecodeString(rawPub)
+			if err != nil {
+				return nil, errors.Wrap(err, "decode X-Peer-PubKey")
+			}
+			pub, err := crypto.UnmarshalPublicKey(pubBytes)
+			if err != nil {
+				return nil, errors.Wrap(err, "unmarshal X-Peer-PubKey")
+			}
+			if !pub.Equals(bundlePub) {
+				return nil, ErrInvalidSignature
+			}
+		}
+		return bundlePub, nil
+	}
+
+	// Prefer an explicit X-Peer-PubKey header verified against pid (required for raw ML-DSA-65).
 	if rawPub := r.Header.Get("X-Peer-PubKey"); rawPub != "" {
 		pubBytes, err := base64.StdEncoding.DecodeString(rawPub)
 		if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"slices"
 
 	"github.com/pkg/errors"
@@ -92,11 +93,7 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 	if request.GetSharedObjectId() != host.GetSharedObjectID() {
 		return nil, errors.New("leave request addresses a different shared object")
 	}
-	data, err := request.MarshalVT()
-	if err != nil {
-		return nil, err
-	}
-	requestHash := sha256.Sum256(data)
+	requestHash := leaveRequestHash(request.GetSharedObjectId(), request.GetConfigHash(), peers)
 
 	// Index the departing and promoted peers once for every rebase attempt.
 	targets := peerIDSet(peers)
@@ -160,8 +157,9 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 		if err != nil {
 			return nil, err
 		}
+		resolver := loadConfigChainResolver(ctx, host, state)
 		err = host.ApplyConfigChange(ctx, change, func(state *SOState) error {
-			return pruneRemovedParticipants(host.GetSharedObjectID(), state, targets, owner)
+			return pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, owner, resolver)
 		})
 		if err == nil {
 			return &SOLeaveResponse{Changes: append(changes, change)}, nil
@@ -174,6 +172,34 @@ func leaveSOParticipants(ctx context.Context, host *SOHost, owner crypto.PrivKey
 			return nil, err
 		}
 	}
+}
+
+// leaveRequestHash computes a deterministic digest of a verified leave
+// request's consent scope (object ID, config hash, and sorted departing peers),
+// independent of randomized signature bytes (such as FIPS 204 hedged ML-DSA).
+func leaveRequestHash(sharedObjectID string, configHash []byte, peers []string) [32]byte {
+	// Sort the departing peers so signature order never alters the digest.
+	sorted := slices.Clone(peers)
+	slices.Sort(sorted)
+
+	// Hash the domain-separated length-framed object ID and fixed-length config hash.
+	h := sha256.New()
+	h.Write([]byte("sobject leave request v1\x00"))
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(sharedObjectID))) //nolint:gosec // Verify bounds sharedObjectID <= 256 bytes.
+	h.Write(lenBuf[:])
+	h.Write([]byte(sharedObjectID))
+	h.Write(configHash)
+
+	// Mix each sorted departing peer ID (length-framed) into the digest.
+	for _, p := range sorted {
+		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(p))) //nolint:gosec // peer IDs are bounded base58 multihashes.
+		h.Write(lenBuf[:])
+		h.Write([]byte(p))
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum
 }
 
 // peerIDSet returns the set of ids.

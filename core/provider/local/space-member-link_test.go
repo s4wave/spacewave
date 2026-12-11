@@ -190,7 +190,11 @@ func TestSpaceMemberLinkAdmission(t *testing.T) {
 // addReader declares the Session sess a reader of the Space object.
 func addReader(ctx context.Context, t *testing.T, object sobject.SharedObject, host sobject.InviteHost, sess *provider_local.Session) {
 	t.Helper()
-	if _, _, _, err := sobject.AddSOParticipant(ctx, host.GetSOHost(), object.GetSharedObjectID(), host.GetPrivKey(), object.GetPeerID().String(), sess.GetPeerId().String(), sess.GetPrivKey().GetPublic(), sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
+	var bundle *peer.PeerKeyBundle
+	if bpk, ok := sess.GetPrivKey().(peer.BundlePrivKey); ok {
+		bundle = bpk.GetKeyBundle()
+	}
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, host.GetSOHost(), object.GetSharedObjectID(), host.GetPrivKey(), object.GetPeerID().String(), sess.GetPeerId().String(), sess.GetPrivKey().GetPublic(), bundle, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 }

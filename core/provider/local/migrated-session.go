@@ -223,7 +223,12 @@ func (a *ProviderAccount) enrollMigratedSession(ctx context.Context, transition 
 	}
 
 	// Grant the member on every local object and commit the binding.
-	member := &account_settings.AccountSession{PeerId: caller.String(), StoragePeerId: identity.GetStorageProof().GetResponderPeerId()}
+	member := &account_settings.AccountSession{
+		PeerId:           caller.String(),
+		StoragePeerId:    identity.GetStorageProof().GetResponderPeerId(),
+		PeerKeyBundle:    identity.GetSessionProof().GetSignature().GetKeyBundle().CloneVT(),
+		StorageKeyBundle: identity.GetStorageProof().GetSignature().GetKeyBundle().CloneVT(),
+	}
 	if current := settings.FindAccountSession(caller.String()); current != nil && (current.GetRevoked() || current.GetStoragePeerId() != member.GetStoragePeerId()) {
 		return nil, errors.New("this Session already has another destination storage binding")
 	}
@@ -262,7 +267,7 @@ func (a *ProviderAccount) fetchMigratedEnrollment(ctx context.Context, source se
 	// Enroll with each destination peer until one accepts this Session.
 	var lastErr error
 	for _, id := range transition.GetDestinationPeerIds() {
-		server, _, err := peer.ParsePeerIDWithPubKey(id)
+		server, err := peer.ParsePeerID(id)
 		if err != nil {
 			return err
 		}

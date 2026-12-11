@@ -7,6 +7,7 @@ import (
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 	"github.com/s4wave/spacewave/core/pairing"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -45,17 +46,46 @@ func commitAccountSettingsOp(ctx context.Context, so sobject.SharedObject, op *a
 	return err
 }
 
+// pairingEnrollmentMembers builds the AccountSession records authorized by an
+// enrollment, carrying each PQ peer's verified PeerKeyBundle when present.
+func pairingEnrollmentMembers(enrollment *pairing.Enrollment, source, receiving peer.ID) []*account_settings.AccountSession {
+	offer, identity := enrollment.Offer, enrollment.Identity
+	members := []*account_settings.AccountSession{
+		{
+			PeerId:        source.String(),
+			StoragePeerId: offer.GetStoragePeerId(),
+			PeerKeyBundle: offer.GetPeerKeyBundle().CloneVT(),
+		},
+		{
+			PeerId:           identity.GetSessionProof().GetResponderPeerId(),
+			StoragePeerId:    identity.GetStorageProof().GetResponderPeerId(),
+			PeerKeyBundle:    identity.GetSessionProof().GetSignature().GetKeyBundle().CloneVT(),
+			StorageKeyBundle: identity.GetStorageProof().GetSignature().GetKeyBundle().CloneVT(),
+		},
+	}
+	if enrollment.Choice.Merging() {
+		var receivingBundle *peer.PeerKeyBundle
+		switch enrollment.Choice.GetOutcome() {
+		case pairing.AccountOutcome_AccountOutcome_MERGE_INTO_OFFERED:
+			receivingBundle = enrollment.Choice.GetReceivingAccount().GetPeerKeyBundle().CloneVT()
+		case pairing.AccountOutcome_AccountOutcome_MERGE_INTO_RECEIVING:
+			receivingBundle = enrollment.Choice.GetOfferedAccount().GetPeerKeyBundle().CloneVT()
+		}
+		members = append(members, &account_settings.AccountSession{
+			PeerId:           receiving.String(),
+			StoragePeerId:    identity.GetStorageProof().GetResponderPeerId(),
+			PeerKeyBundle:    receivingBundle,
+			StorageKeyBundle: identity.GetStorageProof().GetSignature().GetKeyBundle().CloneVT(),
+		})
+	}
+	return members
+}
+
 // registerPairingReplicas publishes the approved identity bindings before
 // exporting settings, so every client learns the same account membership.
 func (a *ProviderAccount) registerPairingReplicas(ctx context.Context, enrollment *pairing.Enrollment, source, receiving peer.ID) error {
 	// Build the member list from both proof identities.
-	members := []*account_settings.AccountSession{
-		{PeerId: source.String(), StoragePeerId: enrollment.Offer.GetStoragePeerId()},
-		{PeerId: enrollment.Identity.GetSessionProof().GetResponderPeerId(), StoragePeerId: enrollment.Identity.GetStorageProof().GetResponderPeerId()},
-	}
-	if enrollment.Choice.Merging() {
-		members = append(members, &account_settings.AccountSession{PeerId: receiving.String(), StoragePeerId: enrollment.Identity.GetStorageProof().GetResponderPeerId()})
-	}
+	members := pairingEnrollmentMembers(enrollment, source, receiving)
 
 	// Reject a member that a previous enrollment removed.
 	settings, err := a.readAccountSettings(ctx)
@@ -151,14 +181,39 @@ func (a *ProviderAccount) enrollAccountMemberObject(
 	// checkpointer's edits, so the Session leaves the trimming roster.
 	var sessions []string
 	for _, member := range members {
-		for _, id := range []string{member.GetPeerId(), member.GetStoragePeerId()} {
-			participant, publicKey, err := peer.ParsePeerIDWithPubKey(id)
-			if err != nil {
-				return nil, err
+		type participantEntry struct {
+			id     string
+			bundle *peer.PeerKeyBundle
+		}
+		for _, p := range []participantEntry{
+			{id: member.GetPeerId(), bundle: member.GetPeerKeyBundle()},
+			{id: member.GetStoragePeerId(), bundle: member.GetStorageKeyBundle()},
+		} {
+			var (
+				participant peer.ID
+				publicKey   crypto.PubKey
+			)
+			if p.bundle.SizeVT() != 0 {
+				participant, err = peer.IDFromBundle(p.bundle)
+				if err != nil {
+					return nil, err
+				}
+				if participant.String() != p.id {
+					return nil, errors.Errorf("account session key bundle %s does not match peer ID %s", participant.String(), p.id)
+				}
+				publicKey, _, err = p.bundle.Verify()
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				participant, publicKey, err = peer.ParsePeerIDWithPubKey(p.id)
+				if err != nil {
+					return nil, err
+				}
 			}
-			if _, _, _, err := sobject.AddSOParticipant(
+			if _, _, _, err := sobject.AddSOParticipantWithBundle(
 				ctx, local.soHost, so.GetSharedObjectID(), key, owner.GetPeerID().String(),
-				participant.String(), publicKey, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil,
+				participant.String(), publicKey, p.bundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil,
 			); err != nil {
 				return nil, err
 			}

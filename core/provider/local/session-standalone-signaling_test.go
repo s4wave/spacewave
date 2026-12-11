@@ -218,10 +218,7 @@ func TestStandaloneSessionSignaling(t *testing.T) {
 			}
 
 			// Verify the ticket signature with the session public key.
-			pub, err := sess.GetPeerId().ExtractPublicKey()
-			if err != nil {
-				t.Fatalf("extract session public key: %v", err)
-			}
+			pub := sess.GetPrivKey().GetPublic()
 			signature, err := base64.StdEncoding.DecodeString(req.signature)
 			if err != nil {
 				t.Fatalf("decode ticket signature: %v", err)

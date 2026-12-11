@@ -164,14 +164,19 @@ func BuildSelfEnrollPeerConfigChange(
 		Username: EntityUsername(currentCfg, entityID),
 	})
 
-	// Sign the self-enrollment configuration change.
-	return BuildSOConfigChange(
+	// Sign the self-enrollment configuration change, carrying any PQ bundle.
+	var keyBundles []*bifrost_peer.PeerKeyBundle
+	if bpk, ok := signerPriv.(bifrost_peer.BundlePrivKey); ok && bpk.GetKeyBundle().SizeVT() != 0 {
+		keyBundles = []*bifrost_peer.PeerKeyBundle{bpk.GetKeyBundle()}
+	}
+	return BuildSOConfigChangeWithBundles(
 		sharedObjectID,
 		currentCfg,
 		nextCfg,
 		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_SELF_ENROLL_PEER,
 		signerPriv,
 		nil,
+		keyBundles,
 	)
 }
 
@@ -208,6 +213,16 @@ func BuildSelfEnrollPeerGrantWithResolver(
 	}
 	if material.GetGrantInner().SizeVT() == 0 {
 		return nil, errors.New("recovery grant material is required")
+	}
+
+	// Prefer hybrid PQ KEM sealing from the signer's own bundle when self-enrolling.
+	if bpk, ok := signerPriv.(bifrost_peer.BundlePrivKey); ok && bpk.GetKeyBundle().SizeVT() != 0 {
+		bundle := bpk.GetKeyBundle()
+		if bundleID, idErr := bifrost_peer.IDFromBundle(bundle); idErr == nil && bundleID == peerID {
+			if _, kemPub, verErr := bundle.Verify(); verErr == nil && kemPub != nil {
+				return EncryptSOGrantWithKem(signerPriv, peerID, kemPub, sharedObjectID, material.GetGrantInner())
+			}
+		}
 	}
 
 	// Prefer hybrid PQ KEM sealing when resolver holds a verified KEM key.

@@ -20,14 +20,16 @@ class PeerKeyBundle(_message.Message):
     def __init__(self, version: _Optional[int] = ..., signing_key: _Optional[_Union[_crypto_pb2.PublicKey, _Mapping]] = ..., kem_key: _Optional[_Union[_crypto_pb2.EncapsulationKey, _Mapping]] = ..., bundle_signature: _Optional[bytes] = ...) -> None: ...
 
 class Signature(_message.Message):
-    __slots__ = ("pub_key", "hash_type", "sig_data")
+    __slots__ = ("pub_key", "hash_type", "sig_data", "key_bundle")
     PUB_KEY_FIELD_NUMBER: _ClassVar[int]
     HASH_TYPE_FIELD_NUMBER: _ClassVar[int]
     SIG_DATA_FIELD_NUMBER: _ClassVar[int]
+    KEY_BUNDLE_FIELD_NUMBER: _ClassVar[int]
     pub_key: bytes
     hash_type: _hash_pb2.HashType
     sig_data: bytes
-    def __init__(self, pub_key: _Optional[bytes] = ..., hash_type: _Optional[_Union[_hash_pb2.HashType, str]] = ..., sig_data: _Optional[bytes] = ...) -> None: ...
+    key_bundle: PeerKeyBundle
+    def __init__(self, pub_key: _Optional[bytes] = ..., hash_type: _Optional[_Union[_hash_pb2.HashType, str]] = ..., sig_data: _Optional[bytes] = ..., key_bundle: _Optional[_Union[PeerKeyBundle, _Mapping]] = ...) -> None: ...
 
 class SignedMsg(_message.Message):
     __slots__ = ("from_peer_id", "signature", "data")

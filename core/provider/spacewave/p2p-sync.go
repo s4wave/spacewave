@@ -441,17 +441,20 @@ func (a *ProviderAccount) startInviteServer(
 		result *sobject_invite.InviteLookupResult,
 		inviteePeerID peer.ID,
 		inviteePubKey crypto.PubKey,
+		inviteeBundle *peer.PeerKeyBundle,
 		_ *sobject.SOAccountClaim,
 	) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error) {
+		// Mount the target Space and enroll the invitee through its cloud writer.
 		swSO, relSO, err := a.mountSpaceSO(ctx, result.SharedObjectID)
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		defer relSO()
-		return swSO.AddParticipant(
+		return swSO.AddParticipantWithBundle(
 			ctx,
 			inviteePeerID.String(),
 			inviteePubKey,
+			inviteeBundle,
 			result.Invite.GetRole(),
 			"",
 			"",

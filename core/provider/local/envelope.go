@@ -96,8 +96,8 @@ func (a *ProviderAccount) RewrapSessionEnvelope(ctx context.Context, keypairs []
 
 // rewrapEnvelope builds and writes the Session's Shamir envelope.
 func (s *Session) rewrapEnvelope(ctx context.Context, sessionID string, keypairs []*session.EntityKeypair) error {
-	// Scrub the serialized Session private key when the rewrap returns.
-	privPEM, err := keypem.MarshalPrivKeyPem(s.sessionPriv)
+	// Scrub the serialized Session identity when the rewrap returns.
+	privPEM, err := keypem.MarshalIdentityPem(s.sessionPriv, s.sessionKemPriv, s.sessionBundle)
 	if err != nil {
 		return errors.Wrap(err, "marshal session privkey PEM")
 	}
@@ -235,10 +235,13 @@ func UnlockSessionFromEnvelope(
 	}
 	defer scrub.Scrub(payload)
 
-	// Parse the recovered Session key before its serialized bytes are scrubbed.
-	recoveredKey, err := keypem.ParsePrivKeyPem(payload)
+	// Parse the recovered Session identity before its serialized bytes are scrubbed.
+	recoveredKey, kemKey, bundle, err := keypem.ParseIdentityPem(payload)
 	if err != nil {
 		return nil, errors.Wrap(err, "parse recovered session key")
+	}
+	if bundle != nil {
+		recoveredKey = peer.WrapBundlePrivKey(recoveredKey, kemKey, bundle)
 	}
 	return recoveredKey, nil
 }

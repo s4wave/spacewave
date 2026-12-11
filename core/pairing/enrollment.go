@@ -73,6 +73,9 @@ func (e *Engine) prepare(ctx context.Context, active *attempt, stream *stream_pa
 	if local.MachineName == "" {
 		local.MachineName = defaultMachineName()
 	}
+	if bpk, ok := e.key.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil && local.GetPeerKeyBundle().SizeVT() == 0 {
+		local.PeerKeyBundle = bpk.GetKeyBundle().CloneVT()
+	}
 
 	// Order writes by connection role so an unbuffered duplex stream cannot deadlock.
 	var remoteOffer *AccountOffer

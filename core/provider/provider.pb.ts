@@ -5,6 +5,7 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import { PeerKeyBundle } from '../../net/peer/peer.pb.js'
 
 /**
  * ProviderFeature is a list of available provider features.
@@ -370,6 +371,10 @@ export interface AccountTransition {
    * identifies a local account.
    */
   sourceEndpoint?: string
+  /**
+   * SessionKeyBundles carries self-signed PQ PeerKeyBundles for PQ peers in session_peer_ids.
+   */
+  sessionKeyBundles?: PeerKeyBundle[]
 }
 
 export const AccountTransition: MessageType<AccountTransition> =
@@ -383,5 +388,6 @@ export const AccountTransition: MessageType<AccountTransition> =
       [5, 'destination_peer_ids', 9, 1],
       [6, 'session_peer_ids', 9, 1],
       [7, 'source_endpoint', 9],
+      [8, 'session_key_bundles', 11, 1, PeerKeyBundle.codec],
     ],
   )
