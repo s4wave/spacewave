@@ -93,7 +93,7 @@ require (
 	github.com/prometheus/prometheus v0.315.1
 	github.com/quic-go/quic-go v0.64.1
 	github.com/restic/chunker v0.5.0
-	github.com/s4wave/goscript v0.6.8-0.20261206025142-d6ee2a7675aa
+	github.com/s4wave/goscript v0.6.8-0.20261211054357-28ae8e186ce8
 	github.com/sasha-s/go-deadlock v0.3.9
 	github.com/satori/go.uuid v1.2.0
 	github.com/sergi/go-diff v1.4.0
