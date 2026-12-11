@@ -15,7 +15,7 @@ import {
 import {
   SettingsCard,
   SettingsSection,
-} from '@s4wave/app/session/settings/SettingsPage.js'
+} from '@s4wave/web/ui/SettingsSection.js'
 import {
   type StorageHealthView,
   useStorageHealth,

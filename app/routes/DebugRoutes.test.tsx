@@ -95,6 +95,10 @@ vi.mock('@s4wave/app/debug/wizard/WizardShellDebug.js', () => ({
   WizardShellDebug: () => <div data-testid="wizard-shell-debug" />,
 }))
 
+vi.mock('@s4wave/web/debug/ObjectInspectorDebug.js', () => ({
+  ObjectInspectorDebug: () => <div data-testid="object-inspector-debug" />,
+}))
+
 vi.mock('@s4wave/web/debug/UnixFSBrowserDebug.js', () => ({
   UnixFSBrowserDebug: () => <div data-testid="unixfs-browser-debug" />,
 }))
@@ -122,6 +126,7 @@ const debugChildRoutes = [
   { path: '/debug/ui/forge-states', testId: 'forge-states-debug' },
   { path: '/debug/ui/terminal', testId: 'terminal-viewer-debug' },
   { path: '/debug/ui/device-capabilities', testId: 'device-capability-debug' },
+  { path: '/debug/ui/object-inspector', testId: 'object-inspector-debug' },
   { path: '/debug/ui/viewer-status', testId: 'viewer-status-debug' },
   { path: '/debug/ui/viewer-float', testId: 'viewer-float-debug' },
   { path: '/debug/ui/wizard', testId: 'wizard-shell-debug' },

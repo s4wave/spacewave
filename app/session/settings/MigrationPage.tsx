@@ -6,7 +6,9 @@ import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 
-import { SettingsCard, SettingsPage } from './SettingsPage.js'
+import { SettingsCard } from '@s4wave/web/ui/SettingsSection.js'
+
+import { SettingsPage } from './SettingsPage.js'
 
 // MigrationPage renders a placeholder settings page for provider migration.
 // The page shows the current provider type and a coming-soon message.

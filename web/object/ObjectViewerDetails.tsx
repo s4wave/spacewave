@@ -2,13 +2,14 @@ import { useCallback, useState, type ReactNode } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
-  LuEye,
-  LuInfo,
   LuDownload,
-  LuTrash2,
-  LuHistory,
+  LuEye,
   LuHardDrive,
+  LuHistory,
+  LuInfo,
   LuNetwork,
+  LuTrash2,
+  LuTriangleAlert,
 } from 'react-icons/lu'
 import { RxCube } from 'react-icons/rx'
 
@@ -16,12 +17,14 @@ import {
   BreadcrumbInspectorShell,
   type BreadcrumbInspectorShellProps,
 } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
 import {
   Dialog,
   DialogContent,
@@ -283,8 +286,10 @@ type ObjectOverviewProps = Omit<
   'world' | 'onOpenObject' | 'canWrite'
 >
 
-// ObjectOverview shows what the viewer already holds: the object's key and
-// type, its export, the viewer choice and, when allowed, deletion.
+// ObjectOverview shows what the viewer already holds, as the settings pages
+// do: titled sections over hairline-divided cards. Details lists the object's
+// key, type and root; Viewer picks the viewer that draws it; Data exports it
+// and, when allowed, deletes it.
 function ObjectOverview({
   objectKey,
   typeID,
@@ -297,145 +302,224 @@ function ObjectOverview({
   onCloseClick,
   onDeleteConfirm,
 }: ObjectOverviewProps) {
-  const [technicalDetailsOpen, setTechnicalDetailsOpen] = useState(false)
-  const [selectedComponentOverride, setSelectedComponentOverride] = useState<
-    string | undefined
-  >()
+  return (
+    <div className="space-y-6">
+      <SettingsSection title="Details">
+        <SettingsCard>
+          <div className="px-3.5 py-1.5">
+            <FactList>
+              <FactRow label="Key" value={objectKey} />
+              <FactRow label="Type" value={typeID} />
+              {rootRef && <FactRow label="Root ref" value={rootRef} />}
+            </FactList>
+          </div>
+        </SettingsCard>
+      </SettingsSection>
 
-  const displayedSelectedComponentID =
-    selectedComponentOverride ?? selectedComponent?.componentID
-  const displayedSelectedComponent =
-    availableComponents.find(
-      (component) => component.componentID === displayedSelectedComponentID,
-    ) ?? selectedComponent
+      {availableComponents.length > 0 && (
+        <ViewerSection
+          availableComponents={availableComponents}
+          selectedComponent={selectedComponent}
+          missingComponentID={missingComponentID}
+          onComponentSelect={onComponentSelect}
+          onOpenViewer={onCloseClick}
+        />
+      )}
 
-  const handleComponentSelect = useCallback(
+      {(exportUrl || onDeleteConfirm) && (
+        <SettingsSection title="Data">
+          <SettingsCard>
+            {exportUrl && <ExportRow exportUrl={exportUrl} />}
+            {onDeleteConfirm && (
+              <DeleteRow
+                objectKey={objectKey}
+                onDeleteConfirm={onDeleteConfirm}
+              />
+            )}
+          </SettingsCard>
+        </SettingsSection>
+      )}
+    </div>
+  )
+}
+
+// ViewerSection lists the viewers that can draw the object as one radio
+// group. A press selects the viewer at once and the selection shows before
+// the parent's selection arrives back; Open viewer closes the details onto it.
+function ViewerSection({
+  availableComponents,
+  selectedComponent,
+  missingComponentID,
+  onComponentSelect,
+  onOpenViewer,
+}: {
+  availableComponents: ObjectViewerComponent[]
+  selectedComponent?: ObjectViewerComponent
+  missingComponentID?: string
+  onComponentSelect: (component: ObjectViewerComponent) => void
+  onOpenViewer?: () => void
+}) {
+  const [selectedOverride, setSelectedOverride] = useState<string>()
+  const selectedID = selectedOverride ?? selectedComponent?.componentID
+
+  const handleSelect = useCallback(
     (component: ObjectViewerComponent) => {
-      setSelectedComponentOverride(component.componentID)
+      setSelectedOverride(component.componentID)
       onComponentSelect(component)
     },
     [onComponentSelect],
   )
 
   return (
-    <div className="grid w-full max-w-2xl gap-3">
-      <div className="min-w-0 space-y-3">
-        <section>
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-foreground flex items-center gap-2 text-xs font-medium select-none">
-              <LuInfo aria-hidden className="size-3.5" />
-              About this object
-            </h2>
+    <SettingsSection
+      title="Viewer"
+      action={
+        onOpenViewer && selectedID ? (
+          <DashboardButton
+            variant="primary"
+            icon={<LuEye aria-hidden className="size-3.5" />}
+            onClick={onOpenViewer}
+          >
+            Open viewer
+          </DashboardButton>
+        ) : undefined
+      }
+    >
+      <SettingsCard className="overflow-hidden">
+        {missingComponentID && (
+          <div className="flex items-start gap-3 px-3.5 py-2.5 text-xs">
+            <span aria-hidden className="flex h-5 w-4 shrink-0 items-center">
+              <LuTriangleAlert className="text-warning size-3.5" />
+            </span>
+            <p className="text-foreground-alt min-w-0 leading-relaxed">
+              The viewer this object asked for is not installed:{' '}
+              <span
+                className="text-foreground font-mono break-all"
+                title={missingComponentID}
+              >
+                {missingComponentID}
+              </span>
+            </p>
           </div>
-
-          <InfoCard>
-            <FactList>
-              <FactRow label="Object key" value={objectKey} />
-              {missingComponentID && (
-                <FactRow
-                  label="Missing Component ID"
-                  value={missingComponentID}
-                />
-              )}
-            </FactList>
-          </InfoCard>
-        </section>
-
-        <CollapsibleSection
-          title="Technical details"
-          icon={<LuInfo aria-hidden className="size-3.5" />}
-          open={technicalDetailsOpen}
-          onOpenChange={setTechnicalDetailsOpen}
+        )}
+        <div
+          role="radiogroup"
+          aria-label="Viewer"
+          className="divide-foreground/6 divide-y"
         >
-          <FactList>
-            <FactRow label="Type ID" value={typeID} />
-            {rootRef && <FactRow label="Root Ref" value={rootRef} />}
-          </FactList>
-        </CollapsibleSection>
-      </div>
+          {availableComponents.map((component) => (
+            <ViewerOption
+              key={component.componentID}
+              component={component}
+              selected={selectedID === component.componentID}
+              onSelect={handleSelect}
+            />
+          ))}
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
 
-      <div className="min-w-0 space-y-3">
-        {exportUrl && <ExportDataSection exportUrl={exportUrl} />}
-
-        {availableComponents.length > 0 && (
-          <section>
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-foreground flex items-center gap-2 text-xs font-medium select-none">
-                <LuEye aria-hidden className="size-3.5" />
-                Viewer
-              </h2>
-            </div>
-
-            <InfoCard>
-              <div className="space-y-2">
-                {availableComponents.map((component) => {
-                  const isSelected =
-                    displayedSelectedComponentID === component.componentID
-                  return (
-                    <button
-                      key={component.componentID}
-                      type="button"
-                      aria-pressed={isSelected}
-                      onClick={() => handleComponentSelect(component)}
-                      className={cn(
-                        'border-foreground/10 hover:border-foreground/20 hover:bg-foreground/5 flex w-full cursor-pointer items-start justify-between gap-3 rounded-lg border p-3 text-left transition-colors',
-                        isSelected && 'border-brand/30 bg-brand/10',
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <p className="text-foreground text-sm font-medium select-none">
-                            {component.name}
-                          </p>
-                          {isSelected && (
-                            <span className="border-brand/30 bg-brand/10 text-brand shrink-0 rounded border px-2 py-0.5 text-xs font-medium select-none">
-                              Active
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-foreground-alt font-mono text-xs break-all select-none">
-                          ID: {component.componentID}
-                        </p>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-
-              {displayedSelectedComponent && onCloseClick && (
-                <button
-                  type="button"
-                  onClick={onCloseClick}
-                  className="border-brand/30 bg-brand/10 text-brand hover:bg-brand/15 mt-3 flex h-7 w-full cursor-pointer items-center justify-center gap-2 rounded-md border text-xs font-medium transition-colors"
-                >
-                  <LuEye aria-hidden className="size-3.5" />
-                  Open viewer
-                </button>
-              )}
-            </InfoCard>
-          </section>
+// ViewerOption is one viewer row: a radio dot, the viewer's name and its
+// component ID on a muted line that truncates.
+function ViewerOption({
+  component,
+  selected,
+  onSelect,
+}: {
+  component: ObjectViewerComponent
+  selected: boolean
+  onSelect: (component: ObjectViewerComponent) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={() => onSelect(component)}
+      className={cn(
+        'flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors duration-150 outline-none',
+        'focus-visible:ring-brand/50 focus-visible:ring-1 focus-visible:ring-inset',
+        selected ? 'bg-brand/5' : 'hover:bg-foreground/3',
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'flex size-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-150',
+          selected ? 'border-brand' : 'border-foreground/30',
         )}
+      >
+        {selected && <span className="bg-brand size-2 rounded-full" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="text-foreground block truncate text-xs font-medium select-none">
+          {component.name}
+        </span>
+        <span
+          className="text-foreground-alt/60 block truncate font-mono text-xs select-none"
+          title={component.componentID}
+        >
+          {component.componentID}
+        </span>
+      </span>
+    </button>
+  )
+}
 
-        {onDeleteConfirm && (
-          <DangerZoneSection
-            objectKey={objectKey}
-            onDeleteConfirm={onDeleteConfirm}
-          />
-        )}
+// DataRow is one row of the Data card: a title over a muted line, with its
+// action on the right edge.
+function DataRow({
+  title,
+  description,
+  failed,
+  action,
+}: {
+  title: string
+  description: string
+  failed?: boolean
+  action: ReactNode
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+      <div className="min-w-0">
+        <h3 className="text-foreground truncate text-xs font-medium select-none">
+          {title}
+        </h3>
+        <p
+          role={failed ? 'alert' : undefined}
+          className={cn(
+            'mt-0.5 truncate text-xs',
+            failed ? 'text-destructive' : 'text-foreground-alt/60',
+          )}
+        >
+          {description}
+        </p>
       </div>
+      <div className="flex w-24 shrink-0 justify-end">{action}</div>
     </div>
   )
 }
 
-// ExportDataSection renders a download button for exporting object data.
-function ExportDataSection({ exportUrl }: { exportUrl: string }) {
-  const [status, setStatus] = useState<'idle' | 'busy' | 'success' | 'failure'>(
-    'idle',
-  )
+// ExportStatus is the lifecycle of one export: a press prepares the archive,
+// which starts the download or fails; either end allows another press.
+type ExportStatus = 'idle' | 'busy' | 'success' | 'failure'
+
+// exportCopy is what the export row says in each status.
+const exportCopy: Record<ExportStatus, { line: string; press: string }> = {
+  idle: { line: "Download this object's contents.", press: 'Export' },
+  busy: { line: 'Preparing the archive…', press: 'Preparing…' },
+  success: { line: 'Download started.', press: 'Export' },
+  failure: { line: 'Export could not be prepared.', press: 'Try again' },
+}
+
+// ExportRow exports the object's contents as a zip archive.
+function ExportRow({ exportUrl }: { exportUrl: string }) {
+  const [status, setStatus] = useState<ExportStatus>('idle')
 
   const handleExport = useCallback(async () => {
     if (status === 'busy') return
-
     setStatus('busy')
     try {
       await downloadURL(exportUrl)
@@ -443,81 +527,39 @@ function ExportDataSection({ exportUrl }: { exportUrl: string }) {
     } catch (err: unknown) {
       console.error('failed to export object data', err)
       setStatus('failure')
-      toast.error('Export could not be prepared')
     }
   }, [exportUrl, status])
 
+  const copy = exportCopy[status]
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-foreground flex items-center gap-2 text-xs font-medium select-none">
-          <LuDownload aria-hidden className="size-3.5" />
-          Data
-        </h2>
-      </div>
-
-      <div className="space-y-2">
-        <button
-          type="button"
+    <DataRow
+      title="Export as zip"
+      description={copy.line}
+      failed={status === 'failure'}
+      action={
+        <DashboardButton
+          icon={<LuDownload aria-hidden className="size-3.5" />}
           onClick={() => void handleExport()}
-          disabled={status === 'busy' || status === 'success'}
+          disabled={status === 'busy'}
           aria-busy={status === 'busy'}
-          className="border-foreground/10 hover:border-foreground/20 hover:bg-foreground/5 flex h-14 w-full cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors disabled:cursor-default disabled:opacity-100"
+          className="w-full justify-center"
         >
-          <div className="bg-foreground/5 flex size-8 shrink-0 items-center justify-center rounded-md">
-            <LuDownload aria-hidden className="text-foreground size-3.5" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h4 className="text-foreground text-sm font-medium select-none">
-              {status === 'busy'
-                ? 'Preparing export…'
-                : status === 'success'
-                  ? 'Export ready'
-                  : status === 'failure'
-                    ? 'Export could not be prepared'
-                    : 'Export Data'}
-            </h4>
-            <p className="text-foreground-alt text-xs leading-relaxed select-none">
-              {status === 'busy'
-                ? 'Preparing a downloadable archive…'
-                : status === 'success'
-                  ? 'The object contents are ready to download.'
-                  : status === 'failure'
-                    ? 'Try again to prepare the export.'
-                    : 'Download object contents as zip'}
-            </p>
-          </div>
-        </button>
-
-        {status === 'failure' && (
-          <div className="border-destructive/15 bg-destructive/5 flex items-center justify-between gap-3 rounded-lg border p-3 text-xs">
-            <p className="text-destructive leading-relaxed">
-              Export could not be prepared.
-            </p>
-            <button
-              type="button"
-              onClick={() => void handleExport()}
-              className="text-destructive hover:bg-destructive/10 shrink-0 rounded-md px-2 py-1 font-medium transition-colors"
-            >
-              Try again
-            </button>
-          </div>
-        )}
-      </div>
-    </section>
+          {copy.press}
+        </DashboardButton>
+      }
+    />
   )
 }
 
-interface DangerZoneSectionProps {
-  objectKey: string
-  onDeleteConfirm: () => Promise<void>
-}
-
-function DangerZoneSection({
+// DeleteRow deletes the object after the person confirms in a dialog that
+// names it. A failed delete keeps the dialog open with the reason.
+function DeleteRow({
   objectKey,
   onDeleteConfirm,
-}: DangerZoneSectionProps) {
-  const [open, setOpen] = useState(false)
+}: {
+  objectKey: string
+  onDeleteConfirm: () => Promise<void>
+}) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
@@ -545,63 +587,56 @@ function DangerZoneSection({
 
   return (
     <>
-      <CollapsibleSection
-        title="Danger Zone"
-        open={open}
-        onOpenChange={setOpen}
-      >
-        <button
-          type="button"
-          onClick={() => setDialogOpen(true)}
-          className="border-destructive/30 bg-destructive/5 hover:border-destructive hover:bg-destructive/10 group flex w-full cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors"
-        >
-          <div className="bg-destructive/20 group-hover:bg-destructive/30 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors">
-            <LuTrash2 aria-hidden className="text-destructive size-3.5" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h4 className="text-destructive text-xs font-medium select-none">
-              Delete Object
-            </h4>
-            <p className="text-destructive/80 text-xs select-none">
-              Permanently remove this object and all its data
-            </p>
-          </div>
-        </button>
-      </CollapsibleSection>
+      <DataRow
+        title="Delete object"
+        description="This cannot be undone."
+        action={
+          <DashboardButton
+            variant="destructive"
+            icon={<LuTrash2 aria-hidden className="size-3.5" />}
+            onClick={() => setDialogOpen(true)}
+            className="w-full justify-center"
+          >
+            Delete…
+          </DashboardButton>
+        }
+      />
 
       <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Object</DialogTitle>
+            <DialogTitle>Delete object</DialogTitle>
             <DialogDescription>
               This will permanently delete &ldquo;{objectKey}&rdquo; and all its
               data.
             </DialogDescription>
           </DialogHeader>
 
-          {error && <p className="text-destructive text-xs">{error}</p>}
+          {error && (
+            <p role="alert" className="text-destructive text-xs">
+              {error}
+            </p>
+          )}
 
           <DialogFooter>
-            <button
-              type="button"
+            <DashboardButton
+              icon={null}
               onClick={() => handleDialogOpenChange(false)}
               disabled={submitting}
-              className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
+              className="justify-center"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </DashboardButton>
+            <DashboardButton
+              variant="destructive"
+              icon={<LuTrash2 aria-hidden className="size-3.5" />}
               onClick={() => void handleDelete()}
               disabled={submitting}
-              className={cn(
-                'rounded-md border px-4 py-2 text-sm transition-all',
-                'border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20',
-                'disabled:cursor-not-allowed disabled:opacity-50',
-              )}
+              aria-busy={submitting}
+              className="justify-center"
             >
-              {submitting ? 'Deleting…' : 'Delete Object'}
-            </button>
+              {submitting ? 'Deleting…' : 'Delete object'}
+            </DashboardButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

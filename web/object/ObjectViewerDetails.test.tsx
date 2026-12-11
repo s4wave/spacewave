@@ -18,30 +18,27 @@ import type {
   RelationExpansions,
 } from './relations/ObjectRelations.js'
 
-const { downloadURL, toast, relationsRead, expansionsRead } = vi.hoisted(
-  () => ({
-    downloadURL: vi.fn(),
-    toast: { error: vi.fn() },
-    // relationsRead is what the relations section's World read answers.
-    relationsRead: {
-      current: {
-        value: null,
-        loading: true,
-        error: null,
-        retry: () => {},
-      } as Resource<ObjectRelations>,
-    },
-    // expansionsRead is what the expanded nodes' World read answers.
-    expansionsRead: {
-      current: {
-        value: new Map(),
-        loading: false,
-        error: null,
-        retry: () => {},
-      } as Resource<RelationExpansions>,
-    },
-  }),
-)
+const { downloadURL, relationsRead, expansionsRead } = vi.hoisted(() => ({
+  downloadURL: vi.fn(),
+  // relationsRead is what the relations section's World read answers.
+  relationsRead: {
+    current: {
+      value: null,
+      loading: true,
+      error: null,
+      retry: () => {},
+    } as Resource<ObjectRelations>,
+  },
+  // expansionsRead is what the expanded nodes' World read answers.
+  expansionsRead: {
+    current: {
+      value: new Map(),
+      loading: false,
+      error: null,
+      retry: () => {},
+    } as Resource<RelationExpansions>,
+  },
+}))
 
 // The expansions read keys on the object and the expanded keys; the center
 // read keys on the object alone.
@@ -54,7 +51,6 @@ vi.mock('@s4wave/web/hooks/useObjectTypeMetadata.js', () => ({
 }))
 
 vi.mock('@s4wave/web/download.js', () => ({ downloadURL }))
-vi.mock('@s4wave/web/ui/toaster.js', () => ({ toast }))
 vi.mock('@s4wave/web/ui/tooltip.js', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => (
@@ -244,11 +240,11 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Object key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Key' }))
     expect(writeText).toHaveBeenCalledWith('gizmo/worklist/1')
   })
 
-  it('exposes missing requested component IDs in the object internals panel', () => {
+  it('names a requested viewer this build does not have', () => {
     render(
       <ObjectViewerDetails
         objectKey="gizmo/worklist/1"
@@ -260,12 +256,14 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    expect(screen.getByText('Missing Component ID')).toBeDefined()
+    expect(
+      screen.getByText(/The viewer this object asked for is not installed/),
+    ).toBeDefined()
     expect(screen.getByTitle('gizmo.missing.viewer')).toBeDefined()
-    expect(screen.getByText('ID: spacewave.debug.viewer')).toBeDefined()
+    expect(screen.getByTitle('spacewave.debug.viewer')).toBeDefined()
   })
 
-  it('omits the danger zone when object deletion is unavailable', () => {
+  it('omits deletion when it is unavailable', () => {
     render(
       <ObjectViewerDetails
         objectKey="gizmo/worklist/1"
@@ -275,7 +273,7 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    expect(screen.queryByText('Danger Zone')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull()
   })
 
   it('names the object before confirming deletion', async () => {
@@ -290,16 +288,13 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Danger Zone' }))
-    fireEvent.click(screen.getByRole('button', { name: /Delete Object/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }))
+    expect(screen.getByRole('heading', { name: 'Delete object' })).toBeDefined()
 
     const confirmation = screen.getByText(/This will permanently delete/)
     expect(confirmation.textContent).toContain('gizmo/worklist/1')
 
-    const deleteButtons = screen.getAllByRole('button', {
-      name: 'Delete Object',
-    })
-    fireEvent.click(deleteButtons.at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete object' }))
 
     await waitFor(() => {
       expect(onDeleteConfirm).toHaveBeenCalledTimes(1)
@@ -320,19 +315,18 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    const debugRow = screen.getByRole('button', { name: /Debug Viewer/ })
-    const worklistRow = screen.getByRole('button', { name: /Worklist/ })
-    expect(debugRow.getAttribute('aria-pressed')).toBe('true')
-    expect(worklistRow.getAttribute('aria-pressed')).toBe('false')
-    expect(debugRow.className).toContain('border-brand/30')
-    expect(screen.getByText('Active')).toBeDefined()
+    expect(screen.getByRole('radiogroup', { name: 'Viewer' })).toBeDefined()
+    const debugRow = screen.getByRole('radio', { name: /Debug Viewer/ })
+    const worklistRow = screen.getByRole('radio', { name: /Worklist/ })
+    expect(debugRow.getAttribute('aria-checked')).toBe('true')
+    expect(worklistRow.getAttribute('aria-checked')).toBe('false')
     expect(screen.getByRole('button', { name: 'Open viewer' })).toBeDefined()
 
     fireEvent.click(worklistRow)
 
     expect(onComponentSelect).toHaveBeenCalledWith(components[1])
-    expect(worklistRow.getAttribute('aria-pressed')).toBe('true')
-    expect(debugRow.getAttribute('aria-pressed')).toBe('false')
+    expect(worklistRow.getAttribute('aria-checked')).toBe('true')
+    expect(debugRow.getAttribute('aria-checked')).toBe('false')
     expect(screen.getByRole('button', { name: 'Open viewer' })).toBeDefined()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open viewer' }))
@@ -357,20 +351,21 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    const exportButton = screen.getByRole('button', { name: /Export Data/ })
+    const exportButton = screen.getByRole('button', { name: 'Export' })
     fireEvent.click(exportButton)
 
-    expect(screen.getByText('Preparing export…')).toBeDefined()
+    expect(screen.getByText('Preparing the archive…')).toBeDefined()
     expect(exportButton.getAttribute('disabled')).not.toBeNull()
 
     rejectExport(new Error('internal export status 503'))
     await waitFor(() => {
-      expect(screen.getByText('Export could not be prepared')).toBeDefined()
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Export could not be prepared.',
+      )
     })
 
     expect(screen.queryByText('internal export status 503')).toBeNull()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
-    expect(toast.error).toHaveBeenCalledWith('Export could not be prepared')
   })
 
   it('persists a successful export state', async () => {
@@ -386,14 +381,12 @@ describe('ObjectViewerDetails', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /Export Data/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
 
     await waitFor(() => {
-      expect(screen.getByText('Export ready')).toBeDefined()
+      expect(screen.getByText('Download started.')).toBeDefined()
     })
-    expect(
-      screen.getByText('The object contents are ready to download.'),
-    ).toBeDefined()
+    expect(downloadURL).toHaveBeenCalledWith('/exports/gizmo-worklist-1.zip')
   })
 
   it('shows no relations section without a World', () => {
@@ -718,6 +711,6 @@ describe('ObjectViewerDetails', () => {
         world={offlineWorld}
       />,
     )
-    expect(screen.queryByText('Danger Zone')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull()
   })
 })

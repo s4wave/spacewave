@@ -91,13 +91,13 @@ export function BreadcrumbInspectorShell({
             <div className="flex min-w-0 items-baseline gap-1.5">
               <span className="min-w-0 truncate tracking-tight">{title}</span>
               {scope && !compact ? (
-                <span className="text-foreground-alt/50 shrink-0 truncate font-normal">
+                <span className="text-foreground-alt/60 shrink-0 truncate font-normal">
                   · {scope}
                 </span>
               ) : null}
             </div>
             {subtitle ? (
-              <span className="text-foreground-alt/50 block truncate text-xs leading-tight font-normal">
+              <span className="text-foreground-alt/60 block truncate text-xs leading-tight font-normal">
                 {subtitle}
               </span>
             ) : null}

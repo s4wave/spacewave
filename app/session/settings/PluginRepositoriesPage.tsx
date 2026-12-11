@@ -26,7 +26,12 @@ import {
   type PluginRepository,
 } from './plugin-repositories.js'
 import { PluginRepositorySheet } from './PluginRepositorySheet.js'
-import { SettingsCard, SettingsPage, SettingsSection } from './SettingsPage.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
+
+import { SettingsPage } from './SettingsPage.js'
 
 // BUILD_MILLI_CPU specifies the one core a build asks its Worker for, and
 // BUILD_MEMORY_BYTES specifies the 2 GiB of memory.

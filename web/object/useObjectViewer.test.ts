@@ -387,12 +387,8 @@ describe('useObjectViewer context menu targets', () => {
     )
 
     render(result.current.overlayContent)
-    fireEvent.click(screen.getByRole('button', { name: 'Danger Zone' }))
-    fireEvent.click(screen.getByRole('button', { name: /Delete Object/ }))
-    const deleteButtons = screen.getAllByRole('button', {
-      name: 'Delete Object',
-    })
-    fireEvent.click(deleteButtons.at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete object' }))
 
     await waitFor(() => {
       expect(h.spaceContext.spaceWorld.deleteObject).toHaveBeenCalledWith(
@@ -420,7 +416,7 @@ describe('useObjectViewer context menu targets', () => {
     )
 
     render(result.current.overlayContent)
-    expect(screen.queryByText('Danger Zone')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull()
   })
 })
 

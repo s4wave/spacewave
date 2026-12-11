@@ -96,6 +96,10 @@ const FileListDebug = debugPage(
   () => import('@s4wave/web/debug/FileListDebug.js'),
   'FileListDebug',
 )
+const ObjectInspectorDebug = debugPage(
+  () => import('@s4wave/web/debug/ObjectInspectorDebug.js'),
+  'ObjectInspectorDebug',
+)
 const ViewerStatusDebug = debugPage(
   () => import('@s4wave/web/debug/ViewerStatusDebug.js'),
   'ViewerStatusDebug',
@@ -311,6 +315,12 @@ const debugRouteEntries = [
     element: <CanvasViewerDebug />,
   },
   {
+    path: '/debug/ui/object-inspector',
+    title: 'Object inspector',
+    description: 'Object details Overview; add /read-only, /missing, /long...',
+    element: <ObjectInspectorDebug />,
+  },
+  {
     path: '/debug/ui/viewer-status',
     title: 'Viewer status',
     description: 'Open a viewer waiting, failed or empty; add /failed, /empty.',
@@ -400,6 +410,9 @@ export const DebugRoutes = (
     </Route>
     <Route path="/debug/ui/canvas/:state">
       <CanvasViewerDebug />
+    </Route>
+    <Route path="/debug/ui/object-inspector/:state">
+      <ObjectInspectorDebug />
     </Route>
     <Route path="/debug/ui/viewer-status/:state">
       <ViewerStatusDebug />

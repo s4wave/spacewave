@@ -53,7 +53,12 @@ import {
   buildSpacewaveCommand,
   type CommandOptions,
 } from './command-line-commands.js'
-import { SettingsCard, SettingsPage, SettingsSection } from './SettingsPage.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
+
+import { SettingsPage } from './SettingsPage.js'
 
 // CommandLineSetupPage launches the session CLI and offers desktop installation.
 export function CommandLineSetupPage() {
