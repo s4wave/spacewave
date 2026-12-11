@@ -119,7 +119,7 @@ describe('DownloadPage', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('shows the Windows bypass notice because the manifest has unsigned entries', () => {
+  it('shows the Windows SmartScreen notice under the Windows installers', () => {
     setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
     render(<DownloadPage />)
 
@@ -134,12 +134,5 @@ describe('DownloadPage', () => {
 
     // Installer and CLI sections each fall back independently.
     expect(screen.getAllByText('Pick a build below.').length).toBe(2)
-  })
-
-  it('surfaces the interim unsigned caption under the Windows heading', () => {
-    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
-    render(<DownloadPage />)
-
-    expect(screen.getByText('Interim unsigned build')).toBeTruthy()
   })
 })

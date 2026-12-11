@@ -4,9 +4,10 @@ import { LuPlus, LuShieldAlert } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
 
 // WindowsBypassNotice renders a collapsible "How to run on Windows" block
-// describing how to bypass SmartScreen for the interim unsigned build.
-// The block is collapsed by default and keyboard accessible as a <button>
-// disclosure.
+// describing how to pass the SmartScreen prompt that Windows can show for a
+// newly published release. The release is signed, so the steps have the
+// reader confirm the publisher before running it. The block is collapsed by
+// default and keyboard accessible as a <button> disclosure.
 export function WindowsBypassNotice() {
   const [isOpen, setOpen] = useState(false)
 
@@ -61,14 +62,19 @@ export function WindowsBypassNotice() {
                   &quot;Windows protected your PC&quot;
                 </strong>
                 , click <strong className="text-foreground">More info</strong>,
-                then <strong className="text-foreground">Run anyway</strong>.
+                check that the publisher is{' '}
+                <strong className="text-foreground">
+                  Aperture Robotics, LLC.
+                </strong>
+                , then click{' '}
+                <strong className="text-foreground">Run anyway</strong>.
               </li>
               <li>Spacewave installs itself, so this is only needed once.</li>
             </ol>
             <p className="text-xs">
-              The Windows build is unsigned during Microsoft&apos;s code-signing
-              identity validation. The SmartScreen prompt disappears once
-              validation completes.
+              The Windows build is signed by Aperture Robotics, LLC. Windows can
+              still show the SmartScreen prompt for a newly published release
+              until enough people have run it.
             </p>
           </div>
         </div>

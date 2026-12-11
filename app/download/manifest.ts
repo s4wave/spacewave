@@ -32,7 +32,6 @@ export interface DownloadEntry {
   filename: string
   ext: DownloadExt
   url: string
-  unsigned?: boolean
 }
 
 // assetUrl builds the public release asset URL for a given filename.
@@ -99,11 +98,9 @@ export function resolvePrimaryEntry(
 // desktop installers and standalone CLI binaries ship for the same host
 // matrix from the same release tag. URLs point at the latest GitHub
 // release. The Windows installer is the launcher executable, which installs
-// itself on first run. Windows installer entries carry unsigned: true during
-// the Azure Trusted Signing identity-validation period. Drop the flag once
-// signing clears. CLI artifacts are signed where platform signing is
-// available (macOS zip, Windows zip). Linux CLI artifacts ship as tar.gz
-// archives.
+// itself on first run and carries the release's Authenticode signature. CLI
+// artifacts are signed where platform signing is available (macOS zip,
+// Windows zip). Linux CLI artifacts ship as tar.gz archives.
 export const DOWNLOAD_MANIFEST: readonly DownloadEntry[] = [
   {
     kind: 'installer',
@@ -134,7 +131,6 @@ export const DOWNLOAD_MANIFEST: readonly DownloadEntry[] = [
     filename: 'spacewave-windows-amd64.exe',
     ext: 'exe',
     url: assetUrl('spacewave-windows-amd64.exe'),
-    unsigned: true,
   },
   {
     kind: 'installer',
@@ -145,7 +141,6 @@ export const DOWNLOAD_MANIFEST: readonly DownloadEntry[] = [
     filename: 'spacewave-windows-arm64.exe',
     ext: 'exe',
     url: assetUrl('spacewave-windows-arm64.exe'),
-    unsigned: true,
   },
   {
     kind: 'installer',

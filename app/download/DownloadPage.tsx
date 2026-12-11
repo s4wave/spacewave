@@ -89,9 +89,7 @@ export function DownloadPage({ cliOnly = false }: { cliOnly?: boolean }) {
               {installerGroups.map(({ os, entries }) => (
                 <div key={os} className="flex flex-col gap-4">
                   <PlatformSection os={os} entries={entries} />
-                  {os === 'windows' && entries.some((e) => e.unsigned) && (
-                    <WindowsBypassNotice />
-                  )}
+                  {os === 'windows' && <WindowsBypassNotice />}
                 </div>
               ))}
             </div>

@@ -51,22 +51,13 @@ describe('resolvePrimaryEntry', () => {
     expect(entry).toBeNull()
   })
 
-  it('marks windows installer entries as unsigned during the interim period', () => {
+  it('resolves the windows installer to the self-installing exe', () => {
     const entry = resolvePrimaryEntry(
       { os: 'windows', arch: 'amd64' },
       DOWNLOAD_MANIFEST,
       'installer',
     )
-    expect(entry?.unsigned).toBe(true)
     expect(entry?.ext).toBe('exe')
-  })
-
-  it('does not mark macos entries as unsigned', () => {
-    const entry = resolvePrimaryEntry(
-      { os: 'macos', arch: 'arm64' },
-      DOWNLOAD_MANIFEST,
-    )
-    expect(entry?.unsigned).toBeUndefined()
   })
 
   it('covers the same host matrix for cli as for installers', () => {
