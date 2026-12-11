@@ -53,6 +53,16 @@ describe('viewer catalog split', () => {
     expect(viewerIDs.at(-1)).toBe('downstream.notes.viewer')
   })
 
+  // Precedence ranking breaks ties by componentID, which would put the
+  // gallery ahead of the listing; the listing must stay the Drive default.
+  it('opens UnixFS nodes in the listing viewer by default', () => {
+    const ids = getObjectViewersForType('unixfs/fs-node').map(componentID)
+    expect(ids.slice(0, 2)).toEqual([
+      'spacewave.unixfs.viewer',
+      'spacewave.unixfs.gallery',
+    ])
+  })
+
   it('finds downstream viewers by type', () => {
     const downstreamViewer = {
       componentID: 'downstream.notes.viewer',

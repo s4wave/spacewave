@@ -33,6 +33,8 @@ const productObjectViewers: ObjectViewerComponent[] = [
     typeID: 'unixfs/fs-node',
     name: 'UnixFS Viewer',
     category: 'Files',
+    // The listing outranks the gallery, which would win the componentID tie.
+    defaultForType: true,
     requiresObjectState: false,
     component: lazy(() =>
       loadDriveViewer().then((module) => ({
