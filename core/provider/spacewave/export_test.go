@@ -1,51 +1,20 @@
 package provider_spacewave
 
 import (
-	"context"
-	"net/http"
 	"testing"
 
-	"github.com/aperturerobotics/util/ccontainer"
-	"github.com/aperturerobotics/util/keyed"
-	"github.com/aperturerobotics/util/refcount"
-	provider_gccleanup "github.com/s4wave/spacewave/core/provider/gccleanup"
-	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/sirupsen/logrus"
 )
 
-// NewTestProviderAccount creates a minimal ProviderAccount for transfer testing.
-// Only the session client and provider config are populated.
+// NewTestProviderAccount creates a session-only ProviderAccount named
+// test-account, reached through endpoint with a fresh session key.
 func NewTestProviderAccount(t *testing.T, endpoint string) *ProviderAccount {
-	// Build the session client and the provider.
 	t.Helper()
-	priv, pid := generateTestKeypair(t)
+	priv, _ := generateTestKeypair(t)
 	le := logrus.New().WithField("test", t.Name())
-	prov := NewProvider(
-		le,
-		nil,
-		&Config{Endpoint: endpoint},
-		NewProviderInfo("spacewave"),
-		nil,
-		nil,
-	)
-
-	// Build the account with its shared object trackers and cleanup runner.
-	acc := &ProviderAccount{
-		le:        le,
-		accountID: "test-account",
-		p:         prov,
-		conf:      &Config{Endpoint: endpoint},
-		sfs:       prov.sfs,
-		soListCtr: ccontainer.NewCContainer[*sobject.SharedObjectList](nil),
+	acc, err := NewSessionAccount(le, endpoint, "test-account", priv)
+	if err != nil {
+		t.Fatal(err)
 	}
-	acc.sessionClient = newSessionClientFromSigner(http.DefaultClient, endpoint, DefaultSigningEnvPrefix, newSessionSigner("", pid, 0, priv, nil), &acc.recoveryKeypairs)
-	acc.sobjects = keyed.NewKeyedRefCountWithLogger(acc.buildSharedObjectTracker, le)
-	acc.gcCleanupRunner = provider_gccleanup.NewRunner(
-		le.WithField("component", "gc-cleanup-runner"),
-		"GC swept nodes after provider account cleanup",
-		acc.collectGCRootlessBlocks,
-	)
-	acc.soListRc = refcount.NewRefCount(nil, true, nil, nil, acc.resolveSharedObjectList)
-	_ = acc.soListRc.SetContext(context.Background())
 	return acc
 }
