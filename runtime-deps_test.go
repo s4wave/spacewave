@@ -130,11 +130,12 @@ var runtimeModules = []string{
 	"github.com/xrash/smetrics",
 	"gopkg.in/yaml.v2",
 
-	// The local provider's SFTP, FTPS and SQL block stores.
+	// The local provider's SFTP, FTPS, SQL and Google Drive block stores.
 	"github.com/go-sql-driver/mysql",
 	"github.com/jlaffaye/ftp",
 	"github.com/kr/fs",
 	"github.com/pkg/sftp",
+	"golang.org/x/oauth2",
 }
 
 // TestRuntimeRootsLinkOnlyRuntimeModules checks that the Windows build of the

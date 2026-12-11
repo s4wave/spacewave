@@ -1,4 +1,7 @@
-package packcopy
+// Package measurecache reads Step 0's work/measure.db SQLite cache as a
+// packcopy source. It lives apart from packcopy so the runtime, which copies
+// packs for Space backups, does not link the SQLite driver.
+package measurecache
 
 import (
 	"context"
@@ -10,11 +13,11 @@ import (
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 )
 
-// MeasureCacheSource serves blocks from Step 0's work/measure.db SQLite cache
+// Source serves blocks from Step 0's work/measure.db SQLite cache
 // before any local account-store snapshot or remote B2/S3 source is queried.
 // It reads cache(ref, data) and, when a cached block lacks stored refs, falls
 // back to edges(child, parent) if that table exists.
-type MeasureCacheSource struct {
+type Source struct {
 	// store owns the SQLite connection lifecycle.
 	store store_kvtx_sqlite.Store
 	// db is the underlying read handle.
@@ -25,8 +28,8 @@ type MeasureCacheSource struct {
 	misses atomic.Uint64
 }
 
-// OpenMeasureCache opens a measure.db SQLite file for cache-first block reads.
-func OpenMeasureCache(ctx context.Context, path string) (*MeasureCacheSource, error) {
+// Open opens a measure.db SQLite file for cache-first block reads.
+func Open(ctx context.Context, path string) (*Source, error) {
 	// Open the SQLite file with a bounded page cache.
 	store, err := store_kvtx_sqlite.OpenWithPragmas(ctx, path, "scratch", store_kvtx_sqlite.Pragmas{
 		CacheSize: -4096,
@@ -35,11 +38,11 @@ func OpenMeasureCache(ctx context.Context, path string) (*MeasureCacheSource, er
 	if err != nil {
 		return nil, errors.Wrap(err, "open measure cache")
 	}
-	return &MeasureCacheSource{store: store, db: store.GetDB()}, nil
+	return &Source{store: store, db: store.GetDB()}, nil
 }
 
 // Close closes the underlying SQLite handle.
-func (s *MeasureCacheSource) Close() error {
+func (s *Source) Close() error {
 	if s == nil || s.store == nil {
 		return nil
 	}
@@ -47,18 +50,18 @@ func (s *MeasureCacheSource) Close() error {
 }
 
 // Hits returns the number of blocks served from the measure cache.
-func (s *MeasureCacheSource) Hits() uint64 {
+func (s *Source) Hits() uint64 {
 	return s.hits.Load()
 }
 
 // Misses returns the number of cache misses.
-func (s *MeasureCacheSource) Misses() uint64 {
+func (s *Source) Misses() uint64 {
 	return s.misses.Load()
 }
 
 // GetStoredBlock looks up ref in measure.db's cache table. A miss returns
 // (nil, nil) so the copier falls through to the next source.
-func (s *MeasureCacheSource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+func (s *Source) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	// Query cache(ref, data) by marshaled block ref string.
 	key := ref.MarshalString()
 	var raw []byte
@@ -93,7 +96,7 @@ func (s *MeasureCacheSource) GetStoredBlock(ctx context.Context, ref *block.Bloc
 
 // readEdges reads child refs for parent from measure.db's edges table when
 // present.
-func (s *MeasureCacheSource) readEdges(ctx context.Context, parent string) ([]*block.BlockRef, bool, error) {
+func (s *Source) readEdges(ctx context.Context, parent string) ([]*block.BlockRef, bool, error) {
 	// Query edges(child, parent) for this parent ref.
 	rows, err := s.db.QueryContext(ctx, "SELECT child FROM edges WHERE parent = ?", parent)
 	if err != nil {
@@ -119,6 +122,3 @@ func (s *MeasureCacheSource) readEdges(ctx context.Context, parent string) ([]*b
 	}
 	return children, len(children) > 0, nil
 }
-
-// _ checks MeasureCacheSource implements Source.
-var _ Source = (*MeasureCacheSource)(nil)

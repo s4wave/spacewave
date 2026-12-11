@@ -18,6 +18,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/packcopy"
+	"github.com/s4wave/spacewave/db/block/packcopy/measurecache"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	block_store_sftp "github.com/s4wave/spacewave/db/block/store/sftp"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -480,10 +481,10 @@ func (a *Args) runCopy(*cli.Context) error {
 func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func(), error) {
 	// Open Step 0's measure.db cache first so cached blocks never hit B2.
 	var sources []packcopy.Source
-	var measureCache *packcopy.MeasureCacheSource
+	var measureCache *measurecache.Source
 	if a.MeasureCache != "" {
 		var err error
-		measureCache, err = packcopy.OpenMeasureCache(ctx, a.MeasureCache)
+		measureCache, err = measurecache.Open(ctx, a.MeasureCache)
 		if err != nil {
 			return nil, nil, err
 		}

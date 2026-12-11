@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/packcopy/measurecache"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	"github.com/s4wave/spacewave/db/block/store/s3/s3test"
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -394,7 +395,7 @@ func TestCacheFirstMeasureDBAndZeroB2Reads(t *testing.T) {
 
 	// Populate measure.db with all 3 blocks.
 	measurePath := buildTestMeasureDB(t, root, mid, leaf)
-	cacheSrc, err := OpenMeasureCache(ctx, measurePath)
+	cacheSrc, err := measurecache.Open(ctx, measurePath)
 	if err != nil {
 		t.Fatal(err)
 	}
