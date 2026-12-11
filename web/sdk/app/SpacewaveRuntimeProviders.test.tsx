@@ -170,6 +170,16 @@ import type { StateType } from '@s4wave/web/state/index.js'
 
 import { SpacewaveRuntimeProviders } from './SpacewaveRuntimeProviders.js'
 
+// fakeWebDocument returns a WebDocument stub that reports no workers.
+function fakeWebDocument() {
+  return {
+    buildWebViewHostOpenStream: () => ({}),
+    on: () => {},
+    removeListener: () => {},
+    webStatusStream: { snapshot: Promise.resolve(undefined) },
+  }
+}
+
 // realState supplies the real atom factory from the unmocked state module
 // for rootAtom instances.
 const realState = await vi.importActual<
@@ -248,9 +258,7 @@ describe('SpacewaveRuntimeProviders', () => {
       webView: {
         getUuid: () => 'web-view-1',
       },
-      webDocument: {
-        buildWebViewHostOpenStream: () => ({}),
-      },
+      webDocument: fakeWebDocument(),
     })
 
     const { unmount } = render(
@@ -301,9 +309,7 @@ describe('SpacewaveRuntimeProviders', () => {
       webView: {
         getUuid: () => 'web-view-1',
       },
-      webDocument: {
-        buildWebViewHostOpenStream: () => ({}),
-      },
+      webDocument: fakeWebDocument(),
     })
 
     render(
@@ -477,9 +483,7 @@ describe('SpacewaveRuntimeProviders', () => {
       webView: {
         getUuid: () => 'web-view-1',
       },
-      webDocument: {
-        buildWebViewHostOpenStream: () => ({}),
-      },
+      webDocument: fakeWebDocument(),
     })
 
     render(
@@ -503,9 +507,7 @@ describe('SpacewaveRuntimeProviders', () => {
       webView: {
         getUuid: () => 'web-view-1',
       },
-      webDocument: {
-        buildWebViewHostOpenStream: () => ({}),
-      },
+      webDocument: fakeWebDocument(),
     })
     const supplied = realState.atom<StateType>({})
 

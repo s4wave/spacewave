@@ -10,6 +10,7 @@ import { Client as SRPCClient } from 'starpc'
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -117,9 +118,13 @@ function BldrSpacewaveRuntime({
   children,
 }: SpacewaveRuntimeProvidersProps) {
   const resourceClient = useSpacewaveResourceClient(resourceService)
+  const pluginReadyEpoch = usePluginReadyEpoch(
+    pluginIdFromResourceService(resourceService),
+  )
   return (
     <RuntimeProviderTree
       resourceClient={resourceClient}
+      pluginReadyEpoch={pluginReadyEpoch}
       staticViewers={staticViewers}
       staticConfigTypes={staticConfigTypes}
       rootAtom={rootAtom}
@@ -135,12 +140,14 @@ function BldrSpacewaveRuntime({
  */
 function RuntimeProviderTree({
   resourceClient,
+  pluginReadyEpoch = null,
   staticViewers,
   staticConfigTypes,
   rootAtom,
   children,
 }: {
   resourceClient: ResourceClient | null
+  pluginReadyEpoch?: number | null
   staticViewers: ObjectViewerComponent[]
   staticConfigTypes: StaticConfigTypeRegistration[]
   rootAtom?: Atom<StateType>
@@ -155,6 +162,7 @@ function RuntimeProviderTree({
               <ResourcesProvider client={resourceClient}>
                 <SpacewaveRuntimeRoot
                   resourceClient={resourceClient}
+                  pluginReadyEpoch={pluginReadyEpoch}
                   rootAtom={rootAtom}
                 >
                   {children}
@@ -213,16 +221,171 @@ function useSpacewaveResourceClient(
   return useSyncExternalStore(store.subscribe, store.getSnapshot)
 }
 
+/**
+ * pluginIdFromResourceService returns the ID of the plugin serving a
+ * plugin/<id>/<service> resource service name, or null for another name.
+ */
+function pluginIdFromResourceService(name: string): string | null {
+  const match = /^plugin\/([^/]+)\//.exec(name)
+  return match ? match[1] : null
+}
+
+/**
+ * WorkerStatusSnapshot is the part of a WebDocument status snapshot that
+ * reports its web workers.
+ */
+interface WorkerStatusSnapshot {
+  webWorkers?: Array<{
+    id?: string
+    ready?: boolean
+    deleted?: boolean
+    generation?: string
+  }>
+}
+
+/**
+ * isPluginWorkerId reports whether a WebDocument worker ID belongs to the
+ * plugin. The plugin host names workers plugin/<id> or
+ * plugin/<id>/<execution-key>.
+ */
+function isPluginWorkerId(workerId: string, pluginId: string): boolean {
+  const prefix = 'plugin/' + pluginId
+  return workerId === prefix || workerId.startsWith(prefix + '/')
+}
+
+// BldrWebDocument is the WebDocument the Bldr context supplies.
+type BldrWebDocument = NonNullable<
+  NonNullable<ReturnType<typeof useBldrContext>>['webDocument']
+>
+
+/**
+ * PluginReadyStore derives the plugin ready epoch from WebDocument status
+ * snapshots. The epoch increases each time a worker of the plugin becomes
+ * ready or becomes ready at a new generation; the snapshot is null while no
+ * worker of the plugin is ready.
+ */
+class PluginReadyStore {
+  // readyWorkers maps each ready worker ID of the plugin to its generation.
+  private readonly readyWorkers = new Map<string, string>()
+  private readonly listeners = new Set<() => void>()
+  private epoch = 0
+  private current: number | null = null
+
+  constructor(
+    private readonly webDocument: BldrWebDocument | undefined,
+    private readonly pluginId: string | null,
+  ) {}
+
+  // subscribe follows the WebDocument status until the returned cleanup runs.
+  readonly subscribe = (listener: () => void): (() => void) => {
+    // Register the listener; without a document or plugin nothing changes.
+    this.listeners.add(listener)
+    const webDocument = this.webDocument
+    if (!webDocument || !this.pluginId) {
+      return () => this.listeners.delete(listener)
+    }
+
+    // Follow status changes, and apply the current snapshot unless a change
+    // arrived first.
+    let active = true
+    let changed = false
+    const onStatus = (status: WorkerStatusSnapshot) => {
+      changed = true
+      this.apply(status)
+    }
+    webDocument.on('webdocumentstatuschange', onStatus)
+    void webDocument.webStatusStream.snapshot.then(
+      (status) => {
+        if (active && !changed && status) this.apply(status)
+      },
+      () => {},
+    )
+    return () => {
+      active = false
+      webDocument.removeListener('webdocumentstatuschange', onStatus)
+      this.listeners.delete(listener)
+    }
+  }
+
+  // getSnapshot returns the ready epoch, or null while no worker is ready.
+  readonly getSnapshot = (): number | null => this.current
+
+  // apply folds one full WebDocument status snapshot into the epoch.
+  private apply(status: WorkerStatusSnapshot) {
+    // Collect the ready workers of the plugin.
+    const pluginId = this.pluginId
+    if (!pluginId) return
+    const ready = new Map<string, string>()
+    for (const worker of status.webWorkers ?? []) {
+      const id = worker.id ?? ''
+      if (!worker.ready || worker.deleted || !isPluginWorkerId(id, pluginId)) {
+        continue
+      }
+      ready.set(id, worker.generation ?? '')
+    }
+
+    // Advance the epoch when a worker became ready since the last snapshot.
+    let advanced = false
+    for (const [id, generation] of ready) {
+      if (this.readyWorkers.get(id) !== generation) advanced = true
+    }
+    this.readyWorkers.clear()
+    for (const [id, generation] of ready) this.readyWorkers.set(id, generation)
+    if (advanced) this.epoch++
+
+    // Notify the listeners when the published value changed.
+    const next = this.readyWorkers.size > 0 ? this.epoch : null
+    if (next === this.current) return
+    this.current = next
+    for (const listener of this.listeners) listener()
+  }
+}
+
+/**
+ * usePluginReadyEpoch watches the WebDocument worker status for the plugin.
+ * It returns null while no worker of the plugin is ready, and otherwise a
+ * counter that increases each time one of its workers becomes ready, so a
+ * consumer can act once per ready transition. Status snapshots that repeat
+ * an already ready worker keep the same value.
+ */
+function usePluginReadyEpoch(pluginId: string | null): number | null {
+  const bldrContext = useBldrContext()
+  const webDocument = bldrContext?.webDocument
+  const store = useMemo(
+    () => new PluginReadyStore(webDocument, pluginId),
+    [webDocument, pluginId],
+  )
+  return useSyncExternalStore(store.subscribe, store.getSnapshot)
+}
+
 function SpacewaveRuntimeRoot({
   resourceClient,
+  pluginReadyEpoch,
   rootAtom,
   children,
 }: {
   resourceClient: ResourceClient | null
+  pluginReadyEpoch: number | null
   rootAtom?: Atom<StateType>
   children: ReactNode | ((ctx: SpacewaveRuntimeContext) => ReactNode)
 }) {
   const rootResource = useRootResourceWithClient(resourceClient)
+
+  // Retry a failed root connection once for each time the serving plugin
+  // becomes ready. A slow plugin start can outlast the client's init timeout;
+  // its ready transition is the event that makes a new attempt worthwhile.
+  // Redundant status events keep the epoch, and a loading or connected root
+  // has no error, so neither starts another attempt.
+  const retriedEpochRef = useRef<number | null>(null)
+  const rootFailed = rootResource.error != null
+  const retryRoot = rootResource.retry
+  useEffect(() => {
+    if (!rootFailed || pluginReadyEpoch == null) return
+    if (retriedEpochRef.current === pluginReadyEpoch) return
+    retriedEpochRef.current = pluginReadyEpoch
+    retryRoot()
+  }, [rootFailed, pluginReadyEpoch, retryRoot])
+
   const rootStateAccessor: StateAtomAccessor = useMemo(() => {
     const root = rootResource.value
     if (!root) {
