@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from 'react'
-import { LuArrowLeft, LuGitBranch } from 'react-icons/lu'
+import { LuGitBranch, LuPuzzle } from 'react-icons/lu'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import {
   useResource,
@@ -18,7 +18,7 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
-import { Button } from '@s4wave/web/ui/button.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { Input } from '@s4wave/web/ui/input.js'
 
 import {
@@ -26,6 +26,7 @@ import {
   type PluginRepository,
 } from './plugin-repositories.js'
 import { PluginRepositorySheet } from './PluginRepositorySheet.js'
+import { SettingsCard, SettingsPage, SettingsSection } from './SettingsPage.js'
 
 // BUILD_MILLI_CPU specifies the one core a build asks its Worker for, and
 // BUILD_MEMORY_BYTES specifies the 2 GiB of memory.
@@ -65,33 +66,19 @@ export function PluginRepositoriesPage() {
   const loadError = spaceResource.error ?? inventory.error
 
   return (
-    <div className="bg-background-landing flex flex-1 flex-col overflow-y-auto p-6 md:p-10">
-      <div className="mx-auto w-full max-w-lg">
-        <button
-          type="button"
-          onClick={() => navigate({ path: '../../' })}
-          className="text-foreground-alt hover:text-foreground mb-6 flex items-center gap-1.5 text-sm transition-colors"
-        >
-          <LuArrowLeft className="size-4" />
-          Back to dashboard
-        </button>
-
-        <div className="mb-6">
-          <h1 className="text-foreground text-lg font-semibold tracking-wide">
-            Plugins
-          </h1>
-          <p className="text-foreground-alt mt-1 text-sm">
-            Add a plugin from GitHub. Spacewave stores its newest commit in your
-            developer Space and keeps it pinned until you update.
-          </p>
-        </div>
-
-        <div className="border-foreground/20 bg-background-get-started space-y-4 rounded-lg border p-6 shadow-lg backdrop-blur-sm">
-          {loadError && (
-            <p role="alert" className="text-destructive text-xs">
-              {loadError.message}
-            </p>
-          )}
+    <SettingsPage
+      icon={<LuPuzzle />}
+      title="Plugins"
+      description="Spacewave pins each repository's commit until you update it."
+      onBack={() => navigate({ path: '../../' })}
+    >
+      {loadError && (
+        <p role="alert" className="text-destructive text-xs">
+          {loadError.message}
+        </p>
+      )}
+      <SettingsSection title="Add from GitHub">
+        <div className="border-foreground/6 bg-background-card/30 space-y-3 rounded-lg border px-3.5 py-3">
           {inventory.value && devices.length === 0 && (
             <p className="text-foreground-alt text-xs">
               Fetching needs a desktop or command-line Device linked to your
@@ -116,8 +103,12 @@ export function PluginRepositoriesPage() {
               {message}
             </p>
           )}
-          {repositories.length > 0 && (
-            <ul className="divide-foreground/10 divide-y">
+        </div>
+      </SettingsSection>
+      {repositories.length > 0 && (
+        <SettingsSection title="Repositories">
+          <SettingsCard>
+            <ul className="divide-foreground/6 divide-y">
               {repositories.map((repo) => (
                 <PluginRepositoryRow
                   key={repo.name}
@@ -128,9 +119,9 @@ export function PluginRepositoriesPage() {
                 />
               ))}
             </ul>
-          )}
-        </div>
-      </div>
+          </SettingsCard>
+        </SettingsSection>
+      )}
       <ReviewSheet
         review={review}
         repositories={repositories}
@@ -138,7 +129,7 @@ export function PluginRepositoriesPage() {
         busy={!canFetch}
         onBuild={(reviewed) => void jobs.buildRepository(reviewed)}
       />
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -392,16 +383,15 @@ function AddRepositoryForm({
 
   return (
     <form
-      className="space-y-1"
       onSubmit={(event) => {
         event.preventDefault()
         if (!disabled && trimmed !== '') onAdd(trimmed)
       }}
     >
-      <label htmlFor={id} className="text-xs">
-        Add from GitHub
+      <label htmlFor={id} className="sr-only">
+        Repository
       </label>
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
         <Input
           id={id}
           value={repository}
@@ -409,9 +399,14 @@ function AddRepositoryForm({
           placeholder="owner/repo"
           disabled={busy}
         />
-        <Button type="submit" size="sm" disabled={disabled || trimmed === ''}>
+        <DashboardButton
+          type="submit"
+          variant="primary"
+          icon={null}
+          disabled={disabled || trimmed === ''}
+        >
           Add
-        </Button>
+        </DashboardButton>
       </div>
     </form>
   )
@@ -433,12 +428,12 @@ function DeviceSelect({
 
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="text-xs">
+      <label htmlFor={id} className="text-foreground-alt text-xs">
         Device
       </label>
       <select
         id={id}
-        className="border-foreground/10 bg-background w-full rounded-md border p-2 text-xs"
+        className="border-foreground/10 bg-background/20 focus-visible:ring-brand h-7 w-full rounded-md border px-2 font-mono text-xs focus-visible:ring-2 focus-visible:outline-none"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
@@ -477,23 +472,26 @@ function PluginRepositoryRow({
   const update = fetchedCommit !== '' && fetchedCommit !== pinnedCommit
 
   return (
-    <li className="flex items-center gap-3 py-3">
-      <LuGitBranch className="text-foreground-alt size-4 shrink-0" />
+    <li className="flex items-center gap-3 px-3.5 py-3">
+      <LuGitBranch
+        aria-hidden="true"
+        className="text-foreground-alt size-4 shrink-0"
+      />
       <div className="min-w-0 flex-1">
-        <p className="text-foreground truncate text-sm font-medium">{name}</p>
-        <p className="text-foreground-alt text-xs">
+        <p className="text-foreground truncate text-xs font-medium">{name}</p>
+        <p className="text-foreground-alt/70 text-xs">
           Pinned at {shortCommit(pinnedCommit)}
           {update
             ? ` · Update available: ${shortCommit(fetchedCommit)}`
             : ' · Up to date'}
         </p>
       </div>
-      <Button size="sm" variant="ghost" disabled={disabled} onClick={onCheck}>
+      <DashboardButton icon={null} disabled={disabled} onClick={onCheck}>
         Check for updates
-      </Button>
-      <Button size="sm" variant="ghost" disabled={disabled} onClick={onReview}>
+      </DashboardButton>
+      <DashboardButton icon={null} disabled={disabled} onClick={onReview}>
         Review
-      </Button>
+      </DashboardButton>
     </li>
   )
 }

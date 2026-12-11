@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
 import {
-  LuArrowLeft,
   LuArrowRight,
   LuCheck,
   LuCopy,
@@ -12,6 +11,7 @@ import {
 } from 'react-icons/lu'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
 import {
@@ -27,6 +27,8 @@ import { TransferPhase } from '@s4wave/core/provider/transfer/transfer.pb.js'
 import type { SpaceSoListEntry } from '@s4wave/core/space/space.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
+
+import { SettingsPage } from './SettingsPage.js'
 
 // WizardStep defines the steps in the transfer wizard.
 type WizardStep = 'select' | 'inventory' | 'progress' | 'complete'
@@ -246,31 +248,16 @@ function TransferWizardSteps({
   const { shownStep, shownError } = resolveShownStep(step, error, transferState)
 
   return (
-    <div className="bg-background-landing flex flex-1 flex-col overflow-y-auto p-6 md:p-10">
-      <div className="mx-auto w-full max-w-lg">
-        <button
-          type="button"
-          onClick={
-            shownStep === 'select' ? handleBack : () => setStep('select')
-          }
-          disabled={shownStep === 'progress' || shownStep === 'complete'}
-          className="text-foreground-alt hover:text-foreground mb-6 flex items-center gap-1.5 text-sm transition-colors disabled:opacity-50"
-        >
-          <LuArrowLeft className="size-4" />
-          {shownStep === 'select' ? 'Back to dashboard' : 'Back'}
-        </button>
-
-        <div className="mb-6">
-          <h1 className="text-foreground text-lg font-semibold tracking-wide">
-            Transfer Sessions
-          </h1>
-          <p className="text-foreground-alt mt-1 text-sm">
-            {stepDescription(shownStep)}
-          </p>
-        </div>
-
-        <div className="border-foreground/20 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
-          <div className="space-y-4 p-6">
+    <SettingsPage
+      icon={<LuMoveRight />}
+      title="Transfer sessions"
+      description={stepDescription(shownStep)}
+      onBack={shownStep === 'select' ? handleBack : () => setStep('select')}
+      backDisabled={shownStep === 'progress' || shownStep === 'complete'}
+    >
+      <div>
+        <div className="border-foreground/6 bg-background-card/30 overflow-hidden rounded-lg border">
+          <div className="space-y-4 px-3.5 py-4">
             <WizardBody
               step={shownStep}
               draft={draft}
@@ -283,7 +270,7 @@ function TransferWizardSteps({
             />
           </div>
 
-          <div className="border-foreground/10 flex justify-end gap-2 border-t p-4">
+          <div className="border-foreground/6 flex justify-end gap-1.5 border-t px-3.5 py-2.5">
             <WizardAction
               step={shownStep}
               canProceed={
@@ -301,10 +288,12 @@ function TransferWizardSteps({
         </div>
 
         {shownError && shownStep !== 'progress' && (
-          <p className="text-destructive mt-3 text-sm">{shownError}</p>
+          <p role="alert" className="text-destructive mt-3 text-xs">
+            {shownError}
+          </p>
         )}
       </div>
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -400,22 +389,15 @@ function WizardBody({
 function stepDescription(step: WizardStep): string {
   switch (step) {
     case 'select':
-      return 'Choose source and target sessions.'
+      return 'Move Spaces from one session to another.'
     case 'inventory':
-      return 'Review spaces to transfer.'
+      return 'Choose the Spaces to move.'
     case 'progress':
       return 'Transfer in progress…'
     case 'complete':
-      return 'Transfer complete.'
+      return 'Done.'
   }
 }
-
-const wizardPrimaryActionClass = cn(
-  'flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium transition-all',
-  'bg-brand/10 text-brand border-brand/30 border',
-  'hover:bg-brand/20',
-  'disabled:cursor-not-allowed disabled:opacity-50',
-)
 
 // WizardAction renders the footer button for a wizard step.
 function WizardAction({
@@ -438,53 +420,46 @@ function WizardAction({
   switch (step) {
     case 'select':
       return (
-        <button
-          type="button"
+        <DashboardButton
+          variant="primary"
+          icon={null}
           onClick={onNext}
           disabled={!canProceed}
-          className={wizardPrimaryActionClass}
         >
           Next
           <LuArrowRight className="size-3.5" />
-        </button>
+        </DashboardButton>
       )
     case 'inventory':
       return (
-        <button
-          type="button"
+        <DashboardButton
+          variant="primary"
+          icon={<LuMerge className="size-3.5" />}
           onClick={onStart}
           disabled={!hasSelection}
-          className={wizardPrimaryActionClass}
         >
-          <LuMerge className="size-3.5" />
-          Start Transfer
-        </button>
+          Start transfer
+        </DashboardButton>
       )
     case 'progress':
       return (
-        <button
-          type="button"
+        <DashboardButton
+          variant="destructive"
+          icon={<LuX className="size-3.5" />}
           onClick={onCancel}
-          className={cn(
-            'flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium transition-all',
-            'text-destructive border-destructive/30 border',
-            'hover:bg-destructive/10',
-          )}
         >
-          <LuX className="size-3.5" />
           Cancel
-        </button>
+        </DashboardButton>
       )
     case 'complete':
       return (
-        <button
-          type="button"
+        <DashboardButton
+          variant="primary"
+          icon={<LuCheck className="size-3.5" />}
           onClick={onComplete}
-          className={wizardPrimaryActionClass}
         >
-          <LuCheck className="size-3.5" />
-          Go to Session
-        </button>
+          Go to session
+        </DashboardButton>
       )
   }
 }
@@ -607,7 +582,7 @@ function InventoryStep({
 
   if (spaces.length === 0) {
     return (
-      <p className="text-foreground-alt py-4 text-center text-sm">
+      <p className="text-foreground-alt py-4 text-center text-xs">
         No spaces found on the source session.
       </p>
     )
@@ -632,18 +607,18 @@ function InventoryStep({
               type="button"
               onClick={() => onToggle(id)}
               className={cn(
-                'border-foreground/10 flex w-full items-center gap-3 rounded-md border p-2.5 text-left transition-colors',
+                'border-foreground/8 flex w-full items-center gap-2.5 rounded-md border px-3 py-2 text-left transition-colors',
                 checked ? 'bg-brand/5' : 'bg-background/20 opacity-60',
               )}
             >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded">
+              <div className="flex size-5 shrink-0 items-center justify-center">
                 {checked ? (
-                  <LuSquareCheck className="text-brand size-5" />
+                  <LuSquareCheck className="text-brand size-4" />
                 ) : (
-                  <LuSquare className="text-foreground-alt size-5" />
+                  <LuSquare className="text-foreground-alt size-4" />
                 )}
               </div>
-              <p className="text-foreground text-sm">{name}</p>
+              <p className="text-foreground text-xs">{name}</p>
             </button>
           )
         })}
@@ -727,7 +702,7 @@ function ProgressStep({
           phase === TransferPhase.TransferPhase_NOT_MOVED) && (
           <LuX className="text-destructive size-4" />
         )}
-        <p className="text-foreground text-sm font-medium">
+        <p className="text-foreground text-xs font-medium">
           {phase === TransferPhase.TransferPhase_NOT_MOVED
             ? `Finished, ${notMoved} not moved`
             : phaseLabel(phase)}
@@ -767,7 +742,7 @@ function ProgressStep({
         </div>
       )}
 
-      {error && <p className="text-destructive mt-3 text-sm">{error}</p>}
+      {error && <p className="text-destructive mt-3 text-xs">{error}</p>}
     </div>
   )
 }
@@ -776,13 +751,12 @@ function ProgressStep({
 function CompleteStep({ spaceCount }: { spaceCount: number }) {
   return (
     <div className="flex flex-col items-center py-6">
-      <div className="bg-brand/10 mb-4 flex size-12 items-center justify-center rounded-full">
-        <LuCheck className="text-brand size-6" />
+      <div className="bg-brand/10 mb-3 flex size-7 items-center justify-center rounded-md">
+        <LuCheck className="text-brand size-4" />
       </div>
-      <p className="text-foreground text-sm font-medium">Transfer complete</p>
+      <p className="text-foreground text-xs font-medium">Transfer complete</p>
       <p className="text-foreground-alt mt-1 text-xs">
-        {spaceCount} space{spaceCount !== 1 ? 's' : ''} transferred
-        successfully.
+        {spaceCount} {spaceCount !== 1 ? 'Spaces' : 'Space'} moved.
       </p>
     </div>
   )

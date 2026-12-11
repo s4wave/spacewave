@@ -1,11 +1,12 @@
 import { useCallback } from 'react'
-import { LuArrowLeft, LuCpu } from 'react-icons/lu'
+import { LuCpu, LuHardDrive } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
+
+import { SettingsCard, SettingsPage } from './SettingsPage.js'
 
 // MigrationPage renders a placeholder settings page for provider migration.
 // The page shows the current provider type and a coming-soon message.
@@ -22,58 +23,29 @@ export function MigrationPage() {
   }, [navigate])
 
   return (
-    <div className="bg-background-landing flex flex-1 flex-col overflow-y-auto p-6 md:p-10">
-      <div className="mx-auto w-full max-w-lg">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="text-foreground-alt hover:text-foreground mb-6 flex items-center gap-1.5 text-sm transition-colors"
-        >
-          <LuArrowLeft className="size-4" />
-          Back to dashboard
-        </button>
-
-        <div className="mb-6">
-          <h1 className="text-foreground text-lg font-semibold tracking-wide">
-            Provider Migration
-          </h1>
-          <p className="text-foreground-alt mt-1 text-sm">
-            Manage your data storage provider.
-          </p>
-        </div>
-
-        <div className="border-foreground/20 bg-background-get-started overflow-hidden rounded-lg border shadow-lg backdrop-blur-sm">
-          <div className="space-y-4 p-6">
-            <div className="flex items-center gap-3">
-              <div className="bg-foreground/5 flex size-10 shrink-0 items-center justify-center rounded-lg">
-                <LuCpu className="text-foreground-alt size-5" />
-              </div>
-              <div>
-                <p className="text-foreground text-sm font-medium">
-                  Current provider
-                </p>
-                <p className="text-foreground-alt text-xs">
-                  {isLocal ? 'Local (browser storage)' : 'Spacewave Cloud'}
-                </p>
-              </div>
-            </div>
-
-            <div
-              className={cn(
-                'border-foreground/10 rounded-md border p-4 text-center',
-              )}
-            >
-              <p className="text-foreground-alt text-sm">
-                Provider migration is coming soon.
-              </p>
-              <p className="text-foreground-alt/60 mt-1 text-xs">
-                You will be able to switch between Local and Spacewave Cloud
-                providers here.
-              </p>
-            </div>
+    <SettingsPage
+      icon={<LuHardDrive />}
+      title="Provider migration"
+      onBack={handleBack}
+    >
+      <SettingsCard>
+        <div className="flex items-center gap-3 px-3.5 py-3">
+          <div className="bg-foreground/5 flex size-7 shrink-0 items-center justify-center rounded-md">
+            <LuCpu className="text-foreground-alt size-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-foreground text-xs font-medium">
+              Current provider
+            </p>
+            <p className="text-foreground-alt text-xs">
+              {isLocal ? 'Local (browser storage)' : 'Spacewave Cloud'}
+            </p>
           </div>
         </div>
-      </div>
-    </div>
+        <p className="text-foreground-alt px-3.5 py-3 text-xs">
+          Switching between Local and Spacewave Cloud is coming soon.
+        </p>
+      </SettingsCard>
+    </SettingsPage>
   )
 }

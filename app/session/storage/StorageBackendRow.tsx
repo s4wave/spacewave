@@ -100,24 +100,16 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
   }, [confirmRemove, id, run, session])
 
   return (
-    <div
-      className="py-3 first:pt-0 last:pb-0"
-      data-testid="storage-backend-row"
-    >
+    <div className="px-3.5 py-3" data-testid="storage-backend-row">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="text-foreground truncate text-xs font-medium">
-              {name}
-            </h3>
-            {isDefault && (
-              <span className="bg-brand/15 text-brand rounded px-1.5 py-0.5 text-xs">
-                New Spaces
-              </span>
-            )}
-          </div>
+          <h3 className="text-foreground truncate text-xs font-medium">
+            {name}
+          </h3>
           <p className="text-foreground-alt/60 mt-0.5 truncate text-xs">
-            {formatStorageLocation(backend?.s3)}
+            {isDefault
+              ? `Default for new Spaces · ${formatStorageLocation(backend?.s3)}`
+              : formatStorageLocation(backend?.s3)}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -175,10 +167,10 @@ export function StorageBackendRow({ info, isDefault }: StorageBackendRowProps) {
       {placed.length === 0 ? (
         <p className="text-foreground-alt/60 mt-2 text-xs">No Spaces yet.</p>
       ) : (
-        <ul className="mt-2 space-y-2">
+        <ul className="border-foreground/6 mt-3 space-y-2 border-t pt-3">
           {placed.map((space) => (
             <li key={space.spaceId}>
-              <div className="text-foreground text-xs">
+              <div className="text-foreground truncate text-xs">
                 {space.name || space.spaceId}
               </div>
               <SpaceUploadStatus

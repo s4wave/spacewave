@@ -4,7 +4,7 @@ import type {
   Plugin,
 } from '@go/github.com/s4wave/spacewave/bldr/project/validate/validate.pb.js'
 import type { ValidatePluginRepositoryResponse } from '@s4wave/sdk/space/space.pb.js'
-import { Button } from '@s4wave/web/ui/button.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   Sheet,
   SheetContent,
@@ -61,7 +61,7 @@ export function PluginRepositorySheet({
             Commit {commit.slice(0, 7)}. Nothing from this repository has run.
           </SheetDescription>
         </SheetHeader>
-        <div className="space-y-4 px-4 text-sm">
+        <div className="space-y-5 px-4 text-xs">
           {stale && (
             <p role="alert" className="text-destructive text-xs">
               The repository has moved to another commit. Review it again.
@@ -69,7 +69,7 @@ export function PluginRepositorySheet({
           )}
           {refusals.length > 0 ? (
             <section role="alert" aria-label="Refused">
-              <h3 className="text-destructive font-medium">
+              <h3 className="text-destructive text-xs font-medium">
                 Spacewave will not build this repository
               </h3>
               <ul className="text-foreground-alt mt-1 list-disc space-y-1 pl-4 text-xs">
@@ -81,21 +81,23 @@ export function PluginRepositorySheet({
           ) : (
             <>
               <section aria-label="Plugins">
-                <h3 className="font-medium">Plugins</h3>
-                <ul className="mt-1 space-y-2">
+                <h3 className="text-foreground text-xs font-medium">Plugins</h3>
+                <ul className="border-foreground/6 bg-background-card/30 divide-foreground/6 mt-2 divide-y rounded-lg border">
                   {plugins.map((plugin) => (
                     <PluginItem key={plugin.manifestId} plugin={plugin} />
                   ))}
                 </ul>
               </section>
               <section aria-label="Dependencies">
-                <h3 className="font-medium">Dependencies</h3>
+                <h3 className="text-foreground text-xs font-medium">
+                  Dependencies
+                </h3>
                 <p className="text-foreground-alt mt-1 text-xs">
                   {dependencySummary(direct, dependencies.length)}
                 </p>
               </section>
               <section aria-label="Target">
-                <h3 className="font-medium">Target</h3>
+                <h3 className="text-foreground text-xs font-medium">Target</h3>
                 <p className="text-foreground-alt mt-1 text-xs">
                   Builds on {device} into your developer Space, at this commit
                   only.
@@ -105,13 +107,18 @@ export function PluginRepositorySheet({
           )}
         </div>
         <SheetFooter className="flex-row justify-end">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <DashboardButton icon={null} onClick={onClose}>
             Cancel
-          </Button>
+          </DashboardButton>
           {refusals.length === 0 && (
-            <Button size="sm" disabled={!canBuild} onClick={onConfirm}>
+            <DashboardButton
+              variant="primary"
+              icon={null}
+              disabled={!canBuild}
+              onClick={onConfirm}
+            >
               Build
-            </Button>
+            </DashboardButton>
           )}
         </SheetFooter>
       </SheetContent>
@@ -122,12 +129,14 @@ export function PluginRepositorySheet({
 /** PluginItem lists one declared plugin and its modules. */
 function PluginItem({ plugin }: { plugin: Plugin }) {
   return (
-    <li>
-      <p className="text-foreground">{plugin.manifestId}</p>
+    <li className="px-3.5 py-3">
+      <p className="text-foreground font-mono text-xs">{plugin.manifestId}</p>
       {plugin.description && (
-        <p className="text-foreground-alt text-xs">{plugin.description}</p>
+        <p className="text-foreground-alt mt-0.5 text-xs">
+          {plugin.description}
+        </p>
       )}
-      <ul className="text-foreground-alt text-xs">
+      <ul className="text-foreground-alt/70 mt-1 font-mono text-xs">
         {(plugin.modules ?? []).map((module) => (
           <li key={module.path}>
             {moduleKinds[module.kind ?? 0] ?? 'Module'}: {module.path}

@@ -9,7 +9,6 @@ import {
 import { isDesktop } from '@aptre/bldr'
 import { useBldrContext } from '@aptre/bldr-react'
 import {
-  LuArrowLeft,
   LuArrowUpRight,
   LuDownload,
   LuCircle,
@@ -46,7 +45,7 @@ import { useRootResourceWithClient } from '@s4wave/web/hooks/useRootResource.js'
 import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
 import { useNavigate } from '@s4wave/web/router/router.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
-import { Button } from '@s4wave/web/ui/button.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -55,6 +54,7 @@ import {
   buildSpacewaveCommand,
   type CommandOptions,
 } from './command-line-commands.js'
+import { SettingsCard, SettingsPage, SettingsSection } from './SettingsPage.js'
 
 // CommandLineSetupPage launches the session CLI and offers desktop installation.
 export function CommandLineSetupPage() {
@@ -102,82 +102,54 @@ export function CommandLineSetupPage() {
   )
 
   return (
-    <div className="bg-background-landing @container flex min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-5 py-6 @lg:px-10 @lg:py-8">
-        <button
-          type="button"
-          onClick={handleBack}
-          className="text-foreground-alt hover:text-foreground focus-visible:ring-brand mb-6 inline-flex min-h-9 items-center gap-1.5 rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <LuArrowLeft aria-hidden="true" className="size-4" />
-          Back to dashboard
-        </button>
-
-        <header className="mb-7">
-          <h1 className="text-foreground text-lg font-semibold">
-            Command Line
-          </h1>
-          <p className="text-foreground-alt mt-1 text-sm">
-            Work with your spaces from the Spacewave CLI.
-          </p>
-        </header>
-
-        <InAppTerminalLauncher onOpen={handleOpenTerminal} />
-
-        <div className="border-foreground/10 mt-8 space-y-4 border-t pt-6">
-          <InstallGuidanceSection />
-          {isDesktop && (
-            <DesktopCLIInstallCard
-              state={cliInstall.value?.state}
-              loading={cliInstall.loading}
-              error={cliInstall.error}
-              onInvokeAction={handleCLIInstallAction}
-            />
-          )}
-          {isDesktop && <ListenerStatusChip />}
-          {isDesktop && <WalkthroughSection opts={opts} />}
-          {isDesktop && <MoreCommandsSection opts={opts} />}
+    <SettingsPage
+      icon={<LuTerminal />}
+      title="Command Line"
+      onBack={handleBack}
+    >
+      <InAppTerminalLauncher onOpen={handleOpenTerminal} />
+      <InstallGuidanceSection />
+      {isDesktop && (
+        <div className="space-y-3">
+          <DesktopCLIInstallCard
+            state={cliInstall.value?.state}
+            loading={cliInstall.loading}
+            error={cliInstall.error}
+            onInvokeAction={handleCLIInstallAction}
+          />
+          <ListenerStatusChip />
         </div>
-      </div>
-    </div>
+      )}
+      {isDesktop && <WalkthroughSection opts={opts} />}
+      {isDesktop && <MoreCommandsSection opts={opts} />}
+    </SettingsPage>
   )
 }
 
 // InAppTerminalLauncher introduces the built-in CLI and its first commands.
 function InAppTerminalLauncher({ onOpen }: { onOpen: () => void }) {
   return (
-    <section aria-labelledby="built-in-cli-title">
-      <div className="flex flex-col items-start gap-4 @lg:flex-row @lg:justify-between">
-        <div className="min-w-0">
-          <h2
-            id="built-in-cli-title"
-            className="text-foreground text-sm font-semibold"
-          >
-            Built-in terminal
-          </h2>
-          <p className="text-foreground-alt mt-1 max-w-md text-sm leading-relaxed">
-            Open a new shell tab with the Spacewave CLI, connected to this
-            session. No installation needed.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="brandOutline"
+    <SettingsSection
+      title="Built-in terminal"
+      description="Open a new shell tab with the Spacewave CLI, connected to this session. No installation needed."
+      action={
+        <DashboardButton
+          variant="primary"
+          icon={<LuTerminal aria-hidden="true" className="size-3.5" />}
           onClick={onOpen}
           className="shrink-0"
         >
-          <LuTerminal aria-hidden="true" />
           Open terminal
-        </Button>
-      </div>
-
-      <div className="border-foreground/10 mt-5 overflow-hidden rounded-md border">
-        <div className="bg-foreground/3 text-foreground-alt border-foreground/10 border-b px-4 py-2 text-xs">
+        </DashboardButton>
+      }
+    >
+      <SettingsCard className="overflow-hidden">
+        <div className="text-foreground-alt px-3.5 py-2 text-xs">
           Try these at the{' '}
           <code className="text-foreground font-mono">spacewave&gt;</code>{' '}
           prompt
         </div>
-        <dl className="divide-foreground/8 divide-y">
+        <dl className="divide-foreground/6 divide-y">
           {[
             ['help', 'Explore available commands'],
             ['status', 'Check the current session'],
@@ -185,20 +157,20 @@ function InAppTerminalLauncher({ onOpen }: { onOpen: () => void }) {
           ].map(([command, description]) => (
             <div
               key={command}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5"
+              className="flex items-center gap-x-3 px-3.5 py-2"
             >
-              <dt className="text-foreground w-24 font-mono text-sm">
+              <dt className="text-foreground w-24 shrink-0 font-mono text-xs">
                 {command}
               </dt>
-              <dd className="text-foreground-alt flex-1 text-sm">
+              <dd className="text-foreground-alt min-w-0 flex-1 truncate text-xs">
                 {description}
               </dd>
               <CopyButton text={command} label={`Copy ${command}`} />
             </div>
           ))}
         </dl>
-      </div>
-    </section>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
@@ -325,7 +297,7 @@ export function DesktopCLIInstallCard({
   const actions = state?.actions ?? []
   const errorMessage = visibleInstallError(state)
   return (
-    <section className="border-foreground/6 bg-background-card/30 rounded-lg border p-4">
+    <section className="border-foreground/6 bg-background-card/30 rounded-lg border px-3.5 py-3">
       <div className="mb-3 flex items-start gap-3">
         <StatusDot tone={presentation.tone} />
         <div className="min-w-0 flex-1">
@@ -345,7 +317,7 @@ export function DesktopCLIInstallCard({
         </p>
       )}
 
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3">
         <SelectedTarget state={state} />
         <ReleaseIdentity state={state} />
       </div>
@@ -357,16 +329,16 @@ export function DesktopCLIInstallCard({
       />
 
       {state?.conflictPath && (
-        <div className="mt-3 rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
+        <div className="border-warning/20 bg-warning/5 mt-3 rounded-md border p-3">
           <p className="text-foreground text-xs font-medium">PATH conflict</p>
-          <code className="text-foreground-alt/90 micro-seven mt-1 block max-w-full truncate font-mono">
+          <code className="text-foreground-alt/90 mt-1 block max-w-full truncate font-mono text-xs">
             {state.conflictPath}
           </code>
         </div>
       )}
 
       {errorMessage && (
-        <p className="text-danger mt-3 text-xs">{errorMessage}</p>
+        <p className="text-destructive mt-3 text-xs">{errorMessage}</p>
       )}
     </section>
   )
@@ -378,10 +350,10 @@ function SelectedTarget({ state }: { state?: DesktopCLIInstallState }) {
 
   return (
     <div className="min-w-0">
-      <p className="text-foreground-alt mb-1 text-xs font-medium uppercase">
+      <p className="text-foreground-alt mb-1 text-xs font-medium">
         Selected target
       </p>
-      <code className="text-foreground-alt/90 bg-foreground/5 micro-seven block max-w-full truncate rounded px-1.5 py-1 font-mono">
+      <code className="text-foreground-alt/90 bg-foreground/5 block max-w-full truncate rounded px-1.5 py-1 font-mono text-xs">
         {selectedTarget?.path || 'Not selected'}
       </code>
       {selectedTarget && (
@@ -397,9 +369,7 @@ function SelectedTarget({ state }: { state?: DesktopCLIInstallState }) {
 function ReleaseIdentity({ state }: { state?: DesktopCLIInstallState }) {
   return (
     <div className="min-w-0">
-      <p className="text-foreground-alt mb-1 text-xs font-medium uppercase">
-        Release identity
-      </p>
+      <p className="text-foreground-alt mb-1 text-xs font-medium">Release</p>
       <p className="text-foreground text-xs">
         {formatCLIIdentity(state?.available) || 'Waiting for release metadata'}
       </p>
@@ -425,7 +395,7 @@ function TargetOptions({
   if (targets.length <= 1) return null
   return (
     <div className="border-foreground/10 mt-3 border-t pt-3">
-      <p className="text-foreground-alt mb-2 text-xs font-medium uppercase">
+      <p className="text-foreground-alt mb-2 text-xs font-medium">
         Install target
       </p>
       <div className="grid gap-2">
@@ -446,19 +416,19 @@ function TargetOptions({
               aria-label={`Use ${target.label || target.path || target.id}`}
               onClick={() => action && void onInvokeAction?.(action)}
               className={cn(
-                'border-foreground/10 bg-foreground/[0.02] text-left transition-colors',
-                'hover:border-foreground/20 hover:bg-foreground/5 rounded-md border px-3 py-2',
+                'border-foreground/10 bg-background/20 text-left transition-colors',
+                'hover:border-foreground/20 rounded-md border px-3 py-2',
                 'disabled:cursor-not-allowed disabled:opacity-70',
-                selected && 'border-brand/40 bg-brand/10',
+                selected && 'border-brand/30 bg-brand/5',
               )}
             >
               <span className="text-foreground block text-xs font-medium">
                 {target.label || target.id || 'Target'}
               </span>
-              <code className="text-foreground-alt/90 micro-compact mt-1 block truncate font-mono">
+              <code className="text-foreground-alt/90 mt-1 block truncate font-mono text-xs">
                 {target.path}
               </code>
-              <span className="text-foreground-alt micro-compact mt-1 block">
+              <span className="text-foreground-alt mt-1 block text-xs">
                 {describeTarget(target)}
               </span>
             </button>
@@ -510,7 +480,7 @@ function ActionButtons({
             title={action.label || action.id}
             aria-label={action.label || action.id}
             onClick={() => void onInvokeAction?.(action)}
-            className="border-foreground/10 text-foreground-alt hover:text-foreground hover:bg-foreground/5 disabled:text-foreground-alt/30 flex size-7 items-center justify-center rounded-md border transition-colors disabled:cursor-not-allowed"
+            className="border-foreground/8 text-foreground-alt hover:text-foreground hover:bg-foreground/5 hover:border-foreground/15 disabled:text-foreground-alt/30 rounded-menu-button flex size-7 items-center justify-center border transition-colors disabled:cursor-not-allowed"
           >
             <Icon className="size-3.5" />
           </button>
@@ -621,19 +591,15 @@ function formatCLIIdentity(
 // the active session (status, whoami, space list).
 export function WalkthroughSection({ opts }: { opts: CommandOptions }) {
   return (
-    <section className="border-foreground/6 bg-background-card/30 rounded-lg border p-4">
-      <h2 className="text-foreground mb-3 text-sm font-semibold tracking-tight">
-        Try it out
-      </h2>
-      <p className="text-foreground-alt mb-4 text-xs">
-        Run these three commands in a terminal to confirm the CLI is talking to
-        this session.
-      </p>
-      <ol className="space-y-3">
+    <SettingsSection
+      title="Try it out"
+      description="Run these in your terminal to confirm the CLI reaches this session."
+    >
+      <ol className="border-foreground/6 bg-background-card/30 space-y-3 rounded-lg border px-3.5 py-3">
         <CommandStep
           index={1}
           command={buildSpacewaveCommand('status', opts)}
-          explanation="Proves the CLI reached the desktop app session and reports socket, lock, and space count."
+          explanation="Reports the socket, lock state, and Space count of this session."
         />
         <CommandStep
           index={2}
@@ -646,7 +612,7 @@ export function WalkthroughSection({ opts }: { opts: CommandOptions }) {
           explanation="Lists the spaces visible to this session."
         />
       </ol>
-    </section>
+    </SettingsSection>
   )
 }
 
@@ -656,35 +622,33 @@ function InstallGuidanceSection() {
   const cliInstallHref = useStaticHref('/docs/users/cli/install')
 
   return (
-    <section aria-labelledby="desktop-cli-title">
-      <h2
-        id="desktop-cli-title"
-        className="text-foreground text-sm font-semibold"
-      >
-        Use your own terminal
-      </h2>
-      <p className="text-foreground-alt mt-1 text-sm leading-relaxed">
-        Install the desktop CLI to run{' '}
-        <code className="font-mono">spacewave</code> commands from your
-        computer’s shell. It connects to the Spacewave desktop app.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+    <SettingsSection
+      title="Use your own terminal"
+      description={
+        <>
+          Install the desktop CLI to run{' '}
+          <code className="font-mono">spacewave</code> commands from your
+          computer’s shell. It connects to the Spacewave desktop app.
+        </>
+      }
+    >
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
         <a
           href={cliDownloadHref}
-          className="text-foreground hover:text-brand focus-visible:ring-brand inline-flex min-h-9 items-center gap-1.5 rounded focus-visible:ring-2 focus-visible:outline-none"
+          className="text-foreground hover:text-brand focus-visible:ring-brand inline-flex min-h-7 items-center gap-1.5 rounded transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
-          <LuDownload aria-hidden="true" className="size-4" />
+          <LuDownload aria-hidden="true" className="size-3.5" />
           Download the spacewave CLI
         </a>
         <a
           href={cliInstallHref}
-          className="text-foreground-alt hover:text-foreground focus-visible:ring-brand inline-flex min-h-9 items-center gap-1 rounded focus-visible:ring-2 focus-visible:outline-none"
+          className="text-foreground-alt hover:text-foreground focus-visible:ring-brand inline-flex min-h-7 items-center gap-1 rounded transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
           Install and quickstart guide
           <LuArrowUpRight aria-hidden="true" className="size-3.5" />
         </a>
       </div>
-    </section>
+    </SettingsSection>
   )
 }
 
@@ -792,7 +756,7 @@ function ListenerStatusChip() {
 
   if (!isDesktop) {
     return (
-      <div className="border-foreground/10 bg-background-card/30 flex items-center gap-3 rounded-md border p-3">
+      <div className="border-foreground/6 bg-background-card/30 flex items-center gap-3 rounded-lg border px-3.5 py-3">
         <StatusDot tone="muted" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-foreground text-xs font-medium">
@@ -812,7 +776,7 @@ function ListenerStatusChip() {
   let socketRow: ReactNode
   if (status?.socketPath) {
     socketRow = (
-      <code className="text-foreground-alt/80 bg-foreground/5 micro-label w-fit max-w-full truncate rounded px-1.5 py-0.5 font-mono">
+      <code className="text-foreground-alt/80 bg-foreground/5 w-fit max-w-full truncate rounded px-1.5 py-0.5 font-mono text-xs">
         {status.socketPath}
       </code>
     )
@@ -827,7 +791,7 @@ function ListenerStatusChip() {
   return (
     <div
       className={cn(
-        'border-foreground/10 bg-background-card/30 flex flex-wrap items-center gap-3 rounded-md border p-3',
+        'border-foreground/6 bg-background-card/30 flex flex-wrap items-center gap-3 rounded-lg border px-3.5 py-3',
       )}
     >
       <StatusDot tone={tone} />
@@ -837,7 +801,7 @@ function ListenerStatusChip() {
             {label}
           </span>
           {listening && (
-            <span className="text-foreground-alt micro-label inline-flex items-center gap-1">
+            <span className="text-foreground-alt inline-flex items-center gap-1 text-xs">
               <LuUsers className="size-3" />
               {status?.connectedClients ?? 0} connected
             </span>
@@ -845,7 +809,7 @@ function ListenerStatusChip() {
         </div>
         {socketRow}
         {handoff.active && (
-          <span className="text-foreground-alt micro-seven">
+          <span className="text-foreground-alt text-xs">
             Runtime is handed off to{' '}
             {handoff.requesterName || 'spacewave serve'}. Reclaim it from the
             banner above to resume listening.
@@ -878,13 +842,13 @@ function StatusDot({
 }) {
   const cls =
     tone === 'ready'
-      ? 'text-emerald-500'
+      ? 'text-success'
       : tone === 'active'
         ? 'text-brand'
         : tone === 'error'
-          ? 'text-danger'
+          ? 'text-destructive'
           : tone === 'warning'
-            ? 'text-amber-500'
+            ? 'text-warning'
             : 'text-foreground-alt/40'
   return (
     <LuCircle

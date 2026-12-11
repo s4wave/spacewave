@@ -36,13 +36,13 @@ export function StorageHealthSection({
       open={open}
       onOpenChange={onOpenChange}
     >
-      <StorageHealth
-        mode="settings"
-        onOpenRecovery={handleOpenRecovery}
-        onLinkDevice={handleLinkDevice}
-        onUseCloud={handleUseCloud}
-      />
-      <div className="mt-4">
+      <div className="space-y-6">
+        <StorageHealth
+          mode="settings"
+          onOpenRecovery={handleOpenRecovery}
+          onLinkDevice={handleLinkDevice}
+          onUseCloud={handleUseCloud}
+        />
         <StorageBackendsSection />
       </div>
     </CollapsibleSection>

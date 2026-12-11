@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { LuPlus } from 'react-icons/lu'
 
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/app/session/settings/SettingsPage.js'
 
 import { AddStorageDialog } from './AddStorageDialog.js'
 import { StorageBackendRow } from './StorageBackendRow.js'
@@ -25,56 +28,47 @@ export function StorageBackendsSection() {
     ''
 
   return (
-    <section
-      aria-labelledby="storage-backends-title"
-      data-testid="storage-backends"
-    >
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <div>
-          <h2
-            id="storage-backends-title"
-            className="text-foreground text-xs font-medium"
+    <div data-testid="storage-backends">
+      <SettingsSection
+        title="Your buckets"
+        description={
+          defaultName
+            ? `New Spaces store their data in ${defaultName}.`
+            : "New Spaces store their data in the account's own storage."
+        }
+        action={
+          <DashboardButton
+            icon={<LuPlus className="size-3.5" />}
+            onClick={() => setAdding(true)}
+            className="shrink-0"
           >
-            Your buckets
-          </h2>
-          <p className="text-foreground-alt/60 mt-0.5 text-xs">
-            {defaultName
-              ? `New Spaces store their data in ${defaultName}.`
-              : "New Spaces store their data in the account's own storage."}
-          </p>
-        </div>
-        <DashboardButton
-          icon={<LuPlus className="size-3.5" />}
-          onClick={() => setAdding(true)}
-        >
-          Add storage
-        </DashboardButton>
-      </div>
-
-      <InfoCard>
-        {backends.length === 0 ? (
-          <p className="text-foreground-alt/60 text-xs">
-            Add an S3-compatible bucket, such as Amazon S3, Cloudflare R2, or
-            Backblaze B2, to keep Space data in storage you own.
-          </p>
-        ) : (
-          <div className="divide-foreground/8 divide-y">
-            {backends.map((info) => (
+            Add storage
+          </DashboardButton>
+        }
+      >
+        <SettingsCard>
+          {backends.length === 0 ? (
+            <p className="text-foreground-alt/60 px-3.5 py-3 text-xs leading-relaxed">
+              Add an S3-compatible bucket, such as Amazon S3, Cloudflare R2, or
+              Backblaze B2, to keep Space data in storage you own.
+            </p>
+          ) : (
+            backends.map((info) => (
               <StorageBackendRow
                 key={info.backend?.id}
                 info={info}
                 isDefault={info.backend?.id === defaultId}
               />
-            ))}
-          </div>
-        )}
-      </InfoCard>
+            ))
+          )}
+        </SettingsCard>
+      </SettingsSection>
 
       <AddStorageDialog
         open={adding}
         onOpenChange={setAdding}
         firstBackend={backends.length === 0}
       />
-    </section>
+    </div>
   )
 }

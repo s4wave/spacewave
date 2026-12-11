@@ -12,6 +12,14 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   navigateSession: vi.fn(),
   setOpenMenu: vi.fn(),
+  isDesktop: false,
+}))
+
+vi.mock('@aptre/bldr', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@aptre/bldr')>()),
+  get isDesktop() {
+    return mocks.isDesktop
+  },
 }))
 
 vi.mock('./useSystemModel.js', async (importOriginal) => {
@@ -292,6 +300,7 @@ describe('SystemStatusDashboard', () => {
     mocks.navigate.mockReset()
     mocks.navigateSession.mockReset()
     mocks.setOpenMenu.mockReset()
+    mocks.isDesktop = false
   })
 
   it('shows the verdict and a live tile for every subsystem', () => {
@@ -321,6 +330,34 @@ describe('SystemStatusDashboard', () => {
       screen.getByRole('button', { name: /^Sync\b.*Open inspector/ }),
     )
     expect(screen.getByRole('heading', { level: 2, name: 'Sync' })).toBeTruthy()
+  })
+
+  it('reports browser cleanup protection only in the browser', () => {
+    // Render the browser dashboard and read the storage tile.
+    renderDashboard()
+    expect(screen.getByText(/^Cleanup protection:/)).toBeTruthy()
+
+    // Open the storage inspector and find the browser card.
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Storage\b.*Open inspector/ }),
+    )
+    expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
+  })
+
+  it('omits browser storage readings on desktop', () => {
+    // Render the desktop dashboard and read the storage tile.
+    mocks.isDesktop = true
+    renderDashboard()
+    expect(screen.queryByText(/^Cleanup protection:/)).toBeNull()
+
+    // Open the storage inspector without a browser card.
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Storage\b.*Open inspector/ }),
+    )
+    expect(screen.queryByRole('heading', { name: 'This browser' })).toBeNull()
+    expect(
+      screen.getByRole('heading', { name: "This device's store" }),
+    ).toBeTruthy()
   })
 
   it('opens an inspector in place and returns to its tile on Escape', () => {

@@ -4,6 +4,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StorageHealth } from './StorageHealth.js'
 
 const mockUseStorageHealth = vi.hoisted(() => vi.fn())
+const mocks = vi.hoisted(() => ({ isDesktop: false }))
+
+vi.mock('@aptre/bldr', () => ({
+  get isDesktop() {
+    return mocks.isDesktop
+  },
+}))
 
 vi.mock('./useStorageHealth.js', () => ({
   useStorageHealth: mockUseStorageHealth,
@@ -17,7 +24,7 @@ const healthView = {
   browserReadFailed: false,
   originUsageBytes: 32 * 1024 * 1024,
   originQuotaBytes: 256 * 1024 * 1024,
-  protectionState: 'protected',
+  protectionState: 'not-protected',
   sync: {
     summaryLabel: 'Sync idle',
     detailLabel: 'No active transfers.',
@@ -33,7 +40,11 @@ const healthView = {
 }
 
 describe('StorageHealth', () => {
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    mocks.isDesktop = false
+    healthView.requestProtection.mockClear()
+  })
 
   it('groups readings by scope and keeps backup claims subordinate', () => {
     mockUseStorageHealth.mockReturnValue(healthView)
@@ -88,6 +99,72 @@ describe('StorageHealth', () => {
     ).toBeTruthy()
     expect(screen.getByText('Export a backup')).toBeTruthy()
     expect(screen.queryByTestId('safari-storage-risk')).toBeNull()
+  })
+
+  it('hides the protection request once the browser protects storage', () => {
+    mockUseStorageHealth.mockReturnValue({
+      ...healthView,
+      protectionState: 'protected',
+    })
+
+    render(
+      <StorageHealth
+        mode="settings"
+        onLinkDevice={() => {}}
+        onUseCloud={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
+    expect(screen.getByText('On')).toBeTruthy()
+    expect(
+      screen.queryByText('Request automatic cleanup protection'),
+    ).toBeNull()
+    expect(screen.queryByText('Request protection')).toBeNull()
+  })
+
+  it('shows browser storage controls in the browser', () => {
+    mockUseStorageHealth.mockReturnValue(healthView)
+
+    render(
+      <StorageHealth
+        mode="settings"
+        onLinkDevice={() => {}}
+        onUseCloud={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'This browser' })).toBeTruthy()
+    expect(
+      screen.getByText('Request automatic cleanup protection'),
+    ).toBeTruthy()
+    expect(screen.getByText(/outside this browser\./)).toBeTruthy()
+    expect(screen.queryByText(/outside this device\./)).toBeNull()
+  })
+
+  it('omits browser storage controls on desktop', () => {
+    mocks.isDesktop = true
+    mockUseStorageHealth.mockReturnValue(healthView)
+
+    render(
+      <StorageHealth
+        mode="settings"
+        onLinkDevice={() => {}}
+        onUseCloud={() => {}}
+      />,
+    )
+
+    expect(screen.queryByRole('heading', { name: 'This browser' })).toBeNull()
+    expect(screen.queryByText('Automatic cleanup protection')).toBeNull()
+    expect(screen.queryByTestId('safari-storage-risk')).toBeNull()
+    expect(
+      screen.queryByText('Request automatic cleanup protection'),
+    ).toBeNull()
+    expect(screen.getByText(/outside this device\./)).toBeTruthy()
+    expect(screen.queryByText(/outside this browser\./)).toBeNull()
+    expect(
+      screen.getByRole('heading', { name: "This device's store" }),
+    ).toBeTruthy()
   })
   it('uses failure copy only when the route carries a storage incident', () => {
     mockUseStorageHealth.mockReturnValue(healthView)

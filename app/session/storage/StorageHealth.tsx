@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { isDesktop } from '@aptre/bldr'
 
 import {
   LuArrowRight,
@@ -12,12 +13,16 @@ import {
 } from 'react-icons/lu'
 
 import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/app/session/settings/SettingsPage.js'
+import {
   type StorageHealthView,
   useStorageHealth,
 } from '@s4wave/app/session/storage/useStorageHealth.js'
+import { protectionLabel } from '@s4wave/app/system/format.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 
 interface StorageHealthProps {
   mode: 'settings' | 'recovery'
@@ -27,7 +32,9 @@ interface StorageHealthProps {
   onUseCloud: () => void
 }
 
-// StorageHealth renders the shared settings and systemic-recovery storage facts.
+// StorageHealth renders the shared settings and systemic-recovery storage
+// facts. The browser section and its cleanup protection apply only in a web
+// browser: the desktop app keeps its data on disk through the local daemon.
 export function StorageHealth({
   mode,
   storageIncident = false,
@@ -36,109 +43,84 @@ export function StorageHealth({
   onUseCloud,
 }: StorageHealthProps) {
   const health = useStorageHealth()
-  const originLabel = formatOriginUsage(
-    health.originUsageBytes,
-    health.originQuotaBytes,
-  )
+  const canRequestProtection =
+    !isDesktop && health.protectionState === 'not-protected'
 
   return (
-    <div className="space-y-4" data-testid={`storage-health-${mode}`}>
-      {mode === 'recovery' &&
-        (storageIncident ? (
-          <div
-            className="border-warning/20 bg-warning/5 rounded-lg border p-3.5"
-            role="alert"
-          >
-            <div className="flex items-start gap-3">
-              <div className="bg-warning/10 text-warning flex size-8 shrink-0 items-center justify-center rounded-md">
-                <LuTriangleAlert className="size-4" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-foreground text-sm font-semibold tracking-tight">
-                  A recent save needs attention
-                </h2>
-                <p className="text-foreground-alt/70 mt-1 text-xs leading-relaxed">
-                  Spacewave reported a durable write failure. Free unrelated
-                  storage before retrying the save.
-                </p>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div
-            className="border-success/20 bg-success/5 rounded-lg border p-3.5"
-            role="status"
-          >
-            <div className="flex items-start gap-3">
-              <div className="bg-success/10 text-success flex size-8 shrink-0 items-center justify-center rounded-md">
-                <LuShieldCheck className="size-4" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="text-foreground text-sm font-semibold tracking-tight">
-                  Saving works
-                </h2>
-                <p className="text-foreground-alt/70 mt-1 text-xs leading-relaxed">
-                  No durable write failure is reported on this screen. These
-                  actions help protect your Spaces and create another copy.
-                </p>
-              </div>
-            </div>
-          </div>
-        ))}
+    <div className="space-y-6" data-testid={`storage-health-${mode}`}>
+      {mode === 'recovery' && <RecoveryStatus incident={storageIncident} />}
 
-      <ScopeSection
-        title="This browser"
-        description="These readings cover all Spacewave data stored by this browser."
-      >
+      {!isDesktop && <BrowserSection health={health} mode={mode} />}
+
+      <DeviceStoreSection health={health} />
+
+      <SyncSection sync={health.sync} />
+
+      <ProtectSection
+        canRequestProtection={canRequestProtection}
+        onRequestProtection={health.requestProtection}
+        onOpenRecovery={mode === 'settings' ? onOpenRecovery : undefined}
+        onLinkDevice={onLinkDevice}
+        onUseCloud={onUseCloud}
+      />
+    </div>
+  )
+}
+
+// BrowserSection reports the browser's usage estimate, its cleanup
+// protection, and Safari's seven-day policy.
+function BrowserSection({
+  health,
+  mode,
+}: {
+  health: StorageHealthView
+  mode: StorageHealthProps['mode']
+}) {
+  return (
+    <SettingsSection title="This browser">
+      <SettingsCard>
         <HealthRow
-          icon={<LuHardDrive className="size-3.5" />}
+          icon={<LuHardDrive />}
           label="Browser usage estimate"
-          value={originLabel}
+          value={formatOriginUsage(
+            health.originUsageBytes,
+            health.originQuotaBytes,
+          )}
           detail={
             health.browserReadFailed
               ? 'The browser did not provide this estimate.'
-              : 'An approximate whole-origin reading, not a measure of free disk space.'
+              : 'Approximate, for all of this site. Not a measure of free disk space.'
           }
-          tone="neutral"
         />
         <HealthRow
-          icon={<LuShieldCheck className="size-3.5" />}
+          icon={<LuShieldCheck />}
           label="Automatic cleanup protection"
           value={protectionLabel(health.protectionState)}
-          detail="When on, the browser is less likely to remove this copy automatically. It is not a backup."
+          detail="Makes the browser less likely to clear this copy. It is not a backup."
           tone={health.protectionState === 'protected' ? 'positive' : 'neutral'}
         />
         {mode === 'settings' && health.safariCleanupRisk && (
-          <div
-            className="border-warning/20 bg-warning/5 mt-3 rounded-lg border p-3.5"
-            data-testid="safari-storage-risk"
-          >
-            <div className="flex items-start gap-2.5">
-              <LuTriangleAlert
-                className="text-warning mt-0.5 size-4 shrink-0"
-                aria-hidden="true"
-              />
-              <div>
-                <h3 className="text-foreground text-xs font-medium">
-                  Safari storage policy
-                </h3>
-                <p className="text-foreground-alt/70 mt-1 text-xs leading-relaxed">
-                  Safari may remove this site&apos;s local data after seven days
-                  without interaction. An exported archive or a verified replica
-                  protects against losing this browser copy.
-                </p>
-              </div>
-            </div>
-          </div>
+          <HealthRow
+            icon={<LuTriangleAlert />}
+            label="Safari storage policy"
+            value="May clear after seven days"
+            detail="Safari may remove this site's data after seven days without a visit. An exported archive or another device keeps a copy."
+            tone="warning"
+            testId="safari-storage-risk"
+          />
         )}
-      </ScopeSection>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
 
-      <ScopeSection
-        title="This device's store"
-        description="These readings describe Spacewave's local block store on this device."
-      >
+// DeviceStoreSection reports the local store's physical size.
+function DeviceStoreSection({ health }: { health: StorageHealthView }) {
+  return (
+    <SettingsSection title="This device's store">
+      <SettingsCard>
         <HealthRow
-          icon={<LuDatabase className="size-3.5" />}
+          icon={<LuDatabase />}
           label="Physical storage used"
           value={
             health.providerLoading
@@ -149,172 +131,237 @@ export function StorageHealth({
           }
           detail={
             health.providerSupported
-              ? 'This is the space currently occupied by the local store, not a count of user Spaces.'
+              ? 'Disk space the local store occupies, across all Spaces.'
               : 'The local store did not provide a reading.'
           }
-          tone="neutral"
-        />
-        {health.providerSupported && (
-          <details className="border-foreground/6 mt-3 border-t pt-3">
-            <summary className="text-foreground-alt hover:text-foreground cursor-pointer text-xs font-medium [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
-              Technical details
-            </summary>
-            <p className="text-foreground-alt/60 mt-2 text-xs leading-relaxed">
-              {Number(health.blockCount).toLocaleString()} block entries are
-              currently reported by the local store. Entries are a storage
-              measurement, not proof of a complete backup.
-            </p>
-          </details>
-        )}
-      </ScopeSection>
-
-      <ScopeSection
-        title="Sync activity"
-        description="This shows transfer work that Spacewave can currently see."
-      >
-        <HealthRow
-          icon={<LuRefreshCw className="size-3.5" />}
-          label="Transfer activity"
-          value={transferActivityLabel(health.sync)}
-          detail={transferActivityDetail(health.sync)}
-          tone={health.sync.error ? 'warning' : 'neutral'}
-        />
-        <details className="border-foreground/6 mt-3 border-t pt-3">
-          <summary className="text-foreground-alt hover:text-foreground cursor-pointer text-xs font-medium [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
-            Technical details
-          </summary>
-          <div className="text-foreground-alt/60 mt-2 space-y-1 text-xs leading-relaxed">
-            <p>{health.sync.detailLabel}</p>
-            <p>Upload waiting: {health.sync.pendingUploadLabel}</p>
-            <p>Download waiting: {health.sync.pendingDownloadLabel}</p>
-          </div>
-        </details>
-      </ScopeSection>
-
-      <section aria-labelledby="storage-solutions-title">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <div>
-            <h2
-              id="storage-solutions-title"
-              className="text-foreground text-xs font-medium"
-            >
-              Protect your Spaces
-            </h2>
-            <p className="text-foreground-alt/60 mt-0.5 text-xs">
-              Choose an action that creates or protects a copy.
-            </p>
-          </div>
-          {mode === 'settings' && onOpenRecovery && (
-            <DashboardButton
-              icon={<LuShieldCheck className="size-3.5" />}
-              onClick={onOpenRecovery}
-            >
-              Storage recovery
-            </DashboardButton>
+        >
+          {health.providerSupported && (
+            <TechnicalDetails>
+              <p>
+                {Number(health.blockCount).toLocaleString()} block entries.
+                Entries measure storage, not a complete backup.
+              </p>
+            </TechnicalDetails>
           )}
-        </div>
-        <div className="space-y-2">
-          <SolutionRow
+        </HealthRow>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+// SyncSection reports the session's transfer activity.
+function SyncSection({ sync }: { sync: StorageHealthView['sync'] }) {
+  return (
+    <SettingsSection title="Sync activity">
+      <SettingsCard>
+        <HealthRow
+          icon={<LuRefreshCw />}
+          label="Transfer activity"
+          value={transferActivityLabel(sync)}
+          detail={transferActivityDetail(sync)}
+          tone={sync.error ? 'warning' : 'neutral'}
+        >
+          <TechnicalDetails>
+            <p>{sync.detailLabel}</p>
+            <p>Upload waiting: {sync.pendingUploadLabel}</p>
+            <p>Download waiting: {sync.pendingDownloadLabel}</p>
+          </TechnicalDetails>
+        </HealthRow>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+// ProtectSection lists the ways to keep another copy of the Spaces.
+function ProtectSection({
+  canRequestProtection,
+  onRequestProtection,
+  onOpenRecovery,
+  onLinkDevice,
+  onUseCloud,
+}: {
+  canRequestProtection: boolean
+  onRequestProtection: () => Promise<unknown> | void
+  onOpenRecovery?: () => void
+  onLinkDevice: () => void
+  onUseCloud: () => void
+}) {
+  return (
+    <SettingsSection
+      title="Protect your Spaces"
+      action={
+        onOpenRecovery && (
+          <DashboardButton
             icon={<LuShieldCheck className="size-3.5" />}
+            onClick={onOpenRecovery}
+          >
+            Storage recovery
+          </DashboardButton>
+        )
+      }
+    >
+      <SettingsCard>
+        {canRequestProtection && (
+          <SolutionRow
+            icon={<LuShieldCheck />}
             title="Request automatic cleanup protection"
-            detail="Requesting this protects this browser copy from automatic cleanup. This does not create another copy."
+            detail="Asks the browser not to clear this copy. It does not create another copy."
             action="Request protection"
             onAction={() => {
-              void health.requestProtection()
+              void onRequestProtection()
             }}
           />
-          <SolutionRow
-            icon={<LuDatabase className="size-3.5" />}
-            title="Export a backup"
-            detail="Open an important Space and choose File > Export Space. Keep the archive outside this browser."
-          />
-          <SolutionRow
-            icon={<LuLink className="size-3.5" />}
-            title="Link another device"
-            detail="Set up another destination for a second copy. Linking alone does not verify that the copy can restore this Space."
-            action="Link device"
-            onAction={onLinkDevice}
-          />
-          <SolutionRow
-            icon={<LuCloud className="size-3.5" />}
-            title="Set up Spacewave Cloud"
-            detail="Choose Spacewave Cloud as another destination. Setup alone does not verify a complete copy."
-            action="Cloud options"
-            onAction={onUseCloud}
-          />
-          <SolutionRow
-            icon={<LuHardDrive className="size-3.5" />}
-            title="Make room for future saves"
-            detail="If a save fails, remove unrelated downloads, applications, or site data before retrying. Do not clear Spacewave site data as an ordinary fix."
-          />
-        </div>
-      </section>
-    </div>
-  )
-}
-
-function ScopeSection({
-  title,
-  description,
-  children,
-}: {
-  title: string
-  description: string
-  children: ReactNode
-}) {
-  return (
-    <section aria-labelledby={`${title}-title`}>
-      <h2 id={`${title}-title`} className="text-foreground text-xs font-medium">
-        {title}
-      </h2>
-      <p className="text-foreground-alt/60 mt-0.5 text-xs">{description}</p>
-      <div className="mt-2">
-        <InfoCard>
-          <div>{children}</div>
-        </InfoCard>
-      </div>
-    </section>
-  )
-}
-
-function HealthRow({
-  icon,
-  label,
-  value,
-  detail,
-  tone,
-}: {
-  icon: ReactNode
-  label: string
-  value: string
-  detail: string
-  tone: 'neutral' | 'positive' | 'warning'
-}) {
-  return (
-    <div className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-      <div
-        className={cn(
-          'flex size-7 shrink-0 items-center justify-center rounded-md',
-          tone === 'positive' && 'bg-success/10 text-success',
-          tone === 'warning' && 'bg-warning/10 text-warning',
-          tone === 'neutral' && 'bg-foreground/5 text-foreground-alt',
         )}
-      >
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-foreground-alt/60 text-xs">{label}</div>
-        <div className="text-foreground mt-0.5 text-xs font-medium">
-          {value}
-        </div>
-        <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
-          {detail}
+        <SolutionRow
+          icon={<LuDatabase />}
+          title="Export a backup"
+          detail={
+            isDesktop
+              ? 'Open a Space and choose File > Export Space. Keep the archive outside this device.'
+              : 'Open a Space and choose File > Export Space. Keep the archive outside this browser.'
+          }
+        />
+        <SolutionRow
+          icon={<LuLink />}
+          title="Link another device"
+          detail="Keep a second copy on another device. Linking alone does not verify that the copy can restore a Space."
+          action="Link device"
+          onAction={onLinkDevice}
+        />
+        <SolutionRow
+          icon={<LuCloud />}
+          title="Set up Spacewave Cloud"
+          detail="Keep a copy in Spacewave Cloud. Setup alone does not verify a complete copy."
+          action="Cloud options"
+          onAction={onUseCloud}
+        />
+        <SolutionRow
+          icon={<LuHardDrive />}
+          title="Make room for future saves"
+          detail={
+            isDesktop
+              ? 'If a save fails, free disk space on this device, then retry.'
+              : 'If a save fails, remove unrelated downloads, apps, or site data, then retry. Do not clear Spacewave site data.'
+          }
+        />
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+// RecoveryStatus heads the recovery view with whether saving works.
+function RecoveryStatus({ incident }: { incident: boolean }) {
+  return (
+    <div
+      className={cn(
+        'flex items-start gap-3 rounded-lg border px-3.5 py-3',
+        incident
+          ? 'border-warning/20 bg-warning/5'
+          : 'border-success/20 bg-success/5',
+      )}
+      role={incident ? 'alert' : 'status'}
+    >
+      <IconBox tone={incident ? 'warning' : 'positive'}>
+        {incident ? <LuTriangleAlert /> : <LuShieldCheck />}
+      </IconBox>
+      <div className="min-w-0">
+        <h2 className="text-foreground text-sm font-semibold tracking-tight">
+          {incident ? 'A recent save needs attention' : 'Saving works'}
+        </h2>
+        <p className="text-foreground-alt/70 mt-0.5 text-xs leading-relaxed">
+          {incident
+            ? 'A save could not be written to storage. Free unrelated storage, then retry the save.'
+            : 'No failed save is reported. The actions below keep another copy of your Spaces.'}
         </p>
       </div>
     </div>
   )
 }
 
+type Tone = 'neutral' | 'positive' | 'warning'
+
+// IconBox is the fixed 28px tinted square that leads a storage row.
+function IconBox({
+  tone = 'neutral',
+  children,
+}: {
+  tone?: Tone
+  children: ReactNode
+}) {
+  return (
+    <div
+      className={cn(
+        'flex size-7 shrink-0 items-center justify-center rounded-md [&>svg]:size-3.5',
+        tone === 'positive' && 'bg-success/10 text-success',
+        tone === 'warning' && 'bg-warning/10 text-warning',
+        tone === 'neutral' && 'bg-foreground/5 text-foreground-alt',
+      )}
+      aria-hidden="true"
+    >
+      {children}
+    </div>
+  )
+}
+
+// HealthRow shows one storage reading: its label and value, then a muted
+// line on what the reading does and does not mean.
+function HealthRow({
+  icon,
+  label,
+  value,
+  detail,
+  tone = 'neutral',
+  testId,
+  children,
+}: {
+  icon: ReactNode
+  label: string
+  value: string
+  detail: string
+  tone?: Tone
+  testId?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex items-start gap-3 px-3.5 py-3" data-testid={testId}>
+      <IconBox tone={tone}>{icon}</IconBox>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="text-foreground-alt text-xs">{label}</div>
+          <div
+            className={cn(
+              'text-right text-xs font-medium tabular-nums',
+              tone === 'warning' ? 'text-warning' : 'text-foreground',
+            )}
+          >
+            {value}
+          </div>
+        </div>
+        <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
+          {detail}
+        </p>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// TechnicalDetails folds raw readings under a disclosure inside a row.
+function TechnicalDetails({ children }: { children: ReactNode }) {
+  return (
+    <details className="mt-2">
+      <summary className="text-foreground-alt hover:text-foreground w-fit cursor-pointer text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
+        Technical details
+      </summary>
+      <div className="text-foreground-alt/60 mt-1 space-y-1 text-xs leading-relaxed">
+        {children}
+      </div>
+    </details>
+  )
+}
+
+// SolutionRow is one action that creates or protects a copy, with its
+// button on the right when the app can start it.
 function SolutionRow({
   icon,
   title,
@@ -329,10 +376,8 @@ function SolutionRow({
   onAction?: () => void
 }) {
   return (
-    <div className="border-foreground/6 bg-background-card/30 flex items-start gap-3 rounded-lg border p-3.5">
-      <div className="bg-foreground/5 text-foreground-alt flex size-7 shrink-0 items-center justify-center rounded-md">
-        {icon}
-      </div>
+    <div className="flex items-start gap-3 px-3.5 py-3">
+      <IconBox>{icon}</IconBox>
       <div className="min-w-0 flex-1">
         <h3 className="text-foreground text-xs font-medium">{title}</h3>
         <p className="text-foreground-alt/60 mt-1 text-xs leading-relaxed">
@@ -343,25 +388,13 @@ function SolutionRow({
         <DashboardButton
           icon={<LuArrowRight className="size-3.5" />}
           onClick={onAction}
+          className="shrink-0"
         >
           {action}
         </DashboardButton>
       )}
     </div>
   )
-}
-
-function protectionLabel(state: string): string {
-  switch (state) {
-    case 'protected':
-      return 'On'
-    case 'not-protected':
-      return 'Not on'
-    case 'checking':
-      return 'Checking'
-    default:
-      return 'Unavailable'
-  }
 }
 
 function transferActivityLabel(sync: StorageHealthView['sync']): string {

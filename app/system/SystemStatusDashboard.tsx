@@ -23,6 +23,8 @@ import {
   LuX,
 } from 'react-icons/lu'
 
+import { isDesktop } from '@aptre/bldr'
+
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import {
   useSessionIndex,
@@ -449,7 +451,8 @@ function SyncTile({
   )
 }
 
-// StorageTile shows the local store size, browser quota, and protection.
+// StorageTile shows the local store size and, in a web browser, the browser
+// quota and cleanup protection.
 function StorageTile({
   base,
   storage,
@@ -469,14 +472,18 @@ function StorageTile({
       <p className="font-mono tabular-nums">
         {formatCount(storage.blockCount)} block entries
       </p>
-      <div className="my-2">
-        <StorageMeter
-          usage={storage.originUsageBytes}
-          quota={storage.originQuotaBytes}
-          compact
-        />
-      </div>
-      <p>Cleanup protection: {protectionLabel(storage.protectionState)}</p>
+      {!isDesktop && (
+        <>
+          <div className="my-2">
+            <StorageMeter
+              usage={storage.originUsageBytes}
+              quota={storage.originQuotaBytes}
+              compact
+            />
+          </div>
+          <p>Cleanup protection: {protectionLabel(storage.protectionState)}</p>
+        </>
+      )}
     </SystemTile>
   )
 }
