@@ -1,19 +1,18 @@
-import { useCallback, useId, useState, type ReactNode } from 'react'
+import { useCallback, useId, useState } from 'react'
 import {
   LuBuilding2,
   LuCircleAlert,
-  LuLogOut,
-  LuUsers,
+  LuCreditCard,
   LuLink,
+  LuLogOut,
   LuPencil,
-  LuPlus,
   LuRefreshCw,
   LuSave,
   LuSettings,
   LuShieldAlert,
   LuTriangleAlert,
-  LuFingerprint,
   LuUserPlus,
+  LuUsers,
   LuX,
 } from 'react-icons/lu'
 
@@ -36,34 +35,33 @@ import {
   SessionContext,
   useSessionNavigate,
 } from '@s4wave/web/contexts/contexts.js'
+import {
+  InspectorLensTabs,
+  type InspectorLens,
+} from '@s4wave/web/frame/InspectorLensTabs.js'
+import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@s4wave/web/ui/tooltip.js'
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 
-import { ORG_ROLE_OWNER } from './org-constants.js'
+import {
+  ORG_DETAILS_LENS_KEY,
+  ORG_DETAILS_NAMESPACE,
+  ORG_ROLE_OWNER,
+  type OrgDetailsLens,
+} from './org-constants.js'
 import { OrgMemberList } from './OrgMemberList.js'
 import { OrgInviteSection } from './OrgInviteSection.js'
 import { OrgActionsSection } from './OrgActionsSection.js'
 import { OrgBillingSection } from './OrgBillingSection.js'
-
-type OrgOpenSection =
-  | 'recovery'
-  | 'members'
-  | 'invites'
-  | 'settings'
-  | 'billing'
-  | 'identifiers'
-  | null
 
 export interface OrganizationDetailsProps {
   orgId: string
@@ -177,55 +175,6 @@ function getRecoveryPermission(
   }
 }
 
-function RecoveryActionButton({
-  label,
-  icon,
-  onClick,
-  disabled,
-  disabledReason,
-  destructive = false,
-}: {
-  label: string
-  icon: ReactNode
-  onClick: () => void
-  disabled: boolean
-  disabledReason: string
-  destructive?: boolean
-}) {
-  const button = (
-    <DashboardButton
-      icon={icon}
-      onClick={onClick}
-      disabled={disabled || !!disabledReason}
-      variant={destructive ? 'destructive' : undefined}
-    >
-      {label}
-    </DashboardButton>
-  )
-  if (!disabledReason) {
-    return button
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">{button}</span>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs">
-        {disabledReason}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-/** SectionProps is the open state a CollapsibleSection needs. */
-interface SectionProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
-
-/** SectionPropsFor returns the open state of the named section. */
-type SectionPropsFor = (section: Exclude<OrgOpenSection, null>) => SectionProps
-
 /**
  * tolerateNotFound runs a removal and reports a not-found failure as already
  * done, since the watched org state will drop the entry on its own.
@@ -249,7 +198,7 @@ async function tolerateNotFound(
 /** recoveryToneClasses maps a recovery tone to its card and icon colors. */
 const recoveryToneClasses = {
   loading: {
-    card: 'border-foreground/8 bg-background-card/30',
+    card: 'border-foreground/6 bg-background-card/30',
     icon: 'bg-foreground/5',
   },
   degraded: {
@@ -268,12 +217,13 @@ type RecoverySummary = ReturnType<typeof getRecoverySummary>
 function RecoveryToneIcon({ tone }: { tone: RecoverySummary['tone'] }) {
   if (tone === 'loading') return <Spinner variant="foreground" />
   if (tone === 'degraded') {
-    return <LuTriangleAlert className="text-warning size-4" />
+    return <LuTriangleAlert aria-hidden className="text-warning size-4" />
   }
-  return <LuShieldAlert className="text-destructive size-4" />
+  return <LuShieldAlert aria-hidden className="text-destructive size-4" />
 }
 
-/** RecoverySummaryCard renders the health summary of the org root object. */
+/** RecoverySummaryCard renders the health of the org root object, tinted by
+ * how far it is from loading. */
 function RecoverySummaryCard({
   summary,
   healthError,
@@ -283,8 +233,8 @@ function RecoverySummaryCard({
 }) {
   const classes = recoveryToneClasses[summary.tone]
   return (
-    <div className={cn('rounded-md border px-3 py-2', classes.card)}>
-      <div className="flex items-start gap-2">
+    <div className={cn('rounded-lg border px-3.5 py-3', classes.card)}>
+      <div className="flex items-start gap-3">
         <div
           className={cn(
             'flex size-7 shrink-0 items-center justify-center rounded-md',
@@ -294,19 +244,16 @@ function RecoverySummaryCard({
           <RecoveryToneIcon tone={summary.tone} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-foreground text-xs font-medium">{summary.title}</p>
-          <p className="text-foreground-alt/65 mt-1 text-xs">
+          <h3 className="text-foreground text-xs font-medium">
+            {summary.title}
+          </h3>
+          <p className="text-foreground-alt mt-1 max-w-prose text-xs leading-relaxed">
             {summary.description}
           </p>
-          {summary.hint && (
-            <p className="text-foreground-alt/60 text-metadata mt-2">
-              {summary.hint}
-            </p>
-          )}
           {healthError && (
-            <div className="border-foreground/8 bg-background-card/30 text-foreground-alt/70 micro-label mt-2 rounded-md border px-2 py-1.5 break-words whitespace-pre-wrap">
+            <p className="text-foreground-alt mt-2 font-mono text-xs break-words whitespace-pre-wrap">
               {healthError}
-            </div>
+            </p>
           )}
         </div>
       </div>
@@ -316,13 +263,13 @@ function RecoverySummaryCard({
 
 /** useRecoveryAction runs repair or reinitialize on the org root object. */
 function useRecoveryAction(session: Session | null, sharedObjectId: string) {
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<'repair' | 'reinitialize' | null>(null)
   const [error, setError] = useState('')
 
   const run = useCallback(
     async (kind: 'repair' | 'reinitialize') => {
       if (!session || !sharedObjectId || pending) return
-      setPending(true)
+      setPending(kind)
       setError('')
       try {
         if (kind === 'repair') {
@@ -337,7 +284,7 @@ function useRecoveryAction(session: Session | null, sharedObjectId: string) {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Action failed')
       } finally {
-        setPending(false)
+        setPending(null)
       }
     },
     [pending, sharedObjectId, session],
@@ -346,199 +293,138 @@ function useRecoveryAction(session: Session | null, sharedObjectId: string) {
   return { pending, error, run }
 }
 
-/** ReinitializeConfirm asks the owner to confirm the destructive reinitialize. */
+/** ReinitializeConfirm asks the owner to confirm the destructive
+ * reinitialize, as the last row of the Repair card. */
 function ReinitializeConfirm({
-  pending,
   onCancel,
   onConfirm,
 }: {
-  pending: boolean
   onCancel: () => void
   onConfirm: () => void
 }) {
   return (
-    <div className="border-destructive/20 bg-destructive/5 mt-3 rounded-md border px-3 py-2">
-      <div className="text-destructive/80 micro-caption font-medium tracking-widest uppercase">
-        Confirm Reinitialize
-      </div>
-      <p className="text-foreground-alt/70 mt-1 text-xs">
-        Reinitialize is destructive. It rewrites the organization root shared
-        object in place on the same shared object id and canonical org route.
+    <div role="alert" className="bg-destructive/5 px-3.5 py-3">
+      <h3 className="text-destructive text-xs font-medium">
+        Reinitialize the organization root?
+      </h3>
+      <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
+        This discards its current state and reseeds the same shared object in
+        place. It cannot be undone.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <DashboardButton icon={<LuX className="size-3.5" />} onClick={onCancel}>
+        <DashboardButton
+          icon={<LuX aria-hidden className="size-3.5" />}
+          onClick={onCancel}
+        >
           Cancel
         </DashboardButton>
         <DashboardButton
-          icon={<LuShieldAlert className="size-3.5" />}
+          icon={<LuShieldAlert aria-hidden className="size-3.5" />}
           onClick={onConfirm}
-          disabled={pending}
           variant="destructive"
         >
-          {pending ? 'Reinitializing…' : 'Confirm reinitialize'}
+          Reinitialize
         </DashboardButton>
       </div>
     </div>
   )
 }
 
-/** disabledReasonFor returns the reason an action is blocked, or ''. */
-function disabledReasonFor(
-  allowed: boolean | undefined,
-  permission: SharedObjectMutationPermission,
-): string {
-  return allowed ? '' : (permission.disabledReason ?? '')
-}
-
-/** RecoveryRemediation renders the repair and reinitialize controls. */
-function RecoveryRemediation({
-  session,
-  sharedObjectId,
-  permission,
-}: {
-  session: Session | null
-  sharedObjectId: string
-  permission: SharedObjectMutationPermission
-}) {
-  const { pending, error, run } = useRecoveryAction(session, sharedObjectId)
-  const [confirming, setConfirming] = useState(false)
-
-  return (
-    <div className="border-foreground/8 bg-background-card/20 rounded-md border px-3 py-2">
-      <div className="text-foreground-alt/45 micro-caption font-medium tracking-widest uppercase">
-        Remediation
-      </div>
-      <p className="text-foreground-alt/65 mt-1 text-xs">
-        This works in place on the canonical organization root shared object at
-        the current org-owned id.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <RecoveryActionButton
-          label={pending ? 'Repairing...' : 'Repair'}
-          icon={<LuRefreshCw className="size-3.5" />}
-          onClick={() => {
-            setConfirming(false)
-            void run('repair')
-          }}
-          disabled={pending}
-          disabledReason={disabledReasonFor(permission.canRepair, permission)}
-        />
-        <RecoveryActionButton
-          label="Reinitialize"
-          icon={<LuShieldAlert className="size-3.5" />}
-          onClick={() => setConfirming(true)}
-          disabled={pending}
-          disabledReason={disabledReasonFor(
-            permission.canReinitialize,
-            permission,
-          )}
-          destructive={true}
-        />
-      </div>
-      {confirming && (
-        <ReinitializeConfirm
-          pending={pending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false)
-            void run('reinitialize')
-          }}
-        />
-      )}
-      {error && <p className="text-destructive mt-2 text-xs">{error}</p>}
-      <p className="text-foreground-alt/55 mt-2 text-xs">
-        Shared object ID: {sharedObjectId}
-      </p>
-    </div>
-  )
-}
-
-/** OrgRecoverySection renders the degraded-mode recovery tools. */
-function OrgRecoverySection({
+/** OrgRecoveryLens shows the org root's health, the repair and reinitialize
+ * rows, and the shared object ID they act on. A person who cannot repair
+ * reads why under the Repair heading. */
+function OrgRecoveryLens({
   orgId,
   rootState,
   isOwner,
-  open,
-  onOpenChange,
-}: SectionProps & {
+}: {
   orgId: string
   rootState?: OrganizationRootStateInfo
   isOwner: boolean
 }) {
   const session = SessionContext.useContext().value
+  const sharedObjectId = rootState?.sharedObjectId || orgId
+  const permission = getRecoveryPermission(
+    rootState?.mutationPermission,
+    isOwner,
+  )
+  const { pending, error, run } = useRecoveryAction(session, sharedObjectId)
+  const [confirming, setConfirming] = useState(false)
+  const summary = getRecoverySummary(rootState?.health)
+  const blockedReason =
+    !permission.canRepair || !permission.canReinitialize
+      ? permission.disabledReason || undefined
+      : undefined
 
   return (
-    <CollapsibleSection
-      title="Recovery"
-      icon={<LuCircleAlert className="size-3.5" />}
-      open={open}
-      onOpenChange={onOpenChange}
-    >
-      <InfoCard>
-        <div className="space-y-3">
-          <RecoverySummaryCard
-            summary={getRecoverySummary(rootState?.health)}
-            healthError={rootState?.health?.error}
+    <div className="space-y-6">
+      <SettingsSection title="Health">
+        <RecoverySummaryCard
+          summary={summary}
+          healthError={rootState?.health?.error}
+        />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Repair"
+        description={blockedReason ?? (summary.hint || undefined)}
+      >
+        <SettingsCard>
+          <SettingsRow
+            title="Repair"
+            description={error || 'Retry and keep the current state.'}
+            failed={!!error}
+            action={
+              <DashboardButton
+                icon={<LuRefreshCw aria-hidden className="size-3.5" />}
+                onClick={() => {
+                  setConfirming(false)
+                  void run('repair')
+                }}
+                disabled={!!pending || !permission.canRepair}
+                className="w-full justify-center"
+              >
+                {pending === 'repair' ? 'Repairing…' : 'Repair'}
+              </DashboardButton>
+            }
           />
-          <RecoveryRemediation
-            session={session}
-            sharedObjectId={rootState?.sharedObjectId || orgId}
-            permission={getRecoveryPermission(
-              rootState?.mutationPermission,
-              isOwner,
-            )}
+          <SettingsRow
+            title="Reinitialize"
+            description="Discard the broken state and reseed it."
+            action={
+              <DashboardButton
+                variant="destructive"
+                icon={<LuShieldAlert aria-hidden className="size-3.5" />}
+                onClick={() => setConfirming(true)}
+                disabled={!!pending || !permission.canReinitialize}
+                className="w-full justify-center"
+              >
+                {pending === 'reinitialize' ? 'Working…' : 'Reinitialize…'}
+              </DashboardButton>
+            }
           />
-        </div>
-      </InfoCard>
-    </CollapsibleSection>
-  )
-}
+          {confirming && (
+            <ReinitializeConfirm
+              onCancel={() => setConfirming(false)}
+              onConfirm={() => {
+                setConfirming(false)
+                void run('reinitialize')
+              }}
+            />
+          )}
+        </SettingsCard>
+      </SettingsSection>
 
-/** OrgMembersSection lists the members and lets owners remove them. */
-function OrgMembersSection({
-  orgId,
-  members,
-  isOwner,
-  open,
-  onOpenChange,
-}: SectionProps & {
-  orgId: string
-  members: OrgMemberInfo[]
-  isOwner: boolean
-}) {
-  const session = SessionContext.useContext().value
-
-  const handleRemoveMember = useCallback(
-    async (memberId: string) => {
-      if (!session) return
-      await tolerateNotFound(
-        () => session.spacewave.removeOrgMember(orgId, memberId),
-        'Member already removed. Refreshing...',
-      )
-    },
-    [session, orgId],
-  )
-
-  return (
-    <CollapsibleSection
-      title="Members"
-      icon={<LuUsers className="size-3.5" />}
-      open={open}
-      onOpenChange={onOpenChange}
-      badge={
-        <span className="text-foreground-alt/40 text-xs">{members.length}</span>
-      }
-    >
-      <p className="text-foreground-alt/60 mb-2 text-xs">
-        Members are shown by username first. Their account ID stays underneath
-        for review or copy.
-      </p>
-      <OrgMemberList
-        members={members}
-        isOwner={isOwner}
-        onRemove={handleRemoveMember}
-      />
-    </CollapsibleSection>
+      <SettingsSection title="Details">
+        <SettingsCard>
+          <div className="px-3.5 py-1.5">
+            <FactList>
+              <FactRow label="Object ID" value={sharedObjectId} />
+            </FactList>
+          </div>
+        </SettingsCard>
+      </SettingsSection>
+    </div>
   )
 }
 
@@ -580,7 +466,7 @@ function usernameInviteLabel(pending: boolean, sent: boolean): string {
   return sent ? 'Sent' : 'Invite'
 }
 
-/** UsernameInviteForm renders the username field and its invite button. */
+/** UsernameInviteForm is the card row that invites a Spacewave username. */
 function UsernameInviteForm({
   session,
   orgId,
@@ -592,45 +478,72 @@ function UsernameInviteForm({
   const invite = useUsernameInvite(session, orgId)
 
   return (
-    <div className="border-foreground/8 bg-background-card/20 mb-3 rounded-md border px-3 py-2">
+    <form
+      className="px-3.5 py-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void invite.submit()
+      }}
+    >
       <label
         htmlFor={inputId}
-        className="text-foreground-alt mb-1.5 block text-xs select-none"
+        className="text-foreground mb-1.5 block text-xs font-medium select-none"
       >
         Spacewave username
       </label>
-      <div className="flex gap-2">
+      <div className="flex gap-3">
         <input
           id={inputId}
           value={invite.username}
           onChange={(e) => invite.change(e.target.value)}
-          placeholder="alice"
+          autoComplete="off"
           className={cn(
-            'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs transition-colors outline-none',
+            'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 rounded-md border px-2 py-1 font-mono text-xs transition-colors outline-none',
             'focus:border-brand/50',
           )}
         />
-        <DashboardButton
-          icon={<LuUserPlus className="size-3" />}
-          onClick={() => void invite.submit()}
-          disabled={invite.pending || !invite.username.trim() || !session}
-        >
-          {usernameInviteLabel(invite.pending, invite.sent)}
-        </DashboardButton>
+        <div className="flex w-24 shrink-0 justify-end">
+          <DashboardButton
+            type="submit"
+            variant="primary"
+            icon={<LuUserPlus aria-hidden className="size-3.5" />}
+            disabled={invite.pending || !invite.username.trim() || !session}
+            className="w-full justify-center"
+          >
+            {usernameInviteLabel(invite.pending, invite.sent)}
+          </DashboardButton>
+        </div>
       </div>
-    </div>
+    </form>
   )
 }
 
-/** OrgInvitesSection lists invites and lets owners create and revoke them. */
-function OrgInvitesSection({
+/** OrgMembersLens lists the members, and for owners the invite form and
+ * invite links. */
+function OrgMembersLens({
   orgId,
+  members,
   invites,
-  open,
-  onOpenChange,
-}: SectionProps & { orgId: string; invites: OrgInviteInfo[] }) {
+  isOwner,
+}: {
+  orgId: string
+  members: OrgMemberInfo[]
+  invites: OrgInviteInfo[]
+  isOwner: boolean
+}) {
   const session = SessionContext.useContext().value
   const [creatingInvite, setCreatingInvite] = useState(false)
+
+  const handleRemoveMember = useCallback(
+    async (memberId: string) => {
+      if (!session) return
+      await tolerateNotFound(
+        () => session.spacewave.removeOrgMember(orgId, memberId),
+        'Member already removed. Refreshing...',
+      )
+    },
+    [session, orgId],
+  )
 
   const handleCreateInvite = useCallback(async () => {
     if (!session || creatingInvite) return
@@ -654,34 +567,48 @@ function OrgInvitesSection({
   )
 
   return (
-    <CollapsibleSection
-      title="Invites"
-      icon={<LuLink className="size-3.5" />}
-      open={open}
-      onOpenChange={onOpenChange}
-      badge={
-        invites.length > 0 ? (
-          <span className="text-foreground-alt/40 text-xs">
-            {invites.length}
-          </span>
-        ) : undefined
-      }
-      headerActions={
-        <button
-          type="button"
-          onClick={() => void handleCreateInvite()}
-          disabled={creatingInvite}
-          aria-label="Create invite"
-          title="Create invite"
-          className="text-foreground-alt hover:text-foreground flex size-4 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+    <div className="space-y-6">
+      <SettingsSection
+        title="Members"
+        description={`${members.length} ${members.length === 1 ? 'member' : 'members'}`}
+      >
+        <SettingsCard>
+          <OrgMemberList
+            members={members}
+            isOwner={isOwner}
+            onRemove={handleRemoveMember}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      {isOwner && (
+        <SettingsSection title="Invite by username">
+          <SettingsCard>
+            <UsernameInviteForm session={session} orgId={orgId} />
+          </SettingsCard>
+        </SettingsSection>
+      )}
+
+      {isOwner && (
+        <SettingsSection
+          title="Invite links"
+          description="Anyone with a link can join."
+          action={
+            <DashboardButton
+              icon={<LuLink aria-hidden className="size-3.5" />}
+              onClick={() => void handleCreateInvite()}
+              disabled={creatingInvite || !session}
+            >
+              {creatingInvite ? 'Creating…' : 'Create link'}
+            </DashboardButton>
+          }
         >
-          <LuPlus className="size-3.5" />
-        </button>
-      }
-    >
-      <UsernameInviteForm session={session} orgId={orgId} />
-      <OrgInviteSection invites={invites} onRevoke={handleRevokeInvite} />
-    </CollapsibleSection>
+          <SettingsCard>
+            <OrgInviteSection invites={invites} onRevoke={handleRevokeInvite} />
+          </SettingsCard>
+        </SettingsSection>
+      )}
+    </div>
   )
 }
 
@@ -720,223 +647,174 @@ function useOrgRename(session: Session | null, orgId: string, orgName: string) {
   return { value, renaming, saving, setValue, start, cancel, save }
 }
 
-type OrgRename = ReturnType<typeof useOrgRename>
-
-/** OrgRenameEditor renders the display name input with save and cancel. */
-function OrgRenameEditor({
-  inputId,
-  orgName,
-  rename,
-}: {
-  inputId: string
-  orgName: string
-  rename: OrgRename
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <input
-        ref={focusInput}
-        id={inputId}
-        type="text"
-        value={rename.value}
-        onChange={(e) => rename.setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
-          if (e.key === 'Enter') void rename.save()
-          if (e.key === 'Escape') rename.cancel()
-        }}
-        className={cn(
-          'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-2 py-1 text-xs transition-colors outline-none',
-          'focus:border-brand/50',
-        )}
-      />
-      <DashboardButton
-        icon={<LuSave className="size-3" />}
-        onClick={() => void rename.save()}
-        disabled={rename.saving || rename.value.trim() === orgName}
-      >
-        {rename.saving ? 'Saving…' : 'Save'}
-      </DashboardButton>
-      <DashboardButton
-        icon={<LuX className="size-3" />}
-        onClick={rename.cancel}
-        disabled={rename.saving}
-      >
-        Cancel
-      </DashboardButton>
-    </div>
-  )
-}
-
-/** OrgRenameDisplay renders the display name with its edit affordances. */
-function OrgRenameDisplay({
-  orgName,
-  onStart,
-}: {
-  orgName: string
-  onStart: () => void
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <button
-        type="button"
-        className="text-foreground hover:text-foreground-alt min-w-0 flex-1 cursor-text text-left text-xs transition-colors"
-        onDoubleClick={onStart}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            onStart()
-          }
-        }}
-      >
-        {orgName}
-      </button>
-      <DashboardButton icon={<LuPencil className="size-3" />} onClick={onStart}>
-        Edit
-      </DashboardButton>
-    </div>
-  )
-}
-
-/** OrgSettingsSection lets owners rename the organization. */
-function OrgSettingsSection({
-  orgId,
-  orgName,
-  open,
-  onOpenChange,
-}: SectionProps & { orgId: string; orgName: string }) {
-  const renameInputId = useId()
+/** OrgNameRow shows the display name with Rename, and while renaming its
+ * input with Save and Cancel. */
+function OrgNameRow({ orgId, orgName }: { orgId: string; orgName: string }) {
+  const inputId = useId()
   const session = SessionContext.useContext().value
   const rename = useOrgRename(session, orgId, orgName)
 
+  if (!rename.renaming) {
+    return (
+      <SettingsRow
+        title="Display name"
+        description={orgName}
+        action={
+          <DashboardButton
+            icon={<LuPencil aria-hidden className="size-3.5" />}
+            onClick={rename.start}
+            className="w-full justify-center"
+          >
+            Rename
+          </DashboardButton>
+        }
+      />
+    )
+  }
+
   return (
-    <CollapsibleSection
-      title="Settings"
-      icon={<LuSettings className="size-3.5" />}
-      open={open}
-      onOpenChange={onOpenChange}
-    >
-      <InfoCard>
-        <div className="space-y-2">
-          <div>
-            <label
-              htmlFor={renameInputId}
-              className="text-foreground-alt mb-1 block text-xs select-none"
+    <div className="px-3.5 py-3">
+      <label
+        htmlFor={inputId}
+        className="text-foreground mb-1.5 block text-xs font-medium select-none"
+      >
+        Display name
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          ref={focusInput}
+          id={inputId}
+          type="text"
+          value={rename.value}
+          onChange={(e) => rename.setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Enter') void rename.save()
+            if (e.key === 'Escape') rename.cancel()
+          }}
+          className={cn(
+            'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 rounded-md border px-2 py-1 text-xs transition-colors outline-none',
+            'focus:border-brand/50',
+          )}
+        />
+        <DashboardButton
+          icon={<LuX aria-hidden className="size-3.5" />}
+          onClick={rename.cancel}
+          disabled={rename.saving}
+        >
+          Cancel
+        </DashboardButton>
+        <DashboardButton
+          variant="primary"
+          icon={<LuSave aria-hidden className="size-3.5" />}
+          onClick={() => void rename.save()}
+          disabled={rename.saving || rename.value.trim() === orgName}
+        >
+          {rename.saving ? 'Saving…' : 'Save'}
+        </DashboardButton>
+      </div>
+    </div>
+  )
+}
+
+/** LeaveOrgRow lets a member leave the organization. */
+function LeaveOrgRow({ orgId }: { orgId: string }) {
+  const session = SessionContext.useContext().value
+  const navigateSession = useSessionNavigate()
+  const [leaving, setLeaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const handleLeave = useCallback(async () => {
+    if (!session || leaving) return
+    setLeaving(true)
+    setError('')
+    try {
+      await session.spacewave.leaveOrganization(orgId)
+      navigateSession({ path: '' })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to leave')
+      setLeaving(false)
+    }
+  }, [session, leaving, orgId, navigateSession])
+
+  return (
+    <SettingsSection title="Membership">
+      <SettingsCard>
+        <SettingsRow
+          title="Leave organization"
+          description={error || 'You lose access to its spaces.'}
+          failed={!!error}
+          action={
+            <DashboardButton
+              variant="destructive"
+              icon={<LuLogOut aria-hidden className="size-3.5" />}
+              onClick={() => void handleLeave()}
+              disabled={leaving || !session}
+              className="w-full justify-center"
             >
-              Display Name
-            </label>
-            {rename.renaming ? (
-              <OrgRenameEditor
-                inputId={renameInputId}
-                orgName={orgName}
-                rename={rename}
-              />
-            ) : (
-              <OrgRenameDisplay orgName={orgName} onStart={rename.start} />
-            )}
-          </div>
-        </div>
-      </InfoCard>
-    </CollapsibleSection>
+              {leaving ? 'Leaving…' : 'Leave'}
+            </DashboardButton>
+          }
+        />
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 
-/** OrgOwnerSections renders the invite, settings, and billing sections. */
-function OrgOwnerSections({
-  orgId,
-  orgName,
-  billingAccountId,
-  invites,
-  sectionProps,
-}: {
-  orgId: string
-  orgName: string
-  billingAccountId?: string
-  invites: OrgInviteInfo[]
-  sectionProps: SectionPropsFor
-}) {
-  return (
-    <>
-      <OrgInvitesSection
-        orgId={orgId}
-        invites={invites}
-        {...sectionProps('invites')}
-      />
-      <OrgSettingsSection
-        orgId={orgId}
-        orgName={orgName}
-        {...sectionProps('settings')}
-      />
-      <OrgBillingSection
-        orgId={orgId}
-        billingAccountId={billingAccountId}
-        {...sectionProps('billing')}
-      />
-    </>
-  )
-}
-
-/** OrgHeader renders the organization title, leave action, and close button. */
-function OrgHeader({
+/** OrgSettingsLens holds the owner's name row, the organization's details,
+ * and Delete for owners or Leave for members. */
+function OrgSettingsLens({
   orgId,
   orgName,
   roleLabel,
+  isOwner,
   canLeave,
-  onCloseClick,
+  spaceCount,
 }: {
   orgId: string
   orgName: string
   roleLabel: string
+  isOwner: boolean
   canLeave: boolean
-  onCloseClick?: () => void
+  // spaceCount is the number of org spaces, or undefined before the org
+  // state arrives, when Delete stays hidden.
+  spaceCount?: number
 }) {
-  const session = SessionContext.useContext().value
-  const navigateSession = useSessionNavigate()
-
-  const handleLeave = useCallback(async () => {
-    if (!session) return
-    await session.spacewave.leaveOrganization(orgId)
-    navigateSession({ path: '' })
-  }, [session, orgId, navigateSession])
-
   return (
-    <div className="border-foreground/8 flex min-h-9 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
-      <div className="text-foreground flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold select-none">
-        <div className="bg-brand/10 text-brand flex size-5 shrink-0 items-center justify-center rounded">
-          <LuBuilding2 className="size-3" />
-        </div>
-        <span className="min-w-0 truncate tracking-tight">{orgName}</span>
-        <span className="text-foreground-alt/50 text-xs font-normal">
-          {roleLabel}
-        </span>
-      </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-        {canLeave && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DashboardButton
-                icon={<LuLogOut className="size-4" />}
-                variant="destructive"
-                onClick={() => void handleLeave()}
-              >
-                <span className="hidden md:inline">Leave</span>
-              </DashboardButton>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Leave organization</TooltipContent>
-          </Tooltip>
-        )}
-        {onCloseClick && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DashboardButton
-                icon={<LuX className="size-4" />}
-                onClick={onCloseClick}
+    <div className="space-y-6">
+      {isOwner && spaceCount != null && (
+        <SettingsSection title="General">
+          <SettingsCard>
+            <OrgNameRow orgId={orgId} orgName={orgName} />
+          </SettingsCard>
+        </SettingsSection>
+      )}
+
+      <SettingsSection title="Details">
+        <SettingsCard>
+          <div className="px-3.5 py-1.5">
+            <FactList>
+              <FactRow label="Organization ID" value={orgId} />
+              <FactRow
+                label="Your role"
+                value={roleLabel}
+                kind="text"
+                control={null}
               />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Close</TooltipContent>
-          </Tooltip>
-        )}
-      </div>
+            </FactList>
+          </div>
+        </SettingsCard>
+      </SettingsSection>
+
+      {canLeave && <LeaveOrgRow orgId={orgId} />}
+
+      {isOwner && spaceCount != null && (
+        <OrgActionsSection
+          orgId={orgId}
+          displayName={orgName}
+          spaceCount={spaceCount}
+        />
+      )}
     </div>
   )
 }
@@ -958,9 +836,10 @@ function OrgLoading() {
   )
 }
 
-// OrganizationDetails renders the overlay panel for organization management.
-// OrganizationDetails mirrors SessionDetails: a header bar + scrollable
-// collapsible sections.
+// OrganizationDetails is the Organization Inspector: lens tabs for Recovery
+// (while the org root is degraded), Members with invites, Billing (owners),
+// and Settings, each drawn as titled settings sections. A lens reads only
+// once selected.
 export function OrganizationDetails({
   orgId,
   orgState,
@@ -969,19 +848,13 @@ export function OrganizationDetails({
   isOwner,
   onCloseClick,
 }: OrganizationDetailsProps) {
-  const ns = useStateNamespace(['org-details'])
-  const [openSection, setOpenSection] = useStateAtom<OrgOpenSection>(
+  const { ref: containerRef, density } = useContainerDensity()
+  const compact = density === 'compact'
+  const ns = useStateNamespace(ORG_DETAILS_NAMESPACE)
+  const [storedLens, setLens] = useStateAtom<OrgDetailsLens>(
     ns,
-    'open-section',
+    ORG_DETAILS_LENS_KEY,
     degraded ? 'recovery' : 'members',
-  )
-
-  const sectionProps = useCallback<SectionPropsFor>(
-    (section) => ({
-      open: openSection === section,
-      onOpenChange: (open) => setOpenSection(open ? section : null),
-    }),
-    [openSection, setOpenSection],
   )
 
   const info = orgState?.organization
@@ -991,65 +864,83 @@ export function OrganizationDetails({
     return <OrgLoading />
   }
 
-  return (
-    <div className="bg-background-primary flex h-full w-full flex-col overflow-hidden">
-      <OrgHeader
+  const lenses: InspectorLens<OrgDetailsLens>[] = []
+  if (degraded) {
+    lenses.push({
+      id: 'recovery',
+      label: 'Recovery',
+      icon: <LuCircleAlert aria-hidden className="size-3.5" />,
+      content: (
+        <OrgRecoveryLens
+          orgId={orgId}
+          rootState={orgState?.rootState}
+          isOwner={isOwner}
+        />
+      ),
+    })
+  }
+  if (orgState) {
+    lenses.push({
+      id: 'members',
+      label: 'Members',
+      icon: <LuUsers aria-hidden className="size-3.5" />,
+      content: (
+        <OrgMembersLens
+          orgId={orgId}
+          members={orgState.members ?? []}
+          invites={orgState.invites ?? []}
+          isOwner={isOwner}
+        />
+      ),
+    })
+  }
+  if (orgState && isOwner) {
+    lenses.push({
+      id: 'billing',
+      label: 'Billing',
+      icon: <LuCreditCard aria-hidden className="size-3.5" />,
+      content: (
+        <OrgBillingSection
+          orgId={orgId}
+          billingAccountId={info?.billingAccountId}
+        />
+      ),
+    })
+  }
+  lenses.push({
+    id: 'settings',
+    label: 'Settings',
+    icon: <LuSettings aria-hidden className="size-3.5" />,
+    content: (
+      <OrgSettingsLens
         orgId={orgId}
         orgName={orgName}
         roleLabel={roleLabel}
+        isOwner={isOwner}
         canLeave={!isOwner && !!info}
-        onCloseClick={onCloseClick}
+        spaceCount={orgState ? (orgState.spaces?.length ?? 0) : undefined}
       />
+    ),
+  })
+  // A stored lens this person or state lacks, such as Recovery once the
+  // root heals, falls back to the first lens.
+  const lens = lenses.some((l) => l.id === storedLens)
+    ? storedLens
+    : lenses[0].id
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-        <div className="space-y-3">
-          {degraded && (
-            <OrgRecoverySection
-              orgId={orgId}
-              rootState={orgState?.rootState}
-              isOwner={isOwner}
-              {...sectionProps('recovery')}
-            />
-          )}
-          {orgState && (
-            <OrgMembersSection
-              orgId={orgId}
-              members={orgState.members ?? []}
-              isOwner={isOwner}
-              {...sectionProps('members')}
-            />
-          )}
-          {isOwner && orgState && (
-            <OrgOwnerSections
-              orgId={orgId}
-              orgName={orgName}
-              billingAccountId={info?.billingAccountId}
-              invites={orgState.invites ?? []}
-              sectionProps={sectionProps}
-            />
-          )}
-
-          <CollapsibleSection
-            title="Identifiers"
-            icon={<LuFingerprint className="size-3.5" />}
-            {...sectionProps('identifiers')}
-          >
-            <InfoCard>
-              <FactList>
-                <FactRow label="Organization ID" value={orgId} />
-              </FactList>
-            </InfoCard>
-          </CollapsibleSection>
-
-          {isOwner && orgState && (
-            <OrgActionsSection
-              orgId={orgId}
-              displayName={orgName}
-              spaceCount={orgState.spaces?.length ?? 0}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+  return (
+    <InspectorLensTabs
+      shell={{
+        containerRef,
+        compact,
+        icon: <LuBuilding2 />,
+        title: orgName,
+        scope: roleLabel,
+        onClose: onCloseClick,
+      }}
+      lenses={lenses}
+      lens={lens}
+      onLensChange={setLens}
+    />
   )
 }

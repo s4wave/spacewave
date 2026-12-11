@@ -24,6 +24,11 @@ import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
 
 import { MissingBillingAccountBanner } from './MissingBillingAccountBanner.js'
 import { useOrgContainerState } from './OrgContainer.js'
+import {
+  ORG_DETAILS_LENS_KEY,
+  ORG_DETAILS_NAMESPACE,
+  type OrgDetailsLens,
+} from './org-constants.js'
 
 // OrganizationDashboard renders the main content area for an organization.
 // OrganizationDashboard mirrors SessionDashboard: a command palette with a
@@ -40,10 +45,10 @@ export function OrganizationDashboard() {
   } = useOrgContainerState()
   const navigateSession = useSessionNavigate()
   const setOpenMenu = useBottomBarSetOpenMenu()
-  const detailsNs = useStateNamespace(['org-details'])
-  const [, setOpenSection] = useStateAtom<string | null>(
+  const detailsNs = useStateNamespace(ORG_DETAILS_NAMESPACE)
+  const [, setDetailsLens] = useStateAtom<OrgDetailsLens>(
     detailsNs,
-    'open-section',
+    ORG_DETAILS_LENS_KEY,
     'members',
   )
   const isEmpty = spaces.length === 0
@@ -66,9 +71,9 @@ export function OrganizationDashboard() {
     navigateSession({ path: 'join' })
   }, [navigateSession])
   const handleIssueClick = useCallback(() => {
-    setOpenSection('recovery')
+    setDetailsLens('recovery')
     setOpenMenu?.('organization')
-  }, [setOpenMenu, setOpenSection])
+  }, [setOpenMenu, setDetailsLens])
   const handleConfigureBilling = useCallback(() => {
     navigateSession({ path: 'billing' })
   }, [navigateSession])

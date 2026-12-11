@@ -33,7 +33,7 @@ export function SettingsSection({
             {title}
           </h2>
           {description && (
-            <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+            <p className="text-foreground-alt/60 mt-0.5 max-w-prose text-xs leading-relaxed">
               {description}
             </p>
           )}

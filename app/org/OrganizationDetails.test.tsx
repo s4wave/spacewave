@@ -25,26 +25,15 @@ vi.mock('@s4wave/web/ui/tooltip.js', () => ({
   ),
   TooltipContent: () => null,
 }))
-vi.mock('@s4wave/web/ui/CollapsibleSection.js', () => ({
-  CollapsibleSection: ({
-    title,
-    children,
-  }: {
-    title: string
-    children: React.ReactNode
-  }) => (
-    <section data-testid={`section-${title.toLowerCase()}`}>
-      <h2>{title}</h2>
-      {children}
-    </section>
-  ),
-}))
-vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  useStateNamespace: () => ['org-details'],
-  useStateAtom: (_ns: unknown, _key: string, init: unknown) =>
-    [init, vi.fn()] as const,
-}))
+// useStateAtom keeps the lens in component state so lens tabs switch.
+vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => {
+  const { useState } = await import('react')
+  return {
+    ...(await importOriginal<object>()),
+    useStateNamespace: () => ['org-details'],
+    useStateAtom: (_ns: unknown, _key: string, init: unknown) => useState(init),
+  }
+})
 vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   SessionContext: {
     useContext: () => ({ value: mockSession.value }),
@@ -53,12 +42,31 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
 }))
 vi.mock('./OrgBillingSection.js', () => ({
   OrgBillingSection: ({ billingAccountId }: { billingAccountId?: string }) => (
-    <section data-testid="section-billing">
+    <section>
       <h2>Billing</h2>
       <span>{billingAccountId ?? 'no-ba'}</span>
     </section>
   ),
 }))
+
+// selectLens presses a lens tab, as Radix tabs select on mouse down.
+function selectLens(label: string) {
+  fireEvent.mouseDown(screen.getByRole('tab', { name: label }), {
+    button: 0,
+  })
+}
+
+// lensNames lists the lens tabs in order.
+function lensNames(): string[] {
+  return screen
+    .getAllByRole('tab')
+    .map((tab) => tab.getAttribute('aria-label') ?? '')
+}
+
+// heading finds a section heading by its text.
+function heading(name: string) {
+  return screen.queryByRole('heading', { name })
+}
 vi.mock('@s4wave/web/router/router.js', () => ({
   useNavigate: () => vi.fn(),
 }))
@@ -107,7 +115,7 @@ describe('OrganizationDetails', () => {
   })
 
   describe('Owner view', () => {
-    it('shows the org name, Owner role, and every owner section', () => {
+    it('offers owners the Members, Billing, and Settings lenses', () => {
       render(
         <OrganizationDetails
           orgId="org-1"
@@ -115,14 +123,19 @@ describe('OrganizationDetails', () => {
           isOwner={true}
         />,
       )
-      expect(screen.getByTestId('section-members')).toBeDefined()
-      expect(screen.getByTestId('section-invites')).toBeDefined()
-      expect(screen.getByTestId('section-settings')).toBeDefined()
-      expect(screen.getByTestId('section-billing')).toBeDefined()
-      expect(screen.getByTestId('section-identifiers')).toBeDefined()
+      expect(lensNames()).toEqual(['Members', 'Billing', 'Settings'])
       expect(screen.getAllByText('Test Org').length).toBeGreaterThanOrEqual(1)
-      // Role label appears in both the header and member list badges
-      expect(screen.getAllByText('Owner').length).toBeGreaterThanOrEqual(1)
+      expect(heading('Members')).not.toBeNull()
+      expect(heading('Invite by username')).not.toBeNull()
+      expect(heading('Invite links')).not.toBeNull()
+      expect(screen.getByText('2 members')).toBeDefined()
+
+      selectLens('Settings')
+      expect(heading('General')).not.toBeNull()
+      expect(heading('Details')).not.toBeNull()
+      expect(heading('Delete')).not.toBeNull()
+      expect(screen.getByText('org-1')).toBeDefined()
+      expect(heading('Membership')).toBeNull()
     })
 
     it('renders member labels with attested usernames first and raw ids second', () => {
@@ -138,11 +151,8 @@ describe('OrganizationDetails', () => {
       expect(screen.getByText('acct-owner')).toBeDefined()
       expect(screen.getByText('member-user')).toBeDefined()
       expect(screen.getByText('acct-member')).toBeDefined()
-      expect(
-        screen.getByText(
-          'Members are shown by username first. Their account ID stays underneath for review or copy.',
-        ),
-      ).toBeDefined()
+      expect(screen.getByText('Owner')).toBeDefined()
+      expect(screen.getByText('Member')).toBeDefined()
     })
 
     it('keeps the remove affordance clear for non-owner members', () => {
@@ -174,7 +184,7 @@ describe('OrganizationDetails', () => {
         />,
       )
 
-      fireEvent.change(screen.getByPlaceholderText('alice'), {
+      fireEvent.change(screen.getByLabelText('Spacewave username'), {
         target: { value: 'casey' },
       })
       fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
@@ -194,10 +204,32 @@ describe('OrganizationDetails', () => {
           isOwner={true}
         />,
       )
+      selectLens('Settings')
       expect(screen.queryByText('Leave')).toBeNull()
     })
 
-    it('shows Billing section even when no billing account is assigned', () => {
+    it('blocks Delete while the organization owns spaces', () => {
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner', {
+            spaces: [{ id: 's1' }, { id: 's2' }],
+          })}
+          isOwner={true}
+        />,
+      )
+      selectLens('Settings')
+      expect(
+        screen.getByText('Remove or transfer its 2 spaces first.'),
+      ).toBeDefined()
+      expect(
+        screen
+          .getByRole('button', { name: 'Delete…' })
+          .hasAttribute('disabled'),
+      ).toBe(true)
+    })
+
+    it('shows Billing lens even when no billing account is assigned', () => {
       render(
         <OrganizationDetails
           orgId="org-1"
@@ -211,11 +243,11 @@ describe('OrganizationDetails', () => {
           isOwner={true}
         />,
       )
-      expect(screen.getByTestId('section-billing')).toBeDefined()
+      selectLens('Billing')
       expect(screen.getByText('no-ba')).toBeDefined()
     })
 
-    it('shows the Recovery section when the org dashboard is degraded', () => {
+    it('opens on the Recovery lens when the org dashboard is degraded', () => {
       render(
         <OrganizationDetails
           orgId="org-1"
@@ -225,7 +257,13 @@ describe('OrganizationDetails', () => {
         />,
       )
 
-      expect(screen.getByTestId('section-recovery')).toBeDefined()
+      expect(lensNames()).toEqual([
+        'Recovery',
+        'Members',
+        'Billing',
+        'Settings',
+      ])
+      expect(heading('Health')).not.toBeNull()
       expect(
         screen.getByText('Organization root shared object unavailable'),
       ).toBeDefined()
@@ -243,11 +281,34 @@ describe('OrganizationDetails', () => {
       )
 
       expect(screen.queryByText('Loading organization')).toBeNull()
-      expect(screen.getByTestId('section-recovery')).toBeDefined()
+      expect(lensNames()).toEqual(['Recovery', 'Settings'])
       expect(screen.getByText('Fallback Org')).toBeDefined()
       expect(screen.getByRole('button', { name: 'Repair' })).toBeDefined()
-      expect(screen.getByRole('button', { name: 'Reinitialize' })).toBeDefined()
-      expect(screen.getByText('Shared object ID: org-1')).toBeDefined()
+      expect(
+        screen.getByRole('button', { name: 'Reinitialize…' }),
+      ).toBeDefined()
+      expect(screen.getByText('org-1')).toBeDefined()
+    })
+
+    it('confirms before reinitializing the org root', async () => {
+      const reinitializeSharedObject = vi.fn(async () => {})
+      mockSession.value = { spacewave: { reinitializeSharedObject } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgName="Fallback Org"
+          orgState={null}
+          degraded={true}
+          isOwner={true}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reinitialize…' }))
+      expect(reinitializeSharedObject).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Reinitialize' }))
+      await waitFor(() => {
+        expect(reinitializeSharedObject).toHaveBeenCalledWith('org-1')
+      })
     })
   })
 
@@ -260,12 +321,16 @@ describe('OrganizationDetails', () => {
           isOwner={false}
         />,
       )
-      expect(screen.getByTestId('section-members')).toBeDefined()
-      expect(screen.getByTestId('section-identifiers')).toBeDefined()
-      expect(screen.getAllByText('Member').length).toBeGreaterThanOrEqual(1)
-      expect(screen.queryByTestId('section-invites')).toBeNull()
-      expect(screen.queryByTestId('section-settings')).toBeNull()
-      expect(screen.queryByTestId('section-billing')).toBeNull()
+      expect(lensNames()).toEqual(['Members', 'Settings'])
+      expect(heading('Members')).not.toBeNull()
+      expect(heading('Invite by username')).toBeNull()
+      expect(heading('Invite links')).toBeNull()
+      expect(screen.queryByText('Remove')).toBeNull()
+
+      selectLens('Settings')
+      expect(heading('Details')).not.toBeNull()
+      expect(heading('General')).toBeNull()
+      expect(heading('Delete')).toBeNull()
     })
 
     it('shows Leave button for non-owners', () => {
@@ -276,7 +341,8 @@ describe('OrganizationDetails', () => {
           isOwner={false}
         />,
       )
-      expect(screen.getByText('Leave')).toBeDefined()
+      selectLens('Settings')
+      expect(screen.getByRole('button', { name: 'Leave' })).toBeDefined()
     })
 
     it('disables degraded recovery actions for non-owners without org metadata', () => {
@@ -295,9 +361,14 @@ describe('OrganizationDetails', () => {
       ).toBe(true)
       expect(
         screen
-          .getByRole('button', { name: 'Reinitialize' })
+          .getByRole('button', { name: 'Reinitialize…' })
           .hasAttribute('disabled'),
       ).toBe(true)
+      expect(
+        screen.getByText(
+          'Only organization owners can repair or reinitialize this shared object.',
+        ),
+      ).toBeDefined()
     })
 
     it('shows an explicit empty member state', () => {

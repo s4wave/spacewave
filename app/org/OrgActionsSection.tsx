@@ -2,6 +2,12 @@ import { useCallback, useId, useState } from 'react'
 import { LuTrash2 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import {
   SessionContext,
   useSessionNavigate,
@@ -21,8 +27,9 @@ export interface OrgActionsSectionProps {
   spaceCount: number
 }
 
-// OrgActionsSection renders owner-only actions (Delete) using the
-// same button-card layout as SessionDetails Actions.
+// OrgActionsSection is the owner's Delete section of the Organization
+// Inspector. Delete stays disabled, and its row says why, while the
+// organization still owns spaces.
 export function OrgActionsSection({
   orgId,
   displayName,
@@ -32,38 +39,28 @@ export function OrgActionsSection({
   const blocked = spaceCount > 0
 
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-foreground-alt text-xs font-medium select-none">
-          Actions
-        </h2>
-      </div>
-
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setDialogOpen(true)}
-          disabled={blocked}
-          className={cn(
-            'border-destructive/30 bg-destructive/5 hover:border-destructive hover:bg-destructive hover:text-destructive-foreground group flex w-full cursor-pointer items-center gap-3 rounded-md border p-2.5 text-left transition-colors',
-            blocked && 'hover:bg-destructive/5 cursor-not-allowed opacity-50',
-          )}
-        >
-          <div className="bg-destructive/20 group-hover:bg-destructive-foreground/20 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors">
-            <LuTrash2 className="text-destructive group-hover:text-destructive-foreground size-3.5 transition-colors" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <h4 className="text-destructive group-hover:text-destructive-foreground text-xs font-medium transition-colors select-none">
-              Delete Organization
-            </h4>
-            <p className="text-destructive/80 group-hover:text-destructive-foreground/80 text-xs transition-colors select-none">
-              {blocked
-                ? `Remove or transfer all ${spaceCount} space${spaceCount !== 1 ? 's' : ''} before deleting`
-                : 'Permanently delete this organization'}
-            </p>
-          </div>
-        </button>
-      </div>
+    <SettingsSection title="Delete">
+      <SettingsCard>
+        <SettingsRow
+          title="Delete organization"
+          description={
+            blocked
+              ? `Remove or transfer its ${spaceCount} space${spaceCount !== 1 ? 's' : ''} first.`
+              : 'This cannot be undone.'
+          }
+          action={
+            <DashboardButton
+              variant="destructive"
+              icon={<LuTrash2 aria-hidden className="size-3.5" />}
+              onClick={() => setDialogOpen(true)}
+              disabled={blocked}
+              className="w-full justify-center"
+            >
+              Delete…
+            </DashboardButton>
+          }
+        />
+      </SettingsCard>
 
       <DeleteOrgDialog
         open={dialogOpen}
@@ -71,7 +68,7 @@ export function OrgActionsSection({
         orgId={orgId}
         displayName={displayName}
       />
-    </section>
+    </SettingsSection>
   )
 }
 
