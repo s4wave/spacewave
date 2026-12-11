@@ -12,7 +12,7 @@ import (
 
 // TestRemoteStorageRefusedDialsNothing remounts a store whose account
 // settings place it on a bucket while remote storage is refused. The bucket
-// sees no connection: the store serves its local blocks, a local miss skips
+// sees no request: the store serves its local blocks, a local miss skips
 // the bucket at once, a write stays queued, and the backend check, the
 // delete and a storage release all fail before any client exists, the
 // release keeping every object.
@@ -32,8 +32,8 @@ func TestRemoteStorageRefusedDialsNothing(t *testing.T) {
 	}
 
 	// Refuse remote storage and remount the store, counting the bucket's
-	// connections from here on.
-	conns := p.bucket.conns.Load()
+	// requests from here on.
+	requests := p.bucket.requests.Load()
 	SetRemoteStorageRefused(true)
 	defer SetRemoteStorageRefused(false)
 	p.acc.bstores.RestartRoutine(p.tkr.id)
@@ -95,8 +95,8 @@ func TestRemoteStorageRefusedDialsNothing(t *testing.T) {
 
 	// Leave the upload routine time to dial, then require that nothing did.
 	time.Sleep(500 * time.Millisecond)
-	if n := p.bucket.conns.Load() - conns; n != 0 {
-		t.Fatalf("bucket took %d connections while refused", n)
+	if n := p.bucket.requests.Load() - requests; n != 0 {
+		t.Fatalf("bucket took %d requests while refused", n)
 	}
 	if n := p.bucket.count(); n != 2 {
 		t.Fatalf("bucket holds %d objects, want 2", n)
