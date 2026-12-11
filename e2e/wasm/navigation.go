@@ -221,6 +221,12 @@ func (h *Harness) navigateHash(t testing.TB, page playwright.Page, hash string) 
 	}
 }
 
+// spaceSettingsLens returns the Space Inspector's Settings lens tab, which
+// holds the Space's general settings, plugins and data rows (3a4977f1fb).
+func spaceSettingsLens(page playwright.Page) playwright.Locator {
+	return page.GetByRole("tab", playwright.PageGetByRoleOptions{Name: "Settings", Exact: new(true)})
+}
+
 // visibleDriveBrowser selects the first visible Drive pane.
 func visibleDriveBrowser(page playwright.Page) playwright.Locator {
 	return page.Locator("[data-testid='unixfs-browser']:visible").First()

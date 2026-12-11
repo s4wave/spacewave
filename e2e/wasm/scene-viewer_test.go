@@ -184,12 +184,11 @@ func TestSceneOpensRoomSplat(t *testing.T) {
 	spaceHash := "#/u/" + strconv.FormatUint(uint64(scenario.sessionIndex), 10) + "/so/" + scenario.spaceID + "/-/"
 	NavigateHash(t, h, page, spaceHash)
 	click(button("Open shared object menu"))
-	click(button("Plugins"))
+	click(spaceSettingsLens(page))
 	click(button("Add plugin"))
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
 	// The Space's creator owns it, so its settings offer Rename. The details
-	// header and the settings editor both show it from one canRenameSpace.
-	click(button("Settings"))
+	// header and the Settings lens both show it from one canRenameSpace.
 	visible(button("Rename").First(), "the creator's Rename")
 	// The Space menu stays open over the viewer until closed.
 	click(button("Close shared object menu"))

@@ -109,7 +109,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 
 	// The builder reads the edited, accepted source through the selected Device.
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Open shared object menu", Exact: new(true)}))
-	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Plugins", Exact: new(true)}))
+	click(spaceSettingsLens(page))
 	click(page.Locator("summary").Filter(playwright.LocatorFilterOptions{HasText: "Build a TypeScript plugin"}))
 	for label, value := range map[string]string{"Source folder": "projects/colors", "Build device": "devices/plugin-build"} {
 		values := []string{value}

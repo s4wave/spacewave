@@ -153,7 +153,7 @@ func TestScenePlacesThingsAcrossAccounts(t *testing.T) {
 	spaceHash := "#/u/" + strconv.FormatUint(uint64(scenario.sessionIndex), 10) + "/so/" + scenario.spaceID + "/-/"
 	NavigateHash(t, h, writer.page, spaceHash)
 	writer.click(writer.button("Open shared object menu"))
-	writer.click(writer.button("Plugins"))
+	writer.click(spaceSettingsLens(writer.page))
 	writer.click(writer.button("Add plugin"))
 	writer.click(writer.page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Scenes"}))
 	writer.click(writer.button("Close shared object menu"))
