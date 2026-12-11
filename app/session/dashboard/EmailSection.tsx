@@ -11,7 +11,7 @@ import {
 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   Tooltip,
@@ -20,24 +20,13 @@ import {
 } from '@s4wave/web/ui/tooltip.js'
 import { inputClass } from '@s4wave/web/ui/credential/CredentialProofInput.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { useEmailManagement } from '@s4wave/web/hooks/useEmailManagement.js'
 import type { EmailInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-
-export interface EmailSectionProps {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-}
 
 // EmailSection lets the user manage the account's email list after onboarding.
 // It mirrors the add / verify / set-primary / remove surface exposed by the
 // onboarding VerifyEmailPage, rendered with the SessionDetails design tokens.
-export function EmailSection({ open, onOpenChange }: EmailSectionProps) {
-  const ns = useStateNamespace(['session-settings'])
-  const [storedOpen, setStoredOpen] = useStateAtom(ns, 'email', false)
-  const sectionOpen = open ?? storedOpen
-  const handleOpenChange = onOpenChange ?? setStoredOpen
-
+export function EmailSection() {
   const {
     emails,
     loading,
@@ -56,7 +45,6 @@ export function EmailSection({ open, onOpenChange }: EmailSectionProps) {
     removeEmail,
     setPrimaryEmail,
   } = useEmailManagement()
-  const count = emails?.length ?? 0
   const verifiedCount = useMemo(
     () => emails?.filter((e) => e.verified).length ?? 0,
     [emails],
@@ -122,17 +110,7 @@ export function EmailSection({ open, onOpenChange }: EmailSectionProps) {
   }, [verifyCode, code])
 
   return (
-    <CollapsibleSection
-      title="Email"
-      icon={<LuMail className="size-3.5" />}
-      open={sectionOpen}
-      onOpenChange={handleOpenChange}
-      badge={
-        count > 0 ? (
-          <span className="text-foreground-alt/50 text-xs">{count}</span>
-        ) : undefined
-      }
-    >
+    <SettingsSection title="Email">
       {loading && !emails && (
         <p className="text-foreground-alt/40 text-xs">Loading emails…</p>
       )}
@@ -187,7 +165,7 @@ export function EmailSection({ open, onOpenChange }: EmailSectionProps) {
         }}
         onSubmit={handleAddEmail}
       />
-    </CollapsibleSection>
+    </SettingsSection>
   )
 }
 

@@ -15,8 +15,8 @@ import {
 
 interface HeaderActionProps extends DashboardButtonProps {
   tooltip: string
-  // collapseLabel hides the children below the md breakpoint and shows the
-  // tooltip text only there.
+  // collapseLabel hides the children below the xl breakpoint, leaving the
+  // lens tabs and title room, and shows the tooltip text only there.
   collapseLabel?: boolean
 }
 
@@ -32,7 +32,7 @@ function HeaderAction({
       <TooltipTrigger asChild>
         <DashboardButton {...props}>
           {collapseLabel ? (
-            <span className="hidden md:inline">{children}</span>
+            <span className="hidden xl:inline">{children}</span>
           ) : (
             children
           )}
@@ -40,7 +40,7 @@ function HeaderAction({
       </TooltipTrigger>
       <TooltipContent
         side="bottom"
-        className={collapseLabel ? 'md:hidden' : undefined}
+        className={collapseLabel ? 'xl:hidden' : undefined}
       >
         {tooltip}
       </TooltipContent>
@@ -72,16 +72,18 @@ export function SessionDetailsHeaderActions({
   return (
     <>
       <HeaderAction
-        icon={<LuUserCog className="size-4" />}
+        icon={<LuUserCog aria-hidden className="size-4" />}
         onClick={onChangeAccount}
+        aria-label="Change Account"
         tooltip="Change Account"
         collapseLabel
       >
         Change Account
       </HeaderAction>
       <HeaderAction
-        icon={<LuLock className="size-4" />}
+        icon={<LuLock aria-hidden className="size-4" />}
         onClick={onLock}
+        aria-label="Lock"
         disabled={lockDisabled}
         tooltip="Lock"
         collapseLabel
@@ -90,14 +92,15 @@ export function SessionDetailsHeaderActions({
       </HeaderAction>
       {showLogout && (
         <HeaderAction
-          icon={<LuLogOut className="size-4" />}
+          icon={<LuLogOut aria-hidden className="size-4" />}
           variant="destructive"
           onClick={onLogout}
+          aria-label={loggingOut ? 'Logging out' : 'Logout'}
           disabled={loggingOut}
           tooltip="Logout (revoke cloud session)"
           collapseLabel={false}
         >
-          <span className="hidden md:inline">
+          <span className="hidden xl:inline">
             {loggingOut ? 'Logging out…' : 'Logout'}
           </span>
         </HeaderAction>

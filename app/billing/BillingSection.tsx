@@ -1,19 +1,13 @@
-import { LuCreditCard } from 'react-icons/lu'
-
 import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
 import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/persist.js'
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { useBillingStateContextSafe } from './BillingStateProvider.js'
-import { isStatusActive } from './billing-utils.js'
 import { BillingAccountCard } from './BillingAccountCard.js'
 
 export interface BillingSectionProps {
   isLocal: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
   onNavigateToPath?: (path: string) => void
 }
 
@@ -21,15 +15,8 @@ export interface BillingSectionProps {
 // billing account cards. The section is Cloud-only.
 export function BillingSection({
   isLocal,
-  open,
-  onOpenChange,
   onNavigateToPath,
 }: BillingSectionProps) {
-  const ns = useStateNamespace(['session-settings'])
-  const [storedOpen, setStoredOpen] = useStateAtom(ns, 'billing', true)
-  const sectionOpen = open ?? storedOpen
-  const handleOpenChange = onOpenChange ?? setStoredOpen
-
   const navigateSession = useSessionNavigate()
   const billingState = useBillingStateContextSafe()
 
@@ -45,8 +32,6 @@ export function BillingSection({
 
   const billing = billingState.response?.billingAccount
 
-  const hasActive = billing && isStatusActive(billing.status)
-
   const handleNavigate = (path: string) => {
     if (onNavigateToPath) {
       onNavigateToPath(path)
@@ -56,19 +41,7 @@ export function BillingSection({
   }
 
   return (
-    <CollapsibleSection
-      title="Billing"
-      icon={<LuCreditCard className="size-3.5" />}
-      open={sectionOpen}
-      onOpenChange={handleOpenChange}
-      badge={
-        hasActive ? (
-          <span className="border-brand/15 text-brand/60 rounded-full border px-1.5 py-0.5 text-xs font-medium">
-            Active
-          </span>
-        ) : undefined
-      }
-    >
+    <SettingsSection title="Billing">
       <div className="space-y-2">
         {billing && billing.status !== BillingStatus.BillingStatus_NONE && (
           <BillingAccountCard
@@ -124,6 +97,6 @@ export function BillingSection({
             : [],
         )}
       </div>
-    </CollapsibleSection>
+    </SettingsSection>
   )
 }

@@ -1,31 +1,20 @@
 import { useState } from 'react'
-import { LuCheck, LuCopy, LuDatabase, LuKey } from 'react-icons/lu'
+import { LuCheck, LuCopy, LuDatabase } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/persist.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { formatBytes } from '@s4wave/web/transform/TransformConfigDisplay.js'
 import type { SessionCryptoInfo } from '@s4wave/sdk/session/session.pb.js'
 import { EntityKeypairsSection } from './EntityKeypairsSection.js'
 
-export interface CryptoKeysSectionProps {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
-}
-
 // CryptoKeysSection wraps crypto identity display and entity keypairs into a
 // single collapsible section with a compact layout.
-export function CryptoKeysSection({
-  open,
-  onOpenChange,
-}: CryptoKeysSectionProps) {
-  const ns = useStateNamespace(['session-settings'])
-  const [storedOpen, setStoredOpen] = useStateAtom(ns, 'crypto', false)
-  const sectionOpen = open ?? storedOpen
-  const handleOpenChange = onOpenChange ?? setStoredOpen
-
+export function CryptoKeysSection() {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
   const { sessionInfo, providerId } = useSessionInfo(session)
@@ -35,14 +24,15 @@ export function CryptoKeysSection({
   if (!crypto && !isLocal) return null
 
   return (
-    <CollapsibleSection
-      title="Crypto & Keys"
-      icon={<LuKey className="size-3.5" />}
-      open={sectionOpen}
-      onOpenChange={handleOpenChange}
-    >
+    <SettingsSection title="Keys">
       <div className="space-y-3">
-        {crypto && <CryptoIdentity crypto={crypto} />}
+        {crypto && (
+          <SettingsCard>
+            <div className="p-3.5">
+              <CryptoIdentity crypto={crypto} />
+            </div>
+          </SettingsCard>
+        )}
         {isLocal && (
           <>
             {crypto && <div className="border-foreground/10 border-t" />}
@@ -50,7 +40,7 @@ export function CryptoKeysSection({
           </>
         )}
       </div>
-    </CollapsibleSection>
+    </SettingsSection>
   )
 }
 

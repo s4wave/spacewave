@@ -1,7 +1,8 @@
-import { LuBuilding2, LuPlus } from 'react-icons/lu'
+import { LuBuilding2 } from 'react-icons/lu'
 
 import { SharedObjectDetails } from '@s4wave/app/sobject/SharedObjectDetails.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { FactRow } from '@s4wave/web/ui/FactList.js'
 
 import { ObjectBrowser } from './browser/ObjectBrowser.js'
 import { SpacePlugins } from './SpacePlugins.js'
@@ -67,39 +68,20 @@ export function SpaceDetails({
       }
       orgInfoSection={
         org ? (
-          <div className="space-y-1">
-            <div className="text-foreground-alt mb-0.5 text-xs select-none">
-              Organization
-            </div>
-            <div className="text-foreground flex items-center gap-1.5 text-xs">
-              <LuBuilding2 className="text-brand size-3 shrink-0" />
-              <span className="truncate">{org.displayName || orgId}</span>
-              <span className="text-foreground-alt/50 text-xs">
-                {org.role === 'org:owner' ? 'Owner' : 'Member'}
-              </span>
-            </div>
-          </div>
+          <FactRow
+            label="Organization"
+            value={`${org.displayName || orgId} (${org.role === 'org:owner' ? 'Owner' : 'Member'})`}
+            kind="text"
+            control={null}
+          />
         ) : undefined
       }
-      objectsBadge={
-        spaceObjectTargets ? (
-          <span className="text-foreground-alt/50 text-xs">
-            {spaceObjectTargets.targets.length}
-            {spaceObjectTargets.more ? '+' : ''}
-          </span>
-        ) : undefined
+      objectCount={
+        spaceObjectTargets
+          ? `${spaceObjectTargets.targets.length}${spaceObjectTargets.more ? '+' : ''}`
+          : undefined
       }
-      objectsActions={
-        <button
-          type="button"
-          onClick={onCreateObject}
-          className="text-foreground-alt hover:text-foreground flex size-4 items-center justify-center transition-colors"
-          aria-label="Create object"
-          title="Create object"
-        >
-          <LuPlus className="size-3.5" />
-        </button>
-      }
+      onCreateObject={onCreateObject}
       objectsSection={<ObjectBrowser className="h-96 flex-none" />}
       settingsSection={
         <SpaceSettingsEditor

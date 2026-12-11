@@ -20,7 +20,7 @@ import {
 } from '@s4wave/sdk/account/account.pb.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 
 import {
   AuthConfirmDialog,
@@ -32,8 +32,6 @@ export interface SessionsSectionProps {
   account: Resource<Account>
   isLocal: boolean
   retainStepUp?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
   onLinkDeviceClick?: () => void
 }
 
@@ -100,8 +98,6 @@ export function SessionsSection({
   account,
   isLocal,
   retainStepUp = false,
-  open,
-  onOpenChange,
   onLinkDeviceClick,
 }: SessionsSectionProps) {
   const navigateSession = useSessionNavigate()
@@ -116,8 +112,6 @@ export function SessionsSection({
   )
   const rows: AccountSession[] = sessionsResource.value?.sessions ?? []
   const actions = useSessionActions(account)
-  const isOpen = open ?? true
-  const handleOpenChange = onOpenChange ?? (() => {})
 
   const handleLinkDeviceClick = () => {
     if (onLinkDeviceClick) {
@@ -128,17 +122,7 @@ export function SessionsSection({
   }
 
   return (
-    <CollapsibleSection
-      title="Sessions"
-      icon={<LuCloud className="size-3.5" />}
-      open={isOpen}
-      onOpenChange={handleOpenChange}
-      badge={
-        rows.length > 0 ? (
-          <span className="text-foreground-alt/50 text-xs">{rows.length}</span>
-        ) : undefined
-      }
-    >
+    <SettingsSection title="Sessions">
       <div className="space-y-2">
         {sessionsResource.loading && (
           <p className="text-foreground-alt text-xs">Loading sessions…</p>
@@ -180,7 +164,7 @@ export function SessionsSection({
           onConfirm={actions.handleConfirmRevoke}
         />
       )}
-    </CollapsibleSection>
+    </SettingsSection>
   )
 }
 

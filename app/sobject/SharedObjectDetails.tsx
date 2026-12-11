@@ -1,15 +1,13 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import {
   LuBox,
-  LuCpu,
-  LuDatabase,
   LuDownload,
   LuPencil,
-  LuPuzzle,
+  LuPlus,
   LuSettings,
   LuTrash2,
-  LuUsers,
   LuUserPlus,
+  LuUsers,
 } from 'react-icons/lu'
 import { PiAppStoreLogoBold } from '@s4wave/web/ui/phosphor-icons.js'
 
@@ -18,11 +16,17 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { BreadcrumbInspectorShell } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import {
+  InspectorLensTabs,
+  type InspectorLens,
+} from '@s4wave/web/frame/InspectorLensTabs.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import {
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import {
   Tooltip,
@@ -30,7 +34,6 @@ import {
   TooltipTrigger,
 } from '@s4wave/web/ui/tooltip.js'
 
-import { ActionCard } from './ActionCard.js'
 import { getBodyTypeName } from './body-type.js'
 import { SpaceMembersPanel } from './SpaceMembersPanel.js'
 
@@ -43,41 +46,25 @@ export interface SharedObjectDetailsProps {
   onExportClick?: () => void
   onDeleteClick?: () => void
   onRenameStart?: () => void
+  // onCreateObject offers New object on the Objects lens.
+  onCreateObject?: () => void
   orgIndicator?: ReactNode
   orgInfoSection?: ReactNode
-  objectsBadge?: ReactNode
-  objectsActions?: ReactNode
+  // objectCount is the number of objects, such as "12" or "200+".
+  objectCount?: string
   objectsSection?: ReactNode
   settingsSection?: ReactNode
   dataSection?: ReactNode
   pluginsSection?: ReactNode
 }
 
-type SharedObjectOpenSection =
-  | 'objects'
-  | 'sharing'
-  | 'settings'
-  | 'data'
-  | 'plugins'
-  | 'identifiers'
-  | 'danger'
-  | null
+// SharedObjectLens is one of the Inspector's views of the shared object:
+// its objects, its members, or its settings and data.
+type SharedObjectLens = 'objects' | 'members' | 'settings'
 
-interface SectionProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  compact: boolean
-}
-
-/** defaultSectionFor picks the section that is open before the user chooses. */
-function defaultSectionFor(
-  hasObjects: boolean,
-  canShare: boolean,
-  hasSettings: boolean,
-): SharedObjectOpenSection {
-  if (hasObjects) return 'objects'
-  if (canShare) return 'sharing'
-  return hasSettings ? 'settings' : 'data'
+// defaultLensFor picks the lens shown before the person chooses one.
+function defaultLensFor(hasObjects: boolean): SharedObjectLens {
+  return hasObjects ? 'objects' : 'members'
 }
 
 /** resolveObjectName returns the display name, falling back to the Space meta. */
@@ -125,8 +112,9 @@ function RenameAction({ onRenameStart }: { onRenameStart: () => void }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <DashboardButton
-          icon={<LuPencil className="size-3.5" />}
+          icon={<LuPencil aria-hidden className="size-3.5" />}
           onClick={onRenameStart}
+          aria-label="Rename"
         >
           <span className="hidden md:inline">Rename</span>
         </DashboardButton>
@@ -136,143 +124,116 @@ function RenameAction({ onRenameStart }: { onRenameStart: () => void }) {
   )
 }
 
-/** SharedObjectSharingSection renders the member list and the add user action. */
-function SharedObjectSharingSection({
-  canShare,
-  onSharingClick,
-  ...section
-}: SectionProps & { canShare: boolean; onSharingClick?: () => void }) {
-  return (
-    <CollapsibleSection
-      title="Sharing"
-      icon={<LuUsers className="size-3.5" />}
-      {...section}
-      headerActions={
-        canShare && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onSharingClick}
-                className="text-foreground-alt hover:text-foreground flex size-4 items-center justify-center transition-colors"
-                aria-label="Add user"
-                title="Add user"
-              >
-                <LuUserPlus className="size-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              Invite another person to this space
-            </TooltipContent>
-          </Tooltip>
-        )
-      }
-    >
-      <SpaceMembersPanel compact={section.compact} />
-    </CollapsibleSection>
-  )
+// IdFact shows an identifier with a copy press, or Unknown as plain text
+// while the object's metadata has not arrived.
+function IdFact({ label, value }: { label: string; value?: string }) {
+  if (!value) {
+    return <FactRow label={label} value="Unknown" kind="text" control={null} />
+  }
+  return <FactRow label={label} value={value} />
 }
 
-/** SharedObjectDataSection renders the export action and extra data controls. */
-function SharedObjectDataSection({
-  onExportClick,
+/** SharedObjectSettings is the Settings lens: the caller's settings, its
+ * plugins, the Data card that exports or deletes the object, and the
+ * object's identifiers. */
+function SharedObjectSettings({
+  settingsSection,
+  pluginsSection,
   dataSection,
-  ...section
-}: SectionProps & { onExportClick?: () => void; dataSection?: ReactNode }) {
-  return (
-    <CollapsibleSection
-      title="Data"
-      icon={<LuDatabase className="size-3.5" />}
-      {...section}
-    >
-      <div className="space-y-2">
-        <ActionCard
-          icon={<LuDownload className="size-4" />}
-          label="Export Data"
-          description="Download object contents"
-          onClick={onExportClick}
-          compact={section.compact}
-        />
-        {dataSection}
-      </div>
-    </CollapsibleSection>
-  )
-}
-
-/** SharedObjectIdentifiersSection renders the copyable object identifiers. */
-function SharedObjectIdentifiersSection({
+  onExportClick,
+  onDeleteClick,
   sharedObjectId,
   blockStoreId,
   peerId,
   orgInfoSection,
-  ...section
-}: SectionProps & {
-  sharedObjectId: string
-  blockStoreId: string
-  peerId: string
+}: {
+  settingsSection?: ReactNode
+  pluginsSection?: ReactNode
+  dataSection?: ReactNode
+  onExportClick?: () => void
+  onDeleteClick?: () => void
+  sharedObjectId?: string
+  blockStoreId?: string
+  peerId?: string
   orgInfoSection?: ReactNode
 }) {
   return (
-    <CollapsibleSection
-      title="Identifiers"
-      icon={<LuCpu className="size-3.5" />}
-      {...section}
-    >
-      <InfoCard compact={section.compact}>
-        <FactList>
-          <FactRow label="Object ID" value={sharedObjectId} />
-          <FactRow label="Block Store" value={blockStoreId} />
-          <FactRow label="Peer ID" value={peerId} />
-          {orgInfoSection}
-        </FactList>
-      </InfoCard>
-    </CollapsibleSection>
+    <div className="space-y-6">
+      {settingsSection && (
+        <SettingsSection title="General">
+          <div className="space-y-2">{settingsSection}</div>
+        </SettingsSection>
+      )}
+
+      {pluginsSection && (
+        <SettingsSection title="Plugins">
+          <SettingsCard>
+            <div className="p-3.5">{pluginsSection}</div>
+          </SettingsCard>
+        </SettingsSection>
+      )}
+
+      <SettingsSection title="Data">
+        <div className="space-y-2">
+          {(onExportClick || onDeleteClick) && (
+            <SettingsCard>
+              {onExportClick && (
+                <SettingsRow
+                  title="Export space"
+                  description="Download this space's contents."
+                  action={
+                    <DashboardButton
+                      variant="default"
+                      icon={<LuDownload aria-hidden className="size-3.5" />}
+                      onClick={onExportClick}
+                      className="w-full justify-center"
+                    >
+                      Export
+                    </DashboardButton>
+                  }
+                />
+              )}
+              {onDeleteClick && (
+                <SettingsRow
+                  title="Delete space"
+                  description="This cannot be undone."
+                  action={
+                    <DashboardButton
+                      variant="destructive"
+                      icon={<LuTrash2 aria-hidden className="size-3.5" />}
+                      onClick={onDeleteClick}
+                      className="w-full justify-center"
+                    >
+                      Delete…
+                    </DashboardButton>
+                  }
+                />
+              )}
+            </SettingsCard>
+          )}
+          {dataSection}
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Details">
+        <SettingsCard>
+          <div className="px-3.5 py-1.5">
+            <FactList>
+              <IdFact label="Object ID" value={sharedObjectId} />
+              <IdFact label="Block store" value={blockStoreId} />
+              <IdFact label="Peer ID" value={peerId} />
+              {orgInfoSection}
+            </FactList>
+          </div>
+        </SettingsCard>
+      </SettingsSection>
+    </div>
   )
 }
 
-/** SharedObjectDangerSection renders the delete action. */
-function SharedObjectDangerSection({
-  onDeleteClick,
-  ...section
-}: SectionProps & { onDeleteClick?: () => void }) {
-  const { compact } = section
-
-  return (
-    <CollapsibleSection title="Danger Zone" {...section}>
-      <button
-        type="button"
-        onClick={onDeleteClick}
-        disabled={!onDeleteClick}
-        className={cn(
-          'border-destructive/30 bg-destructive/5 hover:border-destructive hover:bg-destructive/10 group flex w-full cursor-pointer items-center rounded-lg border text-left transition-colors',
-          compact ? 'gap-2 p-2' : 'gap-3 p-2.5',
-          !onDeleteClick && 'cursor-not-allowed opacity-50',
-        )}
-      >
-        <div
-          className={cn(
-            'bg-destructive/20 group-hover:bg-destructive/30 flex shrink-0 items-center justify-center rounded-md transition-colors',
-            compact ? 'size-7' : 'size-8',
-          )}
-        >
-          <LuTrash2 className="text-destructive size-3.5" />
-        </div>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h4 className="text-destructive text-xs font-medium select-none">
-            Delete Object
-          </h4>
-          {!compact && (
-            <p className="text-destructive/80 micro-text select-none">
-              Permanently remove this object and all its data
-            </p>
-          )}
-        </div>
-      </button>
-    </CollapsibleSection>
-  )
-}
-
-// SharedObjectDetails displays metadata and actions for a shared object.
+// SharedObjectDetails is the Space Inspector: lens tabs for the Space's
+// objects, its members, and its settings and data, each drawn as titled
+// settings sections. A lens reads only once selected.
 export function SharedObjectDetails({
   displayName,
   canRename,
@@ -282,10 +243,10 @@ export function SharedObjectDetails({
   onExportClick,
   onDeleteClick,
   onRenameStart,
+  onCreateObject,
   orgIndicator,
   orgInfoSection,
-  objectsBadge,
-  objectsActions,
+  objectCount,
   objectsSection,
   settingsSection,
   dataSection,
@@ -296,20 +257,14 @@ export function SharedObjectDetails({
   const sharedObject = useResourceValue(SharedObjectContext.useContext())
   const meta = sharedObject?.meta
   const ns = useStateNamespace(['details'])
-  const [openSection, setOpenSection] = useStateAtom<SharedObjectOpenSection>(
+  const [storedLens, setLens] = useStateAtom<SharedObjectLens>(
     ns,
-    'open-section',
-    defaultSectionFor(!!objectsSection, canShare, !!settingsSection),
+    'lens',
+    defaultLensFor(!!objectsSection),
   )
-
-  const sectionProps = useCallback(
-    (section: Exclude<SharedObjectOpenSection, null>): SectionProps => ({
-      open: openSection === section,
-      onOpenChange: (open) => setOpenSection(open ? section : null),
-      compact,
-    }),
-    [openSection, setOpenSection, compact],
-  )
+  // A stored Objects lens falls back when this object has no objects list.
+  const lens =
+    storedLens === 'objects' && !objectsSection ? 'members' : storedLens
 
   const bodyMeta = meta?.sharedObjectMeta?.bodyMeta
   const objectName = useMemo(
@@ -318,76 +273,100 @@ export function SharedObjectDetails({
   )
 
   const rename = canRename ? onRenameStart : undefined
-  return (
-    <BreadcrumbInspectorShell
-      containerRef={containerRef}
-      compact={compact}
-      icon={<PiAppStoreLogoBold />}
-      title={
-        <SharedObjectTitle objectName={objectName} onRenameStart={rename} />
-      }
-      scope={getBodyTypeName(meta?.sharedObjectMeta?.bodyType ?? 'unknown')}
-      titleAddon={orgIndicator}
-      actions={rename ? <RenameAction onRenameStart={rename} /> : undefined}
-      onClose={onCloseClick}
-    >
-      <div className={cn(compact ? 'space-y-2' : 'space-y-3')}>
-        {objectsSection && (
-          <CollapsibleSection
-            title="Objects"
-            icon={<LuBox className="size-3.5" />}
-            {...sectionProps('objects')}
-            badge={objectsBadge}
-            headerActions={objectsActions}
-          >
-            {objectsSection}
-          </CollapsibleSection>
-        )}
-        <SharedObjectSharingSection
-          canShare={canShare}
-          onSharingClick={onSharingClick}
-          {...sectionProps('sharing')}
-        />
+  const invite = canShare ? onSharingClick : undefined
 
-        {settingsSection && (
-          <CollapsibleSection
-            title="Settings"
-            icon={<LuSettings className="size-3.5" />}
-            {...sectionProps('settings')}
-          >
-            {settingsSection}
-          </CollapsibleSection>
-        )}
-
-        <SharedObjectDataSection
-          onExportClick={onExportClick}
+  const lenses: InspectorLens<SharedObjectLens>[] = []
+  if (objectsSection) {
+    lenses.push({
+      id: 'objects',
+      label: 'Objects',
+      icon: <LuBox aria-hidden className="size-3.5" />,
+      content: (
+        <SettingsSection
+          title="Objects"
+          description={
+            objectCount
+              ? `${objectCount} ${objectCount === '1' ? 'object' : 'objects'}`
+              : undefined
+          }
+          action={
+            onCreateObject && (
+              <DashboardButton
+                variant="primary"
+                icon={<LuPlus aria-hidden className="size-3.5" />}
+                onClick={onCreateObject}
+              >
+                New object
+              </DashboardButton>
+            )
+          }
+        >
+          {objectsSection}
+        </SettingsSection>
+      ),
+    })
+  }
+  lenses.push(
+    {
+      id: 'members',
+      label: 'Members',
+      icon: <LuUsers aria-hidden className="size-3.5" />,
+      content: (
+        <SettingsSection
+          title="Members"
+          action={
+            invite && (
+              <DashboardButton
+                variant="default"
+                icon={<LuUserPlus aria-hidden className="size-3.5" />}
+                onClick={invite}
+              >
+                Invite
+              </DashboardButton>
+            )
+          }
+        >
+          <SpaceMembersPanel compact={compact} />
+        </SettingsSection>
+      ),
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      icon: <LuSettings aria-hidden className="size-3.5" />,
+      content: (
+        <SharedObjectSettings
+          settingsSection={settingsSection}
+          pluginsSection={pluginsSection}
           dataSection={dataSection}
-          {...sectionProps('data')}
-        />
-
-        {pluginsSection && (
-          <CollapsibleSection
-            title="Plugins"
-            icon={<LuPuzzle className="size-3.5" />}
-            {...sectionProps('plugins')}
-          >
-            <InfoCard compact={compact}>{pluginsSection}</InfoCard>
-          </CollapsibleSection>
-        )}
-
-        <SharedObjectIdentifiersSection
-          sharedObjectId={meta?.sharedObjectId ?? 'Unknown'}
-          blockStoreId={meta?.blockStoreId ?? 'Unknown'}
-          peerId={meta?.peerId ?? 'Unknown'}
-          orgInfoSection={orgInfoSection}
-          {...sectionProps('identifiers')}
-        />
-
-        <SharedObjectDangerSection
+          onExportClick={onExportClick}
           onDeleteClick={onDeleteClick}
-          {...sectionProps('danger')}
+          sharedObjectId={meta?.sharedObjectId}
+          blockStoreId={meta?.blockStoreId}
+          peerId={meta?.peerId}
+          orgInfoSection={orgInfoSection}
         />
-      </div>
-    </BreadcrumbInspectorShell>
+      ),
+    },
+  )
+
+  return (
+    <InspectorLensTabs
+      shell={{
+        containerRef,
+        compact,
+        icon: <PiAppStoreLogoBold />,
+        title: (
+          <SharedObjectTitle objectName={objectName} onRenameStart={rename} />
+        ),
+        scope: getBodyTypeName(meta?.sharedObjectMeta?.bodyType ?? 'unknown'),
+        titleAddon: orgIndicator,
+        actions: rename ? <RenameAction onRenameStart={rename} /> : undefined,
+        onClose: onCloseClick,
+      }}
+      lenses={lenses}
+      lens={lens}
+      onLensChange={setLens}
+    />
   )
 }

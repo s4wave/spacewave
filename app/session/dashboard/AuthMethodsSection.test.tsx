@@ -8,33 +8,6 @@ import { AccountAuthMethodKind } from '@s4wave/core/provider/spacewave/api/api.p
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   useStreamingResource: vi.fn(),
 }))
-vi.mock('@s4wave/web/ui/CollapsibleSection.js', () => ({
-  CollapsibleSection: ({
-    title,
-    badge,
-    headerActions,
-    children,
-  }: {
-    title: string
-    badge?: React.ReactNode
-    headerActions?: React.ReactNode
-    children: React.ReactNode
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {badge}
-      {headerActions}
-      {children}
-    </section>
-  ),
-}))
-vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  useStateNamespace: () => ['session-settings'],
-  useStateAtom: (_ns: unknown, _key: string, init: boolean) =>
-    [init, vi.fn()] as const,
-}))
-
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
 const mockUseStreamingResource = useStreamingResource as ReturnType<
@@ -110,39 +83,18 @@ describe('AuthMethodsSection', () => {
     expect(screen.getByText('No auth methods found')).toBeDefined()
   })
 
-  it('renders "Auth Methods" heading', () => {
+  it('renders the "Sign-in methods" heading', () => {
     mockBothCalls(authMethodsResult(null))
     render(<AuthMethodsSection account={makeAccountResource({} as Account)} />)
-    expect(screen.getByText('Auth Methods')).toBeDefined()
+    expect(
+      screen.getByRole('heading', { name: 'Sign-in methods' }),
+    ).toBeDefined()
   })
 
-  it('renders a badge with the auth method count', () => {
-    mockBothCalls(
-      authMethodsResult({
-        authMethods: [
-          {
-            peerId: 'key-1',
-            label: 'Password',
-            kind: AccountAuthMethodKind.PASSWORD,
-            keypair: { peerId: 'key-1', authMethod: 'password' },
-          },
-          {
-            peerId: 'key-2',
-            label: 'Backup key (.pem)',
-            kind: AccountAuthMethodKind.BACKUP_KEY,
-            keypair: { peerId: 'key-2', authMethod: 'pem' },
-          },
-        ],
-      }),
-    )
-    render(<AuthMethodsSection account={makeAccountResource({} as Account)} />)
-    expect(screen.getByText('2')).toBeDefined()
-  })
-
-  it('renders add auth method header action', () => {
+  it('renders the Add method section action', () => {
     mockBothCalls(authMethodsResult(null))
     render(<AuthMethodsSection account={makeAccountResource({} as Account)} />)
-    expect(screen.getByLabelText('Add auth method')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Add method' })).toBeDefined()
   })
 
   it('renders password method label', () => {

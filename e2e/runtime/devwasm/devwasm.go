@@ -441,12 +441,12 @@ func (a *Adapter) DeleteSpace() error {
 		return errors.Wrap(err, "open shared object menu")
 	}
 
-	// Reach the deletion dialog through the object's danger zone.
-	danger := a.page.Locator("button").Filter(playwright.LocatorFilterOptions{HasText: "Danger Zone"}).Last()
-	if err := danger.Click(); err != nil {
-		return errors.Wrap(err, "open danger zone")
+	// Reach the deletion dialog through the Inspector's Settings lens.
+	settings := a.page.Locator("[role='tab'][aria-label='Settings']").Last()
+	if err := settings.Click(); err != nil {
+		return errors.Wrap(err, "open settings lens")
 	}
-	trigger := a.page.Locator("button").Filter(playwright.LocatorFilterOptions{HasText: "Delete Object"}).Last()
+	trigger := a.page.Locator("button:visible").Filter(playwright.LocatorFilterOptions{HasText: "Delete…"}).Last()
 	if err := trigger.Click(); err != nil {
 		return errors.Wrap(err, "open delete space dialog")
 	}

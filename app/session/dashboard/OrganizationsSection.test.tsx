@@ -90,7 +90,7 @@ describe('OrganizationsSection', () => {
 
     render(<OrganizationsSection />)
 
-    fireEvent.click(screen.getByText('Create Organization'))
+    fireEvent.click(screen.getByText('New organization'))
     fireEvent.change(screen.getByPlaceholderText('Organization name'), {
       target: { value: 'New Org' },
     })

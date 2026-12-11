@@ -4,6 +4,7 @@ import { LuKey, LuPlus, LuTrash2, LuDownload } from 'react-icons/lu'
 import { downloadPemFile } from '@s4wave/web/download.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -63,15 +64,14 @@ export function EntityKeypairsSection({
         <p className="text-foreground-alt text-xs">Loading keypairs…</p>
       )}
       {!loading && keypairs.length === 0 && !showAdd && (
-        <div className="flex items-center justify-between py-1">
+        <div className="flex items-center justify-between gap-3">
           <p className="text-foreground-alt text-xs">No entity keypairs yet.</p>
-          <button
-            type="button"
+          <DashboardButton
+            icon={<LuPlus aria-hidden className="size-3.5" />}
             onClick={() => setShowAdd(true)}
-            className="text-brand hover:text-brand/80 text-xs font-medium transition-colors"
           >
             Add keypair
-          </button>
+          </DashboardButton>
         </div>
       )}
       {!loading && keypairs.length > 0 && (
@@ -86,15 +86,13 @@ export function EntityKeypairsSection({
             />
           ))}
           {!showAdd && (
-            <div className="border-foreground/10 border-t pt-2">
-              <button
-                type="button"
+            <div className="flex justify-end">
+              <DashboardButton
+                icon={<LuPlus aria-hidden className="size-3.5" />}
                 onClick={() => setShowAdd(true)}
-                className="text-brand hover:text-brand/80 flex items-center gap-1 text-xs font-medium transition-colors"
               >
-                <LuPlus className="size-3" />
                 Add keypair
-              </button>
+              </DashboardButton>
             </div>
           )}
         </div>

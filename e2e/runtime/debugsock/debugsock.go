@@ -356,18 +356,26 @@ func (a *Adapter) MoveContent(source string, target string) error {
 
 // DeleteSpace opens the shared object menu and confirms Space deletion.
 func (a *Adapter) DeleteSpace() error {
-	// Open the object menu, Danger Zone, and confirmation dialog.
+	// Open the object menu, its Settings lens, and the confirmation dialog.
 	if err := a.ClickControl("button[aria-label='Open shared object menu']"); err != nil {
 		return errors.Wrap(err, "open shared object menu")
 	}
-	if _, err := a.eval(`(() => {
+	if _, err := a.eval(`(async () => {
+		const findText = (text) => Array.from(document.querySelectorAll('button')).find((b) => b.getClientRects().length > 0 && b.textContent?.includes(text));
 		const clickText = (text) => {
-			const btn = Array.from(document.querySelectorAll('button')).find((b) => b.getClientRects().length > 0 && b.textContent?.includes(text));
+			const btn = findText(text);
 			if (!btn) throw new Error('button not found: ' + text);
 			btn.click();
 		};
-		clickText('Danger Zone');
-		clickText('Delete Object');
+		// Radix tabs select on mouse down, and the lens mounts on the next render.
+		const tab = document.querySelector('[role="tab"][aria-label="Settings"]');
+		if (!tab) throw new Error('settings lens tab not found');
+		tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+		for (let i = 0; i < 50 && !findText('Delete…'); i++) {
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		clickText('Delete…');
+		await new Promise((r) => setTimeout(r, 0));
 		const input = document.querySelector('[role="dialog"] input');
 		if (!input) throw new Error('delete confirmation input not found');
 		const name = input.getAttribute('placeholder') || '';

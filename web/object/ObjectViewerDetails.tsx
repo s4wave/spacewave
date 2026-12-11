@@ -13,14 +13,17 @@ import {
 } from 'react-icons/lu'
 import { RxCube } from 'react-icons/rx'
 
+import { BreadcrumbInspectorShell } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
 import {
-  BreadcrumbInspectorShell,
-  type BreadcrumbInspectorShellProps,
-} from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
+  InspectorLensTabs,
+  type InspectorLens,
+  type InspectorShellProps,
+} from '@s4wave/web/frame/InspectorLensTabs.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import {
   SettingsCard,
+  SettingsRow,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
 import { downloadURL } from '@s4wave/web/download.js'
@@ -33,12 +36,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@s4wave/web/ui/tabs.js'
 import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 
 import type { ObjectViewerComponent } from './object.js'
@@ -48,36 +45,6 @@ import { ObjectStorageLens } from './inspector/ObjectStorageLens.js'
 
 // ObjectLens is one of the Inspector's views of the object.
 export type ObjectLens = 'overview' | 'relations' | 'history' | 'storage'
-
-// lensTabs lists the lenses that read the World, in tab order.
-const lensTabs: {
-  lens: Exclude<ObjectLens, 'overview'>
-  label: string
-  icon: ReactNode
-}[] = [
-  {
-    lens: 'relations',
-    label: 'Relations',
-    icon: <LuNetwork aria-hidden className="size-3.5" />,
-  },
-  {
-    lens: 'history',
-    label: 'History',
-    icon: <LuHistory aria-hidden className="size-3.5" />,
-  },
-  {
-    lens: 'storage',
-    label: 'Storage',
-    icon: <LuHardDrive aria-hidden className="size-3.5" />,
-  },
-]
-
-// overviewTab is the Overview lens, which reads nothing.
-const overviewTab = {
-  lens: 'overview' as const,
-  label: 'Overview',
-  icon: <LuInfo aria-hidden className="size-3.5" />,
-}
 
 // ObjectViewerDetailsProps are the props of ObjectViewerDetails.
 export interface ObjectViewerDetailsProps {
@@ -138,7 +105,7 @@ export function ObjectViewerDetails({
     />
   )
 
-  const shell: ObjectShellProps = {
+  const shell: InspectorShellProps = {
     icon: <RxCube />,
     title: objectKey,
     scope: 'Object',
@@ -163,12 +130,8 @@ export function ObjectViewerDetails({
   )
 }
 
-// ObjectShellProps are the shell props the Inspector draws its lenses in.
-type ObjectShellProps = Omit<BreadcrumbInspectorShellProps, 'children' | 'tabs'>
-
 // ObjectLensTabs switches between the Overview and the lenses that read the
-// World, with the lens tabs in the shell's top bar. A lens mounts, and so
-// reads, when first selected, and stays mounted until the details close.
+// World. A lens reads only once selected; see InspectorLensTabs.
 function ObjectLensTabs({
   shell,
   world,
@@ -179,7 +142,7 @@ function ObjectLensTabs({
   onOpenObject,
   onCloseClick,
 }: {
-  shell: ObjectShellProps
+  shell: InspectorShellProps
   world: Resource<IWorldState>
   objectKey: string
   offline: boolean
@@ -189,18 +152,6 @@ function ObjectLensTabs({
   onCloseClick?: () => void
 }) {
   const [lens, setLens] = useState<ObjectLens>('overview')
-  const [visited, setVisited] = useState<ReadonlySet<ObjectLens>>(
-    () => new Set(['overview']),
-  )
-
-  // Selecting a lens mounts it, and it stays mounted once visited.
-  const handleLensChange = useCallback((next: string) => {
-    const nextLens = next as ObjectLens
-    setLens(nextLens)
-    setVisited((prev) =>
-      prev.has(nextLens) ? prev : new Set([...prev, nextLens]),
-    )
-  }, [])
 
   // Opening a related object leaves these details for its viewer.
   const handleOpenRelated = useCallback(
@@ -211,72 +162,60 @@ function ObjectLensTabs({
     [onOpenObject, onCloseClick],
   )
 
-  const lenses: Record<Exclude<ObjectLens, 'overview'>, ReactNode> = {
-    relations: (
-      <ObjectRelationsSection
-        world={world}
-        objectKey={objectKey}
-        offline={offline}
-        canWrite={canWrite}
-        onOpenObject={onOpenObject ? handleOpenRelated : undefined}
-      />
-    ),
-    history: (
-      <ObjectHistoryLens
-        world={world}
-        objectKey={objectKey}
-        offline={offline}
-      />
-    ),
-    storage: (
-      <ObjectStorageLens
-        world={world}
-        objectKey={objectKey}
-        offline={offline}
-      />
-    ),
-  }
-
-  const tabs = (
-    <TabsList variant="bar" aria-label="Inspector lenses">
-      {[overviewTab, ...lensTabs].map((tab) => (
-        <TabsTrigger
-          key={tab.lens}
-          value={tab.lens}
-          aria-label={tab.label}
-          title={tab.label}
-          variant="bar"
-        >
-          {tab.icon}
-          <span className="hidden @lg:inline">{tab.label}</span>
-        </TabsTrigger>
-      ))}
-    </TabsList>
-  )
+  const lenses: InspectorLens<ObjectLens>[] = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      icon: <LuInfo aria-hidden className="size-3.5" />,
+      content: overview,
+    },
+    {
+      id: 'relations',
+      label: 'Relations',
+      icon: <LuNetwork aria-hidden className="size-3.5" />,
+      content: (
+        <ObjectRelationsSection
+          world={world}
+          objectKey={objectKey}
+          offline={offline}
+          canWrite={canWrite}
+          onOpenObject={onOpenObject ? handleOpenRelated : undefined}
+        />
+      ),
+    },
+    {
+      id: 'history',
+      label: 'History',
+      icon: <LuHistory aria-hidden className="size-3.5" />,
+      content: (
+        <ObjectHistoryLens
+          world={world}
+          objectKey={objectKey}
+          offline={offline}
+        />
+      ),
+    },
+    {
+      id: 'storage',
+      label: 'Storage',
+      icon: <LuHardDrive aria-hidden className="size-3.5" />,
+      content: (
+        <ObjectStorageLens
+          world={world}
+          objectKey={objectKey}
+          offline={offline}
+        />
+      ),
+    },
+  ]
 
   return (
-    <Tabs
-      value={lens}
-      onValueChange={handleLensChange}
-      variant="bar"
-      className="h-full w-full"
-    >
-      <BreadcrumbInspectorShell {...shell} tabs={tabs}>
-        <TabsContent value="overview">{overview}</TabsContent>
-        {lensTabs.map((tab) =>
-          visited.has(tab.lens) ? (
-            <TabsContent
-              key={tab.lens}
-              value={tab.lens}
-              forceMount
-              className="data-[state=inactive]:hidden"
-            >
-              {lenses[tab.lens]}
-            </TabsContent>
-          ) : null,
-        )}
-      </BreadcrumbInspectorShell>
-    </Tabs>
+    <InspectorLensTabs
+      shell={shell}
+      lenses={lenses}
+      lens={lens}
+      onLensChange={setLens}
+    />
   )
 }
 
@@ -468,40 +407,6 @@ function ViewerOption({
   )
 }
 
-// DataRow is one row of the Data card: a title over a muted line, with its
-// action on the right edge.
-function DataRow({
-  title,
-  description,
-  failed,
-  action,
-}: {
-  title: string
-  description: string
-  failed?: boolean
-  action: ReactNode
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-3.5 py-3">
-      <div className="min-w-0">
-        <h3 className="text-foreground truncate text-xs font-medium select-none">
-          {title}
-        </h3>
-        <p
-          role={failed ? 'alert' : undefined}
-          className={cn(
-            'mt-0.5 truncate text-xs',
-            failed ? 'text-destructive' : 'text-foreground-alt/60',
-          )}
-        >
-          {description}
-        </p>
-      </div>
-      <div className="flex w-24 shrink-0 justify-end">{action}</div>
-    </div>
-  )
-}
-
 // ExportStatus is the lifecycle of one export: a press prepares the archive,
 // which starts the download or fails; either end allows another press.
 type ExportStatus = 'idle' | 'busy' | 'success' | 'failure'
@@ -532,7 +437,7 @@ function ExportRow({ exportUrl }: { exportUrl: string }) {
 
   const copy = exportCopy[status]
   return (
-    <DataRow
+    <SettingsRow
       title="Export as zip"
       description={copy.line}
       failed={status === 'failure'}
@@ -587,7 +492,7 @@ function DeleteRow({
 
   return (
     <>
-      <DataRow
+      <SettingsRow
         title="Delete object"
         description="This cannot be undone."
         action={

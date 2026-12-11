@@ -1,6 +1,12 @@
 import React, { Suspense } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup, fireEvent, screen } from '@testing-library/react'
+import {
+  render,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react'
 
 import {
   SessionContext,
@@ -296,10 +302,23 @@ describe('SessionDetails', () => {
     cleanup()
   })
 
+  // selectLens presses a lens tab, as Radix tabs select on mouse down.
+  function selectLens(label: string) {
+    fireEvent.mouseDown(screen.getByRole('tab', { name: label }), {
+      button: 0,
+    })
+  }
+
+  // deleteRow returns the Delete press of the settings row with this title.
+  function deleteRow(title: string) {
+    const row = screen.getByRole('heading', { name: title }).parentElement
+      ?.parentElement
+    return within(row!).getByRole('button', { name: 'Delete…' })
+  }
+
   // confirmLocalDelete walks the local data delete dialog to its last step.
   function confirmLocalDelete() {
-    fireEvent.click(screen.getByText('Danger Zone'))
-    fireEvent.click(screen.getByText('Delete Local Data'))
+    fireEvent.click(deleteRow('Delete local data'))
     fireEvent.click(screen.getByText('Review deletion'))
     fireEvent.change(screen.getByPlaceholderText('DELETE'), {
       target: { value: 'DELETE' },
@@ -420,13 +439,10 @@ describe('SessionDetails', () => {
       expect(onCloseClick).toHaveBeenCalledTimes(1)
     })
 
-    it('renders Transfer Sessions inside the Actions section', () => {
+    it('renders Transfer sessions inside the Tools section', () => {
       renderWithContext(<SessionDetails />)
-      const actionsSection = screen.getByText('Actions').closest('section')
-      expect(actionsSection).toBeTruthy()
-      expect(
-        actionsSection?.contains(screen.getByText('Transfer Sessions')),
-      ).toBe(true)
+      const tools = screen.getByRole('region', { name: 'Tools' })
+      expect(within(tools).getByText('Transfer sessions')).toBeDefined()
     })
   })
 
@@ -436,13 +452,12 @@ describe('SessionDetails', () => {
       expect(screen.getByText('Change Account')).toBeDefined()
       expect(screen.getByText('Lock')).toBeDefined()
       expect(screen.getByText('Logout')).toBeDefined()
-      expect(screen.getByText('Danger Zone')).toBeDefined()
-      expect(screen.queryByText('Delete a Space')).toBeNull()
+      expect(screen.getByRole('region', { name: 'Delete' })).toBeDefined()
     })
 
     it('keeps the account Command Line action singular', () => {
       renderWithContext(<SessionDetails />)
-      expect(screen.getAllByText('Command Line')).toHaveLength(1)
+      expect(screen.getAllByText('Command line')).toHaveLength(1)
       expect(screen.queryByText('Command Line Setup')).toBeNull()
       expect(screen.queryByText('Open CLI Terminal')).toBeNull()
     })
@@ -470,20 +485,10 @@ describe('SessionDetails', () => {
       expect(mockNavigate).not.toHaveBeenCalledWith({ path: '/sessions' })
     })
 
-    it('confirms before logging out from the actions list', () => {
-      renderWithContext(<SessionDetails />)
-
-      fireEvent.click(screen.getByText('Log Out'))
-
-      expect(screen.getByText('Log out of session?')).toBeDefined()
-      expect(mockNavigate).not.toHaveBeenCalledWith({ path: '/sessions' })
-    })
-
     it('opens the delete-space escape hatch dialog from Actions', () => {
       renderWithContext(<SessionDetails />)
 
-      fireEvent.click(screen.getByText('Danger Zone'))
-      fireEvent.click(screen.getByText('Delete a Space'))
+      fireEvent.click(deleteRow('Delete a space'))
 
       expect(screen.getByText('Delete Space Dialog')).toBeDefined()
     })
@@ -497,7 +502,7 @@ describe('SessionDetails', () => {
       })
       renderWithContext(<SessionDetails onCloseClick={onCloseClick} />)
 
-      fireEvent.click(screen.getByText('Upgrade to Cloud'))
+      fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }))
 
       expect(onCloseClick).toHaveBeenCalledTimes(1)
       expect(mockNavigate).toHaveBeenCalledWith({ path: 'plan' })
@@ -560,24 +565,25 @@ describe('SessionDetails', () => {
       expect(deleteAccount).toHaveBeenCalledTimes(2)
     })
 
-    it('reveals destructive actions when the danger zone expands', () => {
+    it('offers both deletions without expanding anything', () => {
       renderWithContext(<SessionDetails />)
 
-      fireEvent.click(screen.getByText('Danger Zone'))
-
-      expect(screen.getByText('Delete a Space')).toBeDefined()
-      expect(screen.getByText('Delete Account')).toBeDefined()
+      expect(deleteRow('Delete a space')).toBeDefined()
+      expect(deleteRow('Delete account')).toBeDefined()
     })
   })
 
   describe('Sections', () => {
-    it('renders Security section', () => {
+    it('renders the Security section on the Security lens', () => {
       renderWithContext(<SessionDetails />)
-      expect(screen.getByText('Security')).toBeDefined()
+      expect(screen.queryByRole('heading', { name: 'Security' })).toBeNull()
+      selectLens('Security')
+      expect(screen.getByRole('heading', { name: 'Security' })).toBeDefined()
     })
 
     it('routes linked-device actions inside the panel', async () => {
       renderWithContext(<SessionDetails />)
+      selectLens('Security')
       fireEvent.click(screen.getByTestId('link-devices-trigger'))
       expect(await screen.findByText('Link Device Wizard')).toBeDefined()
       expect(screen.queryByText('Identifiers')).toBeNull()

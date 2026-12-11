@@ -1,4 +1,12 @@
-import { lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { LuCode, LuHardDrive, LuShield, LuUserCog } from 'react-icons/lu'
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { RxPerson } from 'react-icons/rx'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -18,6 +26,7 @@ import {
   useSessionIndex,
   useSessionNavigate,
 } from '@s4wave/web/contexts/contexts.js'
+import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import {
@@ -30,7 +39,10 @@ import {
 } from '@s4wave/web/router/router.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { BreadcrumbInspectorShell } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
+import {
+  InspectorLensTabs,
+  type InspectorLens,
+} from '@s4wave/web/frame/InspectorLensTabs.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import {
   WatchDisplayNameRequest,
@@ -65,24 +77,10 @@ export interface SessionDetailsProps {
   onChangeAccountClick?: () => void
 }
 
-type SessionOpenSection =
-  | 'account'
-  | 'auth-methods'
-  | 'email'
-  | 'security'
-  | 'sessions'
-  | 'orgs'
-  | 'billing'
-  | 'storage'
-  | 'crypto'
-  | 'identifiers'
-  | 'developer'
-
-// SectionProps binds a collapsible section to the shared open section.
-type SectionProps = (section: SessionOpenSection) => {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
+// AccountLens is one of the Account Inspector's views: the account and its
+// tools, how the person signs in and stays secure, where its data is kept,
+// or the account's keys and developer controls.
+type AccountLens = 'account' | 'security' | 'storage' | 'advanced'
 
 // describeSessionHeader returns the title and subtitle of the details header.
 function describeSessionHeader(
@@ -218,16 +216,9 @@ export function SessionDetails({
     'details-path',
     '/',
   )
-  const [dangerZoneOpen, setDangerZoneOpen] = useStateAtom<boolean>(
-    ns,
-    'danger-zone-open',
-    false,
-  )
-  const [openSection, setOpenSection] = useStateAtom<SessionOpenSection | null>(
-    ns,
-    'open-section',
-    isLocal ? 'account' : 'auth-methods',
-  )
+  const [lens, setLens] = useStateAtom<AccountLens>(ns, 'lens', 'account')
+  const { ref: containerRef, density } = useContainerDensity()
+  const compact = density === 'compact'
   const currentDisplayName =
     useAccountDisplayName(session) ?? metadata?.displayName ?? ''
   const header = describeSessionHeader(
@@ -254,11 +245,6 @@ export function SessionDetails({
     setDetailsPath('/')
     onCloseClick?.()
   }
-
-  const sectionProps: SectionProps = (section) => ({
-    open: openSection === section,
-    onOpenChange: (open) => setOpenSection(open ? section : null),
-  })
 
   const handleLocalDataDeleted = () => {
     toast.success('Local data deleted')
@@ -288,65 +274,63 @@ export function SessionDetails({
           <LazyLinkDeviceWizard exitPath="/" />
         </Route>
         <Route path="/">
-          <BreadcrumbInspectorShell
-            icon={<RxPerson />}
-            title={header.title}
-            scope="Account"
-            subtitle={header.subtitle}
-            titleAddon={
-              peerId !== 'Unknown' && peerId ? (
-                <PeerIdBadge peerId={peerId} />
-              ) : undefined
-            }
-            actions={
-              <SessionDetailsHeaderActions
-                lockDisabled={!lockState || locking}
-                showLogout={!isLocal}
-                loggingOut={logout.loggingOut}
-                onChangeAccount={() => {
-                  setDetailsPath('/')
-                  onChangeAccountClick?.()
-                }}
-                onLock={() => void lock()}
-                onLogout={() => logout.setLogoutOpen(true)}
-              />
-            }
-            onClose={onCloseClick && handleCloseDetails}
-          >
-            <div className="space-y-3">
-              <SettingsSections
-                isLocal={isLocal}
-                accountResource={accountResource}
-                session={session}
-                currentDisplayName={currentDisplayName}
-                sectionProps={sectionProps}
-                onNavigateToPath={handleSettingsNavigate}
-                onOpenOrganization={(orgId) => {
-                  if (!orgId) return
-                  handleSettingsNavigate(`org/${orgId}/`)
-                }}
-                onOpenLinkDevice={() => setDetailsPath('/link-device')}
-              />
-
-              <SessionActionsSection
-                session={session}
-                sessionIdx={sessionIdx}
-                isLocal={isLocal}
-                showTransfer={showTransfer}
-                showLogout={!isLocal}
-                loggingOut={logout.loggingOut}
-                logoutOpen={logout.logoutOpen}
-                dangerZoneOpen={dangerZoneOpen}
-                onDangerZoneOpenChange={setDangerZoneOpen}
-                onLogoutOpenChange={logout.setLogoutOpen}
-                onLogoutClick={() => logout.setLogoutOpen(true)}
-                onLogoutConfirm={() => void logout.confirmLogout()}
-                onUpgradeToCloud={() => handleSettingsNavigate('plan')}
-                onDeleteAccountRedirect={handleCloseDetails}
-                onLocalDataDeleted={handleLocalDataDeleted}
-              />
-            </div>
-          </BreadcrumbInspectorShell>
+          <InspectorLensTabs
+            shell={{
+              containerRef,
+              compact,
+              icon: <RxPerson />,
+              title: header.title,
+              scope: 'Account',
+              subtitle: header.subtitle,
+              titleAddon:
+                peerId !== 'Unknown' && peerId ? (
+                  <PeerIdBadge peerId={peerId} />
+                ) : undefined,
+              actions: (
+                <SessionDetailsHeaderActions
+                  lockDisabled={!lockState || locking}
+                  showLogout={!isLocal}
+                  loggingOut={logout.loggingOut}
+                  onChangeAccount={() => {
+                    setDetailsPath('/')
+                    onChangeAccountClick?.()
+                  }}
+                  onLock={() => void lock()}
+                  onLogout={() => logout.setLogoutOpen(true)}
+                />
+              ),
+              onClose: onCloseClick && handleCloseDetails,
+            }}
+            lenses={accountLenses({
+              isLocal,
+              accountResource,
+              session,
+              currentDisplayName,
+              onNavigateToPath: handleSettingsNavigate,
+              onOpenOrganization: (orgId) => {
+                if (!orgId) return
+                handleSettingsNavigate(`org/${orgId}/`)
+              },
+              onOpenLinkDevice: () => setDetailsPath('/link-device'),
+              actions: (
+                <SessionActionsSection
+                  session={session}
+                  sessionIdx={sessionIdx}
+                  isLocal={isLocal}
+                  showTransfer={showTransfer}
+                  loggingOut={logout.loggingOut}
+                  logoutOpen={logout.logoutOpen}
+                  onLogoutOpenChange={logout.setLogoutOpen}
+                  onLogoutConfirm={() => void logout.confirmLogout()}
+                  onUpgradeToCloud={() => handleSettingsNavigate('plan')}
+                  onDeleteAccountRedirect={handleCloseDetails}
+                  onLocalDataDeleted={handleLocalDataDeleted}
+                />
+              ),
+            })}
+            lens={lens}
+            onLensChange={setLens}
+          />
         </Route>
       </Routes>
     </Router>
@@ -375,97 +359,107 @@ function DetailsStatus({
   )
 }
 
-interface SettingsSectionsProps {
+interface AccountLensesProps {
   isLocal: boolean
   accountResource: Resource<Account>
   session: Session | null | undefined
   currentDisplayName: string
-  sectionProps: SectionProps
   onNavigateToPath: (path: string) => void
   onOpenOrganization: (orgId: string) => void
   onOpenLinkDevice: () => void
+  // actions are the account's tools and deletions, last on the Account lens.
+  actions: ReactNode
 }
 
-// SettingsSections renders the collapsible settings sections for the local or
-// cloud account.
-function SettingsSections({
+// accountLenses lists the Account Inspector's lenses for a local or cloud
+// account. The Security lens of a cloud account shares one dashboard state
+// across its sign-in, email, security and sessions sections.
+function accountLenses({
   isLocal,
   accountResource,
   session,
   currentDisplayName,
-  sectionProps,
   onNavigateToPath,
   onOpenOrganization,
   onOpenLinkDevice,
-}: SettingsSectionsProps) {
+  actions,
+}: AccountLensesProps): InspectorLens<AccountLens>[] {
   const account = accountResource.value
   const retainStepUp = !isLocal && !!account
-
-  return (
-    <>
-      <SessionSyncStatusSummary />
-      <StorageHealthSection
-        {...sectionProps('storage')}
-        onNavigateToPath={onNavigateToPath}
-      />
-
-      <DisplayNameCard
-        session={session}
-        currentDisplayName={currentDisplayName}
-        {...sectionProps('account')}
-      />
-
-      {!isLocal && account ? (
-        <AccountDashboardStateProvider account={accountResource}>
-          <AuthMethodsSection
-            account={accountResource}
-            retainStepUp={retainStepUp}
-            {...sectionProps('auth-methods')}
-          />
-          <EmailSection {...sectionProps('email')} />
-          <SecuritySection
-            account={accountResource}
-            retainStepUp={retainStepUp}
-            {...sectionProps('security')}
-          />
-          <SessionsSection
-            account={accountResource}
-            isLocal={isLocal}
-            retainStepUp={retainStepUp}
-            onLinkDeviceClick={onOpenLinkDevice}
-            {...sectionProps('sessions')}
-          />
-        </AccountDashboardStateProvider>
-      ) : (
-        <>
-          <SecuritySection
-            account={accountResource}
-            retainStepUp={retainStepUp}
-            {...sectionProps('security')}
-          />
-          {account && (
-            <SessionsSection
-              account={accountResource}
-              isLocal={isLocal}
-              retainStepUp={retainStepUp}
-              onLinkDeviceClick={onOpenLinkDevice}
-              {...sectionProps('sessions')}
-            />
-          )}
-        </>
-      )}
-      <OrganizationsSection
-        {...sectionProps('orgs')}
-        onNavigateToOrganization={onOpenOrganization}
-      />
-      <BillingSection
-        isLocal={isLocal}
-        {...sectionProps('billing')}
-        onNavigateToPath={onNavigateToPath}
-      />
-      <CryptoKeysSection {...sectionProps('crypto')} />
-      <IdentifiersSection {...sectionProps('identifiers')} />
-      <DeveloperSection {...sectionProps('developer')} />
-    </>
+  const security = (
+    <SecuritySection account={accountResource} retainStepUp={retainStepUp} />
   )
+  const sessions = account && (
+    <SessionsSection
+      account={accountResource}
+      isLocal={isLocal}
+      retainStepUp={retainStepUp}
+      onLinkDeviceClick={onOpenLinkDevice}
+    />
+  )
+
+  return [
+    {
+      id: 'account',
+      label: 'Account',
+      icon: <LuUserCog aria-hidden className="size-3.5" />,
+      content: (
+        <div className="space-y-6">
+          <SessionSyncStatusSummary />
+          <DisplayNameCard
+            session={session}
+            currentDisplayName={currentDisplayName}
+          />
+          <OrganizationsSection onNavigateToOrganization={onOpenOrganization} />
+          <BillingSection
+            isLocal={isLocal}
+            onNavigateToPath={onNavigateToPath}
+          />
+          {actions}
+        </div>
+      ),
+    },
+    {
+      id: 'security',
+      label: 'Security',
+      icon: <LuShield aria-hidden className="size-3.5" />,
+      content:
+        !isLocal && account ? (
+          <AccountDashboardStateProvider account={accountResource}>
+            <div className="space-y-6">
+              <AuthMethodsSection
+                account={accountResource}
+                retainStepUp={retainStepUp}
+              />
+              <EmailSection />
+              {security}
+              {sessions}
+            </div>
+          </AccountDashboardStateProvider>
+        ) : (
+          <div className="space-y-6">
+            {security}
+            {sessions}
+          </div>
+        ),
+    },
+    {
+      id: 'storage',
+      label: 'Storage',
+      icon: <LuHardDrive aria-hidden className="size-3.5" />,
+      content: <StorageHealthSection onNavigateToPath={onNavigateToPath} />,
+    },
+    {
+      id: 'advanced',
+      label: 'Advanced',
+      icon: <LuCode aria-hidden className="size-3.5" />,
+      content: (
+        <div className="space-y-6">
+          <CryptoKeysSection />
+          <IdentifiersSection />
+          <DeveloperSection />
+        </div>
+      ),
+    },
+  ]
 }

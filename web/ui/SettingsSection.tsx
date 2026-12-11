@@ -65,3 +65,38 @@ export function SettingsCard({
     </div>
   )
 }
+
+// SettingsRow is one row of a SettingsCard: a title over one muted line,
+// with its action at the right edge in a fixed-width slot so the actions of
+// stacked rows line up. A failed row turns the line into an alert.
+export function SettingsRow({
+  title,
+  description,
+  failed,
+  action,
+}: {
+  title: string
+  description: string
+  failed?: boolean
+  action: ReactNode
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+      <div className="min-w-0">
+        <h3 className="text-foreground truncate text-xs font-medium select-none">
+          {title}
+        </h3>
+        <p
+          role={failed ? 'alert' : undefined}
+          className={cn(
+            'mt-0.5 truncate text-xs',
+            failed ? 'text-destructive' : 'text-foreground-alt/60',
+          )}
+        >
+          {description}
+        </p>
+      </div>
+      <div className="flex w-24 shrink-0 justify-end">{action}</div>
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { LuBuilding2, LuPlus } from 'react-icons/lu'
+import { LuChevronRight, LuPlus } from 'react-icons/lu'
 
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -9,28 +9,24 @@ import {
 } from '@s4wave/web/contexts/contexts.js'
 import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 export interface OrganizationsSectionProps {
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
   onNavigateToOrganization?: (orgId: string) => void
 }
 
-// OrganizationsSection shows a collapsible list of orgs with a create button.
+// OrganizationsSection lists the person's organizations in a card, each
+// opening its page, with New organization beside the heading.
 export function OrganizationsSection({
-  open,
-  onOpenChange,
   onNavigateToOrganization,
 }: OrganizationsSectionProps) {
-  const ns = useStateNamespace(['session-settings'])
-  const [storedOpen, setStoredOpen] = useStateAtom(ns, 'orgs', false)
-  const sectionOpen = open ?? storedOpen
-  const handleOpenChange = onOpenChange ?? setStoredOpen
   const navigateSession = useSessionNavigate()
 
   const sessionResource = SessionContext.useContext()
@@ -54,26 +50,34 @@ export function OrganizationsSection({
 
   if (!supportsOrganizations && !orgList) return null
 
-  const count = orgs.length
-
   return (
-    <CollapsibleSection
+    <SettingsSection
       title="Organizations"
-      icon={<LuBuilding2 className="size-3.5" />}
-      open={sectionOpen}
-      onOpenChange={handleOpenChange}
-      badge={
-        count > 0 ? (
-          <span className="text-foreground-alt/50 text-xs">{count}</span>
-        ) : undefined
+      action={
+        !showCreate && (
+          <DashboardButton
+            icon={<LuPlus aria-hidden className="size-3.5" />}
+            onClick={() => setShowCreate(true)}
+          >
+            New organization
+          </DashboardButton>
+        )
       }
     >
-      <div className="space-y-2">
+      <SettingsCard>
         {loading && (
-          <LoadingInline label="Loading organizations" tone="muted" size="sm" />
+          <div className="px-3.5 py-3">
+            <LoadingInline
+              label="Loading organizations"
+              tone="muted"
+              size="sm"
+            />
+          </div>
         )}
         {!loading && orgs.length === 0 && !showCreate && (
-          <p className="text-foreground-alt text-xs">No organizations yet.</p>
+          <p className="text-foreground-alt px-3.5 py-3 text-xs">
+            No organizations yet.
+          </p>
         )}
         {!loading &&
           orgs.map((org) => (
@@ -81,32 +85,27 @@ export function OrganizationsSection({
               type="button"
               key={org.id}
               onClick={() => handleOpenOrganization(org.id ?? '')}
-              className="flex w-full cursor-pointer items-center justify-between py-1 text-left"
+              className="hover:bg-foreground/5 flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors"
             >
-              <span className="text-foreground text-xs">
+              <span className="text-foreground truncate text-xs">
                 {org.displayName || org.id}
               </span>
-              <span className="text-foreground-alt/30 text-xs">Open &gt;</span>
+              <LuChevronRight
+                aria-hidden
+                className="text-foreground-alt/50 size-3.5 shrink-0"
+              />
             </button>
           ))}
-
-        {showCreate ? (
-          <CreateOrganizationForm
-            session={session}
-            onClose={() => setShowCreate(false)}
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            className="text-brand/60 hover:text-brand flex items-center gap-1 text-xs transition-colors"
-          >
-            <LuPlus className="size-3" />
-            Create Organization
-          </button>
+        {showCreate && (
+          <div className="p-3.5">
+            <CreateOrganizationForm
+              session={session}
+              onClose={() => setShowCreate(false)}
+            />
+          </div>
         )}
-      </div>
-    </CollapsibleSection>
+      </SettingsCard>
+    </SettingsSection>
   )
 }
 

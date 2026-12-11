@@ -15,31 +15,14 @@ vi.mock('@s4wave/web/ui/tooltip.js', () => ({
   ),
   TooltipContent: () => null,
 }))
-vi.mock('@s4wave/web/ui/CollapsibleSection.js', () => ({
-  CollapsibleSection: ({
-    title,
-    badge,
-    headerActions,
-    children,
-  }: {
-    title: string
-    badge?: React.ReactNode
-    headerActions?: React.ReactNode
-    children: React.ReactNode
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {badge}
-      {headerActions}
-      {children}
-    </section>
-  ),
-}))
-vi.mock('@s4wave/web/state/persist.js', () => ({
-  useStateNamespace: () => ['details'],
-  useStateAtom: (_ns: unknown, _key: string, init: unknown) =>
-    [init, vi.fn()] as const,
-}))
+// useStateAtom keeps the lens in component state so lens tabs switch.
+vi.mock('@s4wave/web/state/persist.js', async () => {
+  const { useState } = await import('react')
+  return {
+    useStateNamespace: () => ['details'],
+    useStateAtom: (_ns: unknown, _key: string, init: unknown) => useState(init),
+  }
+})
 
 // observedWidth is the inline width the mocked ResizeObserver reports, letting
 // each density test place the overlay in a small or large container.
@@ -158,11 +141,19 @@ describe('SharedObjectDetails', () => {
     )
   }
 
+  // selectLens presses a lens tab, as Radix tabs select on mouse down.
+  function selectLens(label: string) {
+    fireEvent.mouseDown(screen.getByRole('tab', { name: label }), {
+      button: 0,
+    })
+  }
+
   describe('Rendering', () => {
     it('displays the object name, body type, and identifiers', () => {
       renderWithContext(<SharedObjectDetails />)
       expect(screen.getByText('Untitled')).toBeDefined()
       expect(screen.getByText(/counter/)).toBeDefined()
+      selectLens('Settings')
       expect(screen.getByTitle('test-object-id')).toBeDefined()
       expect(screen.getByTitle('test-blockstore-id')).toBeDefined()
       expect(screen.getByTitle('test-peer-id')).toBeDefined()
@@ -172,6 +163,7 @@ describe('SharedObjectDetails', () => {
       'copies %s to the clipboard when clicked',
       (id) => {
         renderWithContext(<SharedObjectDetails />)
+        selectLens('Settings')
         const field = screen
           .getByTitle(id)
           .closest('[data-fact]')
@@ -199,8 +191,8 @@ describe('SharedObjectDetails', () => {
       const emptyObj = createMockSharedObject(emptyMeta)
       renderWithContext(<SharedObjectDetails />, emptyObj)
       expect(screen.getByText(/unknown/)).toBeDefined()
-      const unknownFields = screen.getAllByTitle('Unknown')
-      expect(unknownFields.length).toBeGreaterThanOrEqual(3)
+      selectLens('Settings')
+      expect(screen.getAllByText('Unknown')).toHaveLength(3)
     })
 
     it('starts rename mode when the title is double-clicked', () => {
@@ -231,88 +223,82 @@ describe('SharedObjectDetails', () => {
   })
 
   describe('Close Button', () => {
-    it('renders close button when onCloseClick is provided', () => {
-      const onCloseClick = vi.fn()
-      renderWithContext(<SharedObjectDetails onCloseClick={onCloseClick} />)
-      const buttons = screen.getAllByRole('button')
-      // With close button: copyable fields (3) + Add User (1) + Export (1) + Delete (1) + Close (1) = 7
-      expect(buttons.length).toBe(7)
-    })
-
-    it('does not render close button when onCloseClick is not provided', () => {
-      renderWithContext(<SharedObjectDetails />)
-      const buttons = screen.getAllByRole('button')
-      // Without close button: copyable fields (3) + Add User (1) + Export (1) + Delete (1) = 6
-      expect(buttons.length).toBe(6)
-    })
-
     it('calls onCloseClick when close button is clicked', () => {
       const onCloseClick = vi.fn()
       renderWithContext(<SharedObjectDetails onCloseClick={onCloseClick} />)
-      const buttons = screen.getAllByRole('button')
-      // Close button is at index 0 (in the header)
-      const closeButton = buttons[0]
-      fireEvent.click(closeButton)
+      fireEvent.click(screen.getByRole('button', { name: /close/i }))
       expect(onCloseClick).toHaveBeenCalledTimes(1)
     })
   })
 
-  describe('Action Buttons', () => {
-    it('renders add user header action', () => {
+  describe('Lenses', () => {
+    it('opens on Members without an objects list', () => {
       renderWithContext(<SharedObjectDetails />)
-      expect(screen.getByLabelText('Add user')).toBeDefined()
+      expect(screen.queryByRole('tab', { name: 'Objects' })).toBeNull()
+      expect(screen.getByRole('heading', { name: 'Members' })).toBeDefined()
+      expect(screen.getByText('No users added yet')).toBeDefined()
     })
 
-    it('hides add user header action when sharing is disabled', () => {
-      renderWithContext(<SharedObjectDetails canShare={false} />)
-      expect(screen.queryByLabelText('Add user')).toBeNull()
+    it('opens on Objects with its count and New object', () => {
+      const onCreateObject = vi.fn()
+      renderWithContext(
+        <SharedObjectDetails
+          objectCount="2"
+          objectsSection={<div>Tree</div>}
+          onCreateObject={onCreateObject}
+        />,
+      )
+      expect(screen.getByText('Tree')).toBeDefined()
+      expect(screen.getByText('2 objects')).toBeDefined()
+      fireEvent.click(screen.getByRole('button', { name: 'New object' }))
+      expect(onCreateObject).toHaveBeenCalledTimes(1)
     })
 
-    it('calls onSharingClick when add user button is clicked', () => {
+    it('mounts the Settings lens only once selected', () => {
+      renderWithContext(<SharedObjectDetails />)
+      expect(screen.queryByTitle('test-object-id')).toBeNull()
+      selectLens('Settings')
+      expect(screen.getByTitle('test-object-id')).toBeDefined()
+    })
+  })
+
+  describe('Invite', () => {
+    it('calls onSharingClick when Invite is pressed', () => {
       const onSharingClick = vi.fn()
       renderWithContext(<SharedObjectDetails onSharingClick={onSharingClick} />)
-      fireEvent.click(screen.getByLabelText('Add user'))
+      fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
       expect(onSharingClick).toHaveBeenCalledTimes(1)
+    })
+
+    it('hides Invite when sharing is disabled', () => {
+      renderWithContext(
+        <SharedObjectDetails canShare={false} onSharingClick={vi.fn()} />,
+      )
+      expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+    })
+
+    it('hides Invite without a handler', () => {
+      renderWithContext(<SharedObjectDetails />)
+      expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
     })
   })
 
   describe.each([
-    { label: 'Export Data', prop: 'onExportClick' },
-    { label: 'Delete Object', prop: 'onDeleteClick' },
-  ] as const)('$label button', ({ label, prop }) => {
-    it('is disabled without a handler', () => {
+    { label: 'Export', title: 'Export space', prop: 'onExportClick' },
+    { label: 'Delete…', title: 'Delete space', prop: 'onDeleteClick' },
+  ] as const)('$title row', ({ label, title, prop }) => {
+    it('is hidden without a handler', () => {
       renderWithContext(<SharedObjectDetails />)
-      expect(screen.getByText(label).closest('button')?.disabled).toBe(true)
+      selectLens('Settings')
+      expect(screen.queryByText(title)).toBeNull()
     })
 
-    it('calls its handler when clicked', () => {
+    it('calls its handler when pressed', () => {
       const handler = vi.fn()
       renderWithContext(<SharedObjectDetails {...{ [prop]: handler }} />)
-      const button = screen.getByText(label).closest('button')
-      expect(button?.disabled).toBe(false)
-      fireEvent.click(button!)
+      selectLens('Settings')
+      fireEvent.click(screen.getByRole('button', { name: label }))
       expect(handler).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe('Sections', () => {
-    it('renders object header badge and actions when provided', () => {
-      renderWithContext(
-        <SharedObjectDetails
-          objectsBadge={<span>2</span>}
-          objectsActions={<button type="button">New Object</button>}
-          objectsSection={<div>Tree</div>}
-        />,
-      )
-      expect(screen.getByText('Objects')).toBeDefined()
-      expect(screen.getByText('2')).toBeDefined()
-      expect(screen.getByText('New Object')).toBeDefined()
-    })
-
-    it('renders Sharing section', () => {
-      renderWithContext(<SharedObjectDetails />)
-      expect(screen.getByText('Sharing')).toBeDefined()
-      expect(screen.getByText('No users added yet')).toBeDefined()
     })
   })
 
@@ -346,12 +332,14 @@ describe('SharedObjectDetails', () => {
           }
         />,
       )
+      selectLens('Settings')
       expect(screen.getByText('My Organization')).toBeDefined()
       expect(screen.getByText('Owner')).toBeDefined()
     })
 
     it('does not render org info when not provided (personal space)', () => {
       renderWithContext(<SharedObjectDetails />)
+      selectLens('Settings')
       expect(screen.queryByText('Organization')).toBeNull()
     })
   })
@@ -366,34 +354,24 @@ describe('SharedObjectDetails', () => {
       vi.unstubAllGlobals()
     })
 
-    it('keeps secondary content in a comfortable (wide) container', () => {
+    it('keeps the type beside the title in a comfortable container', () => {
       observedWidth = 640
       renderWithContext(<SharedObjectDetails />)
       expect(screen.getByText('Untitled')).toBeDefined()
       expect(screen.getByText(/counter/)).toBeDefined()
-      expect(screen.getByText('Download object contents')).toBeDefined()
-      expect(
-        screen.getByText('Permanently remove this object and all its data'),
-      ).toBeDefined()
     })
 
-    it('keeps key information visible in a compact (narrow) container', () => {
+    it('keeps the title and Data rows in a compact container', () => {
       observedWidth = 240
-      renderWithContext(<SharedObjectDetails />)
+      renderWithContext(
+        <SharedObjectDetails onExportClick={vi.fn()} onDeleteClick={vi.fn()} />,
+      )
       expect(screen.getByText('Untitled')).toBeDefined()
-      expect(screen.getByText('Export Data')).toBeDefined()
-      expect(screen.getByText('Delete Object')).toBeDefined()
-      expect(screen.getByTitle('test-object-id')).toBeDefined()
-    })
-
-    it('collapses lower-value content in a compact (narrow) container', () => {
-      observedWidth = 240
-      renderWithContext(<SharedObjectDetails />)
       expect(screen.queryByText(/counter/)).toBeNull()
-      expect(screen.queryByText('Download object contents')).toBeNull()
-      expect(
-        screen.queryByText('Permanently remove this object and all its data'),
-      ).toBeNull()
+      selectLens('Settings')
+      expect(screen.getByText('Export space')).toBeDefined()
+      expect(screen.getByText('Delete space')).toBeDefined()
+      expect(screen.getByTitle('test-object-id')).toBeDefined()
     })
   })
 })

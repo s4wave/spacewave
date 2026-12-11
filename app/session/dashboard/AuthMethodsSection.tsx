@@ -14,7 +14,7 @@ import { downloadPemFile } from '@s4wave/web/download.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   AuthConfirmDialog,
@@ -44,14 +44,11 @@ import {
   AccountAuthMethodKind,
   type AccountAuthMethod,
 } from '@s4wave/core/provider/spacewave/api/api.pb.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/persist.js'
 import { useAccountDashboardState } from './AccountDashboardStateContext.js'
 
 export interface AuthMethodsSectionProps {
   account: Resource<Account>
   retainStepUp?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
 }
 
 // AuthMethodType identifies which auth method the user wants to add.
@@ -64,8 +61,6 @@ type AuthMethodType = 'pem' | 'passkey' | 'google' | 'github'
 export function AuthMethodsSection({
   account,
   retainStepUp = false,
-  open,
-  onOpenChange,
 }: AuthMethodsSectionProps) {
   const state = useAccountDashboardState(account)
   if (state) {
@@ -73,8 +68,6 @@ export function AuthMethodsSection({
       <AuthMethodsSectionContent
         account={account}
         retainStepUp={retainStepUp}
-        open={open}
-        onOpenChange={onOpenChange}
         authMethodsResource={state.authMethods}
         accountInfoResource={state.accountInfo}
       />
@@ -85,8 +78,6 @@ export function AuthMethodsSection({
     <AuthMethodsSectionWithWatches
       account={account}
       retainStepUp={retainStepUp}
-      open={open}
-      onOpenChange={onOpenChange}
     />
   )
 }
@@ -120,17 +111,10 @@ interface AuthMethodsSectionContentProps extends AuthMethodsSectionProps {
 function AuthMethodsSectionContent({
   account,
   retainStepUp = false,
-  open,
-  onOpenChange,
   authMethodsResource,
   accountInfoResource,
 }: AuthMethodsSectionContentProps) {
-  const ns = useStateNamespace(['session-settings'])
-  const [storedOpen, setStoredOpen] = useStateAtom(ns, 'auth-methods', false)
-  const sectionOpen = open ?? storedOpen
-  const handleOpenChange = onOpenChange ?? setStoredOpen
   const authMethods = authMethodsResource.value?.authMethods ?? []
-  const keypairCount = authMethods.length
   const threshold = accountInfoResource.value?.authThreshold ?? 0
   const useWizard = threshold > 0
 
@@ -166,28 +150,15 @@ function AuthMethodsSectionContent({
 
   return (
     <>
-      <CollapsibleSection
-        title="Auth Methods"
-        icon={<LuKey className="size-3.5" />}
-        open={sectionOpen}
-        onOpenChange={handleOpenChange}
-        badge={
-          keypairCount > 0 ? (
-            <span className="text-foreground-alt/50 text-xs">
-              {keypairCount}
-            </span>
-          ) : undefined
-        }
-        headerActions={
-          <button
-            type="button"
+      <SettingsSection
+        title="Sign-in methods"
+        action={
+          <DashboardButton
+            icon={<LuPlus aria-hidden className="size-3.5" />}
             onClick={() => setPickerOpen(true)}
-            className="text-foreground-alt hover:text-foreground flex size-4 items-center justify-center transition-colors"
-            aria-label="Add auth method"
-            title="Add auth method"
           >
-            <LuPlus className="size-3.5" />
-          </button>
+            Add method
+          </DashboardButton>
         }
       >
         {authMethodsResource.loading && (
@@ -214,7 +185,7 @@ function AuthMethodsSectionContent({
             ))}
           </div>
         )}
-      </CollapsibleSection>
+      </SettingsSection>
 
       <AuthMethodPickerDialog
         open={pickerOpen}

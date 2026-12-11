@@ -1,8 +1,8 @@
 import { useCallback, useId } from 'react'
-import { LuPencil, LuUserCog } from 'react-icons/lu'
+import { LuPencil } from 'react-icons/lu'
 
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 
@@ -11,8 +11,6 @@ import { DisplayNameForm, useDisplayNameEditor } from '../DisplayNameEditor.js'
 export interface DisplayNameCardProps {
   session: Session | null | undefined
   currentDisplayName: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
 }
 
 // DisplayNameCard renders the local account section with an editable display
@@ -20,8 +18,6 @@ export interface DisplayNameCardProps {
 export function DisplayNameCard({
   session,
   currentDisplayName,
-  open,
-  onOpenChange,
 }: DisplayNameCardProps) {
   const inputId = useId()
   const setName = useCallback(
@@ -34,12 +30,7 @@ export function DisplayNameCard({
   const editor = useDisplayNameEditor(currentDisplayName, setName)
 
   return (
-    <CollapsibleSection
-      title="Account"
-      icon={<LuUserCog className="size-3.5" />}
-      open={open}
-      onOpenChange={onOpenChange}
-    >
+    <SettingsSection title="Profile">
       <InfoCard>
         <div className="space-y-2">
           <div>
@@ -65,7 +56,7 @@ export function DisplayNameCard({
                   {currentDisplayName || 'Unnamed account'}
                 </button>
                 <DashboardButton
-                  icon={<LuPencil className="size-3" />}
+                  icon={<LuPencil aria-hidden className="size-3" />}
                   onClick={editor.start}
                 >
                   Edit
@@ -75,6 +66,6 @@ export function DisplayNameCard({
           </div>
         </div>
       </InfoCard>
-    </CollapsibleSection>
+    </SettingsSection>
   )
 }

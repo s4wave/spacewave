@@ -61,7 +61,6 @@ export function AgentConnectPanel({
   const { providerId, accountId } = useSessionInfo(session)
   const account = useMountAccount(providerId, accountId)
   const isLocal = providerId === 'local'
-  const [sessionsOpen, setSessionsOpen] = useState(false)
 
   return (
     <div
@@ -108,8 +107,6 @@ export function AgentConnectPanel({
           account={account}
           isLocal={isLocal}
           retainStepUp={!isLocal}
-          open={sessionsOpen}
-          onOpenChange={setSessionsOpen}
         />
       </div>
     </div>

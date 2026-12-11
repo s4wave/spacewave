@@ -90,8 +90,10 @@ export function BreadcrumbInspectorShell({
           <div className="min-w-0">
             <div className="flex min-w-0 items-baseline gap-1.5">
               <span className="min-w-0 truncate tracking-tight">{title}</span>
+              {/* The scope yields to the title below the md container
+                  width, since the title names what is inspected. */}
               {scope && !compact ? (
-                <span className="text-foreground-alt/60 shrink-0 truncate font-normal">
+                <span className="text-foreground-alt/60 hidden shrink-0 truncate font-normal @md:inline">
                   · {scope}
                 </span>
               ) : null}
