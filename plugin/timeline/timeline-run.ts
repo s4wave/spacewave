@@ -305,3 +305,67 @@ export function runLabel(run: RunState): string {
       return 'E-stop latched'
   }
 }
+
+// OperatorCue is the live-show state an operator console announces for a run.
+// Each names one or more TimelineRun.tla phases: STANDBY is stopped, SIMULATE
+// is simulate, READY is armed, RUNNING is playing, HOLDING is holding, and
+// ESTOP is estop.
+export type OperatorCue =
+  | 'STANDBY'
+  | 'SIMULATE'
+  | 'READY'
+  | 'RUNNING'
+  | 'HOLDING'
+  | 'ESTOP'
+
+// OperatorBanner is the console's state banner: the cue, the words it shows
+// in capitals, and a detail line naming the gate or the E-stop reason.
+export interface OperatorBanner {
+  cue: OperatorCue
+  title: string
+  detail: string
+}
+
+// operatorBanner returns the banner an operator console shows for a run.
+export function operatorBanner(run: RunState): OperatorBanner {
+  switch (run.phase) {
+    case 'stopped':
+      return { cue: 'STANDBY', title: 'STANDBY', detail: 'Hardware disarmed' }
+    case 'simulate':
+      return {
+        cue: 'SIMULATE',
+        title: 'SIMULATE',
+        detail: run.gate
+          ? `Rehearsal waiting: ${run.gate.label}`
+          : 'Rehearsal, hardware disarmed',
+      }
+    case 'armed':
+      return { cue: 'READY', title: 'READY', detail: 'Safety bounds loaded' }
+    case 'playing':
+      return { cue: 'RUNNING', title: 'RUNNING', detail: 'Actuators live' }
+    case 'holding':
+      return {
+        cue: 'HOLDING',
+        title: 'HOLDING AT GATE',
+        detail: run.gate?.label ?? 'Gate',
+      }
+    case 'estop':
+      return {
+        cue: 'ESTOP',
+        title: 'E-STOP LATCHED',
+        detail: run.estopReason || 'E-stop latched',
+      }
+  }
+}
+
+// operatorPrimary returns the one large press an operator console offers for
+// a run: GO when READY, RELEASE GATE at a gate, HOLD while running, and Arm in
+// STANDBY. It is always one of transportPresses(run), so its action's guard
+// holds; an E-stop latched run has none, because clearing needs a confirmation.
+export function operatorPrimary(run: RunState): TransportPress | null {
+  const allowed = transportPresses(run)
+  return PRIMARY_ORDER.find((press) => allowed.includes(press)) ?? null
+}
+
+// PRIMARY_ORDER ranks the presses operatorPrimary picks from.
+const PRIMARY_ORDER: readonly TransportPress[] = ['go', 'play', 'hold', 'arm']

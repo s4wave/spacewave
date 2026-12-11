@@ -229,3 +229,17 @@ export function nextStop(
     ? { atNs: gate.atNs, gate }
     : { atNs: model.durationNs, gate: null }
 }
+
+// segmentAt returns the segment playing at atNs, the latest one to start at or
+// before it that has not ended, or null between and outside segments.
+export function segmentAt(
+  model: TimelineModel,
+  atNs: number,
+): SegmentView | null {
+  let found: SegmentView | null = null
+  for (const segment of model.segments) {
+    if (segment.startNs > atNs) break
+    if (atNs < segment.startNs + segment.durationNs) found = segment
+  }
+  return found
+}

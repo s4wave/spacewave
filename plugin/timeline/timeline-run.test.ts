@@ -4,6 +4,8 @@ import {
   checkRunInvariants,
   initialRun,
   isClockRunning,
+  operatorBanner,
+  operatorPrimary,
   pressEvent,
   reduceRun,
   transportPresses,
@@ -273,5 +275,62 @@ describe('transportPresses', () => {
 
     run = reduceRun(reduceRun(run, event!), { type: 'ReleaseGate' })
     expect(run.released).toEqual([])
+  })
+})
+
+describe('operator console', () => {
+  it('offers one primary press per state, always one the state accepts', () => {
+    for (const run of explore()) {
+      const primary = operatorPrimary(run)
+      if (run.phase === 'estop') {
+        expect(primary, keyOf(run)).toBeNull()
+        continue
+      }
+      expect(primary, keyOf(run)).not.toBeNull()
+      expect(transportPresses(run), keyOf(run)).toContain(primary)
+    }
+  })
+
+  it('names the live-show cue of every phase', () => {
+    // Walk STANDBY, READY, RUNNING, HOLDING AT GATE, and E-STOP LATCHED,
+    // reading the banner and the primary press at each step.
+    const seen: [string, string | null][] = []
+    let run = initialRun
+    const look = () => {
+      seen.push([operatorBanner(run).title, operatorPrimary(run)])
+    }
+    look()
+    run = reduceRun(run, { type: 'ArmTimeline' })
+    look()
+    run = reduceRun(run, { type: 'CallGo' })
+    look()
+    run = reduceRun(run, { type: 'HitGate', gate })
+    look()
+    run = reduceRun(run, { type: 'TriggerEstop', reason: 'Fence breach' })
+    look()
+
+    // Each cue offers the press that moves the show on.
+    expect(seen).toEqual([
+      ['STANDBY', 'arm'],
+      ['READY', 'play'],
+      ['RUNNING', 'hold'],
+      ['HOLDING AT GATE', 'go'],
+      ['E-STOP LATCHED', null],
+    ])
+    expect(operatorBanner(run).detail).toBe('Fence breach')
+  })
+
+  it('rehearses gates under SIMULATE without a READY or RUNNING cue', () => {
+    let run = reduceRun(initialRun, { type: 'StartSimulate' })
+    expect(operatorBanner(run).cue).toBe('SIMULATE')
+    expect(operatorPrimary(run)).toBe('hold')
+
+    run = reduceRun(run, { type: 'HitGate', gate })
+    expect(operatorBanner(run)).toEqual({
+      cue: 'SIMULATE',
+      title: 'SIMULATE',
+      detail: 'Rehearsal waiting: Cue dancers',
+    })
+    expect(operatorPrimary(run)).toBe('go')
   })
 })

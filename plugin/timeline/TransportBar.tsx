@@ -4,6 +4,7 @@ import {
   LuColumns2,
   LuFlaskConical,
   LuHand,
+  LuMonitorSmartphone,
   LuMusic,
   LuOctagonX,
   LuPlay,
@@ -60,8 +61,8 @@ const toneClasses: Record<RunTone, string> = {
 }
 
 // TransportBar is the top of the Timeline viewer: the playhead's SMPTE
-// timecode, the run's phase, the presses that phase allows, and the Beats
-// and Scene toggles. The timecode follows the clock each display frame
+// timecode, the run's phase, the presses that phase allows, the Beats and
+// Scene toggles, and the switch to the Operator Console. The timecode follows the clock each display frame
 // through a ref, so a running playhead never renders the bar. blocked names
 // the shown presses the Timeline cannot take yet, with the reason as a hint.
 export function TransportBar({
@@ -74,6 +75,7 @@ export function TransportBar({
   onBeats,
   scene,
   onScene,
+  onConsole,
 }: {
   clock: PlayheadClock
   run: RunState
@@ -84,6 +86,7 @@ export function TransportBar({
   onBeats: () => void
   scene: boolean | null
   onScene: () => void
+  onConsole?: () => void
 }) {
   const readout = useRef<HTMLSpanElement>(null)
   const presses = transportPresses(run)
@@ -167,6 +170,12 @@ export function TransportBar({
         >
           <LuColumns2 />
           Scene
+        </Button>
+      )}
+      {onConsole && (
+        <Button size="sm" variant="ghost" onClick={onConsole}>
+          <LuMonitorSmartphone />
+          Console
         </Button>
       )}
     </div>

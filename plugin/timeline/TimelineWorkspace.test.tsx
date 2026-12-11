@@ -29,7 +29,7 @@ function presses() {
   const bar = screen.getByRole('status').parentElement!
   return [...bar.querySelectorAll('button')]
     .map((button) => button.textContent)
-    .filter((label) => label !== 'Beats' && label !== 'Scene')
+    .filter((label) => !['Beats', 'Scene', 'Console'].includes(label ?? ''))
 }
 
 // press clicks the transport button named label.
