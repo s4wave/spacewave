@@ -1,0 +1,42 @@
+[
+  {
+    "name": "a disputed row is removed by its account",
+    "replace": [
+      [
+        "  /\\ target' = IF disputed THEN \"shownPeers\" ELSE \"account\"",
+        "  /\\ target' = \"account\""
+      ]
+    ],
+    "expect": "DisputedRemovedByPeers"
+  },
+  {
+    "name": "a viewer is offered Remove",
+    "replace": [
+      [
+        "  IF loaded /\\ present /\\ p = \"manager\"",
+        "  IF loaded /\\ present"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Remove shows for a member no longer listed",
+    "replace": [
+      [
+        "  IF loaded /\\ present /\\ p = \"manager\"",
+        "  IF loaded /\\ p = \"manager\""
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "the pending removal says nothing",
+    "replace": [
+      [
+        "    [] removal = \"pending\" -> \"Shows a spinner in the member's row\"",
+        "    [] removal = \"pending\" -> \"\""
+      ]
+    ],
+    "expect": "NobodyIsStuck"
+  }
+]

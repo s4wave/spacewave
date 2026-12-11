@@ -98,7 +98,10 @@ describe('SpaceMembersPanel', () => {
     })
 
     expect(screen.getByText('alice')).toBeDefined()
-    expect(screen.getByText('acct-alice')).toBeDefined()
+    expect(screen.getByTestId('space-member-detail').textContent).toBe(
+      '1 device',
+    )
+    expect(screen.queryByText('acct-alice')).toBeNull()
     expect(screen.getByTestId('pending-request-label').textContent).toBe(
       'casey',
     )
@@ -144,6 +147,11 @@ describe('SpaceMembersPanel', () => {
     })
 
     fireEvent.click(screen.getByTestId('space-member-remove'))
+    expect(mockSession.spacewave.removeSpaceMember).not.toHaveBeenCalled()
+    expect(screen.getByTestId('space-member-confirm').textContent).toContain(
+      'Ask the group to remove this member?',
+    )
+    fireEvent.click(screen.getByTestId('space-member-confirm-remove'))
     await vi.waitFor(() =>
       expect(toast.info).toHaveBeenCalledWith('Asked the group', {
         description: 'alice leaves once enough members agree.',
@@ -153,5 +161,83 @@ describe('SpaceMembersPanel', () => {
       'space-1',
       'acct-alice',
     )
+  })
+
+  it('names each kind of member once and lists the viewer first', () => {
+    renderPanel({
+      participantInfo: [
+        {
+          accountId: '01m94pz34eqysb4tq6a5k8n3xf',
+          peerIds: ['p1', 'p2'],
+          role: 2,
+        },
+        { peerIds: ['12D3KooWAAAAAAAAwLmetuDw'], role: 3 },
+        { peerIds: ['12D3KooWBBBBBBBBswAPozWD'], role: 3, isSelf: true },
+        { entityId: 'bob', accountId: 'acct-bob', peerIds: ['p3'], role: 2 },
+      ],
+    })
+
+    const rows = screen.getAllByTestId('space-member-row')
+    const text = (testId: string) =>
+      rows.map((r) => r.querySelector(`[data-testid=${testId}]`)?.textContent)
+    expect(text('space-member-label')).toEqual([
+      '12D3KooWBBBBBBBBswAPozWD (you)',
+      '12D3KooWAAAAAAAAwLmetuDw',
+      '01m94pz34eqysb4tq6a5k8n3xf',
+      'bob',
+    ])
+    expect(text('space-member-detail')).toEqual([
+      'Device without an account',
+      'Device without an account',
+      'Unnamed account, 2 devices',
+      '1 device',
+    ])
+  })
+
+  it('removes a disputed account by the peers its row shows', async () => {
+    vi.mocked(mockSession.removeSpaceParticipants).mockResolvedValue({})
+    renderPanel({
+      canManage: true,
+      participantInfo: [
+        {
+          accountId: 'acct-claimed',
+          accountDisputed: true,
+          peerIds: ['peer-claimant'],
+          role: 2,
+        },
+      ],
+    })
+
+    expect(screen.getByTestId('space-member-detail').textContent).toBe(
+      'Unverified claim to account acct-claimed',
+    )
+    fireEvent.click(screen.getByTestId('space-member-remove'))
+    fireEvent.click(screen.getByTestId('space-member-confirm-remove'))
+    await vi.waitFor(() =>
+      expect(mockSession.removeSpaceParticipants).toHaveBeenCalledWith(
+        'space-1',
+        ['peer-claimant'],
+      ),
+    )
+    expect(mockSession.spacewave.removeSpaceMember).not.toHaveBeenCalled()
+  })
+
+  it('cancels a removal without writing', () => {
+    renderPanel({
+      canManage: true,
+      participantInfo: [
+        {
+          entityId: 'alice',
+          accountId: 'acct-alice',
+          peerIds: ['pa'],
+          role: 2,
+        },
+      ],
+    })
+
+    fireEvent.click(screen.getByTestId('space-member-remove'))
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(screen.queryByTestId('space-member-confirm')).toBeNull()
+    expect(mockSession.spacewave.removeSpaceMember).not.toHaveBeenCalled()
   })
 })

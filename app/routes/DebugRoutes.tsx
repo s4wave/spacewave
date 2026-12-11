@@ -52,6 +52,10 @@ const AccountRowsDebug = debugPage(
   () => import('@s4wave/app/debug/account-rows/AccountRowsDebug.js'),
   'AccountRowsDebug',
 )
+const SpaceMembersDebug = debugPage(
+  () => import('@s4wave/app/debug/space-members/SpaceMembersDebug.js'),
+  'SpaceMembersDebug',
+)
 const KeybindingsDebug = debugPage(
   () => import('@s4wave/app/debug/keybindings/KeybindingsDebug.js'),
   'KeybindingsDebug',
@@ -201,6 +205,12 @@ const debugRouteEntries = [
     title: 'Account rows',
     description: 'Review the session picker account row in each state.',
     element: <AccountRowsDebug />,
+  },
+  {
+    path: '/debug/ui/space-members',
+    title: 'Space members',
+    description: 'Review the Space members panel in each state.',
+    element: <SpaceMembersDebug />,
   },
   {
     path: '/debug/ui/session-settings',

@@ -1,6 +1,6 @@
 /* eslint-disable react-doctor/async-await-in-loop */
 import { useCallback, useMemo, useReducer } from 'react'
-import { LuCheck, LuShield, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
+import { LuCheck, LuTrash2, LuUsers, LuX } from 'react-icons/lu'
 
 import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 import type { SOInvite } from '@s4wave/core/sobject/sobject.pb.js'
@@ -8,6 +8,7 @@ import type { MailboxEntryInfo } from '@s4wave/sdk/provider/spacewave/spacewave.
 import {
   SpaceControl,
   type SpaceParticipantInfo,
+  type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
@@ -16,6 +17,7 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { MiddleEllipsis } from '@s4wave/web/ui/MiddleEllipsis.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
@@ -30,7 +32,11 @@ function roleName(role: SOParticipantRole): string {
   return roleLabels[role] ?? 'Unknown'
 }
 
-interface PanelState {
+// PanelState follows SpaceMembersPanel.tla: confirmingMember is the row
+// showing its confirm line, removingMember the row whose removal is in
+// flight.
+export interface PanelState {
+  confirmingMember: string | undefined
   removingMember: string | undefined
   revokingInvite: string | undefined
   processingEntry: bigint | undefined
@@ -38,6 +44,8 @@ interface PanelState {
 }
 
 type PanelAction =
+  | { type: 'confirm'; memberId: string }
+  | { type: 'cancel' }
   | { type: 'removing'; memberId: string }
   | { type: 'revoking'; inviteId: string }
   | { type: 'processing'; entryId: bigint }
@@ -46,14 +54,24 @@ type PanelAction =
 
 function reducer(state: PanelState, action: PanelAction): PanelState {
   switch (action.type) {
+    case 'confirm':
+      return { ...state, confirmingMember: action.memberId, error: undefined }
+    case 'cancel':
+      return { ...state, confirmingMember: undefined }
     case 'removing':
-      return { ...state, removingMember: action.memberId, error: undefined }
+      return {
+        ...state,
+        confirmingMember: undefined,
+        removingMember: action.memberId,
+        error: undefined,
+      }
     case 'revoking':
       return { ...state, revokingInvite: action.inviteId, error: undefined }
     case 'processing':
       return { ...state, processingEntry: action.entryId, error: undefined }
     case 'done':
       return {
+        confirmingMember: undefined,
         removingMember: undefined,
         revokingInvite: undefined,
         processingEntry: undefined,
@@ -76,23 +94,57 @@ function getParticipantKey(member: SpaceParticipantInfo): string {
   return 'unknown'
 }
 
-function getParticipantPrimaryLabel(member: SpaceParticipantInfo): string {
-  return (
-    member.entityId ||
-    member.accountId ||
-    truncatePeerId(member.peerIds?.[0] ?? '')
-  )
+// MemberLabel is how a member row names its member: a short name for
+// prose and button names, the whole identifier when the member has no
+// username (drawn shortened in its middle to fit), and a detail line saying
+// what kind of member it is and how many devices it has.
+interface MemberLabel {
+  name: string
+  id?: string
+  detail: string
 }
 
-function getParticipantSecondaryLabel(member: SpaceParticipantInfo): string {
-  if (member.entityId && member.accountId) return member.accountId
-  if (member.accountId && member.peerIds && member.peerIds.length !== 0) {
-    return truncatePeerId(member.peerIds[0] ?? '')
+function deviceCountText(count: number): string {
+  return count === 1 ? '1 device' : `${count} devices`
+}
+
+// getMemberLabel names a member by its attested username, else its account,
+// else its first peer. A disputed account names no single member, so its
+// row is named by its peer and the account is shown only as a claim.
+function getMemberLabel(member: SpaceParticipantInfo): MemberLabel {
+  const peerIds = member.peerIds ?? []
+  const devices = deviceCountText(peerIds.length)
+  if (member.accountDisputed && member.accountId) {
+    return {
+      name: truncatePeerId(peerIds[0] ?? ''),
+      id: peerIds[0],
+      detail: `Unverified claim to account ${truncatePeerId(member.accountId)}`,
+    }
   }
-  if (member.peerIds && member.peerIds.length !== 0) {
-    return truncatePeerId(member.peerIds[0] ?? '')
+  if (member.entityId) {
+    return { name: member.entityId, detail: devices }
   }
-  return ''
+  if (member.accountId) {
+    return {
+      name: truncatePeerId(member.accountId),
+      id: member.accountId,
+      detail: `Unnamed account, ${devices}`,
+    }
+  }
+  return {
+    name: truncatePeerId(peerIds[0] ?? ''),
+    id: peerIds[0],
+    detail: 'Device without an account',
+  }
+}
+
+// sortMembers lists the viewer first, then members by role, strongest
+// first, keeping the sharing state's name order within a role.
+function sortMembers(members: SpaceParticipantInfo[]): SpaceParticipantInfo[] {
+  return members.toSorted((a, b) => {
+    if (!!a.isSelf !== !!b.isSelf) return a.isSelf ? -1 : 1
+    return (b.role ?? 0) - (a.role ?? 0)
+  })
 }
 
 function getMailboxEntryPrimaryLabel(entry: MailboxEntryInfo): string {
@@ -120,6 +172,7 @@ function useSpaceMemberActions(
   spaceId: string | undefined,
 ) {
   const [state, dispatch] = useReducer(reducer, {
+    confirmingMember: undefined,
     removingMember: undefined,
     revokingInvite: undefined,
     processingEntry: undefined,
@@ -132,7 +185,9 @@ function useSpaceMemberActions(
       dispatch({ type: 'removing', memberId: getParticipantKey(member) })
       try {
         let awaitingGroup = false
-        if (session.spacewave && member.accountId) {
+        // A disputed account resolves to whoever owns it, not to the
+        // peers this row shows, so remove those peers instead.
+        if (session.spacewave && member.accountId && !member.accountDisputed) {
           const resp = await session.spacewave.removeSpaceMember(
             spaceId,
             member.accountId,
@@ -148,7 +203,7 @@ function useSpaceMemberActions(
         dispatch({ type: 'done' })
         if (awaitingGroup) {
           toast.info('Asked the group', {
-            description: `${getParticipantPrimaryLabel(member)} leaves once enough members agree.`,
+            description: `${getMemberLabel(member).name} leaves once enough members agree.`,
           })
         }
       } catch (err) {
@@ -198,7 +253,20 @@ function useSpaceMemberActions(
     [session, spaceId],
   )
 
-  return { state, handleRemove, handleRevoke, handleProcessEntry }
+  const confirmRemove = useCallback(
+    (memberId: string) => dispatch({ type: 'confirm', memberId }),
+    [],
+  )
+  const cancelRemove = useCallback(() => dispatch({ type: 'cancel' }), [])
+
+  return {
+    state,
+    confirmRemove,
+    cancelRemove,
+    handleRemove,
+    handleRevoke,
+    handleProcessEntry,
+  }
 }
 
 /** InvitesSection lists the active invites with their revoke actions. */
@@ -290,11 +358,58 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
   const session = useResourceValue(SessionContext.useContext())
   const { spaceId, spaceSharingState } = SpaceContainerContext.useContext()
 
-  const { state, handleRemove, handleRevoke, handleProcessEntry } =
-    useSpaceMemberActions(session, spaceId)
+  const {
+    state,
+    confirmRemove,
+    cancelRemove,
+    handleRemove,
+    handleRevoke,
+    handleProcessEntry,
+  } = useSpaceMemberActions(session, spaceId)
 
+  return (
+    <SpaceMembersPanelView
+      compact={compact}
+      sharingState={spaceSharingState ?? undefined}
+      state={state}
+      onAskRemove={confirmRemove}
+      onCancelRemove={cancelRemove}
+      onRemove={(member) => void handleRemove(member)}
+      onRevoke={(inviteId) => void handleRevoke(inviteId)}
+      onProcess={(entryId, accept) => void handleProcessEntry(entryId, accept)}
+    />
+  )
+}
+
+// SpaceMembersPanelViewProps are the sharing state, the panel's action
+// state, and the actions SpaceMembersPanelView renders.
+export interface SpaceMembersPanelViewProps {
+  compact?: boolean
+  // sharingState is undefined while it loads.
+  sharingState: SpaceSharingState | undefined
+  state: PanelState
+  onAskRemove: (memberId: string) => void
+  onCancelRemove: () => void
+  onRemove: (member: SpaceParticipantInfo) => void
+  onRevoke: (inviteId: string) => void
+  onProcess: (entryId: bigint, accept: boolean) => void
+}
+
+// SpaceMembersPanelView renders the members panel for one sharing state and
+// action state, so fixtures can draw each state SpaceMembersPanel.tla
+// reaches.
+export function SpaceMembersPanelView({
+  compact = false,
+  sharingState: spaceSharingState,
+  state,
+  onAskRemove,
+  onCancelRemove,
+  onRemove,
+  onRevoke,
+  onProcess,
+}: SpaceMembersPanelViewProps) {
   const participantInfo = useMemo(
-    () => spaceSharingState?.participantInfo ?? [],
+    () => sortMembers(spaceSharingState?.participantInfo ?? []),
     [spaceSharingState?.participantInfo],
   )
   const invites = useMemo(
@@ -310,10 +425,9 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
   )
   const canManage = spaceSharingState?.canManage ?? false
   // Under group control a voter asks the group to remove a member.
-  const canRemove =
+  const groupControl =
     spaceSharingState?.control === SpaceControl.SpaceControl_GROUP
-      ? !!spaceSharingState.canVote
-      : canManage
+  const canRemove = groupControl ? !!spaceSharingState?.canVote : canManage
 
   const empty =
     !!spaceSharingState &&
@@ -338,22 +452,29 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
       )}
 
       {participantInfo.length > 0 && (
-        <div className="space-y-1" data-testid="space-members-panel">
-          {participantInfo.map((member) => (
-            <MemberRow
-              key={getParticipantKey(member)}
-              memberId={getParticipantKey(member)}
-              primaryLabel={getParticipantPrimaryLabel(member)}
-              secondaryLabel={getParticipantSecondaryLabel(member)}
-              role={member.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN}
-              isSelf={member.isSelf ?? false}
-              deviceCount={member.peerIds?.length ?? 0}
-              canRemove={canRemove && !member.isSelf}
-              removing={state.removingMember === getParticipantKey(member)}
-              onRemove={() => void handleRemove(member)}
-            />
-          ))}
-        </div>
+        <ul className="space-y-1" data-testid="space-members-panel">
+          {participantInfo.map((member) => {
+            const memberId = getParticipantKey(member)
+            return (
+              <MemberRow
+                key={memberId}
+                memberId={memberId}
+                label={getMemberLabel(member)}
+                role={
+                  member.role ?? SOParticipantRole.SOParticipantRole_UNKNOWN
+                }
+                isSelf={member.isSelf ?? false}
+                groupControl={groupControl}
+                canRemove={canRemove && !member.isSelf}
+                confirming={state.confirmingMember === memberId}
+                removing={state.removingMember === memberId}
+                onAskRemove={() => onAskRemove(memberId)}
+                onCancelRemove={onCancelRemove}
+                onRemove={() => onRemove(member)}
+              />
+            )
+          })}
+        </ul>
       )}
 
       {invites.length > 0 && (
@@ -362,7 +483,7 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
           bordered={participantInfo.length > 0}
           canRevoke={canManage}
           revokingInvite={state.revokingInvite}
-          onRevoke={(inviteId) => void handleRevoke(inviteId)}
+          onRevoke={onRevoke}
         />
       )}
 
@@ -371,9 +492,7 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
           entries={mailboxEntries}
           bordered={participantInfo.length > 0 || invites.length > 0}
           processingEntry={state.processingEntry}
-          onProcess={(entryId, accept) =>
-            void handleProcessEntry(entryId, accept)
-          }
+          onProcess={onProcess}
         />
       )}
 
@@ -384,64 +503,118 @@ export function SpaceMembersPanel({ compact = false }: SpaceMembersPanelProps) {
   )
 }
 
+// memberGrid is the column template every member row shares: the name,
+// a role column, and an action column kept on rows without an action so
+// the roles line up down the list.
+const memberGrid = 'grid grid-cols-member-row gap-x-2'
+
+const rowButton =
+  'focus-visible:ring-brand/60 rounded outline-none focus-visible:ring-1 disabled:opacity-50'
+
 function MemberRow(props: {
   memberId: string
-  primaryLabel: string
-  secondaryLabel: string
+  label: MemberLabel
   role: SOParticipantRole
   isSelf: boolean
-  deviceCount: number
+  groupControl: boolean
   canRemove: boolean
+  confirming: boolean
   removing: boolean
+  onAskRemove: () => void
+  onCancelRemove: () => void
   onRemove: () => void
 }) {
+  const { label } = props
   return (
-    <div
-      className="flex items-center gap-2 py-0.5"
+    <li
+      className={cn(memberGrid, 'items-start py-0.5')}
       data-testid="space-member-row"
       data-member-id={props.memberId}
     >
-      <LuShield className="text-foreground-alt/40 size-3 shrink-0" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <div
-          className="text-foreground truncate text-xs font-medium"
+          className="text-foreground flex min-w-0 text-xs"
           data-testid="space-member-label"
         >
-          {props.primaryLabel}
+          {label.id ? (
+            <MiddleEllipsis value={label.id} className="flex-initial" />
+          ) : (
+            <span className="truncate font-medium">{label.name}</span>
+          )}
           {props.isSelf && (
-            <span className="text-foreground-alt/50 ml-1 font-sans">(you)</span>
+            <span className="text-foreground-alt/60 shrink-0 whitespace-pre">
+              {' '}
+              (you)
+            </span>
           )}
         </div>
-        {props.secondaryLabel && (
-          <div className="text-foreground-alt/50 truncate font-mono text-xs">
-            {props.secondaryLabel}
-          </div>
-        )}
-      </div>
-      {props.deviceCount > 1 && (
-        <span
-          className="text-foreground-alt/40 border-foreground/10 rounded-full border px-1.5 py-0.5 text-xs"
-          data-testid="space-member-device-count"
+        <div
+          className="text-foreground-alt/60 truncate text-xs"
+          data-testid="space-member-detail"
         >
-          {props.deviceCount} devices
-        </span>
-      )}
-      <span className="text-foreground-alt/50 text-xs">
+          {label.detail}
+        </div>
+      </div>
+      <span className="text-foreground-alt/60 text-xs">
         {roleName(props.role)}
       </span>
-      {props.canRemove && (
-        <button
-          type="button"
-          aria-label="Remove member"
-          onClick={props.onRemove}
-          disabled={props.removing}
-          className="text-foreground-alt/40 hover:text-destructive cursor-pointer transition-colors disabled:opacity-50"
-          data-testid="space-member-remove"
+      {/* The 24px target centers on the 16px name line. */}
+      <span className="-my-1 flex justify-center">
+        {props.canRemove &&
+          (props.removing ? (
+            <Spinner size="sm" />
+          ) : (
+            <button
+              type="button"
+              aria-label={`Remove ${label.name}`}
+              aria-expanded={props.confirming}
+              onClick={
+                props.confirming ? props.onCancelRemove : props.onAskRemove
+              }
+              className={cn(
+                rowButton,
+                'text-foreground-alt/40 hover:text-destructive flex size-6 cursor-pointer items-center justify-center transition-colors',
+              )}
+              data-testid="space-member-remove"
+            >
+              <LuX aria-hidden className="size-3" />
+            </button>
+          ))}
+      </span>
+      {props.confirming && (
+        <div
+          className="border-foreground/6 col-span-3 mt-1 flex items-center gap-2 border-t pt-1.5"
+          data-testid="space-member-confirm"
         >
-          {props.removing ? <Spinner size="sm" /> : <LuX className="size-3" />}
-        </button>
+          <span className="text-foreground-alt/70 min-w-0 flex-1 text-xs">
+            {props.groupControl
+              ? 'Ask the group to remove this member?'
+              : 'Remove this member from the Space?'}
+          </span>
+          <button
+            type="button"
+            onClick={props.onCancelRemove}
+            className={cn(
+              rowButton,
+              'text-foreground-alt/70 hover:text-foreground h-6 cursor-pointer px-2 text-xs transition-colors',
+            )}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={props.onRemove}
+            className={cn(
+              rowButton,
+              'bg-destructive/15 text-destructive hover:bg-destructive/25 h-6 cursor-pointer px-2 text-xs transition-colors',
+            )}
+            data-testid="space-member-confirm-remove"
+          >
+            {props.groupControl ? 'Ask group' : 'Remove'}
+          </button>
+        </div>
       )}
-    </div>
+    </li>
   )
 }
 
@@ -522,7 +695,7 @@ function PendingRequestRow(props: {
             onClick={props.onAccept}
             className="text-foreground-alt/40 cursor-pointer transition-colors hover:text-green-500"
           >
-            <LuCheck className="size-3" />
+            <LuCheck aria-hidden className="size-3" />
           </button>
           <button
             type="button"
@@ -530,7 +703,7 @@ function PendingRequestRow(props: {
             onClick={props.onReject}
             className="text-foreground-alt/40 hover:text-destructive cursor-pointer transition-colors"
           >
-            <LuX className="size-3" />
+            <LuX aria-hidden className="size-3" />
           </button>
         </>
       )}

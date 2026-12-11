@@ -364,6 +364,13 @@
   grid-template-columns: 1rem minmax(0, 1fr) auto;
 }
 
+/* member-row lays a Space member out as a truncating name, a role column,
+   and a 24px action column kept empty on rows without an action, so roles
+   line up down the list. */
+@utility grid-cols-member-row {
+  grid-template-columns: minmax(0, 1fr) 3.5rem 1.5rem;
+}
+
 @utility grid-cols-auto {
   grid-template-columns: auto minmax(0, 1fr);
 }
