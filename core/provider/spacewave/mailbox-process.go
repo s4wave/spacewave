@@ -294,10 +294,11 @@ func (a *ProviderAccount) acceptMailboxEntry(
 	}
 
 	// Add the responder participant. A new grant consumes an invite use.
-	grant, _, _, err := swSO.AddParticipant(
+	grant, _, _, err := swSO.AddParticipantWithBundle(
 		ctx,
 		responderPeerID.String(),
 		redemption.pubKey,
+		redemption.bundle,
 		invite.GetRole(),
 		entry.GetAccountId(),
 		entry.GetEntityId(),
@@ -379,6 +380,8 @@ type mailboxRedemption struct {
 	peerID peer.ID
 	// pubKey is the responder's public key.
 	pubKey crypto.PubKey
+	// bundle is the responder's verified PQ PeerKeyBundle, or nil for legacy peers.
+	bundle *peer.PeerKeyBundle
 	// enrolled is set when the responder already holds the invite's role, so
 	// the invite's own checks and conditions do not apply.
 	enrolled bool
@@ -425,7 +428,11 @@ func validateMailboxEntryForAccept(
 
 	// A responder the Space already enrolled at the invite's role is accepted
 	// however the invite changed since, because the repeat changes nothing.
-	redemption := &mailboxRedemption{invite: invite, peerID: responderPeerID, pubKey: responderPub}
+	var responderBundle *peer.PeerKeyBundle
+	if b := joinResp.GetSignature().GetKeyBundle(); b.SizeVT() != 0 {
+		responderBundle = b.CloneVT()
+	}
+	redemption := &mailboxRedemption{invite: invite, peerID: responderPeerID, pubKey: responderPub, bundle: responderBundle}
 	if sobject.InviteEnrolled(state.GetConfig(), invite, responderPeerID.String()) {
 		redemption.enrolled = true
 		return redemption, nil

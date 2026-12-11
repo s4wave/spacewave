@@ -86,7 +86,11 @@ func (a *ProviderAccount) FetchParticipantObject(ctx context.Context, request *P
 		if err != nil {
 			return nil, err
 		}
-		if _, _, _, err := sobject.AddSOParticipant(ctx, local.soHost, id, key, owner.GetPeerID().String(), storage.String(), storagePub, role, "", "", nil); err != nil {
+		var storageBundle *peer.PeerKeyBundle
+		if b := request.GetStorageProof().GetKeyBundle(); b.SizeVT() != 0 {
+			storageBundle = b
+		}
+		if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, local.soHost, id, key, owner.GetPeerID().String(), storage.String(), storagePub, storageBundle, role, "", "", nil); err != nil {
 			return nil, errors.Wrap(err, "add storage identity")
 		}
 		if _, err := sobject.DropFromSORoster(ctx, local.soHost, []string{session.String()}, key); err != nil {
@@ -249,27 +253,23 @@ func (a *ProviderAccount) signParticipantObjectBinding(ctx context.Context, id s
 // verifyParticipantObjectBinding verifies a storage identity's signed binding
 // to the Session for the object and returns that identity.
 func verifyParticipantObjectBinding(id string, session peer.ID, proof *peer.Signature) (peer.ID, crypto.PubKey, error) {
-	// Resolve the proof's public key.
+	// Require a storage proof and encode the binding payload.
 	if proof == nil {
 		return "", nil, errors.New("storage proof is required")
 	}
-	pub, err := proof.ParsePubKey()
-	if err != nil || pub == nil {
-		return "", nil, errors.New("storage proof public key is invalid")
-	}
-
-	// Verify the signature over the binding and return its signer.
 	data, err := (&ParticipantObjectBinding{ObjectId: id, SessionPeerId: session.String()}).MarshalVT()
 	if err != nil {
 		return "", nil, err
 	}
-	valid, err := proof.VerifyWithPublic(participantObjectBindingContext, pub, data)
-	if err != nil || !valid {
-		return "", nil, errors.New("storage proof signature is invalid")
-	}
-	storage, err := peer.IDFromPublicKey(pub)
+
+	// Verify the signature (supporting both legacy keys and PQ PeerKeyBundles).
+	storage, err := proof.Verify(participantObjectBindingContext, data)
 	if err != nil {
-		return "", nil, err
+		return "", nil, errors.Wrap(err, "storage proof signature is invalid")
+	}
+	pub, _, err := proof.Signer()
+	if err != nil {
+		return "", nil, errors.Wrap(err, "storage proof public key is invalid")
 	}
 	if storage == session {
 		return "", nil, errors.New("storage proof names the Session itself")

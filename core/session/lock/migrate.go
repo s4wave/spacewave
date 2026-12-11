@@ -11,6 +11,7 @@ import (
 	"github.com/s4wave/spacewave/db/object"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/keypem"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // CopyCredential atomically preserves the source Session's PIN protection,
@@ -90,9 +91,17 @@ func CopyCredential(ctx context.Context, source, destination object.ObjectStore,
 				if err != nil {
 					return errors.New("destination Session credential conflicts with the moving Session")
 				}
-				stored, err := keypem.ParsePrivKeyPem(plain)
+				stored, storedKem, storedBundle, err := keypem.ParseIdentityPem(plain)
 				scrub.Scrub(plain)
-				if err != nil || !stored.Equals(key) {
+				if err == nil && storedBundle != nil {
+					stored = peer.WrapBundlePrivKey(stored, storedKem, storedBundle)
+				}
+				if err != nil || stored == nil || !stored.Equals(key) {
+					return errors.New("destination Session credential belongs to another key")
+				}
+				storedID, idErr := peer.IDFromPrivateKey(stored)
+				keyID, keyIDErr := peer.IDFromPrivateKey(key)
+				if idErr != nil || keyIDErr != nil || storedID != keyID {
 					return errors.New("destination Session credential belongs to another key")
 				}
 			} else if !pin || !bytes.Equal(data, values[string(suffix)]) {

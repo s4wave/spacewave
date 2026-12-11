@@ -62,7 +62,20 @@ func BuildGenesisSOStateWithRecovery(
 		}},
 		QuorumRecovery: recoveryEnv,
 	}
-	genesis, err := BuildSOConfigChange(sharedObjectID, initial, initial, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_GENESIS, privKey, nil)
+	var (
+		ownerBundle *peer.PeerKeyBundle
+		ownerKemPub crypto.KemPubKey
+		genesisKeys []*peer.PeerKeyBundle
+	)
+	if bpk, ok := privKey.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
+		ownerBundle = bpk.GetKeyBundle()
+		_, ownerKemPub, err = ownerBundle.Verify()
+		if err != nil {
+			return nil, nil, nil, errors.Wrap(err, "verify owner key bundle")
+		}
+		genesisKeys = []*peer.PeerKeyBundle{ownerBundle.CloneVT()}
+	}
+	genesis, err := BuildSOConfigChangeWithBundles(sharedObjectID, initial, initial, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_GENESIS, privKey, nil, genesisKeys)
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "build genesis config")
 	}
@@ -86,7 +99,12 @@ func BuildGenesisSOStateWithRecovery(
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "build transform config")
 	}
-	grant, err := EncryptSOGrant(privKey, privKey.GetPublic(), sharedObjectID, &SOGrantInner{TransformConf: transformConf})
+	var grant *SOGrant
+	if ownerKemPub != nil {
+		grant, err = EncryptSOGrantWithKem(privKey, peerID, ownerKemPub, sharedObjectID, &SOGrantInner{TransformConf: transformConf})
+	} else {
+		grant, err = EncryptSOGrant(privKey, privKey.GetPublic(), sharedObjectID, &SOGrantInner{TransformConf: transformConf})
+	}
 	if err != nil {
 		return nil, nil, nil, errors.Wrap(err, "encrypt genesis grant")
 	}

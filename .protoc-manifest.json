@@ -1456,7 +1456,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "39ce9ca82adb2e023bfee7e74691af33a67b4bb52e0e300611a0e2024eb34efa",
+          "hash": "3949747bafa6fd8e017d57154e4d57fde927181ec16e8c72cc0b34e570b50b0a",
           "generatedFiles": [
             "core/account/settings/settings.pb.go",
             "core/account/settings/settings.pb.ts"
@@ -1716,7 +1716,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/pairing": {
-          "hash": "927c3b1e4ec9c885eb543cf110a00758579311190be1d345735adbf2ebab4d77",
+          "hash": "d5927a91500cbce53f3787e05eff3381ef85d30f58b57718586ac20b1b1ad47a",
           "generatedFiles": [
             "core/pairing/pairing.pb.go",
             "core/pairing/pairing.pb.ts"
@@ -1756,7 +1756,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider": {
-          "hash": "9603a7fa09fcbd4ccd5c86f36653962f8bd61596dd8b6eebd878205a271feb5a",
+          "hash": "69248eb953b8bbc4d752088f73a9aaa93447d184f0fe68f6333df21c3dad716d",
           "generatedFiles": [
             "core/provider/provider.pb.go",
             "core/provider/provider.pb.ts"
@@ -3800,7 +3800,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/peer": {
-          "hash": "bec6b0d9b6141e604b2609d5f2b87dd3b2f867a3db1f344eff701fc4524f30df",
+          "hash": "cbafb386532a488ca159a2058ac02fd5e447fe60becb5608249190b56218f78a",
           "generatedFiles": [
             "net/peer/peer.pb.go",
             "net/peer/peer.pb.ts"
@@ -5536,7 +5536,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/core/account/settings": {
-          "hash": "39ce9ca82adb2e023bfee7e74691af33a67b4bb52e0e300611a0e2024eb34efa",
+          "hash": "3949747bafa6fd8e017d57154e4d57fde927181ec16e8c72cc0b34e570b50b0a",
           "generatedFiles": [
             "core/account/settings/settings_pb2.py",
             "core/account/settings/settings_pb2.pyi"
@@ -5556,7 +5556,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/pairing": {
-          "hash": "927c3b1e4ec9c885eb543cf110a00758579311190be1d345735adbf2ebab4d77",
+          "hash": "d5927a91500cbce53f3787e05eff3381ef85d30f58b57718586ac20b1b1ad47a",
           "generatedFiles": [
             "core/pairing/pairing_pb2.py",
             "core/pairing/pairing_pb2.pyi"
@@ -5566,7 +5566,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider": {
-          "hash": "9603a7fa09fcbd4ccd5c86f36653962f8bd61596dd8b6eebd878205a271feb5a",
+          "hash": "69248eb953b8bbc4d752088f73a9aaa93447d184f0fe68f6333df21c3dad716d",
           "generatedFiles": [
             "core/provider/provider_pb2.py",
             "core/provider/provider_pb2.pyi"
@@ -5656,7 +5656,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/peer": {
-          "hash": "bec6b0d9b6141e604b2609d5f2b87dd3b2f867a3db1f344eff701fc4524f30df",
+          "hash": "cbafb386532a488ca159a2058ac02fd5e447fe60becb5608249190b56218f78a",
           "generatedFiles": [
             "net/peer/peer_pb2.py",
             "net/peer/peer_pb2.pyi"

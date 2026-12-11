@@ -78,6 +78,10 @@ type Signature struct {
 	// SigData contains the signature data.
 	// The format is defined by the key type.
 	SigData []byte `protobuf:"bytes,3,opt,name=sig_data,json=sigData,proto3" json:"sigData,omitempty"`
+	// KeyBundle is the optional self-signed PeerKeyBundle when the signer's
+	// peer ID is derived from its bundle (post-quantum ML-DSA-65 + X-Wing)
+	// rather than directly from pub_key.
+	KeyBundle *PeerKeyBundle `protobuf:"bytes,4,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
 }
 
 func (x *Signature) Reset() {
@@ -103,6 +107,13 @@ func (x *Signature) GetHashType() hash.HashType {
 func (x *Signature) GetSigData() []byte {
 	if x != nil {
 		return x.SigData
+	}
+	return nil
+}
+
+func (x *Signature) GetKeyBundle() *PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
 	}
 	return nil
 }
@@ -173,6 +184,7 @@ func (m *Signature) CloneVT() *Signature {
 	r.HashType = m.HashType
 	r.PubKey = protobuf_go_lite.CloneBytes(m.PubKey)
 	r.SigData = protobuf_go_lite.CloneBytes(m.SigData)
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -243,6 +255,9 @@ func (this *Signature) EqualVT(that *Signature) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.SigData, that.SigData) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -379,6 +394,11 @@ func (x *Signature) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sigData")
 		s.WriteBytes(x.SigData)
 	}
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -405,6 +425,13 @@ func (x *Signature) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "sig_data", "sigData":
 			s.AddField("sig_data")
 			x.SigData = s.ReadBytes()
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
 		}
 	})
 }
@@ -567,6 +594,16 @@ func (m *Signature) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.SigData) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.SigData)
 		i--
@@ -666,6 +703,10 @@ func (m *Signature) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.PubKey)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.HashType)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.SigData)
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -732,6 +773,10 @@ func (x *Signature) MarshalProtoText() string {
 	if len(x.SigData) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sig_data")
 		protobuf_go_lite.TextWriteBytes(&sb, x.SigData)
+	}
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -902,6 +947,21 @@ func (m *Signature) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

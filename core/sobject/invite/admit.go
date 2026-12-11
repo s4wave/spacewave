@@ -17,10 +17,14 @@ type Redeemer struct {
 	PeerID peer.ID
 	// PubKey is the session peer's public key.
 	PubKey crypto.PubKey
+	// Bundle is the session peer's verified PQ PeerKeyBundle, or nil for legacy peers.
+	Bundle *peer.PeerKeyBundle
 	// StoragePeerID is the peer that writes the Space for the session.
 	StoragePeerID peer.ID
 	// StoragePubKey is the storage peer's public key.
 	StoragePubKey crypto.PubKey
+	// StorageBundle is the storage peer's verified PQ PeerKeyBundle, or nil for legacy peers.
+	StorageBundle *peer.PeerKeyBundle
 	// AccountID is the account both peers claim, or empty when they claim
 	// none. No key backs it.
 	AccountID string
@@ -58,11 +62,24 @@ func ValidateRedeemer(joinResp, storageJoinResp *sobject.SOJoinResponse) (*Redee
 	if storageJoinResp.GetAccountId() != joinResp.GetAccountId() {
 		return nil, errors.New("storage join response account ID mismatch")
 	}
+
+	// Normalize empty protobuf3 PeerKeyBundle sub-messages to nil.
+	var sessionBundle, storageBundle *peer.PeerKeyBundle
+	if b := joinResp.GetSignature().GetKeyBundle(); b.SizeVT() != 0 {
+		sessionBundle = b.CloneVT()
+	}
+	if b := storageJoinResp.GetSignature().GetKeyBundle(); b.SizeVT() != 0 {
+		storageBundle = b.CloneVT()
+	}
+
+	// Return the validated session and storage redeemer identities.
 	return &Redeemer{
 		PeerID:        peerID,
 		PubKey:        pubKey,
+		Bundle:        sessionBundle,
 		StoragePeerID: storagePeerID,
 		StoragePubKey: storagePubKey,
+		StorageBundle: storageBundle,
 		AccountID:     joinResp.GetAccountId(),
 	}, nil
 }
@@ -83,7 +100,7 @@ func Admit(
 	// Enroll the session peer before counting the use, so a failed enrollment
 	// does not burn a use of a limited invite.
 	claim := r.AccountClaim()
-	grant, outcome, role, err := enroll(ctx, result, r.PeerID, r.PubKey, claim)
+	grant, outcome, role, err := enroll(ctx, result, r.PeerID, r.PubKey, r.Bundle, claim)
 	if err != nil {
 		return nil, 0, 0, errors.Wrap(err, "enroll participant")
 	}
@@ -91,7 +108,7 @@ func Admit(
 	// The storage peer writes for the session, which never builds on the
 	// checkpointer's edits, so the session leaves the trimming roster.
 	if r.StoragePeerID != r.PeerID {
-		if _, _, _, err := enroll(ctx, result, r.StoragePeerID, r.StoragePubKey, claim); err != nil {
+		if _, _, _, err := enroll(ctx, result, r.StoragePeerID, r.StoragePubKey, r.StorageBundle, claim); err != nil {
 			return nil, 0, 0, errors.Wrap(err, "enroll storage participant")
 		}
 		if _, err := sobject.DropFromSORoster(ctx, result.Host, []string{r.PeerID.String()}, result.OwnerPrivKey); err != nil {

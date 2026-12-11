@@ -45,7 +45,7 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 			if member.GetRevoked() || member.GetPeerId() == st.GetPeerID().String() {
 				continue
 			}
-			remote, _, err := peer.ParsePeerIDWithPubKey(member.GetPeerId())
+			remote, err := peer.ParsePeerID(member.GetPeerId())
 			if err != nil {
 				return err
 			}
@@ -162,7 +162,7 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 
 	// Retain paired Devices that are not waiting to enroll.
 	for _, device := range devices {
-		remotePeerID, _, err := peer.ParsePeerIDWithPubKey(device.GetPeerId())
+		remotePeerID, err := peer.ParsePeerID(device.GetPeerId())
 		if err != nil {
 			return errors.Wrap(err, "parse paired Device peer id")
 		}

@@ -25,8 +25,22 @@ func KeyPairFromStdKey(priv stdcrypto.PrivateKey) (PrivKey, PubKey, error) {
 	}
 }
 
+// PrivKeyUnwrapper exposes the underlying signing PrivKey from a wrapped
+// identity handle (such as a post-quantum PeerKeyBundle private key wrapper).
+type PrivKeyUnwrapper interface {
+	// UnwrapPrivKey returns the underlying signing private key.
+	UnwrapPrivKey() PrivKey
+}
+
 // PrivKeyToStdKey converts a bifrost private key to a standard library private key.
 func PrivKeyToStdKey(priv PrivKey) (stdcrypto.PrivateKey, error) {
+	for priv != nil {
+		u, ok := priv.(PrivKeyUnwrapper)
+		if !ok {
+			break
+		}
+		priv = u.UnwrapPrivKey()
+	}
 	if priv == nil {
 		return nil, ErrNilPrivateKey
 	}

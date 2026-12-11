@@ -88,7 +88,7 @@ func (a *ProviderAccount) deliverAccountTransitions(ctx context.Context, transpo
 				if id == transport.GetPeerID().String() || retained[id] != nil {
 					continue
 				}
-				remote, _, err := peer.ParsePeerIDWithPubKey(id)
+				remote, err := peer.ParsePeerID(id)
 				if err != nil {
 					return err
 				}

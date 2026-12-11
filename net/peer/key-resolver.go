@@ -118,18 +118,17 @@ func ResolveSigningKey(resolver KeyResolver, id ID) (crypto.PubKey, error) {
 // preferring an embedded public key on sig (verified against signerID for
 // hash-based PQ peer IDs) before falling back to ResolveSigningKey.
 func ResolveSignatureSignerKey(sig *Signature, signerID ID, resolver KeyResolver) (crypto.PubKey, error) {
-	// Prefer a verified public key embedded on the signature itself.
-	if sig != nil {
-		sigPub, err := sig.ParsePubKey()
+	// Prefer a verified public key (and optional PQ PeerKeyBundle) embedded on
+	// the signature itself.
+	if sig != nil && (len(sig.GetPubKey()) != 0 || sig.GetKeyBundle().SizeVT() != 0) {
+		sigPub, derivedID, err := sig.Signer()
 		if err != nil {
 			return nil, err
 		}
-		if sigPub != nil {
-			if !signerID.MatchesPublicKey(sigPub) {
-				return nil, ErrSignatureInvalid
-			}
-			return sigPub, nil
+		if derivedID != signerID {
+			return nil, ErrSignatureInvalid
 		}
+		return sigPub, nil
 	}
 
 	// Fall back to the resolver or legacy inline IDENTITY multihash.

@@ -5,19 +5,17 @@ package provider_local_test
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
+	"time"
 
 	websocket "github.com/aperturerobotics/go-websocket"
 	"github.com/s4wave/spacewave/core/pairing"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/session"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -54,44 +52,9 @@ func handleTestSignaling(w http.ResponseWriter, r *http.Request, signalTickets c
 }
 
 func signedSignalTicketMatches(r *http.Request, expectedEnvPrefix string, expectedPeerID peer.ID) bool {
-	// Validate the ticket peer, timestamp, and empty-body hash.
-	if r.Header.Get("X-Peer-ID") != expectedPeerID.String() {
-		return false
-	}
-	timestampMs, err := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
-	if err != nil {
-		return false
-	}
-	bodyHash := sha256.Sum256(nil)
-	bodyHashHex := hex.EncodeToString(bodyHash[:])
-	if r.Header.Get("X-Sw-Hash") != bodyHashHex {
-		return false
-	}
-
-	// Build the ticket signing payload.
-	payload, err := (&api.SigningPayload{
-		EnvPrefix:     expectedEnvPrefix,
-		Method:        http.MethodPost,
-		Path:          "/api/signal/ticket",
-		TimestampMs:   timestampMs,
-		ContentLength: 0,
-		BodyHashHex:   bodyHashHex,
-	}).MarshalVT()
-	if err != nil {
-		return false
-	}
-
-	// Verify the ticket signature with the expected peer key.
-	signature, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Signature"))
-	if err != nil {
-		return false
-	}
-	pub, err := expectedPeerID.ExtractPublicKey()
-	if err != nil {
-		return false
-	}
-	valid, err := pub.Verify(payload, signature)
-	return err == nil && valid
+	// Verify the ticket signature against the expected peer and environment.
+	pid, err := reqsig.Verify(r, nil, expectedEnvPrefix, time.Now())
+	return err == nil && pid == expectedPeerID
 }
 
 // newPairingRelayServer creates a test HTTP server that handles pairing
@@ -175,52 +138,14 @@ func newSignedPairingRelayServer(t *testing.T, expectedEnvPrefix string, expecte
 			return
 		}
 
-		// Validate the request hash and timestamp.
-		bodyHash := sha256.Sum256(body)
-		bodyHashHex := hex.EncodeToString(bodyHash[:])
-		if got := r.Header.Get("X-Sw-Hash"); got != bodyHashHex {
-			http.Error(w, "body hash mismatch", http.StatusBadRequest)
-			return
-		}
-		timestampMs, err := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+		// Verify the pairing request signature (both legacy Ed25519 and PQ bundles).
+		pid, err := reqsig.Verify(r, body, expectedEnvPrefix, time.Now())
 		if err != nil {
-			http.Error(w, "bad timestamp", http.StatusBadRequest)
-			return
-		}
-
-		// Build the pairing signing payload.
-		payload := &api.SigningPayload{
-			EnvPrefix:     expectedEnvPrefix,
-			Method:        http.MethodPost,
-			Path:          "/api/pair",
-			TimestampMs:   timestampMs,
-			ContentLength: int64(len(body)),
-			BodyHashHex:   bodyHashHex,
-		}
-		payloadBytes, err := payload.MarshalVT()
-		if err != nil {
-			http.Error(w, "payload marshal failed", http.StatusInternalServerError)
-			return
-		}
-
-		// Verify the pairing request signature.
-		signature, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Signature"))
-		if err != nil {
-			http.Error(w, "bad signature encoding", http.StatusBadRequest)
-			return
-		}
-		pub, err := expectedPeerID.ExtractPublicKey()
-		if err != nil {
-			http.Error(w, "bad peer id", http.StatusBadRequest)
-			return
-		}
-		valid, err := pub.Verify(payloadBytes, signature)
-		if err != nil {
-			http.Error(w, "signature verification failed", http.StatusBadRequest)
-			return
-		}
-		if !valid {
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
+			return
+		}
+		if pid != expectedPeerID {
+			http.Error(w, "peer mismatch", http.StatusForbidden)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)

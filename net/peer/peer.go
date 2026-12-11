@@ -131,6 +131,19 @@ func NewPeerWithBundle(bundle *PeerKeyBundle) (Peer, error) {
 	}, nil
 }
 
+// ParsePeerID decodes a base58 peer ID and validates its multihash structure,
+// accepting both legacy IDENTITY multihashes and SHA-256 multihash PQ peer IDs.
+func ParsePeerID(peerIDStr string) (ID, error) {
+	peerID, err := IDB58Decode(peerIDStr)
+	if err != nil {
+		return "", errors.Wrap(err, "decode peer ID")
+	}
+	if err := peerID.Validate(); err != nil {
+		return peerID, errors.Wrap(err, "validate peer ID")
+	}
+	return peerID, nil
+}
+
 // ParsePeerIDWithPubKey parses the peer ID and extracts the public key.
 // Errors identify whether decoding the peer ID or extracting its key failed.
 func ParsePeerIDWithPubKey(peerIDStr string) (ID, crypto.PubKey, error) {

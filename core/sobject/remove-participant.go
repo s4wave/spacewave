@@ -126,8 +126,9 @@ func removeSOParticipants(
 	if err := pinRemovedAuthors(host.GetSharedObjectID(), state, nextCfg, removed, admitThrough); err != nil {
 		return nil, err
 	}
+	resolver := loadConfigChainResolver(ctx, host, state)
 	err = ChangeSOConfig(ctx, host, state, nextCfg, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_REMOVE_PARTICIPANT, signerPriv, revInfo, func(state *SOState) error {
-		return pruneRemovedParticipants(host.GetSharedObjectID(), state, targets, signerPriv)
+		return pruneRemovedParticipantsWithResolver(host.GetSharedObjectID(), state, targets, signerPriv, resolver)
 	})
 	if err != nil && !errors.Is(err, ErrAwaitingGroup) {
 		return nil, err
@@ -203,6 +204,10 @@ func pinRemovedAuthors(sharedObjectID string, state *SOState, next *SharedObject
 // in targets, since a live invite would readmit that peer. The targets'
 // operations stay in the set, and replay applies only those the removal pinned.
 func pruneRemovedParticipants(sharedObjectID string, state *SOState, targets map[string]struct{}, signer crypto.PrivKey) error {
+	return pruneRemovedParticipantsWithResolver(sharedObjectID, state, targets, signer, nil)
+}
+
+func pruneRemovedParticipantsWithResolver(sharedObjectID string, state *SOState, targets map[string]struct{}, signer crypto.PrivKey, resolver peer.KeyResolver) error {
 	// Close the invites that would readmit a target.
 	for _, invite := range state.GetInvites() {
 		if _, ok := targets[invite.GetTargetPeerId()]; ok {
@@ -221,7 +226,7 @@ func pruneRemovedParticipants(sharedObjectID string, state *SOState, targets map
 			_, ok := targets[grant.GetPeerId()]
 			return ok
 		})
-		if err := rewrapRemovedGrants(sharedObjectID, epoch, targets, signer, signerID.String(), epoch.GetEpoch() == current); err != nil {
+		if err := rewrapRemovedGrants(sharedObjectID, epoch, targets, signer, signerID.String(), epoch.GetEpoch() == current, resolver); err != nil {
 			return errors.Wrapf(err, "key epoch %d", epoch.GetEpoch())
 		}
 	}
@@ -249,7 +254,15 @@ func pruneRemovedParticipants(sharedObjectID string, state *SOState, targets map
 // rewrapRemovedGrants re-encrypts, as signer, each grant in epoch that a
 // target signed. Without its own grant to the epoch's key, signer drops those
 // grants instead, unless the epoch is the current one.
-func rewrapRemovedGrants(sharedObjectID string, epoch *SOKeyEpoch, targets map[string]struct{}, signer crypto.PrivKey, signerID string, required bool) error {
+func rewrapRemovedGrants(
+	sharedObjectID string,
+	epoch *SOKeyEpoch,
+	targets map[string]struct{},
+	signer crypto.PrivKey,
+	signerID string,
+	required bool,
+	resolver peer.KeyResolver,
+) error {
 	var inner *SOGrantInner
 	for i := 0; i < len(epoch.Grants); i++ {
 		// Keep a grant whose signer remains.
@@ -279,11 +292,7 @@ func rewrapRemovedGrants(sharedObjectID string, epoch *SOKeyEpoch, targets map[s
 		}
 
 		// Wrap it for the recipient.
-		_, recipient, err := peer.ParsePeerIDWithPubKey(grant.GetPeerId())
-		if err != nil {
-			return err
-		}
-		if epoch.Grants[i], err = EncryptSOGrant(signer, recipient, sharedObjectID, inner); err != nil {
+		if epoch.Grants[i], err = encryptGrantForPeerID(signer, resolver, grant.GetPeerId(), sharedObjectID, inner); err != nil {
 			return err
 		}
 	}

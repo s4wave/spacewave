@@ -26,11 +26,12 @@ from core.session import session_pb2 as github_dot_com_dot_s4wave_dot_spacewave_
 from core.provider import provider_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_core_dot_provider_dot_provider__pb2
 from core.sobject import sobject_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_core_dot_sobject_dot_sobject__pb2
 from db.block.store.s3 import s3_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_db_dot_block_dot_store_dot_s3_dot_s3__pb2
+from net.peer import peer_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_net_dot_peer_dot_peer__pb2
 from sdk.command import command_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_sdk_dot_command_dot_command__pb2
 from sdk.secret import secret_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_sdk_dot_secret_dot_secret__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n@github.com/s4wave/spacewave/core/account/settings/settings.proto\x12\x10\x61\x63\x63ount.settings\x1a\x36github.com/s4wave/spacewave/core/session/session.proto\x1a\x38github.com/s4wave/spacewave/core/provider/provider.proto\x1a\x36github.com/s4wave/spacewave/core/sobject/sobject.proto\x1a\x36github.com/s4wave/spacewave/db/block/store/s3/s3.proto\x1a\x35github.com/s4wave/spacewave/sdk/command/command.proto\x1a\x33github.com/s4wave/spacewave/sdk/secret/secret.proto\"\x8a\x06\n\x0f\x41\x63\x63ountSettings\x12\x14\n\x0c\x64isplay_name\x18\x01 \x01(\t\x12\x36\n\x0epaired_devices\x18\x02 \x03(\x0b\x32\x1e.account.settings.PairedDevice\x12/\n\x0f\x65ntity_keypairs\x18\x03 \x03(\x0b\x32\x16.session.EntityKeypair\x12\x44\n\x15session_presentations\x18\x04 \x03(\x0b\x32%.account.settings.SessionPresentation\x12\x43\n\x14keybinding_overrides\x18\x05 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\x12\x32\n\x08sessions\x18\x06 \x03(\x0b\x32 .account.settings.AccountSession\x12\x36\n\x07\x63\x61talog\x18\x07 \x03(\x0b\x32%.account.settings.AccountCatalogEntry\x12/\n\ntransition\x18\x08 \x01(\x0b\x32\x1b.provider.AccountTransition\x12\x38\n\x13\x61\x63\x63\x65pted_migrations\x18\t \x03(\x0b\x32\x1b.provider.AccountTransition\x12:\n\x10storage_backends\x18\n \x03(\x0b\x32 .account.settings.StorageBackend\x12\"\n\x1a\x64\x65\x66\x61ult_storage_backend_id\x18\x0b \x01(\t\x12\x45\n\x16\x62lock_store_placements\x18\x0c \x03(\x0b\x32%.account.settings.BlockStorePlacement\x12?\n\x10storage_releases\x18\r \x03(\x0b\x32%.account.settings.BlockStorePlacement\x12\x1a\n\x12\x64\x65veloper_space_id\x18\x0e \x01(\t\x12\x12\n\nplugin_ids\x18\x0f \x03(\t\"\x93\x02\n\x0eStorageBackend\x12\n\n\x02id\x18\x01 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x02 \x01(\t\x12(\n\x02s3\x18\x03 \x01(\x0b\x32\x1c.account.settings.S3Location\x12)\n\ncredential\x18\x04 \x01(\x0b\x32\x15.s4wave.secret.Secret\x12*\n\x03sql\x18\x05 \x01(\x0b\x32\x1d.account.settings.SqlLocation\x12,\n\x04\x66tps\x18\x06 \x01(\x0b\x32\x1e.account.settings.FtpsLocation\x12\x30\n\x06gdrive\x18\x07 \x01(\x0b\x32 .account.settings.GdriveLocation\"?\n\x0eGdriveLocation\x12\x16\n\x0eroot_folder_id\x18\x01 \x01(\t\x12\x15\n\raccount_label\x18\x02 \x01(\t\"\xea\x01\n\x0c\x46tpsLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04port\x18\x02 \x01(\r\x12\x12\n\nnetrc_path\x18\x03 \x01(\t\x12\x0c\n\x04root\x18\x04 \x01(\t\x12\x0e\n\x06prefix\x18\x05 \x01(\t\x12\x11\n\tmax_conns\x18\x06 \x01(\r\x12\x17\n\x0f\x63onns_per_login\x18\x07 \x01(\r\x12\x0c\n\x04sftp\x18\x08 \x01(\x08\x12\x10\n\x08host_key\x18\t \x01(\t\x12\x11\n\tftps_port\x18\n \x01(\r\x12\x18\n\x10merge_tail_bytes\x18\x0b \x01(\x04\x12\x13\n\x0bsole_writer\x18\x0c \x01(\x08\"w\n\x0bSqlLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04port\x18\x02 \x01(\r\x12\x10\n\x08\x64\x61tabase\x18\x03 \x01(\t\x12\x14\n\x0ctable_prefix\x18\x04 \x01(\t\x12\x0b\n\x03tls\x18\x05 \x01(\x08\x12\x17\n\x0ftls_cert_sha256\x18\x06 \x01(\t\"\x80\x02\n\nS3Location\x12\x10\n\x08\x65ndpoint\x18\x01 \x01(\t\x12\x0e\n\x06region\x18\x02 \x01(\t\x12\x0e\n\x06\x62ucket\x18\x03 \x01(\t\x12\x15\n\robject_prefix\x18\x04 \x01(\t\x12\x13\n\x0b\x64isable_ssl\x18\x05 \x01(\x08\x12(\n\x07pricing\x18\x06 \x01(\x0b\x32\x17.block.store.s3.Pricing\x12\x12\n\nkeep_packs\x18\x07 \x01(\x08\x12\x12\n\nindex_only\x18\x08 \x01(\x08\x12\x16\n\x0emax_pack_bytes\x18\t \x01(\x04\x12\x16\n\x0elinger_seconds\x18\n \x01(\r\x12\x12\n\npublic_url\x18\x0b \x01(\t\"\xa0\x01\n\x13\x42lockStorePlacement\x12\x16\n\x0e\x62lock_store_id\x18\x01 \x01(\t\x12\x1a\n\x12storage_backend_id\x18\x02 \x01(\t\x12\x30\n\x05\x63\x61\x63he\x18\x03 \x01(\x0b\x32!.account.settings.BlockStoreCache\x12#\n\x1b\x66\x61llback_storage_backend_id\x18\x04 \x01(\t\"\xe9\x01\n\x0f\x42lockStoreCache\x12\x16\n\x0esettle_seconds\x18\x01 \x01(\r\x12\x19\n\x11max_pending_bytes\x18\x02 \x01(\x04\x12\x1b\n\x13resident_high_bytes\x18\x03 \x01(\x04\x12\x1a\n\x12resident_low_bytes\x18\x04 \x01(\x04\x12\x15\n\rskip_backfill\x18\x05 \x01(\x08\x12\x18\n\x10max_upload_reads\x18\x06 \x01(\r\x12\x1f\n\x17upload_read_slow_millis\x18\x07 \x01(\r\x12\x18\n\x10\x66ill_queue_bytes\x18\x08 \x01(\x04\"o\n\x0e\x41\x63\x63ountSession\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\x17\n\x0fstorage_peer_id\x18\x02 \x01(\t\x12\x0f\n\x07revoked\x18\x03 \x01(\x08\x12\"\n\x1arevoked_by_storage_peer_id\x18\x04 \x01(\t\"r\n\x13\x41\x63\x63ountCatalogEntry\x12-\n\x05\x65ntry\x18\x01 \x01(\x0b\x32\x1e.sobject.SharedObjectListEntry\x12\x0f\n\x07\x64\x65leted\x18\x02 \x01(\x08\x12\x1b\n\x13\x64\x65leted_generations\x18\x03 \x03(\t\"H\n\x0cPairedDevice\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x02 \x01(\t\x12\x11\n\tpaired_at\x18\x03 \x01(\x03\"}\n\x13SessionPresentation\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\r\n\x05label\x18\x02 \x01(\t\x12\x13\n\x0b\x64\x65vice_type\x18\x03 \x01(\t\x12\x13\n\x0b\x63lient_name\x18\x04 \x01(\t\x12\n\n\x02os\x18\x05 \x01(\t\x12\x10\n\x08location\x18\x06 \x01(\t\"\xaa\x0b\n\x11\x41\x63\x63ountSettingsOp\x12\x44\n\x13update_display_name\x18\x01 \x01(\x0b\x32%.account.settings.UpdateDisplayNameOpH\x00\x12;\n\x11\x61\x64\x64_paired_device\x18\x02 \x01(\x0b\x32\x1e.account.settings.PairedDeviceH\x00\x12\x46\n\x14remove_paired_device\x18\x03 \x01(\x0b\x32&.account.settings.RemovePairedDeviceOpH\x00\x12\x34\n\x12\x61\x64\x64_entity_keypair\x18\x04 \x01(\x0b\x32\x16.session.EntityKeypairH\x00\x12H\n\x15remove_entity_keypair\x18\x05 \x01(\x0b\x32\'.account.settings.RemoveEntityKeypairOpH\x00\x12L\n\x1bupsert_session_presentation\x18\x06 \x01(\x0b\x32%.account.settings.SessionPresentationH\x00\x12T\n\x1bremove_session_presentation\x18\x07 \x01(\x0b\x32-.account.settings.RemoveSessionPresentationOpH\x00\x12[\n\x1freplace_keybinding_override_set\x18\x08 \x01(\x0b\x32\x30.account.settings.ReplaceKeybindingOverrideSetOpH\x00\x12\x42\n\x16upsert_account_session\x18\t \x01(\x0b\x32 .account.settings.AccountSessionH\x00\x12\x45\n\x14upsert_catalog_entry\x18\n \x01(\x0b\x32%.account.settings.AccountCatalogEntryH\x00\x12?\n\x18\x61\x63\x63\x65pt_account_migration\x18\x0b \x01(\x0b\x32\x1b.provider.AccountTransitionH\x00\x12@\n\x19\x63ommit_account_transition\x18\x0c \x01(\x0b\x32\x1b.provider.AccountTransitionH\x00\x12\x42\n\x16upsert_storage_backend\x18\r \x01(\x0b\x32 .account.settings.StorageBackendH\x00\x12J\n\x16remove_storage_backend\x18\x0e \x01(\x0b\x32(.account.settings.RemoveStorageBackendOpH\x00\x12S\n\x1bset_default_storage_backend\x18\x0f \x01(\x0b\x32,.account.settings.SetDefaultStorageBackendOpH\x00\x12J\n\x19set_block_store_placement\x18\x10 \x01(\x0b\x32%.account.settings.BlockStorePlacementH\x00\x12I\n\x18\x63omplete_storage_release\x18\x11 \x01(\x0b\x32%.account.settings.BlockStorePlacementH\x00\x12\x44\n\x13set_developer_space\x18\x12 \x01(\x0b\x32%.account.settings.SetDeveloperSpaceOpH\x00\x12\x37\n\nadd_plugin\x18\x13 \x01(\x0b\x32!.account.settings.AccountPluginOpH\x00\x12:\n\rremove_plugin\x18\x14 \x01(\x0b\x32!.account.settings.AccountPluginOpH\x00\x42\x04\n\x02op\"$\n\x0f\x41\x63\x63ountPluginOp\x12\x11\n\tplugin_id\x18\x01 \x01(\t\"B\n\x13SetDeveloperSpaceOp\x12\x10\n\x08space_id\x18\x01 \x01(\t\x12\x19\n\x11previous_space_id\x18\x02 \x01(\t\"4\n\x16RemoveStorageBackendOp\x12\x1a\n\x12storage_backend_id\x18\x01 \x01(\t\"8\n\x1aSetDefaultStorageBackendOp\x12\x1a\n\x12storage_backend_id\x18\x01 \x01(\t\"\xa3\x01\n\x1eReplaceKeybindingOverrideSetOp\x12\x44\n\x15\x65xpected_override_set\x18\x01 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\x12;\n\x0coverride_set\x18\x02 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\"+\n\x13UpdateDisplayNameOp\x12\x14\n\x0c\x64isplay_name\x18\x01 \x01(\t\"(\n\x15RemoveEntityKeypairOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\"\'\n\x14RemovePairedDeviceOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\".\n\x1bRemoveSessionPresentationOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\"x\n\x0bSpaceBackup\x12\n\n\x02id\x18\x01 \x01(\t\x12\x10\n\x08space_id\x18\x02 \x01(\t\x12\x1a\n\x12storage_backend_id\x18\x03 \x01(\t\x12\x1c\n\x14min_interval_seconds\x18\x04 \x01(\x04\x12\x11\n\tautomatic\x18\x05 \x01(\x08\"\x8d\x02\n\x13SpaceBackupProgress\x12\x0c\n\x04read\x18\x01 \x01(\x04\x12\x12\n\nread_bytes\x18\x02 \x01(\x04\x12\x0c\n\x04held\x18\x03 \x01(\x04\x12\x0f\n\x07written\x18\x04 \x01(\x04\x12\x15\n\rwritten_bytes\x18\x05 \x01(\x04\x12\r\n\x05packs\x18\x06 \x01(\x04\x12\x0e\n\x06proven\x18\x07 \x01(\x04\x12?\n\x05holes\x18\x08 \x03(\x0b\x32\x30.account.settings.SpaceBackupProgress.HolesEntry\x12\x10\n\x08\x63omplete\x18\t \x01(\x08\x1a,\n\nHolesEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x04:\x02\x38\x01\"R\n\x14SpaceBackupIndexInfo\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05seqno\x18\x02 \x01(\x04\x12\x1e\n\x16published_unix_seconds\x18\x03 \x01(\x03\".\n\x0fSpaceBackupHole\x12\x0b\n\x03ref\x18\x01 \x01(\t\x12\x0e\n\x06reason\x18\x02 \x01(\t\"\x96\x01\n\x15SpaceBackupIncomplete\x12\x37\n\x08progress\x18\x01 \x01(\x0b\x32%.account.settings.SpaceBackupProgress\x12\x12\n\nhole_count\x18\x02 \x01(\x04\x12\x30\n\x05holes\x18\x03 \x03(\x0b\x32!.account.settings.SpaceBackupHole\"1\n\x12SpaceBackupWaiting\x12\x1b\n\x13resume_unix_seconds\x18\x01 \x01(\x03\"%\n\x12SpaceBackupFailure\x12\x0f\n\x07message\x18\x01 \x01(\t\"\x11\n\x0fSpaceBackupIdle\"\x86\x05\n\x10SpaceBackupState\x12-\n\x06\x62\x61\x63kup\x18\x01 \x01(\x0b\x32\x1d.account.settings.SpaceBackup\x12\x14\n\x0crun_sequence\x18\x02 \x01(\x04\x12<\n\x0cnewest_index\x18\x03 \x01(\x0b\x32&.account.settings.SpaceBackupIndexInfo\x12\x31\n\x04idle\x18\n \x01(\x0b\x32!.account.settings.SpaceBackupIdleH\x00\x12\x38\n\x07\x63opying\x18\x0b \x01(\x0b\x32%.account.settings.SpaceBackupProgressH\x00\x12<\n\nup_to_date\x18\x0c \x01(\x0b\x32&.account.settings.SpaceBackupIndexInfoH\x00\x12=\n\nincomplete\x18\r \x01(\x0b\x32\'.account.settings.SpaceBackupIncompleteH\x00\x12\x44\n\x14waiting_upload_limit\x18\x0e \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12=\n\rwaiting_quota\x18\x0f \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12?\n\x0fwaiting_sign_in\x18\x10 \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12\x36\n\x06\x66\x61iled\x18\x11 \x01(\x0b\x32$.account.settings.SpaceBackupFailureH\x00\x42\x07\n\x05state\"F\n\x0fSpaceBackupList\x12\x33\n\x07\x62\x61\x63kups\x18\x01 \x03(\x0b\x32\".account.settings.SpaceBackupStateb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n@github.com/s4wave/spacewave/core/account/settings/settings.proto\x12\x10\x61\x63\x63ount.settings\x1a\x36github.com/s4wave/spacewave/core/session/session.proto\x1a\x38github.com/s4wave/spacewave/core/provider/provider.proto\x1a\x36github.com/s4wave/spacewave/core/sobject/sobject.proto\x1a\x36github.com/s4wave/spacewave/db/block/store/s3/s3.proto\x1a/github.com/s4wave/spacewave/net/peer/peer.proto\x1a\x35github.com/s4wave/spacewave/sdk/command/command.proto\x1a\x33github.com/s4wave/spacewave/sdk/secret/secret.proto\"\x8a\x06\n\x0f\x41\x63\x63ountSettings\x12\x14\n\x0c\x64isplay_name\x18\x01 \x01(\t\x12\x36\n\x0epaired_devices\x18\x02 \x03(\x0b\x32\x1e.account.settings.PairedDevice\x12/\n\x0f\x65ntity_keypairs\x18\x03 \x03(\x0b\x32\x16.session.EntityKeypair\x12\x44\n\x15session_presentations\x18\x04 \x03(\x0b\x32%.account.settings.SessionPresentation\x12\x43\n\x14keybinding_overrides\x18\x05 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\x12\x32\n\x08sessions\x18\x06 \x03(\x0b\x32 .account.settings.AccountSession\x12\x36\n\x07\x63\x61talog\x18\x07 \x03(\x0b\x32%.account.settings.AccountCatalogEntry\x12/\n\ntransition\x18\x08 \x01(\x0b\x32\x1b.provider.AccountTransition\x12\x38\n\x13\x61\x63\x63\x65pted_migrations\x18\t \x03(\x0b\x32\x1b.provider.AccountTransition\x12:\n\x10storage_backends\x18\n \x03(\x0b\x32 .account.settings.StorageBackend\x12\"\n\x1a\x64\x65\x66\x61ult_storage_backend_id\x18\x0b \x01(\t\x12\x45\n\x16\x62lock_store_placements\x18\x0c \x03(\x0b\x32%.account.settings.BlockStorePlacement\x12?\n\x10storage_releases\x18\r \x03(\x0b\x32%.account.settings.BlockStorePlacement\x12\x1a\n\x12\x64\x65veloper_space_id\x18\x0e \x01(\t\x12\x12\n\nplugin_ids\x18\x0f \x03(\t\"\x93\x02\n\x0eStorageBackend\x12\n\n\x02id\x18\x01 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x02 \x01(\t\x12(\n\x02s3\x18\x03 \x01(\x0b\x32\x1c.account.settings.S3Location\x12)\n\ncredential\x18\x04 \x01(\x0b\x32\x15.s4wave.secret.Secret\x12*\n\x03sql\x18\x05 \x01(\x0b\x32\x1d.account.settings.SqlLocation\x12,\n\x04\x66tps\x18\x06 \x01(\x0b\x32\x1e.account.settings.FtpsLocation\x12\x30\n\x06gdrive\x18\x07 \x01(\x0b\x32 .account.settings.GdriveLocation\"?\n\x0eGdriveLocation\x12\x16\n\x0eroot_folder_id\x18\x01 \x01(\t\x12\x15\n\raccount_label\x18\x02 \x01(\t\"\xea\x01\n\x0c\x46tpsLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04port\x18\x02 \x01(\r\x12\x12\n\nnetrc_path\x18\x03 \x01(\t\x12\x0c\n\x04root\x18\x04 \x01(\t\x12\x0e\n\x06prefix\x18\x05 \x01(\t\x12\x11\n\tmax_conns\x18\x06 \x01(\r\x12\x17\n\x0f\x63onns_per_login\x18\x07 \x01(\r\x12\x0c\n\x04sftp\x18\x08 \x01(\x08\x12\x10\n\x08host_key\x18\t \x01(\t\x12\x11\n\tftps_port\x18\n \x01(\r\x12\x18\n\x10merge_tail_bytes\x18\x0b \x01(\x04\x12\x13\n\x0bsole_writer\x18\x0c \x01(\x08\"w\n\x0bSqlLocation\x12\x0c\n\x04host\x18\x01 \x01(\t\x12\x0c\n\x04port\x18\x02 \x01(\r\x12\x10\n\x08\x64\x61tabase\x18\x03 \x01(\t\x12\x14\n\x0ctable_prefix\x18\x04 \x01(\t\x12\x0b\n\x03tls\x18\x05 \x01(\x08\x12\x17\n\x0ftls_cert_sha256\x18\x06 \x01(\t\"\x80\x02\n\nS3Location\x12\x10\n\x08\x65ndpoint\x18\x01 \x01(\t\x12\x0e\n\x06region\x18\x02 \x01(\t\x12\x0e\n\x06\x62ucket\x18\x03 \x01(\t\x12\x15\n\robject_prefix\x18\x04 \x01(\t\x12\x13\n\x0b\x64isable_ssl\x18\x05 \x01(\x08\x12(\n\x07pricing\x18\x06 \x01(\x0b\x32\x17.block.store.s3.Pricing\x12\x12\n\nkeep_packs\x18\x07 \x01(\x08\x12\x12\n\nindex_only\x18\x08 \x01(\x08\x12\x16\n\x0emax_pack_bytes\x18\t \x01(\x04\x12\x16\n\x0elinger_seconds\x18\n \x01(\r\x12\x12\n\npublic_url\x18\x0b \x01(\t\"\xa0\x01\n\x13\x42lockStorePlacement\x12\x16\n\x0e\x62lock_store_id\x18\x01 \x01(\t\x12\x1a\n\x12storage_backend_id\x18\x02 \x01(\t\x12\x30\n\x05\x63\x61\x63he\x18\x03 \x01(\x0b\x32!.account.settings.BlockStoreCache\x12#\n\x1b\x66\x61llback_storage_backend_id\x18\x04 \x01(\t\"\xe9\x01\n\x0f\x42lockStoreCache\x12\x16\n\x0esettle_seconds\x18\x01 \x01(\r\x12\x19\n\x11max_pending_bytes\x18\x02 \x01(\x04\x12\x1b\n\x13resident_high_bytes\x18\x03 \x01(\x04\x12\x1a\n\x12resident_low_bytes\x18\x04 \x01(\x04\x12\x15\n\rskip_backfill\x18\x05 \x01(\x08\x12\x18\n\x10max_upload_reads\x18\x06 \x01(\r\x12\x1f\n\x17upload_read_slow_millis\x18\x07 \x01(\r\x12\x18\n\x10\x66ill_queue_bytes\x18\x08 \x01(\x04\"\xce\x01\n\x0e\x41\x63\x63ountSession\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\x17\n\x0fstorage_peer_id\x18\x02 \x01(\t\x12\x0f\n\x07revoked\x18\x03 \x01(\x08\x12\"\n\x1arevoked_by_storage_peer_id\x18\x04 \x01(\t\x12,\n\x0fpeer_key_bundle\x18\x05 \x01(\x0b\x32\x13.peer.PeerKeyBundle\x12/\n\x12storage_key_bundle\x18\x06 \x01(\x0b\x32\x13.peer.PeerKeyBundle\"r\n\x13\x41\x63\x63ountCatalogEntry\x12-\n\x05\x65ntry\x18\x01 \x01(\x0b\x32\x1e.sobject.SharedObjectListEntry\x12\x0f\n\x07\x64\x65leted\x18\x02 \x01(\x08\x12\x1b\n\x13\x64\x65leted_generations\x18\x03 \x03(\t\"H\n\x0cPairedDevice\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\x14\n\x0c\x64isplay_name\x18\x02 \x01(\t\x12\x11\n\tpaired_at\x18\x03 \x01(\x03\"}\n\x13SessionPresentation\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\x12\r\n\x05label\x18\x02 \x01(\t\x12\x13\n\x0b\x64\x65vice_type\x18\x03 \x01(\t\x12\x13\n\x0b\x63lient_name\x18\x04 \x01(\t\x12\n\n\x02os\x18\x05 \x01(\t\x12\x10\n\x08location\x18\x06 \x01(\t\"\xaa\x0b\n\x11\x41\x63\x63ountSettingsOp\x12\x44\n\x13update_display_name\x18\x01 \x01(\x0b\x32%.account.settings.UpdateDisplayNameOpH\x00\x12;\n\x11\x61\x64\x64_paired_device\x18\x02 \x01(\x0b\x32\x1e.account.settings.PairedDeviceH\x00\x12\x46\n\x14remove_paired_device\x18\x03 \x01(\x0b\x32&.account.settings.RemovePairedDeviceOpH\x00\x12\x34\n\x12\x61\x64\x64_entity_keypair\x18\x04 \x01(\x0b\x32\x16.session.EntityKeypairH\x00\x12H\n\x15remove_entity_keypair\x18\x05 \x01(\x0b\x32\'.account.settings.RemoveEntityKeypairOpH\x00\x12L\n\x1bupsert_session_presentation\x18\x06 \x01(\x0b\x32%.account.settings.SessionPresentationH\x00\x12T\n\x1bremove_session_presentation\x18\x07 \x01(\x0b\x32-.account.settings.RemoveSessionPresentationOpH\x00\x12[\n\x1freplace_keybinding_override_set\x18\x08 \x01(\x0b\x32\x30.account.settings.ReplaceKeybindingOverrideSetOpH\x00\x12\x42\n\x16upsert_account_session\x18\t \x01(\x0b\x32 .account.settings.AccountSessionH\x00\x12\x45\n\x14upsert_catalog_entry\x18\n \x01(\x0b\x32%.account.settings.AccountCatalogEntryH\x00\x12?\n\x18\x61\x63\x63\x65pt_account_migration\x18\x0b \x01(\x0b\x32\x1b.provider.AccountTransitionH\x00\x12@\n\x19\x63ommit_account_transition\x18\x0c \x01(\x0b\x32\x1b.provider.AccountTransitionH\x00\x12\x42\n\x16upsert_storage_backend\x18\r \x01(\x0b\x32 .account.settings.StorageBackendH\x00\x12J\n\x16remove_storage_backend\x18\x0e \x01(\x0b\x32(.account.settings.RemoveStorageBackendOpH\x00\x12S\n\x1bset_default_storage_backend\x18\x0f \x01(\x0b\x32,.account.settings.SetDefaultStorageBackendOpH\x00\x12J\n\x19set_block_store_placement\x18\x10 \x01(\x0b\x32%.account.settings.BlockStorePlacementH\x00\x12I\n\x18\x63omplete_storage_release\x18\x11 \x01(\x0b\x32%.account.settings.BlockStorePlacementH\x00\x12\x44\n\x13set_developer_space\x18\x12 \x01(\x0b\x32%.account.settings.SetDeveloperSpaceOpH\x00\x12\x37\n\nadd_plugin\x18\x13 \x01(\x0b\x32!.account.settings.AccountPluginOpH\x00\x12:\n\rremove_plugin\x18\x14 \x01(\x0b\x32!.account.settings.AccountPluginOpH\x00\x42\x04\n\x02op\"$\n\x0f\x41\x63\x63ountPluginOp\x12\x11\n\tplugin_id\x18\x01 \x01(\t\"B\n\x13SetDeveloperSpaceOp\x12\x10\n\x08space_id\x18\x01 \x01(\t\x12\x19\n\x11previous_space_id\x18\x02 \x01(\t\"4\n\x16RemoveStorageBackendOp\x12\x1a\n\x12storage_backend_id\x18\x01 \x01(\t\"8\n\x1aSetDefaultStorageBackendOp\x12\x1a\n\x12storage_backend_id\x18\x01 \x01(\t\"\xa3\x01\n\x1eReplaceKeybindingOverrideSetOp\x12\x44\n\x15\x65xpected_override_set\x18\x01 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\x12;\n\x0coverride_set\x18\x02 \x01(\x0b\x32%.s4wave.command.KeybindingOverrideSet\"+\n\x13UpdateDisplayNameOp\x12\x14\n\x0c\x64isplay_name\x18\x01 \x01(\t\"(\n\x15RemoveEntityKeypairOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\"\'\n\x14RemovePairedDeviceOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\".\n\x1bRemoveSessionPresentationOp\x12\x0f\n\x07peer_id\x18\x01 \x01(\t\"x\n\x0bSpaceBackup\x12\n\n\x02id\x18\x01 \x01(\t\x12\x10\n\x08space_id\x18\x02 \x01(\t\x12\x1a\n\x12storage_backend_id\x18\x03 \x01(\t\x12\x1c\n\x14min_interval_seconds\x18\x04 \x01(\x04\x12\x11\n\tautomatic\x18\x05 \x01(\x08\"\x8d\x02\n\x13SpaceBackupProgress\x12\x0c\n\x04read\x18\x01 \x01(\x04\x12\x12\n\nread_bytes\x18\x02 \x01(\x04\x12\x0c\n\x04held\x18\x03 \x01(\x04\x12\x0f\n\x07written\x18\x04 \x01(\x04\x12\x15\n\rwritten_bytes\x18\x05 \x01(\x04\x12\r\n\x05packs\x18\x06 \x01(\x04\x12\x0e\n\x06proven\x18\x07 \x01(\x04\x12?\n\x05holes\x18\x08 \x03(\x0b\x32\x30.account.settings.SpaceBackupProgress.HolesEntry\x12\x10\n\x08\x63omplete\x18\t \x01(\x08\x1a,\n\nHolesEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x04:\x02\x38\x01\"R\n\x14SpaceBackupIndexInfo\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05seqno\x18\x02 \x01(\x04\x12\x1e\n\x16published_unix_seconds\x18\x03 \x01(\x03\".\n\x0fSpaceBackupHole\x12\x0b\n\x03ref\x18\x01 \x01(\t\x12\x0e\n\x06reason\x18\x02 \x01(\t\"\x96\x01\n\x15SpaceBackupIncomplete\x12\x37\n\x08progress\x18\x01 \x01(\x0b\x32%.account.settings.SpaceBackupProgress\x12\x12\n\nhole_count\x18\x02 \x01(\x04\x12\x30\n\x05holes\x18\x03 \x03(\x0b\x32!.account.settings.SpaceBackupHole\"1\n\x12SpaceBackupWaiting\x12\x1b\n\x13resume_unix_seconds\x18\x01 \x01(\x03\"%\n\x12SpaceBackupFailure\x12\x0f\n\x07message\x18\x01 \x01(\t\"\x11\n\x0fSpaceBackupIdle\"\x86\x05\n\x10SpaceBackupState\x12-\n\x06\x62\x61\x63kup\x18\x01 \x01(\x0b\x32\x1d.account.settings.SpaceBackup\x12\x14\n\x0crun_sequence\x18\x02 \x01(\x04\x12<\n\x0cnewest_index\x18\x03 \x01(\x0b\x32&.account.settings.SpaceBackupIndexInfo\x12\x31\n\x04idle\x18\n \x01(\x0b\x32!.account.settings.SpaceBackupIdleH\x00\x12\x38\n\x07\x63opying\x18\x0b \x01(\x0b\x32%.account.settings.SpaceBackupProgressH\x00\x12<\n\nup_to_date\x18\x0c \x01(\x0b\x32&.account.settings.SpaceBackupIndexInfoH\x00\x12=\n\nincomplete\x18\r \x01(\x0b\x32\'.account.settings.SpaceBackupIncompleteH\x00\x12\x44\n\x14waiting_upload_limit\x18\x0e \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12=\n\rwaiting_quota\x18\x0f \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12?\n\x0fwaiting_sign_in\x18\x10 \x01(\x0b\x32$.account.settings.SpaceBackupWaitingH\x00\x12\x36\n\x06\x66\x61iled\x18\x11 \x01(\x0b\x32$.account.settings.SpaceBackupFailureH\x00\x42\x07\n\x05state\"F\n\x0fSpaceBackupList\x12\x33\n\x07\x62\x61\x63kups\x18\x01 \x03(\x0b\x32\".account.settings.SpaceBackupStateb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -39,70 +40,70 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._loaded_options = None
   _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._serialized_options = b'8\001'
-  _globals['_ACCOUNTSETTINGS']._serialized_start=421
-  _globals['_ACCOUNTSETTINGS']._serialized_end=1199
-  _globals['_STORAGEBACKEND']._serialized_start=1202
-  _globals['_STORAGEBACKEND']._serialized_end=1477
-  _globals['_GDRIVELOCATION']._serialized_start=1479
-  _globals['_GDRIVELOCATION']._serialized_end=1542
-  _globals['_FTPSLOCATION']._serialized_start=1545
-  _globals['_FTPSLOCATION']._serialized_end=1779
-  _globals['_SQLLOCATION']._serialized_start=1781
-  _globals['_SQLLOCATION']._serialized_end=1900
-  _globals['_S3LOCATION']._serialized_start=1903
-  _globals['_S3LOCATION']._serialized_end=2159
-  _globals['_BLOCKSTOREPLACEMENT']._serialized_start=2162
-  _globals['_BLOCKSTOREPLACEMENT']._serialized_end=2322
-  _globals['_BLOCKSTORECACHE']._serialized_start=2325
-  _globals['_BLOCKSTORECACHE']._serialized_end=2558
-  _globals['_ACCOUNTSESSION']._serialized_start=2560
-  _globals['_ACCOUNTSESSION']._serialized_end=2671
-  _globals['_ACCOUNTCATALOGENTRY']._serialized_start=2673
-  _globals['_ACCOUNTCATALOGENTRY']._serialized_end=2787
-  _globals['_PAIREDDEVICE']._serialized_start=2789
-  _globals['_PAIREDDEVICE']._serialized_end=2861
-  _globals['_SESSIONPRESENTATION']._serialized_start=2863
-  _globals['_SESSIONPRESENTATION']._serialized_end=2988
-  _globals['_ACCOUNTSETTINGSOP']._serialized_start=2991
-  _globals['_ACCOUNTSETTINGSOP']._serialized_end=4441
-  _globals['_ACCOUNTPLUGINOP']._serialized_start=4443
-  _globals['_ACCOUNTPLUGINOP']._serialized_end=4479
-  _globals['_SETDEVELOPERSPACEOP']._serialized_start=4481
-  _globals['_SETDEVELOPERSPACEOP']._serialized_end=4547
-  _globals['_REMOVESTORAGEBACKENDOP']._serialized_start=4549
-  _globals['_REMOVESTORAGEBACKENDOP']._serialized_end=4601
-  _globals['_SETDEFAULTSTORAGEBACKENDOP']._serialized_start=4603
-  _globals['_SETDEFAULTSTORAGEBACKENDOP']._serialized_end=4659
-  _globals['_REPLACEKEYBINDINGOVERRIDESETOP']._serialized_start=4662
-  _globals['_REPLACEKEYBINDINGOVERRIDESETOP']._serialized_end=4825
-  _globals['_UPDATEDISPLAYNAMEOP']._serialized_start=4827
-  _globals['_UPDATEDISPLAYNAMEOP']._serialized_end=4870
-  _globals['_REMOVEENTITYKEYPAIROP']._serialized_start=4872
-  _globals['_REMOVEENTITYKEYPAIROP']._serialized_end=4912
-  _globals['_REMOVEPAIREDDEVICEOP']._serialized_start=4914
-  _globals['_REMOVEPAIREDDEVICEOP']._serialized_end=4953
-  _globals['_REMOVESESSIONPRESENTATIONOP']._serialized_start=4955
-  _globals['_REMOVESESSIONPRESENTATIONOP']._serialized_end=5001
-  _globals['_SPACEBACKUP']._serialized_start=5003
-  _globals['_SPACEBACKUP']._serialized_end=5123
-  _globals['_SPACEBACKUPPROGRESS']._serialized_start=5126
-  _globals['_SPACEBACKUPPROGRESS']._serialized_end=5395
-  _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._serialized_start=5351
-  _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._serialized_end=5395
-  _globals['_SPACEBACKUPINDEXINFO']._serialized_start=5397
-  _globals['_SPACEBACKUPINDEXINFO']._serialized_end=5479
-  _globals['_SPACEBACKUPHOLE']._serialized_start=5481
-  _globals['_SPACEBACKUPHOLE']._serialized_end=5527
-  _globals['_SPACEBACKUPINCOMPLETE']._serialized_start=5530
-  _globals['_SPACEBACKUPINCOMPLETE']._serialized_end=5680
-  _globals['_SPACEBACKUPWAITING']._serialized_start=5682
-  _globals['_SPACEBACKUPWAITING']._serialized_end=5731
-  _globals['_SPACEBACKUPFAILURE']._serialized_start=5733
-  _globals['_SPACEBACKUPFAILURE']._serialized_end=5770
-  _globals['_SPACEBACKUPIDLE']._serialized_start=5772
-  _globals['_SPACEBACKUPIDLE']._serialized_end=5789
-  _globals['_SPACEBACKUPSTATE']._serialized_start=5792
-  _globals['_SPACEBACKUPSTATE']._serialized_end=6438
-  _globals['_SPACEBACKUPLIST']._serialized_start=6440
-  _globals['_SPACEBACKUPLIST']._serialized_end=6510
+  _globals['_ACCOUNTSETTINGS']._serialized_start=470
+  _globals['_ACCOUNTSETTINGS']._serialized_end=1248
+  _globals['_STORAGEBACKEND']._serialized_start=1251
+  _globals['_STORAGEBACKEND']._serialized_end=1526
+  _globals['_GDRIVELOCATION']._serialized_start=1528
+  _globals['_GDRIVELOCATION']._serialized_end=1591
+  _globals['_FTPSLOCATION']._serialized_start=1594
+  _globals['_FTPSLOCATION']._serialized_end=1828
+  _globals['_SQLLOCATION']._serialized_start=1830
+  _globals['_SQLLOCATION']._serialized_end=1949
+  _globals['_S3LOCATION']._serialized_start=1952
+  _globals['_S3LOCATION']._serialized_end=2208
+  _globals['_BLOCKSTOREPLACEMENT']._serialized_start=2211
+  _globals['_BLOCKSTOREPLACEMENT']._serialized_end=2371
+  _globals['_BLOCKSTORECACHE']._serialized_start=2374
+  _globals['_BLOCKSTORECACHE']._serialized_end=2607
+  _globals['_ACCOUNTSESSION']._serialized_start=2610
+  _globals['_ACCOUNTSESSION']._serialized_end=2816
+  _globals['_ACCOUNTCATALOGENTRY']._serialized_start=2818
+  _globals['_ACCOUNTCATALOGENTRY']._serialized_end=2932
+  _globals['_PAIREDDEVICE']._serialized_start=2934
+  _globals['_PAIREDDEVICE']._serialized_end=3006
+  _globals['_SESSIONPRESENTATION']._serialized_start=3008
+  _globals['_SESSIONPRESENTATION']._serialized_end=3133
+  _globals['_ACCOUNTSETTINGSOP']._serialized_start=3136
+  _globals['_ACCOUNTSETTINGSOP']._serialized_end=4586
+  _globals['_ACCOUNTPLUGINOP']._serialized_start=4588
+  _globals['_ACCOUNTPLUGINOP']._serialized_end=4624
+  _globals['_SETDEVELOPERSPACEOP']._serialized_start=4626
+  _globals['_SETDEVELOPERSPACEOP']._serialized_end=4692
+  _globals['_REMOVESTORAGEBACKENDOP']._serialized_start=4694
+  _globals['_REMOVESTORAGEBACKENDOP']._serialized_end=4746
+  _globals['_SETDEFAULTSTORAGEBACKENDOP']._serialized_start=4748
+  _globals['_SETDEFAULTSTORAGEBACKENDOP']._serialized_end=4804
+  _globals['_REPLACEKEYBINDINGOVERRIDESETOP']._serialized_start=4807
+  _globals['_REPLACEKEYBINDINGOVERRIDESETOP']._serialized_end=4970
+  _globals['_UPDATEDISPLAYNAMEOP']._serialized_start=4972
+  _globals['_UPDATEDISPLAYNAMEOP']._serialized_end=5015
+  _globals['_REMOVEENTITYKEYPAIROP']._serialized_start=5017
+  _globals['_REMOVEENTITYKEYPAIROP']._serialized_end=5057
+  _globals['_REMOVEPAIREDDEVICEOP']._serialized_start=5059
+  _globals['_REMOVEPAIREDDEVICEOP']._serialized_end=5098
+  _globals['_REMOVESESSIONPRESENTATIONOP']._serialized_start=5100
+  _globals['_REMOVESESSIONPRESENTATIONOP']._serialized_end=5146
+  _globals['_SPACEBACKUP']._serialized_start=5148
+  _globals['_SPACEBACKUP']._serialized_end=5268
+  _globals['_SPACEBACKUPPROGRESS']._serialized_start=5271
+  _globals['_SPACEBACKUPPROGRESS']._serialized_end=5540
+  _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._serialized_start=5496
+  _globals['_SPACEBACKUPPROGRESS_HOLESENTRY']._serialized_end=5540
+  _globals['_SPACEBACKUPINDEXINFO']._serialized_start=5542
+  _globals['_SPACEBACKUPINDEXINFO']._serialized_end=5624
+  _globals['_SPACEBACKUPHOLE']._serialized_start=5626
+  _globals['_SPACEBACKUPHOLE']._serialized_end=5672
+  _globals['_SPACEBACKUPINCOMPLETE']._serialized_start=5675
+  _globals['_SPACEBACKUPINCOMPLETE']._serialized_end=5825
+  _globals['_SPACEBACKUPWAITING']._serialized_start=5827
+  _globals['_SPACEBACKUPWAITING']._serialized_end=5876
+  _globals['_SPACEBACKUPFAILURE']._serialized_start=5878
+  _globals['_SPACEBACKUPFAILURE']._serialized_end=5915
+  _globals['_SPACEBACKUPIDLE']._serialized_start=5917
+  _globals['_SPACEBACKUPIDLE']._serialized_end=5934
+  _globals['_SPACEBACKUPSTATE']._serialized_start=5937
+  _globals['_SPACEBACKUPSTATE']._serialized_end=6583
+  _globals['_SPACEBACKUPLIST']._serialized_start=6585
+  _globals['_SPACEBACKUPLIST']._serialized_end=6655
 # @@protoc_insertion_point(module_scope)

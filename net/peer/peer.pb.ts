@@ -65,6 +65,12 @@ export interface Signature {
    * The format is defined by the key type.
    */
   sigData?: Uint8Array
+  /**
+   * KeyBundle is the optional self-signed PeerKeyBundle when the signer's
+   * peer ID is derived from its bundle (post-quantum ML-DSA-65 + X-Wing)
+   * rather than directly from pub_key.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const Signature: MessageType<Signature> =
@@ -72,6 +78,7 @@ export const Signature: MessageType<Signature> =
     [1, 'pub_key', 12],
     [2, 'hash_type', 14, 0, HashType_Enum],
     [3, 'sig_data', 12],
+    [4, 'key_bundle', 11, 0, PeerKeyBundle.codec],
   ])
 
 /**

@@ -48,6 +48,13 @@ func DecodeWebRtcSignal(msg []byte, privKey crypto.PrivKey) (*WebRtcSignal, erro
 // DecodeWebRtcSignalWithKem decrypts and unmarshals a WebRtcSignal message,
 // using kemPriv for X-Wing KEM-sealed signals and privKey for legacy signals.
 func DecodeWebRtcSignalWithKem(msg []byte, privKey crypto.PrivKey, kemPriv crypto.KemPrivKey) (*WebRtcSignal, error) {
+	// Unwrap the KEM private key from a wrapped PQ identity when not supplied.
+	if kemPriv == nil {
+		if bpk, ok := privKey.(peer.BundlePrivKey); ok {
+			kemPriv = bpk.GetKemPrivKey()
+		}
+	}
+
 	// Decrypt the signal by dispatching on its self-describing KEM header.
 	var (
 		msgDec []byte

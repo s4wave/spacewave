@@ -354,14 +354,14 @@ func (w *WebRTC) Close() error {
 
 // addSessionTrackerRef validates the peer id string and adds a session tracker ref.
 func (w *WebRTC) addSessionTrackerRef(peerIDStr string) (*keyed.KeyedRef[string, *sessionTracker], *sessionTracker, error) {
-	// Parse the remote identity and public key before tracking its session.
-	peerID, peerPub, err := peer.ParsePeerIDWithPubKey(peerIDStr)
+	// Parse the remote identity before tracking its session.
+	peerID, err := peer.ParsePeerID(peerIDStr)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Reject attempts to establish a session with the local peer.
-	if w.peerID.MatchesPublicKey(peerPub) {
+	if w.peerID == peerID {
 		return nil, nil, errors.New("signaling: cannot self-dial")
 	}
 

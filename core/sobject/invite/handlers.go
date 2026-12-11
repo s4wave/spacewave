@@ -23,6 +23,7 @@ type enrollFn func(
 	result *InviteLookupResult,
 	inviteePeerID peer.ID,
 	inviteePubKey crypto.PubKey,
+	inviteeBundle *peer.PeerKeyBundle,
 	claim *sobject.SOAccountClaim,
 ) (*sobject.SOGrant, sobject.SOParticipantAddOutcome, sobject.SOParticipantRole, error)
 

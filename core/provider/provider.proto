@@ -1,6 +1,8 @@
 syntax = "proto3";
 package provider;
 
+import "github.com/s4wave/spacewave/net/peer/peer.proto";
+
 // ProviderInfo is basic information about a local/p2p/cloud provider controller.
 message ProviderInfo {
   // ProviderId is the provider identifier.
@@ -156,4 +158,6 @@ message AccountTransition {
   // SourceEndpoint identifies cloud authority. An empty SourceEndpoint
   // identifies a local account.
   string source_endpoint = 7;
+  // SessionKeyBundles carries self-signed PQ PeerKeyBundles for PQ peers in session_peer_ids.
+  repeated .peer.PeerKeyBundle session_key_bundles = 8;
 }

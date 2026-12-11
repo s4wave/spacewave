@@ -8,6 +8,7 @@ import (
 
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/net/peer"
 	s4wave_secret "github.com/s4wave/spacewave/sdk/secret"
 )
 
@@ -80,11 +81,12 @@ func TestEnrollParticipantObject(t *testing.T) {
 	defer releaseSecret()
 	ownerSecret := mounted.(*provider_local.SharedObject)
 	memberPeer := member.GetSessionTransport().GetPeerID()
-	memberPub, err := memberPeer.ExtractPublicKey()
-	if err != nil {
-		t.Fatal(err)
+	memberPriv := memberSession.GetPrivKey()
+	var memberBundle *peer.PeerKeyBundle
+	if bpk, ok := memberPriv.(peer.BundlePrivKey); ok {
+		memberBundle = bpk.GetKeyBundle()
 	}
-	if _, _, _, err := sobject.AddSOParticipant(ctx, ownerSecret.GetSOHost(), "secret-enroll", ownerSecret.GetPrivKey(), ownerSecret.GetPeerID().String(), memberPeer.String(), memberPub, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, ownerSecret.GetSOHost(), "secret-enroll", ownerSecret.GetPrivKey(), ownerSecret.GetPeerID().String(), memberPeer.String(), memberPriv.GetPublic(), memberBundle, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 

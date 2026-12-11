@@ -31,6 +31,10 @@ message Signature {
   // SigData contains the signature data.
   // The format is defined by the key type.
   bytes sig_data = 3;
+  // KeyBundle is the optional self-signed PeerKeyBundle when the signer's
+  // peer ID is derived from its bundle (post-quantum ML-DSA-65 + X-Wing)
+  // rather than directly from pub_key.
+  PeerKeyBundle key_bundle = 4;
 }
 
 // SignedMsg is a message from a peer with a signature.

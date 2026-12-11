@@ -223,7 +223,7 @@ func validateFriendDmBootstrap(
 				)
 			}
 			sessionPeers[sess.GetPeerId()] = struct{}{}
-			if _, _, err := peer.ParsePeerIDWithPubKey(sess.GetPeerId()); err != nil {
+			if _, err := peer.ParsePeerID(sess.GetPeerId()); err != nil {
 				return errors.Wrapf(err, "parse friend dm peer %s", sess.GetPeerId())
 			}
 		}
@@ -241,7 +241,7 @@ func validateFriendDmBootstrap(
 				)
 			}
 			recoveryPeers[recoveryPeer.GetPeerId()] = struct{}{}
-			if _, _, err := peer.ParsePeerIDWithPubKey(recoveryPeer.GetPeerId()); err != nil {
+			if _, err := peer.ParsePeerID(recoveryPeer.GetPeerId()); err != nil {
 				return errors.Wrapf(
 					err,
 					"parse friend dm recovery peer %s",

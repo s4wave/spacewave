@@ -11,6 +11,7 @@ import (
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // targetedInvite is an owner's shared object holding a one-use writer invite
@@ -186,12 +187,13 @@ func TestReaderRedeemsWriterInviteRaised(t *testing.T) {
 
 	// The owner adds the invited session as a reader first.
 	readerID := f.readerSession.GetPeerId()
-	readerPub, err := readerID.ExtractPublicKey()
-	if err != nil {
-		t.Fatal(err)
+	readerPriv := f.readerSession.GetPrivKey()
+	var readerBundle *peer.PeerKeyBundle
+	if bpk, ok := readerPriv.(peer.BundlePrivKey); ok {
+		readerBundle = bpk.GetKeyBundle()
 	}
 	ownerID := f.host.(sobject.SharedObject).GetPeerID().String()
-	if _, _, _, err := sobject.AddSOParticipant(ctx, f.host.GetSOHost(), f.invite.GetSharedObjectId(), f.host.GetPrivKey(), ownerID, readerID.String(), readerPub, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, f.host.GetSOHost(), f.invite.GetSharedObjectId(), f.host.GetPrivKey(), ownerID, readerID.String(), readerPriv.GetPublic(), readerBundle, sobject.SOParticipantRole_SOParticipantRole_READER, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 

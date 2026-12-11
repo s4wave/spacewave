@@ -20,6 +20,10 @@ type SessionCredential struct {
 	priv crypto.PrivKey
 	// public preserves the generation's identity after revocation.
 	public crypto.PubKey
+	// bundle preserves the immutable PQ PeerKeyBundle after revocation, or nil.
+	bundle *peer.PeerKeyBundle
+	// kemPub preserves the immutable PQ KEM public key after revocation, or nil.
+	kemPub crypto.KemPubKey
 	// ctx cancels work belonging to this unlocked generation.
 	ctx context.Context
 	// cancel revokes the generation's work without waiting for network cleanup.
@@ -29,7 +33,14 @@ type SessionCredential struct {
 // newSessionCredential binds a private key to one unlocked lifetime.
 func newSessionCredential(ctx context.Context, priv crypto.PrivKey) *SessionCredential {
 	lifetime, cancel := context.WithCancel(ctx)
-	return &SessionCredential{priv: priv, public: priv.GetPublic(), ctx: lifetime, cancel: cancel}
+	cred := &SessionCredential{priv: priv, public: priv.GetPublic(), ctx: lifetime, cancel: cancel}
+	if bpk, ok := priv.(peer.BundlePrivKey); ok {
+		cred.bundle = bpk.GetKeyBundle()
+		if kem := bpk.GetKemPrivKey(); kem != nil {
+			cred.kemPub = kem.GetPublic()
+		}
+	}
+	return cred
 }
 
 // Context returns the lifetime transport and repair work must use.
@@ -93,8 +104,33 @@ func (c *SessionCredential) GetPublic() crypto.PubKey { return c.public }
 // Type returns the generation's key algorithm.
 func (c *SessionCredential) Type() crypto.KeyType { return c.public.Type() }
 
+// GetKeyBundle returns a clone of the immutable PQ PeerKeyBundle, or nil.
+func (c *SessionCredential) GetKeyBundle() *peer.PeerKeyBundle {
+	if c.bundle == nil {
+		return nil
+	}
+	return c.bundle.CloneVT()
+}
+
+// GetKemPrivKey returns a revocation-fenced KEM private key handle, or nil.
+func (c *SessionCredential) GetKemPrivKey() crypto.KemPrivKey {
+	if c.kemPub == nil {
+		return nil
+	}
+	return &fencedKemPrivKey{cred: c}
+}
+
 // Equals compares serialized keys without nesting two credential fences.
 func (c *SessionCredential) Equals(other crypto.Key) bool {
+	// Require matching PQ bundle identities when either key carries a bundle.
+	var otherBundle *peer.PeerKeyBundle
+	if bpk, ok := other.(peer.BundlePrivKey); ok {
+		otherBundle = bpk.GetKeyBundle()
+	}
+	if (c.bundle != nil || otherBundle != nil) && !c.bundle.EqualVT(otherBundle) {
+		return false
+	}
+
 	// Snapshot each key separately so comparison cannot deadlock with revocation.
 	a, err := c.Raw()
 	if err != nil {
@@ -102,6 +138,63 @@ func (c *SessionCredential) Equals(other crypto.Key) bool {
 	}
 	b, err := other.Raw()
 	return err == nil && c.Type() == other.Type() && bytes.Equal(a, b)
+}
+
+// fencedKemPrivKey gates KEM decapsulation and raw serialization through its
+// owning SessionCredential's revocation fence.
+type fencedKemPrivKey struct {
+	// cred owns the fenced private key material.
+	cred *SessionCredential
+}
+
+// Type returns the KEM algorithm type.
+func (k *fencedKemPrivKey) Type() crypto.KemType { return k.cred.kemPub.Type() }
+
+// GetPublic returns the immutable KEM encapsulation public key.
+func (k *fencedKemPrivKey) GetPublic() crypto.KemPubKey { return k.cred.kemPub }
+
+// Raw returns the raw KEM private key bytes while the credential is live.
+func (k *fencedKemPrivKey) Raw() ([]byte, error) {
+	// Fence raw key reads against credential revocation.
+	k.cred.mtx.Lock()
+	defer k.cred.mtx.Unlock()
+	if k.cred.priv == nil || k.cred.ctx.Err() != nil {
+		return nil, ErrSigningUnavailable
+	}
+	bpk, ok := k.cred.priv.(peer.BundlePrivKey)
+	if !ok || bpk.GetKemPrivKey() == nil {
+		return nil, ErrSigningUnavailable
+	}
+	return bpk.GetKemPrivKey().Raw()
+}
+
+// Decapsulate recovers the shared secret while the credential is live.
+func (k *fencedKemPrivKey) Decapsulate(ciphertext []byte) ([]byte, error) {
+	// Fence decapsulation against credential revocation.
+	k.cred.mtx.Lock()
+	defer k.cred.mtx.Unlock()
+	if k.cred.priv == nil || k.cred.ctx.Err() != nil {
+		return nil, ErrSigningUnavailable
+	}
+	bpk, ok := k.cred.priv.(peer.BundlePrivKey)
+	if !ok || bpk.GetKemPrivKey() == nil {
+		return nil, ErrSigningUnavailable
+	}
+	return bpk.GetKemPrivKey().Decapsulate(ciphertext)
+}
+
+// Equals reports whether k and other hold identical live KEM keys.
+func (k *fencedKemPrivKey) Equals(other crypto.KemPrivKey) bool {
+	// Snapshot raw bytes separately so comparison cannot deadlock with revocation.
+	if other == nil || k.Type() != other.Type() {
+		return false
+	}
+	a, err := k.Raw()
+	if err != nil {
+		return false
+	}
+	b, err := other.Raw()
+	return err == nil && bytes.Equal(a, b)
 }
 
 // revoke cancels this generation and waits only for local key operations.

@@ -76,6 +76,11 @@ func NewSignatureWithHashedData(
 			return nil, err
 		}
 		s.PubKey = pkey
+		if b, ok := privKey.(BundlePrivKey); ok {
+			if bundle := b.GetKeyBundle(); bundle != nil {
+				s.KeyBundle = bundle.CloneVT()
+			}
+		}
 	}
 
 	return s, nil
@@ -92,9 +97,23 @@ func (s *Signature) Validate() error {
 	}
 
 	// Validate the embedded public key when present.
+	var parsedPub crypto.PubKey
 	if len(s.GetPubKey()) != 0 {
-		if _, err := s.ParsePubKey(); err != nil {
+		var err error
+		parsedPub, err = s.ParsePubKey()
+		if err != nil {
 			return errors.Wrap(err, "pub_key")
+		}
+	}
+
+	// Validate the embedded PeerKeyBundle when present and confirm it matches pub_key.
+	if bundle := s.GetKeyBundle(); bundle.SizeVT() != 0 {
+		bundlePub, _, err := bundle.Verify()
+		if err != nil {
+			return errors.Wrap(err, "key_bundle")
+		}
+		if parsedPub != nil && !bundlePub.Equals(parsedPub) {
+			return errors.New("signature pub_key does not match key_bundle")
 		}
 	}
 	return nil
@@ -147,7 +166,24 @@ func (s *Signature) Signer() (crypto.PubKey, ID, error) {
 		return nil, "", ErrEmptyPeerID
 	}
 
-	// Derive the signing peer from that key.
+	// Derive the signing peer from the verified PeerKeyBundle when present,
+	// falling back to the standalone public key for legacy signatures.
+	if bundle := s.GetKeyBundle(); bundle.SizeVT() != 0 {
+		bundlePub, _, err := bundle.Verify()
+		if err != nil {
+			return nil, "", errors.Wrap(err, "invalid key bundle in signature")
+		}
+		if !bundlePub.Equals(pubKey) {
+			return nil, "", errors.New("signature public key does not match key bundle")
+		}
+		signer, err := IDFromBundle(bundle)
+		if err != nil {
+			return nil, "", errors.Wrap(err, "invalid bundle peer ID in signature")
+		}
+		return pubKey, signer, nil
+	}
+
+	// Derive the legacy peer ID directly from the signing public key.
 	signer, err := IDFromPublicKey(pubKey)
 	if err != nil {
 		return nil, "", errors.Wrap(err, "invalid peer ID in signature")

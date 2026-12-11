@@ -72,6 +72,17 @@ func IdentityContext(offer *AccountOffer, ref *session.SessionRef, sourcePeer, r
 
 // ValidateIdentity verifies both receiving key proofs before authorization.
 func ValidateIdentity(offer *AccountOffer, identity *Identity, sourcePeer, receivingPeer peer.ID) error {
+	// Verify any PQ PeerKeyBundle carried on the account offer matches sourcePeer.
+	if bundle := offer.GetPeerKeyBundle(); bundle.SizeVT() != 0 {
+		if _, _, err := bundle.Verify(); err != nil {
+			return errors.Wrap(err, "verify account offer peer key bundle")
+		}
+		if !sourcePeer.MatchesBundle(bundle) {
+			return errors.New("account offer peer key bundle does not match source peer")
+		}
+	}
+
+	// Build the pairing proof context and verify both key proofs against it.
 	proofContext, err := IdentityContext(offer, identity.GetSessionRef(), sourcePeer, receivingPeer)
 	if err != nil {
 		return err

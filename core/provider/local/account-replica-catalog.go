@@ -115,7 +115,7 @@ func (a *ProviderAccount) reconcileAccountReplica(ctx context.Context, state *p2
 			if id == localPeer || settings.FindAccountSession(id).GetRevoked() {
 				continue
 			}
-			remote, _, err := peer.ParsePeerIDWithPubKey(id)
+			remote, err := peer.ParsePeerID(id)
 			if err != nil {
 				return err
 			}
@@ -131,7 +131,7 @@ func (a *ProviderAccount) reconcileAccountReplica(ctx context.Context, state *p2
 		if member.GetPeerId() == localPeer {
 			continue
 		}
-		remote, _, err := peer.ParsePeerIDWithPubKey(member.GetPeerId())
+		remote, err := peer.ParsePeerID(member.GetPeerId())
 		if err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (a *ProviderAccount) fetchAccountReplicaObject(ctx context.Context, state *
 	// SharedObject's configuration lineage on the serving replica.
 	peers := make([]peer.ID, 0, len(members))
 	for _, member := range members {
-		remote, _, err := peer.ParsePeerIDWithPubKey(member.GetPeerId())
+		remote, err := peer.ParsePeerID(member.GetPeerId())
 		if err != nil {
 			return err
 		}
@@ -293,7 +293,7 @@ func (a *ProviderAccount) fetchAccountReplicaObject(ctx context.Context, state *
 	// Request each approved replica through the generation bus.
 	var lastErr error
 	for _, member := range members {
-		remote, _, err := peer.ParsePeerIDWithPubKey(member.GetPeerId())
+		remote, err := peer.ParsePeerID(member.GetPeerId())
 		if err != nil {
 			return err
 		}

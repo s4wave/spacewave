@@ -45,7 +45,22 @@ func (a *ProviderAccount) MigrationInfo(ctx context.Context, key crypto.PrivKey)
 		return nil, err
 	}
 	info := &provider_migration.Info{
-		Settings: ref, SessionPeers: []string{current.String()}, ParticipantPeers: []string{current.String(), storage.GetPeerID().String()}, Transition: settings.GetTransition().CloneVT(),
+		Settings: ref, SessionPeers: []string{current.String()}, ParticipantPeers: []string{current.String(), storage.GetPeerID().String()},
+		KeyBundles: make(map[string]*peer.PeerKeyBundle),
+		Transition: settings.GetTransition().CloneVT(),
+	}
+
+	// Index verified PQ key bundles carried by the active Session and settings.
+	addBundle := func(b *peer.PeerKeyBundle) {
+		if b == nil {
+			return
+		}
+		if bid, err := peer.IDFromBundle(b); err == nil {
+			info.KeyBundles[bid.String()] = b.CloneVT()
+		}
+	}
+	if bpk, ok := key.(peer.BundlePrivKey); ok {
+		addBundle(bpk.GetKeyBundle())
 	}
 
 	// Add each active member's Session and storage peer to the census.
@@ -55,12 +70,17 @@ func (a *ProviderAccount) MigrationInfo(ctx context.Context, key crypto.PrivKey)
 		}
 		info.SessionPeers = append(info.SessionPeers, member.GetPeerId())
 		info.ParticipantPeers = append(info.ParticipantPeers, member.GetPeerId(), member.GetStoragePeerId())
+		addBundle(member.GetPeerKeyBundle())
+		addBundle(member.GetStorageKeyBundle())
 	}
 
 	// An offline predecessor can follow its original signed redirect after the
 	// merging machine leaves. Keep that destination until the predecessor has
 	// attached.
 	for _, accepted := range settings.GetAcceptedMigrations() {
+		for _, b := range accepted.GetSessionKeyBundles() {
+			addBundle(b)
+		}
 		for _, id := range accepted.GetSessionPeerIds() {
 			if settings.FindAccountSession(id) == nil && id != current.String() {
 				info.PendingSessionPeers = append(info.PendingSessionPeers, id)
@@ -129,12 +149,23 @@ func (a *ProviderAccount) AcceptMigrationSessions(ctx context.Context, transitio
 		return err
 	}
 	defer release()
+	bundles := make(map[string]*peer.PeerKeyBundle, len(transition.GetSessionKeyBundles()))
+	for _, b := range transition.GetSessionKeyBundles() {
+		if b == nil {
+			continue
+		}
+		bid, err := peer.IDFromBundle(b)
+		if err != nil {
+			return err
+		}
+		bundles[bid.String()] = b
+	}
 	for _, entry := range a.soListCtr.GetValue().GetSharedObjects() {
 		object, releaseObject, err := a.MountSharedObject(ctx, entry.GetRef(), nil)
 		if err != nil {
 			return err
 		}
-		_, err = provider_migration.AuthorizeObject(ctx, object, transition.GetSessionPeerIds(), "", "")
+		_, err = provider_migration.AuthorizeObjectWithBundles(ctx, object, transition.GetSessionPeerIds(), bundles, "", "")
 		releaseObject()
 		if err != nil {
 			return err

@@ -206,25 +206,21 @@ func (s *SOSync) receiveConfigSuffix(ctx context.Context, sess *stream_packet.Se
 
 // verifyParticipantProof verifies the exact directional transcript and returns its signer.
 func verifyParticipantProof(transcript *SOSyncAuthTranscript, proof *peer.Signature) (peer.ID, error) {
-	// Resolve the proof's public key.
+	// Require a participant proof and encode the transcript bytes.
 	if proof == nil {
 		return "", errors.New("participant proof is required")
 	}
-	pub, err := proof.ParsePubKey()
-	if err != nil || pub == nil {
-		return "", errors.New("participant proof public key is invalid")
-	}
-
-	// Verify the signature over the transcript and return its signer.
 	data, err := transcript.MarshalVT()
 	if err != nil {
 		return "", err
 	}
-	valid, err := proof.VerifyWithPublic(authenticationContext, pub, data)
-	if err != nil || !valid {
-		return "", errors.New("participant proof signature is invalid")
+
+	// Verify the signature (supporting both legacy keys and PQ PeerKeyBundles).
+	signer, err := proof.Verify(authenticationContext, data)
+	if err != nil {
+		return "", errors.Wrap(err, "participant proof signature is invalid")
 	}
-	return peer.IDFromPublicKey(pub)
+	return signer, nil
 }
 
 // authorizeParticipants evaluates both endpoint roles under the latest held authority.

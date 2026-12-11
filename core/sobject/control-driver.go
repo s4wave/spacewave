@@ -306,7 +306,12 @@ func (c *Control) decide(ctx context.Context, kind SODecisionKind, value []byte,
 		}
 		entry.Commit = commit
 		err := c.host.ApplyConfigChange(ctx, entry, func(state *SOState) error {
-			return reconcileGroupGrants(c.host.GetSharedObjectID(), state, c.privKey, c.self)
+			resolver := peer.NewMemoryKeyResolver()
+			if history, histErr := c.host.ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash()); histErr == nil {
+				_ = RegisterConfigChainBundles(resolver, history)
+			}
+			_ = RegisterConfigChainBundles(resolver, []*SOConfigChange{entry})
+			return reconcileGroupGrants(c.host.GetSharedObjectID(), state, c.privKey, c.self, resolver)
 		})
 		if errors.Is(err, ErrConfigChainHeadMismatch) {
 			return nil

@@ -6,6 +6,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/peer"
 )
 
 // AddSOParticipant adds a target peer as a participant on a single shared
@@ -43,8 +44,27 @@ func AddSOParticipant(
 	username string,
 	claim *SOAccountClaim,
 ) (*SOGrant, SOParticipantAddOutcome, SOParticipantRole, error) {
+	return AddSOParticipantWithBundle(ctx, host, soID, localPriv, localPeerIDStr, targetPeerIDStr, targetPub, nil, role, entityID, username, claim)
+}
+
+// AddSOParticipantWithBundle behaves like AddSOParticipant, wrapping epoch
+// grants with X-Wing hybrid PQ KEM when targetBundle is provided.
+func AddSOParticipantWithBundle(
+	ctx context.Context,
+	host *SOHost,
+	soID string,
+	localPriv crypto.PrivKey,
+	localPeerIDStr string,
+	targetPeerIDStr string,
+	targetPub crypto.PubKey,
+	targetBundle *peer.PeerKeyBundle,
+	role SOParticipantRole,
+	entityID string,
+	username string,
+	claim *SOAccountClaim,
+) (*SOGrant, SOParticipantAddOutcome, SOParticipantRole, error) {
 	res, err := retryConfigChange(ctx, host, func() (soParticipantAdd, error) {
-		return addSOParticipant(ctx, host, soID, localPriv, localPeerIDStr, targetPeerIDStr, targetPub, role, entityID, username, claim)
+		return addSOParticipant(ctx, host, soID, localPriv, localPeerIDStr, targetPeerIDStr, targetPub, targetBundle, role, entityID, username, claim)
 	})
 	return res.grant, res.outcome, res.held, err
 }
@@ -66,6 +86,7 @@ func addSOParticipant(
 	localPeerIDStr string,
 	targetPeerIDStr string,
 	targetPub crypto.PubKey,
+	targetBundle *peer.PeerKeyBundle,
 	role SOParticipantRole,
 	entityID string,
 	username string,
@@ -116,41 +137,71 @@ func addSOParticipant(
 	nextCfg.Participants = append(nextCfg.Participants, added)
 
 	// Apply the config change and issue the grants atomically.
+	var keyBundles []*peer.PeerKeyBundle
+	if targetBundle.SizeVT() != 0 {
+		keyBundles = []*peer.PeerKeyBundle{targetBundle}
+	}
 	var grant *SOGrant
-	err = ChangeSOConfig(ctx, host, state, nextCfg, SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT, localPriv, nil, func(st *SOState) error {
-		current := st.CurrentKeyEpoch().GetEpoch()
-		for _, held := range st.GetKeyEpochs() {
-			// Skip an epoch the local peer cannot read. The current epoch
-			// is required.
-			i := slices.IndexFunc(held.GetGrants(), func(g *SOGrant) bool {
-				return g.GetPeerId() == localPeerIDStr
-			})
-			if i == -1 {
-				if held.GetEpoch() == current {
-					return errors.New("local grant not found")
+	err = changeSOConfigWithBundles(
+		ctx, host, state, nextCfg,
+		SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_ADD_PARTICIPANT,
+		localPriv, nil, keyBundles,
+		func(st *SOState) error {
+			current := st.CurrentKeyEpoch().GetEpoch()
+			for _, held := range st.GetKeyEpochs() {
+				// Skip an epoch the local peer cannot read. The current epoch
+				// is required.
+				i := slices.IndexFunc(held.GetGrants(), func(g *SOGrant) bool {
+					return g.GetPeerId() == localPeerIDStr
+				})
+				if i == -1 {
+					if held.GetEpoch() == current {
+						return errors.New("local grant not found")
+					}
+					continue
 				}
-				continue
-			}
 
-			// Re-encrypt the local grant's inner data for the target peer.
-			grantInner, err := held.GetGrants()[i].DecryptInnerData(localPriv, soID)
-			if err != nil {
-				return errors.Wrapf(err, "decrypt local grant for key epoch %d", held.GetEpoch())
+				// Re-encrypt the local grant's inner data for the target peer.
+				grantInner, err := held.GetGrants()[i].DecryptInnerData(localPriv, soID)
+				if err != nil {
+					return errors.Wrapf(err, "decrypt local grant for key epoch %d", held.GetEpoch())
+				}
+				var next *SOGrant
+				if targetBundle.SizeVT() != 0 {
+					bundlePub, targetKem, verifyErr := targetBundle.Verify()
+					if verifyErr != nil {
+						return errors.Wrapf(verifyErr, "verify target peer key bundle for key epoch %d", held.GetEpoch())
+					}
+					if targetPub != nil && !bundlePub.Equals(targetPub) {
+						return errors.Errorf("target peer key bundle signing key does not match target public key")
+					}
+					targetPeerID, idErr := peer.IDFromBundle(targetBundle)
+					if idErr != nil {
+						return errors.Wrapf(idErr, "derive target peer ID from key bundle for key epoch %d", held.GetEpoch())
+					}
+					if targetPeerID.String() != targetPeerIDStr {
+						return errors.Errorf("target peer key bundle ID %s does not match %s", targetPeerID.String(), targetPeerIDStr)
+					}
+					if targetKem == nil {
+						return errors.Errorf("target peer key bundle for %s has no KEM key", targetPeerIDStr)
+					}
+					next, err = EncryptSOGrantWithKem(localPriv, targetPeerID, targetKem, soID, grantInner)
+				} else {
+					next, err = EncryptSOGrant(localPriv, targetPub, soID, grantInner)
+				}
+				if err != nil {
+					return errors.Wrapf(err, "encrypt key epoch %d grant for target peer", held.GetEpoch())
+				}
+				held.Grants = append(held.Grants, next)
+				if held.GetEpoch() == current {
+					grant = next
+				}
 			}
-			next, err := EncryptSOGrant(localPriv, targetPub, soID, grantInner)
-			if err != nil {
-				return errors.Wrapf(err, "encrypt key epoch %d grant for target peer", held.GetEpoch())
+			if grant == nil {
+				return errors.New("local grant not found")
 			}
-			held.Grants = append(held.Grants, next)
-			if held.GetEpoch() == current {
-				grant = next
-			}
-		}
-		if grant == nil {
-			return errors.New("local grant not found")
-		}
-		return nil
-	})
+			return nil
+		})
 	if err != nil {
 		return soParticipantAdd{}, err
 	}

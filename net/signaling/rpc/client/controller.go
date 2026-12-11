@@ -212,8 +212,8 @@ func (c *Controller) addSessionTrackerRef(
 	ctx context.Context,
 	peerIDStr string,
 ) (*keyed.KeyedRef[string, *sessionTracker], *sessionTracker, bool, error) {
-	// Parse the peer id with its public key.
-	peerID, peerPub, err := peer.ParsePeerIDWithPubKey(peerIDStr)
+	// Parse the peer id.
+	peerID, err := peer.ParsePeerID(peerIDStr)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -225,7 +225,7 @@ func (c *Controller) addSessionTrackerRef(
 	}
 
 	// Reject self-dialing.
-	if client.matchesPublicKey(peerPub) {
+	if client.matchesPeerID(peerID) {
 		return nil, nil, false, errors.New("signaling: cannot self-dial")
 	}
 

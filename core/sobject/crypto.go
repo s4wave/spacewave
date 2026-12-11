@@ -125,6 +125,13 @@ func (g *SOGrant) DecryptInnerData(privKey crypto.PrivKey, sharedObjectID string
 // DecryptInnerDataWithKem decrypts a SOGrant, using kemPriv for hybrid PQ
 // KEM-sealed grants and falling back to privKey for legacy Curve25519 grants.
 func (g *SOGrant) DecryptInnerDataWithKem(privKey crypto.PrivKey, kemPriv crypto.KemPrivKey, sharedObjectID string) (*SOGrantInner, error) {
+	// Resolve the KEM private key from a wrapped PQ identity when not supplied.
+	if kemPriv == nil {
+		if b, ok := privKey.(peer.BundlePrivKey); ok {
+			kemPriv = b.GetKemPrivKey()
+		}
+	}
+
 	// Derive the decryption context bound to the grant's signer and recipient.
 	_, signer, err := g.GetSignature().Signer()
 	if err != nil {

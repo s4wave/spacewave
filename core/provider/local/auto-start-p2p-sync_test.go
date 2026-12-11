@@ -119,7 +119,11 @@ func TestAutoStartP2PSyncIfNeededWithSharedSpace(t *testing.T) {
 	}
 	defer releaseObject()
 	host := object.(sobject.InviteHost)
-	if _, _, _, err := sobject.AddSOParticipant(ctx, host.GetSOHost(), object.GetSharedObjectID(), host.GetPrivKey(), object.GetPeerID().String(), remotePeerID, remoteSess.GetPrivKey().GetPublic(), sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil); err != nil {
+	var remoteBundle *peer.PeerKeyBundle
+	if bpk, ok := remoteSess.GetPrivKey().(peer.BundlePrivKey); ok {
+		remoteBundle = bpk.GetKeyBundle()
+	}
+	if _, _, _, err := sobject.AddSOParticipantWithBundle(ctx, host.GetSOHost(), object.GetSharedObjectID(), host.GetPrivKey(), object.GetPeerID().String(), remotePeerID, remoteSess.GetPrivKey().GetPublic(), remoteBundle, sobject.SOParticipantRole_SOParticipantRole_OWNER, "", "", nil); err != nil {
 		t.Fatalf("AddSOParticipant: %v", err)
 	}
 

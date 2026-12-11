@@ -100,6 +100,11 @@ func NewIdentity(privKey crypto.PrivKey, opts ...IdentityOption) (*Identity, err
 	for _, opt := range opts {
 		opt(&config)
 	}
+	if config.KeyBundle == nil {
+		if b, ok := privKey.(peer.BundlePrivKey); ok {
+			config.KeyBundle = b.GetKeyBundle()
+		}
+	}
 
 	// Build a default certificate template when none was supplied.
 	var err error
@@ -158,15 +163,30 @@ func (i *Identity) ConfigForPeer(remote peer.ID) (*tls.Config, <-chan crypto.Pub
 			return err
 		}
 
-		// Enforce the requested remote peer identity (matching either bundle ID or key ID).
+		// Enforce the requested remote peer identity strictly matching the
+		// certificate's effective identity (bundle ID when a bundle is present,
+		// otherwise signing public key ID).
 		if remote != "" {
-			matched := remote.MatchesPublicKey(pubKey) || (bundle != nil && remote.MatchesBundle(bundle))
+			var matched bool
+			if bundle != nil {
+				matched = remote.MatchesBundle(bundle)
+			} else {
+				matched = remote.MatchesPublicKey(pubKey)
+			}
 			if !matched {
-				peerID, idErr := peer.IDFromPublicKey(pubKey)
+				var (
+					actualID peer.ID
+					idErr    error
+				)
+				if bundle != nil {
+					actualID, idErr = peer.IDFromBundle(bundle)
+				} else {
+					actualID, idErr = peer.IDFromPublicKey(pubKey)
+				}
 				if idErr != nil {
 					return errors.Errorf("peer ID mismatch: expected %s, could not determine actual: %s", remote, idErr)
 				}
-				return errors.Errorf("peer ID mismatch: expected %s, got %s", remote, peerID)
+				return errors.Errorf("peer ID mismatch: expected %s, got %s", remote, actualID)
 			}
 		}
 
@@ -231,22 +251,41 @@ func PubKeyAndBundleFromCertChain(chain []*x509.Certificate) (crypto.PubKey, *pe
 	if _, err := asn1.Unmarshal(keyExt.Value, &sk); err != nil {
 		return nil, nil, errors.Wrap(err, "unmarshalling signed certificate failed")
 	}
-	pubKey, err := crypto.UnmarshalPublicKey(sk.PubKey)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "unmarshalling public key failed")
-	}
 
-	// Verify the peer signature that binds the identity to the certificate key.
-	certKeyPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
-	if err != nil {
-		return nil, nil, err
-	}
-	valid, err := pubKey.Verify(append([]byte(certificatePrefix), certKeyPub...), sk.Signature)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "signature verification failed")
-	}
-	if !valid {
-		return nil, nil, errors.New("signature invalid")
+	// ML-DSA-65 identities sign the TLS 1.3 certificate directly to keep the
+	// handshake flight within QUIC's 16 KiB crypto stream limit; legacy keys
+	// delegate to an ephemeral certificate key via sk.PubKey + sk.Signature.
+	var (
+		pubKey crypto.PubKey
+		err    error
+	)
+	if len(sk.PubKey) == 0 && len(sk.Signature) == 0 {
+		mldsaPub, ok := cert.PublicKey.(*mldsa.PublicKey)
+		if !ok {
+			return nil, nil, errors.New("expected signed key extension for non-ML-DSA-65 certificate")
+		}
+		pubKey, err = crypto.UnmarshalMLDSA65PublicKey(mldsaPub.Bytes())
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "unmarshalling certificate mldsa65 public key failed")
+		}
+	} else {
+		pubKey, err = crypto.UnmarshalPublicKey(sk.PubKey)
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "unmarshalling public key failed")
+		}
+
+		// Verify the peer signature that binds the identity to the certificate key.
+		certKeyPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		valid, err := pubKey.Verify(append([]byte(certificatePrefix), certKeyPub...), sk.Signature)
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "signature verification failed")
+		}
+		if !valid {
+			return nil, nil, errors.New("signature invalid")
+		}
 	}
 
 	// Decode and verify the optional PeerKeyBundle, requiring its signing key to match pubKey.
@@ -255,6 +294,16 @@ func PubKeyAndBundleFromCertChain(chain []*x509.Certificate) (crypto.PubKey, *pe
 		bundle = &peer.PeerKeyBundle{}
 		if err := bundle.UnmarshalVT(sk.Bundle); err != nil {
 			return nil, nil, errors.Wrap(err, "unmarshal peer key bundle")
+		}
+		if bundle.GetSigningKey().SizeVT() == 0 {
+			rawPub, err := pubKey.Raw()
+			if err != nil {
+				return nil, nil, errors.Wrap(err, "marshal signing public key for bundle")
+			}
+			bundle.SigningKey = &crypto.PublicKey{
+				KeyType: pubKey.Type(),
+				Data:    rawPub,
+			}
 		}
 		bundleSigPub, _, err := bundle.Verify()
 		if err != nil {
@@ -310,23 +359,49 @@ func generateSignedExtensionWithBundle(sk crypto.PrivKey, pubKey gocrypto.Public
 	return pkix.Extension{Id: extensionID, Critical: extensionCritical, Value: value}, nil
 }
 
-// keyToCertificateWithBundle generates an ephemeral TLS key and corresponding
-// x509 certificate (ML-DSA-65 for ML-DSA-65 identities, Ed25519 for legacy
-// Ed25519 identities) with an extension cryptographically tied to sk and bundle.
+// keyToCertificateWithBundle builds an x509 certificate tied to sk and an
+// optional PeerKeyBundle. ML-DSA-65 identities sign the TLS 1.3 certificate
+// directly with sk and omit the duplicated signing public key and delegation
+// signature so the Certificate + CertificateVerify flight fits inside QUIC's
+// 16 KiB crypto stream limit. Legacy identities use an ephemeral Ed25519 leaf
+// key signed in the extension.
 func keyToCertificateWithBundle(sk crypto.PrivKey, certTmpl *x509.Certificate, bundle *peer.PeerKeyBundle) (*tls.Certificate, error) {
-	// Generate the ephemeral signing key matching the peer identity class.
+	// Direct ML-DSA-65 certificate path: use the identity key itself so the
+	// certificate + PeerKeyBundle + CertificateVerify fit under 16 KiB.
 	var (
 		certKey    gocrypto.Signer
 		certPubKey gocrypto.PublicKey
+		extension  pkix.Extension
 		err        error
 	)
 	if sk.Type() == crypto.KeyType_MLDSA65 {
-		mldsaKey, genErr := mldsa.GenerateKey(mldsa.MLDSA65())
-		if genErr != nil {
-			return nil, genErr
+		stdKey, stdErr := crypto.PrivKeyToStdKey(sk)
+		if stdErr != nil {
+			return nil, stdErr
+		}
+		mldsaKey, ok := stdKey.(*mldsa.PrivateKey)
+		if !ok {
+			return nil, errors.Errorf("expected *mldsa.PrivateKey, got %T", stdKey)
 		}
 		certKey = mldsaKey
 		certPubKey = mldsaKey.PublicKey()
+
+		// Strip the duplicated signing public key from the wire bundle; the
+		// receiver reconstructs it from cert.PublicKey before verifying.
+		var bundleBytes []byte
+		if bundle != nil {
+			compact := bundle.CloneVT()
+			compact.SigningKey = nil
+			bundleBytes, err = compact.MarshalVT()
+			if err != nil {
+				return nil, errors.Wrap(err, "marshal compact peer key bundle")
+			}
+		}
+		value, marshalErr := asn1.Marshal(signedKey{Bundle: bundleBytes})
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		extension = pkix.Extension{Id: extensionID, Critical: extensionCritical, Value: value}
 	} else {
 		_, edKey, genErr := ed25519.GenerateKey(rand.Reader)
 		if genErr != nil {
@@ -334,12 +409,10 @@ func keyToCertificateWithBundle(sk crypto.PrivKey, certTmpl *x509.Certificate, b
 		}
 		certKey = edKey
 		certPubKey = edKey.Public()
-	}
-
-	// Bind the certificate key to the peer private key with a signed extension.
-	extension, err := generateSignedExtensionWithBundle(sk, certPubKey, bundle)
-	if err != nil {
-		return nil, err
+		extension, err = generateSignedExtensionWithBundle(sk, certPubKey, bundle)
+		if err != nil {
+			return nil, err
+		}
 	}
 	certTmpl.ExtraExtensions = append(certTmpl.ExtraExtensions, extension)
 
