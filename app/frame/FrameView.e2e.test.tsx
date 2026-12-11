@@ -57,8 +57,12 @@ test('only a live display forwards pointer and key input', async () => {
       yield picture
 
       // Read the DOM input in the order the display RPC would consume it.
+      // The viewer also sends frame acks and resizes on this stream
+      // (97a5de37c3), which this test does not assert.
       const events: Input[] = []
       for await (const event of input) {
+        const kind = event.event.case
+        if (kind !== 'pointer' && kind !== 'key') continue
         events.push(event)
         if (events.length === 3) sent.resolve(events.slice())
       }
