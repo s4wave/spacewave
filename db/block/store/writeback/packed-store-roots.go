@@ -2,6 +2,7 @@ package block_store_writeback
 
 import (
 	"context"
+	"errors"
 
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -11,8 +12,34 @@ func (s *PackedStore) HoldsRoots() bool {
 	return block.HoldsRoots(s.local)
 }
 
-// PinRoot forwards a reader pin to the local store.
+// PinRoot forwards a reader pin to the local store. A block held in the Log
+// without a local record, such as one diverted before external child lists
+// existed, is landed in the local store under a stage before pinning.
 func (s *PackedStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
+	// Pin on the local store first; only a missing block falls back to the Log.
+	release, err := block.PinRoot(ctx, s.local, ref)
+	if !errors.Is(err, block.ErrNotFound) {
+		return release, err
+	}
+
+	// Read the block from the Log, keeping the local error when it is absent.
+	entry, lerr := s.logEntry(ctx, ref)
+	if lerr != nil {
+		return nil, lerr
+	}
+	if entry == nil {
+		return nil, err
+	}
+
+	// Land the Log block in the local store under a stage until the pin holds it.
+	staged, releaseStage, err := block.OpenStage(ctx, s.local)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseStage()
+	if _, err := staged.PutBlockBatch(ctx, []*block.PutBatchEntry{entry}); err != nil {
+		return nil, err
+	}
 	return block.PinRoot(ctx, s.local, ref)
 }
 

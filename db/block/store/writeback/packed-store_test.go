@@ -2,6 +2,8 @@ package block_store_writeback
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -147,4 +149,125 @@ func TestPackedStore(t *testing.T) {
 	checkRead(s, parentRef, parent, 1)
 	checkRead(s, loose, []byte("packed loose"), 0)
 	checkRead(s, plain, []byte("written with the switch off"), 0)
+}
+
+// leasedOwnedStore exposes the Volume's leased-root methods as block.LeasedRoots.
+type leasedOwnedStore struct {
+	ownedStore
+	stage string
+}
+
+// PinRoot pins ref on the underlying Volume.
+func (s leasedOwnedStore) PinRoot(ctx context.Context, ref *block.BlockRef) (func(), error) {
+	return s.PinBucketRoot(ctx, ref)
+}
+
+// OpenStage opens a Volume stage whose writes land under that stage.
+func (s leasedOwnedStore) OpenStage(ctx context.Context) (block.StoreOps, func(), error) {
+	stage, release, err := s.Volume.OpenStage(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return leasedOwnedStore{ownedStore: s.ownedStore, stage: stage}, release, nil
+}
+
+// ReleaseRoots releases refs held by this stage.
+func (s leasedOwnedStore) ReleaseRoots(ctx context.Context, refs []*block.BlockRef) error {
+	if s.stage == "" {
+		return nil
+	}
+	return s.ReleaseStageRoots(ctx, s.stage, refs)
+}
+
+// PutBlockBatch writes through the open stage when staged, else owned by the bucket.
+func (s leasedOwnedStore) PutBlockBatch(ctx context.Context, entries []*block.PutBatchEntry) ([]bool, error) {
+	if s.stage != "" {
+		return s.PrepareStagedBlockBatch(ctx, s.stage, entries)
+	}
+	return s.ownedStore.PutBlockBatch(ctx, entries)
+}
+
+// _ asserts leasedOwnedStore implements block.LeasedRoots.
+var _ block.LeasedRoots = leasedOwnedStore{}
+
+// TestPackedStorePinAndSetRootsFromLog checks that PinRoot and SetRoots
+// succeed on blocks held only in the packahead Log without a local Volume
+// record, as occurs when upgrading a packahead-diverted store from an earlier
+// format before external child lists existed, while still refusing blocks
+// absent from both the Log and the Volume.
+func TestPackedStorePinAndSetRootsFromLog(t *testing.T) {
+	// Open a fresh Volume and packahead Log with two Log-only blocks.
+	ctx := t.Context()
+	env := newTestEnv(t)
+	log, err := packahead.Open(ctx, t.TempDir(), packahead.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+
+	// Append two blocks directly to the Log so the Volume has no record of them.
+	appendLogOnly := func(data []byte) *block.BlockRef {
+		t.Helper()
+		ref, err := block.BuildBlockRef(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		val, err := block.EncodeBlockObject(data, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := log.Append(ctx, []packahead.Block{{Key: packfile.BlockKey(ref.GetHash()), Value: val}}); err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	pinRef := appendLogOnly([]byte("log-only pin root"))
+	rootRef := appendLogOnly([]byte("log-only named root"))
+	plainRef := appendLogOnly([]byte("log-only undiverted root"))
+	missingRef, _ := block.BuildBlockRef([]byte("absent everywhere"), nil)
+
+	// Confirm the Volume alone rejects PinRoot for the Log-only block.
+	local := leasedOwnedStore{ownedStore: ownedStore{env.vol}}
+	if _, err := block.PinRoot(ctx, local, pinRef); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("local PinRoot = %v, want ErrNotFound", err)
+	}
+
+	// PinRoot through a diverting PackedStore lands an external record and pins without copying bytes.
+	packed := NewPackedStore(log, local, true)
+	release, err := packed.PinRoot(ctx, pinRef)
+	if err != nil {
+		t.Fatalf("PackedStore.PinRoot(log-only): %v", err)
+	}
+	release()
+	if _, found, err := env.vol.GetBlock(ctx, pinRef); err != nil || found {
+		t.Fatalf("diverted PinRoot copied bytes to Volume: found=%v err=%v", found, err)
+	}
+
+	// SetRoots through a diverting PackedStore lands an external record and moves the root without copying bytes.
+	if err := packed.SetRoots(ctx, nil, []block.NamedRoot{{Name: "head", Ref: rootRef}}); err != nil {
+		t.Fatalf("PackedStore.SetRoots(log-only): %v", err)
+	}
+	if got, err := packed.GetRoot(ctx, "head"); err != nil || !got.EqualsRef(rootRef) {
+		t.Fatalf("GetRoot(head) = %v, %v", got, err)
+	}
+	if _, found, err := env.vol.GetBlock(ctx, rootRef); err != nil || found {
+		t.Fatalf("diverted SetRoots copied bytes to Volume: found=%v err=%v", found, err)
+	}
+
+	// With divert off, SetRoots copies the Log block's bytes into the Volume as it moves the root.
+	off := NewPackedStore(log, local, false)
+	if err := off.SetRoots(ctx, nil, []block.NamedRoot{{Name: "plain", Ref: plainRef}}); err != nil {
+		t.Fatalf("undiverted PackedStore.SetRoots(log-only): %v", err)
+	}
+	if _, found, err := env.vol.GetBlock(ctx, plainRef); err != nil || !found {
+		t.Fatalf("undiverted SetRoots did not store bytes in Volume: found=%v err=%v", found, err)
+	}
+
+	// Both PinRoot and SetRoots still fail with ErrNotFound for a block absent from Log and Volume.
+	if _, err := packed.PinRoot(ctx, missingRef); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("PackedStore.PinRoot(missing) = %v, want ErrNotFound", err)
+	}
+	if err := packed.SetRoots(ctx, nil, []block.NamedRoot{{Name: "missing", Ref: missingRef}}); !errors.Is(err, block.ErrNotFound) {
+		t.Fatalf("PackedStore.SetRoots(missing) = %v, want ErrNotFound", err)
+	}
 }

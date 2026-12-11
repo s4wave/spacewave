@@ -2,6 +2,7 @@ package block_store_writeback
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/pkg/errors"
@@ -180,7 +181,7 @@ func (s *PackedStore) SetRoots(ctx context.Context, entries []*block.PutBatchEnt
 	// Write to the local store while not diverting, still forgetting the
 	// Log's copies of the tombstoned blocks.
 	if !s.divert {
-		if err := s.local.SetRoots(ctx, entries, roots); err != nil {
+		if err := s.setLocalRoots(ctx, entries, roots); err != nil {
 			return err
 		}
 		s.forgetTombstones(entries)
@@ -192,11 +193,87 @@ func (s *PackedStore) SetRoots(ctx context.Context, entries []*block.PutBatchEnt
 	if err != nil {
 		return err
 	}
-	if err := s.local.SetRoots(ctx, landed, roots); err != nil {
+	if err := s.setLocalRoots(ctx, landed, roots); err != nil {
 		return err
 	}
 	s.forgetTombstones(entries)
 	return nil
+}
+
+// setLocalRoots lands entries and moves roots in the local store. When the
+// local store rejects a root block that lives only in the Log, such as one
+// diverted before external child lists existed, it includes the Log's entry
+// and retries once.
+func (s *PackedStore) setLocalRoots(ctx context.Context, entries []*block.PutBatchEntry, roots []block.NamedRoot) error {
+	// Try the local store first so the common path adds no Log reads.
+	err := s.local.SetRoots(ctx, entries, roots)
+	if !errors.Is(err, block.ErrNotFound) {
+		return err
+	}
+
+	// Index the blocks already in the batch so they are not duplicated.
+	seen := make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		if entry != nil && !entry.Ref.GetEmpty() {
+			seen[entry.Ref.MarshalString()] = struct{}{}
+		}
+	}
+
+	// Collect any missing root blocks that the Log holds.
+	var extra []*block.PutBatchEntry
+	for _, root := range roots {
+		if root.Ref.GetEmpty() {
+			continue
+		}
+		key := root.Ref.MarshalString()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		entry, lerr := s.logEntry(ctx, root.Ref)
+		if lerr != nil {
+			return lerr
+		}
+		if entry != nil {
+			extra = append(extra, entry)
+			seen[key] = struct{}{}
+		}
+	}
+	if len(extra) == 0 {
+		return err
+	}
+
+	// Retry the root move with the Log blocks included in the same batch.
+	return s.local.SetRoots(ctx, append(slices.Clone(entries), extra...), roots)
+}
+
+// logEntry returns a PutBatchEntry for ref read from the Log, or nil when the
+// Log does not hold ref. The entry is external when diverting so its bytes stay
+// in the Log alone.
+func (s *PackedStore) logEntry(ctx context.Context, ref *block.BlockRef) (*block.PutBatchEntry, error) {
+	// Skip empty refs and blocks the Log does not hold.
+	if ref.GetEmpty() {
+		return nil, nil
+	}
+	value, ok, _, err := s.log.GetDurable(packfile.BlockKey(ref.GetHash()))
+	if err != nil || !ok {
+		return nil, err
+	}
+
+	// Decode and verify the Log copy before landing it in the local store.
+	stored, err := block.DecodeBlockObject(value)
+	if err != nil {
+		return nil, errors.Wrap(err, ref.MarshalString())
+	}
+	if err := block.VerifyRead(ref, stored.Data, ""); err != nil {
+		return nil, err
+	}
+	return &block.PutBatchEntry{
+		Ref:       ref,
+		Data:      stored.Data,
+		Refs:      stored.Refs,
+		RefsKnown: stored.RefsSource.Asserted(),
+		External:  s.divert,
+	}, nil
 }
 
 // appendValues appends the values of entries the Log does not hold durably,
