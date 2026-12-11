@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
@@ -21,6 +22,7 @@ import (
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	bifrost_rpc_access "github.com/s4wave/spacewave/net/rpc/access"
+	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 	"github.com/sirupsen/logrus"
 )
 
@@ -75,18 +77,50 @@ func (h *pluginExecHandler) Execute(ctx context.Context) error {
 		}
 	}
 
-	// Forward the granted Execution context alongside the controller's inputs.
+	// Forward the granted Execution context and any Flowgraph activation handle.
+	runKey, taskKey, err := h.readFlowgraphActivationHandle(ctx)
+	if err != nil {
+		return errors.Wrap(err, "read flowgraph activation context")
+	}
 	req := &PluginExecRequest{
 		ControllerId:       h.conf.GetControllerId(),
 		ControllerConfig:   h.conf.GetControllerConfig(),
 		Inputs:             h.inputs.BuildValueSet().GetInputs(),
 		ExecutionObjectKey: h.handle.GetExecutionObjectKey(),
 		ClaimEpoch:         h.handle.GetExecutionClaimEpoch(),
+		RunObjectKey:       runKey,
+		TaskObjectKey:      taskKey,
 	}
 	if h.conf.GetAttachWorld() {
 		return h.executeWithWorld(ctx, client, req)
 	}
 	return h.executeClient(ctx, client, req)
+}
+
+// readFlowgraphActivationHandle decodes the FlowgraphActivationContext input
+// when this Execution runs a Flowgraph Step activation, returning empty keys
+// for ordinary Forge Executions outside a Flowgraph run.
+func (h *pluginExecHandler) readFlowgraphActivationHandle(ctx context.Context) (string, string, error) {
+	// Skip decoding when the Execution carries no Flowgraph context input.
+	raw, ok := h.inputs[s4wave_flowgraph.ActivationContextInputName]
+	if !ok {
+		return "", "", nil
+	}
+	val, err := forge_target.InputValueToValue(raw)
+	if err != nil || val == nil || val.IsEmpty() {
+		return "", "", err
+	}
+
+	// Decode the FlowgraphActivationContext block through the granted handle.
+	var actCtx *s4wave_flowgraph.FlowgraphActivationContext
+	if _, err := forge_target.AccessValue(ctx, h.handle, val, func(cursor *block.Cursor) error {
+		var err error
+		actCtx, err = block.UnmarshalBlock[s4wave_flowgraph.FlowgraphActivationContext](ctx, cursor)
+		return err
+	}); err != nil {
+		return "", "", err
+	}
+	return actCtx.GetRunKey(), actCtx.GetActivationId(), nil
 }
 
 // executeClient relays plugin progress and joins the execution stream.

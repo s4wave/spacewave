@@ -85,6 +85,9 @@ func advance(ctx context.Context, ws world.WorldState, runKey string) ([]string,
 		return nil, err
 	}
 	r.settle()
+	if err := deliverParentCallback(ctx, ws, runKey, r.run); err != nil {
+		return nil, err
+	}
 
 	// Write the run only when it changed, so its own revision settles the loop.
 	if !r.run.EqualVT(previous) {

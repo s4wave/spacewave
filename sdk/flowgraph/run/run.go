@@ -41,6 +41,8 @@ type startOptions struct {
 	standing bool
 	// initialArrivals seeds boundary arrivals for a nested composite child run.
 	initialArrivals []*s4wave_flowgraph.FlowgraphArrival
+	// parentCallback links a dynamically started child run to its parent activation.
+	parentCallback *s4wave_flowgraph.FlowgraphParentCallback
 }
 
 // WithInitialArrivals seeds a new run with boundary arrivals delivered from a
@@ -140,13 +142,14 @@ func StartRun(
 
 	// Queue initial boundary arrivals and a start arrival for each source Step.
 	run := &s4wave_flowgraph.FlowgraphRun{
-		FlowgraphKey: flowgraphKey,
-		JobKey:       jobKey,
-		ClusterKey:   clusterKey,
-		State:        s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING,
-		Standing:     options.standing,
-		Placements:   snapshot.GetPlacements(),
-		Arrivals:     options.initialArrivals,
+		FlowgraphKey:   flowgraphKey,
+		JobKey:         jobKey,
+		ClusterKey:     clusterKey,
+		State:          s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING,
+		Standing:       options.standing,
+		Placements:     snapshot.GetPlacements(),
+		Arrivals:       options.initialArrivals,
+		ParentCallback: options.parentCallback,
 	}
 	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
 		node := graph.GetNodes()[id]
@@ -266,9 +269,12 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		activation.Done = true
 	}
 
-	// Write the cancelled run with no waiting inputs.
+	// Write the cancelled run with no waiting inputs and notify any parent callback.
 	next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED
 	next.Arrivals = nil
+	if err := deliverParentCallback(ctx, ws, runKey, next); err != nil {
+		return err
+	}
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
 		cursor.SetBlock(next, true)
 		return nil
