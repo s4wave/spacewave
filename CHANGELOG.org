@@ -121,10 +121,6 @@ storage uses less CPU and memory and gives disk space back.
   new ones, and a worker with thousands of finished jobs no longer spends
   hours or most of its memory tracking them (41781e53b9, cfb8a31e3f,
   e31c768836, 7dc09dccce).
-- New local accounts sign with post-quantum keys (ML-DSA-65 with X-Wing key
-  exchange) for sessions, direct connections, pairing and shared Space access.
-  Existing accounts keep their keys, and =SPACEWAVE_PQ_DEFAULT_KEYS=0= creates
-  new accounts with the previous keys (2b5b60f02c).
 - Signing out clears the account's keys from memory at once, and a newly
   signed-in device waits for its account key instead of retrying every two
   seconds (fe63762c7b, b07281db7b).

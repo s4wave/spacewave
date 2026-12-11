@@ -673,7 +673,12 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 				if err != nil {
 					return errors.Wrap(err, "parse session seed key")
 				}
-			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") != "0" {
+			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") == "1" {
+				// PQ identities stay opt-in until Spacewave Cloud
+				// verifies PeerKeyBundle peer IDs: its request
+				// signature and migration checks accept only
+				// Ed25519 peer IDs, so a PQ session cannot reach
+				// Cloud signaling, pairing or account migration.
 				sessionPriv, sessionKemPriv, sessionBundle, _, err = peer.GeneratePQIdentity(rand.Reader)
 				if err != nil {
 					return err
