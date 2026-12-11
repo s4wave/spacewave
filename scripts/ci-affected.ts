@@ -228,9 +228,26 @@ const ownSpecJobs: SpecEntry[] = [
     timeout: 25,
   },
   {
-    // Sixteen configs, 563 s together.
-    name: 'Transfer',
-    configs: 'core/provider/transfer/Transfer-*.cfg',
+    // The sixteen Transfer configs take 1630 s together, past one job, so
+    // they split by target and source. Each source and target pair's
+    // shared-none config dominates its family. These four take 497 s, the
+    // shared-none config 371 s.
+    name: 'Transfer-cloud-cloud',
+    configs: 'core/provider/transfer/Transfer-tgt-cloud-src-cloud-*.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
+    // These four take 605 s, the shared-none config 395 s.
+    name: 'Transfer-cloud-local',
+    configs: 'core/provider/transfer/Transfer-tgt-cloud-src-local-*.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
+    // These eight take 528 s, each shared-none config about 160 s.
+    name: 'Transfer-local',
+    configs: 'core/provider/transfer/Transfer-tgt-local-*.cfg',
     workers: 1,
     timeout: 25,
   },
