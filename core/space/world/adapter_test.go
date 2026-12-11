@@ -93,6 +93,10 @@ type fixtureOpts struct {
 	// that can lose power, so the test can cut power and boot again
 	// (powerCut). Its Volumes free at once, so set frees with it.
 	dev *device.Memory
+	// countOnly checkpoints only at sobject.MinCheckpointOperations stable
+	// operations, with no CheckpointDeadline, so a slow run cannot store a
+	// deadline checkpoint inside a measured commit.
+	countOnly bool
 }
 
 // newAdapterFixture creates a Space on a local provider.
@@ -229,8 +233,9 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 
 	// Start the local provider and load the account.
 	_, provRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&provider_local.Config{
-		ProviderId: "local",
-		PeerId:     tb.Volume.GetPeerID().String(),
+		ProviderId:          "local",
+		PeerId:              tb.Volume.GetPeerID().String(),
+		CheckpointCountOnly: f.opts.countOnly,
 	}), nil)
 	if err != nil {
 		cancel()
@@ -748,9 +753,12 @@ func measureRemountReplay(t *testing.T, n int) uint64 {
 func measureAdapterCommit(t *testing.T, n int) uint64 {
 	// Start the engine and write the objects, fifty per transaction.
 	t.Helper()
+	// The Space checkpoints by count only: the writes and the probe stay
+	// under sobject.MinCheckpointOperations, so no checkpoint stores the
+	// World inside the measured commit however long the writes take.
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	f := newAdapterFixture(t)
+	f := newAdapterFixtureOn(t, fixtureOpts{countOnly: true})
 	_, engRef := f.start(t)
 	defer engRef.Release()
 	busEngine := world.NewBusEngine(ctx, f.tb.Bus, f.engineID)
