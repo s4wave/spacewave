@@ -10,7 +10,7 @@
   "entries": [
     {
       "name": "@aptre/flex-layout",
-      "version": "0.6.4",
+      "version": "0.6.5",
       "spdx": "ISC",
       "source": "js",
       "repo": "https://github.com/aperturerobotics/flex-layout",
