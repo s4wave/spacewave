@@ -83,7 +83,12 @@ storage uses less CPU and memory and gives disk space back.
   overwrites or deletes a Space someone edited in the cloud since. Spaces
   written by an older client are checked against their contents, and a Space
   the new session cannot open is skipped with a reason instead of failing the
-  whole transfer (95c4d9acd7, 06c8681b95, dd7ccec059, 340b657162).
+  whole transfer. Two devices restored from the same account no longer treat
+  each other's cloud copies as their own, so neither overwrites the other
+  (95c4d9acd7, 06c8681b95, dd7ccec059, 340b657162, 97f8baaea0).
+- A Space copy that lost its link to the device holding its data mid copy
+  tries that device again instead of waiting at 0 B/s for a new connection
+  (47ee9d7e3a).
 - Reading the same file from several places at once, or the first change
   after a write or rename, no longer fails with a released or missing file
   (14d0fc9d2b, cd6d1a9aeb, d0ac31c493, b545cb62bf, e99cf31a7e, 3973265421).
