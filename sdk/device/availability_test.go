@@ -11,6 +11,7 @@ import (
 
 	"bytes"
 
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -18,9 +19,11 @@ import (
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
+	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
 	"github.com/s4wave/spacewave/net/transport/wifiaware"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	"github.com/s4wave/spacewave/testbed"
+	"github.com/sirupsen/logrus"
 )
 
 // TestDeviceAvailabilityFollowsAuthenticatedTransport runs two authenticated
@@ -275,7 +278,9 @@ func TestDeviceAvailabilityReportsDirectNearbyAndDowngradesToLAN(t *testing.T) {
 	setObs.Rebuild(now, entries)
 	setRem.Rebuild(now, entries)
 
-	// Construct both SessionTransports with simulated Wi-Fi Aware enabled.
+	// Construct both SessionTransports with simulated Wi-Fi Aware enabled. An
+	// empty local transport keeps LAN discovery off, so the UDP and Wi-Fi
+	// Aware links the test drives are the only links between the peers.
 	allowAll := transport.WithPeerAuthorizer(func(context.Context, peer.ID) error { return nil })
 	observer, err := transport.NewSessionTransport(
 		tb.Logger, tb.Bus, observerKey, "", "",
@@ -283,6 +288,7 @@ func TestDeviceAvailabilityReportsDirectNearbyAndDowngradesToLAN(t *testing.T) {
 		transport.WithRendezvousSet(setObs),
 		transport.WithWiFiAwareDriver(drvObs),
 		transport.WithWiFiAwareCooldown(50*time.Millisecond),
+		transport.WithLocalTransport(noLocalTransport),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -293,6 +299,7 @@ func TestDeviceAvailabilityReportsDirectNearbyAndDowngradesToLAN(t *testing.T) {
 		transport.WithRendezvousSet(setRem),
 		transport.WithWiFiAwareDriver(drvRem),
 		transport.WithWiFiAwareCooldown(50*time.Millisecond),
+		transport.WithLocalTransport(noLocalTransport),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -375,6 +382,12 @@ func TestDeviceAvailabilityReportsDirectNearbyAndDowngradesToLAN(t *testing.T) {
 	if err := <-watchDone; err != context.Canceled {
 		t.Fatalf("watch shutdown: %v", err)
 	}
+}
+
+// noLocalTransport attaches no process-local transport, which turns LAN
+// discovery off for a SessionTransport with a rendezvous set.
+func noLocalTransport(context.Context, *logrus.Entry, bus.Bus, peer.ID) (*transport_controller.Controller, func(), error) {
+	return nil, func() {}, nil
 }
 
 // awaitDeviceAvailability requires each next emitted projection to preserve the
