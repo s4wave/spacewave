@@ -35,7 +35,7 @@ export interface Keymap {
 
 export type KeymapStore = 'account' | 'device'
 
-export type KeymapEditKind =
+type KeymapEditKind =
   | 'set'
   | 'take'
   | 'both'
@@ -160,7 +160,7 @@ export function editForDevice(
   return { ...edit, bindings }
 }
 
-export type ShortcutSource = 'default' | 'account' | 'device'
+type ShortcutSource = 'default' | 'account' | 'device'
 
 // ShortcutRow is one command as the shortcuts tab lists it.
 export interface ShortcutRow {
@@ -183,7 +183,7 @@ export interface ShortcutRow {
 }
 
 const menuGroups = ['File', 'Edit', 'View', 'Go', 'Tools', 'Help']
-export const otherGroup = 'Other commands'
+const otherGroup = 'Other commands'
 
 // shortcutGroups is the order groups are listed in.
 export const shortcutGroups = [...menuGroups, otherGroup]

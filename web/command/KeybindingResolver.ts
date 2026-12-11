@@ -20,7 +20,6 @@ import {
 
 export {
   comboFromKeyboardEvent,
-  isModifierKey,
   normalizeKeyCombo,
   type KeybindingPlatform,
 } from './key-combo.js'

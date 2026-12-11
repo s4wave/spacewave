@@ -54,7 +54,7 @@ export type EditorMode =
 // AccountWrite is the one account write in flight. A pending or failed write
 // always carries the edit it applies, so a retry sends the same edit again
 // against whatever the account holds by then.
-export type AccountWrite =
+type AccountWrite =
   | { kind: 'idle' }
   | { kind: 'pending'; edit: KeymapEdit; target: KeymapStore }
   | { kind: 'failed'; edit: KeymapEdit; target: KeymapStore; reason: string }

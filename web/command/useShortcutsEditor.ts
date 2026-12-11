@@ -39,7 +39,7 @@ import { useLocalKeybindingOverrides } from './useLocalKeybindingOverrides.js'
 import { useShortcutRecorder } from './useShortcutRecorder.js'
 
 // AccountKeymapAccess says what this person's account keymap allows here.
-export type AccountKeymapAccess = 'writable' | 'readOnly' | 'none'
+type AccountKeymapAccess = 'writable' | 'readOnly' | 'none'
 
 export interface ShortcutsEditorModel {
   state: ShortcutsEditorState

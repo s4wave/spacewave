@@ -6,7 +6,7 @@ import {
   recordedComboFromKeyboardEvent,
 } from './key-combo.js'
 
-export interface ShortcutRecording {
+interface ShortcutRecording {
   // sequence records several steps until Enter. Otherwise one press ends it.
   sequence: boolean
   // steps are the steps recorded so far.
