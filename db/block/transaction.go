@@ -501,6 +501,16 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 				}
 			}
 
+			// A canceled encoder closes its done channel without joining
+			// its own children, and select picks randomly between that
+			// closed channel and ctx.Done. Proceeding after cancellation
+			// would marshal blocks those children still mutate. Once ctx
+			// is still live here, every wait closed on a finished encode.
+			if ctx.Err() != nil {
+				handleErr(context.Canceled)
+				return
+			}
+
 			// Encode the final hooked block and retain its immutable reference.
 			blkRef := bn.ref
 			if bn.blk != nil && !bn.moved {
