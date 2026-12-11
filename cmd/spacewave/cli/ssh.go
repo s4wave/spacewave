@@ -6,9 +6,7 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/aperturerobotics/cli"
@@ -174,9 +172,8 @@ func runInteractiveTerminal(ctx context.Context, mount *objectMount) error {
 	}
 
 	// Forward local window resize events to the remote PTY.
-	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
+	winch, stopWinch := watchTerminalResize()
+	defer stopWinch()
 	done := make(chan struct{})
 	defer close(done)
 	go func() {

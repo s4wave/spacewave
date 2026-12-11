@@ -56,13 +56,18 @@ describe('User Story: Create Drive and View File', () => {
 
       // Create mock BldrContext that provides the E2E WebSocket connection.
       // AppAPI only uses webDocument.buildWebViewHostOpenStream() and
-      // webView.getUuid(), so the test only needs to mock those methods.
+      // webView.getUuid(). The runtime root also follows worker status
+      // through on/removeListener and webStatusStream; the mock reports no
+      // status, so the root connects once without a ready epoch.
       // Cast through unknown to satisfy TypeScript.
       const mockBldrContext = {
         webDocument: {
           buildWebViewHostOpenStream: () => openStreamFunc!,
           registerWebView: () => ({ release: () => {} }),
           webDocumentUuid: 'e2e-test-doc',
+          on: () => {},
+          removeListener: () => {},
+          webStatusStream: { snapshot: Promise.resolve(null) },
         },
         webView: {
           getUuid: () => 'e2e-test-webview',
