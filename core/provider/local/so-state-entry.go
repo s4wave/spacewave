@@ -62,8 +62,13 @@ func (e *soStateEntry) execute(
 		return world.ErrObjectNotFound
 	}
 
-	// Validate the persisted state before exposing it to consumers.
-	if err := val.Validate(sharedObjectID); err != nil {
+	// Validate the persisted state before exposing it to consumers. Skip the
+	// pending operation byte caps here (ValidateStored) because a local Space
+	// written before the caps or left uncheckpointed on shutdown can already
+	// hold more pending bytes; refusing it on load would prevent mounting and
+	// checkpointing it down. AddOperation and peer/Cloud Validate still enforce
+	// the caps on new writes and incoming states.
+	if err := val.ValidateStored(sharedObjectID); err != nil {
 		return err
 	}
 

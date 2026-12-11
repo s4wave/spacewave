@@ -5,23 +5,48 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
-// Validate checks the configuration, checkpoint, key epochs, operations,
-// sequence positions and control messages. It authenticates every signature but
-// does not check that a checkpoint or grant signer still holds authority:
-// authority is checked when the checkpoint or grant is adopted, so a signer's
-// later departure leaves the checkpoint and grants valid.
+// operationPeerIDField is the protobuf field number of SOOperationInner.peer_id.
+const operationPeerIDField protowire.Number = 1
+
+// Validate checks the configuration, checkpoint, key epochs, operations
+// (including MaxPendingBytes and MaxPeerPendingBytes), sequence positions and
+// control messages. It authenticates every signature but does not check that a
+// checkpoint or grant signer still holds authority: authority is checked when
+// the checkpoint or grant is adopted, so a signer's later departure leaves the
+// checkpoint and grants valid.
+//
+// Invariant: remote, peer, invite, and Cloud state validation call Validate so
+// no incoming state above the pending operation byte caps is accepted. Local
+// storage load paths call ValidateStored instead.
 func (s *SOState) Validate(sharedObjectID string) error {
-	return s.validate(sharedObjectID, nil)
+	return s.validate(sharedObjectID, nil, true)
+}
+
+// ValidateStored checks an already-stored local SOState on load. It performs
+// every structural, signature, coverage, count, ordering, and control-message
+// check that Validate performs, except it skips the pending operation byte
+// caps (MaxPendingBytes and MaxPeerPendingBytes).
+//
+// Invariant: local Spaces written before the byte caps existed (or left with an
+// uncheckpointed burst after a shutdown or stalled checkpoint) may already hold
+// more pending bytes than the caps. Refusing them on load would brick those
+// Spaces on mount because the BodyDriver needs the loaded state to replay and
+// checkpoint down. New local writes and peer snapshot merges still enforce the
+// caps in AddOperation, and peer/Cloud validation enforces them in Validate.
+func (s *SOState) ValidateStored(sharedObjectID string) error {
+	return s.validate(sharedObjectID, nil, false)
 }
 
 // validate checks every part of the state, reusing v's verified operation and
-// sequence cache when v is non-nil.
-func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier) error {
+// sequence cache when v is non-nil, and enforcing MaxPendingBytes and
+// MaxPeerPendingBytes when checkPendingBytes is true.
+func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier, checkPendingBytes bool) error {
 	// The configuration must be structurally valid.
 	if err := s.GetConfig().Validate(); err != nil {
 		return errors.Wrap(err, "invalid config")
@@ -72,7 +97,7 @@ func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier) error 
 	if len(s.GetSequence()) > MaxOperations {
 		return errors.Wrap(ErrMaxCountExceeded, "sequence")
 	}
-	if err := s.validateOpsAndSequence(sharedObjectID, checkpoint, v); err != nil {
+	if err := s.validateOpsAndSequence(sharedObjectID, checkpoint, v, checkPendingBytes); err != nil {
 		return err
 	}
 
@@ -81,8 +106,9 @@ func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier) error 
 }
 
 // validateOpsAndSequence verifies operations and sequence positions against
-// checkpoint, reusing v's cached verifications when v is non-nil.
-func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCheckpointInner, v *SOOperationVerifier) error {
+// checkpoint, reusing v's cached verifications when v is non-nil, and checking
+// MaxPendingBytes and MaxPeerPendingBytes when checkPendingBytes is true.
+func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCheckpointInner, v *SOOperationVerifier, checkPendingBytes bool) error {
 	// Lock the verifier across both slices so cached entries stay consistent.
 	var verified map[string]verifiedOperation
 	var hashes map[*SOOperation]string
@@ -95,14 +121,23 @@ func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCh
 		sequences = make(map[string]verifiedSequence, len(s.GetSequence()))
 	}
 
-	// Check each operation's signature, checkpoint coverage, and strict hash order.
+	// Check each operation's signature, checkpoint coverage, strict hash order,
+	// and (when checkPendingBytes is set) pending byte limits.
 	set := NewSOOperationSet(sharedObjectID, checkpoint)
+	var totalBytes uint64
+	var peerBytes map[string]uint64
+	if checkPendingBytes {
+		peerBytes = make(map[string]uint64)
+	}
 	var prev []byte
 	for i, op := range s.GetOps() {
 		var h []byte
+		var inner *SOOperationInner
 		var added bool
 		if v != nil {
-			key, inner, err := v.verifyLocked(op)
+			var key string
+			var err error
+			key, inner, err = v.verifyLocked(op)
 			if err != nil {
 				return errors.Wrapf(err, "ops[%d]", i)
 			}
@@ -125,6 +160,21 @@ func (s *SOState) validateOpsAndSequence(sharedObjectID string, checkpoint *SOCh
 		}
 		if i > 0 && bytes.Compare(prev, h) >= 0 {
 			return errors.New("ops must be strictly sorted by hash")
+		}
+		if checkPendingBytes {
+			if v == nil {
+				inner = set.Get(h)
+			}
+			size := operationByteSize(op)
+			totalBytes += size
+			if totalBytes > MaxPendingBytes {
+				return errors.Wrap(ErrPendingOperationsLimit, "total pending operation bytes")
+			}
+			author := inner.GetPeerId()
+			peerBytes[author] += size
+			if peerBytes[author] > MaxPeerPendingBytes {
+				return errors.Wrap(ErrPendingOperationsLimit, "author pending operation bytes")
+			}
 		}
 		prev = h
 	}
@@ -288,7 +338,7 @@ func (s *SOState) AddOperation(sharedObjectID string, op *SOOperation) (bool, er
 		}
 	}
 
-	// Admit an authentic operation above the checkpoint.
+	// Verify op and skip it when already covered by the checkpoint.
 	inner, err := op.Verify(sharedObjectID)
 	if err != nil {
 		return false, err
@@ -300,11 +350,84 @@ func (s *SOState) AddOperation(sharedObjectID string, op *SOOperation) (bool, er
 	if NewSOOperationSet(sharedObjectID, checkpoint).Covers(inner.GetPeerId(), inner.GetNonce()) {
 		return false, nil
 	}
+
+	// Enforce pending count and byte limits before inserting op. This covers
+	// both local writes (SOHost.AddLocalOperation) and peer snapshot merges
+	// (mergeSnapshotOps), preventing new pending operations from exceeding the
+	// caps even when an older stored local state loaded above them.
 	if len(s.Ops) >= MaxOperations {
 		return false, errors.Wrap(ErrMaxCountExceeded, "operations")
 	}
+	if err := s.checkPendingByteLimits(inner.GetPeerId(), operationByteSize(op)); err != nil {
+		return false, err
+	}
 	s.Ops = slices.Insert(s.Ops, i, op)
 	return true, nil
+}
+
+// checkPendingByteLimits refuses adding an operation of addBytes by author if
+// it would raise pending operations above MaxPendingBytes overall or
+// MaxPeerPendingBytes for author.
+func (s *SOState) checkPendingByteLimits(author string, addBytes uint64) error {
+	// Sum the encoded sizes of held operations overall and for author.
+	totalBytes := addBytes
+	authorBytes := addBytes
+	for _, held := range s.Ops {
+		size := operationByteSize(held)
+		totalBytes += size
+		peerID, err := operationPeerID(held)
+		if err != nil {
+			return err
+		}
+		if string(peerID) == author {
+			authorBytes += size
+		}
+	}
+
+	// Enforce the total cap before the per-author cap, matching Cloud.
+	if totalBytes > MaxPendingBytes {
+		return errors.Wrap(ErrPendingOperationsLimit, "total pending operation bytes")
+	}
+	if authorBytes > MaxPeerPendingBytes {
+		return errors.Wrap(ErrPendingOperationsLimit, "author pending operation bytes")
+	}
+	return nil
+}
+
+// operationByteSize returns the encoded byte size of op counted against
+// MaxPendingBytes and MaxPeerPendingBytes.
+func operationByteSize(op *SOOperation) uint64 {
+	return uint64(max(op.SizeVT(), 0))
+}
+
+// operationPeerID extracts the author peer_id bytes from op's encoded inner
+// body without allocating or copying op_data.
+func operationPeerID(op *SOOperation) ([]byte, error) {
+	// Walk the top-level protobuf fields of inner to locate peer_id.
+	data := op.GetInner()
+	var peerID []byte
+	for len(data) > 0 {
+		num, typ, tagLen := protowire.ConsumeTag(data)
+		if tagLen < 0 {
+			return nil, errors.Wrap(protowire.ParseError(tagLen), "parse operation inner tag")
+		}
+		data = data[tagLen:]
+		if num == operationPeerIDField && typ == protowire.BytesType {
+			val, valLen := protowire.ConsumeBytes(data)
+			if valLen < 0 {
+				return nil, errors.Wrap(protowire.ParseError(valLen), "parse operation peer_id")
+			}
+			peerID = val
+			data = data[valLen:]
+			continue
+		}
+		valLen := protowire.ConsumeFieldValue(num, typ, data)
+		if valLen < 0 {
+			return nil, errors.Wrap(protowire.ParseError(valLen), "parse operation inner field")
+		}
+		data = data[valLen:]
+	}
+	return peerID, nil
 }
 
 // AddSequence verifies a sequence position and adds it. It reports false when

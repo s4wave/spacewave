@@ -1053,7 +1053,9 @@ func (t *sobjectTracker) loadSharedObjectState(ctx context.Context, store mountT
 					return err
 				}
 				if found = ok; found {
-					return state.Validate(sharedObjectID)
+					// Skip pending byte caps on stored local load so pre-existing
+					// over-cap Spaces still mount and can checkpoint down.
+					return state.ValidateStored(sharedObjectID)
 				}
 			}
 			listed, err = storedListsSharedObject(ctx, tx, sharedObjectID)
@@ -1078,7 +1080,9 @@ func (t *sobjectTracker) loadSharedObjectState(ctx context.Context, store mountT
 				if err != nil || state == nil {
 					return err
 				}
-				return state.Validate(sharedObjectID)
+				// Skip pending byte caps on stored local conversion so pre-existing
+				// over-cap Spaces still convert, mount, and checkpoint down.
+				return state.ValidateStored(sharedObjectID)
 			},
 		)
 	}

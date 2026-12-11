@@ -1812,7 +1812,10 @@ func (h *cloudSOHost) hydrateVerifiedStateCache(cache *api.VerifiedSOStateCache)
 	if h.laneID != assigned && configUndecided(h.pendingConfig) {
 		h.pendingConfig.PrerequisiteLane = h.laneID
 	}
-	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.Validate(h.soID) == nil {
+
+	// ValidateStored allows an already-persisted local cache over the pending
+	// byte caps to still restore offline and checkpoint down.
+	if h.peerState != nil && sobject.EqualSOConfigs(h.peerState.GetConfig(), cache.GetCurrentConfig()) && h.peerState.ValidateStored(h.soID) == nil {
 		h.setAcceptedState(h.peerState.Clone())
 		h.triggerPull()
 	}

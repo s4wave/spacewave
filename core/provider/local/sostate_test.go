@@ -441,3 +441,103 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 		t.Fatalf("local writes lost: ops=%d err=%v", len(current.GetOps()), err)
 	}
 }
+
+// TestStoredLocalStateOverPendingByteCapsLoads checks that a stored local
+// SOState whose pending operations exceed both MaxPeerPendingBytes and
+// MaxPendingBytes (such as a Space written before the caps) still loads
+// cleanly through soStateEntry.execute, while Validate refuses it, new local
+// writes are blocked until a checkpoint trims the pending set, and writes
+// succeed again once checkpointed down.
+func TestStoredLocalStateOverPendingByteCapsLoads(t *testing.T) {
+	// Seed a genesis state and append signed ops exceeding both pending caps.
+	ctx := t.Context()
+	store := store_kvtx_inmem.NewStore()
+	state, _, owner := seedTestGenesisState(t, store)
+	payload := make([]byte, 512<<10)
+	var prevHash []byte
+	var totalBytes int
+	for nonce := uint64(1); totalBytes <= sobject.MaxPendingBytes; nonce++ {
+		link := &sobject.SOOperationLink{
+			Nonce:      nonce,
+			PrevOpHash: prevHash,
+			ConfigHash: state.GetConfig().GetConfigChainHash(),
+			KeyEpoch:   state.CurrentKeyEpoch().GetEpoch(),
+		}
+		op, err := sobject.BuildSOOperation(testSharedObjectID, owner, payload, link, sobject.NewSOOperationLocalID())
+		if err != nil {
+			t.Fatalf("BuildSOOperation nonce %d: %v", nonce, err)
+		}
+		h := op.Hash()
+		i, _ := slices.BinarySearchFunc(state.Ops, h, func(a *sobject.SOOperation, b []byte) int {
+			return bytes.Compare(a.Hash(), b)
+		})
+		state.Ops = slices.Insert(state.Ops, i, op)
+		prevHash = h
+		totalBytes += op.SizeVT()
+	}
+
+	// Confirm the state exceeds both caps (Validate refuses it, ValidateStored accepts it).
+	if totalBytes <= sobject.MaxPendingBytes || totalBytes <= sobject.MaxPeerPendingBytes {
+		t.Fatalf("test state pending bytes = %d; want > %d and > %d", totalBytes, sobject.MaxPendingBytes, sobject.MaxPeerPendingBytes)
+	}
+	if err := state.Validate(testSharedObjectID); !errors.Is(err, sobject.ErrPendingOperationsLimit) {
+		t.Fatalf("Validate over caps: err %v; want ErrPendingOperationsLimit", err)
+	}
+	if err := state.ValidateStored(testSharedObjectID); err != nil {
+		t.Fatalf("ValidateStored over caps: %v", err)
+	}
+
+	// Persist the over-cap state into the local object store.
+	if err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
+		return store.NewTransaction(ctx, true)
+	}, func(ctx context.Context, tx kvtx.Tx) error {
+		return ReplaceSOState(ctx, tx, testSharedObjectID, state)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Load the persisted state directly through soStateEntry.execute.
+	selected, _ := stateLayout.layouts(testSharedObjectID)
+	entry := newSOStateEntry(selected)
+	runs := &SOStateRuns{Reload: func() {}}
+	execCtx, cancelExec := context.WithCancel(ctx)
+	execDone := make(chan error, 1)
+	go func() {
+		execDone <- entry.execute(execCtx, store, runs, testSharedObjectID, func() kvtx.DurabilityPosition {
+			return kvtx.DurabilityPosition{}
+		})
+	}()
+	loaded, err := entry.stateProm.Await(ctx)
+	cancelExec()
+	if execErr := <-execDone; execErr != nil {
+		t.Fatalf("soStateEntry.execute returned error: %v", execErr)
+	}
+	if err != nil {
+		t.Fatalf("soStateEntry.execute failed to load over-cap state: %v", err)
+	}
+	if !loaded.EqualVT(state) {
+		t.Fatalf("loaded state ops = %d, want %d", len(loaded.GetOps()), len(state.GetOps()))
+	}
+
+	// Mount a host over the over-cap store: reading succeeds, new writes are
+	// refused until a checkpoint trims pending ops, and writes succeed after.
+	watch, lock, syncFuncs := NewObjectStoreSOStateFuncs(ctx, store, "", &SOStateRuns{Reload: func() {}}, stateLayout)
+	host := sobject.NewSOHost(ctx, watch, lock, testSharedObjectID, syncFuncs)
+	t.Cleanup(host.ClearContext)
+	le := logrus.NewEntry(logrus.New())
+	if _, _, err := host.AddLocalOperation(ctx, le, testStepFactorySet(), owner, []byte("blocked while over cap")); !errors.Is(err, sobject.ErrPendingOperationsLimit) {
+		t.Fatalf("AddLocalOperation while over cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+	if err := host.UpdateSOState(ctx, func(next *sobject.SOState) error {
+		cp, err := next.BuildNextCheckpoint(testSharedObjectID, owner, nil)
+		if err != nil {
+			return err
+		}
+		return host.AdoptCheckpoint(next, cp)
+	}); err != nil {
+		t.Fatalf("checkpoint over-cap state: %v", err)
+	}
+	if _, _, err := host.AddLocalOperation(ctx, le, testStepFactorySet(), owner, []byte("after checkpoint")); err != nil {
+		t.Fatalf("AddLocalOperation after checkpoint: %v", err)
+	}
+}
