@@ -274,14 +274,9 @@ func testOversizedReceiverAdoptsTrimmedPeer(t *testing.T, proto protocol.ID) {
 	const soID = "oversized-receiver"
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
 
-	// Both sides hold a state larger than one frame (within per-author op limits).
+	// Both sides hold more operations than one frame carries.
 	initial := authenticationState(t, soID, owner, reader)
-	checkpoint, err := initial.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial.Checkpoint, initial.Ops = checkpoint, nil
-	for range 4 {
+	for range 21 {
 		writeSyncOp(t, soID, initial, owner, strings.Repeat("x", 512<<10))
 	}
 	if initial.SizeVT() <= maxMessageSize {
@@ -349,15 +344,10 @@ func TestOversizedSnapshotEndsStreamAsTooLarge(t *testing.T) {
 	const soID = "oversized-snapshot"
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
 
-	// The sender holds a configuration change and a state larger than a frame.
+	// The sender holds a configuration change and more operations than a frame.
 	initial := authenticationState(t, soID, owner, reader)
 	big := initial.CloneVT()
-	checkpoint, err := big.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	big.Checkpoint, big.Ops = checkpoint, nil
-	for range 4 {
+	for range 21 {
 		writeSyncOp(t, soID, big, owner, strings.Repeat("x", 512<<10))
 	}
 	recovery := make(chan peer.ID, 1)
@@ -607,9 +597,9 @@ func TestTransferFetchesOneStateAtATime(t *testing.T) {
 }
 
 // largeTransferSender returns a sender whose state, behind a config change,
-// holds a ~9.25 MiB checkpoint and 8 operations (~3.9 MiB), more than one
-// frame, with a constructor of receivers that hold the state before the change
-// and report to observer.
+// holds a 9 MiB checkpoint and 4 MiB of operations, more than one frame, with
+// a constructor of receivers that hold the state before the change and report
+// to observer.
 func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSync, func(observer PeerObserver) *SOSync, *sobject.SOState) {
 	// Change the config.
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
@@ -625,13 +615,13 @@ func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSyn
 
 	// Write the checkpoint and operations.
 	if err := local.soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
-		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20+256<<10))
+		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
 		if err != nil {
 			return err
 		}
 		state.Checkpoint, state.Ops = checkpoint, nil
 		for range 8 {
-			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 500<<10))
+			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 512<<10))
 		}
 		return nil
 	}); err != nil {
