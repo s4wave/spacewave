@@ -1432,7 +1432,7 @@ func checkCameraSubscription(
 ) s4wave_camera.SRPCCameraResourceService_WatchFramesClient {
 	// Open the frame track through the Camera resource of the viewer's Session.
 	t.Helper()
-	resource := s4wave_camera.NewCameraResource(viewerBus, ws, viewer.GetPeerID(), &s4wave_camera.Camera{
+	resource := s4wave_camera.NewCameraResource(viewerBus, ws, viewer.GetPeerID(), "", &s4wave_camera.Camera{
 		Name: "camera", DeviceObjectKey: testSelfKey, CapabilityId: capabilityID,
 	})
 	client := s4wave_camera.NewSRPCCameraResourceServiceClient(
