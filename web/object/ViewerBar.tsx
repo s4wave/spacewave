@@ -74,10 +74,10 @@ export interface ViewerBarOption {
 
 /**
  * ViewerBarChoice is a group of exclusive options in the bar, such as a time
- * range. From a 28rem pane the options sit in the bar, the current one
- * pressed. Below 28rem one press names the current option and opens a menu of
+ * range. From its unfold width the options sit in the bar, the current one
+ * pressed. Below it one press names the current option and opens a menu of
  * the options. The choice never folds into More. ViewerBarChoice.tla contains
- * its states.
+ * its states, with its unfold width as the edge between narrow and wide.
  */
 export interface ViewerBarChoice {
   // label names the group, its press and its menu, such as "Time range".
@@ -86,6 +86,31 @@ export interface ViewerBarChoice {
   // value is the current option's id.
   value: string
   onChange: (id: string) => void
+  // unfold is the pane width the group shows from: "md" (28rem, the default)
+  // for a few short options, "xl" (36rem) for the views inside an object,
+  // which DESIGN.md puts in the bar as tabs only from @pane-xl, and "4xl"
+  // (56rem) for views beside three or more labeled presses, which overflow
+  // the bar below it.
+  unfold?: 'md' | 'xl' | '4xl'
+}
+
+// choiceGroupClass and choicePressClass show the group from its unfold width
+// and the one press below it, so exactly one of them is in the bar.
+const choiceGroupClass: Record<
+  NonNullable<ViewerBarChoice['unfold']>,
+  string
+> = {
+  md: '@pane-md:flex hidden',
+  xl: '@pane-xl:flex hidden',
+  '4xl': '@pane-4xl:flex hidden',
+}
+const choicePressClass: Record<
+  NonNullable<ViewerBarChoice['unfold']>,
+  string
+> = {
+  md: '@pane-md:hidden inline-flex',
+  xl: '@pane-xl:hidden inline-flex',
+  '4xl': '@pane-4xl:hidden inline-flex',
 }
 
 interface ViewerBarProps {
@@ -394,8 +419,8 @@ function ViewerBarPress({
   )
 }
 
-// ViewerChoice is the bar's choice: its options as pressed buttons from a
-// 28rem pane, and below 28rem one press naming the current option that opens a
+// ViewerChoice is the bar's choice: its options as pressed buttons from its
+// unfold width, and below it one press naming the current option that opens a
 // menu of them. While the menu is open it watches the bar and closes once the
 // press leaves it, sending focus to the current option, which the wider pane
 // now shows.
@@ -405,6 +430,7 @@ function ViewerChoice({
   options,
   value,
   onChange,
+  unfold = 'md',
 }: ViewerBarChoice & { barRef: RefObject<HTMLElement | null> }) {
   // Hold the press, to see when it leaves the bar, and the group, to focus the
   // current option then.
@@ -434,7 +460,7 @@ function ViewerChoice({
         ref={groupRef}
         role="group"
         aria-label={label}
-        className="@pane-md:flex hidden items-center gap-0.5"
+        className={cn(choiceGroupClass[unfold], 'items-center gap-0.5')}
       >
         {options.map((o) => (
           <button
@@ -464,7 +490,8 @@ function ViewerChoice({
             className={cn(
               pressClass,
               pressTone.default,
-              '@pane-md:hidden inline-flex tabular-nums',
+              choicePressClass[unfold],
+              'tabular-nums',
             )}
           >
             {current?.label}

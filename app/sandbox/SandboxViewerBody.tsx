@@ -1,22 +1,28 @@
 import { useEffect, type ReactNode } from 'react'
 import {
+  LuBox,
   LuCamera,
-  LuCircleAlert,
-  LuFolder,
-  LuHistory,
-  LuLoader,
-  LuMonitor,
   LuMousePointerClick,
   LuPlay,
+  LuRefreshCw,
   LuRotateCcw,
-  LuShieldAlert,
   LuSquare,
-  LuSquareTerminal,
+  LuTrash2,
   LuX,
 } from 'react-icons/lu'
 
+import {
+  ViewerBar,
+  type ViewerBarAction,
+  type ViewerBarChoice,
+} from '@s4wave/web/object/ViewerBar.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { Badge, type BadgeVariant } from '@s4wave/web/ui/badge.js'
 import { Button } from '@s4wave/web/ui/button.js'
+import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 
 import { FrameView } from '../frame/FrameView.js'
 import type { FrameSource } from '../frame/play-frames.js'
@@ -25,6 +31,7 @@ import {
   shownActions,
   type SandboxFixtureMetadata,
   type SandboxViewerActionId,
+  type SandboxViewerPhase,
   type SandboxViewerState,
   type SandboxWorkspaceTab,
 } from './state.js'
@@ -33,6 +40,8 @@ export interface SandboxViewerBodyProps {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
   frameSource?: FrameSource
+  // stageSlot replaces the Screen view's stage, such as the display's own
+  // status while its handle is read, or a fixture's picture.
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
   actionError?: string
@@ -55,28 +64,146 @@ function formatCpu(milliCpu: number): string {
   return `${cores.toFixed(cores % 1 === 0 ? 0 : 1)} vCPU`
 }
 
-function phaseBadgeTone(phase: SandboxViewerState['phase']): string {
-  switch (phase) {
-    case 'running_watch':
-    case 'running_control':
-      return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-    case 'waiting_device':
-    case 'abi_mismatch':
-      return 'border-amber-500/40 bg-amber-500/10 text-yellow-400'
-    case 'booting':
-    case 'snapshotting':
-      return 'border-primary/40 bg-primary/10 text-primary'
-    case 'failed':
-      return 'border-destructive/40 bg-destructive/10 text-destructive'
-    case 'dormant':
-      return 'border-border bg-background-secondary text-foreground-alt'
-  }
+// phaseBadge is the chip treatment of each phase: a phase that is changing
+// pulses its dot.
+const phaseBadge: Record<
+  SandboxViewerPhase,
+  { variant: BadgeVariant; busy?: boolean }
+> = {
+  dormant: { variant: 'muted' },
+  waiting_device: { variant: 'subtle', busy: true },
+  booting: { variant: 'subtle', busy: true },
+  running_watch: { variant: 'success' },
+  running_control: { variant: 'brand' },
+  snapshotting: { variant: 'subtle', busy: true },
+  abi_mismatch: { variant: 'conflict' },
+  failed: { variant: 'conflict' },
+}
+
+// SandboxPhaseBadge shows the sandbox's phase as the bar's state chip, drawn
+// as VmStateBadge draws a VM's.
+function SandboxPhaseBadge({ phase }: { phase: SandboxViewerPhase }) {
+  const { variant, busy } = phaseBadge[phase]
+  return (
+    <Badge variant={variant} data-testid="sandbox-phase-badge">
+      <span
+        aria-hidden
+        // Below 28rem the bar's presses leave the chip only its word.
+        className={cn(
+          '@pane-md:block hidden size-1.5 rounded-full bg-current',
+          busy && 'animate-pulse',
+        )}
+      />
+      {phaseLabel(phase)}
+    </Badge>
+  )
+}
+
+// views are the Screen, Terminal, Files and Checkpoints views of a running
+// sandbox, in the bar's choice.
+const views: { id: SandboxWorkspaceTab; label: string }[] = [
+  { id: 'screen', label: 'Screen' },
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'files', label: 'Files' },
+  { id: 'checkpoints', label: 'Checkpoints' },
+]
+
+// isRunning reports whether the phase shows the running workspace and its
+// views.
+function isRunning(phase: SandboxViewerPhase): boolean {
+  return (
+    phase === 'running_watch' ||
+    phase === 'running_control' ||
+    phase === 'snapshotting'
+  )
+}
+
+// barActions lists the presses shownActions allows, in the bar's order: the
+// phase's primary press first, Stop or Cancel last. The fold points keep the
+// title's floor beside the state chip, the views and Details: a running
+// sandbox folds Snapshot and Stop at md and Restore into More.
+function barActions(
+  state: SandboxViewerState,
+  onAction: (action: SandboxViewerActionId) => void,
+): ViewerBarAction[] {
+  const shown = shownActions(state)
+  const running = isRunning(state.phase)
+  const all: (ViewerBarAction & { action: SandboxViewerActionId })[] = [
+    {
+      action: 'boot',
+      id: 'boot',
+      label: 'Boot',
+      icon: <LuPlay />,
+      variant: 'primary',
+      onClick: () => onAction('boot'),
+    },
+    {
+      action: 'cold_boot_disk',
+      id: 'cold-boot-disk',
+      label: 'Boot from disk',
+      icon: <LuPlay />,
+      variant: 'primary',
+      onClick: () => onAction('cold_boot_disk'),
+    },
+    {
+      action: 'take_control',
+      id: 'take-control',
+      label: 'Take control',
+      icon: <LuMousePointerClick />,
+      variant: 'primary',
+      onClick: () => onAction('take_control'),
+    },
+    {
+      action: 'release_control',
+      id: 'release-control',
+      label: 'Release control',
+      icon: <LuX />,
+      onClick: () => onAction('release_control'),
+    },
+    {
+      action: 'snapshot',
+      id: 'snapshot',
+      label: 'Snapshot',
+      icon: <LuCamera />,
+      fold: 'md',
+      onClick: () => onAction('snapshot'),
+    },
+    {
+      action: 'restore',
+      id: 'restore',
+      label: 'Restore',
+      icon: <LuRotateCcw />,
+      fold: running ? 'menu' : 'xs',
+      onClick: () => onAction('restore'),
+    },
+    {
+      action: 'cancel',
+      id: 'cancel',
+      label: 'Cancel',
+      icon: <LuX />,
+      onClick: () => onAction('cancel'),
+    },
+    {
+      action: 'stop',
+      id: 'stop',
+      label: 'Stop',
+      icon: <LuSquare />,
+      // A running bar holds the view press and Take control below 28rem, so
+      // Stop moves into More there; while booting it is the only press.
+      fold: running ? 'md' : undefined,
+      onClick: () => onAction('stop'),
+    },
+  ]
+  return all
+    .filter((a) => shown.has(a.action))
+    .map(({ action: _action, ...press }) => press)
 }
 
 /**
- * SandboxViewerBody renders the spacewave/sandbox ObjectViewer inside a
- * resizable pane using container queries and strict controls-from-contract
- * matching SandboxViewerScreen.tla.
+ * SandboxViewerBody renders the spacewave/sandbox ObjectViewer in its viewer
+ * pane: the ViewerBar with the phase, the presses SandboxViewerScreen.tla
+ * shows, the views of a running sandbox and its facts in Details, then the
+ * notices and the phase's body.
  */
 export function SandboxViewerBody({
   state,
@@ -102,21 +229,20 @@ export function SandboxViewerBody({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [state.humanInput, onAction])
 
+  const title = metadata.name || 'Sandbox'
   if (state.deleted) {
     return (
       <div
         data-testid="sandbox-viewer-root"
         data-phase="deleted"
-        className="bg-background-primary text-foreground @container flex h-full w-full min-w-0 flex-col items-center justify-center overflow-auto p-4 text-center"
+        className="bg-background-primary text-foreground flex h-full w-full min-w-0 flex-col overflow-hidden"
       >
-        <div className="border-border bg-background-secondary flex max-w-sm flex-col items-center gap-2 rounded-lg border p-4">
-          <LuCircleAlert className="text-foreground-alt size-5 shrink-0" />
-          <p className="text-sm font-medium">Sandbox deleted</p>
-          <p className="text-foreground-alt text-xs">
-            This sandbox was removed by another writer. Close this tab or open
-            another Space object.
-          </p>
-        </div>
+        <ViewerBar icon={<LuBox />} title={title} />
+        <ViewerStatus
+          state="empty"
+          icon={<LuTrash2 />}
+          message="Another writer deleted this sandbox. Close this tab to continue."
+        />
       </div>
     )
   }
@@ -130,48 +256,57 @@ export function SandboxViewerBody({
   const activeCheckpoint =
     state.activeCheckpointKey || metadata.activeCheckpointKey
 
+  const facts = (
+    <SandboxFacts
+      metadata={metadata}
+      backendLabel={backendLabel}
+      deviceLabel={deviceLabel}
+      activeCheckpoint={activeCheckpoint}
+    />
+  )
+  const choice: ViewerBarChoice | undefined = isRunning(state.phase)
+    ? {
+        label: 'View',
+        options: views,
+        value: state.activeTab,
+        unfold: '4xl',
+        onChange: (id) => onSelectTab(id as SandboxWorkspaceTab),
+      }
+    : undefined
+
   return (
     <div
       data-testid="sandbox-viewer-root"
       data-phase={state.phase}
       data-human-input={state.humanInput ? 'true' : 'false'}
-      className="bg-background-primary text-foreground @container flex h-full w-full min-w-0 flex-col overflow-hidden"
+      className="bg-background-primary text-foreground flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
-      <SandboxActionBar
-        state={state}
-        backendLabel={backendLabel}
-        deviceLabel={deviceLabel}
-        onAction={onAction}
+      <ViewerBar
+        icon={<LuBox />}
+        title={title}
+        tone={state.phase === 'failed' ? 'alert' : undefined}
+        state={<SandboxPhaseBadge phase={state.phase} />}
+        // While running, the views and presses fill the bar, so the backend
+        // and isolation move to Details alone.
+        description={
+          choice ? undefined : `${backendLabel} · ${metadata.isolationFloor}`
+        }
+        choice={choice}
+        actions={barActions(state, onAction)}
+        details={{ label: 'Sandbox', facts }}
       />
 
-      {state.changedElsewhere && (
-        <div
-          data-testid="sandbox-changed-elsewhere"
-          role="status"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-yellow-400"
-        >
-          <span className="min-w-0">
-            Updated by another writer; showing latest Space state.
-          </span>
-          <Button size="xs" variant="ghost" onClick={onDismissChangedElsewhere}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-
-      {actionError && (
-        <div
-          role="alert"
-          className="border-destructive/30 bg-destructive/10 text-destructive shrink-0 border-b px-3 py-1.5 text-xs"
-        >
-          {actionError}
-        </div>
-      )}
+      <SandboxNotices
+        state={state}
+        actionError={actionError}
+        onDismissChangedElsewhere={onDismissChangedElsewhere}
+      />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
         <SandboxPhaseContent
           state={state}
           metadata={metadata}
+          facts={facts}
           backendLabel={backendLabel}
           deviceLabel={deviceLabel}
           checkpointList={checkpointList}
@@ -180,150 +315,140 @@ export function SandboxViewerBody({
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
           onAction={onAction}
-          onSelectTab={onSelectTab}
         />
       </div>
     </div>
   )
 }
 
-function SandboxActionBar({
+// SandboxNotices draws the rows under the bar: another writer's change, a
+// failed write, a checkpoint being saved, and the control takeover.
+function SandboxNotices({
   state,
-  backendLabel,
-  deviceLabel,
-  onAction,
+  actionError,
+  onDismissChangedElsewhere,
 }: {
   state: SandboxViewerState
+  actionError?: string
+  onDismissChangedElsewhere: () => void
+}) {
+  return (
+    <>
+      {state.changedElsewhere && (
+        <div
+          data-testid="sandbox-changed-elsewhere"
+          role="status"
+          className={cn(noticeRow, 'text-foreground-alt')}
+        >
+          <span aria-hidden className={noticeMark}>
+            <LuRefreshCw />
+          </span>
+          <span className="@pane-cramped:truncate min-w-0 flex-1">
+            Another writer changed this sandbox. This is its latest state.
+          </span>
+          <Button size="xs" variant="ghost" onClick={onDismissChangedElsewhere}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {actionError && (
+        <ViewerStatus
+          state="failed"
+          message={`Could not change the sandbox: ${actionError}`}
+        />
+      )}
+
+      {state.phase === 'snapshotting' && (
+        <div
+          data-testid="sandbox-snapshotting-banner"
+          role="status"
+          className={cn(noticeRow, 'text-foreground-alt')}
+        >
+          <span aria-hidden className={noticeMark}>
+            <Spinner size="sm" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">Saving a checkpoint…</span>
+        </div>
+      )}
+
+      {state.phase === 'running_control' && (
+        <div
+          data-testid="sandbox-control-banner"
+          role="status"
+          className={cn(noticeRow, 'bg-brand/8 text-foreground')}
+        >
+          <span aria-hidden className={cn(noticeMark, 'text-brand')}>
+            <LuMousePointerClick />
+          </span>
+          <span className="@pane-cramped:truncate min-w-0 flex-1">
+            Your keyboard and pointer control the sandbox. Press Esc to release
+            them.
+          </span>
+        </div>
+      )}
+    </>
+  )
+}
+
+// noticeRow is one notice under the bar, a fact row tall and inset as the
+// bar, as ViewerStatus draws its rows.
+const noticeRow =
+  'viewer-inset-x min-h-viewer-fact-row border-foreground/8 flex shrink-0 items-center gap-2 border-b py-0.5 text-xs'
+
+// noticeMark is the notice's icon column, the bar's icon column.
+const noticeMark = 'flex shrink-0 [&_svg]:size-3.5'
+
+// SandboxFacts lists the sandbox's facts as FactRows, for Details and the
+// stopped sandbox's body.
+function SandboxFacts({
+  metadata,
+  backendLabel,
+  deviceLabel,
+  activeCheckpoint,
+}: {
+  metadata: SandboxFixtureMetadata
   backendLabel: string
   deviceLabel: string
-  onAction: (action: SandboxViewerActionId) => void
+  activeCheckpoint: string
 }) {
-  const actions = shownActions(state)
-  const spinning =
-    state.phase === 'booting' ||
-    state.phase === 'waiting_device' ||
-    state.phase === 'snapshotting'
-
+  const resources = [
+    formatCpu(metadata.milliCpu),
+    formatMemory(metadata.memoryBytes),
+    ...(metadata.gpuCards > 0 ? [`${metadata.gpuCards} GPU`] : []),
+  ].join(', ')
   return (
-    <div
-      data-testid="sandbox-action-bar"
-      className="border-border bg-background-secondary/60 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <span
-          data-testid="sandbox-phase-badge"
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap',
-            phaseBadgeTone(state.phase),
-          )}
-        >
-          {spinning && <LuLoader className="size-3 shrink-0 animate-spin" />}
-          {phaseLabel(state.phase)}
-        </span>
-        <span className="border-border bg-background-primary text-foreground-alt text-metadata rounded border px-1.5 py-0.5 font-mono whitespace-nowrap">
-          {backendLabel}
-        </span>
-        {deviceLabel && (
-          <span className="text-foreground-alt hidden truncate text-xs @sm:inline">
-            on {deviceLabel}
-          </span>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {actions.has('boot') && (
-          <Button
-            size="sm"
-            data-testid="sandbox-action-boot"
-            onClick={() => onAction('boot')}
-          >
-            <LuPlay className="size-3.5 shrink-0" />
-            Boot
-          </Button>
-        )}
-        {actions.has('restore') && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="sandbox-action-restore"
-            onClick={() => onAction('restore')}
-          >
-            <LuRotateCcw className="size-3.5 shrink-0" />
-            Restore
-          </Button>
-        )}
-        {actions.has('take_control') && (
-          <Button
-            size="sm"
-            data-testid="sandbox-action-take-control"
-            onClick={() => onAction('take_control')}
-          >
-            <LuMousePointerClick className="size-3.5 shrink-0" />
-            Take Control
-          </Button>
-        )}
-        {actions.has('release_control') && (
-          <Button
-            size="sm"
-            variant="secondary"
-            data-testid="sandbox-action-release-control"
-            onClick={() => onAction('release_control')}
-          >
-            <LuX className="size-3.5 shrink-0" />
-            Release (Esc)
-          </Button>
-        )}
-        {actions.has('snapshot') && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="sandbox-action-snapshot"
-            onClick={() => onAction('snapshot')}
-          >
-            <LuCamera className="size-3.5 shrink-0" />
-            Snapshot
-          </Button>
-        )}
-        {actions.has('cold_boot_disk') && (
-          <Button
-            size="sm"
-            data-testid="sandbox-action-cold-boot-disk"
-            onClick={() => onAction('cold_boot_disk')}
-          >
-            <LuPlay className="size-3.5 shrink-0" />
-            Disk-only cold boot
-          </Button>
-        )}
-        {actions.has('cancel') && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="sandbox-action-cancel"
-            onClick={() => onAction('cancel')}
-          >
-            <LuX className="size-3.5 shrink-0" />
-            Cancel
-          </Button>
-        )}
-        {actions.has('stop') && (
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="sandbox-action-stop"
-            onClick={() => onAction('stop')}
-          >
-            <LuSquare className="size-3.5 shrink-0" />
-            Stop
-          </Button>
-        )}
-      </div>
-    </div>
+    <>
+      <FactRow label="Backend" value={backendLabel} kind="text" />
+      <FactRow
+        label="Isolation"
+        value={metadata.isolationFloor}
+        kind="text"
+        control={null}
+      />
+      <FactRow label="Resources" value={resources} kind="text" control={null} />
+      <FactRow
+        label="Network"
+        value={metadata.networkMode}
+        kind="text"
+        control={null}
+      />
+      {deviceLabel ? (
+        <FactRow label="Device" value={deviceLabel} />
+      ) : (
+        <FactRow label="Device" value="None yet" kind="text" control={null} />
+      )}
+      {activeCheckpoint ? (
+        <FactRow label="Checkpoint" value={activeCheckpoint} />
+      ) : null}
+    </>
   )
 }
 
 function SandboxPhaseContent({
   state,
   metadata,
+  facts,
   backendLabel,
   deviceLabel,
   checkpointList,
@@ -332,10 +457,10 @@ function SandboxPhaseContent({
   stageSlot,
   terminalSlot,
   onAction,
-  onSelectTab,
 }: {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
+  facts: ReactNode
   backendLabel: string
   deviceLabel: string
   checkpointList: string[]
@@ -344,17 +469,24 @@ function SandboxPhaseContent({
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
   onAction: (action: SandboxViewerActionId) => void
-  onSelectTab: (tab: SandboxWorkspaceTab) => void
 }) {
   switch (state.phase) {
     case 'dormant':
       return (
-        <SandboxDormantCard
-          metadata={metadata}
-          backendLabel={backendLabel}
-          hasCheckpoint={state.hasCheckpoint}
-          activeCheckpoint={activeCheckpoint}
-        />
+        <div data-testid="sandbox-dormant-card" className="flex flex-col">
+          <ViewerStatus
+            state="empty"
+            message={
+              state.hasCheckpoint
+                ? 'This sandbox is stopped. Press Restore to resume from its checkpoint, or Boot to start fresh.'
+                : 'This sandbox is stopped. Press Boot to start it.'
+            }
+          />
+          <div className="viewer-inset-x">
+            <FactList>{facts}</FactList>
+          </div>
+          <MountList mounts={metadata.mounts} />
+        </div>
       )
     case 'waiting_device':
     case 'booting':
@@ -366,13 +498,29 @@ function SandboxPhaseContent({
           deviceLabel={deviceLabel}
         />
       )
-    case 'abi_mismatch':
+    case 'abi_mismatch': {
+      // The notice always says what happened and what to press; the
+      // backend's own words, when it gave any, follow as a fact.
+      const reason = state.errorMessage || metadata.errorMessage
       return (
-        <SandboxAbiMismatchView
-          errorMessage={state.errorMessage || metadata.errorMessage}
-          activeCheckpoint={activeCheckpoint}
-        />
+        <div data-testid="sandbox-abi-mismatch-view" className="flex flex-col">
+          <ViewerStatus
+            state="failed"
+            message="This checkpoint was saved by another backend version, so its memory cannot be restored. Press Boot from disk to keep its files and start fresh, or Cancel to leave the sandbox stopped."
+          />
+          <div className="viewer-inset-x">
+            <FactList>
+              {reason ? (
+                <FactRow label="Reason" kind="text" value={reason} />
+              ) : null}
+              {activeCheckpoint ? (
+                <FactRow label="Checkpoint" value={activeCheckpoint} />
+              ) : null}
+            </FactList>
+          </div>
+        </div>
       )
+    }
     case 'failed':
       return (
         <SandboxCrashView
@@ -384,10 +532,9 @@ function SandboxPhaseContent({
     case 'running_control':
     case 'snapshotting':
       return (
-        <SandboxRunningWorkspace
+        <SandboxWorkspaceTabPanel
           state={state}
           metadata={metadata}
-          backendLabel={backendLabel}
           deviceLabel={deviceLabel}
           checkpointList={checkpointList}
           activeCheckpoint={activeCheckpoint}
@@ -395,74 +542,13 @@ function SandboxPhaseContent({
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
           onAction={onAction}
-          onSelectTab={onSelectTab}
         />
       )
   }
 }
 
-function SandboxDormantCard({
-  metadata,
-  backendLabel,
-  hasCheckpoint,
-  activeCheckpoint,
-}: {
-  metadata: SandboxFixtureMetadata
-  backendLabel: string
-  hasCheckpoint: boolean
-  activeCheckpoint: string
-}) {
-  const resources = `${formatCpu(metadata.milliCpu)} · ${formatMemory(metadata.memoryBytes)}${metadata.gpuCards > 0 ? ` · ${metadata.gpuCards} GPU` : ''}`
-  return (
-    <div
-      data-testid="sandbox-dormant-card"
-      className="flex flex-1 flex-col gap-3 p-3 @md:p-4"
-    >
-      <div className="border-border bg-background-secondary/50 grid grid-cols-1 gap-2 rounded-lg border p-3 @sm:grid-cols-2 @lg:grid-cols-4">
-        <FactCell label="Backend" value={backendLabel} mono />
-        <FactCell label="Isolation" value={metadata.isolationFloor} />
-        <FactCell label="Resources" value={resources} />
-        <FactCell label="Network" value={metadata.networkMode} />
-      </div>
-
-      {metadata.mounts.length > 0 && (
-        <div className="border-border bg-background-secondary/40 flex flex-col gap-1.5 rounded-lg border p-3">
-          <p className="text-foreground-alt text-metadata font-semibold tracking-wider uppercase">
-            Mounted folders
-          </p>
-          <ul className="flex flex-col gap-1">
-            {metadata.mounts.map((mount) => (
-              <li
-                key={`${mount.target}-${mount.source}`}
-                className="flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <span className="font-mono break-all">{mount.target}</span>
-                <span className="text-foreground-alt text-metadata truncate">
-                  {mount.source} ({mount.readOnly ? 'ro' : 'rw'})
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {hasCheckpoint && activeCheckpoint && (
-        <div className="border-border bg-background-secondary/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs">
-          <div className="min-w-0">
-            <p className="text-foreground-alt text-metadata font-semibold tracking-wider uppercase">
-              Latest checkpoint
-            </p>
-            <p className="truncate font-mono">{activeCheckpoint}</p>
-          </div>
-          <span className="text-foreground-alt text-metadata">
-            Restore resumes from frozen overlay and memory state
-          </span>
-        </div>
-      )}
-    </div>
-  )
-}
-
+// SandboxProgressView centers the wait for a Device or a boot in the body,
+// as FrameObjectBody centers an offline Device.
 function SandboxProgressView({
   phase,
   metadata,
@@ -474,64 +560,36 @@ function SandboxProgressView({
   backendLabel: string
   deviceLabel: string
 }) {
-  const title =
-    phase === 'waiting_device'
-      ? 'Waiting for a capable Device and Forge Worker capacity'
-      : `Booting ${backendLabel} sandbox`
-  const detail =
-    phase === 'waiting_device'
-      ? `Requires ${metadata.isolationFloor}${metadata.gpuCards > 0 ? ` and ${metadata.gpuCards} GPU` : ''}. Admission never downgrades isolation.`
-      : deviceLabel
-        ? `Starting guest on ${deviceLabel}…`
-        : 'Preparing root filesystem and attaching live channels…'
-
+  const gpu = metadata.gpuCards > 0 ? ` and ${metadata.gpuCards} GPU` : ''
   return (
     <div
       data-testid="sandbox-progress-view"
-      className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center"
+      className="viewer-inset flex min-h-0 flex-1 items-center justify-center"
     >
-      <div className="border-border bg-background-secondary/60 flex max-w-md flex-col items-center gap-2 rounded-lg border p-4">
-        <LuLoader className="text-primary size-5 animate-spin" />
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-foreground-alt text-xs">{detail}</p>
-      </div>
+      <LoadingCard
+        className="w-full max-w-sm"
+        view={
+          phase === 'waiting_device'
+            ? {
+                state: 'loading',
+                title: 'Waiting for a Device that can run this sandbox',
+                detail: `It needs ${metadata.isolationFloor}${gpu}, and never runs with weaker isolation.`,
+              }
+            : {
+                state: 'active',
+                title: deviceLabel
+                  ? `Booting on ${deviceLabel}`
+                  : `Booting the ${backendLabel} sandbox`,
+                detail: 'Preparing the root filesystem and the display.',
+              }
+        }
+      />
     </div>
   )
 }
 
-function SandboxAbiMismatchView({
-  errorMessage,
-  activeCheckpoint,
-}: {
-  errorMessage: string
-  activeCheckpoint: string
-}) {
-  return (
-    <div
-      data-testid="sandbox-abi-mismatch-view"
-      className="flex flex-1 flex-col items-center justify-center p-4"
-    >
-      <div className="flex max-w-lg flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-        <div className="flex items-center gap-2 text-yellow-400">
-          <LuShieldAlert className="size-5 shrink-0" />
-          <p className="text-sm font-semibold">
-            Checkpoint ABI mismatch — restore blocked
-          </p>
-        </div>
-        <p className="text-foreground-alt text-xs leading-relaxed">
-          {errorMessage ||
-            'This checkpoint memory stream was captured on a different backend ABI version. Choose Disk-only cold boot to keep the saved filesystem overlay and boot cleanly, or Cancel to stay dormant.'}
-        </p>
-        {activeCheckpoint && (
-          <p className="text-foreground-alt text-metadata truncate font-mono">
-            Checkpoint: {activeCheckpoint}
-          </p>
-        )}
-      </div>
-    </div>
-  )
-}
-
+// SandboxCrashView says why the sandbox stopped, then keeps its last picture
+// and serial log, as CrashViewKeepsArtifacts in the spec requires.
 function SandboxCrashView({
   metadata,
   errorMessage,
@@ -539,146 +597,42 @@ function SandboxCrashView({
   metadata: SandboxFixtureMetadata
   errorMessage: string
 }) {
+  const reason = errorMessage || metadata.errorMessage
   return (
     <div
       data-testid="sandbox-crash-view"
-      className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 @md:grid-cols-2 @md:p-4"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <div
-        data-testid="sandbox-crash-last-frame"
-        className="border-destructive/30 bg-background-secondary/60 flex min-h-36 flex-col gap-2 rounded-lg border p-3"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-destructive flex items-center gap-1.5 text-xs font-semibold">
-            <LuCircleAlert className="size-3.5 shrink-0" />
-            Last display frame
-          </span>
-          <span className="text-foreground-alt text-metadata">
-            Retained on crash
-          </span>
-        </div>
-        <div className="border-border bg-background-primary text-foreground-alt flex min-h-24 flex-1 items-center justify-center rounded border p-3 text-center text-xs">
-          {metadata.lastFrameLabel || 'Last captured guest frame retained'}
-        </div>
+      <ViewerStatus
+        state="failed"
+        message={
+          reason
+            ? `The sandbox stopped: ${reason}. Press Boot to start it again.`
+            : 'The sandbox stopped. Press Boot to start it again.'
+        }
+      />
+      <div data-testid="sandbox-crash-last-frame" className="viewer-inset-x">
+        <FactList>
+          <FactRow
+            label="Last picture"
+            value={metadata.lastFrameLabel || 'Not captured'}
+            kind="text"
+            control={null}
+          />
+        </FactList>
       </div>
-
-      <div
+      <section
         data-testid="sandbox-crash-logs"
-        className="border-border bg-background-secondary/60 flex min-h-36 flex-col gap-2 rounded-lg border p-3"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <span className="text-xs font-semibold">Serial & crash logs</span>
-        {errorMessage && (
-          <p className="text-destructive text-xs break-words">{errorMessage}</p>
-        )}
-        <pre className="border-border bg-background-primary text-foreground-alt text-metadata min-h-24 flex-1 overflow-auto rounded border p-2 font-mono leading-relaxed break-words whitespace-pre-wrap">
-          {metadata.crashLogText || 'No serial log lines captured before exit.'}
+        <h3 className="viewer-inset-x h-viewer-row text-foreground-alt flex shrink-0 items-center text-xs font-medium select-none">
+          Serial log
+        </h3>
+        <pre className="viewer-inset-x text-foreground-alt min-h-24 flex-1 overflow-auto pb-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+          {metadata.crashLogText ||
+            'The sandbox wrote no serial output before it stopped.'}
         </pre>
-      </div>
-    </div>
-  )
-}
-
-function SandboxRunningWorkspace({
-  state,
-  metadata,
-  backendLabel,
-  deviceLabel,
-  checkpointList,
-  activeCheckpoint,
-  frameSource,
-  stageSlot,
-  terminalSlot,
-  onAction,
-  onSelectTab,
-}: {
-  state: SandboxViewerState
-  metadata: SandboxFixtureMetadata
-  backendLabel: string
-  deviceLabel: string
-  checkpointList: string[]
-  activeCheckpoint: string
-  frameSource?: FrameSource
-  stageSlot?: ReactNode
-  terminalSlot?: ReactNode
-  onAction: (action: SandboxViewerActionId) => void
-  onSelectTab: (tab: SandboxWorkspaceTab) => void
-}) {
-  return (
-    <div
-      data-testid="sandbox-running-workspace"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-    >
-      <div
-        role="tablist"
-        aria-label="Sandbox workspace views"
-        className="border-border bg-background-primary flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1"
-      >
-        <WorkspaceTabButton
-          active={state.activeTab === 'screen'}
-          icon={<LuMonitor className="size-3.5 shrink-0" />}
-          label="Screen"
-          testId="sandbox-tab-screen"
-          onClick={() => onSelectTab('screen')}
-        />
-        <WorkspaceTabButton
-          active={state.activeTab === 'terminal'}
-          icon={<LuSquareTerminal className="size-3.5 shrink-0" />}
-          label="Terminal"
-          testId="sandbox-tab-terminal"
-          onClick={() => onSelectTab('terminal')}
-        />
-        <WorkspaceTabButton
-          active={state.activeTab === 'files'}
-          icon={<LuFolder className="size-3.5 shrink-0" />}
-          label="Files"
-          testId="sandbox-tab-files"
-          onClick={() => onSelectTab('files')}
-        />
-        <WorkspaceTabButton
-          active={state.activeTab === 'checkpoints'}
-          icon={<LuHistory className="size-3.5 shrink-0" />}
-          label={`Checkpoints${checkpointList.length > 0 ? ` (${checkpointList.length})` : ''}`}
-          testId="sandbox-tab-checkpoints"
-          onClick={() => onSelectTab('checkpoints')}
-        />
-      </div>
-
-      {state.phase === 'snapshotting' && (
-        <div
-          data-testid="sandbox-snapshotting-banner"
-          role="status"
-          className="border-primary/30 bg-primary/10 text-primary flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs"
-        >
-          <LuLoader className="size-3.5 shrink-0 animate-spin" />
-          Saving content-addressed checkpoint…
-        </div>
-      )}
-
-      {state.phase === 'running_control' && (
-        <div
-          data-testid="sandbox-control-banner"
-          role="status"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300"
-        >
-          <span>Keyboard & pointer routed to guest</span>
-          <span className="text-metadata font-mono">Press Esc to release</span>
-        </div>
-      )}
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-        <SandboxWorkspaceTabPanel
-          state={state}
-          metadata={metadata}
-          backendLabel={backendLabel}
-          deviceLabel={deviceLabel}
-          checkpointList={checkpointList}
-          activeCheckpoint={activeCheckpoint}
-          frameSource={frameSource}
-          stageSlot={stageSlot}
-          terminalSlot={terminalSlot}
-          onAction={onAction}
-        />
-      </div>
+      </section>
     </div>
   )
 }
@@ -686,7 +640,6 @@ function SandboxRunningWorkspace({
 function SandboxWorkspaceTabPanel({
   state,
   metadata,
-  backendLabel,
   deviceLabel,
   checkpointList,
   activeCheckpoint,
@@ -697,7 +650,6 @@ function SandboxWorkspaceTabPanel({
 }: {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
-  backendLabel: string
   deviceLabel: string
   checkpointList: string[]
   activeCheckpoint: string
@@ -709,247 +661,133 @@ function SandboxWorkspaceTabPanel({
   switch (state.activeTab) {
     case 'screen':
       return (
-        <ScreenTabPanel
-          state={state}
-          metadata={metadata}
-          backendLabel={backendLabel}
-          deviceLabel={deviceLabel}
-          frameSource={frameSource}
-          stageSlot={stageSlot}
-        />
+        <div
+          data-testid="sandbox-screen-stage"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {stageSlot ??
+            (frameSource ? (
+              <FrameView
+                source={frameSource}
+                label={`${metadata.name || 'Sandbox'} screen`}
+                device={deviceLabel}
+              />
+            ) : (
+              <FrameView label={`${metadata.name || 'Sandbox'} screen`} />
+            ))}
+        </div>
       )
     case 'terminal':
       return (
-        <TerminalTabPanel
-          metadata={metadata}
-          backendLabel={backendLabel}
-          terminalSlot={terminalSlot}
-        />
+        <div
+          data-testid="sandbox-terminal-panel"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {terminalSlot ??
+            (metadata.terminalLines.length > 0 ? (
+              <pre className="viewer-inset text-foreground min-h-0 flex-1 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+                {metadata.terminalLines.join('\n')}
+              </pre>
+            ) : (
+              <ViewerStatus
+                state="empty"
+                message="This sandbox has no terminal attached. Use the Screen view to work in it."
+              />
+            ))}
+        </div>
       )
     case 'files':
-      return <FilesTabPanel mounts={metadata.mounts} />
+      return (
+        <div data-testid="sandbox-files-panel" className="flex flex-col">
+          {metadata.mounts.length === 0 ? (
+            <ViewerStatus
+              state="empty"
+              message="No Space folders are mounted in this sandbox."
+            />
+          ) : (
+            <MountList mounts={metadata.mounts} />
+          )}
+        </div>
+      )
     case 'checkpoints':
       return (
-        <CheckpointsTabPanel
-          checkpointList={checkpointList}
-          activeCheckpoint={activeCheckpoint}
-          canRestore={shownActions(state).has('restore')}
-          onRestore={() => onAction('restore')}
-        />
+        <div data-testid="sandbox-checkpoints-panel" className="flex flex-col">
+          {checkpointList.length === 0 ? (
+            <ViewerStatus
+              state="empty"
+              message="No checkpoints yet. Press Snapshot to save the sandbox's files and memory."
+            />
+          ) : (
+            <div className="viewer-inset-x">
+              <FactList>
+                {checkpointList.map((cp) => (
+                  <CheckpointRow
+                    key={cp}
+                    checkpoint={cp}
+                    active={cp === activeCheckpoint}
+                    canRestore={shownActions(state).has('restore')}
+                    onRestore={() => onAction('restore')}
+                  />
+                ))}
+              </FactList>
+            </div>
+          )}
+        </div>
       )
   }
 }
 
-function ScreenTabPanel({
-  state,
-  metadata,
-  backendLabel,
-  deviceLabel,
-  frameSource,
-  stageSlot,
-}: {
-  state: SandboxViewerState
-  metadata: SandboxFixtureMetadata
-  backendLabel: string
-  deviceLabel: string
-  frameSource?: FrameSource
-  stageSlot?: ReactNode
-}) {
-  return (
-    <div
-      data-testid="sandbox-screen-stage"
-      className="flex min-h-0 flex-1 flex-col"
-    >
-      {stageSlot ? (
-        stageSlot
-      ) : frameSource ? (
-        <FrameView
-          source={frameSource}
-          label={metadata.name || 'Sandbox Display'}
-          device={deviceLabel}
-        />
-      ) : (
-        <div className="bg-background-primary flex min-h-40 flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
-          <LuMonitor className="text-foreground-alt size-6" />
-          <p className="text-xs font-medium">
-            {backendLabel === 'wasm-vm'
-              ? `Browser ${metadata.engine || 'wasivm'} display stage ready`
-              : 'Live display channel attached'}
-          </p>
-          <p className="text-foreground-alt text-metadata max-w-sm">
-            {state.humanInput
-              ? 'Interactive input active — press Esc or Release to return focus.'
-              : 'Viewing live screen in watch mode. Click Take Control to send input.'}
-          </p>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function TerminalTabPanel({
-  metadata,
-  backendLabel,
-  terminalSlot,
-}: {
-  metadata: SandboxFixtureMetadata
-  backendLabel: string
-  terminalSlot?: ReactNode
-}) {
-  return (
-    <div
-      data-testid="sandbox-terminal-panel"
-      className="flex min-h-0 flex-1 flex-col p-3"
-    >
-      {terminalSlot ?? (
-        <pre className="border-border bg-background-secondary/70 text-foreground-alt min-h-36 flex-1 overflow-auto rounded-lg border p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
-          {metadata.terminalLines.length > 0
-            ? metadata.terminalLines.join('\n')
-            : `$ connected to ${backendLabel} guest console`}
-        </pre>
-      )}
-    </div>
-  )
-}
-
-function FilesTabPanel({
-  mounts,
-}: {
-  mounts: SandboxFixtureMetadata['mounts']
-}) {
-  return (
-    <div
-      data-testid="sandbox-files-panel"
-      className="flex min-h-0 flex-1 flex-col gap-2 p-3"
-    >
-      {mounts.length === 0 ? (
-        <p className="text-foreground-alt text-xs">
-          No additional Space mounts configured on this sandbox.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {mounts.map((mount) => (
-            <li
-              key={`${mount.target}-${mount.source}`}
-              className="border-border bg-background-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <LuFolder className="text-primary size-3.5 shrink-0" />
-                <span className="font-mono break-all">{mount.target}</span>
-              </div>
-              <span className="text-foreground-alt text-metadata">
-                {mount.kind} · {mount.source} ·{' '}
-                {mount.readOnly ? 'read-only' : 'writable'}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function CheckpointsTabPanel({
-  checkpointList,
-  activeCheckpoint,
+// CheckpointRow is one checkpoint as a fact. Restore resumes the active
+// checkpoint only, so only its row offers Restore; the others offer copy.
+function CheckpointRow({
+  checkpoint,
+  active,
   canRestore,
   onRestore,
 }: {
-  checkpointList: string[]
-  activeCheckpoint: string
+  checkpoint: string
+  active: boolean
   canRestore: boolean
   onRestore: () => void
 }) {
   return (
-    <div
-      data-testid="sandbox-checkpoints-panel"
-      className="flex min-h-0 flex-1 flex-col gap-2 p-3"
-    >
-      {checkpointList.length === 0 ? (
-        <p className="text-foreground-alt text-xs">
-          No checkpoints captured yet. Click Snapshot to save the current
-          overlay and memory state.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-1.5">
-          {checkpointList.map((cp) => (
-            <li
-              key={cp}
-              className="border-border bg-background-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <LuHistory className="text-primary size-3.5 shrink-0" />
-                <span className="truncate font-mono">{cp}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {cp === activeCheckpoint && (
-                  <span className="text-primary text-metadata font-medium">
-                    Active
-                  </span>
-                )}
-                {canRestore && (
-                  <Button size="xs" variant="outline" onClick={onRestore}>
-                    <LuRotateCcw className="size-3 shrink-0" />
-                    Restore
-                  </Button>
-                )}
-              </div>
-            </li>
+    <FactRow
+      label={active ? 'Latest' : 'Saved'}
+      value={checkpoint}
+      control={
+        active && canRestore ? (
+          <Button size="xs" variant="ghost" onClick={onRestore}>
+            <LuRotateCcw aria-hidden className="size-3 shrink-0" />
+            Restore
+          </Button>
+        ) : undefined
+      }
+    />
+  )
+}
+
+// MountList lists the Space folders mounted in the sandbox as facts: the
+// access as the label, the path inside the sandbox as the value and the
+// Space source under it.
+function MountList({ mounts }: { mounts: SandboxFixtureMetadata['mounts'] }) {
+  if (mounts.length === 0) return null
+  return (
+    <section className="flex flex-col">
+      <h3 className="viewer-inset-x h-viewer-row text-foreground-alt flex items-center text-xs font-medium select-none">
+        Mounted folders
+      </h3>
+      <div className="viewer-inset-x">
+        <FactList>
+          {mounts.map((mount) => (
+            <FactRow
+              key={`${mount.target}-${mount.source}`}
+              label={mount.readOnly ? 'Read-only' : 'Writable'}
+              value={mount.target}
+              sub={`${mount.source} (${mount.kind})`}
+            />
           ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function FactCell({
-  label,
-  value,
-  mono,
-}: {
-  label: string
-  value: string
-  mono?: boolean
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-foreground-alt text-metadata">{label}</span>
-      <span className={cn('truncate text-xs font-medium', mono && 'font-mono')}>
-        {value}
-      </span>
-    </div>
-  )
-}
-
-function WorkspaceTabButton({
-  active,
-  icon,
-  label,
-  testId,
-  onClick,
-}: {
-  active: boolean
-  icon: ReactNode
-  label: string
-  testId: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      data-testid={testId}
-      onClick={onClick}
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors',
-        active
-          ? 'bg-background-secondary text-foreground'
-          : 'text-foreground-alt hover:text-foreground',
-      )}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
+        </FactList>
+      </div>
+    </section>
   )
 }

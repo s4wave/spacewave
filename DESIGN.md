@@ -746,6 +746,7 @@ emits them in this order, so where two match, the lower row wins:
 | `@pane-roomy`    | width >= 28rem and height >= 20rem | Inset steps from `viewer-pad` to `viewer-pad-roomy`                     |
 | `@pane-xl`       | width >= 36rem                     | Views inside the object become tabs in the bar                          |
 | `@pane-2xl`      | width >= 42rem                     | Side column and docked selection details; below it, Details opens them  |
+| `@pane-4xl`      | width >= 56rem                     | Views become tabs in a bar too full of presses to hold them at 36rem    |
 | `@pane-low`      | height < 12rem                     | The selection details sheet hides                                       |
 | `@pane-cramped`  | width < 20rem or height < 12rem    | Floats over content keep only essential presses                         |
 

@@ -8,6 +8,7 @@ import {
   createInitialSandboxViewerState,
   shownActions,
   type SandboxFixtureMetadata,
+  type SandboxViewerActionId,
   type SandboxViewerPhase,
 } from './state.js'
 
@@ -87,6 +88,18 @@ const FIXTURES: Array<{ label: string; metadata: SandboxFixtureMetadata }> = [
   },
 ]
 
+// ACTION_NAMES is the bar press label for each spec action.
+const ACTION_NAMES: Record<SandboxViewerActionId, string> = {
+  boot: 'Boot',
+  cold_boot_disk: 'Boot from disk',
+  take_control: 'Take control',
+  release_control: 'Release control',
+  snapshot: 'Snapshot',
+  restore: 'Restore',
+  cancel: 'Cancel',
+  stop: 'Stop',
+}
+
 function assertNoOverflowOrOverlap(container: HTMLElement, context: string) {
   const root = container.querySelector(
     '[data-testid="sandbox-viewer-root"]',
@@ -102,9 +115,13 @@ function assertNoOverflowOrOverlap(container: HTMLElement, context: string) {
 
   // Every action button fits inside the container and does not overlap siblings.
   const rootRect = root.getBoundingClientRect()
-  const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+  // The bar folds presses with display:none at narrow pane widths, so only
+  // rendered buttons are measured.
+  const buttons = Array.from(
+    root.querySelectorAll<HTMLButtonElement>('button'),
+  ).filter((btn) => btn.getClientRects().length > 0)
   const rects = buttons.map((btn) => ({
-    label: btn.textContent?.trim() ?? '',
+    label: btn.getAttribute('aria-label') ?? btn.textContent?.trim() ?? '',
     rect: btn.getBoundingClientRect(),
   }))
   for (const { label, rect } of rects) {
@@ -160,7 +177,7 @@ for (const fixture of FIXTURES) {
         expect(checkSandboxViewerInvariants(state)).toEqual([])
 
         const screen = await render(
-          <div className="h-screen w-screen overflow-hidden">
+          <div className="viewer-pane h-screen w-screen overflow-hidden">
             <SandboxViewerBody
               state={state}
               metadata={fixture.metadata}
@@ -172,12 +189,17 @@ for (const fixture of FIXTURES) {
         )
 
         const expectedActions = shownActions(state)
+        const names = Array.from(
+          screen.container.querySelectorAll('button'),
+        ).map(
+          (btn) => btn.getAttribute('aria-label') ?? btn.textContent?.trim(),
+        )
         for (const action of expectedActions) {
-          const id = `sandbox-action-${action.replaceAll('_', '-')}`
+          const name = ACTION_NAMES[action]
           expect(
-            screen.container.querySelector(`[data-testid="${id}"]`),
-            `${fixture.label} ${vp.name} ${phase}: missing ${id}`,
-          ).not.toBeNull()
+            names.includes(name),
+            `${fixture.label} ${vp.name} ${phase}: missing ${name}`,
+          ).toBe(true)
         }
 
         assertNoOverflowOrOverlap(

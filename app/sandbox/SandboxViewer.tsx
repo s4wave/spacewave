@@ -23,12 +23,17 @@ import {
 import { SetSandboxStateOpTypeID } from '@s4wave/sdk/sandbox/sandbox_typeid.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
+import { LuBox, LuMonitorOff } from 'react-icons/lu'
 import {
   getObjectKey,
   type ObjectViewerComponentProps,
 } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
-import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import {
+  ViewerStatus,
+  type ViewerStatusProps,
+} from '@s4wave/web/object/ViewerStatus.js'
 
 import type { FrameSource } from '../frame/play-frames.js'
 import { SandboxViewerBody } from './SandboxViewerBody.js'
@@ -416,24 +421,49 @@ export function SandboxViewer({
     dispatch({ type: 'dismiss_changed_elsewhere' })
   }, [])
 
-  if (watched.error) {
+  // Until the sandbox arrives, keep the bar over what is read or why the read
+  // failed.
+  const readStatus: ViewerStatusProps | null = watched.error
+    ? {
+        state: 'failed',
+        message: `Could not read the sandbox: ${watched.error.message}`,
+        retry: watched.retry,
+      }
+    : !snapshot && watched.loading
+      ? { state: 'waiting', what: 'the sandbox' }
+      : null
+  if (readStatus) {
     return (
-      <ViewerStatus
-        state="failed"
-        message={`Could not read sandbox: ${watched.error.message}`}
-        retry={watched.retry}
-      />
+      <div className="bg-background-primary flex h-full w-full flex-col">
+        <ViewerBar icon={<LuBox />} title="Sandbox" />
+        <ViewerStatus {...readStatus} />
+      </div>
     )
   }
-  if (!snapshot && watched.loading) {
-    return <ViewerStatus state="waiting" what="the sandbox" />
-  }
+
+  // Without a frame source the Screen view says why: no display published,
+  // the display's handle failed, or it is still being opened.
+  const displayKey = sandbox?.displayObjectKey ?? ''
+  const stageSlot = frameSource ? undefined : !displayKey ? (
+    <ViewerStatus
+      state="empty"
+      icon={<LuMonitorOff />}
+      message="This sandbox has no screen. Use the Terminal or Files view."
+    />
+  ) : displayHandle.error ? (
+    <ViewerStatus
+      state="failed"
+      message={`Could not open the screen: ${displayHandle.error.message}`}
+      retry={displayHandle.retry}
+    />
+  ) : undefined
 
   return (
     <SandboxViewerBody
       state={state}
       metadata={metadata}
       frameSource={frameSource}
+      stageSlot={stageSlot}
       actionError={actionError}
       onAction={handleAction}
       onSelectTab={handleSelectTab}

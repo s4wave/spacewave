@@ -117,7 +117,12 @@
       var(--sw-color-destructive, #ff8f8f) 15%,
       transparent
     );
-    --badge-color: var(--sw-color-destructive, #ff8f8f);
+    /* Text in the destructive tone takes the error text colour, which reads
+       at AA over its own tint. */
+    --badge-color: var(
+      --sw-color-error-text,
+      var(--sw-color-destructive, #ff8f8f)
+    );
   }
 
   .sw-badge[data-variant='brand'],

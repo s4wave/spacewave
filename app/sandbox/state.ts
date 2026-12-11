@@ -436,23 +436,28 @@ export function sandboxViewerReducer(
   }
 }
 
-/** phaseLabel returns the concise human-readable status label for a phase. */
+/**
+ * phaseLabel returns the bar chip's word for a phase: the sandbox's
+ * lifecycle in one plain word. Control is an input mode of a running
+ * sandbox, so running_control reads Running too; its notice row and the
+ * Release control press say who holds the input.
+ */
 export function phaseLabel(phase: SandboxViewerPhase): string {
   switch (phase) {
     case 'dormant':
-      return 'Dormant'
+      return 'Stopped'
     case 'waiting_device':
-      return 'Waiting for Device'
+      return 'Waiting'
     case 'booting':
       return 'Booting'
     case 'running_watch':
       return 'Running'
     case 'running_control':
-      return 'Controlling'
+      return 'Running'
     case 'snapshotting':
-      return 'Snapshotting'
+      return 'Saving'
     case 'abi_mismatch':
-      return 'ABI Mismatch'
+      return 'ABI mismatch'
     case 'failed':
       return 'Failed'
   }

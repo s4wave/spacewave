@@ -104,6 +104,10 @@ const ViewerStatusDebug = debugPage(
   () => import('@s4wave/web/debug/ViewerStatusDebug.js'),
   'ViewerStatusDebug',
 )
+const SandboxViewerDebug = debugPage(
+  () => import('@s4wave/app/debug/sandbox/SandboxViewerDebug.js'),
+  'SandboxViewerDebug',
+)
 const PromBarDebug = debugPage(
   () => import('@s4wave/web/debug/ViewerBarSlotsDebug.js'),
   'PromBarDebug',
@@ -327,6 +331,12 @@ const debugRouteEntries = [
     element: <ViewerStatusDebug />,
   },
   {
+    path: '/debug/ui/sandbox',
+    title: 'Sandbox viewer',
+    description: 'Sandbox phases and views; add /dormant, /failed, /files...',
+    element: <SandboxViewerDebug />,
+  },
+  {
     path: '/debug/ui/viewer-float',
     title: 'Viewer floats',
     description: 'Floating viewer controls; add /hidden, /pointer, /focused...',
@@ -369,6 +379,9 @@ export const DebugRoutes = (
         {entry.element}
       </Route>
     ))}
+    <Route path="/debug/ui/sandbox/:state">
+      <SandboxViewerDebug />
+    </Route>
     <Route path="/debug/ui/file-list/:state">
       <FileListDebug />
     </Route>

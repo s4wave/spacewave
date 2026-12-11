@@ -515,6 +515,7 @@
     --sw-color-destructive: var(--color-destructive);
     --sw-color-destructive-foreground: var(--color-destructive-foreground);
     --sw-color-error: var(--color-error);
+    --sw-color-error-text: var(--color-error-text);
     --sw-color-border: var(--color-border);
     --sw-color-input: var(--color-input);
     --sw-color-ring: var(--color-ring);

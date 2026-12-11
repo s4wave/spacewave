@@ -16,6 +16,12 @@ afterEach(() => {
   cleanup()
 })
 
+// press finds a bar press or view by its accessible name. Outside a viewer
+// pane the bar folds presses by class only, so each stays in the DOM.
+function press(name: string): HTMLElement {
+  return screen.getByRole('button', { name })
+}
+
 const kvmDesktopFixture: SandboxFixtureMetadata = {
   name: 'Spacewave OS Desktop VM',
   backendId: 'kvm-qemu',
@@ -138,14 +144,14 @@ describe('SandboxViewerBody', () => {
 
     // Dormant with checkpoint shows Boot and Restore.
     expect(screen.getByTestId('sandbox-dormant-card')).toBeTruthy()
-    expect(screen.getByTestId('sandbox-action-boot')).toBeTruthy()
-    expect(screen.getByTestId('sandbox-action-restore')).toBeTruthy()
+    expect(press('Boot')).toBeTruthy()
+    expect(press('Restore')).toBeTruthy()
 
     // Click Boot -> booting -> Stop shown, Boot absent.
-    fireEvent.click(screen.getByTestId('sandbox-action-boot'))
+    fireEvent.click(press('Boot'))
     expect(screen.getByTestId('sandbox-progress-view')).toBeTruthy()
-    expect(screen.queryByTestId('sandbox-action-boot')).toBeNull()
-    expect(screen.getByTestId('sandbox-action-stop')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Boot' })).toBeNull()
+    expect(press('Stop')).toBeTruthy()
 
     // Running watch -> Take Control -> running_control -> Escape releases control.
     cleanup()
@@ -162,20 +168,20 @@ describe('SandboxViewerBody', () => {
         metadata={kvmDesktopFixture}
       />,
     )
-    fireEvent.click(screen.getByTestId('sandbox-action-take-control'))
+    fireEvent.click(press('Take control'))
     expect(screen.getByTestId('sandbox-control-banner')).toBeTruthy()
-    expect(screen.getByTestId('sandbox-action-release-control')).toBeTruthy()
+    expect(press('Release control')).toBeTruthy()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByTestId('sandbox-control-banner')).toBeNull()
-    expect(screen.getByTestId('sandbox-action-take-control')).toBeTruthy()
+    expect(press('Take control')).toBeTruthy()
 
     // Switch through Terminal, Files, and Checkpoints tabs.
-    fireEvent.click(screen.getByTestId('sandbox-tab-terminal'))
+    fireEvent.click(press('Terminal'))
     expect(screen.getByTestId('sandbox-terminal-panel')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('sandbox-tab-files'))
+    fireEvent.click(press('Files'))
     expect(screen.getByTestId('sandbox-files-panel')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('sandbox-tab-checkpoints'))
+    fireEvent.click(press('Checkpoints'))
     expect(screen.getByTestId('sandbox-checkpoints-panel')).toBeTruthy()
 
     // ABI mismatch prompt shows Disk-only cold boot and Cancel.
@@ -195,8 +201,8 @@ describe('SandboxViewerBody', () => {
       />,
     )
     expect(screen.getByTestId('sandbox-abi-mismatch-view')).toBeTruthy()
-    expect(screen.getByTestId('sandbox-action-cold-boot-disk')).toBeTruthy()
-    expect(screen.getByTestId('sandbox-action-cancel')).toBeTruthy()
+    expect(press('Boot from disk')).toBeTruthy()
+    expect(press('Cancel')).toBeTruthy()
 
     // Failed crash view retains last display frame and serial logs.
     const failedState = createInitialSandboxViewerState({
@@ -238,7 +244,7 @@ describe('SandboxViewerBody', () => {
       />,
     )
     expect(screen.getByTestId('sandbox-changed-elsewhere')).toBeTruthy()
-    expect(screen.getByText(/Browser wasivm display stage ready/)).toBeTruthy()
+    expect(screen.getByTestId('sandbox-screen-stage')).toBeTruthy()
 
     rerender(
       <SandboxViewerBody
@@ -252,7 +258,7 @@ describe('SandboxViewerBody', () => {
         onDismissChangedElsewhere={() => {}}
       />,
     )
-    expect(screen.getByText('Sandbox deleted')).toBeTruthy()
-    expect(screen.queryByTestId('sandbox-action-boot')).toBeNull()
+    expect(screen.getByText(/Another writer deleted this sandbox/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Boot' })).toBeNull()
   })
 })

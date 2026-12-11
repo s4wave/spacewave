@@ -54,6 +54,7 @@
 @custom-variant @pane-roomy (@container pane (width >= 28rem) and (height >= 20rem));
 @custom-variant @pane-xl (@container pane (width >= 36rem));
 @custom-variant @pane-2xl (@container pane (width >= 42rem));
+@custom-variant @pane-4xl (@container pane (width >= 56rem));
 @custom-variant @pane-low (@container pane (height < 12rem));
 @custom-variant @pane-cramped (@container pane (width < 20rem) or (height < 12rem));
 /* Shared two-axis pane thresholds reconciled with GLaDOS ViewerRoot. */
