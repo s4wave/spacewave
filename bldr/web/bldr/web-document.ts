@@ -198,6 +198,9 @@ class WebDocumentWebWorker {
   public ready = false
   public generationState = WebWorkerGenerationState.WORKER_CREATED
   public failureReason?: string
+  // createRequest is the runtime request that created this worker, kept so the
+  // document can recreate the same worker ID and generation in place.
+  public createRequest?: CreateWebWorkerRequest
   private closed = false
 
   public get isShared() {
@@ -1630,6 +1633,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       detect,
       readRuntimeWasmEnv(),
     )
+    worker.createRequest = request
     this.webWorkers[request.id] = worker
     this.notifyResumeReadyClient(worker.port)
 
@@ -2092,6 +2096,7 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
         this.taskEnsureWebRuntimeConnAfterStartGate()
         return
       }
+      const controllerReplaced = boundController !== undefined
       boundController = controller
       attachSwMessageListener()
       this.initServiceWorkerPort(controller)
@@ -2107,6 +2112,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       controller.postMessage({ crossTab: 'hello' })
       controller.postMessage({ bldrSyncManifest: true })
       this.requestPinnedBootSnapshot(controller)
+      if (controllerReplaced) {
+        this.recreateUnreadyDedicatedWorkers()
+      }
     }
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       const controller = navigator.serviceWorker.controller
@@ -2228,6 +2236,41 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
       console.log(`WebDocument: removed web view with id ${webViewId}`)
       delete this.webViews[webViewId]
       this.notifyWebViewUpdated(webViewId, undefined)
+    }
+  }
+
+  // recreateUnreadyDedicatedWorkers replaces each dedicated worker that has not
+  // finished startup after the ServiceWorker controller changes. A
+  // DedicatedWorker keeps the controller it was created under, and Chromium can
+  // leave the module load of a worker created just before the outgoing
+  // controller retires pending forever with no error event; the 0.57.34 format
+  // upgrade reload hung spacewave-core this way until the 3 minute plugin
+  // startup budget expired. The replacement reuses the runtime's request, so
+  // the worker ID and generation are unchanged and the runtime's ready wait
+  // continues on the same attempt. Ready workers finished loading and keep
+  // running. SharedWorkers outlive this document and are left alone. Cost: one
+  // extra worker start per unready worker per controller change, which happens
+  // only on a ServiceWorker update.
+  private recreateUnreadyDedicatedWorkers() {
+    for (const worker of Object.values(this.webWorkers)) {
+      const request = worker.createRequest
+      if (worker.ready || worker.isShared || !request) {
+        continue
+      }
+      markStartupBoundary('worker.controller-change-recreate', {
+        source: 'browser',
+        documentId: this.webDocumentUuid,
+        runtimeId: this.webRuntimeId,
+        workerId: worker.id,
+        plugin: worker.plugin,
+        generationState: worker.generationState,
+      })
+      this.createWebWorker(request).catch((err: unknown) => {
+        console.warn(
+          `WebDocument: recreate worker ${worker.id} after controller change failed`,
+          err,
+        )
+      })
     }
   }
 

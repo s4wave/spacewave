@@ -1591,6 +1591,65 @@ describe('WebDocument plugin generation state', () => {
     expect(workers[0].terminate).toHaveBeenCalledOnce()
   })
 
+  // A dedicated worker created just before a ServiceWorker controller change
+  // loads its wrapper through the outgoing controller and can hang forever
+  // without an error event, as the 0.57.34 format upgrade reload showed.
+  it('recreates unready dedicated workers when the controller changes', async () => {
+    installSessionStorage()
+    const workers = installFakeDedicatedWorker()
+    const controllerChangeListeners: Array<(ev: Event) => void> = []
+    const firstSw = { postMessage: vi.fn() } as unknown as ServiceWorker
+    const secondSw = { postMessage: vi.fn() } as unknown as ServiceWorker
+    const serviceWorker = {
+      controller: firstSw,
+      addEventListener: vi.fn((type: string, listener: EventListener) => {
+        if (type === 'controllerchange') {
+          controllerChangeListeners.push(listener as (ev: Event) => void)
+        }
+      }),
+      register: vi.fn(),
+    }
+    vi.stubGlobal('navigator', { serviceWorker })
+    const doc = buildTestWebDocument()
+    const wb: TestWorkbox = {
+      register: vi.fn().mockResolvedValue({
+        scope: 'https://example.test/',
+      } as ServiceWorkerRegistration),
+      update: vi.fn().mockResolvedValue(undefined),
+      controlling: Promise.resolve(firstSw),
+    }
+    await doc.initServiceWorker(wb, '/sw.mjs')
+
+    await WebDocument.prototype.createWebWorker.call(doc, {
+      id: 'stuck',
+      generation: 'exec/1',
+      path: '/b/pd/core/core.mjs',
+      initData: new Uint8Array([1]),
+      workerMode: WebWorkerMode.WORKER_MODE_DEDICATED,
+    })
+    await WebDocument.prototype.createWebWorker.call(doc, {
+      id: 'running',
+      path: '/b/pd/web/web.mjs',
+      initData: new Uint8Array([2]),
+      workerMode: WebWorkerMode.WORKER_MODE_DEDICATED,
+    })
+    doc.onWebWorkerMessage('running', {
+      data: { from: 'running', ready: true },
+    } as MessageEvent)
+    expect(workers).toHaveLength(2)
+
+    serviceWorker.controller = secondSw
+    controllerChangeListeners[0](new Event('controllerchange'))
+
+    await vi.waitFor(() => {
+      expect(workers).toHaveLength(3)
+    })
+    expect(workers[0].terminate).toHaveBeenCalledOnce()
+    expect(workers[1].terminate).not.toHaveBeenCalled()
+    expect(workers[2].url).toBe(workers[0].url)
+    expect(doc.webWorkers.stuck?.generation).toBe('exec/1')
+  })
+
   it('opens and terminates OPFS bridge workers with the requester lifecycle', async () => {
     const workers = installFakeDedicatedWorker()
     const requesterPort = {
