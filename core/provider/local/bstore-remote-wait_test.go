@@ -236,12 +236,16 @@ func TestVolumeWatchRemovedFeedsObserveRemoved(t *testing.T) {
 	cleaned := recordingCleanedBackend{observed: obs}
 
 	// Register the watch and run the cleaner, mirroring bstoreTracker.runRemote.
+	// done receives only after the deferred unsubscribe has run, so reading
+	// w.fn after <-done is ordered behind it.
 	done := make(chan error, 1)
 	ready := make(chan struct{})
 	go func() {
-		defer w.WatchRemoved(cleaned.ObserveRemoved)()
-		close(ready)
-		done <- cleaned.RunCleaner(ctx, nil)
+		done <- func() error {
+			defer w.WatchRemoved(cleaned.ObserveRemoved)()
+			close(ready)
+			return cleaned.RunCleaner(ctx, nil)
+		}()
 	}()
 	<-ready
 
