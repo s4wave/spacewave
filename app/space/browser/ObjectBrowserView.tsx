@@ -159,7 +159,7 @@ function BrowserBar({
   }
 
   return (
-    <div className="border-foreground/8 flex shrink-0 items-center border-b">
+    <div className="flex shrink-0 items-center">
       {shown.has('back') ? (
         <button
           type="button"
