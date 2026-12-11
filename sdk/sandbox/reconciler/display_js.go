@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
 
@@ -15,6 +16,8 @@ func startVirtualDisplayController(
 	_ context.Context,
 	_ *logrus.Entry,
 	_ bus.Bus,
+	_ peer.ID,
+	_ string,
 	_ *display_virtual.SessionRegistry,
 	_ string,
 ) (string, func(), error) {

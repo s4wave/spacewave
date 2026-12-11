@@ -91,10 +91,12 @@ type Reconciler struct {
 	// displayAttachInterval is the backoff between GuestBridge dial attempts.
 	displayAttachInterval time.Duration
 
-	// mtx guards deviceKey and active.
+	// mtx guards deviceKey, spaceID, and active.
 	mtx sync.Mutex
 	// deviceKey is the Device object key hosting this Worker.
 	deviceKey string
+	// spaceID is the Space shared object ID owning this Worker.
+	spaceID string
 	// active maps spacewave/sandbox object keys to live managed instances.
 	active map[string]*managedSandbox
 }
@@ -134,6 +136,21 @@ func (r *Reconciler) SetDeviceKey(deviceKey string) {
 	r.mtx.Lock()
 	r.deviceKey = deviceKey
 	r.mtx.Unlock()
+}
+
+// SetSpaceID sets the Space shared object ID used to admit Space readers to
+// published virtual displays.
+func (r *Reconciler) SetSpaceID(spaceID string) {
+	r.mtx.Lock()
+	r.spaceID = spaceID
+	r.mtx.Unlock()
+}
+
+// currentSpaceID returns the bound Space shared object ID.
+func (r *Reconciler) currentSpaceID() string {
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+	return r.spaceID
 }
 
 // currentDeviceKey returns the current hosting Device object key.
@@ -437,7 +454,7 @@ func (r *Reconciler) attachDisplay(
 	// capability ID so stop/boot and restore preserve the linked Display object.
 	capID := "sandbox-display-" + sanitizeSandboxRuntimeID(objKey, 0)
 	r.virtualSessions.Register(capID, sess.DisplaySession)
-	protocolID, ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.virtualSessions, capID)
+	protocolID, ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), r.virtualSessions, capID)
 	if err != nil {
 		r.virtualSessions.Unregister(capID)
 		r.le.WithError(err).WithField("sandbox", objKey).Warn("start virtual display controller failed")

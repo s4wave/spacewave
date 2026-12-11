@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	space_exec "github.com/s4wave/spacewave/core/forge/exec"
+	core_space "github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
 	cluster_controller "github.com/s4wave/spacewave/forge/cluster/controller"
 	exec_controller "github.com/s4wave/spacewave/forge/execution/controller"
@@ -358,6 +359,9 @@ func (r *forgeWorkerResource) Execute(
 	// Start the kept spacewave/sandbox reconciler beside WorkerController so
 	// SandboxViewer Boot, Snapshot, Restore, and Stop ops drive host runtimes.
 	reconciler := sandbox_reconciler.New(le, r.b, r.engine, r.ws, r.peerID, r.objectKey, deviceKey, r.sandboxRegistry, r.sandboxConsent)
+	if ref, ok := core_space.SharedObjectRefFromEngineId(r.engineID); ok {
+		reconciler.SetSpaceID(ref.GetBlockStoreId())
+	}
 	reconcileCtx, cancelReconcile := context.WithCancel(ctx)
 	reconcileDone := make(chan struct{})
 	go func() {
