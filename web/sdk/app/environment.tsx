@@ -16,6 +16,38 @@ export interface AppNavigation {
   getAppNavigationGeneration(): number
   setAppPath(path: string, params?: Record<string, string>): void
   subscribe(listener: () => void): () => void
+  // history traverses the document's session history. Only the window's own
+  // environment has one: an embedded app's memory navigation keeps no stack,
+  // and its host owns the window's history.
+  history?: AppHistory
+}
+
+// AppHistory moves through the window's session history, as the browser's
+// back and forward buttons do. Availability reads report true when the
+// runtime cannot tell, since a traversal past either end does nothing.
+export interface AppHistory {
+  canGoBack(): boolean
+  canGoForward(): boolean
+  back(): void
+  forward(): void
+}
+
+// WindowNavigation is the part of the Navigation API the history reads use.
+// Chromium (Electron) and WebKit (Saucer's WKWebView) provide it.
+interface WindowNavigation {
+  canGoBack: boolean
+  canGoForward: boolean
+}
+
+function windowNavigation(): WindowNavigation | undefined {
+  return (window as Window & { navigation?: WindowNavigation }).navigation
+}
+
+const windowHistory: AppHistory = {
+  canGoBack: () => windowNavigation()?.canGoBack ?? true,
+  canGoForward: () => windowNavigation()?.canGoForward ?? true,
+  back: () => window.history.back(),
+  forward: () => window.history.forward(),
 }
 
 // AppEnvironment owns browser state for one mounted application. Backend
@@ -98,7 +130,10 @@ export function createAppEnvironment(id: string, path = '/'): AppEnvironment {
       getAppNavigation: () => current,
       getAppNavigationGeneration: () => generation,
       setAppPath: (nextPath, params = current.params) => {
-        const next = { path: normalizeAppPath(nextPath), params: { ...params } }
+        const next = {
+          path: normalizeAppPath(nextPath),
+          params: { ...params },
+        }
         if (JSON.stringify(next) === JSON.stringify(current)) return
         current = next
         generation++
@@ -135,6 +170,7 @@ const browserEnvironment: AppEnvironment = {
     getAppNavigation,
     getAppNavigationGeneration,
     setAppPath,
+    history: windowHistory,
     subscribe: (listener) => {
       window.addEventListener('hashchange', listener)
       window.addEventListener('popstate', listener)

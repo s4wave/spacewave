@@ -77,9 +77,33 @@ import {
 } from './shell-grid-utils.js'
 import { buildShellExternalDrag } from './shell-app-drag.js'
 import { openShellTabInNewTab } from './shell-popout.js'
+import { ShellHistoryButtons } from './ShellHistoryButtons.js'
 
 function isTabNode(node: { getType(): string } | undefined): node is TabNode {
   return node?.getType() === 'tab'
+}
+
+// isTopRightTabSet reports whether node is the top-right tabset, whose strip
+// ends at the window's top-right corner and holds the history buttons. Before
+// the first layout every rect is empty, so the last tabset visited wins.
+function isTopRightTabSet(
+  model: Model,
+  node: TabSetNode | BorderNode,
+): boolean {
+  let best: TabSetNode | undefined
+  model.visitNodes((n) => {
+    if (n.getType() !== 'tabset') return
+    const r = n.getRect()
+    const b = best?.getRect()
+    if (
+      !b ||
+      r.y < b.y - 2 ||
+      (r.y <= b.y + 2 && r.getRight() >= b.getRight())
+    ) {
+      best = n as TabSetNode
+    }
+  })
+  return best === node
 }
 
 // MENU_COLLAPSE_WIDTH is the top-left tabset width below which the menu bar
@@ -922,8 +946,18 @@ function ShellTabStripInner({
           <LuExternalLink className="size-2.5" />
         </button>,
       )
+      if (!isPhoneShell && isTopRightTabSet(model, node)) {
+        renderValues.buttons.push(<ShellHistoryButtons key="history" />)
+      }
     },
-    [handleCloseTab, handleNewTab, handlePopoutTab, isPhoneShell, tabs.length],
+    [
+      handleCloseTab,
+      handleNewTab,
+      handlePopoutTab,
+      isPhoneShell,
+      model,
+      tabs.length,
+    ],
   )
 
   // Reference the menu bar to measure its width

@@ -1,0 +1,18 @@
+---
+title: "Desktop shell: back and forward"
+---
+stateDiagram-v2
+  s0: Both arrows enabled (history ends unknown)
+  s1: Both arrows disabled
+  s2: Back enabled
+  s3: Forward enabled
+  s4: Back and Forward enabled
+  [*] --> s0
+  [*] --> s1
+  s1 --> s2: the person opens something
+  s2 --> s3: the person presses Back
+  s3 --> s2: the person presses Forward or the person opens something
+  s2 --> s4: the person presses Back
+  s4 --> s2: the person presses Forward or the person opens something
+  s4 --> s3: the person presses Back
+  s3 --> s4: the person presses Forward

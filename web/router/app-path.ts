@@ -164,16 +164,11 @@ export function setAppPath(
   // replaceState fires neither hashchange nor popstate, so the move is
   // observed here rather than left to the listeners.
   trackNavigationGeneration()
-  if (window.location.search) {
-    window.history.replaceState(
-      {},
-      '',
-      `${window.location.pathname}${window.location.search}#${nextHash}`,
-    )
-    observeNavigation()
-    return
-  }
-  if (window.location.pathname !== '/') {
+  // A document with a query, such as a desktop window's
+  // ?webDocumentId=, keeps its pathname and query so a reload reopens the
+  // same window document. Its hash write pushes a history entry like the
+  // root route below, which the desktop back and forward buttons walk.
+  if (window.location.pathname !== '/' && !window.location.search) {
     window.history.replaceState({}, '', `/#${nextHash}`)
     observeNavigation()
     return

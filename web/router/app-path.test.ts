@@ -82,11 +82,14 @@ describe('app path helpers', () => {
       '/index.html?webDocumentId=electron-route-1',
     )
 
+    const length = window.history.length
     setAppPath('/u/1')
 
     expect(window.location.pathname).toBe('/index.html')
     expect(window.location.search).toBe('?webDocumentId=electron-route-1')
     expect(window.location.hash).toBe('#/u/1')
+    // Each desktop navigation is a history entry the back button can walk.
+    expect(window.history.length).toBe(length + 1)
   })
 
   it('sets app paths as hash routes from root', () => {
