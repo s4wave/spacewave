@@ -17,7 +17,16 @@ import type { CloudProviderConfig } from '@s4wave/sdk/provider/spacewave/spacewa
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/web/urls.js'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { AuthProgressCard } from '@s4wave/web/ui/credential/AuthProgressCard.js'
+import { PasswordSignInProgress } from '@s4wave/web/ui/credential/PasswordSignInProgress.js'
+import {
+  isSignInActive,
+  type SignInProgress,
+  type SignInProgressReporter,
+} from '@s4wave/web/ui/credential/sign-in-progress.js'
+import {
+  usePasswordSignInProgress,
+  type PasswordSignInAttempt,
+} from '@s4wave/web/ui/credential/usePasswordSignInProgress.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Tooltip,
@@ -52,6 +61,8 @@ export type LoginResult =
   | { type: 'new_account' }
   | { type: 'error'; errorCode: string }
 
+export type { SignInProgressReporter }
+
 // LoginMode tracks whether the form is in login or account creation mode.
 type LoginMode = 'login' | 'confirm_create'
 
@@ -78,15 +89,22 @@ interface LoginFormProps extends React.ComponentPropsWithoutRef<'div'> {
   initialUsername?: string
   cloudProviderConfig?: CloudProviderConfig | null
   onContinueWithoutAccount?: () => void | Promise<void>
+  // onLoginWithPassword logs in with a password. reportProgress reports the
+  // phases after key derivation that the caller can observe.
   onLoginWithPassword?: (
     username: string,
     password: string,
     turnstileToken: string,
+    reportProgress: SignInProgressReporter,
   ) => Promise<LoginResult>
+  // onCreateAccountWithPassword creates an account with a password.
+  // reportProgress reports the phases after key derivation that the caller
+  // can observe.
   onCreateAccountWithPassword?: (
     username: string,
     password: string,
     turnstileToken: string,
+    reportProgress: SignInProgressReporter,
   ) => Promise<{ sessionIndex: number }>
   onLoginWithPem?: (pemPrivateKey: Uint8Array) => Promise<{
     sessionIndex: number
@@ -738,29 +756,19 @@ function LoginNotices({
   )
 }
 
-const creatingSteps = [
-  'Creating secure account keys',
-  'Protecting your account credentials',
-  'Opening your first session',
-]
-
-const signingInSteps = [
-  'Checking your credentials',
-  'Unlocking your account key',
-  'Opening your session',
-]
-
-// PasswordSubmit renders the password submit button and, while the password
-// submit runs, the progress card.
+// PasswordSubmit renders the password submit button and, while a password
+// attempt runs, its live progress card.
 function PasswordSubmit({
   busy,
   disabled,
   creatingAccount,
+  progress,
   onSubmit,
 }: {
   busy: boolean
   disabled: boolean
   creatingAccount: boolean
+  progress: SignInProgress
   onSubmit: () => void
 }) {
   let label = 'Continue with password'
@@ -788,16 +796,8 @@ function PasswordSubmit({
         <span className="text-foreground text-sm">{label}</span>
       </button>
 
-      {busy && (
-        <AuthProgressCard
-          title={
-            creatingAccount
-              ? 'Creating your secure account'
-              : 'Signing in securely'
-          }
-          detail="Spacewave is securing your account on this device. This can take a moment."
-          steps={creatingAccount ? creatingSteps : signingInSteps}
-        />
+      {isSignInActive(progress) && (
+        <PasswordSignInProgress key={progress.attempt} progress={progress} />
       )}
     </>
   )
@@ -1019,39 +1019,71 @@ function applyLoginResult(
   }
 }
 
-// submitPassword creates the account or logs in, and routes the outcome.
+// submitPassword creates the account or logs in, drives the attempt's
+// progress, and routes the outcome. It reports the completing phase before it
+// opens a new session and fails the attempt on an error result.
 async function submitPassword(
   creatingAccount: boolean,
-  credentials: { username: string; password: string; token: string },
+  credentials: {
+    username: string
+    password: string
+    getToken: () => Promise<string>
+  },
   handlers: Pick<
     LoginFormProps,
     | 'onLoginWithPassword'
     | 'onCreateAccountWithPassword'
     | 'onNavigateToSession'
   >,
-  actions: { confirmCreate: () => void; fail: (message: string) => void },
+  attempt: PasswordSignInAttempt,
+  outcomes: { confirmCreate: () => void; fail: (message: string) => void },
 ) {
-  const { username, password, token } = credentials
+  const { username, password, getToken } = credentials
   const {
     onLoginWithPassword,
     onCreateAccountWithPassword,
     onNavigateToSession,
   } = handlers
+  const reportProgress = attempt.report
+
+  // Take the verification token, then enter key derivation, which the
+  // provider runs before it contacts the cloud.
+  const token = await getToken()
+  attempt.start(creatingAccount ? 'create' : 'login')
+
+  // Create the account and open its first session.
   if (creatingAccount) {
     const result = await onCreateAccountWithPassword?.(
       username,
       password,
       token,
+      reportProgress,
     )
-    if (result) onNavigateToSession?.(result.sessionIndex, true)
+    if (result) {
+      reportProgress('completing')
+      onNavigateToSession?.(result.sessionIndex, true)
+    }
     return
   }
 
-  const result = await onLoginWithPassword?.(username, password, token)
+  // Log in and route the result to the session, account creation, or error.
+  const result = await onLoginWithPassword?.(
+    username,
+    password,
+    token,
+    reportProgress,
+  )
   if (result) {
     applyLoginResult(result, {
-      navigate: (sessionIndex) => onNavigateToSession?.(sessionIndex, false),
-      ...actions,
+      navigate: (sessionIndex) => {
+        reportProgress('completing')
+        onNavigateToSession?.(sessionIndex, false)
+      },
+      confirmCreate: outcomes.confirmCreate,
+      fail: (message) => {
+        attempt.fail()
+        outcomes.fail(message)
+      },
     })
   }
 }
@@ -1097,6 +1129,25 @@ function readBackupKey(
   reader.readAsArrayBuffer(file)
 }
 
+// useRateLimitRetry runs the password submit again once the rate limit
+// countdown ends and no sign-in is running, if a rate limited submit left a
+// retry pending.
+function useRateLimitRetry(
+  rateLimit: ReturnType<typeof useRateLimitCountdown>,
+  busy: boolean,
+  submit: () => Promise<void>,
+) {
+  const retry = useEffectEvent(() => {
+    void submit()
+  })
+  const { countdown, consumeRetry } = rateLimit
+  useEffect(() => {
+    if (countdown !== 0 || busy || !consumeRetry()) return
+    const id = setTimeout(retry, 0)
+    return () => clearTimeout(id)
+  }, [busy, countdown, consumeRetry])
+}
+
 // LoginForm renders a unified authentication screen with username+password
 // fields and a "Continue with password" button that handles both new account
 // creation and login to existing accounts.
@@ -1125,6 +1176,11 @@ export function LoginForm({
   const [mode, setMode] = useState<LoginMode>('login')
   const [agreed, setAgreed] = useState(false)
   const [browserAuthRequired, setBrowserAuthRequired] = useState(false)
+  const {
+    progress: signInProgress,
+    begin: beginSignIn,
+    dismiss: dismissSignIn,
+  } = usePasswordSignInProgress()
   const turnstileRef = useRef<TurnstileInstance>(null)
   const {
     turnstileSiteKey,
@@ -1234,23 +1290,30 @@ export function LoginForm({
       return
     }
 
+    // Lock the form and number this attempt so late reports of an earlier
+    // attempt cannot move its progress card.
     setError(null)
     setLoading('password')
+    const attempt = beginSignIn()
+
+    // Run the request and show a thrown failure on the form.
     try {
-      const token = await getTurnstileToken()
       await submitPassword(
         creatingAccount,
-        { username, password, token },
+        { username, password, getToken: getTurnstileToken },
         {
           onLoginWithPassword,
           onCreateAccountWithPassword,
           onNavigateToSession,
         },
+        attempt,
         { confirmCreate: () => setMode('confirm_create'), fail: setError },
       )
     } catch (err) {
+      attempt.fail()
       handleAuthError(err)
     } finally {
+      attempt.finish()
       setLoading(null)
     }
   }, [
@@ -1264,6 +1327,7 @@ export function LoginForm({
     username,
     password,
     setLoading,
+    beginSignIn,
   ])
 
   const handleKeyDown = useCallback(
@@ -1274,22 +1338,17 @@ export function LoginForm({
     },
     [handleContinueWithPassword, loading],
   )
-  const continueWithPassword = useEffectEvent(() => {
-    void handleContinueWithPassword()
-  })
+  const rateLimitCountdown = rateLimit.countdown
+  useRateLimitRetry(rateLimit, loading !== null, handleContinueWithPassword)
 
-  // Retry the password submit once the rate limit ends.
-  const { countdown: rateLimitCountdown, consumeRetry } = rateLimit
-  useEffect(() => {
-    if (rateLimitCountdown !== 0 || loading !== null || !consumeRetry()) return
-    const id = setTimeout(continueWithPassword, 0)
-    return () => clearTimeout(id)
-  }, [loading, rateLimitCountdown, consumeRetry])
-
-  const edit = useCallback((set: (value: string) => void, value: string) => {
-    set(value)
-    setError(null)
-  }, [])
+  const edit = useCallback(
+    (set: (value: string) => void, value: string) => {
+      set(value)
+      setError(null)
+      dismissSignIn()
+    },
+    [dismissSignIn],
+  )
   const returnToLogin = () => {
     setMode('login')
     edit(setConfirm, '')
@@ -1340,6 +1399,7 @@ export function LoginForm({
               rateLimitCountdown,
             )}
             creatingAccount={creatingAccount}
+            progress={signInProgress}
             onSubmit={() => void handleContinueWithPassword()}
           />
 

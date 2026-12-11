@@ -80,6 +80,8 @@ import "embed"
 //go:embed ui/SegmentedControl.tsx ui/SettingsSection.tsx ui/StatsBar.tsx ui/StatusList.tsx ui/Window.tsx ui/badge.tsx ui/button-group.tsx ui/button.tsx
 //go:embed ui/card.tsx ui/code-block.tsx ui/collapsible.tsx ui/command.tsx ui/credential/AuthProgressCard.tsx ui/credential/CredentialProofInput.tsx
 //go:embed ui/credential/auth-utils.ts ui/credential/useCredentialProof.ts ui/dialog.tsx ui/input.tsx
+//go:embed ui/credential/PasswordSignInProgress.tsx ui/credential/sign-in-progress.ts
+//go:embed ui/credential/useElapsedSeconds.ts ui/credential/usePasswordSignInProgress.ts
 //go:embed ui/label.tsx ui/list/List.tsx ui/list/ListItem.tsx ui/list/ListRow.tsx ui/list/ListState.tsx
 //go:embed ui/list/focus.ts
 //go:embed ui/list/index.ts ui/loading/LoadingCard.tsx ui/loading/LoadingInline.tsx ui/loading/LoadingScreen.tsx
