@@ -87,6 +87,13 @@ func build20DroneTimeline(durationNs uint64) *s4wave_timeline.Timeline {
 	}
 }
 
+// flightWait bounds waits for the swarm to reach a flight state before or
+// after a safety check, not the check itself. Climbing back to Y=3.5 m takes
+// about 0.78 s of simulated time at the 5 m/s bound, and the simulation
+// advances one fixed 10 ms step per ticker tick, so dropped ticks under -race
+// slow it against the wall clock. The 250 ms safe-land bounds stay exact.
+const flightWait = 10 * time.Second
+
 // waitUntil waits until cond returns true or deadline expires.
 func waitUntil(t *testing.T, timeout time.Duration, cond func() bool, desc string) time.Duration {
 	// Check condition on a short 5 ms ticker until timeout.
@@ -210,7 +217,7 @@ func TestDroneSim20DroneSwarmFliesValidTimelineAndReplays(t *testing.T) {
 		assert.NilError(t, err)
 		time.Sleep(35 * time.Millisecond)
 	}
-	waitUntil(t, time.Second, func() bool {
+	waitUntil(t, flightWait, func() bool {
 		// Confirm all 20 drones reached cruise altitude >= 3.5 m.
 		for _, d := range swarm.Drones() {
 			if d.Position().Y < 3.5 {
@@ -308,10 +315,12 @@ func TestDroneSimSafeLandWithin250msOnEStopAndDisconnectAndRecovery(t *testing.T
 	go func() {
 		_ = s4wave_timeline_runner.ServeClockSyncStream(ctx1, server1, run, nil)
 	}()
+	sub1Done := make(chan struct{})
 	go func() {
+		defer close(sub1Done)
 		_ = swarm.RunClockSubscription(ctx1, client1, 10*time.Millisecond)
 	}()
-	waitUntil(t, time.Second, func() bool {
+	waitUntil(t, flightWait, func() bool {
 		// Wait for all 20 drones to climb above 3.5 m.
 		for _, d := range swarm.Drones() {
 			if d.Position().Y < 3.5 {
@@ -334,18 +343,24 @@ func TestDroneSimSafeLandWithin250msOnEStopAndDisconnectAndRecovery(t *testing.T
 		assert.Assert(t, errors.Is(swarm.ClearAllEStop(), s4wave_timeline_safety.ErrInterlockNotSafeToClear))
 	}
 
-	// Wait for all 20 drones to land safely and clear latched ESTOP.
-	waitUntil(t, 2*time.Second, swarm.AllSafeToClear, "all 20 drones safely landed after E-Stop")
+	// Wait for all 20 drones to land safely, then end the first subscription
+	// before recovering. A live probe that still sees the runner in ESTOP
+	// latches every drone again, and a probe that sees it RUNNING arms the
+	// drones, whose watchdogs then trip in the reconnect gap. Closing client1
+	// fails any probe still blocked on the pipe.
+	waitUntil(t, flightWait, swarm.AllSafeToClear, "all 20 drones safely landed after E-Stop")
+	cancel1()
+	_ = client1.Close()
+	<-sub1Done
+	assert.NilError(t, run.ResetEStop())
 	assert.NilError(t, swarm.ClearAllEStop())
 	assert.Assert(t, !swarm.AllEStopLatched())
 
-	// Reset runner, re-arm, and advance to resume flight cleanly.
-	assert.NilError(t, run.ResetEStop())
+	// Re-arm the runner and advance so the next subscription resumes flight.
 	assert.NilError(t, run.Arm())
 	assert.NilError(t, run.Start())
 	_, err = run.Advance(2_000_000_000)
 	assert.NilError(t, err)
-	cancel1()
 
 	// Part B: Reconnect, climb back to Y=4m, then simulate timeline-runner disconnect.
 	ctx2, cancel2 := context.WithCancel(t.Context())
@@ -358,7 +373,7 @@ func TestDroneSimSafeLandWithin250msOnEStopAndDisconnectAndRecovery(t *testing.T
 	go func() {
 		_ = swarm.RunClockSubscription(ctx2, client2, 10*time.Millisecond)
 	}()
-	waitUntil(t, time.Second, func() bool {
+	waitUntil(t, flightWait, func() bool {
 		// Wait for all 20 drones to climb back above 3.5 m.
 		for _, d := range swarm.Drones() {
 			if d.Position().Y < 3.5 {
@@ -377,7 +392,7 @@ func TestDroneSimSafeLandWithin250msOnEStopAndDisconnectAndRecovery(t *testing.T
 
 	// Verify latched refusal until landed, then clean clear and trajectory replay.
 	assert.Assert(t, errors.Is(swarm.Drones()[19].Interlock.Arm(), s4wave_timeline_safety.ErrInterlockEStopLatched))
-	waitUntil(t, 2*time.Second, swarm.AllSafeToClear, "all 20 drones safely landed after disconnect")
+	waitUntil(t, flightWait, swarm.AllSafeToClear, "all 20 drones safely landed after disconnect")
 	assert.NilError(t, swarm.ClearAllEStop())
 	cancel2()
 	var replayCount int

@@ -622,6 +622,12 @@ func (s *Swarm) runClockProbeLoop(ctx context.Context, rw io.ReadWriter, probeIn
 		if err != nil {
 			return false
 		}
+
+		// Drop a sample that completes after cancellation so an ended
+		// subscription cannot latch or arm drones a newer one now owns.
+		if ctx.Err() != nil {
+			return false
+		}
 		_ = s.ApplyClockSample(sample)
 		return true
 	}
