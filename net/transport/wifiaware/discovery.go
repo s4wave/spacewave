@@ -123,11 +123,9 @@ func (c *DiscoveryController) Execute(ctx context.Context) error {
 	// Start bounded dial workers that open NAN data paths and dial QUIC.
 	var wg sync.WaitGroup
 	for range dialWorkers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			c.runDialWorker(ctx)
-		}()
+		})
 	}
 	defer wg.Wait()
 

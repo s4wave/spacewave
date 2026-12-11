@@ -4,6 +4,7 @@ package block_store_s3
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -175,8 +176,8 @@ func (s *PackStore) walkStructureSubtrees(
 	maxBlocks := int(writer.DefaultMaxBlocksPerPack)
 	visited := make(map[string]struct{}, len(roots))
 	stack := make([]*block.BlockRef, 0, len(roots))
-	for i := len(roots) - 1; i >= 0; i-- {
-		stack = append(stack, roots[i])
+	for _, root := range slices.Backward(roots) {
+		stack = append(stack, root)
 	}
 
 	// Traverse depth-first, recording only non-leaf structure blocks.
@@ -198,9 +199,9 @@ func (s *PackStore) walkStructureSubtrees(
 			continue
 		}
 		out = append(out, ref)
-		for i := len(kids) - 1; i >= 0; i-- {
-			if _, seen := visited[kids[i].MarshalString()]; !seen {
-				stack = append(stack, kids[i])
+		for _, kid := range slices.Backward(kids) {
+			if _, seen := visited[kid.MarshalString()]; !seen {
+				stack = append(stack, kid)
 			}
 		}
 	}

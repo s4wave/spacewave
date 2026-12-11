@@ -104,22 +104,13 @@ func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
 
 	// Back off bitrate and FPS on dropped frames or high viewer wait; ramp back smoothly when healthy.
 	if ack.GetDropped() || ack.GetViewerWaitUs() >= highViewerWaitUs {
-		nextBitrate := (p.targetBitrateKbps * 3) / 4
-		if nextBitrate < minTargetBitrateKbps {
-			nextBitrate = minTargetBitrateKbps
-		}
+		nextBitrate := max((p.targetBitrateKbps*3)/4, minTargetBitrateKbps)
 		p.targetBitrateKbps = nextBitrate
 		if p.targetFPS > 15 {
 			p.targetFPS = max(15, (p.targetFPS*3)/4)
 		}
 	} else if ack.GetViewerWaitUs() <= lowViewerWaitUs {
-		nextBitrate := p.targetBitrateKbps + max(250, p.baseBitrateKbps/16)
-		if nextBitrate > p.baseBitrateKbps {
-			nextBitrate = p.baseBitrateKbps
-		}
-		if nextBitrate > maxTargetBitrateKbps {
-			nextBitrate = maxTargetBitrateKbps
-		}
+		nextBitrate := min(min(p.targetBitrateKbps+max(250, p.baseBitrateKbps/16), p.baseBitrateKbps), maxTargetBitrateKbps)
 		p.targetBitrateKbps = nextBitrate
 		if p.targetFPS < p.baseFPS {
 			p.targetFPS = min(p.baseFPS, p.targetFPS+5)

@@ -17,8 +17,7 @@ import (
 // settled state is saved and listed.
 func TestSpaceBackupRunJoinsAndSettles(t *testing.T) {
 	// Scope the account's lifecycle to the test.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Build an account whose one backup runs a pass the test releases.
 	release := make(chan struct{})

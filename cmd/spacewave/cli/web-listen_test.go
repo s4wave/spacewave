@@ -3,7 +3,6 @@
 package spacewave_cli
 
 import (
-	"context"
 	"net/http"
 	"testing"
 
@@ -24,8 +23,7 @@ func TestWebBridgeLoopbackAndSecurityGuards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewWebBridge: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	if err := bridge.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

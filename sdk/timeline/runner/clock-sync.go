@@ -73,10 +73,7 @@ func ComputeClockSyncSample(req *ClockSyncRequest, resp *ClockSyncResponse, t4 i
 	}
 
 	// Compute RTT excluding server residence time and midpoint clock offset.
-	rtt := (t4 - t1) - (t3 - t2)
-	if rtt < 0 {
-		rtt = 0
-	}
+	rtt := max((t4-t1)-(t3-t2), 0)
 	offset := ((t2 - t1) + (t3 - t4)) / 2
 	return ClockSyncSample{
 		Seq:              resp.GetSeq(),

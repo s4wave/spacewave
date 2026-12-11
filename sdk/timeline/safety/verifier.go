@@ -101,10 +101,7 @@ func (r *VerificationReport) Summary() string {
 	}
 
 	// Join up to the first five violation messages for readability.
-	limit := len(r.Violations)
-	if limit > 5 {
-		limit = 5
-	}
+	limit := min(len(r.Violations), 5)
 	parts := make([]string, 0, limit)
 	for i := range limit {
 		parts = append(parts, r.Violations[i].Message)
@@ -565,7 +562,7 @@ func checkKinematics(
 // checkInterAgentSeparation verifies pairwise Euclidean distance across all
 // active spatial tracks at timeNs.
 func checkInterAgentSeparation(worst map[violationKey]Violation, timeNs uint64, active []evaluatedTrackSample, minSep float64) {
-	for i := 0; i < len(active); i++ {
+	for i := range active {
 		for j := i + 1; j < len(active); j++ {
 			a, b := active[i], active[j]
 			dist := a.sample.Position.Distance(b.sample.Position)

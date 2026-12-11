@@ -580,10 +580,7 @@ func resolveWatchdogTimeout(explicit time.Duration, bounds *s4wave_timeline.Safe
 	// Prefer explicit timeout, then SafetyBounds.HeartbeatTimeoutMs, then default.
 	timeout := explicit
 	if timeout <= 0 && bounds.SizeVT() != 0 && bounds.GetHeartbeatTimeoutMs() > 0 {
-		ms := bounds.GetHeartbeatTimeoutMs()
-		if ms > uint64(MaxWatchdogTimeout/time.Millisecond) {
-			ms = uint64(MaxWatchdogTimeout / time.Millisecond)
-		}
+		ms := min(bounds.GetHeartbeatTimeoutMs(), uint64(MaxWatchdogTimeout/time.Millisecond))
 		timeout = time.Duration(ms) * time.Millisecond
 	}
 	if timeout <= 0 {

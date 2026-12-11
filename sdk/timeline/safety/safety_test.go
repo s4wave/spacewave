@@ -233,10 +233,8 @@ func TestSafetyInterlockAtomicHandoffAndLocalPersistence(t *testing.T) {
 	var wg sync.WaitGroup
 	var reads atomic.Int64
 	stopCh := make(chan struct{})
-	wg.Add(1)
-	go func() {
+	wg.Go(func() {
 		// Read active setpoints lock-free until producer finishes.
-		defer wg.Done()
 		for {
 			select {
 			case <-stopCh:
@@ -247,7 +245,7 @@ func TestSafetyInterlockAtomicHandoffAndLocalPersistence(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 
 	// Submit 200 valid setpoints concurrently and verify reader observed them.
 	for i := range 200 {
