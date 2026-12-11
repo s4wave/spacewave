@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/core/checkoutroot"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -39,6 +40,7 @@ import (
 	os_image_sign "github.com/s4wave/spacewave/os/image/sign"
 	os_release_publish "github.com/s4wave/spacewave/os/release/publish"
 	os_system_controller "github.com/s4wave/spacewave/os/system/controller"
+	sandbox_reconciler "github.com/s4wave/spacewave/sdk/sandbox/reconciler"
 )
 
 // composeNative adds the native host controllers and CLI commands.
@@ -68,13 +70,17 @@ func composeNative(composition *compose.Composition) {
 
 	// Install the Device capability and replica factories on every Session bus.
 	var checkoutPublications sync.Mutex
+	virtualDisplaySessions := display_virtual.NewSessionRegistry()
+	sandbox_reconciler.SetVirtualDisplayRegistry(virtualDisplaySessions)
 	transportOptions := []transport.SessionTransportOption{transport.WithChildFactories(
 		func(b bus.Bus) controller.Factory { return camera.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return track_relay.NewFactory(b) },
 		func(b bus.Bus) controller.Factory {
 			return checkoutroot.NewFactory(b, bldr_plugin.PluginVolumeID, &checkoutPublications)
 		},
-		func(b bus.Bus) controller.Factory { return display.NewFactory(b) },
+		func(b bus.Bus) controller.Factory {
+			return display.NewFactoryWithVirtualSessions(b, virtualDisplaySessions)
+		},
 		func(b bus.Bus) controller.Factory { return terminal_remoteshell.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return terminal_sshdelegate.NewFactory(b) },
 		func(b bus.Bus) controller.Factory { return space_world_replica_controller.NewFactory(b) },

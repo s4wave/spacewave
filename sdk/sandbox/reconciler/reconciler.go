@@ -1,0 +1,597 @@
+//go:build !tinygo
+
+// Package s4wave_sandbox_reconciler reconciles spacewave/sandbox World objects
+// on a host Forge Worker, driving SandboxRuntime lifecycle operations,
+// publishing SOURCE_SANDBOX_VIRTUAL displays, and committing observations.
+package s4wave_sandbox_reconciler
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/aperturerobotics/controllerbus/bus"
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	"github.com/pkg/errors"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/db/world"
+	world_types "github.com/s4wave/spacewave/db/world/types"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/net/peer"
+	s4wave_display "github.com/s4wave/spacewave/sdk/display"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
+	"github.com/sirupsen/logrus"
+)
+
+// sharedVirtualDisplayRegistry stores the host's SessionRegistry injected by
+// the native composition root so Forge Workers can publish SOURCE_SANDBOX_VIRTUAL
+// streams directly into core/display.
+var sharedVirtualDisplayRegistry atomic.Pointer[display_virtual.SessionRegistry]
+
+// SetVirtualDisplayRegistry binds the process-shared virtual display registry
+// used by Forge Worker sandbox reconcilers.
+func SetVirtualDisplayRegistry(reg *display_virtual.SessionRegistry) {
+	sharedVirtualDisplayRegistry.Store(reg)
+}
+
+// managedSandbox tracks one live sandbox instance managed by Reconciler.
+type managedSandbox struct {
+	// objectKey is the spacewave/sandbox World object key.
+	objectKey string
+	// runtimeID is the backend runtime identifier passed to SandboxRuntime.
+	runtimeID string
+	// backendID is the resolved Forge sandbox backend identifier.
+	backendID string
+	// runtime is the owning SandboxRuntime adapter.
+	runtime forge_sandbox.SandboxRuntime
+	// generation is the fenced run_generation committed for this run.
+	generation uint64
+	// displayCapID is the capability ID registered in SessionRegistry when GUI is active.
+	displayCapID string
+	// displayObjKey is the linked spacewave/display World object key.
+	displayObjKey string
+	// releaseDisplay stops the virtual display controller and unregisters the session.
+	releaseDisplay func()
+	// closeAttach tears down the GuestBridge DisplayAttachment on stop.
+	closeAttach func() error
+	// stopWatch cancels the background Wait goroutine on intentional stop.
+	stopWatch context.CancelFunc
+}
+
+// Reconciler watches spacewave/sandbox World objects for one linked Forge
+// Worker, drives SandboxRuntime lifecycle transitions, publishes live
+// SOURCE_SANDBOX_VIRTUAL displays, and commits RecordSandboxObservationOp.
+type Reconciler struct {
+	// le logs reconciliation transitions and errors.
+	le *logrus.Entry
+	// b is the Worker's Session bus used to serve virtual display controllers.
+	b bus.Bus
+	// engine commits World ops for sandbox observations and display creation.
+	engine world.Engine
+	// ws is the live WorldState watched for spacewave/sandbox updates.
+	ws world.WorldState
+	// peerID is the local Worker peer ID authoring observation ops.
+	peerID peer.ID
+	// workerKey is the Forge Worker object key.
+	workerKey string
+	// registry holds the host's SandboxRuntime backends.
+	registry *forge_sandbox.Registry
+	// consent enforces local DevicePolicy consent on Start and Restore.
+	consent forge_sandbox.PolicyConsent
+	// virtualSessions publishes live virtual display sessions for core/display.
+	virtualSessions *display_virtual.SessionRegistry
+
+	// mtx guards deviceKey and active.
+	mtx sync.Mutex
+	// deviceKey is the Device object key hosting this Worker.
+	deviceKey string
+	// active maps spacewave/sandbox object keys to live managed instances.
+	active map[string]*managedSandbox
+}
+
+// New constructs a Reconciler for one Forge Worker.
+func New(
+	le *logrus.Entry,
+	b bus.Bus,
+	engine world.Engine,
+	ws world.WorldState,
+	peerID peer.ID,
+	workerKey string,
+	deviceKey string,
+	registry *forge_sandbox.Registry,
+	consent forge_sandbox.PolicyConsent,
+) *Reconciler {
+	return &Reconciler{
+		le:              le.WithField("component", "sandbox-reconciler"),
+		b:               b,
+		engine:          engine,
+		ws:              ws,
+		peerID:          peerID,
+		workerKey:       workerKey,
+		registry:        registry,
+		consent:         consent,
+		virtualSessions: sharedVirtualDisplayRegistry.Load(),
+		deviceKey:       deviceKey,
+		active:          make(map[string]*managedSandbox),
+	}
+}
+
+// SetDeviceKey updates the hosting Device object key when the Worker's
+// declaration changes.
+func (r *Reconciler) SetDeviceKey(deviceKey string) {
+	r.mtx.Lock()
+	r.deviceKey = deviceKey
+	r.mtx.Unlock()
+}
+
+// currentDeviceKey returns the current hosting Device object key.
+func (r *Reconciler) currentDeviceKey() string {
+	r.mtx.Lock()
+	key := r.deviceKey
+	r.mtx.Unlock()
+	return key
+}
+
+// Run watches the Space World for spacewave/sandbox changes and reconciles each
+// sandbox until ctx cancels.
+func (r *Reconciler) Run(ctx context.Context) {
+	// Skip reconciliation when no host sandbox backends or engine are wired.
+	if r == nil || r.registry == nil || r.engine == nil || r.ws == nil {
+		return
+	}
+	var lastSeqno uint64
+	for {
+		// Read the current World seqno and reconcile all spacewave/sandbox objects.
+		seqno, err := r.ReconcilePass(ctx)
+		if err != nil && ctx.Err() == nil {
+			r.le.WithError(err).Warn("reconcile spacewave/sandbox pass failed")
+		}
+		if seqno > lastSeqno {
+			lastSeqno = seqno
+		}
+
+		// Block on the next World seqno advance instead of polling.
+		if _, err := r.ws.WaitSeqno(ctx, lastSeqno+1); err != nil {
+			return
+		}
+	}
+}
+
+// Close stops every active managed sandbox and tears down its virtual display.
+func (r *Reconciler) Close(ctx context.Context) {
+	// Snapshot and clear active instances under the mutex before stopping them.
+	if r == nil {
+		return
+	}
+	r.mtx.Lock()
+	instances := make([]*managedSandbox, 0, len(r.active))
+	for key, inst := range r.active {
+		instances = append(instances, inst)
+		delete(r.active, key)
+	}
+	r.mtx.Unlock()
+
+	// Tear down every previously active sandbox instance outside the lock.
+	for _, inst := range instances {
+		r.teardownInstance(ctx, inst)
+	}
+}
+
+// ReconcilePass reads every spacewave/sandbox object at the current World head
+// and drives any pending desired-state transition.
+func (r *Reconciler) ReconcilePass(ctx context.Context) (uint64, error) {
+	// Open a read transaction to snapshot all spacewave/sandbox objects.
+	tx, err := r.engine.NewTransaction(ctx, false)
+	if err != nil {
+		return 0, err
+	}
+	seqno, seqErr := tx.GetSeqno(ctx)
+	sandboxes, keys, err := world_types.ListCollectObjectsWithType[s4wave_sandbox.Sandbox](ctx, tx, s4wave_sandbox.SandboxTypeID)
+	tx.Discard()
+	if seqErr != nil {
+		return 0, seqErr
+	}
+	if err != nil {
+		return seqno, err
+	}
+
+	// Reconcile each sandbox whose desired state differs from observed state.
+	for i, sb := range sandboxes {
+		if sb == nil || i >= len(keys) {
+			continue
+		}
+		r.reconcileSandbox(ctx, keys[i], sb)
+	}
+	return seqno, nil
+}
+
+// reconcileSandbox executes one desired-state transition for objKey when needed.
+func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) {
+	// Inspect desired vs observed state and active runtime tracking.
+	desired := sb.GetDesiredState()
+	observed := sb.GetObservedState()
+	r.mtx.Lock()
+	inst := r.active[objKey]
+	r.mtx.Unlock()
+
+	// Dispatch the requested lifecycle transition.
+	switch desired {
+	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING:
+		if inst == nil && observed != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+			r.startSandbox(ctx, objKey, sb)
+		}
+	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
+		if inst != nil || observed != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
+			r.stopSandbox(ctx, objKey, sb, inst)
+		}
+	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING:
+		if inst != nil {
+			r.snapshotSandbox(ctx, objKey, sb, inst)
+		}
+	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
+		r.restoreSandbox(ctx, objKey, sb, inst)
+	}
+}
+
+// startSandbox starts a dormant sandbox, attaches its virtual display when GUI
+// is requested, and commits the RUNNING or FAILED observation.
+func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) {
+	// Select a matching host backend without ever downgrading isolation.
+	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
+	if err != nil {
+		r.commitObservation(
+			ctx, objKey, sb.GetRunGeneration(),
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+			"", "", "", err.Error(),
+		)
+		return
+	}
+	gen := sb.GetRunGeneration() + 1
+	backendID := caps.GetBackendId()
+	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
+	r.commitObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING,
+		backendID, "", "", "",
+	)
+
+	// Launch the sandbox runtime instance.
+	res, err := rt.Start(ctx, &forge_sandbox.StartRequest{
+		RuntimeID:  runtimeID,
+		Generation: gen,
+		Spec:       sb.GetSpec(),
+	})
+	if err != nil {
+		r.commitObservation(
+			ctx, objKey, gen,
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+			backendID, "", "", err.Error(),
+		)
+		return
+	}
+	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res)
+}
+
+// restoreSandbox restores a sandbox from its active checkpoint, failing closed
+// to ABI_MISMATCH when the checkpoint backend ABI differs from this host.
+func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, existing *managedSandbox) {
+	// Stop any currently running instance before restoring from checkpoint.
+	if existing != nil {
+		r.mtx.Lock()
+		delete(r.active, objKey)
+		r.mtx.Unlock()
+		r.teardownInstance(ctx, existing)
+	}
+
+	// Select a matching backend and invoke Restore with strict ABI checking.
+	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
+	if err != nil {
+		r.commitObservation(
+			ctx, objKey, sb.GetRunGeneration(),
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+			"", "", "", err.Error(),
+		)
+		return
+	}
+	gen := sb.GetRunGeneration() + 1
+	backendID := caps.GetBackendId()
+	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
+	res, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
+		Start: &forge_sandbox.StartRequest{
+			RuntimeID:  runtimeID,
+			Generation: gen,
+			Spec:       sb.GetSpec(),
+		},
+		CheckpointKey: sb.GetActiveCheckpointKey(),
+	})
+	if err != nil {
+		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
+		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
+			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
+		}
+		r.commitObservation(ctx, objKey, gen, state, backendID, sb.GetActiveCheckpointKey(), "", err.Error())
+		return
+	}
+	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res)
+}
+
+// registerRunningInstance attaches any GUI virtual display, tracks the live
+// instance, commits RUNNING, and watches for abnormal guest exit.
+func (r *Reconciler) registerRunningInstance(
+	ctx context.Context,
+	objKey string,
+	sb *s4wave_sandbox.Sandbox,
+	rt forge_sandbox.SandboxRuntime,
+	backendID, runtimeID string,
+	gen uint64,
+	checkpointKey string,
+	res *forge_sandbox.StartResult,
+) {
+	// Attach a virtual display when the SandboxSpec requests headless Wayland GUI.
+	var (
+		displayCapID   string
+		displayObjKey  string
+		releaseDisplay func()
+		closeAttach    func() error
+	)
+	if sb.GetSpec().GetCapabilities().GetGuiWayland() {
+		displayCapID, displayObjKey, releaseDisplay, closeAttach = r.attachDisplay(ctx, objKey, sb.GetName(), rt, runtimeID)
+	}
+
+	// Track the running instance and publish RUNNING to the Space World.
+	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
+	inst := &managedSandbox{
+		objectKey:      objKey,
+		runtimeID:      runtimeID,
+		backendID:      backendID,
+		runtime:        rt,
+		generation:     gen,
+		displayCapID:   displayCapID,
+		displayObjKey:  displayObjKey,
+		releaseDisplay: releaseDisplay,
+		closeAttach:    closeAttach,
+		stopWatch:      stopWatch,
+	}
+	r.mtx.Lock()
+	r.active[objKey] = inst
+	r.mtx.Unlock()
+	r.commitObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
+		backendID, checkpointKey, displayObjKey, "",
+	)
+
+	// Watch for unexpected guest exit in the background.
+	if res != nil && res.Wait != nil {
+		go r.watchExit(watchCtx, inst, res.Wait)
+	}
+}
+
+// attachDisplay opens ATTACHMENT_KIND_DISPLAY on rt, binds its DisplaySession
+// into SessionRegistry, starts the core/display controller, and ensures a
+// spacewave/display World object exists.
+func (r *Reconciler) attachDisplay(
+	ctx context.Context,
+	objKey, name string,
+	rt forge_sandbox.SandboxRuntime,
+	runtimeID string,
+) (string, string, func(), func() error) {
+	// Open the GuestBridge-backed display attachment from the running sandbox.
+	sess, err := rt.Attach(ctx, runtimeID, &forge_sandbox.Attachment{
+		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+		Name: objKey,
+	})
+	if err != nil {
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+		return "", "", nil, nil
+	}
+	if sess.DisplaySession == nil || r.virtualSessions == nil {
+		return "", "", nil, sess.CloseAttachment
+	}
+
+	// Register the virtual display session and launch the core/display controller.
+	capID := "sandbox-display-" + runtimeID
+	r.virtualSessions.Register(capID, sess.DisplaySession)
+	ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.virtualSessions, capID)
+	if err != nil {
+		r.virtualSessions.Unregister(capID)
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("start virtual display controller failed")
+		return "", "", nil, sess.CloseAttachment
+	}
+	release := func() {
+		if ctrlRelease != nil {
+			ctrlRelease()
+		}
+		r.virtualSessions.Unregister(capID)
+	}
+
+	// Publish a linked spacewave/display World object for SandboxViewer.
+	displayObjKey := r.ensureDisplayObject(ctx, objKey, name, capID)
+	return capID, displayObjKey, release, sess.CloseAttachment
+}
+
+// ensureDisplayObject creates the linked spacewave/display World object when absent.
+func (r *Reconciler) ensureDisplayObject(ctx context.Context, objKey, name, capID string) string {
+	// Skip display publication when no hosting Device key is bound.
+	deviceKey := r.currentDeviceKey()
+	if deviceKey == "" {
+		return ""
+	}
+	candidateKey := objKey + "/display"
+	existingObj, exists, getErr := r.ws.GetObject(ctx, candidateKey)
+	world.ReleaseObjectState(existingObj)
+	if getErr == nil && exists {
+		return candidateKey
+	}
+
+	// Create the spacewave/display World object referencing this Device capability.
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = objKey
+	}
+	op := &s4wave_display.CreateDisplayOp{
+		ObjectKey:       candidateKey,
+		Name:            displayName + " Display",
+		DeviceObjectKey: deviceKey,
+		CapabilityId:    capID,
+		Timestamp:       timestamp.New(time.Now().UTC()),
+	}
+	if _, _, opErr := world.NewEngineWorldState(r.engine, true).ApplyWorldOp(ctx, op, r.peerID); opErr != nil {
+		r.le.WithError(opErr).WithField("sandbox", objKey).Warn("create sandbox display object failed")
+		return ""
+	}
+	return candidateKey
+}
+
+// snapshotSandbox captures a content-addressed checkpoint and records its key.
+func (r *Reconciler) snapshotSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) {
+	// Capture the checkpoint through the active SandboxRuntime.
+	snapRes, err := inst.runtime.Snapshot(ctx, inst.runtimeID)
+	if err != nil {
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("snapshot sandbox failed")
+		r.commitObservation(
+			ctx, objKey, inst.generation,
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
+			inst.backendID, sb.GetActiveCheckpointKey(), inst.displayObjKey, err.Error(),
+		)
+		return
+	}
+	r.commitObservation(
+		ctx, objKey, inst.generation,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
+		inst.backendID, snapRes.CheckpointKey, inst.displayObjKey, "",
+	)
+}
+
+// stopSandbox stops a running sandbox, releases its display, and commits DORMANT.
+func (r *Reconciler) stopSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, inst *managedSandbox) {
+	// Remove active tracking and tear down the sandbox instance.
+	gen := sb.GetRunGeneration()
+	backendID := sb.GetBackendId()
+	if inst != nil {
+		gen = inst.generation
+		backendID = inst.backendID
+		r.mtx.Lock()
+		delete(r.active, objKey)
+		r.mtx.Unlock()
+		r.teardownInstance(ctx, inst)
+	}
+	r.commitObservation(
+		ctx, objKey, gen,
+		s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
+		backendID, sb.GetActiveCheckpointKey(), "", "",
+	)
+}
+
+// watchExit observes unexpected sandbox termination and commits FAILED.
+func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait func(context.Context) (int, string, error)) {
+	// Wait for process exit or intentional stop cancellation.
+	code, _, err := wait(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Remove the exited instance if it is still the active run for this object.
+	r.mtx.Lock()
+	current := r.active[inst.objectKey]
+	if current != inst {
+		r.mtx.Unlock()
+		return
+	}
+	delete(r.active, inst.objectKey)
+	r.mtx.Unlock()
+
+	// Tear down any attached virtual display and record the exit state.
+	if inst.releaseDisplay != nil {
+		inst.releaseDisplay()
+	}
+	if inst.closeAttach != nil {
+		_ = inst.closeAttach()
+	}
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	} else if code != 0 {
+		msg = "sandbox exited with non-zero status"
+	}
+	state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT
+	if msg != "" {
+		state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
+	}
+	r.commitObservation(context.WithoutCancel(ctx), inst.objectKey, inst.generation, state, inst.backendID, "", "", msg)
+}
+
+// teardownInstance cancels exit watching, unregisters any display, and stops
+// the backend runtime.
+func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox) {
+	// Cancel exit watching and tear down any active virtual display attachment.
+	if inst == nil {
+		return
+	}
+	if inst.stopWatch != nil {
+		inst.stopWatch()
+	}
+	if inst.releaseDisplay != nil {
+		inst.releaseDisplay()
+	}
+	if inst.closeAttach != nil {
+		_ = inst.closeAttach()
+	}
+	if inst.runtime != nil {
+		_, _ = inst.runtime.Stop(ctx, inst.runtimeID)
+	}
+}
+
+// commitObservation applies RecordSandboxObservationOp for objKey.
+func (r *Reconciler) commitObservation(
+	ctx context.Context,
+	objKey string,
+	gen uint64,
+	observed s4wave_sandbox.SandboxLifecycleState,
+	backendID, checkpointKey, displayObjKey, errMsg string,
+) {
+	// Populate the observation op and commit it to the Space World.
+	op := s4wave_sandbox.NewRecordSandboxObservationOp(objKey, gen, observed, time.Now().UTC())
+	op.BackendId = backendID
+	op.DeviceName = r.currentDeviceKey()
+	op.ActiveCheckpointKey = checkpointKey
+	op.DisplayObjectKey = displayObjKey
+	op.ErrorMessage = errMsg
+	if _, _, err := world.NewEngineWorldState(r.engine, true).ApplyWorldOp(ctx, op, r.peerID); err != nil && ctx.Err() == nil {
+		r.le.WithError(err).WithField("sandbox", objKey).Warn("commit sandbox observation failed")
+	}
+}
+
+// sanitizeSandboxRuntimeID builds a deterministic, filename-safe runtime ID for
+// one sandbox object key and generation.
+func sanitizeSandboxRuntimeID(objKey string, gen uint64) string {
+	// Sanitize objectKey characters into a safe runtime ID prefix.
+	var b strings.Builder
+	b.Grow(len(objKey) + 16)
+	for _, r := range objKey {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	b.WriteString("-g")
+
+	// Append generation digits in base 10.
+	var digits [20]byte
+	i := len(digits)
+	if gen == 0 {
+		i--
+		digits[i] = '0'
+	}
+	for gen > 0 {
+		i--
+		digits[i] = byte('0' + gen%10)
+		gen /= 10
+	}
+	b.Write(digits[i:])
+	return b.String()
+}

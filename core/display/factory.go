@@ -32,9 +32,18 @@ type Factory struct {
 
 // NewFactory builds the display factory for the Session bus.
 func NewFactory(b bus.Bus) *Factory {
+	return NewFactoryWithVirtualSessions(b, nil)
+}
+
+// NewFactoryWithVirtualSessions builds the display factory sharing sessions
+// with sandbox virtual display publishers on the same host.
+func NewFactoryWithVirtualSessions(b bus.Bus, sessions *display_virtual.SessionRegistry) *Factory {
+	if sessions == nil {
+		sessions = display_virtual.NewSessionRegistry()
+	}
 	return &Factory{
 		b:               b,
-		virtualSessions: display_virtual.NewSessionRegistry(),
+		virtualSessions: sessions,
 	}
 }
 

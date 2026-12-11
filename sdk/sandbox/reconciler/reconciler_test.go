@@ -1,0 +1,264 @@
+//go:build !tinygo && !js && !wasip1
+
+package s4wave_sandbox_reconciler
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pkg/errors"
+	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/db/block"
+	hydra_testbed "github.com/s4wave/spacewave/db/testbed"
+	"github.com/s4wave/spacewave/db/world"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
+	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	"github.com/s4wave/spacewave/net/peer"
+	s4wave_display "github.com/s4wave/spacewave/sdk/display"
+	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
+	"github.com/sirupsen/logrus"
+)
+
+// fakeSandboxRuntime implements forge_sandbox.SandboxRuntime for reconciler tests.
+type fakeSandboxRuntime struct {
+	// mtx guards starts, stops, snapshots, restores, and restoreErr.
+	mtx sync.Mutex
+	// starts counts Start calls.
+	starts int
+	// stops counts Stop calls.
+	stops int
+	// snapshots counts Snapshot calls.
+	snapshots int
+	// restores counts Restore calls.
+	restores int
+	// restoreErr overrides Restore's returned error when non-nil.
+	restoreErr error
+}
+
+// Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
+func (f *fakeSandboxRuntime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabilities, error) {
+	return &forge_sandbox.BackendCapabilities{
+		BackendId:               forge_sandbox.BackendKvmQemu,
+		IsolationFloor:          forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		SupportsGuiWayland:      true,
+		SupportsSnapshotRestore: true,
+		SupportedNetworkModes:   []forge_sandbox.NetworkMode{forge_sandbox.NetworkMode_NETWORK_MODE_NONE},
+		AbiVersion:              "kvm-qemu-v1",
+	}, nil
+}
+
+// Start records the start and returns a cancellable Wait function.
+func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
+	f.mtx.Lock()
+	f.starts++
+	f.mtx.Unlock()
+	return &forge_sandbox.StartResult{
+		Identity: &forge_runtime.BackendRuntimeIdentity{
+			Backend: forge_sandbox.BackendKvmQemu,
+			Id:      req.RuntimeID,
+		},
+		Wait: func(ctx context.Context) (int, string, error) {
+			<-ctx.Done()
+			return 0, "", ctx.Err()
+		},
+	}, nil
+}
+
+// Stop records the stop and returns a clean CleanupReceipt.
+func (f *fakeSandboxRuntime) Stop(_ context.Context, _ string) (*forge_runtime.CleanupReceipt, error) {
+	f.mtx.Lock()
+	f.stops++
+	f.mtx.Unlock()
+	return &forge_runtime.CleanupReceipt{RuntimeStopped: true}, nil
+}
+
+// Attach returns a live virtual display Session for ATTACHMENT_KIND_DISPLAY.
+func (f *fakeSandboxRuntime) Attach(ctx context.Context, _ string, _ *forge_sandbox.Attachment) (*forge_sandbox.AttachSession, error) {
+	sess := display_virtual.NewSession(
+		ctx,
+		display_virtual.CompositorConfig{Kind: display_virtual.CompositorWlrootsHeadless},
+		display_virtual.SelectEncoder(false, frametrack.Codec_CODEC_JPEG, false),
+		nil,
+		nil,
+	)
+	return &forge_sandbox.AttachSession{
+		Kind:           forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+		DisplaySession: sess,
+		DisplaySource:  sess.Source(),
+		NewDisplayInput: func() frametrack.InputSink {
+			return sess.NewInput()
+		},
+		CloseAttachment: sess.Close,
+	}, nil
+}
+
+// Snapshot records the snapshot and returns a deterministic checkpoint key.
+func (f *fakeSandboxRuntime) Snapshot(_ context.Context, _ string) (*forge_sandbox.SnapshotResult, error) {
+	f.mtx.Lock()
+	f.snapshots++
+	f.mtx.Unlock()
+	return &forge_sandbox.SnapshotResult{
+		CheckpointKey: "sandbox-checkpoint/cp-1",
+	}, nil
+}
+
+// Restore records the restore and returns restoreErr when configured.
+func (f *fakeSandboxRuntime) Restore(_ context.Context, req *forge_sandbox.RestoreRequest) (*forge_sandbox.StartResult, error) {
+	f.mtx.Lock()
+	f.restores++
+	err := f.restoreErr
+	f.mtx.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return &forge_sandbox.StartResult{
+		Identity: &forge_runtime.BackendRuntimeIdentity{
+			Backend: forge_sandbox.BackendKvmQemu,
+			Id:      req.Start.RuntimeID,
+		},
+		Wait: func(ctx context.Context) (int, string, error) {
+			<-ctx.Done()
+			return 0, "", ctx.Err()
+		},
+	}, nil
+}
+
+// Reconcile reports no surviving instances.
+func (f *fakeSandboxRuntime) Reconcile(_ context.Context, _ *forge_runtime.BackendRuntimeIdentity) (*forge_sandbox.ReconcileResult, error) {
+	return &forge_sandbox.ReconcileResult{}, nil
+}
+
+// TestReconcilerLifecycle verifies that Reconciler drives BOOTING -> RUNNING
+// (with virtual display registration and Display World object), SNAPSHOTTING,
+// RESTORING (including ABI_MISMATCH), and DORMANT.
+func TestReconcilerLifecycle(t *testing.T) {
+	// Set up an in-memory World, virtual display registry, and fake KVM backend.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.StandardLogger())
+	btb, err := hydra_testbed.NewTestbed(ctx, le, hydra_testbed.WithVerbose(false))
+	if err != nil {
+		t.Fatalf("hydra testbed: %v", err)
+	}
+	t.Cleanup(btb.Release)
+	tb, err := world_testbed.NewTestbed(btb, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatalf("world testbed: %v", err)
+	}
+	t.Cleanup(tb.Release)
+	vreg := display_virtual.NewSessionRegistry()
+	SetVirtualDisplayRegistry(vreg)
+	t.Cleanup(func() { SetVirtualDisplayRegistry(nil) })
+
+	fakeRT := &fakeSandboxRuntime{}
+	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	t.Cleanup(func() { reconciler.Close(context.Background()) })
+
+	// Create a GUI KVM spacewave/sandbox object and request BOOTING.
+	objKey := "sandbox/kvm-desktop-1"
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/init"},
+		MilliCpu:       2000,
+		MemoryBytes:    1024 << 20,
+		Capabilities:   &forge_sandbox.HardwareCapabilities{GuiWayland: true},
+		Backend:        &forge_sandbox.SandboxSpec_KvmQemu{KvmQemu: &forge_sandbox.KvmQemuBackendConfig{Accel: "kvm"}},
+	}
+	now := time.Now().UTC()
+	applyOp := func(op world.Operation) {
+		t.Helper()
+		if _, _, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil {
+			t.Fatalf("ApplyWorldOp(%s): %v", op.TypeID(), err)
+		}
+	}
+	readSandbox := func() *s4wave_sandbox.Sandbox {
+		t.Helper()
+		obj, ok, err := tb.WorldState.GetObject(ctx, objKey)
+		if err != nil || !ok {
+			t.Fatalf("GetObject(%s): ok=%v err=%v", objKey, ok, err)
+		}
+		defer world.ReleaseObjectState(obj)
+		var sb *s4wave_sandbox.Sandbox
+		if _, _, err := world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+			var decErr error
+			sb, decErr = block.UnmarshalBlock[s4wave_sandbox.Sandbox](ctx, bcs)
+			return decErr
+		}); err != nil {
+			t.Fatalf("UnmarshalBlock(%s): %v", objKey, err)
+		}
+		return sb
+	}
+
+	applyOp(s4wave_sandbox.NewCreateSandboxOp(objKey, "KVM Desktop", spec, "", now))
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, "", false, now))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(boot): %v", err)
+	}
+
+	// Verify RUNNING observation, Display object creation, and SessionRegistry entry.
+	sb := readSandbox()
+	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+		t.Fatalf("observed state = %s, want RUNNING", sb.GetObservedState())
+	}
+	if sb.GetDisplayObjectKey() != objKey+"/display" {
+		t.Fatalf("display_object_key = %q, want %q", sb.GetDisplayObjectKey(), objKey+"/display")
+	}
+	dispObj, ok, err := tb.WorldState.GetObject(ctx, sb.GetDisplayObjectKey())
+	if err != nil || !ok {
+		t.Fatalf("GetObject(display): ok=%v err=%v", ok, err)
+	}
+	var disp *s4wave_display.Display
+	if _, _, err := world.AccessObjectState(ctx, dispObj, false, func(bcs *block.Cursor) error {
+		var decErr error
+		disp, decErr = block.UnmarshalBlock[s4wave_display.Display](ctx, bcs)
+		return decErr
+	}); err != nil {
+		world.ReleaseObjectState(dispObj)
+		t.Fatalf("UnmarshalBlock(display): %v", err)
+	}
+	world.ReleaseObjectState(dispObj)
+	if _, registered := vreg.Lookup(disp.GetCapabilityId()); !registered {
+		t.Fatalf("SessionRegistry missing capability %q", disp.GetCapabilityId())
+	}
+
+	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded.
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING, "", false, now.Add(time.Second)))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(snapshot): %v", err)
+	}
+	sb = readSandbox()
+	if sb.GetActiveCheckpointKey() != "sandbox-checkpoint/cp-1" {
+		t.Fatalf("active_checkpoint_key = %q, want sandbox-checkpoint/cp-1", sb.GetActiveCheckpointKey())
+	}
+
+	// Trigger RESTORING with an ABI mismatch and confirm ABI_MISMATCH observation.
+	fakeRT.mtx.Lock()
+	fakeRT.restoreErr = errors.Wrap(forge_sandbox.ErrAbiMismatch, "host abi mismatch")
+	fakeRT.mtx.Unlock()
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING, "sandbox-checkpoint/cp-1", false, now.Add(2*time.Second)))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(restore abi mismatch): %v", err)
+	}
+	sb = readSandbox()
+	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH {
+		t.Fatalf("observed state = %s, want ABI_MISMATCH", sb.GetObservedState())
+	}
+
+	// Trigger DORMANT stop and verify clean observation.
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, "", false, now.Add(3*time.Second)))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(stop): %v", err)
+	}
+	sb = readSandbox()
+	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
+		t.Fatalf("observed state = %s, want DORMANT", sb.GetObservedState())
+	}
+}

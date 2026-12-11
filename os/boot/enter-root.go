@@ -2,7 +2,11 @@
 
 package boot
 
-import "golang.org/x/sys/unix"
+import (
+	"os"
+
+	"golang.org/x/sys/unix"
+)
 
 // EnterRoot replaces an independent bootstrap child with the UnixFS workload.
 // It must never run in the process serving that root: exec can fault on FUSE.
@@ -82,8 +86,13 @@ func EnterGuestBridge(root string) error {
 		return err
 	}
 
-	// Keep bootstrap paths and backing stores out of the GuestBridge environment.
-	return unix.Exec(guestBridgePath, []string{guestBridgePath}, []string{
+	// Keep bootstrap paths and backing stores out of the GuestBridge environment
+	// while forwarding the graphical profile marker when enabled at boot.
+	env := []string{
 		"PATH=/bin:/usr/bin:/usr/lib/git-core", "HOME=/data", "TMPDIR=/tmp", "TERM=vt100",
-	})
+	}
+	if profile := os.Getenv("SPACEWAVE_GRAPHICAL_PROFILE"); profile != "" {
+		env = append(env, "SPACEWAVE_GRAPHICAL_PROFILE="+profile)
+	}
+	return unix.Exec(guestBridgePath, []string{guestBridgePath}, env)
 }
