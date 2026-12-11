@@ -269,7 +269,7 @@ function BrowserSearch({
 
   return (
     <div className="viewer-inset-x shrink-0 py-1.5">
-      <div className="border-foreground/10 bg-background-card/40 focus-within:border-brand/50 max-w-viewer-table flex h-7 items-center gap-2 rounded-md border px-2 pointer-coarse:h-11">
+      <div className="border-foreground/10 bg-background-card/40 focus-within:border-brand/50 flex h-7 w-full items-center gap-2 rounded-md border px-2 pointer-coarse:h-11">
         <LuSearch
           aria-hidden
           className="text-foreground-alt size-3.5 shrink-0"
@@ -423,9 +423,8 @@ function waitingFor(nav: BrowserNav): string {
   }
 }
 
-// tableClass sizes a Table to the body: the rest of the pane's height, and at
-// most viewer-table wide so the eye can follow a row.
-const tableClass = 'max-w-viewer-table min-h-0 w-full flex-1'
+// tableClass sizes a Table to fill the body's full width and remaining height.
+const tableClass = 'min-h-0 w-full flex-1'
 
 // ObjectLine is one row of an object table.
 interface ObjectLine {
