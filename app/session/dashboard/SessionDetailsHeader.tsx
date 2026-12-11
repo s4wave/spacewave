@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
-import { LuLock, LuLogOut, LuUserCog, LuX } from 'react-icons/lu'
-import { RxPerson } from 'react-icons/rx'
+import { LuLock, LuLogOut, LuUserCog } from 'react-icons/lu'
 
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
 import {
@@ -49,93 +48,67 @@ function HeaderAction({
   )
 }
 
-export interface SessionDetailsHeaderProps {
-  title: string
-  subtitle: string
-  peerId: string
+// SessionDetailsHeaderActionsProps are the props of SessionDetailsHeaderActions.
+export interface SessionDetailsHeaderActionsProps {
   lockDisabled: boolean
   showLogout: boolean
   loggingOut: boolean
   onChangeAccount: () => void
   onLock: () => void
   onLogout: () => void
-  // onClose is omitted when the details are not dismissible.
-  onClose?: () => void
 }
 
-// SessionDetailsHeader renders the session title, its peer id, and the
-// account-level actions.
-export function SessionDetailsHeader({
-  title,
-  subtitle,
-  peerId,
+// SessionDetailsHeaderActions renders the account-level actions of the
+// Account overlay's top bar: Change Account, Lock and, for a cloud session,
+// Logout.
+export function SessionDetailsHeaderActions({
   lockDisabled,
   showLogout,
   loggingOut,
   onChangeAccount,
   onLock,
   onLogout,
-  onClose,
-}: SessionDetailsHeaderProps) {
+}: SessionDetailsHeaderActionsProps) {
   return (
-    <div className="border-foreground/8 flex min-h-9 shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
-      <div className="text-foreground group/header flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold select-none">
-        <RxPerson className="size-4 shrink-0" />
-        <div className="min-w-0">
-          <span className="block min-w-0 truncate tracking-tight">{title}</span>
-          <span className="text-foreground-alt/50 block truncate text-xs leading-tight font-normal">
-            {subtitle}
+    <>
+      <HeaderAction
+        icon={<LuUserCog className="size-4" />}
+        onClick={onChangeAccount}
+        tooltip="Change Account"
+        collapseLabel
+      >
+        Change Account
+      </HeaderAction>
+      <HeaderAction
+        icon={<LuLock className="size-4" />}
+        onClick={onLock}
+        disabled={lockDisabled}
+        tooltip="Lock"
+        collapseLabel
+      >
+        Lock
+      </HeaderAction>
+      {showLogout && (
+        <HeaderAction
+          icon={<LuLogOut className="size-4" />}
+          variant="destructive"
+          onClick={onLogout}
+          disabled={loggingOut}
+          tooltip="Logout (revoke cloud session)"
+          collapseLabel={false}
+        >
+          <span className="hidden md:inline">
+            {loggingOut ? 'Logging out…' : 'Logout'}
           </span>
-        </div>
-        {peerId && <PeerIdBadge peerId={peerId} />}
-      </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-        <HeaderAction
-          icon={<LuUserCog className="size-4" />}
-          onClick={onChangeAccount}
-          tooltip="Change Account"
-          collapseLabel
-        >
-          Change Account
         </HeaderAction>
-        <HeaderAction
-          icon={<LuLock className="size-4" />}
-          onClick={onLock}
-          disabled={lockDisabled}
-          tooltip="Lock"
-          collapseLabel
-        >
-          Lock
-        </HeaderAction>
-        {showLogout && (
-          <HeaderAction
-            icon={<LuLogOut className="size-4" />}
-            variant="destructive"
-            onClick={onLogout}
-            disabled={loggingOut}
-            tooltip="Logout (revoke cloud session)"
-            collapseLabel={false}
-          >
-            <span className="hidden md:inline">
-              {loggingOut ? 'Logging out…' : 'Logout'}
-            </span>
-          </HeaderAction>
-        )}
-        {onClose && (
-          <HeaderAction
-            icon={<LuX className="size-4" />}
-            onClick={onClose}
-            tooltip="Close"
-          />
-        )}
-      </div>
-    </div>
+      )}
+    </>
   )
 }
 
 // PeerIdBadge shows the peer id, shortened in its middle, with a copy button
 // on header hover, and always on a touch screen, which has no hover.
-function PeerIdBadge({ peerId }: { peerId: string }): ReactNode {
+export function PeerIdBadge({ peerId }: { peerId: string }): ReactNode {
   return (
     <span className="border-foreground/8 bg-background-card/40 text-foreground-alt/45 ml-1 hidden max-w-36 min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-normal opacity-0 transition-opacity group-focus-within/header:opacity-100 group-hover/header:opacity-100 md:flex [@media(pointer:coarse)]:opacity-100">
       <MiddleEllipsis value={peerId} />

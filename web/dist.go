@@ -33,7 +33,7 @@ import "embed"
 //go:embed editors/file-browser/FileListState.tsx editors/file-browser/PathBar.tsx
 //go:embed editors/file-browser/Toolbar.tsx editors/file-browser/types.ts forge/ForgeEntityLink.tsx
 //go:embed forge/ForgeEntityList.tsx forge/ForgeViewerShell.tsx forge/StateBadge.tsx forge/predicates.ts
-//go:embed forge/useForgeBlockData.ts forge/useForgeLinkedEntities.ts frame/ViewerFrame.tsx frame/bar.tsx
+//go:embed forge/useForgeBlockData.ts forge/useForgeLinkedEntities.ts frame/BreadcrumbInspectorShell.tsx frame/ViewerFrame.tsx frame/bar.tsx
 //go:embed frame/bottom-bar-context.tsx frame/bottom-bar-item.tsx frame/bottom-bar-level.tsx
 //go:embed frame/bottom-bar-root.tsx frame/bottom-icon-props.tsx frame/breadcrumb-separator.tsx frame/frame.tsx
 //go:embed hooks/useAccessTypedHandle.ts hooks/useContainerDensity.ts hooks/useDynamicRegistrations.ts

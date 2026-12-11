@@ -414,7 +414,7 @@ describe('SessionDetails', () => {
     it('calls onCloseClick when close button is clicked', () => {
       const onCloseClick = vi.fn()
       renderWithContext(<SessionDetails onCloseClick={onCloseClick} />)
-      const closeButton = screen.getAllByRole('button', { name: '' })[0]
+      const closeButton = screen.getByRole('button', { name: 'Close' })
       expect(closeButton).toBeDefined()
       fireEvent.click(closeButton)
       expect(onCloseClick).toHaveBeenCalledTimes(1)

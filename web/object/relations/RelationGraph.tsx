@@ -1,11 +1,15 @@
 import { useId } from 'react'
-import { LuArrowDown, LuArrowUp } from 'react-icons/lu'
+import { LuArrowDown, LuArrowUp, LuMinus, LuPlus } from 'react-icons/lu'
 
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import type { NameType, RelationGroup } from './relations.js'
-import { layoutRelationGraph, type GraphNode } from './relation-graph.js'
+import {
+  graphNodeCap,
+  layoutRelationGraph,
+  type GraphNode,
+} from './relation-graph.js'
 
 // RelationGraphProps are the props of RelationGraph.
 export interface RelationGraphProps {
@@ -17,6 +21,15 @@ export interface RelationGraphProps {
   follow?: (objectKey: string) => void
   // toList shows the relations as a list, where a family lists its members.
   toList: () => void
+  // expanded lists the objects whose relations the person asked to see,
+  // whether or not their read arrived.
+  expanded?: ReadonlySet<string>
+  // expansions maps each expanded object whose read arrived to its relation
+  // groups.
+  expansions?: ReadonlyMap<string, readonly RelationGroup[]>
+  // onToggleExpand expands or collapses a drawn object; absent hides the
+  // expand controls.
+  onToggleExpand?: (objectKey: string, parentKey: string) => void
 }
 
 /**
@@ -24,7 +37,8 @@ export interface RelationGraphProps {
  * what points to it, below, sized to its container's width. Each related node
  * names its relation, the object or family it reaches and that object's type
  * and state. An object node follows the relation; a family and the relations
- * past a row open the list.
+ * past a row open the list. An object node's expand control draws that
+ * object's own relations one row further out, up to graphNodeCap nodes.
  */
 export function RelationGraph({
   object,
@@ -32,13 +46,16 @@ export function RelationGraph({
   nameType,
   follow,
   toList,
+  expanded,
+  expansions,
+  onToggleExpand,
 }: RelationGraphProps) {
   const { ref, width, measured } = useContainerDensity()
   const markerId = 'rel-arrow-' + useId().replace(/[^a-zA-Z0-9]/g, '')
 
   // Lay the graph out at the measured width; nothing draws before it.
   const layout = measured
-    ? layoutRelationGraph(object, groups, nameType, width)
+    ? layoutRelationGraph(object, groups, nameType, width, expansions)
     : null
 
   return (
@@ -69,69 +86,129 @@ export function RelationGraph({
                 <path d="M0 0L10 5L0 10z" className="fill-foreground/45" />
               </marker>
             </defs>
-            {layout.related.map((node) => (
+            {layout.edges.map((edge) => (
               <path
-                key={node.id}
-                d={edgePath(layout.center, node)}
-                className="stroke-foreground/25 fill-none"
+                key={edge.id}
+                d={edge.d}
+                className={cn(
+                  'fill-none',
+                  edge.cross ? 'stroke-foreground/20' : 'stroke-foreground/25',
+                )}
                 strokeWidth={1}
+                strokeDasharray={edge.cross ? '3 3' : undefined}
                 markerEnd={'url(#' + markerId + ')'}
               />
             ))}
           </svg>
           <GraphBox node={layout.center} />
-          {layout.related.map((node) => (
-            <GraphBox
-              key={node.id}
-              node={node}
-              onPress={
-                node.kind === 'object'
-                  ? follow && (() => follow(node.objectKey ?? ''))
-                  : toList
-              }
-            />
-          ))}
+          {layout.related.map((node) => {
+            const key = node.kind === 'object' ? node.objectKey : undefined
+            const isExpanded = !!key && !!expanded?.has(key)
+            const canExpand =
+              !!onToggleExpand && !!key && (isExpanded || !layout.capped)
+            return (
+              <GraphBox
+                key={node.id}
+                node={node}
+                expandable={canExpand}
+                onPress={
+                  node.kind === 'object'
+                    ? follow && (() => follow(node.objectKey ?? ''))
+                    : toList
+                }
+              />
+            )
+          })}
+          {onToggleExpand
+            ? layout.related.map((node) => {
+                const key = node.kind === 'object' ? node.objectKey : undefined
+                if (!key) return null
+                const isExpanded = !!expanded?.has(key)
+                if (!isExpanded && layout.capped) return null
+                return (
+                  <ExpandToggle
+                    key={'expand ' + node.id}
+                    node={node}
+                    expanded={isExpanded}
+                    loading={isExpanded && !expansions?.has(key)}
+                    onToggle={() =>
+                      onToggleExpand(key, node.parentKey ?? object.objectKey)
+                    }
+                  />
+                )
+              })
+            : null}
         </div>
+      ) : null}
+      {layout?.capped ? (
+        <p role="status" className="text-foreground-alt mt-2 text-xs">
+          Showing {graphNodeCap} nodes. Collapse a node to see others.
+        </p>
       ) : null}
     </div>
   )
 }
 
-// edgePath routes the edge between the center and a related node through the
-// bus halfway between their rows, pointing from the object that holds the
-// relation to the one it reaches.
-function edgePath(center: GraphNode, node: GraphNode): string {
-  const above = node.direction === 'out'
-  const nodeEnd = node.y + (above ? 1 : -1) * (node.height / 2)
-  const centerEnd = center.y + (above ? -1 : 1) * (center.height / 2)
-  const bus = (nodeEnd + centerEnd) / 2
-  const path = (x0: number, y0: number, x1: number, y1: number) =>
-    `M${x0} ${y0} V${bus} H${x1} V${y1}`
-  return above
-    ? path(center.x, centerEnd, node.x, nodeEnd)
-    : path(node.x, nodeEnd, center.x, centerEnd)
+// ExpandToggle is an object node's corner control that draws, or hides, that
+// object's own relations.
+function ExpandToggle({
+  node,
+  expanded,
+  loading,
+  onToggle,
+}: {
+  node: GraphNode
+  expanded: boolean
+  loading: boolean
+  onToggle: () => void
+}) {
+  const Icon = expanded ? LuMinus : LuPlus
+  return (
+    <button
+      type="button"
+      style={{
+        '--toggle-x': node.x + node.width / 2 - 22 + 'px',
+        '--toggle-y': node.y - node.height / 2 + 4 + 'px',
+      }}
+      onClick={onToggle}
+      aria-expanded={expanded}
+      aria-busy={loading || undefined}
+      aria-label={(expanded ? 'Collapse ' : 'Expand ') + node.title}
+      title={expanded ? 'Hide its relations' : 'Show its relations'}
+      className={cn(
+        'absolute top-(--toggle-y) left-(--toggle-x) flex size-4.5 items-center justify-center rounded',
+        'border-foreground/12 bg-background-card text-foreground-alt focus-ring cursor-pointer border transition-colors',
+        'hover:border-foreground/30 hover:text-foreground',
+        expanded && 'border-brand/40 text-brand',
+        loading && 'animate-pulse',
+      )}
+    >
+      <Icon aria-hidden className="size-3" />
+    </button>
+  )
 }
 
 // GraphBox is one node: the center as a heading, a related node as a press.
 function GraphBox({
   node,
   onPress,
+  expandable,
 }: {
   node: GraphNode
   onPress?: () => void
+  expandable?: boolean
 }) {
-  const style = {
-    '--node-x': node.x - node.width / 2 + 'px',
-    '--node-y': node.y - node.height / 2 + 'px',
-    '--node-w': node.width + 'px',
-    '--node-h': node.height + 'px',
-  }
   const box =
     'absolute left-(--node-x) top-(--node-y) h-(--node-h) w-(--node-w) flex flex-col justify-center gap-px overflow-hidden rounded-md border px-2.5 text-left'
   if (node.kind === 'center') {
     return (
       <div
-        style={style}
+        style={{
+          '--node-x': node.x - node.width / 2 + 'px',
+          '--node-y': node.y - node.height / 2 + 'px',
+          '--node-w': node.width + 'px',
+          '--node-h': node.height + 'px',
+        }}
         className={cn(box, 'border-brand/60 bg-background-card items-center')}
       >
         <span className="text-foreground w-full truncate text-center text-sm font-medium">
@@ -149,7 +226,12 @@ function GraphBox({
   return (
     <button
       type="button"
-      style={style}
+      style={{
+        '--node-x': node.x - node.width / 2 + 'px',
+        '--node-y': node.y - node.height / 2 + 'px',
+        '--node-w': node.width + 'px',
+        '--node-h': node.height + 'px',
+      }}
       disabled={!onPress}
       onClick={onPress}
       aria-label={[
@@ -165,6 +247,7 @@ function GraphBox({
         'bg-background-card border-foreground/12 focus-ring cursor-pointer transition-colors',
         'hover:border-foreground/30 hover:bg-foreground/4 disabled:cursor-default',
         group && 'border-dashed',
+        expandable && 'pr-7',
       )}
     >
       {node.relation ? (

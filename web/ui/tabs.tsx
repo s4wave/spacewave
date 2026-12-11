@@ -8,7 +8,7 @@ function Tabs({
   variant,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root> & {
-  variant?: 'default' | 'debug'
+  variant?: 'default' | 'debug' | 'bar'
 }) {
   return (
     <TabsPrimitive.Root
@@ -16,6 +16,7 @@ function Tabs({
       className={cn(
         'flex flex-col gap-2',
         variant === 'debug' && 'gap-5',
+        variant === 'bar' && 'gap-0',
         className,
       )}
       {...props}
@@ -28,7 +29,7 @@ function TabsList({
   variant,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> & {
-  variant?: 'default' | 'debug'
+  variant?: 'default' | 'debug' | 'bar'
 }) {
   return (
     <TabsPrimitive.List
@@ -37,6 +38,7 @@ function TabsList({
         'bg-muted text-muted-foreground inline-flex h-9 w-full items-center justify-start gap-1 rounded-lg p-1',
         variant === 'debug' &&
           'bg-foreground/5 h-auto min-w-max gap-1 rounded-lg p-1',
+        variant === 'bar' && 'h-7 w-auto gap-0.5 bg-transparent p-0',
         className,
       )}
       {...props}
@@ -49,7 +51,7 @@ function TabsTrigger({
   variant,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger> & {
-  variant?: 'default' | 'debug'
+  variant?: 'default' | 'debug' | 'bar'
 }) {
   return (
     <TabsPrimitive.Trigger
@@ -61,6 +63,8 @@ function TabsTrigger({
         'data-[state=active]:shadow-sm',
         variant === 'debug' &&
           'data-[state=active]:border-brand/20 data-[state=active]:bg-brand/10 data-[state=active]:text-foreground border border-transparent px-3 py-2',
+        variant === 'bar' &&
+          'text-foreground-alt hover:text-foreground data-[state=active]:bg-foreground/8 h-6 flex-none px-2 text-xs data-[state=active]:shadow-none',
         className,
       )}
       {...props}

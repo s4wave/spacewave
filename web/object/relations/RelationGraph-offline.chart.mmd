@@ -1,0 +1,11 @@
+---
+title: "Relation graph: expand, filter and edit links"
+---
+stateDiagram-v2
+  s0: Loading relations
+  s1: Could not load relations, Retry shown
+  s2: Relations drawn
+  [*] --> s0
+  s0 --> s1: read fails
+  s0 --> s2: read arrives
+  s1 --> s0: presses Retry

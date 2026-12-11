@@ -13,24 +13,41 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import type { ObjectViewerComponent } from './object.js'
 import { ObjectViewerDetails } from './ObjectViewerDetails.js'
-import type { ObjectRelations } from './relations/ObjectRelations.js'
+import type {
+  ObjectRelations,
+  RelationExpansions,
+} from './relations/ObjectRelations.js'
 
-const { downloadURL, toast, relationsRead } = vi.hoisted(() => ({
-  downloadURL: vi.fn(),
-  toast: { error: vi.fn() },
-  // relationsRead is what the relations section's World read answers.
-  relationsRead: {
-    current: {
-      value: null,
-      loading: true,
-      error: null,
-      retry: () => {},
-    } as Resource<ObjectRelations>,
-  },
-}))
+const { downloadURL, toast, relationsRead, expansionsRead } = vi.hoisted(
+  () => ({
+    downloadURL: vi.fn(),
+    toast: { error: vi.fn() },
+    // relationsRead is what the relations section's World read answers.
+    relationsRead: {
+      current: {
+        value: null,
+        loading: true,
+        error: null,
+        retry: () => {},
+      } as Resource<ObjectRelations>,
+    },
+    // expansionsRead is what the expanded nodes' World read answers.
+    expansionsRead: {
+      current: {
+        value: new Map(),
+        loading: false,
+        error: null,
+        retry: () => {},
+      } as Resource<RelationExpansions>,
+    },
+  }),
+)
 
+// The expansions read keys on the object and the expanded keys; the center
+// read keys on the object alone.
 vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
-  useWorldQuery: () => relationsRead.current,
+  useWorldQuery: (_world: unknown, _query: unknown, deps: unknown[]) =>
+    deps.length > 1 ? expansionsRead.current : relationsRead.current,
 }))
 vi.mock('@s4wave/web/hooks/useObjectTypeMetadata.js', () => ({
   useObjectTypeMetadata: () => undefined,
@@ -124,6 +141,35 @@ function readRelations(read: Partial<Resource<ObjectRelations>>) {
   } as Resource<ObjectRelations>
 }
 
+// readExpansions sets what the expanded nodes' read answers.
+function readExpansions(value: RelationExpansions) {
+  expansionsRead.current = {
+    value,
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+  } as Resource<RelationExpansions>
+}
+
+// writableWorld is a live World whose graph writes are spies.
+function writableWorld(fail?: Error) {
+  const state = {
+    setGraphQuad: vi.fn(() =>
+      fail ? Promise.reject(fail) : Promise.resolve(),
+    ),
+    deleteGraphQuad: vi.fn(() =>
+      fail ? Promise.reject(fail) : Promise.resolve(),
+    ),
+  }
+  const resource: Resource<IWorldState> = {
+    value: state as unknown as IWorldState,
+    loading: false,
+    error: null,
+    retry: () => {},
+  }
+  return { state, resource }
+}
+
 // offlineWorld is a World whose connection dropped.
 const offlineWorld: Resource<IWorldState> = {
   value: null,
@@ -179,6 +225,7 @@ describe('ObjectViewerDetails', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+    readExpansions(new Map())
   })
 
   it('copies the object key with the fact row copy press', () => {
@@ -438,6 +485,193 @@ describe('ObjectViewerDetails', () => {
     expect(
       screen.getByText('Showing the first 200 relations each way'),
     ).toBeDefined()
+  })
+
+  it('expands a related object into its own relations', () => {
+    readRelations({ value: relations })
+    readExpansions(
+      new Map([
+        [
+          'gizmo/person/ada',
+          {
+            objectKey: 'gizmo/person/ada',
+            typeId: 'gizmo/person',
+            title: 'Ada',
+            truncated: false,
+            groups: [
+              {
+                id: 'out <owns> gizmo/worklist',
+                direction: 'out',
+                predicate: '<owns>',
+                label: 'Owns',
+                typeId: 'gizmo/worklist',
+                members: [
+                  {
+                    objectKey: 'gizmo/worklist/2',
+                    typeId: 'gizmo/worklist',
+                    title: 'Chores',
+                    state: '',
+                    measures: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      ]),
+    )
+    renderRelations()
+
+    const expand = screen.getByRole('button', { name: 'Expand Ada' })
+    expect(expand.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(expand)
+    expect(
+      screen
+        .getByRole('button', { name: 'Collapse Ada' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(
+      screen.getByRole('group', { name: 'Relations of Groceries' }).textContent,
+    ).toContain('Chores')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    expect(
+      screen.getByRole('list', { name: 'Related objects of Ada' }).textContent,
+    ).toContain('Chores')
+  })
+
+  it('offers no expansion while offline', () => {
+    readRelations({ value: relations })
+    renderRelations({ world: offlineWorld })
+    expect(screen.queryByRole('button', { name: 'Expand Ada' })).toBeNull()
+  })
+
+  it('filters the relations by predicate', () => {
+    readRelations({ value: relations })
+    renderRelations()
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+
+    const chips = screen.getByRole('group', { name: 'Filter by relation' })
+    const owns = Array.from(chips.querySelectorAll('button')).find((b) =>
+      b.textContent?.startsWith('Owns'),
+    )
+    expect(owns?.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(owns!)
+    expect(owns?.getAttribute('aria-pressed')).toBe('false')
+    const list = screen.getByRole('list', { name: 'Related objects' })
+    expect(list.textContent).toContain('Buy milk')
+    expect(list.textContent).not.toContain('Ada')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(
+      screen.getByRole('list', { name: 'Related objects' }).textContent,
+    ).toContain('Ada')
+  })
+
+  it('hides link editing without write access or while offline', () => {
+    readRelations({ value: relations })
+    renderRelations({ world: writableWorld().resource })
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
+    cleanup()
+
+    renderRelations({ world: offlineWorld, canWrite: true })
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    expect(screen.queryByRole('button', { name: /^Remove link/ })).toBeNull()
+  })
+
+  it('adds an incoming link through the World graph', async () => {
+    readRelations({ value: relations })
+    const { state, resource } = writableWorld()
+    renderRelations({ world: resource, canWrite: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    const form = screen.getByRole('form', { name: 'Add link' })
+    fireEvent.click(screen.getByRole('radio', { name: 'Incoming' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Relation' }), {
+      target: { value: 'gizmo/follows' },
+    })
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Target object key' }),
+      { target: { value: 'gizmo/person/bob' } },
+    )
+    fireEvent.submit(form)
+
+    await waitFor(() =>
+      expect(state.setGraphQuad).toHaveBeenCalledWith(
+        '<gizmo/person/bob>',
+        '<gizmo/follows>',
+        '<gizmo/worklist/1>',
+      ),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: 'Add link' })).toBeNull(),
+    )
+  })
+
+  it('shows a failed link inline', async () => {
+    readRelations({ value: relations })
+    const { resource } = writableWorld(new Error('permission denied'))
+    renderRelations({ world: resource, canWrite: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    fireEvent.submit(screen.getByRole('form', { name: 'Add link' }))
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Enter a relation and a target object key.',
+    )
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Relation' }), {
+      target: { value: '<owns>' },
+    })
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Target object key' }),
+      { target: { value: 'gizmo/person/bob' } },
+    )
+    fireEvent.submit(screen.getByRole('form', { name: 'Add link' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        'permission denied',
+      ),
+    )
+  })
+
+  it('removes a link after confirming', async () => {
+    readRelations({ value: relations })
+    const { state, resource } = writableWorld()
+    renderRelations({ world: resource, canWrite: true })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove link Owns Ada' }),
+    )
+    expect(state.deleteGraphQuad).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() =>
+      expect(state.deleteGraphQuad).toHaveBeenCalledWith(
+        '<gizmo/person/ada>',
+        '<owns>',
+        '<gizmo/worklist/1>',
+        undefined,
+      ),
+    )
+  })
+
+  it('shows a failed removal inline', async () => {
+    readRelations({ value: relations })
+    const { resource } = writableWorld(new Error('permission denied'))
+    renderRelations({ world: resource, canWrite: true })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove link Owns Ada' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Could not remove the link',
+      ),
+    )
   })
 
   it('reads nothing until a lens is selected, and keeps a visited lens', async () => {

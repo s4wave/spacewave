@@ -2,7 +2,6 @@ import { useCallback, useState, type ReactNode } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
-  LuX,
   LuEye,
   LuInfo,
   LuDownload,
@@ -13,18 +12,16 @@ import {
 } from 'react-icons/lu'
 import { RxCube } from 'react-icons/rx'
 
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import {
+  BreadcrumbInspectorShell,
+  type BreadcrumbInspectorShellProps,
+} from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@s4wave/web/ui/tooltip.js'
 import {
   Dialog,
   DialogContent,
@@ -72,6 +69,13 @@ const lensTabs: {
   },
 ]
 
+// overviewTab is the Overview lens, which reads nothing.
+const overviewTab = {
+  lens: 'overview' as const,
+  label: 'Overview',
+  icon: <LuInfo aria-hidden className="size-3.5" />,
+}
+
 // ObjectViewerDetailsProps are the props of ObjectViewerDetails.
 export interface ObjectViewerDetailsProps {
   objectKey: string
@@ -89,6 +93,9 @@ export interface ObjectViewerDetailsProps {
   world?: Resource<IWorldState>
   // onOpenObject opens a related object. The details close after it.
   onOpenObject?: (objectKey: string) => void
+  // canWrite is set when the person may write the Space, which offers link
+  // editing in the Relations lens while online.
+  canWrite?: boolean
 }
 
 // ObjectViewerDetails is the Object Inspector: an Overview of the object's
@@ -108,6 +115,7 @@ export function ObjectViewerDetails({
   onDeleteConfirm,
   world,
   onOpenObject,
+  canWrite,
 }: ObjectViewerDetailsProps) {
   const online = useOnlineStatus()
   const offline = !online || !!world?.error
@@ -127,64 +135,52 @@ export function ObjectViewerDetails({
     />
   )
 
+  const shell: ObjectShellProps = {
+    icon: <RxCube />,
+    title: objectKey,
+    scope: 'Object',
+    onClose: onCloseClick,
+  }
+  if (!world) {
+    return (
+      <BreadcrumbInspectorShell {...shell}>{overview}</BreadcrumbInspectorShell>
+    )
+  }
   return (
-    <div className="bg-background-primary flex h-full w-full flex-col overflow-auto">
-      <div className="border-foreground/8 flex h-9 shrink-0 items-center justify-between border-b px-4">
-        <div className="text-foreground flex min-w-0 items-center gap-2 text-sm font-semibold select-none">
-          <RxCube aria-hidden className="size-4 shrink-0" />
-          <span className="truncate tracking-tight">{objectKey}</span>
-          <span className="text-foreground-alt shrink-0">· Object</span>
-        </div>
-        {onCloseClick && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DashboardButton
-                icon={<LuX aria-hidden className="size-4" />}
-                aria-label="Close"
-                onClick={onCloseClick}
-              />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Close</TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-auto px-4 py-3">
-        <div className="flex justify-center">
-          <div className="w-full max-w-2xl">
-            {world ? (
-              <ObjectLensTabs
-                world={world}
-                objectKey={objectKey}
-                offline={offline}
-                overview={overview}
-                onOpenObject={onOpenObject}
-                onCloseClick={onCloseClick}
-              />
-            ) : (
-              overview
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    <ObjectLensTabs
+      shell={shell}
+      world={world}
+      objectKey={objectKey}
+      offline={offline}
+      canWrite={canWrite}
+      overview={overview}
+      onOpenObject={onOpenObject}
+      onCloseClick={onCloseClick}
+    />
   )
 }
 
+// ObjectShellProps are the shell props the Inspector draws its lenses in.
+type ObjectShellProps = Omit<BreadcrumbInspectorShellProps, 'children' | 'tabs'>
+
 // ObjectLensTabs switches between the Overview and the lenses that read the
-// World. A lens mounts, and so reads, when first selected, and stays mounted
-// until the details close.
+// World, with the lens tabs in the shell's top bar. A lens mounts, and so
+// reads, when first selected, and stays mounted until the details close.
 function ObjectLensTabs({
+  shell,
   world,
   objectKey,
   offline,
+  canWrite,
   overview,
   onOpenObject,
   onCloseClick,
 }: {
+  shell: ObjectShellProps
   world: Resource<IWorldState>
   objectKey: string
   offline: boolean
+  canWrite?: boolean
   overview: ReactNode
   onOpenObject?: (objectKey: string) => void
   onCloseClick?: () => void
@@ -217,6 +213,8 @@ function ObjectLensTabs({
       <ObjectRelationsSection
         world={world}
         objectKey={objectKey}
+        offline={offline}
+        canWrite={canWrite}
         onOpenObject={onOpenObject ? handleOpenRelated : undefined}
       />
     ),
@@ -236,33 +234,45 @@ function ObjectLensTabs({
     ),
   }
 
-  return (
-    <Tabs value={lens} onValueChange={handleLensChange}>
-      <TabsList aria-label="Inspector lenses">
-        <TabsTrigger value="overview">
-          <LuInfo aria-hidden className="size-3.5" />
-          Overview
+  const tabs = (
+    <TabsList variant="bar" aria-label="Inspector lenses">
+      {[overviewTab, ...lensTabs].map((tab) => (
+        <TabsTrigger
+          key={tab.lens}
+          value={tab.lens}
+          aria-label={tab.label}
+          title={tab.label}
+          variant="bar"
+        >
+          {tab.icon}
+          <span className="hidden @lg:inline">{tab.label}</span>
         </TabsTrigger>
-        {lensTabs.map((tab) => (
-          <TabsTrigger key={tab.lens} value={tab.lens}>
-            {tab.icon}
-            {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      <TabsContent value="overview">{overview}</TabsContent>
-      {lensTabs.map((tab) =>
-        visited.has(tab.lens) ? (
-          <TabsContent
-            key={tab.lens}
-            value={tab.lens}
-            forceMount
-            className="data-[state=inactive]:hidden"
-          >
-            {lenses[tab.lens]}
-          </TabsContent>
-        ) : null,
-      )}
+      ))}
+    </TabsList>
+  )
+
+  return (
+    <Tabs
+      value={lens}
+      onValueChange={handleLensChange}
+      variant="bar"
+      className="h-full w-full"
+    >
+      <BreadcrumbInspectorShell {...shell} tabs={tabs}>
+        <TabsContent value="overview">{overview}</TabsContent>
+        {lensTabs.map((tab) =>
+          visited.has(tab.lens) ? (
+            <TabsContent
+              key={tab.lens}
+              value={tab.lens}
+              forceMount
+              className="data-[state=inactive]:hidden"
+            >
+              {lenses[tab.lens]}
+            </TabsContent>
+          ) : null,
+        )}
+      </BreadcrumbInspectorShell>
     </Tabs>
   )
 }
@@ -270,7 +280,7 @@ function ObjectLensTabs({
 // ObjectOverviewProps are the props of ObjectOverview.
 type ObjectOverviewProps = Omit<
   ObjectViewerDetailsProps,
-  'world' | 'onOpenObject'
+  'world' | 'onOpenObject' | 'canWrite'
 >
 
 // ObjectOverview shows what the viewer already holds: the object's key and

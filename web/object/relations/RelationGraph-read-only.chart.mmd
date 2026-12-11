@@ -1,0 +1,18 @@
+---
+title: "Relation graph: expand, filter and edit links"
+---
+stateDiagram-v2
+  s0: Loading relations
+  s1: Could not load relations, Retry shown
+  s2: Relations drawn
+  s3: Expanded graph
+  s4: Expansion failed, Retry shown
+  [*] --> s0
+  s0 --> s1: read fails
+  s0 --> s2: read arrives
+  s1 --> s0: presses Retry
+  s2 --> s3: presses Expand
+  s3 --> s2: presses Collapse
+  s3 --> s4: expansion read ends
+  s4 --> s2: presses Collapse
+  s4 --> s3: presses Retry or presses Expand or presses Collapse
