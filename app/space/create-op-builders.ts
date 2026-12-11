@@ -11,6 +11,8 @@ import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/c
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
+import { CreateTimelineOp } from '@s4wave/sdk/timeline/timeline.pb.js'
+import { CreateTimelineOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import {
@@ -148,6 +150,19 @@ const createOpBuilders = new Map<string, BuildCreateOpFn>([
         timestamp: new Date(),
       })
     },
+  ],
+  [
+    CreateTimelineOpTypeID,
+    // A new Timeline counts 30 frames per second until its author sets the
+    // show's timebase. Its field 3 is that timebase, so CreateObjectOpArgs
+    // cannot stand in for it.
+    (objectKey, name) =>
+      CreateTimelineOp.toBinary({
+        objectKey,
+        name,
+        timebase: { fpsNum: 30, fpsDen: 1 },
+        timestamp: new Date(),
+      }),
   ],
 ])
 

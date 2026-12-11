@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import { CreateComputersDashboardOp } from '@s4wave/sdk/device/device.pb.js'
 import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
+import { CreateTimelineOp } from '@s4wave/sdk/timeline/timeline.pb.js'
+import { CreateTimelineOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 
 import {
@@ -102,5 +104,18 @@ describe('buildCreateOpData', () => {
     const scene = CreateSceneOp.fromBinary(data)
     expect(scene.objectKey).toBe('scene/lobby-1')
     expect(scene.name).toBe('Lobby')
+  })
+
+  it('builds a Timeline create op with a timebase its validation accepts', () => {
+    const data = buildCreateOpData(
+      CreateTimelineOpTypeID,
+      'timeline/show-1',
+      'Show',
+    )
+    const op = CreateTimelineOp.fromBinary(data)
+    expect(op.objectKey).toBe('timeline/show-1')
+    expect(op.name).toBe('Show')
+    expect(op.timebase).toEqual({ fpsNum: 30, fpsDen: 1 })
+    expect(op.timestamp).toBeDefined()
   })
 })

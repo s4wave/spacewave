@@ -1,5 +1,11 @@
 import React from 'react'
-import { LuBox, LuMonitor, LuNotebookPen, LuPuzzle } from 'react-icons/lu'
+import {
+  LuBox,
+  LuClapperboard,
+  LuMonitor,
+  LuNotebookPen,
+  LuPuzzle,
+} from 'react-icons/lu'
 
 // KnownSpacePlugin describes a plugin the app can suggest installing into a
 // Space by manifest ID.
@@ -37,6 +43,12 @@ export const KNOWN_SPACE_PLUGINS: readonly KnownSpacePlugin[] = [
     name: 'Scenes',
     description: '3D views of room splats',
     icon: LuBox,
+  },
+  {
+    id: 'spacewave-timeline',
+    name: 'Timelines',
+    description: 'Show timelines of audio, motion, and control cues',
+    icon: LuClapperboard,
   },
 ] as const
 

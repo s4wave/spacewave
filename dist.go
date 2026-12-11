@@ -66,6 +66,7 @@ import "embed"
 //go:embed sdk/root/index.ts sdk/root/root.pb.ts sdk/root/root.ts sdk/root/root_srpc.pb.ts
 //go:embed sdk/root/app.ts
 //go:embed sdk/scene/scene.pb.ts sdk/scene/scene_typeid.pb.ts
+//go:embed sdk/timeline/timeline.pb.ts sdk/timeline/timeline_typeid.pb.ts
 //go:embed sdk/secret/secret.pb.ts sdk/session/index.ts sdk/session/session.pb.ts
 //go:embed sdk/session/session.ts sdk/session/session_srpc.pb.ts
 //go:embed sdk/session/shared-object-self-enrollment.pb.ts sdk/session/shared-object-self-enrollment.ts

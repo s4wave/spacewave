@@ -1,0 +1,44 @@
+---
+title: "Timeline lifecycle: simulate, arm, live execution, gates, and E-stop recovery"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: preview
+    lg2: ready
+    lg3: live
+    lg4: wait
+    lg5: fault
+  }
+  class lg0 tan
+  class lg1 purple
+  class lg2 yellow
+  class lg3 teal
+  class lg4 orange
+  class lg5 pink
+  s0: Stopped (editing allowed)
+  s1: Simulating in 3D Scene (hardware disarmed)
+  s2: Armed (safety bounds locked on Devices)
+  s3: E-stop latched (local safe-land / halt)
+  s4: Playing live (clock locked, actuators active)
+  s5: Holding at operator or sensor gate
+  [*] --> s0
+  s0 --> s1: press Simulate
+  s0 --> s2: load safety bounds and Arm
+  s1 --> s0: stop simulation
+  s2 --> s0: Disarm
+  s2 --> s3: E-stop pressed or watchdog expires
+  s2 --> s4: operator calls GO
+  s3 --> s0: all actuators safe#59; operator clears E-stop
+  s4 --> s0: run finishes and disarms
+  s4 --> s3: E-stop pressed or watchdog expires
+  s4 --> s5: reach operator or sensor gate
+  s5 --> s0: run finishes and disarms
+  s5 --> s3: E-stop pressed or watchdog expires
+  s5 --> s4: operator confirms GO or condition met
+  class s0 tan
+  class s1 purple
+  class s2 yellow
+  class s3 pink
+  class s4 teal
+  class s5 orange

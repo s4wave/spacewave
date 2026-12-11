@@ -611,6 +611,12 @@ js_plugin("spacewave-scene", rev=1, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./plugin/scene/SceneViewer.tsx"),
 ])
 
+js_plugin("spacewave-timeline", rev=1, modules=[
+    js_module("JS_MODULE_KIND_BACKEND", "./plugin/timeline/backend.ts",
+              entrypoint=True),
+    js_module("JS_MODULE_KIND_FRONTEND", "./plugin/timeline/TimelineViewer.tsx"),
+])
+
 DESKTOP_RELEASE_LOAD_PLUGINS = [
     "spacewave-launcher", "spacewave-loader",
     "spacewave-core", "spacewave-web", "spacewave-app", "web",
@@ -704,7 +710,7 @@ manifest("spacewave-cli",
 
 DEV_MANIFESTS = [
     "web", "spacewave-core", "spacewave-web", "spacewave-code",
-    "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-sql", "spacewave-cli-plugin", "spacewave-debug",
+    "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-timeline", "spacewave-sql", "spacewave-cli-plugin", "spacewave-debug",
     "bldr-materializer",
 ]
 BROWSER_RELEASE_MANIFESTS = [
@@ -729,11 +735,11 @@ CLI_RELEASE_MANIFESTS = [
 # reliable first boot; plugin-promote can replace them after launch by updating
 # the remote plugin world.
 REMOTE_WORLD_MANIFESTS = [
-    "spacewave-loader", "spacewave-core", "spacewave-web", "spacewave-code", "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-sql",
+    "spacewave-loader", "spacewave-core", "spacewave-web", "spacewave-code", "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-timeline", "spacewave-sql",
     "spacewave-cli-plugin", "web",
 ]
 PLUGIN_RELEASE_BROWSER_MANIFESTS = [
-    "spacewave-core", "spacewave-web", "spacewave-code", "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-sql",
+    "spacewave-core", "spacewave-web", "spacewave-code", "spacewave-app", "spacewave-notes", "spacewave-v86", "spacewave-scene", "spacewave-timeline", "spacewave-sql",
     "spacewave-cli-plugin", "web",
 ]
 

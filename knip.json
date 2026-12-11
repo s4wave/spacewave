@@ -10,6 +10,7 @@
     "plugin/colors/{backend.ts,ColorViewer.tsx}",
     "plugin/v86/backend.ts",
     "plugin/scene/{backend.ts,SceneViewer.tsx}",
+    "plugin/timeline/{backend.ts,TimelineViewer.tsx}",
     "sdk/index.ts",
     "scripts/*.{ts,js}",
     "cmd/*.ts",

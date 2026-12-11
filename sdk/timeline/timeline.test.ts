@@ -22,7 +22,7 @@ describe('sdk/timeline proto roundtrip', () => {
           name: 'Hold Gate',
           startNs: 0n,
           durationNs: 5_000_000_000n,
-          gateMode: SegmentGateMode.SEGMENT_GATE_MODE_WAIT_OPERATOR,
+          gateMode: SegmentGateMode.WAIT_OPERATOR,
           gateLabel: 'Press GO',
         },
       ],
@@ -30,7 +30,7 @@ describe('sdk/timeline proto roundtrip', () => {
         {
           id: 'trk-sig',
           name: 'Cues',
-          kind: TrackKind.TRACK_KIND_SIGNAL,
+          kind: TrackKind.SIGNAL,
           clips: [
             {
               id: 'c1',
@@ -47,10 +47,8 @@ describe('sdk/timeline proto roundtrip', () => {
     const bytes = Timeline.toBinary(tl)
     const decoded = Timeline.fromBinary(bytes)
     expect(decoded.name).toBe('Stage Timeline')
-    expect(decoded.segments[0]?.gateMode).toBe(
-      SegmentGateMode.SEGMENT_GATE_MODE_WAIT_OPERATOR,
-    )
-    expect(decoded.tracks[0]?.kind).toBe(TrackKind.TRACK_KIND_SIGNAL)
+    expect(decoded.segments?.[0]?.gateMode).toBe(SegmentGateMode.WAIT_OPERATOR)
+    expect(decoded.tracks?.[0]?.kind).toBe(TrackKind.SIGNAL)
 
     const op = CreateTimelineOp.create({
       objectKey: 'timeline/stage',

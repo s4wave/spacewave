@@ -1,0 +1,46 @@
+[
+  {
+    "name": "a simulation moves actuators",
+    "replace": [
+      [
+        "phase' = \"simulate\"\n                 /\\ safetyVerified' = TRUE\n                 /\\ actuatorsMoving' = FALSE",
+        "phase' = \"simulate\"\n                 /\\ safetyVerified' = TRUE\n                 /\\ actuatorsMoving' = TRUE"
+      ]
+    ],
+    "expect": "NoMotionWithoutSafety",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "a gate holds with actuators still moving",
+    "replace": [
+      [
+        "phase' = \"holding\"\n           /\\ actuatorsMoving' = FALSE",
+        "phase' = \"holding\"\n           /\\ actuatorsMoving' = TRUE"
+      ]
+    ],
+    "expect": "NoMotionWithoutSafety",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "E-stop leaves actuators moving",
+    "replace": [
+      [
+        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = TRUE",
+        "phase' = \"estop\"\n                /\\ actuatorsMoving' = TRUE\n                /\\ estopLatched' = TRUE"
+      ]
+    ],
+    "expect": "NoMotionWithoutSafety",
+    "config": "TimelineRun.cfg"
+  },
+  {
+    "name": "E-stop does not latch",
+    "replace": [
+      [
+        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = TRUE",
+        "phase' = \"estop\"\n                /\\ actuatorsMoving' = FALSE\n                /\\ estopLatched' = FALSE"
+      ]
+    ],
+    "expect": "EstopHaltsAndLatches",
+    "config": "TimelineRun.cfg"
+  }
+]
