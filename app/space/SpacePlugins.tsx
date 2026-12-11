@@ -16,7 +16,10 @@ import {
   SpaceContext,
 } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { PluginLifecycleBadge } from '@s4wave/web/sdk/app/lifecycle.js'
+import {
+  PluginLifecycleBadge,
+  PluginStatusChip,
+} from '@s4wave/web/sdk/app/lifecycle.js'
 import { isValidSpacePluginId } from '@s4wave/core/space/world/world.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
@@ -208,6 +211,12 @@ function SpacePluginAddPanel({
   )
 }
 
+// RowEndSlot holds the place of the remove button on a row that has none, so
+// the status chip before it sits in one column down the list.
+function RowEndSlot() {
+  return <span aria-hidden className="size-7 shrink-0" />
+}
+
 interface RequestedPluginListProps {
   requestedIds: string[]
   availableIds: Set<string>
@@ -237,16 +246,13 @@ function RequestedPluginList({
                 <h3 className="text-foreground truncate text-xs font-medium">
                   {id}
                 </h3>
-                <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+                <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed text-balance">
                   {stored
                     ? 'Waiting to load. Add it to this Space to continue.'
                     : 'Waiting to load. Add it from another Space, or deploy it here.'}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <span className="bg-warning/15 text-warning rounded-full px-2 py-0.5 text-xs">
-                  Requested
-                </span>
                 {stored && (
                   <Button
                     type="button"
@@ -259,6 +265,8 @@ function RequestedPluginList({
                     {isPending ? <Spinner size="sm" /> : 'Add'}
                   </Button>
                 )}
+                <PluginStatusChip tone="warning">Requested</PluginStatusChip>
+                <RowEndSlot />
               </div>
             </div>
             {!stored && (
@@ -408,23 +416,26 @@ function InstalledPluginList({
                 </Button>
               )}
               {choice === 'running' && (
-                <span className="bg-brand/10 text-brand rounded-full px-2 py-0.5 text-xs">
+                <span className="bg-foreground/5 text-foreground rounded-full px-2 py-0.5 text-xs select-none">
                   Background
                 </span>
               )}
               {choice === 'suspended' && (
-                <span className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs">
+                <span className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none">
                   Suspended
                 </span>
               )}
-              <PluginLifecycleBadge plugin={plugin} />
-              {plugin.account ? (
+              {plugin.account && (
                 <span
-                  className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs"
+                  className="bg-foreground/5 text-foreground-alt rounded-full px-2 py-0.5 text-xs select-none"
                   title="Installed on your account for every Space. Remove it from the account plugin list."
                 >
                   Account
                 </span>
+              )}
+              <PluginLifecycleBadge plugin={plugin} />
+              {plugin.account ? (
+                <RowEndSlot />
               ) : (
                 <button
                   type="button"

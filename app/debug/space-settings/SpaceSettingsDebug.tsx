@@ -221,7 +221,12 @@ const fixtures: Fixture[] = [
           state: SpacePluginLifecycleState.SpacePluginLifecycleState_FAILED,
           detail: 'fetch plugin manifest: copy failed',
         },
+        {
+          pluginId: 'spacewave-v86',
+          state: SpacePluginLifecycleState.SpacePluginLifecycleState_RETRYING,
+        },
       ],
+      availablePlugins: [{ pluginId: 'spacewave-v86', background: true }],
     },
     orgId: 'org-1',
   },

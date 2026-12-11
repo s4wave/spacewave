@@ -1063,8 +1063,12 @@ description.
   another layout puts `progress-fill` on its own fill. A static meter that
   never animates uses `progress-width`.
 - A status chip colors only what needs attention: a warning or a failure. The
-  ordinary state stays neutral, and chips in one list share one width
-  (`PluginLifecycleBadge`).
+  ordinary state stays neutral, and a state at work shows a pulsing dot in
+  place of a color (`PluginStatusChip`, `StateBadge`). A Forge `COMPLETE` is
+  neutral because it holds failed results too.
+- Status chips in one list share one width and one column. A conditional chip
+  or button sits on their inner side, and a row without the trailing control
+  keeps that control's slot empty.
 - A section whose first value has not arrived holds its place: its controls
   render unselected and disabled, or one `LoadingInline` line names the wait
   ("Reading plugins"). It never claims an empty state before the read ends.
