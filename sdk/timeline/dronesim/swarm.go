@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -147,6 +148,8 @@ type Drone struct {
 	// Interlock is the device-local SafetyInterlock guarding this drone.
 	Interlock *s4wave_timeline_safety.SafetyInterlock
 
+	// curveCache holds this drone's pre-compiled onboard Timeline curves.
+	curveCache  *OnboardCurveCache
 	mu          sync.Mutex
 	position    s4wave_timeline_safety.Vec3
 	orientation s4wave_timeline_safety.Quat
@@ -158,6 +161,66 @@ func (d *Drone) Position() s4wave_timeline_safety.Vec3 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.position
+}
+
+// CurveCache returns the drone's onboard OnboardCurveCache, or nil if unset.
+func (d *Drone) CurveCache() *OnboardCurveCache {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.curveCache
+}
+
+// SetCurveCache installs cache as the drone's onboard curve cache.
+func (d *Drone) SetCurveCache(cache *OnboardCurveCache) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.curveCache = cache
+}
+
+// ApplyClockBroadcast applies one compact clock-only broadcast frame to this
+// drone, evaluating its onboard curve cache locally without per-frame
+// trajectory bytes on the radio.
+func (d *Drone) ApplyClockBroadcast(frame ClockBroadcastFrame) error {
+	// Handle ESTOP immediately on the local interlock.
+	if frame.RunState == s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_ESTOP {
+		d.Interlock.EStop("timeline-runner ESTOP")
+		return nil
+	}
+
+	// Apply ARMED, active playback, or STOPPED states using the onboard cache.
+	switch frame.RunState {
+	case s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_ARMED:
+		if err := d.Interlock.Arm(); err != nil {
+			return err
+		}
+		d.Interlock.Heartbeat()
+		return nil
+	case s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_RUNNING,
+		s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_SIMULATING,
+		s4wave_timeline_runner.TimelineRunState_TIMELINE_RUN_STATE_HOLDING:
+		if d.Interlock.Mode() != s4wave_timeline_safety.InterlockModeActive {
+			if err := d.Interlock.Arm(); err != nil {
+				return err
+			}
+		}
+		if cache := d.CurveCache(); cache != nil {
+			if pose, active := cache.Evaluate(frame.TimelineNs); active {
+				return d.Interlock.SubmitSetpoint(s4wave_timeline_safety.Setpoint{
+					TimelineNs:  frame.TimelineNs,
+					Position:    pose.Position,
+					Orientation: pose.Orientation,
+				})
+			}
+		}
+		d.Interlock.Heartbeat()
+		return nil
+	default:
+		if !d.Interlock.EStopLatched() {
+			d.Interlock.Heartbeat()
+			_ = d.Interlock.Disarm()
+		}
+		return nil
+	}
 }
 
 // Step advances the drone's simulated kinematics by dtSec using its lock-free
@@ -360,6 +423,7 @@ func buildSimDrone(
 	frameKey := fmt.Sprintf("spatial/drone-%02d", idx+1)
 	trackID := ""
 	initPos := s4wave_timeline_safety.Vec3{X: float64(idx%5) * 2.0, Y: 0, Z: float64(idx/5) * 2.0}
+	var cache *OnboardCurveCache
 	if idx < len(spatialTracks) {
 		trk := spatialTracks[idx]
 		trackID = trk.GetId()
@@ -369,7 +433,12 @@ func buildSimDrone(
 		if trk.GetTargetObjectKey() != "" {
 			frameKey = trk.GetTargetObjectKey()
 		}
-		if sample, ok := s4wave_timeline_safety.EvaluateTrack(trk, 0); ok {
+		compiled, err := CompileOnboardCurveCache(trk)
+		if err != nil {
+			return nil, errors.Wrapf(err, "compile curve cache for %s", droneID)
+		}
+		cache = compiled
+		if sample, ok := compiled.Evaluate(0); ok {
 			initPos = sample.Position
 			if sample.FrameKey != "" {
 				frameKey = sample.FrameKey
@@ -399,6 +468,7 @@ func buildSimDrone(
 		FrameKey:    frameKey,
 		TrackID:     trackID,
 		Interlock:   interlock,
+		curveCache:  cache,
 		position:    initPos,
 		orientation: s4wave_timeline_safety.IdentityQuat(),
 	}, nil
@@ -464,7 +534,15 @@ func (s *Swarm) applySampleToDrone(d *Drone, sample s4wave_timeline_runner.Clock
 				return err
 			}
 		}
-		if trk, ok := s.tracksByID[d.TrackID]; ok {
+		if cache := d.CurveCache(); cache != nil {
+			if pose, active := cache.Evaluate(sample.TimelineNs); active {
+				return d.Interlock.SubmitSetpoint(s4wave_timeline_safety.Setpoint{
+					TimelineNs:  sample.TimelineNs,
+					Position:    pose.Position,
+					Orientation: pose.Orientation,
+				})
+			}
+		} else if trk, ok := s.tracksByID[d.TrackID]; ok {
 			if pose, active := s4wave_timeline_safety.EvaluateTrack(trk, sample.TimelineNs); active {
 				return d.Interlock.SubmitSetpoint(s4wave_timeline_safety.Setpoint{
 					TimelineNs:  sample.TimelineNs,
@@ -603,6 +681,66 @@ func (s *Swarm) AllEStopLatched() bool {
 		}
 	}
 	return len(s.drones) > 0
+}
+
+// LoadCurveCaches compiles and loads each drone's OnboardCurveCache from its
+// assigned spatial track, returning the total one-time serialized curve bytes
+// loaded across the swarm.
+func (s *Swarm) LoadCurveCaches() (int, error) {
+	// Compile and install the onboard curve cache for each drone's track.
+	totalBytes := 0
+	for _, d := range s.drones {
+		trk, ok := s.tracksByID[d.TrackID]
+		if !ok {
+			continue
+		}
+		cache, err := CompileOnboardCurveCache(trk)
+		if err != nil {
+			return totalBytes, errors.Wrapf(err, "compile curve cache for %s", d.ID)
+		}
+		d.SetCurveCache(cache)
+		totalBytes += cache.LoadedBytes()
+	}
+	return totalBytes, nil
+}
+
+// ApplyClockBroadcast delivers one compact clock-only broadcast frame to every
+// drone in the swarm so each drone evaluates its onboard curve cache locally.
+func (s *Swarm) ApplyClockBroadcast(frame ClockBroadcastFrame) error {
+	// Update the swarm's last known timeline playhead and propagate the frame.
+	s.lastTimelineNs.Store(frame.TimelineNs)
+	for _, d := range s.drones {
+		if err := d.ApplyClockBroadcast(frame); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MinPairwiseSeparation computes the minimum Euclidean distance in meters
+// between any two distinct drones in the swarm at their current positions.
+func (s *Swarm) MinPairwiseSeparation() float64 {
+	// Return +Inf when fewer than two drones exist.
+	n := len(s.drones)
+	if n < 2 {
+		return math.Inf(1)
+	}
+
+	// Snapshot positions and compute the minimum pairwise distance.
+	positions := make([]s4wave_timeline_safety.Vec3, n)
+	for i, d := range s.drones {
+		positions[i] = d.Position()
+	}
+	minDist := math.Inf(1)
+	for i := range n {
+		for j := i + 1; j < n; j++ {
+			dist := positions[i].Distance(positions[j])
+			if dist < minDist {
+				minDist = dist
+			}
+		}
+	}
+	return minDist
 }
 
 // AllSafeToClear reports whether every drone in the swarm is safely landed and

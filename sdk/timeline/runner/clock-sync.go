@@ -172,6 +172,21 @@ func (e *ClockSyncEstimator) SampleCount() int {
 	return len(e.samples)
 }
 
+// Source returns ClockOffsetSourceRTT when the estimator holds a valid sample,
+// or ClockOffsetSourceNone otherwise.
+func (e *ClockSyncEstimator) Source() ClockOffsetSource {
+	// Report RTT only after at least one valid sample has been recorded.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.hasBest {
+		return ClockOffsetSourceNone
+	}
+	return ClockOffsetSourceRTT
+}
+
+// _ is a type assertion.
+var _ ClockOffsetProvider = (*ClockSyncEstimator)(nil)
+
 // ServeClockSyncStream answers ClockSyncRequest probes on rw until EOF or
 // context cancellation, stamping T2/T3 with clock and embedding the current
 // TimelineRun snapshot.
