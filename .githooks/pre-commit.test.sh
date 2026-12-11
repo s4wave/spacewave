@@ -79,6 +79,36 @@ if [ "${1:-}" = env ] && [ "${2:-}" = GOMOD ]; then
 	prefix=$(git rev-parse --show-prefix)
 	printf '%s/go.mod\n' "${PWD%/${prefix%/}}"
 fi
+if [ "${1:-}" = list ]; then
+	shift
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		-e) shift ;;
+		-f) shift 2 ;;
+		-f=*) shift ;;
+		--) shift; break ;;
+		-*) shift ;;
+		*) break ;;
+		esac
+	done
+	for pkg in "$@"; do
+		printf 'go list %s\n' "$pkg" >>"$HOOKTEST_LOG"
+		case "$pkg" in
+		. | ./*)
+			rel=${pkg#./}
+			[ "$rel" = . ] && rel=
+			if [ -n "$rel" ]; then
+				printf '%s/%s\t%s\t\n' "$PWD" "$rel" "$PWD"
+			else
+				printf '%s\t%s\t\n' "$PWD" "$PWD"
+			fi
+			;;
+		*)
+			printf '%s\t%s\t\n' "$pkg" "$PWD"
+			;;
+		esac
+	done
+fi
 exit 0
 STUB
 
@@ -284,7 +314,7 @@ test_go_paragraphs_gate() {
 	export HOOKTEST_PARAGRAPHS_FAIL
 	try_commit fail &&
 		log_has 'go run ./.githooks/go-paragraphs' &&
-		log_has 'bun run go:aptre -- lint ./.' &&
+		log_has 'bun run go:aptre -- lint .' &&
 		grep -Fq 'pre-commit: go-paragraphs failed' "$test_dir/commit.out"
 	rc=$?
 	unset HOOKTEST_PARAGRAPHS_FAIL
