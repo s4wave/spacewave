@@ -5,8 +5,10 @@ import {
   LuCamera,
   LuKeyboard,
   LuMonitor,
+  LuRadar,
   LuSmartphone,
   LuWifi,
+  LuWifiOff,
 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
@@ -16,7 +18,10 @@ import { EnterCodeStep } from './EnterCodeStep.js'
 import { LinkDeviceDoneStep } from './LinkDeviceDoneStep.js'
 import { PairingStep } from './PairingStep.js'
 import { PairingVerificationStep } from './PairingVerificationStep.js'
+import { PairNearbyStep } from './PairNearbyStep.js'
+import { describeNearbyUnavailable } from './nearby-pairing.js'
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
+import type { NearbyTransportCapability } from '@s4wave/sdk/session/session.pb.js'
 import { ExternalLink } from '@s4wave/app/landing/ExternalLink.js'
 import { SetupPageLayout } from './SetupPageLayout.js'
 import {
@@ -36,6 +41,7 @@ type LinkStep =
   | 'download'
   | 'pairing'
   | 'enter_code'
+  | 'nearby'
   | 'direct_offer'
   | 'direct_answer'
   | 'verify'
@@ -74,7 +80,13 @@ export function LinkDeviceWizard({ exitPath }: LinkDeviceWizardProps) {
     error: sessionInfoError,
     loading: sessionInfoLoading,
     providerId,
+    sessionInfo,
   } = useSessionInfo(session)
+  // The host's Wi-Fi Aware capability: undefined until session info loads,
+  // null when the host reports none.
+  const nearbyTransport = sessionInfo
+    ? (sessionInfo.nearbyTransport ?? null)
+    : undefined
   const navigate = useNavigate()
   const parentPaths = useParentPaths()
   const path = usePath()
@@ -89,6 +101,11 @@ export function LinkDeviceWizard({ exitPath }: LinkDeviceWizardProps) {
   const handleRemotePeerResolved = useCallback((peerId: string) => {
     setRemotePeerId(peerId)
     setStep('verify')
+  }, [])
+
+  const handleNearbyPaired = useCallback((peerId: string) => {
+    setRemotePeerId(peerId || null)
+    setStep('done')
   }, [])
 
   const handleDone = useCallback(
@@ -136,9 +153,11 @@ export function LinkDeviceWizard({ exitPath }: LinkDeviceWizardProps) {
             step={step}
             session={session}
             remotePeerId={remotePeerId}
+            nearbyTransport={nearbyTransport}
             onStep={setStep}
             onSkip={handleExit}
             onRemotePeerResolved={handleRemotePeerResolved}
+            onNearbyPaired={handleNearbyPaired}
             onDone={handleDone}
             onLinkMore={handleLinkMore}
           />
@@ -152,9 +171,11 @@ interface LinkStepViewProps {
   step: LinkStep
   session: Session | null | undefined
   remotePeerId: string | null
+  nearbyTransport: NearbyTransportCapability | null | undefined
   onStep: (step: LinkStep) => void
   onSkip: () => void
   onRemotePeerResolved: (peerId: string) => void
+  onNearbyPaired: (peerId: string) => void
   onDone: (entry?: SessionListEntry) => void
   onLinkMore: (entry?: SessionListEntry) => void
 }
@@ -164,9 +185,11 @@ function LinkStepView({
   step,
   session,
   remotePeerId,
+  nearbyTransport,
   onStep,
   onSkip,
   onRemotePeerResolved,
+  onNearbyPaired,
   onDone,
   onLinkMore,
 }: LinkStepViewProps) {
@@ -176,8 +199,10 @@ function LinkStepView({
     case 'choose':
       return (
         <ChooseStep
+          nearbyTransport={nearbyTransport}
           onDownload={() => onStep('download')}
           onGenerate={() => onStep('pairing')}
+          onPairNearby={() => onStep('nearby')}
           onEnterCode={() => onStep('enter_code')}
           onDirectOffer={() => onStep('direct_offer')}
           onDirectAnswer={() => onStep('direct_answer')}
@@ -204,6 +229,15 @@ function LinkStepView({
         <EnterCodeStep
           session={session}
           onRemotePeerResolved={onRemotePeerResolved}
+          onBack={backToChoose}
+        />
+      )
+    case 'nearby':
+      return (
+        <PairNearbyStep
+          session={session}
+          capability={nearbyTransport}
+          onPaired={onNearbyPaired}
           onBack={backToChoose}
         />
       )
@@ -285,8 +319,10 @@ function UnsupportedLinkStep({
 }
 
 interface ChooseStepProps {
+  nearbyTransport: NearbyTransportCapability | null | undefined
   onDownload: () => void
   onGenerate: () => void
+  onPairNearby: () => void
   onEnterCode: () => void
   onDirectOffer: () => void
   onDirectAnswer: () => void
@@ -294,8 +330,10 @@ interface ChooseStepProps {
 }
 
 function ChooseStep({
+  nearbyTransport,
   onDownload,
   onGenerate,
+  onPairNearby,
   onEnterCode,
   onDirectOffer,
   onDirectAnswer,
@@ -314,6 +352,10 @@ function ChooseStep({
           description="Show a pairing code for your other device to enter"
           recommended
           onClick={onGenerate}
+        />
+        <PairNearbyChoice
+          nearbyTransport={nearbyTransport}
+          onPairNearby={onPairNearby}
         />
         <ChooseOption
           icon={LuWifi}
@@ -354,6 +396,50 @@ function ChooseStep({
       >
         Skip for now
       </button>
+    </div>
+  )
+}
+
+interface PairNearbyChoiceProps {
+  nearbyTransport: NearbyTransportCapability | null | undefined
+  onPairNearby: () => void
+}
+
+// PairNearbyChoice offers Pair nearby beside the relay code on hosts with
+// Wi-Fi Aware, and states honestly why it is missing elsewhere. Nothing shows
+// until the host capability loads.
+function PairNearbyChoice({
+  nearbyTransport,
+  onPairNearby,
+}: PairNearbyChoiceProps) {
+  if (nearbyTransport === undefined) return null
+  if (nearbyTransport?.available) {
+    return (
+      <ChooseOption
+        icon={LuRadar}
+        label="Pair nearby"
+        description="Connect directly to a device in the same room, no code or router"
+        onClick={onPairNearby}
+      />
+    )
+  }
+  return (
+    <div
+      role="note"
+      aria-label="Pair nearby unavailable"
+      className="border-foreground/10 flex items-center gap-3 rounded-md border border-dashed p-3"
+    >
+      <div className="bg-foreground/5 flex size-9 shrink-0 items-center justify-center rounded-lg">
+        <LuWifiOff className="text-foreground-alt size-4" />
+      </div>
+      <div className="min-w-0">
+        <span className="text-foreground-alt text-sm font-medium">
+          Pair nearby unavailable
+        </span>
+        <p className="text-foreground-alt/80 text-xs">
+          {describeNearbyUnavailable(nearbyTransport ?? {})}
+        </p>
+      </div>
     </div>
   )
 }

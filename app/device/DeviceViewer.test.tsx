@@ -15,6 +15,7 @@ import {
   DeviceCapabilityLocalState,
   DeviceCapabilityState,
   DeviceCheckoutRootAccess,
+  DeviceLinkPathClass,
   DeviceLiveness,
   DeviceSetupState,
   DeviceUpdateState,
@@ -41,6 +42,7 @@ const h = vi.hoisted(() => ({
 }))
 
 let availability = DeviceAvailabilityState.OFFLINE
+let linkPathClass = DeviceLinkPathClass.UNKNOWN
 let currentState: Device | undefined = {
   peerId: '12D3KooWDevice',
   label: 'Build Host',
@@ -100,7 +102,7 @@ vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => {
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   useStreamingResource: () => ({
     value: currentState
-      ? { device: currentState, state: availability }
+      ? { device: currentState, state: availability, linkPathClass }
       : undefined,
     loading: false,
     error: null,
@@ -175,6 +177,7 @@ describe('DeviceViewer', () => {
     vi.clearAllMocks()
     currentState = undefined
     availability = DeviceAvailabilityState.OFFLINE
+    linkPathClass = DeviceLinkPathClass.UNKNOWN
     h.objects = [{ objectKey: 'terminal/build-host-terminal-1' }]
   })
 
@@ -216,6 +219,31 @@ describe('DeviceViewer', () => {
     expect(screen.getByText('Shell Session')).toBeTruthy()
     expect(screen.getByText('Active')).toBeTruthy()
     expect(screen.getByRole('button', { name: /open terminal/i })).toBeTruthy()
+  })
+
+  it('shows the live link path once the Device reports one', () => {
+    // An online Device in radio range links directly.
+    currentState = {
+      peerId: '12D3KooWDevice',
+      label: 'Build Host',
+      setupState: DeviceSetupState.DEVICE_SESSION_READY,
+    }
+    availability = DeviceAvailabilityState.ONLINE
+    linkPathClass = DeviceLinkPathClass.DIRECT_NEARBY
+    const { refresh } = renderDevice()
+    expect(screen.getByText('Link')).toBeTruthy()
+    expect(screen.getByText('Direct nearby')).toBeTruthy()
+
+    // Leaving range while online falls back to the cloud path.
+    linkPathClass = DeviceLinkPathClass.CLOUD
+    refresh()
+    expect(screen.getByText('Cloud')).toBeTruthy()
+    expect(screen.queryByText('Direct nearby')).toBeNull()
+
+    // An unknown path hides the Link fact instead of guessing.
+    linkPathClass = DeviceLinkPathClass.UNKNOWN
+    refresh()
+    expect(screen.queryByText('Link')).toBeNull()
   })
 
   it('opens the selected checkout root and waits for its Device while offline', () => {

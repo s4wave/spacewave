@@ -32,6 +32,7 @@ import {
   type Device,
   type DeviceCapability,
   DeviceAvailabilityState,
+  type DeviceLinkPathClass,
   DeviceSetupState,
   DeviceUpdateState,
   RetireDeviceOp,
@@ -43,6 +44,7 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
 import { isBrowsableCheckoutRoot } from './checkout-root.js'
+import { describeDeviceLinkPath } from './device-link-path.js'
 import { buildCreateFrameOpData, getFrameAction } from './frame-action.js'
 import {
   buildCreateTerminalOpData,
@@ -179,6 +181,7 @@ export function DeviceViewer({
     <DeviceFacts
       device={state}
       liveness={stateResource.value?.state}
+      linkPath={stateResource.value?.linkPathClass}
       platform={platform}
     />
   ) : null
@@ -507,12 +510,15 @@ function DeviceLifecycleBanner({
 function DeviceFacts({
   device,
   liveness,
+  linkPath,
   platform,
 }: {
   device: Device
   liveness?: DeviceAvailabilityState
+  linkPath?: DeviceLinkPathClass
   platform: string
 }) {
+  const link = describeDeviceLinkPath(linkPath)
   return (
     <>
       <FactRow
@@ -521,6 +527,9 @@ function DeviceFacts({
         kind="text"
         control={null}
       />
+      {link ? (
+        <FactRow label="Link" value={link.label} kind="text" control={null} />
+      ) : null}
       <FactRow
         label="Setup"
         value={formatSetupState(device.setupState)}

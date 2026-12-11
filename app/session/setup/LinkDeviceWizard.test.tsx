@@ -6,7 +6,10 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PairingStatus } from '@s4wave/sdk/session/session.pb.js'
+import {
+  NearbyTransportUnavailableReason,
+  PairingStatus,
+} from '@s4wave/sdk/session/session.pb.js'
 
 const mockNavigate = vi.hoisted(() => vi.fn())
 const mockUseSessionInfo = vi.hoisted(() => vi.fn())
@@ -279,5 +282,63 @@ describe('LinkDeviceWizard', () => {
     expect(await screen.findByText('Pairing failed')).toBeDefined()
     expect(screen.getByText('unsupported cross-NAT topology')).toBeDefined()
     expect(screen.queryByText('Waiting for other device')).toBeNull()
+  })
+
+  it('offers Pair nearby beside the relay code on a Wi-Fi Aware host', () => {
+    mockUseSessionInfo.mockReturnValue({
+      error: null,
+      loading: false,
+      providerId: 'local',
+      sessionInfo: { nearbyTransport: { available: true } },
+    })
+
+    render(<LinkDeviceWizard />)
+    expect(screen.queryByLabelText('Pair nearby unavailable')).toBeNull()
+    fireEvent.click(screen.getByText('Pair nearby'))
+
+    expect(screen.getByRole('button', { name: 'Join nearby' })).toBeDefined()
+    expect(
+      screen.getByRole('button', { name: 'Share this account' }),
+    ).toBeDefined()
+  })
+
+  it('explains why Pair nearby is unavailable on a Mac', () => {
+    mockUseSessionInfo.mockReturnValue({
+      error: null,
+      loading: false,
+      providerId: 'local',
+      sessionInfo: {
+        nearbyTransport: {
+          available: false,
+          unavailableReason: NearbyTransportUnavailableReason.UNSUPPORTED_MACOS,
+        },
+      },
+    })
+
+    render(<LinkDeviceWizard />)
+    const note = screen.getByRole('note', { name: 'Pair nearby unavailable' })
+    expect(note.textContent).toContain('not supported on macOS')
+    expect(screen.queryByText('Pair nearby')).toBeNull()
+    expect(screen.getByText('Generate code for another device')).toBeDefined()
+  })
+
+  it('explains why Pair nearby is unavailable in a browser', () => {
+    mockUseSessionInfo.mockReturnValue({
+      error: null,
+      loading: false,
+      providerId: 'local',
+      sessionInfo: {
+        nearbyTransport: {
+          available: false,
+          unavailableReason:
+            NearbyTransportUnavailableReason.UNSUPPORTED_BROWSER,
+          unavailableMessage: 'Browsers cannot use Wi-Fi Aware.',
+        },
+      },
+    })
+
+    render(<LinkDeviceWizard />)
+    const note = screen.getByRole('note', { name: 'Pair nearby unavailable' })
+    expect(note.textContent).toContain('Browsers cannot use Wi-Fi Aware.')
   })
 })

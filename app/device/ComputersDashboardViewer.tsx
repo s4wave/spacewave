@@ -27,6 +27,7 @@ import {
   DeviceAvailabilityState,
   DeviceCapabilityState,
   type DeviceCapability,
+  type DeviceLinkPathClass,
 } from '@s4wave/sdk/device/device.pb.js'
 import { SshHostHandle } from '@s4wave/sdk/sshhost/sshhost.js'
 
@@ -37,6 +38,8 @@ import {
   AddDeviceWizardTargetKeyPrefix,
   AddDeviceWizardTypeID,
 } from './add-device-wizard.js'
+import { DeviceLinkPathBadge } from './DeviceLinkPathBadge.js'
+import { describeDeviceLinkPath } from './device-link-path.js'
 import { projectSshConnectionStatus } from './SshHostViewer.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
@@ -307,6 +310,9 @@ interface RowView {
   tone: ChipTone
   capabilities?: number
   meters?: NodeMeter[]
+  // linkPath is a Device's best live link path. Once known it replaces the
+  // liveness chip; SSH hosts leave it unset.
+  linkPath?: DeviceLinkPathClass
   online: boolean
 }
 
@@ -406,6 +412,7 @@ function DeviceRow({ objectKey, worldState, onOnline, onOpen }: RowProps) {
       : { state: 'Loading', tone: 'idle' as const }),
     capabilities: device ? (device.capabilities?.length ?? 0) : undefined,
     meters: device ? capabilityMeters(device.capabilities ?? []) : undefined,
+    linkPath: availability?.linkPathClass,
     online: liveness === DeviceAvailabilityState.ONLINE,
   }
   return (
@@ -557,14 +564,18 @@ function InventoryRow({
         {view.platform}
       </span>
       <span>
-        <span
-          className={cn(
-            'micro-ten inline-flex items-center rounded-full border px-2 py-0.5 font-medium tracking-widest uppercase select-none',
-            chipTone[view.tone],
-          )}
-        >
-          {view.state}
-        </span>
+        {describeDeviceLinkPath(view.linkPath) ? (
+          <DeviceLinkPathBadge linkPath={view.linkPath} />
+        ) : (
+          <span
+            className={cn(
+              'micro-ten inline-flex items-center rounded-full border px-2 py-0.5 font-medium tracking-widest uppercase select-none',
+              chipTone[view.tone],
+            )}
+          >
+            {view.state}
+          </span>
+        )}
       </span>
       <span className="text-foreground hidden text-right font-mono text-xs tabular-nums @2xl:block">
         {view.capabilities ?? ''}
