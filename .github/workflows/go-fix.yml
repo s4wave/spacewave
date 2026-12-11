@@ -7,6 +7,7 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - '.github/workflows/go-fix.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -56,36 +57,45 @@ jobs:
 
       # Keep explicit embedded literals: the retained Staticcheck IR predates Go
       # 1.27's promoted keyed-field syntax. The purego build is the one CI tests.
-      - name: Run go fix
-        env:
-          GOFLAGS: -mod=mod -tags=purego
-        run: go fix -embedlit=false ./...
-
-      - name: Commit, verify convergence
+      #
+      # One fix can expose another (run 48713975282: a second pass rewrote
+      # core/display/virtual/pacer.go again), so run go fix until a pass changes
+      # nothing. Each pass checks the whole tree; fail only if the tree is still
+      # changing after the last allowed pass.
+      - name: Run go fix to a fixed point
         id: commit
         env:
           GOFLAGS: -mod=mod -tags=purego
         run: |
-          if git diff --quiet -- . ':!go.mod' ':!go.sum'; then
+          max_passes=5
+          converged=false
+          for pass in $(seq 1 "$max_passes"); do
+            before=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
+            go fix -embedlit=false ./...
+            after=$(git diff -- . ':!go.mod' ':!go.sum' | git hash-object --stdin)
+            echo "go fix pass $pass: diff $before -> $after"
+            if [ "$before" = "$after" ]; then
+              converged=true
+              break
+            fi
+          done
+          if [ "$converged" != true ]; then
+            echo "go fix did not converge after $max_passes passes."
+            git --no-pager diff --stat
+            exit 1
+          fi
+
+          # Module loading can update manifests; this job publishes source fixes.
+          git checkout -- go.mod go.sum
+          if git diff --quiet; then
             echo "go fix changed nothing; nothing to commit."
             exit 0
           fi
 
           git config user.name "spacewave-ci[bot]"
           git config user.email "277994435+spacewave-ci[bot]@users.noreply.github.com"
-          git add -u -- . ':!go.mod' ':!go.sum'
+          git add -u
           git commit -s -m "chore(go): apply go fix"
-
-          go fix -embedlit=false ./...
-          if ! git diff --quiet -- . ':!go.mod' ':!go.sum'; then
-            echo "go fix did not converge: the tree is dirty after a second run."
-            git --no-pager diff --stat
-            exit 1
-          fi
-
-          # Module loading can update manifests; this job publishes source fixes.
-          git show HEAD:go.mod > go.mod
-          git show HEAD:go.sum > go.sum
           echo committed=true >> "$GITHUB_OUTPUT"
 
       - name: Push the commit to the stack
