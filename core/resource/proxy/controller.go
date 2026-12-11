@@ -266,7 +266,16 @@ func (c *Client) WaitReconnectUnix(ctx context.Context, target RuntimeTarget) er
 		return errors.Wrapf(err, "watch socket dir %q", dir)
 	}
 
-	// Probe immediately once, then wake on fsnotify events until re-attach succeeds.
+	// Probe immediately once, then wake on fsnotify events until re-attach
+	// succeeds. A daemon binds its socket, raising the Create event, before it
+	// listens, so a probe between the two is refused and no further event
+	// follows; an attach that fails on a live socket is likewise silent. While
+	// a socket file exists or the probe fails, retry on a bounded backoff.
+	const (
+		minRetry = 10 * time.Millisecond
+		maxRetry = time.Second
+	)
+	retry := minRetry
 	for {
 		status, probeErr := ProbeLiveSocket(ctx, target.Path)
 		if probeErr == nil && status == SocketLive {
@@ -274,14 +283,29 @@ func (c *Client) WaitReconnectUnix(ctx context.Context, target RuntimeTarget) er
 				return nil
 			}
 		}
+		var retryC <-chan time.Time
+		var timer *time.Timer
+		if probeErr != nil || status != SocketAbsent {
+			timer = time.NewTimer(retry)
+			retryC = timer.C
+			retry = min(retry*2, maxRetry)
+		} else {
+			retry = minRetry
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
 		case <-watcher.Events:
+		case <-retryC:
 		case watchErr := <-watcher.Errors:
 			if watchErr != nil {
 				c.le.WithError(watchErr).Warn("socket directory watch error")
 			}
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 	}
 }

@@ -127,8 +127,14 @@ func startMinimalTestDaemon(t *testing.T, sockPath string) (context.CancelFunc, 
 	if err != nil {
 		t.Fatalf("Listen(%s): %v", sockPath, err)
 	}
+	return serveMinimalTestDaemon(t, lis, filepath.Dir(sockPath))
+}
+
+// serveMinimalTestDaemon serves LocalStorageService on lis until cancelled.
+func serveMinimalTestDaemon(t *testing.T, lis net.Listener, dir string) (context.CancelFunc, <-chan struct{}) {
+	t.Helper()
 	mux := srpc.NewMux()
-	srv := localstorage.NewServer(filepath.Dir(sockPath), func(context.Context) bool { return true })
+	srv := localstorage.NewServer(dir, func(context.Context) bool { return true })
 	if err := localstorage.SRPCRegisterLocalStorageService(mux, srv); err != nil {
 		_ = lis.Close()
 		t.Fatalf("SRPCRegisterLocalStorageService: %v", err)
