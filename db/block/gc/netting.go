@@ -61,7 +61,7 @@ type netting struct {
 	// holesChecked caches rec.holesOpen once per netting slice.
 	holesChecked bool
 	holesOpen    bool
-	order []*node
+	order        []*node
 	// moved counts the children the slice's releases moved, and moves is its
 	// budget.
 	moved, moves int
