@@ -33,22 +33,24 @@ export function SessionSyncStatusSummary() {
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:w-52">
-          <SummaryPill label="Up" value={status.uploadRateLabel} />
-          <SummaryPill label="Down" value={status.downloadRateLabel} />
-        </div>
+        <dl className="grid grid-cols-2 gap-4 md:w-48">
+          <RateFact label="Upload" value={status.uploadRateLabel} />
+          <RateFact label="Download" value={status.downloadRateLabel} />
+        </dl>
       </div>
     </InfoCard>
   )
 }
 
-function SummaryPill({ label, value }: { label: string; value: string }) {
+// RateFact is one transfer rate: a muted 12px label over its value, set in
+// tabular numerals so the rate does not jitter as it updates.
+function RateFact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-foreground/6 bg-foreground/5 rounded-md border px-2 py-1">
-      <div className="text-foreground-alt/50 micro-fine font-medium tracking-widest uppercase">
-        {label}
-      </div>
-      <div className="text-foreground text-xs font-semibold">{value}</div>
+    <div className="min-w-0">
+      <dt className="text-foreground-alt text-xs">{label}</dt>
+      <dd className="text-foreground truncate text-xs font-medium tabular-nums">
+        {value}
+      </dd>
     </div>
   )
 }
