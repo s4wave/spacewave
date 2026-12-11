@@ -77,13 +77,17 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 	}
 	codec := conf.GetCodec()
 	id := ControlProtocolID(conf.GetCapabilityId())
+	admit := transport.AuthorizeAccountSessionPeer
+	if spaceID := conf.GetSpaceId(); spaceID != "" {
+		admit = transport.SpaceReaders(spaceID)
+	}
 	info := controller.NewInfo(ControllerID, version, "device display controller")
 	le := opts.GetLogger().WithField("controller", ControllerID)
 
 	// serve runs source's track, applying each viewer's input to observe.
 	serve := func(ctx context.Context, source frametrack.Source, window int, observe func(*frametrack.Input)) error {
 		input := frametrack.ServeInput(le, frametrack.ObserveInput(observe))
-		return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(source), window, input)
+		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), window, input)
 	}
 
 	// Serve one source per controller execution. Only JPEG can repaint bars.
@@ -104,7 +108,7 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 				window = 1
 			}
 			input := frametrack.ServeInput(le, sess.NewInput)
-			return track_server.Serve(ctx, le, f.b, transport.AuthorizeAccountSessionPeer, id, frametrack.TrackSource(sess.Source()), window, input)
+			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(sess.Source()), window, input)
 		}
 
 		// Pass the GPU encoder's pictures straight through to the frame track.

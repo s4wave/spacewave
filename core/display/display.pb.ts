@@ -60,6 +60,12 @@ export interface Config {
    * Source selects where the pictures come from.
    */
   source?: Source
+  /**
+   * SpaceId is the shared object ID of the Space owning this display. When set,
+   * readers of that Space are admitted in addition to active sessions of the
+   * local account.
+   */
+  spaceId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -67,4 +73,5 @@ export const Config: MessageType<Config> =
     [1, 'codec', 14, 0, Codec_Enum],
     [2, 'capability_id', 9],
     [3, 'source', 14, 0, Source_Enum],
+    [4, 'space_id', 9],
   ])
