@@ -563,7 +563,7 @@ var pluginCallerAllowed = map[string][]string{
 		"WatchPairingStatus", "ListSpaceInvites",
 		"ListSpaceParticipants", "WithdrawSpaceJoinRequest",
 		"EnsureDeveloperSpace", "WatchPluginApprovals", "WatchStorageBackends",
-		"CheckStorageBackend", "WatchSpaceStorage",
+		"CheckStorageBackend", "WatchSpaceStorage", "WatchSpaceBackups",
 		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
 	},
 	s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID: {
@@ -577,7 +577,6 @@ var pluginCallerAllowed = map[string][]string{
 		"ResolveUsername", "ListTargetedInvitations",
 		"WatchTargetedInvitations", "GetTargetedInvitation",
 		"RepairSharedObject", "RetrySharedObjectConfigChange",
-		"GetSpacePublicOrigin",
 		"MountSharedObjectSelfEnrollment", "WatchEmails", "LookupInviteCode",
 		"GetAdminJson",
 	},

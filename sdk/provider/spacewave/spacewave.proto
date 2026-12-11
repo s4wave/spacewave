@@ -1720,44 +1720,6 @@ message PublicOriginStatus {
   string copy_error = 8;
 }
 
-// LinkSpacePublicOriginRequest is the request for LinkSpacePublicOrigin.
-message LinkSpacePublicOriginRequest {
-  // SpaceId is the public Space to link.
-  string space_id = 1;
-  // Link is the origin to link.
-  PublicOriginLink link = 2;
-}
-
-// LinkSpacePublicOriginResponse is the response for LinkSpacePublicOrigin.
-message LinkSpacePublicOriginResponse {
-  // Status is the Space's origin after linking.
-  PublicOriginStatus status = 1;
-}
-
-// GetSpacePublicOriginRequest is the request for GetSpacePublicOrigin.
-message GetSpacePublicOriginRequest {
-  // SpaceId is the public Space to describe.
-  string space_id = 1;
-}
-
-// GetSpacePublicOriginResponse is the response for GetSpacePublicOrigin.
-message GetSpacePublicOriginResponse {
-  // Status is the Space's origin.
-  PublicOriginStatus status = 1;
-}
-
-// ReleaseSpaceHostedCopiesRequest is the request for ReleaseSpaceHostedCopies.
-message ReleaseSpaceHostedCopiesRequest {
-  // SpaceId is the public Space whose hosted copies to delete.
-  string space_id = 1;
-}
-
-// ReleaseSpaceHostedCopiesResponse is the response for ReleaseSpaceHostedCopies.
-message ReleaseSpaceHostedCopiesResponse {
-  // Status is the Space's origin after the release.
-  PublicOriginStatus status = 1;
-}
-
 // SetSpacePublicReadRequest is the request for SetSpacePublicRead.
 message SetSpacePublicReadRequest {
   // SpaceId is the Space to make publicly readable.

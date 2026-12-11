@@ -89,7 +89,6 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "AcceptOrganizationTargetedInvitation"):           {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "RevokeTargetedInvitation"):                       {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "TransferResource"):                               {},
-	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "LinkSpacePublicOrigin"):                          {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "SetSpacePublicRead"):                             {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "RedeemInvite"):                                   {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "ProcessTargetedInvitation"):                      {},
@@ -138,6 +137,8 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AddStorageBackend"):        {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetDefaultStorageBackend"): {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetStorageBackendPricing"): {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetSpaceBackup"):           {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "RunSpaceBackup"):           {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "MoveSpaceStorage"):         {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetDirectP2PEnabled"):      {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "LinkFolder"):                   {},
@@ -179,7 +180,6 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "RequestDeleteNowEmail"):    {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "UndoDeleteNow"):            {},
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "ReinitializeSharedObject"): {},
-	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "ReleaseSpaceHostedCopies"): {},
 }
 
 // pluginCallerSecretMethods are the denied methods that grant admits: a
