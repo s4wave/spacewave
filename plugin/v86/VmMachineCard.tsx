@@ -3,6 +3,7 @@ import { LuPlay, LuRotateCcw, LuSlidersHorizontal, LuTv } from 'react-icons/lu'
 
 import { Button } from '@s4wave/web/ui/button.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { VmState, type VmMount } from '@s4wave/sdk/vm/v86.pb.js'
 
 import { VmErrorBanner } from '@s4wave/app/vm/VmErrorBanner.js'
@@ -165,7 +166,9 @@ export function VmMachineCard({
           }
         >
           {!overrides ? (
-            <div className="text-foreground-alt text-xs">Loading</div>
+            <p role="status" className="flex">
+              <LoadingInline label="Reading overrides" tone="muted" />
+            </p>
           ) : (
             <div className="flex flex-col gap-2">
               <p className="text-foreground-alt text-xs">

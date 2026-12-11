@@ -2,6 +2,7 @@ import {
   SpacePluginLifecycleState,
   type SpacePluginStatus,
 } from '@s4wave/sdk/space/space.pb.js'
+import { cn } from '@s4wave/web/style/utils.js'
 
 export const pluginLifecycleLabels = {
   [SpacePluginLifecycleState.SpacePluginLifecycleState_CONFIGURED]:
@@ -15,40 +16,63 @@ export const pluginLifecycleLabels = {
   [SpacePluginLifecycleState.SpacePluginLifecycleState_UNKNOWN]: 'Unknown',
 } satisfies Record<SpacePluginLifecycleState, string>
 
-export function pluginLifecycleLabel(plugin: SpacePluginStatus): string {
-  const state =
+// pluginLifecycleState is the plugin's lifecycle state. A status from before
+// the state field existed reports only whether the plugin loaded.
+function pluginLifecycleState(
+  plugin: SpacePluginStatus,
+): SpacePluginLifecycleState {
+  return (
     plugin.state ??
     (plugin.loaded
       ? SpacePluginLifecycleState.SpacePluginLifecycleState_LOADED
       : SpacePluginLifecycleState.SpacePluginLifecycleState_LOADING)
-  return pluginLifecycleLabels[state] ?? 'Unknown'
+  )
 }
 
+export function pluginLifecycleLabel(plugin: SpacePluginStatus): string {
+  return pluginLifecycleLabels[pluginLifecycleState(plugin)] ?? 'Unknown'
+}
+
+// WAITING_TONE is a state on its way somewhere or with nothing to say.
+const WAITING_TONE = 'bg-foreground/5 text-foreground-alt'
+
+// SETTLED_TONE is the ordinary running state. It stays neutral at full
+// strength, so color on a row always means the plugin needs attention.
+const SETTLED_TONE = 'bg-foreground/5 text-foreground'
+
+// lifecycleTones colors a state from the status tokens: a retry is a warning
+// and a failure is destructive.
+const lifecycleTones = {
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_CONFIGURED]:
+    WAITING_TONE,
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_LOADING]: WAITING_TONE,
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_LOADED]: SETTLED_TONE,
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_FAILED]:
+    'bg-destructive/10 text-destructive',
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_RETRYING]:
+    'bg-warning/10 text-warning',
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_REMOVED]: WAITING_TONE,
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_UPGRADED]: SETTLED_TONE,
+  [SpacePluginLifecycleState.SpacePluginLifecycleState_UNKNOWN]: WAITING_TONE,
+} satisfies Record<SpacePluginLifecycleState, string>
+
+// PluginLifecycleBadge is a plugin's lifecycle state as a status chip. Every
+// state takes the same width with its label centered, so the chips and the
+// controls beside them line up down a list of plugins.
 export function PluginLifecycleBadge({
   plugin,
 }: {
   plugin: SpacePluginStatus
 }) {
-  const label = pluginLifecycleLabel(plugin)
-  const tone = lifecycleTone(label)
-  return <span className={tone}>{label}</span>
-}
-
-function lifecycleTone(label: string): string {
-  if (label === 'Loaded') {
-    return 'rounded-full bg-blue-900/50 px-2 py-0.5 text-xs text-blue-300'
-  }
-  if (label === 'Failed') {
-    return 'rounded-full bg-red-950/70 px-2 py-0.5 text-xs text-red-200'
-  }
-  if (label === 'Retrying') {
-    return 'rounded-full bg-amber-950/70 px-2 py-0.5 text-xs text-amber-200'
-  }
-  if (label === 'Removed') {
-    return 'rounded-full bg-zinc-900/80 px-2 py-0.5 text-xs text-zinc-400'
-  }
-  if (label === 'Upgraded') {
-    return 'rounded-full bg-emerald-950/70 px-2 py-0.5 text-xs text-emerald-200'
-  }
-  return 'rounded-full bg-zinc-800/70 px-2 py-0.5 text-xs text-zinc-300'
+  const state = pluginLifecycleState(plugin)
+  return (
+    <span
+      className={cn(
+        'inline-flex min-w-20 shrink-0 justify-center rounded-full px-2 py-0.5 text-xs select-none',
+        lifecycleTones[state] ?? WAITING_TONE,
+      )}
+    >
+      {pluginLifecycleLabels[state] ?? 'Unknown'}
+    </span>
+  )
 }

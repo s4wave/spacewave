@@ -1057,8 +1057,14 @@ description.
   with a 32px state tile beside a 14px title over 12px detail.
 - Transfer rates are label-over-value facts, `Upload` and `Download`, never
   pills. An error is one line of plain `text-destructive` text.
-- `ProgressBar` slides a full-width fill inside its clipping track
-  (`progress-fill`), so progress animates `transform`, never `width`.
+- Every animated progress bar slides a full-width fill inside its clipping
+  track (`progress-fill`, fed by `--progress-width`), so progress animates
+  `transform`, never `width`. `ProgressBar` is the labelled one; a bar inside
+  another layout puts `progress-fill` on its own fill. A static meter that
+  never animates uses `progress-width`.
+- A status chip colors only what needs attention: a warning or a failure. The
+  ordinary state stays neutral, and chips in one list share one width
+  (`PluginLifecycleBadge`).
 - A section whose first value has not arrived holds its place: its controls
   render unselected and disabled, or one `LoadingInline` line names the wait
   ("Reading plugins"). It never claims an empty state before the read ends.

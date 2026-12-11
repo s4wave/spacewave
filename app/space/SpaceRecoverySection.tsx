@@ -163,7 +163,7 @@ export function SpaceRecoverySection() {
     if (nonEmptyShares.length === 0) {
       dispatch({
         type: 'submit_error',
-        message: 'Enter at least one Shamir recovery share.',
+        message: 'Enter at least one recovery share.',
       })
       return
     }
@@ -286,11 +286,11 @@ function QuorumRecoveryDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Recover Space Quorum</DialogTitle>
+          <DialogTitle>Recover Space quorum</DialogTitle>
           <DialogDescription>
-            Enter {wizard.sharesNeeded} Shamir recovery shares to unlock this
-            Space&apos;s recovery envelope in Go and restore roster and
-            checkpoint authority. Shares are never stored in browser state.
+            Enter {wizard.sharesNeeded} recovery shares to restore membership
+            changes and checkpoints for this Space. The shares you type are not
+            saved in the browser.
           </DialogDescription>
         </DialogHeader>
 
