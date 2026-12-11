@@ -1,0 +1,109 @@
+[
+  {
+    "name": "Expand shows at the cap",
+    "replace": [
+      [
+        "  \\cup (IF read = \"ready\" /\\ Online /\\ nodes < Cap THEN {\"expand\"} ELSE {})",
+        "  \\cup (IF read = \"ready\" /\\ Online THEN {\"expand\"} ELSE {})"
+      ],
+      [
+        "  \\/ b = \"expand\" /\\ read = \"ready\" /\\ Online /\\ nodes < Cap",
+        "  \\/ b = \"expand\" /\\ read = \"ready\" /\\ Online"
+      ]
+    ],
+    "expect": "ExpandOnlyBelowCap",
+    "config": "RelationGraph-read-only.cfg"
+  },
+  {
+    "name": "Expand shows offline",
+    "replace": [
+      [
+        "  \\cup (IF read = \"ready\" /\\ Online /\\ nodes < Cap THEN {\"expand\"} ELSE {})",
+        "  \\cup (IF read = \"ready\" /\\ nodes < Cap THEN {\"expand\"} ELSE {})"
+      ],
+      [
+        "  \\/ b = \"expand\" /\\ read = \"ready\" /\\ Online /\\ nodes < Cap",
+        "  \\/ b = \"expand\" /\\ read = \"ready\" /\\ nodes < Cap"
+      ]
+    ],
+    "expect": "OfflineIsReadOnly",
+    "config": "RelationGraph-offline.cfg"
+  },
+  {
+    "name": "Add link shows without permission",
+    "replace": [
+      [
+        "Edits == read = \"ready\" /\\ Writable /\\ Online",
+        "Edits == read = \"ready\" /\\ Online"
+      ]
+    ],
+    "expect": "EditNeedsWriteOnline",
+    "config": "RelationGraph-read-only.cfg"
+  },
+  {
+    "name": "Add link shows offline",
+    "replace": [
+      [
+        "Edits == read = \"ready\" /\\ Writable /\\ Online",
+        "Edits == read = \"ready\" /\\ Writable"
+      ]
+    ],
+    "expect": "EditNeedsWriteOnline",
+    "config": "RelationGraph-offline.cfg"
+  },
+  {
+    "name": "Add shows while the link writes",
+    "replace": [
+      [
+        "  \\cup (IF Edits /\\ form = \"open\" THEN {\"cancel\", \"submit\"} ELSE {})",
+        "  \\cup (IF Edits /\\ form \\in {\"open\", \"adding\"} THEN {\"cancel\", \"submit\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "RelationGraph-writable.cfg"
+  },
+  {
+    "name": "a failed link closes the form",
+    "replace": [
+      [
+        "  /\\ form = \"adding\"\n  /\\ form' = \"open\"\n  /\\ addFail' = TRUE",
+        "  /\\ form = \"adding\"\n  /\\ form' = \"closed\"\n  /\\ addFail' = TRUE"
+      ]
+    ],
+    "expect": "FailureOffersAgain",
+    "config": "RelationGraph-writable.cfg"
+  },
+  {
+    "name": "collapsing every node keeps reading expansions",
+    "replace": [
+      [
+        "  /\\ expRead' = IF nodes' = 0 THEN \"none\" ELSE \"loading\"",
+        "  /\\ expRead' = \"loading\""
+      ]
+    ],
+    "expect": "ExpansionsNeedNodes",
+    "config": "RelationGraph-read-only.cfg"
+  },
+  {
+    "name": "a failed expansion hides Retry",
+    "replace": [
+      [
+        "  \\cup (IF read = \"ready\" /\\ Online /\\ expRead = \"failed\"\n          THEN {\"retryExpand\"} ELSE {})\n",
+        ""
+      ]
+    ],
+    "expect": "ExpansionFailureOffersRetry",
+    "config": "RelationGraph-read-only.cfg"
+  },
+  {
+    "name": "Show all hides while filtered",
+    "replace": [
+      [
+        "  \\cup (IF read = \"ready\" /\\ filtered THEN {\"showAll\"} ELSE {})\n",
+        ""
+      ]
+    ],
+    "expect": "FilterReversible",
+    "config": "RelationGraph-read-only.cfg"
+  }
+]

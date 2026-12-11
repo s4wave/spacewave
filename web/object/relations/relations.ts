@@ -3,7 +3,7 @@ import type {
   ObjectMeasure,
   ObjectMetadata,
 } from '@s4wave/sdk/world/world.pb.js'
-import { iriToKey, isIRI } from '@s4wave/sdk/world/graph-utils.js'
+import { iriToKey, isIRI, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { TypePred } from '@s4wave/sdk/world/types/types.js'
 import {
   getObjectDisplayName,
@@ -13,6 +13,9 @@ import {
 
 // An object's relations, read from its graph edges and grouped for the
 // relations graph and list, and the names objects and types show in them.
+
+// Quad is one graph quad as an edge bucket holds it.
+export type Quad = NonNullable<GraphEdgeBucket['outgoing']>[number]
 
 // NameType names a type for a person: singular, or plural for a family.
 export type NameType = (typeId: string, plural?: boolean) => string
@@ -74,6 +77,9 @@ export interface RelationEnd {
   state: string
   // measures are the object's summable quantities, such as a receipt's tokens.
   measures: readonly ObjectMeasure[]
+  // quads are the graph quads that state the relation, as the World stores
+  // them, so removing the relation deletes exactly those quads.
+  quads?: readonly Quad[]
 }
 
 // RelationGroup is the relations of one direction and predicate to objects of
@@ -104,7 +110,7 @@ export function groupRelations(
   metadata: ReadonlyMap<string, ObjectMetadata>,
 ): RelationGroup[] {
   const groups = new Map<string, RelationGroup>()
-  for (const { direction, predicate, iri } of bucketEnds(bucket)) {
+  for (const { direction, predicate, iri, quad } of bucketEnds(bucket)) {
     const objectKey = iriToKey(iri)
     const md = metadata.get(objectKey)
     const typeId = md?.typeId ?? ''
@@ -121,15 +127,19 @@ export function groupRelations(
       }
       groups.set(id, group)
     }
-    if (!group.members.some((m) => m.objectKey === objectKey)) {
-      group.members.push({
-        objectKey,
-        typeId,
-        title: md?.declaration?.title || '',
-        state: md?.declaration?.state || '',
-        measures: md?.declaration?.measures ?? [],
-      })
+    const member = group.members.find((m) => m.objectKey === objectKey)
+    if (member) {
+      member.quads = [...(member.quads ?? []), quad]
+      continue
     }
+    group.members.push({
+      objectKey,
+      typeId,
+      title: md?.declaration?.title || '',
+      state: md?.declaration?.state || '',
+      measures: md?.declaration?.measures ?? [],
+      quads: [quad],
+    })
   }
   return Array.from(groups.values()).toSorted(
     (a, b) =>
@@ -195,6 +205,7 @@ function* bucketEnds(bucket: GraphEdgeBucket | undefined) {
       direction: 'out' as const,
       predicate: quad.predicate ?? '',
       iri: quad.obj,
+      quad,
     }
   }
   for (const quad of bucket?.incoming ?? []) {
@@ -203,6 +214,7 @@ function* bucketEnds(bucket: GraphEdgeBucket | undefined) {
       direction: 'in' as const,
       predicate: quad.predicate ?? '',
       iri: quad.subject,
+      quad,
     }
   }
 }
@@ -214,4 +226,66 @@ export function predicateLabel(predicate: string): string {
   const bare = isIRI(predicate) ? predicate.slice(1, -1) : predicate
   const segment = bare.split('/').filter(Boolean).at(-1) ?? bare
   return segment.replace(/[-_]+/g, ' ').trim() || 'related'
+}
+
+// relationQuads lists the quads that state a relation of origin: those read
+// with it, else the one quad its direction and predicate spell.
+export function relationQuads(
+  originKey: string,
+  group: Pick<RelationGroup, 'direction' | 'predicate'>,
+  member: Pick<RelationEnd, 'objectKey' | 'quads'>,
+): Quad[] {
+  if (member.quads?.length) return [...member.quads]
+  const origin = keyToIRI(originKey)
+  const end = keyToIRI(member.objectKey)
+  return [
+    group.direction === 'out'
+      ? { subject: origin, predicate: group.predicate, obj: end }
+      : { subject: end, predicate: group.predicate, obj: origin },
+  ]
+}
+
+// PredicateChoice is one predicate the loaded relations hold, for a filter.
+export interface PredicateChoice {
+  predicate: string
+  label: string
+  // count is how many relations carry the predicate.
+  count: number
+}
+
+// relationPredicates lists the predicates of the groups, each once, by label.
+export function relationPredicates(
+  groups: Iterable<RelationGroup>,
+): PredicateChoice[] {
+  const byPredicate = new Map<string, PredicateChoice>()
+  for (const group of groups) {
+    const choice = byPredicate.get(group.predicate) ?? {
+      predicate: group.predicate,
+      label: group.label,
+      count: 0,
+    }
+    choice.count += group.members.length
+    byPredicate.set(group.predicate, choice)
+  }
+  return Array.from(byPredicate.values()).toSorted(
+    (a, b) =>
+      a.label.localeCompare(b.label) || a.predicate.localeCompare(b.predicate),
+  )
+}
+
+// filterGroups keeps the groups whose predicate is not hidden.
+export function filterGroups(
+  groups: readonly RelationGroup[],
+  hidden: ReadonlySet<string>,
+): RelationGroup[] {
+  if (!hidden.size) return [...groups]
+  return groups.filter((g) => !hidden.has(g.predicate))
+}
+
+// normalizePredicate spells a typed predicate as an IRI: an IRI stays as it
+// is, and a bare name such as "glados/pursues" becomes <glados/pursues>.
+export function normalizePredicate(predicate: string): string {
+  const trimmed = predicate.trim()
+  if (!trimmed || isIRI(trimmed)) return trimmed
+  return '<' + trimmed + '>'
 }

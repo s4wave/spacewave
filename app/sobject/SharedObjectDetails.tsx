@@ -10,7 +10,6 @@ import {
   LuTrash2,
   LuUsers,
   LuUserPlus,
-  LuX,
 } from 'react-icons/lu'
 import { PiAppStoreLogoBold } from '@s4wave/web/ui/phosphor-icons.js'
 
@@ -19,6 +18,7 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { BreadcrumbInspectorShell } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -90,90 +90,49 @@ function resolveObjectName(
   return SpaceSoMeta.fromBinary(bodyMeta).name || 'Untitled'
 }
 
-/** SharedObjectHeader renders the object title with rename and close actions. */
-function SharedObjectHeader({
+/** SharedObjectTitle renders the object title, which a double-click renames. */
+function SharedObjectTitle({
   objectName,
-  bodyTypeName,
-  compact,
   onRenameStart,
-  onCloseClick,
-  orgIndicator,
 }: {
   objectName: string
-  bodyTypeName: string
-  compact: boolean
   onRenameStart?: () => void
-  onCloseClick?: () => void
-  orgIndicator?: ReactNode
 }) {
   return (
-    <div
+    <span
       className={cn(
-        'border-foreground/8 flex shrink-0 items-center justify-between border-b',
-        compact ? 'min-h-8 gap-1.5 px-2.5 py-1.5' : 'min-h-9 gap-3 px-4 py-2',
+        onRenameStart &&
+          'hover:text-foreground-alt cursor-text transition-colors',
       )}
+      onDoubleClick={
+        onRenameStart
+          ? (e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              onRenameStart()
+            }
+          : undefined
+      }
     >
-      <div
-        className={cn(
-          'text-foreground flex min-w-0 flex-1 items-center gap-2 font-semibold select-none',
-          compact ? 'text-xs' : 'text-sm',
-        )}
-      >
-        <PiAppStoreLogoBold
-          className={cn('shrink-0', compact ? 'size-3.5' : 'size-4')}
-        />
-        <span
-          className={cn(
-            'min-w-0 truncate tracking-tight',
-            onRenameStart &&
-              'hover:text-foreground-alt cursor-text transition-colors',
-          )}
-          onDoubleClick={
-            onRenameStart
-              ? (e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onRenameStart()
-                }
-              : undefined
-          }
+      {objectName}
+    </span>
+  )
+}
+
+/** RenameAction renders the header's Rename button. */
+function RenameAction({ onRenameStart }: { onRenameStart: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <DashboardButton
+          icon={<LuPencil className="size-3.5" />}
+          onClick={onRenameStart}
         >
-          {objectName}
-        </span>
-        {!compact && (
-          <span className="text-foreground-alt/50 truncate">
-            · {bodyTypeName}
-          </span>
-        )}
-        {orgIndicator}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-        {onRenameStart && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DashboardButton
-                icon={<LuPencil className="size-3.5" />}
-                onClick={onRenameStart}
-              >
-                <span className="hidden md:inline">Rename</span>
-              </DashboardButton>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Rename space</TooltipContent>
-          </Tooltip>
-        )}
-        {onCloseClick && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DashboardButton
-                icon={<LuX className="size-4" />}
-                onClick={onCloseClick}
-              />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Close</TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-    </div>
+          <span className="hidden md:inline">Rename</span>
+        </DashboardButton>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">Rename space</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -358,86 +317,77 @@ export function SharedObjectDetails({
     [displayName, bodyMeta],
   )
 
+  const rename = canRename ? onRenameStart : undefined
   return (
-    <div
-      ref={containerRef}
-      className="bg-background-primary flex h-full w-full flex-col overflow-hidden"
+    <BreadcrumbInspectorShell
+      containerRef={containerRef}
+      compact={compact}
+      icon={<PiAppStoreLogoBold />}
+      title={
+        <SharedObjectTitle objectName={objectName} onRenameStart={rename} />
+      }
+      scope={getBodyTypeName(meta?.sharedObjectMeta?.bodyType ?? 'unknown')}
+      titleAddon={orgIndicator}
+      actions={rename ? <RenameAction onRenameStart={rename} /> : undefined}
+      onClose={onCloseClick}
     >
-      <SharedObjectHeader
-        objectName={objectName}
-        bodyTypeName={getBodyTypeName(
-          meta?.sharedObjectMeta?.bodyType ?? 'unknown',
+      <div className={cn(compact ? 'space-y-2' : 'space-y-3')}>
+        {objectsSection && (
+          <CollapsibleSection
+            title="Objects"
+            icon={<LuBox className="size-3.5" />}
+            {...sectionProps('objects')}
+            badge={objectsBadge}
+            headerActions={objectsActions}
+          >
+            {objectsSection}
+          </CollapsibleSection>
         )}
-        compact={compact}
-        onRenameStart={canRename ? onRenameStart : undefined}
-        onCloseClick={onCloseClick}
-        orgIndicator={orgIndicator}
-      />
+        <SharedObjectSharingSection
+          canShare={canShare}
+          onSharingClick={onSharingClick}
+          {...sectionProps('sharing')}
+        />
 
-      <div
-        className={cn(
-          'min-h-0 flex-1 overflow-auto',
-          compact ? 'px-2.5 py-2' : 'px-4 py-3',
+        {settingsSection && (
+          <CollapsibleSection
+            title="Settings"
+            icon={<LuSettings className="size-3.5" />}
+            {...sectionProps('settings')}
+          >
+            {settingsSection}
+          </CollapsibleSection>
         )}
-      >
-        <div className={cn(compact ? 'space-y-2' : 'space-y-3')}>
-          {objectsSection && (
-            <CollapsibleSection
-              title="Objects"
-              icon={<LuBox className="size-3.5" />}
-              {...sectionProps('objects')}
-              badge={objectsBadge}
-              headerActions={objectsActions}
-            >
-              {objectsSection}
-            </CollapsibleSection>
-          )}
-          <SharedObjectSharingSection
-            canShare={canShare}
-            onSharingClick={onSharingClick}
-            {...sectionProps('sharing')}
-          />
 
-          {settingsSection && (
-            <CollapsibleSection
-              title="Settings"
-              icon={<LuSettings className="size-3.5" />}
-              {...sectionProps('settings')}
-            >
-              {settingsSection}
-            </CollapsibleSection>
-          )}
+        <SharedObjectDataSection
+          onExportClick={onExportClick}
+          dataSection={dataSection}
+          {...sectionProps('data')}
+        />
 
-          <SharedObjectDataSection
-            onExportClick={onExportClick}
-            dataSection={dataSection}
-            {...sectionProps('data')}
-          />
+        {pluginsSection && (
+          <CollapsibleSection
+            title="Plugins"
+            icon={<LuPuzzle className="size-3.5" />}
+            {...sectionProps('plugins')}
+          >
+            <InfoCard compact={compact}>{pluginsSection}</InfoCard>
+          </CollapsibleSection>
+        )}
 
-          {pluginsSection && (
-            <CollapsibleSection
-              title="Plugins"
-              icon={<LuPuzzle className="size-3.5" />}
-              {...sectionProps('plugins')}
-            >
-              <InfoCard compact={compact}>{pluginsSection}</InfoCard>
-            </CollapsibleSection>
-          )}
+        <SharedObjectIdentifiersSection
+          sharedObjectId={meta?.sharedObjectId ?? 'Unknown'}
+          blockStoreId={meta?.blockStoreId ?? 'Unknown'}
+          peerId={meta?.peerId ?? 'Unknown'}
+          orgInfoSection={orgInfoSection}
+          {...sectionProps('identifiers')}
+        />
 
-          <SharedObjectIdentifiersSection
-            sharedObjectId={meta?.sharedObjectId ?? 'Unknown'}
-            blockStoreId={meta?.blockStoreId ?? 'Unknown'}
-            peerId={meta?.peerId ?? 'Unknown'}
-            orgInfoSection={orgInfoSection}
-            {...sectionProps('identifiers')}
-          />
-
-          <SharedObjectDangerSection
-            onDeleteClick={onDeleteClick}
-            {...sectionProps('danger')}
-          />
-        </div>
+        <SharedObjectDangerSection
+          onDeleteClick={onDeleteClick}
+          {...sectionProps('danger')}
+        />
       </div>
-    </div>
+    </BreadcrumbInspectorShell>
   )
 }

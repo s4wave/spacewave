@@ -1,5 +1,6 @@
 import { lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useWatchStateRpc } from '@aptre/bldr-react'
+import { RxPerson } from 'react-icons/rx'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -29,6 +30,7 @@ import {
 } from '@s4wave/web/router/router.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { BreadcrumbInspectorShell } from '@s4wave/web/frame/BreadcrumbInspectorShell.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import {
   WatchDisplayNameRequest,
@@ -45,7 +47,10 @@ import { IdentifiersSection } from './IdentifiersSection.js'
 import { OrganizationsSection } from './OrganizationsSection.js'
 import { SecuritySection } from './SecuritySection.js'
 import { SessionActionsSection } from './SessionActionsSection.js'
-import { SessionDetailsHeader } from './SessionDetailsHeader.js'
+import {
+  PeerIdBadge,
+  SessionDetailsHeaderActions,
+} from './SessionDetailsHeader.js'
 import { SessionsSection } from './SessionsSection.js'
 import { SessionSyncStatusSummary } from './SessionSyncStatusSummary.js'
 import { StorageHealthSection } from '../storage/StorageHealthSection.js'
@@ -283,59 +288,65 @@ export function SessionDetails({
           <LazyLinkDeviceWizard exitPath="/" />
         </Route>
         <Route path="/">
-          <div className="bg-background-primary relative flex h-full w-full flex-col overflow-hidden">
-            <SessionDetailsHeader
-              title={header.title}
-              subtitle={header.subtitle}
-              peerId={peerId !== 'Unknown' ? peerId : ''}
-              lockDisabled={!lockState || locking}
-              showLogout={!isLocal}
-              loggingOut={logout.loggingOut}
-              onChangeAccount={() => {
-                setDetailsPath('/')
-                onChangeAccountClick?.()
-              }}
-              onLock={() => void lock()}
-              onLogout={() => logout.setLogoutOpen(true)}
-              onClose={onCloseClick && handleCloseDetails}
-            />
+          <BreadcrumbInspectorShell
+            icon={<RxPerson />}
+            title={header.title}
+            scope="Account"
+            subtitle={header.subtitle}
+            titleAddon={
+              peerId !== 'Unknown' && peerId ? (
+                <PeerIdBadge peerId={peerId} />
+              ) : undefined
+            }
+            actions={
+              <SessionDetailsHeaderActions
+                lockDisabled={!lockState || locking}
+                showLogout={!isLocal}
+                loggingOut={logout.loggingOut}
+                onChangeAccount={() => {
+                  setDetailsPath('/')
+                  onChangeAccountClick?.()
+                }}
+                onLock={() => void lock()}
+                onLogout={() => logout.setLogoutOpen(true)}
+              />
+            }
+            onClose={onCloseClick && handleCloseDetails}
+          >
+            <div className="space-y-3">
+              <SettingsSections
+                isLocal={isLocal}
+                accountResource={accountResource}
+                session={session}
+                currentDisplayName={currentDisplayName}
+                sectionProps={sectionProps}
+                onNavigateToPath={handleSettingsNavigate}
+                onOpenOrganization={(orgId) => {
+                  if (!orgId) return
+                  handleSettingsNavigate(`org/${orgId}/`)
+                }}
+                onOpenLinkDevice={() => setDetailsPath('/link-device')}
+              />
 
-            <div className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-3">
-              <div className="space-y-3">
-                <SettingsSections
-                  isLocal={isLocal}
-                  accountResource={accountResource}
-                  session={session}
-                  currentDisplayName={currentDisplayName}
-                  sectionProps={sectionProps}
-                  onNavigateToPath={handleSettingsNavigate}
-                  onOpenOrganization={(orgId) => {
-                    if (!orgId) return
-                    handleSettingsNavigate(`org/${orgId}/`)
-                  }}
-                  onOpenLinkDevice={() => setDetailsPath('/link-device')}
-                />
-
-                <SessionActionsSection
-                  session={session}
-                  sessionIdx={sessionIdx}
-                  isLocal={isLocal}
-                  showTransfer={showTransfer}
-                  showLogout={!isLocal}
-                  loggingOut={logout.loggingOut}
-                  logoutOpen={logout.logoutOpen}
-                  dangerZoneOpen={dangerZoneOpen}
-                  onDangerZoneOpenChange={setDangerZoneOpen}
-                  onLogoutOpenChange={logout.setLogoutOpen}
-                  onLogoutClick={() => logout.setLogoutOpen(true)}
-                  onLogoutConfirm={() => void logout.confirmLogout()}
-                  onUpgradeToCloud={() => handleSettingsNavigate('plan')}
-                  onDeleteAccountRedirect={handleCloseDetails}
-                  onLocalDataDeleted={handleLocalDataDeleted}
-                />
-              </div>
+              <SessionActionsSection
+                session={session}
+                sessionIdx={sessionIdx}
+                isLocal={isLocal}
+                showTransfer={showTransfer}
+                showLogout={!isLocal}
+                loggingOut={logout.loggingOut}
+                logoutOpen={logout.logoutOpen}
+                dangerZoneOpen={dangerZoneOpen}
+                onDangerZoneOpenChange={setDangerZoneOpen}
+                onLogoutOpenChange={logout.setLogoutOpen}
+                onLogoutClick={() => logout.setLogoutOpen(true)}
+                onLogoutConfirm={() => void logout.confirmLogout()}
+                onUpgradeToCloud={() => handleSettingsNavigate('plan')}
+                onDeleteAccountRedirect={handleCloseDetails}
+                onLocalDataDeleted={handleLocalDataDeleted}
+              />
             </div>
-          </div>
+          </BreadcrumbInspectorShell>
         </Route>
       </Routes>
     </Router>

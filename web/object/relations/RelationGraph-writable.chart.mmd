@@ -1,0 +1,66 @@
+---
+title: "Relation graph: expand, filter and edit links"
+---
+stateDiagram-v2
+  s0: Loading relations
+  s1: Could not load relations, Retry shown
+  s2: Relations drawn
+  s3: Expanded graph
+  s4: Asks to remove a link
+  s5: Add link form open
+  s6: Expansion failed, Retry shown
+  s7: Adding a link
+  s8: Removing a link
+  s9: Removal failed
+  s10: Link failed, form open
+  [*] --> s0
+  s0 --> s1: read fails
+  s0 --> s2: read arrives
+  s1 --> s0: presses Retry
+  s2 --> s3: presses Expand
+  s2 --> s4: presses Remove link
+  s2 --> s5: presses Add link
+  s3 --> s2: presses Collapse
+  s3 --> s6: expansion read ends
+  s3 --> s4: presses Remove link
+  s3 --> s5: presses Add link
+  s4 --> s2: presses Keep
+  s4 --> s8: presses Remove
+  s4 --> s5: presses Add link
+  s5 --> s2: presses Cancel
+  s5 --> s7: presses Add
+  s6 --> s2: presses Collapse
+  s6 --> s3: presses Retry or presses Expand or presses Collapse
+  s6 --> s4: presses Remove link
+  s6 --> s5: presses Add link
+  s4 --> s3: presses Keep
+  s5 --> s3: presses Cancel
+  s7 --> s2: link lands
+  s7 --> s10: link fails
+  s8 --> s2: removal lands
+  s8 --> s9: removal fails
+  s5 --> s4: presses Cancel
+  s5 --> s8: presses Remove
+  s4 --> s6: presses Keep
+  s5 --> s6: presses Cancel
+  s7 --> s3: link lands
+  s8 --> s3: removal lands
+  s7 --> s4: link lands
+  s9 --> s8: presses Remove
+  s9 --> s5: presses Add link
+  s8 --> s5: removal lands or removal fails
+  s8 --> s7: presses Add
+  s10 --> s2: presses Cancel
+  s10 --> s7: presses Add
+  s7 --> s6: link lands
+  s8 --> s6: removal lands
+  s7 --> s8: link lands or link fails
+  s9 --> s4: presses Remove link
+  s5 --> s9: presses Cancel
+  s10 --> s3: presses Cancel
+  s10 --> s4: presses Cancel
+  s10 --> s8: presses Remove
+  s7 --> s9: link lands
+  s10 --> s6: presses Cancel
+  s8 --> s10: removal lands or removal fails
+  s10 --> s9: presses Cancel

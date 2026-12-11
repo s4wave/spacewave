@@ -530,6 +530,7 @@ function useViewerOverlay({
           }
           world={world}
           onOpenObject={handleOpenObject}
+          canWrite={!!spaceContext?.canDeleteObjects}
         />
       ) : undefined,
     [
