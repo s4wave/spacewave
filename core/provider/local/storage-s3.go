@@ -72,11 +72,18 @@ func deleteS3BlockStore(
 	return block_store_s3.DeletePackStore(ctx, client, location.GetBucket(), location.BlockStorePrefix(blockStoreID))
 }
 
-// buildS3Client builds a signing client for the location's endpoint.
+// buildS3Client builds a signing client for the location's endpoint, unless
+// remote storage is refused.
 func buildS3Client(
 	location *account_settings.S3Location,
 	creds *block_store_s3.Credentials,
 ) (*block_store_s3.Client, error) {
+	// Refuse the bucket before the client exists.
+	if err := refuseRemote("s3", location.GetEndpoint()+"/"+location.GetBucket()); err != nil {
+		return nil, err
+	}
+
+	// Sign for the location's endpoint and region.
 	return block_store_s3.BuildClient(&block_store_s3.ClientConfig{
 		Endpoint:    location.GetEndpoint(),
 		Credentials: creds,

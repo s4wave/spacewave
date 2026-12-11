@@ -19,11 +19,12 @@ const remoteOpenWait = time.Minute
 // selects a backend that has not opened yet, as just after a start,
 // remoteReads returns a store whose reads wait for the backend to open, so a
 // block eviction dropped from the disk reads from the backend instead of
-// failing over to peers.
+// failing over to peers. A mount that refuses remote storage reads no
+// backend, so a read the local store misses goes on to peers at once.
 func (p *placementState) remoteReads() block.StoreOps {
 	// Serve an open, matching backend without taking the notification lock.
 	backend := p.backend.Load()
-	if backend == nil {
+	if backend == nil || p.remoteRefused {
 		return nil
 	}
 	if remote := p.remote.Load(); remote != nil && remote.backend.EqualVT(backend) {

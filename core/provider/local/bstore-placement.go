@@ -257,7 +257,8 @@ type openBackend struct {
 // closes the store. With serve set it only opens the store for reads, until
 // ctx ends, and uploads and drains nothing. Otherwise a store with a cleaner
 // runs it beside the upload, judging liveness with live and hearing of the
-// volume's removals.
+// volume's removals. While remote storage is refused it opens nothing and
+// waits for ctx, so the queued writes stay queued and nothing retries.
 func (t *bstoreTracker) runUpload(
 	ctx context.Context,
 	wb *block_store_writeback.Store,
@@ -270,6 +271,11 @@ func (t *bstoreTracker) runUpload(
 	remote := t.remote.Load()
 	if remote == nil || !remote.backend.EqualVT(backend) {
 		opened, err := t.openBackendStore(ctx, backend)
+		if errors.Is(err, ErrRemoteStorageRefused) {
+			t.a.le.WithError(err).WithField("bstore-id", t.id).Warn("storage backend refused, serving local blocks and keeping writes queued")
+			<-ctx.Done()
+			return context.Cause(ctx)
+		}
 		if err != nil {
 			wb.SetError(err)
 			return err

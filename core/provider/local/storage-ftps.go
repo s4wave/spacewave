@@ -33,8 +33,14 @@ type packServer interface {
 // buildFTPSClient logs in from the location's netrc file and builds a client
 // of the location's protocol: SFTP when it sets sftp, else FTPS, and both at
 // once when it sets sftp and ftps_port. A nil tlsConf verifies an FTPS server
-// against the system roots. It connects on its first call.
+// against the system roots. It connects on its first call. It fails while
+// remote storage is refused.
 func buildFTPSClient(le *logrus.Entry, location *account_settings.FtpsLocation, tlsConf *tls.Config) (packServer, error) {
+	// Refuse the server before reading its logins.
+	if err := refuseRemote("ftps", location.GetHost()); err != nil {
+		return nil, err
+	}
+
 	// Read the logins from the netrc file.
 	logins, err := block_store_ftps.ReadNetrc(location.GetNetrcPath(), location.GetHost())
 	if err != nil {

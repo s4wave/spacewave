@@ -41,7 +41,8 @@ func (a *ProviderAccount) AddSQLStorageBackend(
 // AddGdriveStorageBackend signs the backend in to Google Drive with a new
 // refresh token or a saved Drive backend's, finds or creates its root folder
 // when asked, and saves the backend after it lists the folder, keeping the
-// refresh token in a storage credential Secret owned by the account.
+// refresh token in a storage credential Secret owned by the account. It fails
+// while remote storage is refused, since the sign-in reaches Google.
 func (a *ProviderAccount) AddGdriveStorageBackend(
 	ctx context.Context,
 	displayName string,
@@ -49,6 +50,12 @@ func (a *ProviderAccount) AddGdriveStorageBackend(
 	signIn provider_storage.GdriveSignIn,
 	setDefault bool,
 ) (string, *block_store_s3.CheckResult, error) {
+	// Refuse the sign-in before it reaches Google.
+	if err := refuseRemote("gdrive", location.GetRootFolderId()); err != nil {
+		return "", nil, err
+	}
+
+	// Sign in, check the folder and save the backend.
 	return a.storageManager.AddGdriveStorageBackend(ctx, displayName, location, signIn, setDefault)
 }
 
@@ -71,6 +78,9 @@ func checkStorageLocation(
 		return CheckFTPSLocation(ctx, location)
 	}
 	if location := backend.GetGdrive(); location.SizeVT() != 0 {
+		if err := refuseRemote("gdrive", location.GetRootFolderId()); err != nil {
+			return &block_store_s3.CheckResult{Outcome: block_store_s3.CheckOutcome_CHECK_OUTCOME_FAILED, Detail: err.Error()}
+		}
 		return provider_storage.CheckGdriveLocation(ctx, location, creds)
 	}
 	return CheckS3Location(ctx, backend.GetS3(), creds)

@@ -21,7 +21,7 @@ func buildGdriveBlockStore(
 	index kvtx.Store,
 ) (backendStore, error) {
 	// Sign in to the root folder.
-	client, err := block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), creds.GetGdriveRefreshToken())
+	client, err := signInGdrive(location, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -33,4 +33,16 @@ func buildGdriveBlockStore(
 		Index:         index,
 		ReadOnlyIndex: serveOnly.Load(),
 	}), nil
+}
+
+// signInGdrive signs in to the location's root folder with the credentials'
+// refresh token, unless remote storage is refused.
+func signInGdrive(location *account_settings.GdriveLocation, creds *block_store_s3.Credentials) (*block_store_gdrive.Client, error) {
+	// Refuse the folder before the sign-in reaches Google.
+	if err := refuseRemote("gdrive", location.GetRootFolderId()); err != nil {
+		return nil, err
+	}
+
+	// Sign in with the refresh token.
+	return block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), creds.GetGdriveRefreshToken())
 }

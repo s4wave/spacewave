@@ -7,6 +7,7 @@ import (
 	"io"
 	"iter"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,6 +46,8 @@ type fakeS3 struct {
 	unavailable bool
 	// refusing fails every request with a 403, which the client returns.
 	refusing bool
+	// conns counts the connections clients opened to the bucket.
+	conns atomic.Int64
 }
 
 // ServeHTTP handles one request against the single bucket.
@@ -143,7 +146,13 @@ func setupPlacedStore(ctx context.Context, t *testing.T) *placedStoreTest {
 
 	// Serve a fake S3 bucket for the placed store.
 	bucket := &fakeS3{objects: make(map[string][]byte)}
-	srv := httptest.NewServer(bucket)
+	srv := httptest.NewUnstartedServer(bucket)
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			bucket.conns.Add(1)
+		}
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
 
 	// Add the fake backend and require an empty usage check.

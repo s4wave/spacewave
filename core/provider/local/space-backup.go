@@ -608,7 +608,7 @@ func (a *ProviderAccount) openBackupTarget(location *account_settings.GdriveLoca
 		}
 
 		// Open the client and a pack store that only ever adds packs.
-		client, err := block_store_gdrive.NewSignedInClient(location.GetRootFolderId(), creds.GetGdriveRefreshToken())
+		client, err := signInGdrive(location, creds)
 		if err != nil {
 			return nil, nil, nil, err
 		}

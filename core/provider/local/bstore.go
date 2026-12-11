@@ -426,14 +426,18 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 	le.WithField("sql-primary", sqlStore != nil).Info("mounting bstore")
 
 	// Open the read fallback, which connects on its first read, so an
-	// unreachable database never fails the mount.
+	// unreachable database never fails the mount. A refused fallback leaves
+	// the store without one.
 	var fallbackStore backendStore
 	if fallback != nil {
 		fallbackStore, err = t.openFallbackStore(ctx, fallback)
-		if err != nil {
+		if errors.Is(err, ErrRemoteStorageRefused) {
+			le.WithError(err).Warn("read fallback refused, reading no fallback")
+		} else if err != nil {
 			return err
+		} else {
+			defer fallbackStore.Close()
 		}
-		defer fallbackStore.Close()
 	}
 
 	// Upload the recorded writes to the current backend until the store
@@ -521,8 +525,9 @@ func (t *bstoreTracker) executeBlockStoreTracker(rctx context.Context) error {
 
 	// Keep the store under its placement's resident budget. A store writing
 	// to its SQL backend leaves the local bucket as it is, and serve mode
-	// evicts nothing.
-	if sqlStore == nil && !placement.serveOnly {
+	// evicts nothing, nor does a mount that refuses remote storage, which
+	// could read no evicted block back.
+	if sqlStore == nil && !placement.serveOnly && !placement.remoteRefused {
 		evictLe := le.WithField("routine", "storage-evict")
 		eviction := routine.NewRoutineContainerWithLogger(
 			evictLe,

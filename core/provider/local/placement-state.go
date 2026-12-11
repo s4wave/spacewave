@@ -41,6 +41,10 @@ type placementState struct {
 	done <-chan struct{}
 	// serveOnly is serve mode, as SetServeOnly describes: reads fill nothing.
 	serveOnly bool
+	// remoteRefused is the refusal of remote storage, read once for the
+	// mount, as SetRemoteStorageRefused describes: reads skip the backend
+	// and nothing evicts.
+	remoteRefused bool
 	// peerUpload stores peer reads with an upload marker, as
 	// SetPeerFillsUpload describes.
 	peerUpload bool
@@ -155,6 +159,7 @@ func newPlacementState(ctx context.Context, le *logrus.Entry, s placementShared,
 		tracker:       s.children,
 		done:          ctx.Done(),
 		serveOnly:     m.serve,
+		remoteRefused: remoteStorageRefused.Load(),
 		peerUpload:    !m.serve && peerFillsUpload.Load(),
 		evictGate:     s.evictGate,
 		evictAdmit:    s.evictAdmit,

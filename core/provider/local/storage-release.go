@@ -5,6 +5,7 @@ import (
 
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/keyed"
+	"github.com/pkg/errors"
 	account_settings "github.com/s4wave/spacewave/core/account/settings"
 )
 
@@ -72,7 +73,13 @@ func (a *ProviderAccount) releaseBlockStore(ctx context.Context, release storage
 		if err != nil {
 			return err
 		}
-		if err := deleteS3BlockStore(ctx, backend.GetS3(), release.blockStoreID, creds); err != nil {
+		err = deleteS3BlockStore(ctx, backend.GetS3(), release.blockStoreID, creds)
+		if errors.Is(err, ErrRemoteStorageRefused) {
+			a.le.WithError(err).WithField("bstore-id", release.blockStoreID).Warn("storage release refused, keeping the store's objects and the release pending")
+			<-ctx.Done()
+			return context.Cause(ctx)
+		}
+		if err != nil {
 			return err
 		}
 	}
