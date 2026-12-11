@@ -2,21 +2,25 @@ import type { SOSyncPeer } from '@s4wave/core/sobject/sobject.pb.js'
 import type { SpaceSharingState } from '@s4wave/sdk/space/space.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { SettingsBlock } from '@s4wave/web/ui/SettingsSection.js'
 
 import { deviceName } from './device-name.js'
 
 // SyncPeerList is the Other devices block of the sync card. It shows this
 // device's sync stream with each other device that has synced the Space since
-// this device started, and whether the stream still runs. A device that drops is ordinary, so a disconnected row stays neutral;
-// the transport error and the IDs show only with the technical details.
+// this device started, and whether the stream still runs. A device that drops
+// is ordinary, so a disconnected row stays neutral; the transport error and
+// the IDs show only with the technical details. Until the device list is read
+// (peers undefined) the block names the wait, so it holds its place in the
+// card instead of appearing late.
 export function SyncPeerList({
   state,
   peers,
   showDetails,
 }: {
   state: SpaceSharingState
-  peers: SOSyncPeer[]
+  peers: SOSyncPeer[] | undefined
   showDetails: boolean
 }) {
   return (
@@ -24,7 +28,11 @@ export function SyncPeerList({
       <h3 className="text-foreground text-xs font-medium select-none">
         Other devices
       </h3>
-      {peers.length === 0 ? (
+      {!peers ? (
+        <p role="status" className="mt-0.5 flex leading-relaxed">
+          <LoadingInline label="Reading devices" tone="subtle" />
+        </p>
+      ) : peers.length === 0 ? (
         <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
           No other device has synced since this device started.
         </p>

@@ -160,13 +160,11 @@ export function SpaceSyncSection() {
             )}
           </div>
         </SettingsBlock>
-        {health && (
-          <SyncPeerList
-            state={spaceSharingState}
-            peers={health.syncPeers ?? []}
-            showDetails={showDetails}
-          />
-        )}
+        <SyncPeerList
+          state={spaceSharingState}
+          peers={health ? (health.syncPeers ?? []) : undefined}
+          showDetails={showDetails}
+        />
       </SettingsCard>
       <TakeOverDialog
         takeOver={takeOver}

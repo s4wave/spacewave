@@ -44,19 +44,24 @@ const h = vi.hoisted(() => {
     retryConfigChange: vi.fn().mockResolvedValue({}),
     unorderedCount: 0,
     syncPeers: [] as SOSyncPeer[],
+    // healthRead is false while the health watch has sent nothing yet.
+    healthRead: true,
     configChange: undefined as SOConfigChangeState | undefined,
     details,
   }
 })
 
 vi.mock('@aptre/bldr-react', () => ({
-  useWatchStateRpc: () => ({
-    health: {
-      unorderedCount: h.unorderedCount,
-      syncPeers: h.syncPeers,
-      configChange: h.configChange,
-    },
-  }),
+  useWatchStateRpc: () =>
+    h.healthRead
+      ? {
+          health: {
+            unorderedCount: h.unorderedCount,
+            syncPeers: h.syncPeers,
+            configChange: h.configChange,
+          },
+        }
+      : null,
 }))
 
 vi.mock('@s4wave/web/contexts/contexts.js', () => ({
@@ -123,6 +128,7 @@ describe('SpaceSyncSection', () => {
     vi.clearAllMocks()
     h.unorderedCount = 0
     h.syncPeers = []
+    h.healthRead = true
     h.configChange = undefined
     h.details.set(false)
   })
@@ -303,6 +309,19 @@ describe('SpaceSyncSection', () => {
     expect(
       screen.getByText('No other device has synced since this device started.'),
     ).toBeDefined()
+  })
+
+  it('names the wait until the device list arrives', () => {
+    h.healthRead = false
+    renderSection({ sequencer: SpaceSequencer.SpaceSequencer_MERGE })
+
+    expect(screen.getByText('Other devices')).toBeDefined()
+    expect(screen.getByText('Reading devices')).toBeDefined()
+    expect(
+      screen.queryByText(
+        'No other device has synced since this device started.',
+      ),
+    ).toBeNull()
   })
 
   it('names a sharing change that waits for uploads', () => {
