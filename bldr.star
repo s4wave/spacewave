@@ -603,6 +603,7 @@ js_plugin("spacewave-colors", rev=1, modules=[
 js_plugin("spacewave-v86", rev=1, modules=[
     js_module("JS_MODULE_KIND_BACKEND", "./plugin/v86/backend.ts",
               entrypoint=True),
+    js_module("JS_MODULE_KIND_FRONTEND", "./plugin/v86/VmV86Viewer.tsx"),
 ])
 
 js_plugin("spacewave-scene", rev=1, modules=[

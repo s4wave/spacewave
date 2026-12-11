@@ -39,6 +39,11 @@ var Version = controller.MustParseVersion("0.0.1")
 // wizardTypeID is the ObjectType of the wizard that creates a WasiVM.
 const wizardTypeID = "wizard/vm/wasivm"
 
+// ViewerEntrypoint is the bundled viewer of a WasiVM.
+//
+//bldr:esbuild WasiVmViewer.tsx
+var ViewerEntrypoint bldr_web_bundler.WebBundlerOutput
+
 // WizardEntrypoint is the bundled wizard that creates a WasiVM.
 //
 //bldr:esbuild WasiVmWizard.tsx
@@ -118,6 +123,25 @@ func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance)
 	return nil, nil
 }
 
+// viewerRegistrations returns the WasiVM viewer and wizard viewer at the
+// scripts of this build, pinned to the manifest root in info. The VM viewer
+// type must match the TypeId the wizard creates so a created VM opens.
+func viewerRegistrations(info *bldr_plugin.PluginContextInfo) []*s4wave_viewer_registry.ViewerRegistration {
+	return []*s4wave_viewer_registry.ViewerRegistration{{
+		TypeId:      s4wave_vm.WasiVmTypeID,
+		ViewerName:  "WebAssembly VM",
+		ScriptPath:  info.PinAssetsHref(ViewerEntrypoint.GetEntrypointHref()),
+		ComponentId: "spacewave.vm.wasivm",
+		Surface:     s4wave_viewer_registry.ViewerSurface_VIEWER_SURFACE_WEB,
+	}, {
+		TypeId:      wizardTypeID,
+		ViewerName:  "Create WebAssembly VM",
+		ScriptPath:  info.PinAssetsHref(WizardEntrypoint.GetEntrypointHref()),
+		ComponentId: "spacewave.wizard.wasivm",
+		Surface:     s4wave_viewer_registry.ViewerSurface_VIEWER_SURFACE_WEB,
+	}}
+}
+
 // register registers the WasiVM ObjectType, operations, viewers and wizard
 // through scope. It returns the registrations made, even on error.
 func register(
@@ -167,17 +191,10 @@ func register(
 		}
 	}
 
-	// Register the wizard viewer at the script of this build. Lifecycle viewing
-	// is handled by the unified spacewave/sandbox ObjectViewer.
+	// Register the viewer and the wizard viewer at the scripts of this build.
 	info := bldr_plugin.GetPluginContextInfo(ctx)
 	viewerSvc := s4wave_viewer_registry.NewSRPCViewerRegistryResourceServiceClient(scope)
-	for _, viewer := range []*s4wave_viewer_registry.ViewerRegistration{{
-		TypeId:      wizardTypeID,
-		ViewerName:  "Create WebAssembly VM",
-		ScriptPath:  info.PinAssetsHref(WizardEntrypoint.GetEntrypointHref()),
-		ComponentId: "spacewave.wizard.wasivm",
-		Surface:     s4wave_viewer_registry.ViewerSurface_VIEWER_SURFACE_WEB,
-	}} {
+	for _, viewer := range viewerRegistrations(info) {
 		resp, err := viewerSvc.RegisterViewer(ctx, &s4wave_viewer_registry.RegisterViewerRequest{Registration: viewer})
 		if err := retain("viewer "+viewer.GetTypeId(), resp.GetResourceId(), err); err != nil {
 			return refs, err
