@@ -534,7 +534,10 @@ func (c *Controller) flushEstablishedLink(el *registeredLink, hasNextLink bool) 
 	}
 
 	// Cancel the established link context to release its dependent streams.
-	el.session.releaseDemand(hasNextLink)
+	// Every link to one peer shares one EstablishLinkWithPeer instance, so
+	// keep its demand while another link to the peer remains: closing it
+	// would dispose the instance and close those healthy links with it.
+	el.session.releaseDemand(hasNextLink || len(peerLinks) != 0)
 
 	// clear lnk from any dialers that were resolved with it.
 	c.linkDialers.RestartAllRoutines(func(lk linkDialerKey, ld *linkDialer) bool {

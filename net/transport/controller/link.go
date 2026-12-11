@@ -101,10 +101,9 @@ func (e *establishedLink) acceptStreamPump(ctx context.Context) {
 	// accept streams
 	lnk := e.lnk
 	defer func() {
-		// close the directive instance early if there are no non-weak refs.
-		// Closing the directive skips the hold-open (unref dispose dur)
-		// timer.
-		_ = e.di.CloseIfUnreferenced(false)
+		// Leave the shared peer directive to the controller: closing the link
+		// reports it lost, and flushEstablishedLink ends unreferenced demand
+		// only once the peer has no other link.
 		e.cancel()
 		lnk.Close()
 	}()

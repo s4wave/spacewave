@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	cbc "github.com/aperturerobotics/controllerbus/core"
@@ -72,6 +73,64 @@ func TestLinkLossBroadcastsSnapshotWaiters(t *testing.T) {
 	}
 }
 
+// TestLinkLossKeepsSiblingPeerLinks checks that losing one of two links to a
+// peer leaves the other open. Both links share one EstablishLinkWithPeer
+// instance; ending its demand on the first loss closed the healthy sibling.
+func TestLinkLossKeepsSiblingPeerLinks(t *testing.T) {
+	// Start a transport controller with an active execution context.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	b, _, err := cbc.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	localPeer := peer.ID("local-peer")
+	remotePeer := peer.ID("remote-peer")
+	tpt := &testTransport{peerID: localPeer}
+	c := NewController(
+		le,
+		b,
+		controller.NewInfo("test", controller.MustParseVersion("0.0.0"), "test"),
+		localPeer,
+		false,
+		nil,
+	)
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		c.execCtx = execCtx
+		c.peerID = localPeer
+		c.tpt = tpt
+		broadcast()
+	})
+	h := c.buildTransportHandler(ctx)
+	h.setTransport(tpt)
+
+	// Mount two links to the same peer, as two LAN addresses would.
+	first := newTestLink(localPeer, remotePeer)
+	second := newTestLink(localPeer, remotePeer)
+	second.uuid = 4
+	h.HandleLinkEstablished(first)
+	h.HandleLinkEstablished(second)
+
+	// Lose the first link and give a wrongful close time to land.
+	if err := first.Close(); err != nil {
+		t.Fatal(err.Error())
+	}
+	h.HandleLinkLost(first)
+	select {
+	case <-second.closed:
+		t.Fatal("losing one link closed the peer's other link")
+	case <-time.After(500 * time.Millisecond):
+	}
+
+	// The peer stays linked through the second link.
+	linked, _ := c.GetLinkedPeerIDsSnapshotWithWait([]peer.ID{remotePeer})
+	if _, ok := linked[remotePeer]; !ok {
+		t.Fatal("expected remote peer to stay linked")
+	}
+}
+
 func assertClosed(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
 	select {
@@ -103,6 +162,7 @@ func (t *testTransport) Close() error {
 }
 
 type testLink struct {
+	uuid       uint64
 	localPeer  peer.ID
 	remotePeer peer.ID
 	closed     chan struct{}
@@ -110,6 +170,7 @@ type testLink struct {
 
 func newTestLink(localPeer, remotePeer peer.ID) *testLink {
 	return &testLink{
+		uuid:       2,
 		localPeer:  localPeer,
 		remotePeer: remotePeer,
 		closed:     make(chan struct{}),
@@ -117,7 +178,7 @@ func newTestLink(localPeer, remotePeer peer.ID) *testLink {
 }
 
 func (l *testLink) GetUUID() uint64 {
-	return 2
+	return l.uuid
 }
 
 func (l *testLink) GetTransportUUID() uint64 {
