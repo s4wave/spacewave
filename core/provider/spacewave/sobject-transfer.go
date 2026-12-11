@@ -55,15 +55,9 @@ func (a *ProviderAccount) CreateSharedObjectWithState(
 		return err
 	}
 
-	// Name an unnamed Space as ImportMigrationObject does.
-	displayName := getSharedObjectDisplayName(meta)
-	if displayName == "" && meta.GetBodyType() == "space" {
-		displayName = "Untitled Space"
-	}
-
 	// Build the create request with the state and origin.
 	req, err := buildCreateWithStateRequest(
-		displayName,
+		CreateDisplayName(meta),
 		meta.GetBodyType(),
 		"account",
 		a.accountID,

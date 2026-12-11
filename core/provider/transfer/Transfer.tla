@@ -42,9 +42,16 @@
 \* later change to the Space moves, membership included. So it reports a
 \* Space written, and a re-sync over it applies, only while its head is still
 \* the one the transfer wrote. A cloud Space with no stored origin, as an
-\* older client wrote, reads as holding no origin and is never written; the
-\* model's Init holds no such Space, and the code's switch that turns the
-\* cloud origin off is outside the model.
+\* older client, a run with the cloud origin switched off, or a run that
+\* stopped between listing and writing a Space leaves it, falls back to the
+\* comparison the target made before it stored origins: such a Space with no
+\* config is arriving, and it counts as written only while its World is the
+\* source's current one. Any other origin-less Space is not moved, since
+\* nothing tells an earlier copy from another Space: the one case the
+\* transfer leaves a Space the person did not change. Init may hold such
+\* Spaces. A write through that fallback stores no origin, as the code's
+\* does. A target session that cannot open a Space's keys leaves it not
+\* moved, writing nothing; that case is outside the model.
 \*
 \* The person may write to the source at any time except during cleanup, and
 \* may write to, delete or create a Space on the target at any time, or change
@@ -154,14 +161,17 @@ Init ==
   /\ shared \in {S \in SUBSET Spaces : ("a" \in S) \in SharedA /\ ("b" \in S) \in SharedB}
   /\ cloudSrc \in SrcCloud
   /\ alive = shared
-  /\ tc \in [Spaces -> {None, Other, Member}]
+  \* A cloud target may also hold, with no origin, a Space listed with no
+  \* config or one written at the source's first head.
+  /\ cloudTgt \in TgtCloud
+  /\ tc \in [Spaces -> {None, Other, Member} \cup (IF cloudTgt THEN {Empty, Src(0)} ELSE {})]
+  /\ \A s \in shared : tc[s] \in {None, Other, Member}
   /\ blocks = {s \in Spaces : Listed(s)}
   /\ held = blocks
   /\ origin = [s \in Spaces |-> NoOrigin]
   /\ lost = FALSE
-  /\ touched = [s \in Spaces |-> Listed(s)]
+  /\ touched = [s \in Spaces |-> tc[s].k \in {"other", "member"}]
   /\ touches = 0
-  /\ cloudTgt \in TgtCloud
   /\ unjust = FALSE
   /\ runs = 0
   /\ src = Spaces
@@ -202,14 +212,26 @@ Begin(s) ==
   /\ UNCHANGED <<mode, picked, pc, entries, expect, cv, moved, notMoved, staged, target, source, runs, faults>>
 
 \* Each target reads the origin it stores. An arriving Space holds the empty
-\* genesis.
-Arriving(t, o) == t = Empty /\ o = Added
+\* genesis; on a cloud target that is also a Space listed with no config and
+\* no origin.
+Arriving(t, o) == t = Empty /\ (o = Added \/ (cloudTgt /\ o = NoOrigin))
 \* The target reports the World it holds as written by this source: a local
 \* one whatever else changed, a cloud one only while its written head, which
-\* a membership change moves, is unchanged.
+\* a membership change moves, is unchanged. The cloud moves the head on every
+\* membership change but a self-enroll that leaves each envelope
+\* byte-identical, which changes nothing the head covers, so the model takes
+\* that one as no step.
 Unmoved(t) == t.e = 0 /\ (~cloudTgt \/ t.c = 0)
+\* A cloud Space with no origin counts as written only while its World,
+\* replayed and compared, is the source's World at head v. The comparison
+\* sees no membership.
+FallbackWritten(t, o, v) == cloudTgt /\ o = NoOrigin /\ t.k = "src" /\ t.v = v /\ t.e = 0
+\* A cloud Space with no origin whose World the target cannot attribute.
+Originless(s) == cloudTgt /\ origin[s] = NoOrigin /\ tc[s].k = "src"
 \* The target holds the source's current World, so no write follows.
-AtSourceHead(t, o) == o.ph = "written" /\ t.k = "src" /\ t.v = ver[cur] /\ Unmoved(t)
+AtSourceHead(t, o) ==
+  \/ o.ph = "written" /\ t.k = "src" /\ t.v = ver[cur] /\ Unmoved(t)
+  \/ FallbackWritten(t, o, ver[cur])
 \* The target holds a state this source wrote and nothing changed since, so a
 \* write replaces only the World the transfer wrote.
 Rewritable(t, o) == o.ph = "written" /\ t = Src(o.h)
@@ -217,7 +239,7 @@ Rewritable(t, o) == o.ph = "written" /\ t = Src(o.h)
 \* Decide the Space from its target state, its origin and the source head.
 \* Listing an id the target does not list releases every root of its bucket.
 \* A Space left not moved that the person did not change, or no longer
-\* listed, is unjust.
+\* listed, is unjust, unless it is an origin-less cloud Space.
 Decide ==
   /\ pc = "spaces" /\ step = "decide"
   /\ LET t == tc[cur]
@@ -246,7 +268,7 @@ Decide ==
                /\ UNCHANGED <<tc, origin, held, cur, moved, notMoved, unjust>>
           [] OTHER ->
                /\ notMoved' = notMoved \cup {cur}
-               /\ unjust' = (unjust \/ ~(touched[cur] /\ Listed(cur)))
+               /\ unjust' = (unjust \/ ~((touched[cur] /\ Listed(cur)) \/ Originless(cur)))
                /\ cur' = "none" /\ step' = "none"
                /\ UNCHANGED <<tc, origin, held, expect, moved>>
   /\ UNCHANGED <<mode, picked, pc, entries, cv, staged, blocks, lost, touched, touches, cloudTgt, source, runs, faults>>
@@ -279,13 +301,14 @@ Check ==
   /\ UNCHANGED <<mode, picked, target, source, runs, faults>>
 
 \* Write the Space's state and its WRITTEN origin, only while the target state
-\* is the one the decision saw; otherwise the Space is not moved.
+\* is the one the decision saw; otherwise the Space is not moved. A cloud
+\* write through the fallback for a Space with no origin stores none.
 Write ==
   /\ pc = "spaces" /\ step = "write"
   /\ IF tc[cur] = expect
        THEN /\ lost' = (lost \/ tc[cur].e > 0 \/ tc[cur].c > 0 \/ tc[cur].k = "other")
             /\ tc' = [tc EXCEPT ![cur] = Src(cv)]
-            /\ origin' = [origin EXCEPT ![cur] = Written(cv)]
+            /\ origin' = [origin EXCEPT ![cur] = IF @ = NoOrigin THEN NoOrigin ELSE Written(cv)]
             /\ moved' = moved \cup {cur}
             /\ UNCHANGED notMoved
        ELSE /\ notMoved' = notMoved \cup {cur}
@@ -327,7 +350,8 @@ TargetAtHead(s) == tc[s].k = "src" /\ tc[s].v = ver[s] /\ Unmoved(tc[s])
 \* a member of the shared object a local source holds.
 AtHead(s) ==
   IF s \in shared THEN tc[s] = Member /\ ~cloudSrc
-  ELSE origin[s] = Written(ver[s]) /\ TargetAtHead(s)
+  ELSE \/ origin[s] = Written(ver[s]) /\ TargetAtHead(s)
+       \/ FallbackWritten(tc[s], origin[s], ver[s])
 
 \* Cleanup checks each Space just before deleting it from the source.
 DeleteSpace(s) ==
@@ -469,13 +493,13 @@ CleanupAtHead == \A s \in Spaces \ src : delOk[s]
 \* An arriving Space holds the empty genesis until the transfer writes it.
 ArrivingUntouched == \A s \in Spaces : origin[s] = Added => tc[s] = Empty
 \* A Space is left not moved only when the target lists a version the person
-\* changed there, or it is a shared object the transfer must not copy, never
-\* for a reason the transfer could resolve itself, on a local or a cloud
-\* target. The excuse is judged when the run leaves the Space; a Space the
+\* changed there, it is a shared object the transfer must not copy, or it is
+\* an origin-less cloud Space whose World differs from the source's, never for
+\* a reason the transfer could resolve itself, on a local or a cloud target. The excuse is judged when the run leaves the Space; a Space the
 \* person deleted is moved again.
 NotMovedJustified ==
   /\ ~unjust
-  /\ \A s \in notMoved : touched[s] \/ s \in shared
+  /\ \A s \in notMoved : touched[s] \/ s \in shared \/ Originless(s)
 \* A second member of a shared object the source holds keeps reading it.
 MembersKeepShared == alive = shared
 \* No Space the source holds as a member is ever written on the target.

@@ -158,8 +158,8 @@
     "config": "Transfer-tgt-local-src-local-shared-none.cfg",
     "replace": [
       [
-        "  ELSE origin[s] = Written(ver[s]) /\\ TargetAtHead(s)\n",
-        "  ELSE origin[s] = Written(ver[s])\n"
+        "  ELSE \\/ origin[s] = Written(ver[s]) /\\ TargetAtHead(s)\n",
+        "  ELSE \\/ origin[s] = Written(ver[s])\n"
       ]
     ],
     "expect": "CleanupAtHead"
@@ -185,5 +185,16 @@
       ]
     ],
     "expect": "NotMovedJustified"
+  },
+  {
+    "name": "a cloud target reports an origin-less Space written whatever its World",
+    "config": "Transfer-tgt-cloud-src-local-shared-none.cfg",
+    "replace": [
+      [
+        "/\\ t.k = \"src\" /\\ t.v = v /\\ t.e = 0",
+        "/\\ t.k = \"src\" /\\ t.e = 0"
+      ]
+    ],
+    "expect": "CleanupAtHead"
   }
 ]

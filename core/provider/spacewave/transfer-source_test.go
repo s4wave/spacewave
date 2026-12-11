@@ -124,9 +124,11 @@ func buildTestTransferTarget(t *testing.T, srvURL string) (*provider_transfer.Sp
 
 // fakeCloud is a cloud with the transfer origin routes that holds at most one
 // Space, test-so. It stores the origin of the write that last wrote the Space
-// beside that write's head, serves the Space's state, and takes a guarded
-// checkpoint only while the Space's head is the expected written head. Any
-// other writer's change moves the head, as the cloud's does.
+// beside that write's head, serves the Space's state and config chain, and
+// takes a guarded checkpoint only while the Space's head is the expected
+// written head. A genesis config and an unguarded checkpoint, as a client
+// without origins writes, store no origin. Any other writer's change moves
+// the head, as the cloud's does.
 type fakeCloud struct {
 	// t reports requests the cloud does not serve.
 	t *testing.T
@@ -149,6 +151,8 @@ type fakeCloud struct {
 	heads int
 	// state is the Space's state.
 	state *sobject.SOState
+	// configured reports whether the cloud took the Space's config.
+	configured bool
 	// created is the create-with-state request the cloud took.
 	created *api.CreateWithStateRequest
 	// checkpoints are the guarded checkpoint requests the cloud took.
@@ -256,6 +260,16 @@ func (c *fakeCloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/api/sobject/test-so/state":
 		resp = &api.SOStateMessage{Content: &api.SOStateMessage_Snapshot{Snapshot: c.state}}
+	case "/api/sobject/test-so/config-chain":
+		chain := &sobject.SOConfigChainResponse{}
+		if c.configured {
+			chain.ConfigChanges = []*sobject.SOConfigChange{{}}
+		}
+		resp = chain
+	case "/api/sobject/test-so/config-state":
+		c.writes = append(c.writes, r.URL.Path)
+		c.genesis(w, r)
+		return
 	case "/api/sobject/test-so/create-with-state":
 		c.writes = append(c.writes, r.URL.Path)
 		if c.listed {
@@ -317,7 +331,7 @@ func (c *fakeCloud) create(w http.ResponseWriter, r *http.Request) {
 	cfg.ConfigChainHash = hash
 
 	// List the Space with its state, and store the origin at the new head.
-	c.listed = true
+	c.listed, c.configured = true, true
 	c.created = req
 	c.state = &sobject.SOState{
 		Config:     cfg,
@@ -328,9 +342,40 @@ func (c *fakeCloud) create(w http.ResponseWriter, r *http.Request) {
 	c.writtenHead = c.nextHead()
 }
 
+// genesis takes the genesis config of a listed Space with no config, and
+// refuses it with 409 on a configured Space.
+func (c *fakeCloud) genesis(w http.ResponseWriter, r *http.Request) {
+	// Decode the config and its genesis change.
+	req := &api.PostConfigStateRequest{}
+	change := &sobject.SOConfigChange{}
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = req.UnmarshalVT(body)
+	}
+	if err == nil {
+		err = change.UnmarshalVT(req.GetConfigChange())
+	}
+	if err != nil {
+		c.t.Error(err)
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+
+	// Configure only an unconfigured Space.
+	if !c.listed || c.configured {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	c.state = &sobject.SOState{Config: change.GetConfig(), KeyEpochs: []*sobject.SOKeyEpoch{req.GetKeyEpoch()}}
+	c.configured = true
+	c.nextHead()
+}
+
 // checkpoint takes a guarded checkpoint while the Space's head is the
-// expected written head, and refuses it with 409 otherwise.
+// expected written head, and refuses it with 409 otherwise. It takes an
+// unguarded checkpoint on any configured Space, storing no origin.
 func (c *fakeCloud) checkpoint(w http.ResponseWriter, r *http.Request) {
+	// Decode the request.
 	req := &api.PostCheckpointRequest{}
 	body, err := io.ReadAll(r.Body)
 	if err == nil {
@@ -341,6 +386,16 @@ func (c *fakeCloud) checkpoint(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
+	// An unguarded checkpoint writes the Space with no origin.
+	if len(req.GetExpectedWrittenHead()) == 0 && c.configured {
+		c.state.Checkpoint = req.GetCheckpoint()
+		c.origin, c.writtenHead = nil, nil
+		c.nextHead()
+		return
+	}
+
+	// A guarded one applies only at the expected written head.
 	if !c.listed || !bytes.Equal(req.GetExpectedWrittenHead(), c.head) {
 		w.WriteHeader(http.StatusConflict)
 		return
@@ -555,42 +610,104 @@ func TestCloudTransferTarget(t *testing.T) {
 }
 
 // TestCloudTransferTargetNoOrigin checks that a listed Space the cloud stores
-// no origin for, answered with 404 or an empty origin, holds no origin, and
-// that a Migrate over it moves, writes and deletes nothing.
+// no origin for, answered with 404 or an empty origin, reads as the target
+// without origins reads it: a Space with no config is arriving and takes a
+// genesis config and checkpoint, and a configured Space that holds no World
+// of the source's holds no origin, so a Migrate over it moves, writes and
+// deletes nothing.
 func TestCloudTransferTargetNoOrigin(t *testing.T) {
-	// Target a fake cloud that lists the Space with no origin.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	owner, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{http.StatusNotFound, 0} {
+		// Target a fake cloud that lists the Space with no config and no
+		// origin.
+		cloud := newFakeCloud(t)
+		cloud.listed = true
+		cloud.setOriginStatus(status)
+		srv := httptest.NewServer(cloud)
+		tgt, acc := buildTestTransferTarget(t, srv.URL)
+		if _, err := acc.GetAccountState(ctx); err != nil {
+			srv.Close()
+			t.Fatal(err)
+		}
+		src := &worldSource{world: &space_world.InnerState{}}
+		data, at := src.head(t)
+
+		// The Space is arriving, and the write posts its genesis config and
+		// checkpoint.
+		space, err := tgt.ReadSharedObject(ctx, le, "test-so", at)
+		if err != nil || space.Holds != provider_transfer.TargetHoldsArriving {
+			srv.Close()
+			t.Fatalf("origin status %d, no config: ReadSharedObject %v, %v; want arriving", status, space, err)
+		}
+		if err := tgt.WriteSharedObjectState(ctx, le, "test-so", owner, data, at, space); err != nil {
+			srv.Close()
+			t.Fatalf("origin status %d, no config: WriteSharedObjectState: %v", status, err)
+		}
+		view := cloud.view()
+		if !slices.Equal(view.writes, []string{"/api/sobject/test-so/config-state", "/api/sobject/test-so/checkpoint"}) || view.state.GetCheckpoint().SizeVT() == 0 {
+			srv.Close()
+			t.Fatalf("origin status %d, no config: cloud took %v; want the genesis config and checkpoint", status, view.writes)
+		}
+
+		// A configured Space with no World holds no origin, and a Migrate
+		// moves, writes and deletes nothing.
+		cloud.mu.Lock()
+		cloud.state.Checkpoint = nil
+		cloud.writes = nil
+		cloud.mu.Unlock()
+		space, err = tgt.ReadSharedObject(ctx, le, "test-so", at)
+		if err != nil || space.Holds != provider_transfer.TargetHoldsNoOrigin {
+			srv.Close()
+			t.Fatalf("origin status %d, configured: ReadSharedObject %v, %v; want no origin", status, space, err)
+		}
+		phase, cleanup := migrate(t, src, tgt)
+		writes := cloud.view().writes
+		srv.Close()
+		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.volume || len(writes) != 0 {
+			t.Fatalf("origin status %d, configured: Migrate %s deleted %v, volume %v, wrote %v; want not moved, nothing deleted or written", status, phase, cleanup.deleted, cleanup.volume, writes)
+		}
+	}
+}
+
+// TestCloudTransferTargetKeysClosed checks that a re-sync from a session of
+// the account that holds no grant in the Space's key epoch, as after a
+// sign-in made a new session, returns ErrTargetKeysClosed and posts nothing.
+func TestCloudTransferTargetKeysClosed(t *testing.T) {
+	// Write the Space from one session.
 	ctx := context.Background()
 	le := logrus.NewEntry(logrus.New())
 	cloud := newFakeCloud(t)
-	cloud.listed = true
 	srv := httptest.NewServer(cloud)
 	defer srv.Close()
-	tgt, acc := buildTestTransferTarget(t, srv.URL)
+	first, _ := buildTestTransferTarget(t, srv.URL)
+	src := &worldSource{world: &space_world.InnerState{}}
+	data, at := src.head(t)
+	writeTestSpace(t, first, data, at)
+
+	// A second session reads the Space as written.
+	second, acc := buildTestTransferTarget(t, srv.URL)
 	if _, err := acc.GetAccountState(ctx); err != nil {
 		t.Fatal(err)
 	}
-	src := &worldSource{world: &space_world.InnerState{}}
-	data, at := src.head(t)
+	space, err := second.ReadSharedObject(ctx, le, "test-so", at)
+	if err != nil || space.Holds != provider_transfer.TargetHoldsWritten {
+		t.Fatalf("ReadSharedObject: %v, %v; want written", space, err)
+	}
 
-	for _, status := range []int{http.StatusNotFound, 0} {
-		// The Space holds no origin, and a write over it sends nothing.
-		cloud.setOriginStatus(status)
-		space, err := tgt.ReadSharedObject(ctx, le, "test-so", at)
-		if err != nil || space.Holds != provider_transfer.TargetHoldsNoOrigin {
-			t.Fatalf("origin status %d: ReadSharedObject %v, %v; want no origin", status, space, err)
-		}
-		if err := tgt.WriteSharedObjectState(ctx, le, "test-so", nil, data, at, space); !errors.Is(err, provider_transfer.ErrTargetChanged) {
-			t.Fatalf("origin status %d: WriteSharedObjectState %v; want ErrTargetChanged", status, err)
-		}
-
-		// A Migrate moves, writes and deletes nothing.
-		phase, cleanup := migrate(t, src, tgt)
-		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.volume {
-			t.Fatalf("origin status %d: Migrate %s deleted %v, volume %v; want not moved, nothing deleted", status, phase, cleanup.deleted, cleanup.volume)
-		}
-		if writes := cloud.view().writes; len(writes) != 0 {
-			t.Fatalf("origin status %d: cloud took writes %v, want none", status, writes)
-		}
+	// Its re-sync cannot open the Space's keys and posts nothing.
+	src.world = editedWorld()
+	data2, at2 := src.head(t)
+	err = second.WriteSharedObjectState(ctx, le, "test-so", nil, data2, at2, space)
+	if !errors.Is(err, provider_transfer.ErrTargetKeysClosed) {
+		t.Fatalf("re-sync from the second session: %v; want ErrTargetKeysClosed", err)
+	}
+	if checkpoints := cloud.view().checkpoints; len(checkpoints) != 0 {
+		t.Fatalf("the cloud took %d checkpoints, want none", len(checkpoints))
 	}
 }
 
@@ -667,19 +784,27 @@ func TestCloudTransferTargetKeepsChangedSpace(t *testing.T) {
 }
 
 // TestCloudTransferTargetOriginOff checks that with the cloud origin
-// switched off the target creates the Space, then writes its genesis config
-// and checkpoint, as before the cloud stored origins.
+// switched off the target creates an unnamed Space under the name the cloud
+// requires, then writes its genesis config and checkpoint, as before the
+// cloud stored origins.
 func TestCloudTransferTargetOriginOff(t *testing.T) {
 	t.Setenv(provider_transfer.CloudOriginEnv, "off")
 
 	// Record what the fake cloud receives.
-	var createdID string
+	var createdID, createdName string
 	var configPosted bool
 	var postedCheckpoint []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(r.URL.Path, "/create"):
 			createdID = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/sobject/"), "/create")
+			req := &api.CreateSObjectRequest{}
+			body, _ := io.ReadAll(r.Body)
+			if err := req.UnmarshalVT(body); err != nil || req.GetDisplayName() == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			createdName = req.GetDisplayName()
 			w.WriteHeader(http.StatusOK)
 		case r.URL.Path == "/api/sobject/test-so/config-state":
 			configPosted = true
@@ -703,8 +828,8 @@ func TestCloudTransferTargetOriginOff(t *testing.T) {
 	if space.Holds != provider_transfer.TargetHoldsArriving {
 		t.Fatalf("AddSharedObject: holds %v, want arriving", space.Holds)
 	}
-	if createdID != "test-so" {
-		t.Fatalf("expected SO ID test-so, got %q", createdID)
+	if createdID != "test-so" || createdName != "Untitled Space" {
+		t.Fatalf("created %q named %q, want test-so named Untitled Space", createdID, createdName)
 	}
 
 	// Write its state as a genesis owned by a new key.
@@ -736,9 +861,9 @@ func TestCloudTransferTargetOriginOff(t *testing.T) {
 
 // TestCloudTransferTargetOriginOffRefusesListedSpace checks that with the
 // cloud origin switched off the target writes nothing over a Space the cloud
-// already lists: a create on a listed id returns
-// sobject.ErrSharedObjectExists, and a genesis config on a Space that has one
-// returns ErrTargetChanged.
+// already lists: a create the cloud refuses on a listed id returns
+// sobject.ErrSharedObjectExists, and a genesis config on a Space that has one,
+// as after a create the cloud took as a retry, returns ErrTargetChanged.
 func TestCloudTransferTargetOriginOffRefusesListedSpace(t *testing.T) {
 	t.Setenv(provider_transfer.CloudOriginEnv, "off")
 

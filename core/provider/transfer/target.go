@@ -34,11 +34,11 @@ const (
 	// moved from another source, or changed since a transfer wrote it.
 	TargetHoldsOther
 	// TargetHoldsNoOrigin means the target holds a Space with no stored
-	// origin that it cannot attribute: on a cloud account, a Space an older
-	// client wrote or any Space while the cloud origin is switched off
-	// (CloudOriginEnv). It cannot tell an earlier copy this source wrote from
-	// any other Space, so the transfer writes nothing over it and deletes
-	// nothing for it.
+	// origin whose World is not the source's current one: on a cloud
+	// account, a Space an older client or a run with the cloud origin
+	// switched off (CloudOriginEnv) wrote, since changed on either side. It
+	// cannot tell an earlier copy this source wrote from any other Space, so
+	// the transfer writes nothing over it and deletes nothing for it.
 	TargetHoldsNoOrigin
 )
 
@@ -82,6 +82,13 @@ type TransferTarget interface {
 // ErrTargetChanged is returned by WriteSharedObjectState when the target's
 // Space changed after the transfer read it.
 var ErrTargetChanged = errors.New("the Space changed on the target during the transfer")
+
+// ErrTargetKeysClosed is returned by ReadSharedObject and
+// WriteSharedObjectState, writing nothing, when the target's session holds no
+// grant that opens the Space's current keys, as after a sign-in made a new
+// session the Space never enrolled. The Space stays where it is; the run goes
+// on with the next.
+var ErrTargetKeysClosed = errors.New("the target's session cannot open the Space's current keys")
 
 // GetExpect returns the target's record of the state it read, nil for a nil
 // TargetSpace.

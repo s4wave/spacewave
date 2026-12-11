@@ -115,11 +115,8 @@ func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source prov
 	}
 
 	// Name the resource and create it with its state.
-	displayName := getSharedObjectDisplayName(entry.GetMeta())
-	if displayName == "" && entry.GetMeta().GetBodyType() == "space" {
-		displayName = "Untitled Space"
-	}
-	request, err := buildCreateWithStateRequest(displayName, entry.GetMeta().GetBodyType(), "account", a.accountID, entry.GetMeta().GetAccountPrivate(), config, checkpoint)
+	meta := entry.GetMeta()
+	request, err := buildCreateWithStateRequest(CreateDisplayName(meta), meta.GetBodyType(), "account", a.accountID, meta.GetAccountPrivate(), config, checkpoint)
 	if err != nil {
 		return err
 	}

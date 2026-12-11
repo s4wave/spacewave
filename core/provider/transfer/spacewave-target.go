@@ -18,6 +18,7 @@ import (
 // account. The cloud stores each transfer write's origin with the Space's
 // written head, the head after that write, which every later change to the
 // Space moves: an operation, a checkpoint, a key epoch or a membership change.
+//
 // The target keeps three invariants:
 //
 //   - A target reports written only for a Space whose cloud state is still
@@ -29,11 +30,13 @@ import (
 //
 // The first holds because ReadSharedObject reports TargetHoldsWritten only
 // for this source's stored origin while the cloud reports the Space
-// unchanged since that write, and fails closed to TargetHoldsNoOrigin when
-// the cloud stores no origin. The second holds because the cloud takes a
-// re-sync only with an expected written head equal to its own. The third
-// holds because the transfer's cleanup re-reads the Space through
-// ReadSharedObject before each delete.
+// unchanged since that write. A Space the cloud stores no origin for, as the
+// target without origins or an older client writes, falls back to that
+// target's reader, readNoOrigin, which reports it written only when its
+// replayed World is the source's current one, and otherwise holds no origin.
+// The second holds because the cloud takes a re-sync only with an expected
+// written head equal to its own. The third holds because the transfer's
+// cleanup re-reads the Space through ReadSharedObject before each delete.
 type SpacewaveTransferTarget struct {
 	// account is the provider account behind this endpoint.
 	account *provider_spacewave.ProviderAccount
@@ -129,7 +132,7 @@ type cloudResync struct {
 // written at the origin's source head. A Space with another source's origin,
 // changed since, or that only its managers may read, is another's. A Space
 // with no stored origin, as an older client or a cloud without origins
-// writes, holds no origin and is never written.
+// writes, reads as the target without origins reads it (readNoOrigin).
 func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logrus.Entry, sharedObjectID string, origin *TransferOrigin) (*TargetSpace, error) {
 	// Read the account's list of Spaces.
 	ctr, rel, err := t.account.AccessSharedObjectList(ctx, nil)
@@ -160,17 +163,18 @@ func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logr
 	}
 
 	// Read the stored origin. Only a manager reads it, and a Space with no
-	// origin answers 404 or an empty one.
+	// origin answers 404 or an empty one, which the reader without origins
+	// judges.
 	stored, err := t.account.GetTransferOrigin(ctx, sharedObjectID)
 	switch {
 	case provider_spacewave.IsCloudErrorStatus(err, 403):
 		return &TargetSpace{Holds: TargetHoldsOther}, nil
 	case provider_spacewave.IsCloudErrorStatus(err, 404):
-		return &TargetSpace{Holds: TargetHoldsNoOrigin}, nil
+		return t.readNoOrigin(ctx, le, entry.GetRef(), origin)
 	case err != nil:
 		return nil, err
 	case len(stored.GetTransferOrigin()) == 0:
-		return &TargetSpace{Holds: TargetHoldsNoOrigin}, nil
+		return t.readNoOrigin(ctx, le, entry.GetRef(), origin)
 	}
 
 	// Only this source's write counts, while nothing changed the Space since.
@@ -209,8 +213,10 @@ func (t *SpacewaveTransferTarget) AddSharedObject(
 // create with its state and origin, or a checkpoint over this source's own
 // unchanged write, guarded by its written head. Each is a compare-and-set the
 // cloud refuses with 409 when the Space changed, which returns
-// ErrTargetChanged. The Space's owner is the account's own session, the only
-// owner the cloud accepts, so the transfer's owner key is unused.
+// ErrTargetChanged. A re-sync from a session that cannot open the Space's
+// current keys returns ErrTargetKeysClosed. The Space's owner is the
+// account's own session, the only owner the cloud accepts, so the transfer's
+// owner key is unused.
 func (t *SpacewaveTransferTarget) WriteSharedObjectState(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -242,6 +248,18 @@ func (t *SpacewaveTransferTarget) WriteSharedObjectState(
 	}
 	if provider_spacewave.IsCloudErrorStatus(err, 409) {
 		return ErrTargetChanged
+	}
+	return keysClosed(err)
+}
+
+// keysClosed returns ErrTargetKeysClosed wrapping err when err is the
+// session failing to open a Space's keys: no grant for its key epoch, or one
+// that does not open. It returns any other err as is.
+func keysClosed(err error) error {
+	if errors.Is(err, sobject.ErrKeyEpochUnavailable) ||
+		errors.Is(err, sobject.ErrKeyEpochUnreadable) ||
+		errors.Is(err, sobject.ErrCannotDecode) {
+		return errors.Wrap(ErrTargetKeysClosed, err.Error())
 	}
 	return err
 }

@@ -131,6 +131,7 @@ const (
 	reasonTargetChanged = "the Space changed on the target during the transfer"
 	reasonNoOrigin      = "the cloud account holds an earlier copy of this Space or a different one, and cannot tell which yet; both copies stay as they are"
 	reasonSourceMoving  = "the Space kept changing on the source during cleanup"
+	reasonTargetKeys    = "this sign-in on the target account cannot open the Space's keys there; both copies stay as they are"
 )
 
 // maxCleanupMoves bounds how often cleanup moves a Space again that changed
@@ -331,6 +332,9 @@ func (t *Transfer) cleanupSpace(ctx context.Context, idx int, entry *sobject.Sha
 		at := t.source.GetOrigin().CloneVT()
 		at.SourceHead = head
 		tgt, err := t.target.ReadSharedObject(ctx, le, soID, at)
+		if errors.Is(err, ErrTargetKeysClosed) {
+			return reasonTargetKeys, nil
+		}
 		if err != nil {
 			return "", errors.Wrap(err, "read the target's space")
 		}
@@ -401,6 +405,9 @@ func (t *Transfer) moveSpace(ctx context.Context, idx int, entry *sobject.Shared
 	// other members may count it moved.
 	if entry.GetSource() == "shared" {
 		tgt, err := t.target.ReadSharedObject(ctx, le, soID, origin)
+		if errors.Is(err, ErrTargetKeysClosed) {
+			return nil, reasonTargetKeys, nil
+		}
 		if err != nil {
 			return nil, "", errors.Wrap(err, "read the target's space")
 		}
@@ -434,6 +441,9 @@ func (t *Transfer) moveSpace(ctx context.Context, idx int, entry *sobject.Shared
 
 	// Read what the target holds, and skip a Space it holds at the head.
 	tgt, err := t.target.ReadSharedObject(ctx, le, soID, at)
+	if errors.Is(err, ErrTargetKeysClosed) {
+		return nil, reasonTargetKeys, nil
+	}
 	if err != nil {
 		return nil, "", errors.Wrap(err, "read the target's space")
 	}
@@ -490,10 +500,12 @@ func (t *Transfer) moveSpace(ctx context.Context, idx int, entry *sobject.Shared
 	// Start the target lineage at the replayed World, if the target still
 	// holds what the run read.
 	err = t.target.WriteSharedObjectState(ctx, le, soID, t.owner, data, at, tgt)
-	if errors.Is(err, ErrTargetChanged) {
+	switch {
+	case errors.Is(err, ErrTargetChanged):
 		return nil, reasonTargetChanged, nil
-	}
-	if err != nil {
+	case errors.Is(err, ErrTargetKeysClosed):
+		return nil, reasonTargetKeys, nil
+	case err != nil:
 		return nil, "", errors.Wrap(err, "write target SO state")
 	}
 	return head, "", nil

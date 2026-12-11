@@ -828,6 +828,18 @@ func getSharedObjectDisplayName(meta *sobject.SharedObjectMeta) string {
 	return spaceMeta.GetName()
 }
 
+// CreateDisplayName returns the display name the cloud stores for a Space
+// created from meta: its own name, or "Untitled Space" for an unnamed Space,
+// since the cloud refuses a Space with an empty name. Other objects have
+// none.
+func CreateDisplayName(meta *sobject.SharedObjectMeta) string {
+	name := getSharedObjectDisplayName(meta)
+	if name == "" && meta.GetBodyType() == space.SpaceBodyType {
+		name = "Untitled Space"
+	}
+	return name
+}
+
 // DeleteSharedObject deletes the shared object with the given ID.
 func (a *ProviderAccount) DeleteSharedObject(ctx context.Context, id string) error {
 	// Delete the SharedObject in the cloud.

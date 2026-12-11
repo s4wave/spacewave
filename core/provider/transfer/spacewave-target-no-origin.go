@@ -30,7 +30,8 @@ func cloudOriginOff() bool {
 // on a configured Space, then its checkpoint.
 type cloudGenesis struct{}
 
-// readNoOrigin judges a listed Space by its config and World alone. A
+// readNoOrigin judges a listed Space by its config and World alone, for the
+// target without origins and for a Space the cloud stores no origin for. A
 // configured Space counts as written only when its World is the source's
 // current one, which needs no write. Any other configured Space has no origin
 // to identify its source, and the transfer never writes that Space. A listed
@@ -101,17 +102,20 @@ func (t *SpacewaveTransferTarget) replayHead(ctx context.Context, le *logrus.Ent
 		return nil, nil
 	}
 
-	// Replay its World.
+	// Replay its World, which a session that cannot open its keys cannot.
 	world, release, err := replaySharedObject(ctx, le, t.account.SpaceBus(), t.account.GetStepFactorySet(), t.account, ref)
 	if err != nil {
-		return nil, errors.Wrap(err, "replay the listed Space")
+		return nil, keysClosed(errors.Wrap(err, "replay the listed Space"))
 	}
 	defer release()
 	return worldHead(world)
 }
 
 // addNoOrigin creates the Space on the cloud, which lists it with no config.
-// A Space the cloud lists already returns sobject.ErrSharedObjectExists.
+// The cloud refuses a create over a listed id with different metadata, which
+// returns sobject.ErrSharedObjectExists. It takes an identical repeat as a
+// retry, so this returns arriving, and the genesis write that follows
+// returns ErrTargetChanged on a Space already configured.
 func (t *SpacewaveTransferTarget) addNoOrigin(ctx context.Context, ref *sobject.SharedObjectRef, meta *sobject.SharedObjectMeta) (*TargetSpace, error) {
 	// Resolve the current signer before the cloud request.
 	soID := ref.GetProviderResourceRef().GetId()
@@ -121,7 +125,7 @@ func (t *SpacewaveTransferTarget) addNoOrigin(ctx context.Context, ref *sobject.
 	}
 
 	// Create the cloud Space, refusing an id the cloud lists.
-	err = cli.CreateSharedObject(ctx, soID, "", meta.GetBodyType(), "", "", meta.GetAccountPrivate())
+	err = cli.CreateSharedObject(ctx, soID, provider_spacewave.CreateDisplayName(meta), meta.GetBodyType(), "", "", meta.GetAccountPrivate())
 	if provider_spacewave.IsCloudErrorStatus(err, 409) {
 		return nil, sobject.ErrSharedObjectExists
 	}

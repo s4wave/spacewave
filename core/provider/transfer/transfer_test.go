@@ -64,10 +64,12 @@ func (s *orderTestSource) LeavesSharedObjects() bool {
 	return !s.cloud
 }
 
-// orderTestTarget records its calls and reads holds under every id.
+// orderTestTarget records its calls and reads holds under every id. A write
+// to an id in writeErr returns that error.
 type orderTestTarget struct {
-	calls []string
-	holds provider_transfer.TargetHolds
+	calls    []string
+	holds    provider_transfer.TargetHolds
+	writeErr map[string]error
 }
 
 func (t *orderTestTarget) GetBlockStore(context.Context, *sobject.SharedObjectRef) (block.StoreOps, func(), error) {
@@ -85,7 +87,7 @@ func (t *orderTestTarget) AddSharedObject(_ context.Context, ref *sobject.Shared
 
 func (t *orderTestTarget) WriteSharedObjectState(_ context.Context, _ *logrus.Entry, sharedObjectID string, _ crypto.PrivKey, _ []byte, _ *provider_transfer.TransferOrigin, _ *provider_transfer.TargetSpace) error {
 	t.calls = append(t.calls, "write:"+sharedObjectID)
-	return nil
+	return t.writeErr[sharedObjectID]
 }
 
 func TestTransferWatchStatePairsSnapshotAndWaitChannel(t *testing.T) {
@@ -282,6 +284,44 @@ func TestTransferAddsTargetSharedObjectBeforeWritingState(t *testing.T) {
 	want := "add:space-a,write:space-a"
 	if got != want {
 		t.Fatalf("expected call order %q, got %q", want, got)
+	}
+}
+
+// TestTransferContinuesPastClosedKeys checks that a Space whose write the
+// target's session cannot open the keys for is left not moved with its own
+// reason, and that the run goes on to move the next Space.
+func TestTransferContinuesPastClosedKeys(t *testing.T) {
+	// Transfer two Spaces to a target whose session cannot open space-a.
+	ctx := context.Background()
+	src := &orderTestSource{list: &sobject.SharedObjectList{}}
+	for _, id := range []string{"space-a", "space-b"} {
+		src.list.SharedObjects = append(src.list.SharedObjects, &sobject.SharedObjectListEntry{
+			Ref: &sobject.SharedObjectRef{
+				ProviderResourceRef: &provider.ProviderResourceRef{Id: id, ProviderId: "spacewave", ProviderAccountId: "target-account"},
+				BlockStoreId:        id,
+			},
+			Meta: &sobject.SharedObjectMeta{BodyType: "space"},
+		})
+	}
+	tgt := &orderTestTarget{writeErr: map[string]error{
+		"space-a": fmt.Errorf("re-sync: %w", provider_transfer.ErrTargetKeysClosed),
+	}}
+	xfer := provider_transfer.NewTransfer(logrus.NewEntry(logrus.StandardLogger()), provider_transfer.TransferMode_TransferMode_MERGE, src, tgt, nil, 1, 2, nil)
+	if err := xfer.Execute(ctx); err != nil {
+		t.Fatalf("Execute: %v; want the run to finish", err)
+	}
+
+	// space-a is not moved with its reason, and space-b is moved.
+	state := xfer.GetState()
+	spaces := state.GetSpaces()
+	if state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED ||
+		spaces[0].GetPhase() != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED ||
+		!strings.Contains(spaces[0].GetNotMovedReason(), "cannot open the Space's keys") ||
+		spaces[1].GetPhase() != provider_transfer.TransferPhase_TransferPhase_COMPLETE {
+		t.Fatalf("run %s, spaces %v; want space-a not moved for its keys, space-b moved", state.GetPhase(), spaces)
+	}
+	if got := strings.Join(tgt.calls, ","); got != "add:space-a,write:space-a,add:space-b,write:space-b" {
+		t.Fatalf("calls %q, want both Spaces written once", got)
 	}
 }
 
