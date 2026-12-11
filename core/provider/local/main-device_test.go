@@ -214,11 +214,13 @@ func checkpointCadence(t *testing.T, countOnly bool) {
 		}
 	}
 	before := world_block.StoredPages.Snapshot()
+	written := time.Now()
 	for i := range edits {
 		owner.create(ctx, "edit-"+strconv.Itoa(i))
 	}
 	owner.waitPlaced(ctx)
 	height, left := owner.waitSettled(ctx, above)
+	elapsed := time.Since(written)
 	checkpoints := height - seeded
 
 	// Count the stored Worlds and the page bytes by tree.
@@ -237,12 +239,17 @@ func checkpointCadence(t *testing.T, countOnly bool) {
 		edits, checkpoints, left, worlds, total/edits,
 		byTree[world_block.PageTreeObject]/edits, byTree[world_block.PageTreeGraph]/edits,
 		byTree[world_block.PageTreeChangeLog]/edits, byTree[world_block.PageTreeRoot]/edits)
+	// The count takes one checkpoint per MinCheckpointOperations edits. Each
+	// deadline checkpoint waits CheckpointDeadline after the first stable edit
+	// above the last one, so the deadline adds at most one per started
+	// CheckpointDeadline of writing: one when the edits outpace it, more on a
+	// slower runtime such as GoScript.
 	limit := uint64(edits / sobject.MinCheckpointOperations)
 	if !countOnly {
-		limit++
+		limit += 1 + uint64(elapsed/sobject.CheckpointDeadline)
 	}
 	if checkpoints > limit {
-		t.Fatalf("%d checkpoints for %d edits, want at most %d", checkpoints, edits, limit)
+		t.Fatalf("%d checkpoints for %d edits in %v, want at most %d", checkpoints, edits, elapsed.Round(time.Millisecond), limit)
 	}
 
 	// A lone edit is checkpointed at the deadline.
