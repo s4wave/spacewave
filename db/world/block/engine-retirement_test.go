@@ -378,11 +378,7 @@ func TestEngineReleasesCoordinatorLeaseAndWriterLockAfterUnlock(t *testing.T) {
 	locked := engine.bcast.Lock()
 	releaseWriter := engine.writeTxRel
 	engine.writeTxRel = func() {
-		if held, ok := engine.bcast.TryLock(); !ok {
-			checking.writerReleaseUnderEngine = true
-		} else {
-			held.Unlock()
-		}
+		checking.writerReleaseUnderEngine = callerHoldsEngineLock(engine)
 		releaseWriter()
 	}
 	locked.Unlock()
@@ -520,15 +516,32 @@ func (c *lockCheckingCoordinator) WaitAcquireWriteLease(
 		release: func() {
 			// Check whether lease release holds the engine lock.
 			c.leaseReleased = true
-			engine := c.engine()
-			locked, ok := engine.bcast.TryLock()
-			if !ok {
-				c.leaseReleaseUnderEngine = true
-				return
-			}
-			locked.Unlock()
+			c.leaseReleaseUnderEngine = callerHoldsEngineLock(c.engine())
 		},
 	}, nil
+}
+
+// callerHoldsEngineLock reports whether the calling goroutine holds
+// Engine.bcast. A TryLock cannot tell the caller from the head watch, whose
+// followHead briefly takes the lock, so another goroutine takes the lock: it
+// succeeds once any other holder lets go, and only a caller that holds the
+// lock while waiting here keeps it out past the deadline.
+func callerHoldsEngineLock(engine *Engine) bool {
+	// Take and drop the engine lock on another goroutine.
+	acquired := make(chan struct{})
+	go func() {
+		locked := engine.bcast.Lock()
+		locked.Unlock()
+		close(acquired)
+	}()
+
+	// Wait for it, reporting a lock the caller kept the whole time.
+	select {
+	case <-acquired:
+		return false
+	case <-time.After(5 * time.Second):
+		return true
+	}
 }
 
 type lockCheckingLease struct {
