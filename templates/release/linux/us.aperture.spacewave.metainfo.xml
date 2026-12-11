@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>us.aperture.spacewave</id>
+  <name>Spacewave</name>
+  <summary>Self-host anything in the browser</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="us.aperture">
+    <name>Aperture Robotics, LLC.</name>
+  </developer>
+  <description>
+    <p>
+      Spacewave is an effortless self-hosted cloud with peer-to-peer sync. It
+      keeps your files and apps on your own devices, works offline, and needs
+      no account and no server.
+    </p>
+  </description>
+  <launchable type="desktop-id">spacewave.desktop</launchable>
+  <url type="homepage">https://spacewave.app</url>
+  <url type="bugtracker">https://github.com/s4wave/spacewave/issues</url>
+  <url type="vcs-browser">https://github.com/s4wave/spacewave</url>
+  <categories>
+    <category>Network</category>
+    <category>P2P</category>
+    <category>FileTransfer</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  {{RELEASES}}
+</component>

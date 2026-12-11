@@ -1030,7 +1030,11 @@ func notarizeMacOSCliArchives(ctx context.Context, repoDir string, platforms []s
 	return nil
 }
 
+// packageInstallers builds each platform's installer under dist/installers:
+// a notarized DMG on macOS, the signed self-installing launcher on Windows and
+// an AppImage on Linux.
 func packageInstallers(ctx context.Context, repoDir, version string, platforms []string, skipNotarize bool) error {
+	// Run each platform's packaging step with the release version.
 	for _, platform := range platforms {
 		goos, goarch := splitPlatform(platform)
 		switch goos {
@@ -1047,7 +1051,7 @@ func packageInstallers(ctx context.Context, repoDir, version string, platforms [
 				return err
 			}
 		case "linux":
-			if err := runScript(ctx, repoDir, filepath.Join("scripts", "release", "build-appimage.sh"), goarch); err != nil {
+			if err := runScript(ctx, repoDir, filepath.Join("scripts", "release", "build-appimage.sh"), goarch, version); err != nil {
 				return errors.Wrap(err, "build-appimage "+platform)
 			}
 		default:
