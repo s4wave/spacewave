@@ -1,0 +1,5 @@
+# Wi-Fi Aware (NAN) publish/subscribe and NAN_DATA control via wpa_supplicant.
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_IW=y

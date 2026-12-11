@@ -1,0 +1,20 @@
+[Unit]
+Description=Spacewave OS Opt-In Interactive Wi-Fi Aware Bootstrap Beacon
+After=network.target wpa_supplicant.service
+Wants=wpa_supplicant.service
+ConditionPathExists=/etc/spacewave/wifiaware-bootstrap.enabled
+ConditionPathExists=!/var/lib/spacewave/.enrolled
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/spacewave-wifiaware-bootstrap
+Environment=SPACEWAVE_STATE_PATH=/var/lib/spacewave
+ExecStart=/usr/bin/spacewave pair nearby --join --yes --state-path /var/lib/spacewave --timeout 10m0s
+Restart=no
+RuntimeMaxSec=610s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

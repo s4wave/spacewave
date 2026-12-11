@@ -1,0 +1,4 @@
+# Linux Wi-Fi Aware (NAN) requires cfg80211/nl80211 and IPv6 link-local support.
+CONFIG_CFG80211=y
+CONFIG_MAC80211=y
+CONFIG_IPV6=y

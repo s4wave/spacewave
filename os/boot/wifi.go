@@ -5,13 +5,17 @@ import (
 	"strings"
 )
 
-// WifiConfig holds the SSID and optional passphrase parsed from a Spacewave OS
-// install card's wifi.conf file.
+// WifiConfig holds the SSID, optional passphrase, and opt-in interactive
+// Wi-Fi Aware bootstrap flag parsed from a Spacewave OS install card's
+// wifi.conf file.
 type WifiConfig struct {
 	// SSID is the Wi-Fi network name.
 	SSID string
 	// PSK is the WPA2/WPA3 passphrase (empty for open networks).
 	PSK string
+	// WiFiAwareBootstrap enables the opt-in interactive Wi-Fi Aware nearby
+	// pairing beacon on first boot when set to 1 or true.
+	WiFiAwareBootstrap bool
 }
 
 // ParseWifiConf parses key=value lines ("ssid=..." and "psk=...") from raw.
@@ -32,6 +36,11 @@ func ParseWifiConf(raw string) (WifiConfig, bool) {
 			cfg.SSID = strings.TrimSpace(v)
 		case "psk":
 			cfg.PSK = strings.TrimSpace(v)
+		case "wifiaware_bootstrap":
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "1", "true", "yes", "on":
+				cfg.WiFiAwareBootstrap = true
+			}
 		}
 	}
 	return cfg, cfg.SSID != ""

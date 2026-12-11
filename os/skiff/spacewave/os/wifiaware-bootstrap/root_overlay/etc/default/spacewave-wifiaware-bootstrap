@@ -1,0 +1,11 @@
+# Spacewave OS opt-in interactive Wi-Fi Aware bootstrap configuration.
+# Disabled by default so freshly flashed boards never emit a silent pairing beacon.
+# To opt in on boot without Ethernet or nmap, set SPACEWAVE_WIFIAWARE_BOOTSTRAP=1
+# and create /etc/spacewave/wifiaware-bootstrap.enabled.
+# Unattended signed bootstrap is explicitly out of scope until Spacewave OS's
+# signed pre-enrollment contract exists; only interactive SAS pairing is supported.
+SPACEWAVE_WIFIAWARE_BOOTSTRAP=0
+SPACEWAVE_WIFIAWARE_BOOTSTRAP_MODE=interactive
+SPACEWAVE_WIFIAWARE_BOOTSTRAP_TIMEOUT=10m0s
+SPACEWAVE_WIFIAWARE_BOOTSTRAP_STATE_PATH=/var/lib/spacewave
+SPACEWAVE_WIFIAWARE_BOOTSTRAP_BIN=/usr/bin/spacewave
