@@ -102,11 +102,10 @@ func TestRehearsalWarmsLockedWrite(t *testing.T) {
 	}
 	defer tbed.Release()
 	const writes = 40
-	const coldRead = 200 * time.Microsecond
 	run := func(rehearse bool) (time.Duration, int64) {
 		eng, cleanup := openSeededEngine(ctx, t, tbed, rootRef)
 		defer cleanup()
-		cold := newColdCache(coldRead)
+		cold := newColdCache(coldReadWait)
 		world_block.WrapBlockStore(eng, cold.readThrough())
 
 		// Apply each write, rehearsed first when asked, timing the slot.
@@ -221,6 +220,14 @@ type coldCache struct {
 	// slotReads counts cold reads while inSlot is set.
 	slotReads atomic.Int64
 }
+
+// coldReadWait is how long a block's first read waits in the cold cache. The
+// rehearsal tests compare median slot holds, so the cold reads a rehearsal
+// removes must outweigh the timing noise of the CPU work left under the slot.
+// At 200us the reads a median write skips cost about a tenth of a slot hold
+// under the race detector on a loaded CI runner, within its noise, so the
+// comparison flipped; at 2ms they dominate it in every build.
+const coldReadWait = 2 * time.Millisecond
 
 // newColdCache returns an empty cold cache.
 func newColdCache(wait time.Duration) *coldCache {

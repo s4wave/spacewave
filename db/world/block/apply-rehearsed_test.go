@@ -111,13 +111,12 @@ func TestSqlCommitRehearsed(t *testing.T) {
 
 	// Commit one row on a fresh engine per trial.
 	const trials = 15
-	const coldRead = 200 * time.Microsecond
 	run := func(rehearse bool) (time.Duration, int64) {
 		holds := make([]time.Duration, 0, trials)
 		var reads int64
 		for i := range trials {
 			eng, cleanup := openSeededEngine(ctx, t, tbed, rootRef)
-			cold := newColdCache(coldRead)
+			cold := newColdCache(coldReadWait)
 			world_block.WrapBlockStore(eng, cold.readThrough())
 			timer := &slotTimer{Engine: eng, cold: cold}
 			var target world.Engine = timer
