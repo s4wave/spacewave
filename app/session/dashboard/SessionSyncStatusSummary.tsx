@@ -1,17 +1,7 @@
-import {
-  LuCircleAlert,
-  LuCircleCheck,
-  LuCloud,
-  LuHardDrive,
-} from 'react-icons/lu'
-
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import {
-  type SessionSyncStatusView,
-  useSessionSyncStatus,
-} from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { SessionSyncStatusGlyph } from '@s4wave/app/session/SessionSyncStatusButton.js'
+import { useSessionSyncStatus } from '@s4wave/app/session/SessionSyncStatusContext.js'
 
 // SessionSyncStatusSummary renders a compact sync status card for SessionDetails.
 export function SessionSyncStatusSummary() {
@@ -25,14 +15,14 @@ export function SessionSyncStatusSummary() {
         <div className="flex min-w-0 items-start gap-3">
           <div
             className={cn(
-              'flex size-8 shrink-0 items-center justify-center rounded-md',
+              'flex size-8 shrink-0 items-center justify-center rounded-md [&>svg]:size-4',
               status.error && 'bg-destructive/10 text-destructive',
               status.active && 'bg-brand/10 text-brand',
               status.visualState === 'synced' && 'bg-foreground/5 text-brand',
               status.loading && 'bg-foreground/5 text-foreground-alt',
             )}
           >
-            <SessionSyncStatusSummaryIcon status={status} />
+            <SessionSyncStatusGlyph status={status} />
           </div>
           <div className="min-w-0">
             <div className="text-foreground text-sm font-semibold tracking-tight">
@@ -49,29 +39,6 @@ export function SessionSyncStatusSummary() {
         </div>
       </div>
     </InfoCard>
-  )
-}
-
-function SessionSyncStatusSummaryIcon({
-  status,
-}: {
-  status: SessionSyncStatusView
-}) {
-  if (status.loading || status.active) {
-    return <Spinner />
-  }
-  if (status.error) {
-    return <LuCircleAlert className="size-4" aria-hidden="true" />
-  }
-  const Icon = status.local ? LuHardDrive : LuCloud
-  return (
-    <span
-      className="relative flex size-4 items-center justify-center"
-      aria-hidden="true"
-    >
-      <Icon className="size-3.5" />
-      <LuCircleCheck className="text-brand absolute -right-1 -bottom-1 size-2.5" />
-    </span>
   )
 }
 

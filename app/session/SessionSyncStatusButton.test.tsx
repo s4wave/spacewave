@@ -410,9 +410,9 @@ describe('SessionSyncStatusButton', () => {
     render(<Harness />)
 
     // Check that queued bytes do not replace in-flight progress.
-    expect(screen.getByText('Uploading now')).toBeTruthy()
-    expect(screen.getByText('8.0 KiB / 32 KiB')).toBeTruthy()
-    expect(screen.getByText('64 KiB')).toBeTruthy()
+    expect(
+      screen.getByText('8.0 KiB / 32 KiB sending · 64 KiB queued'),
+    ).toBeTruthy()
   })
 })
 

@@ -285,7 +285,7 @@ export function buildSessionSyncStatusView(
           : copy.error || paused
             ? 'Waiting to resume'
             : 'Copying',
-      detail: `${formatBytes(copy.bytes)} stored · ${formatCount(copy.blocks)} blocks`,
+      detail: `${formatBytes(copy.bytes)} stored · ${formatCount(copy.blocks)} ${copy.blocks === 1n ? 'block' : 'blocks'}`,
       error: copy.error ?? '',
     })),
     peerUploadLabel: formatBytes(peer?.peerUploadBytes),

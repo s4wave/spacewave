@@ -353,6 +353,17 @@
   grid-template-columns: minmax(8rem, 0.35fr) minmax(0, 1fr);
 }
 
+/* status-row lays a status line out as text that truncates beside a
+   trailing value or mark, with a second line spanning both columns. */
+@utility grid-cols-status-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* icon-status-row is status-row with a 1rem leading icon column. */
+@utility grid-cols-icon-status-row {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+}
+
 @utility grid-cols-auto {
   grid-template-columns: auto minmax(0, 1fr);
 }

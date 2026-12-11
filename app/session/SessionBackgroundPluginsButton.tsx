@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { LuActivity } from 'react-icons/lu'
+import { LuPuzzle } from 'react-icons/lu'
 
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
 import { knownSpacePlugin } from '@s4wave/app/space/known-plugins.js'
@@ -78,7 +78,7 @@ export function SessionBackgroundPluginsButton() {
             aria-label={ariaLabel}
             data-testid="session-background-plugins-button"
           >
-            <LuActivity className="size-3.5" aria-hidden="true" />
+            <LuPuzzle aria-hidden="true" />
           </BottomBarItem>
         </PopoverTrigger>
         <PopoverContent side="top" align="end" sideOffset={6} variant="status">
