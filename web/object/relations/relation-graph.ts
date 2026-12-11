@@ -4,7 +4,7 @@ import {
   stateSummary,
   type NameType,
   type RelationGroup,
-} from './object-browser.js'
+} from './relations.js'
 
 // The relations graph's layout: the open object in the middle row, what it
 // points to in the row above and what points to it in the row below. Each

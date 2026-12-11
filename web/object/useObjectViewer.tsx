@@ -463,6 +463,9 @@ function useViewerButton({
 
 interface ViewerOverlayOptions {
   spaceContext: SpaceContext
+  // world is the World holding a World object, whose relations the details
+  // show; absent for a UnixFS object.
+  world: Resource<IWorldState> | undefined
   objectKey: string | undefined
   typeID: string | undefined
   rootRef: string | undefined
@@ -476,6 +479,7 @@ interface ViewerOverlayOptions {
 // useViewerOverlay renders the object details overlay.
 function useViewerOverlay({
   spaceContext,
+  world,
   objectKey,
   typeID,
   rootRef,
@@ -498,6 +502,15 @@ function useViewerOverlay({
     spaceContext.navigateToRoot()
   }, [objectKey, setOpenMenu, spaceContext])
 
+  const navigateToObjects = spaceContext?.navigateToObjects
+  const handleOpenObject = useMemo(
+    () =>
+      navigateToObjects
+        ? (relatedKey: string) => navigateToObjects([relatedKey])
+        : undefined,
+    [navigateToObjects],
+  )
+
   const overlayContent = useMemo(
     () =>
       typeID && objectKey ? (
@@ -515,6 +528,8 @@ function useViewerOverlay({
           onDeleteConfirm={
             spaceContext?.canDeleteObjects ? handleDeleteObject : undefined
           }
+          world={world}
+          onOpenObject={handleOpenObject}
         />
       ) : undefined,
     [
@@ -529,6 +544,8 @@ function useViewerOverlay({
       handleCloseDetails,
       handleDeleteObject,
       spaceContext?.canDeleteObjects,
+      world,
+      handleOpenObject,
     ],
   )
 
@@ -655,6 +672,7 @@ export function useObjectViewer({
   })
   const overlayContent = useViewerOverlay({
     spaceContext,
+    world: source.isUnixfs ? undefined : worldState,
     objectKey,
     typeID,
     rootRef,

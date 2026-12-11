@@ -49,6 +49,8 @@ import "embed"
 //go:embed object/ObjectViewerLoadingState.tsx object/ObjectViewerNotFoundState.tsx object/TabContent.tsx
 //go:embed object/TabContext.tsx object/ViewerBar.tsx object/ViewerStatus.tsx object/layout-object-app-drag.ts
 //go:embed object/SandboxedViewerFrame.tsx object/viewer-sandbox-policy.ts
+//go:embed object/relations/ObjectRelations.tsx object/relations/RelationGraph.tsx
+//go:embed object/relations/index.ts object/relations/relation-graph.ts object/relations/relations.ts
 //go:embed object/object-viewer-space-actions.ts object/object.pb.ts object/object.ts object/useObjectViewer.tsx
 //go:embed object/useObjectViewerSetup.ts platform/detect-platform.ts router/HashRouter.tsx
 //go:embed router/HistoryRouter.tsx router/NavigatePath.tsx router/Redirect.tsx router/app-path.ts
@@ -72,7 +74,7 @@ import "embed"
 //go:embed ui/ErrorState.tsx ui/ExperimentalBadge.tsx ui/FloatingWindow.tsx ui/InfoCard.tsx ui/MenuButton.tsx
 //go:embed ui/MenuButtonGroup.tsx ui/Menubar.tsx ui/ObjectKeySelector.tsx ui/OutputPanel.tsx ui/PanelHeader.tsx
 //go:embed ui/PanelSizeGate.tsx ui/Popover.tsx ui/RadioOption.tsx ui/FigureStrip.tsx ui/SearchBox.tsx
-//go:embed ui/StatsBar.tsx ui/StatusList.tsx ui/Window.tsx ui/badge.tsx ui/button-group.tsx ui/button.tsx
+//go:embed ui/SegmentedControl.tsx ui/StatsBar.tsx ui/StatusList.tsx ui/Window.tsx ui/badge.tsx ui/button-group.tsx ui/button.tsx
 //go:embed ui/card.tsx ui/code-block.tsx ui/collapsible.tsx ui/command.tsx ui/credential/AuthProgressCard.tsx ui/credential/CredentialProofInput.tsx
 //go:embed ui/credential/auth-utils.ts ui/credential/useCredentialProof.ts ui/dialog.tsx ui/input.tsx
 //go:embed ui/label.tsx ui/list/List.tsx ui/list/ListItem.tsx ui/list/ListRow.tsx ui/list/ListState.tsx

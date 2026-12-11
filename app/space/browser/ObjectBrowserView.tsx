@@ -1,32 +1,25 @@
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react'
-import {
-  LuArrowDownLeft,
-  LuArrowLeft,
-  LuArrowUpRight,
-  LuExternalLink,
-  LuPlus,
-  LuSearch,
-  LuWifiOff,
-} from 'react-icons/lu'
+import { LuArrowLeft, LuPlus, LuSearch, LuWifiOff } from 'react-icons/lu'
 
 import {
   ViewerBar,
   type ViewerBarAction,
   type ViewerBarChoice,
 } from '@s4wave/web/object/ViewerBar.js'
+import {
+  objectName,
+  type NameType,
+} from '@s4wave/web/object/relations/relations.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import type { LevelActions } from '@s4wave/web/space/tree-levels.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { useListState, type ListItem } from '@s4wave/web/ui/list/index.js'
 import { Table, type TableColumn } from '@s4wave/web/ui/table/Table.js'
 import type { TreeStateHandle } from '@s4wave/web/ui/tree/TreeState.js'
 
-import { formatRelativeTime } from '../../git/util.js'
 import { BrowseTree, type TypeIcon } from './BrowseTree.js'
 import {
   browserHint,
-  objectName,
   shownActions,
   type BrowserAction,
   type BrowserEvent,
@@ -34,17 +27,9 @@ import {
   type BrowserScreen,
   type BrowserState,
   type Grouping,
-  type NameType,
-  type RelationGroup,
 } from './object-browser.js'
 import type { ObjectWrites } from './ObjectActionsMenu.js'
-import { RelationGraph } from './RelationGraph.js'
-import {
-  relationLimit,
-  type BrowserData,
-  type ObjectDetail,
-  type ObjectRow,
-} from './useBrowserRead.js'
+import type { BrowserData, ObjectRow } from './useBrowserRead.js'
 
 // searchDelay is how long typing rests before search reads.
 const searchDelay = 200
@@ -70,8 +55,8 @@ export interface ObjectBrowserViewProps {
 
 /**
  * ObjectBrowserView draws one state of ObjectBrowser.tla in a viewer pane: a
- * bar naming the view with its presses, the search field on the tree and
- * search views, and the body. A press appears only where the spec shows it,
+ * bar naming the view with its presses, the search field, and the body.
+ * Enter or a double click on an object opens it in its viewer. A press appears only where the spec shows it,
  * and the spec's hint says what the body waits for or why it is empty.
  */
 export function ObjectBrowserView({
@@ -105,18 +90,14 @@ export function ObjectBrowserView({
         screen={screen}
         data={data}
         shown={shown}
-        nameType={nameType}
         onEvent={onEvent}
-        onOpen={writes.openViewer}
         onAdd={onAdd}
       />
-      {nav.view !== 'object' ? (
-        <BrowserSearch
-          query={nav.view === 'search' ? nav.query : ''}
-          enabled={shown.has('search')}
-          onSearch={(query) => onEvent({ type: 'search', query })}
-        />
-      ) : null}
+      <BrowserSearch
+        query={nav.view === 'search' ? nav.query : ''}
+        enabled={shown.has('search')}
+        onSearch={(query) => onEvent({ type: 'search', query })}
+      />
       {screen.conn === 'down' && screen.load !== 'failed' ? (
         <p
           role="status"
@@ -137,7 +118,6 @@ export function ObjectBrowserView({
         trees={trees}
         levelActions={levelActions}
         writes={writes}
-        onEvent={onEvent}
         onRetry={onRetry}
       />
     </section>
@@ -151,22 +131,17 @@ function BrowserBar({
   screen,
   data,
   shown,
-  nameType,
   onEvent,
-  onOpen,
   onAdd,
 }: {
   state: BrowserState
   screen: BrowserScreen
   data: BrowserData | null
   shown: ReadonlySet<BrowserAction>
-  nameType: NameType
   onEvent: (event: BrowserEvent) => void
-  onOpen: (objectKey: string) => void
   onAdd: () => void
 }) {
-  const object = data?.view === 'object' ? data.object : null
-  const { title, description } = barText(state, screen, data, nameType)
+  const { title, description } = barText(state, screen, data)
 
   const actions: ViewerBarAction[] = []
   if (shown.has('add')) {
@@ -176,15 +151,6 @@ function BrowserBar({
       icon: <LuPlus />,
       variant: 'primary',
       onClick: onAdd,
-    })
-  }
-  if (object && shown.has('open')) {
-    actions.push({
-      id: 'open',
-      label: 'Open',
-      icon: <LuExternalLink />,
-      variant: 'primary',
-      onClick: () => onOpen(object.objectKey),
     })
   }
 
@@ -207,21 +173,12 @@ function BrowserBar({
         description={description}
         actions={actions}
         choice={barChoice(state, shown, onEvent)}
-        details={
-          object && shown.has('copyKey')
-            ? {
-                label: 'Object',
-                facts: <ObjectFacts object={object} nameType={nameType} />,
-              }
-            : undefined
-        }
       />
     </div>
   )
 }
 
-// barChoice is the bar's one choice: the tree's grouping on the tree, and the
-// relations view on an object. The two never show together.
+// barChoice is the bar's one choice: the tree's grouping on the tree.
 function barChoice(
   state: BrowserState,
   shown: ReadonlySet<BrowserAction>,
@@ -242,19 +199,6 @@ function barChoice(
       },
     }
   }
-  if (shown.has('toggleRelations')) {
-    return {
-      label: 'Relations',
-      options: [
-        { id: 'graph', label: 'Graph' },
-        { id: 'list', label: 'List' },
-      ],
-      value: state.rel,
-      onChange: (id) => {
-        if (id !== state.rel) onEvent({ type: 'toggleRelations' })
-      },
-    }
-  }
   return undefined
 }
 
@@ -263,7 +207,6 @@ function barText(
   state: BrowserState,
   screen: BrowserScreen,
   data: BrowserData | null,
-  nameType: NameType,
 ): { title: string; description?: string } {
   const { nav } = state
   switch (nav.view) {
@@ -289,16 +232,6 @@ function barText(
               ) + (data.groups.length ? '' : ' for "' + nav.query.trim() + '"')
             : undefined,
       }
-    case 'object': {
-      const object = data?.view === 'object' ? data.object : null
-      if (!object) return { title: 'Object' }
-      return {
-        title: objectName(object),
-        description: [nameType(object.typeId), object.state, age(object.time)]
-          .filter(Boolean)
-          .join(' · '),
-      }
-    }
   }
 }
 
@@ -306,51 +239,6 @@ function barText(
 function countOf(n: number, noun: string): string {
   const plural = noun.endsWith('ch') ? noun + 'es' : noun + 's'
   return n.toLocaleString() + ' ' + (n === 1 ? noun : plural)
-}
-
-// age is how long ago a declared time was, such as "2h ago", or empty.
-function age(time?: Date): string {
-  return time
-    ? formatRelativeTime(BigInt(Math.floor(time.getTime() / 1000)))
-    : ''
-}
-
-// ObjectFacts are the open object's facts in the bar's Details: its type,
-// declared state and time, and its key to copy.
-function ObjectFacts({
-  object,
-  nameType,
-}: {
-  object: ObjectDetail
-  nameType: NameType
-}) {
-  return (
-    <>
-      <FactRow
-        label="Type"
-        value={nameType(object.typeId)}
-        kind="text"
-        control={null}
-      />
-      {object.state ? (
-        <FactRow
-          label="State"
-          value={object.state}
-          kind="text"
-          control={null}
-        />
-      ) : null}
-      {object.time ? (
-        <FactRow
-          label="Updated"
-          value={age(object.time)}
-          kind="text"
-          control={null}
-        />
-      ) : null}
-      <FactRow label="Key" value={object.objectKey} />
-    </>
-  )
 }
 
 // BrowserSearch is the search field. Typing rests briefly before it searches;
@@ -410,7 +298,7 @@ function BrowserSearch({
 }
 
 // BrowserBody draws the view's read: waiting, failed with its next step, or
-// the read's tree, matches or object.
+// the read's tree or matches.
 function BrowserBody({
   state,
   screen,
@@ -422,7 +310,6 @@ function BrowserBody({
   trees,
   levelActions,
   writes,
-  onEvent,
   onRetry,
 }: {
   state: BrowserState
@@ -435,7 +322,6 @@ function BrowserBody({
   trees: Record<Grouping, TreeStateHandle>
   levelActions: LevelActions
   writes: ObjectWrites
-  onEvent: (event: BrowserEvent) => void
   onRetry: () => void
 }) {
   // A read that is not ready says what it waits for or why it failed.
@@ -467,13 +353,12 @@ function BrowserBody({
       trees={trees}
       levelActions={levelActions}
       writes={writes}
-      onEvent={onEvent}
     />
   )
 }
 
-// ReadyBody draws a ready read: the tree, the matches, or the open object's
-// relations.
+// ReadyBody draws a ready read: the tree or the matches. An object row opens
+// the object in its viewer.
 function ReadyBody({
   state,
   screen,
@@ -484,7 +369,6 @@ function ReadyBody({
   trees,
   levelActions,
   writes,
-  onEvent,
 }: {
   state: BrowserState
   screen: BrowserScreen
@@ -495,11 +379,8 @@ function ReadyBody({
   trees: Record<Grouping, TreeStateHandle>
   levelActions: LevelActions
   writes: ObjectWrites
-  onEvent: (event: BrowserEvent) => void
 }) {
-  const openObject = shown.has('openObject')
-    ? (objectKey: string) => onEvent({ type: 'openObject', objectKey })
-    : undefined
+  const openObject = shown.has('openObject') ? writes.openViewer : undefined
   switch (data.view) {
     case 'tree':
       if (!screen.count) {
@@ -529,18 +410,6 @@ function ReadyBody({
           onOpen={openObject}
         />
       )
-    case 'object':
-      return data.object ? (
-        <ObjectRelations
-          object={data.object}
-          rel={state.rel}
-          shown={shown}
-          nameType={nameType}
-          onEvent={onEvent}
-        />
-      ) : (
-        <ViewerStatus state="empty" message={browserHint(screen)} />
-      )
   }
 }
 
@@ -551,8 +420,6 @@ function waitingFor(nav: BrowserNav): string {
       return 'objects'
     case 'search':
       return 'matches'
-    case 'object':
-      return 'relations'
   }
 }
 
@@ -621,156 +488,6 @@ function ObjectTable({
       onOpen={(open) => {
         const objectKey = open[0]?.data?.objectKey
         if (objectKey) onOpen?.(objectKey)
-      }}
-    />
-  )
-}
-
-// ObjectRelations draws the open object's relations as the graph or the
-// list the person chose, or says it has none.
-function ObjectRelations({
-  object,
-  rel,
-  shown,
-  nameType,
-  onEvent,
-}: {
-  object: ObjectDetail
-  rel: BrowserState['rel']
-  shown: ReadonlySet<BrowserAction>
-  nameType: NameType
-  onEvent: (event: BrowserEvent) => void
-}) {
-  const follow = shown.has('follow')
-    ? (objectKey: string) => onEvent({ type: 'openObject', objectKey })
-    : undefined
-  if (!object.groups.length) {
-    return <ViewerStatus state="empty" message="No relations" />
-  }
-
-  const truncated = object.truncated ? (
-    <p className="viewer-inset-x text-foreground-alt shrink-0 py-1 text-xs">
-      Showing the first {relationLimit} relations each way
-    </p>
-  ) : null
-  if (rel === 'list') {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <RelationTable
-          groups={object.groups}
-          nameType={nameType}
-          follow={follow}
-        />
-        {truncated}
-      </div>
-    )
-  }
-  return (
-    <div className="viewer-inset min-h-0 flex-1 overflow-auto">
-      <RelationGraph
-        object={object}
-        groups={object.groups}
-        nameType={nameType}
-        follow={follow}
-        toList={() => onEvent({ type: 'toggleRelations' })}
-      />
-      {truncated}
-    </div>
-  )
-}
-
-// RelationLine is one related object of the relations table.
-interface RelationLine {
-  objectKey: string
-  name: string
-  relation: string
-  direction: 'out' | 'in'
-  type: string
-  state: string
-}
-
-// relationColumns are the relations table's columns: the related object,
-// the relation with its direction, the object's type and its state.
-const relationColumns: readonly TableColumn<RelationLine>[] = [
-  { key: 'name', label: 'Name', text: (row) => row.name },
-  {
-    key: 'relation',
-    label: 'Relation',
-    minWidth: 8,
-    priority: 1,
-    text: (row) =>
-      row.relation + (row.direction === 'out' ? ', outgoing' : ', incoming'),
-    cell: (row) => {
-      const Arrow = row.direction === 'out' ? LuArrowUpRight : LuArrowDownLeft
-      return (
-        <span className="flex min-w-0 items-center gap-1">
-          <Arrow
-            aria-label={row.direction === 'out' ? 'outgoing' : 'incoming'}
-            className="size-3 shrink-0"
-          />
-          <span className="truncate">{row.relation}</span>
-        </span>
-      )
-    },
-    compare: (a, b) =>
-      a.direction.localeCompare(b.direction) * -1 ||
-      a.relation.localeCompare(b.relation),
-  },
-  {
-    key: 'type',
-    label: 'Type',
-    minWidth: 8,
-    priority: 2,
-    text: (row) => row.type,
-  },
-  {
-    key: 'state',
-    label: 'State',
-    minWidth: 6,
-    priority: 3,
-    text: (row) => row.state,
-  },
-]
-
-// RelationTable lists every related object, outgoing first and each
-// direction by relation, following one on Enter or a double click.
-function RelationTable({
-  groups,
-  nameType,
-  follow,
-}: {
-  groups: readonly RelationGroup[]
-  nameType: NameType
-  follow?: (objectKey: string) => void
-}) {
-  const listState = useListState(null, 'object-browser-relations')
-  const rows = useMemo(
-    (): ListItem<RelationLine>[] =>
-      groups.flatMap((g) =>
-        g.members.map((m) => ({
-          id: g.id + ' ' + m.objectKey,
-          data: {
-            objectKey: m.objectKey,
-            name: objectName(m),
-            relation: g.label,
-            direction: g.direction,
-            type: nameType(m.typeId),
-            state: m.state,
-          },
-        })),
-      ),
-    [groups, nameType],
-  )
-  return (
-    <Table
-      rows={rows}
-      columns={relationColumns}
-      state={listState}
-      label="Relations"
-      className={tableClass}
-      onOpen={(open) => {
-        const objectKey = open[0]?.data?.objectKey
-        if (objectKey) follow?.(objectKey)
       }}
     />
   )

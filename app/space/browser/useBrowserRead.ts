@@ -3,11 +3,8 @@ import { useMemo } from 'react'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import {
-  GraphEdgeBucketDirection,
-  type TypeCountEntry,
-} from '@s4wave/sdk/world/world.pb.js'
-import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
+import type { TypeCountEntry } from '@s4wave/sdk/world/world.pb.js'
+import { objectName } from '@s4wave/web/object/relations/relations.js'
 import {
   listObjectLevel,
   objectLevelPrefix,
@@ -25,15 +22,11 @@ import type { TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 
 import {
   applyTypeCounts,
-  groupRelations,
-  objectName,
-  relationEndKeys,
   visibleTypeCounts,
   type BrowserNav,
   type BrowserScreen,
   type BrowserState,
   type Grouping,
-  type RelationGroup,
   type TypeCounts,
 } from './object-browser.js'
 
@@ -42,9 +35,6 @@ import {
 
 // searchPage is how many matches search reads from each type.
 const searchPage = 25
-
-// relationLimit bounds the relations read in each direction of one object.
-export const relationLimit = 200
 
 // ObjectRow is one object of a list: its key and type, and the title and
 // state its type declares, each empty when it declares none.
@@ -67,21 +57,6 @@ export interface SearchGroup {
   rows: ObjectRow[]
 }
 
-// ObjectDetail is the open object and its relations, or absent when another
-// writer deleted it.
-export interface ObjectDetail {
-  objectKey: string
-  typeId: string
-  title: string
-  // state and time are what the object's type declares, empty or absent for
-  // none.
-  state: string
-  time?: Date
-  groups: RelationGroup[]
-  // truncated is set when the object has relations past the read limit.
-  truncated: boolean
-}
-
 // BrowseTree is the browse tree's read. By type, it is the type counts and
 // the objects under each open type; by key, the key groups and objects under
 // the root and each open group. Each level is keyed by its parent's node ID,
@@ -98,7 +73,6 @@ export type BrowseTree =
 export type BrowserData =
   | { view: 'tree'; tree: BrowseTree }
   | { view: 'search'; groups: SearchGroup[] }
-  | { view: 'object'; object: ObjectDetail | null }
 
 // TreeExpansion is the expanded nodes of each grouping's tree.
 export type TreeExpansion = Record<Grouping, ReadonlySet<string>>
@@ -169,19 +143,12 @@ export function useBrowserRead(
   )
   const search = useSearch(query ? world : idleWorld, query, typeIds)
 
-  const objectKey = nav.view === 'object' ? nav.objectKey : ''
-  const object = useObjectDetail(objectKey ? world : idleWorld, objectKey)
-
-  const read = viewRead(nav.view, { tree, search, object })
+  const read = viewRead(nav.view, { tree, search })
   const load = readLoad(read.resource)
   const screen: BrowserScreen = {
     view: nav.view,
     load,
     conn: world.error ? 'down' : 'up',
-    target:
-      nav.view === 'object' && object.value?.object === null
-        ? 'deleted'
-        : 'present',
     count: total,
   }
 
@@ -211,10 +178,9 @@ function viewRead(
   reads: {
     tree: TreeRead
     search: Resource<SearchGroup[]>
-    object: Resource<{ object: ObjectDetail | null }>
   },
 ): ViewRead {
-  const { search, object } = reads
+  const { search } = reads
   switch (view) {
     case 'tree':
       return {
@@ -225,11 +191,6 @@ function viewRead(
       return {
         resource: search,
         data: search.value ? { view, groups: search.value } : null,
-      }
-    case 'object':
-      return {
-        resource: object,
-        data: object.value ? { view, object: object.value.object } : null,
       }
   }
 }
@@ -442,44 +403,5 @@ function useSearch(
       if (!groups.length) yield []
     },
     [query, typeIds.join('\n')],
-  )
-}
-
-// useObjectDetail reads the open object, its relations and what the types
-// at both ends declare from one World revision, again on each revision.
-function useObjectDetail(world: Resource<IWorldState>, objectKey: string) {
-  return useWorldQuery(
-    world,
-    async (state, signal): Promise<{ object: ObjectDetail | null }> => {
-      const [listed, edges] = await Promise.all([
-        state.listObjects({ prefix: objectKey, limit: 1 }, signal),
-        state.listGraphEdgeBuckets([objectKey], relationLimit, {
-          direction: GraphEdgeBucketDirection.BOTH,
-          abortSignal: signal,
-        }),
-      ])
-      if (listed.objects?.[0]?.objectKey !== objectKey) return { object: null }
-
-      const bucket = edges.buckets?.[0]
-      const metadata = await state.getObjectMetadataBatch(
-        [objectKey, ...relationEndKeys(bucket)],
-        signal,
-        true,
-      )
-      const byKey = new Map(metadata.map((md) => [md.objectKey ?? '', md]))
-      const self = byKey.get(objectKey)
-      return {
-        object: {
-          objectKey,
-          typeId: self?.typeId ?? '',
-          title: self?.declaration?.title ?? '',
-          state: self?.declaration?.state ?? '',
-          time: self?.declaration?.time,
-          groups: groupRelations(bucket, byKey),
-          truncated: !!(bucket?.outgoingTruncated || bucket?.incomingTruncated),
-        },
-      }
-    },
-    [objectKey],
   )
 }

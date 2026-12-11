@@ -5,7 +5,6 @@ import {
   LuCopy,
   LuExternalLink,
   LuHouse,
-  LuNetwork,
   LuPencil,
   LuPlus,
   LuTrash2,
@@ -29,8 +28,6 @@ import { toast } from '@s4wave/web/ui/toaster.js'
 export interface ObjectWrites {
   // openViewer opens the object in its own viewer.
   openViewer: (objectKey: string) => void
-  // showRelations opens the object's relations in the browser.
-  showRelations: (objectKey: string) => void
   setIndex: (objectKey: string) => Promise<void>
   rename: (objectKey: string, nextKey: string) => Promise<void>
   remove: (objectKey: string) => Promise<void>
@@ -109,8 +106,8 @@ export function useObjectActionsMenu() {
 }
 
 // ObjectActionsMenu is a tree row's actions at the press that opened them:
-// open in the viewer or the relations, copy the key, and the writes, each
-// write behind a confirmation or a form.
+// open in the viewer, copy the key, and the writes, each write behind a
+// confirmation or a form.
 export function ObjectActionsMenu({
   state,
   dispatch,
@@ -210,10 +207,6 @@ function ActionsList({
       <DropdownMenuItem onClick={() => writes.openViewer(objectKey)}>
         <LuExternalLink className="size-3.5" />
         Open
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => writes.showRelations(objectKey)}>
-        <LuNetwork className="size-3.5" />
-        Show relations
       </DropdownMenuItem>
       <DropdownMenuItem
         onClick={() => void navigator.clipboard.writeText(objectKey)}

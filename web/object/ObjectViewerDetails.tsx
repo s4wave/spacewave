@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { LuX, LuEye, LuInfo, LuDownload, LuTrash2 } from 'react-icons/lu'
 import { RxCube } from 'react-icons/rx'
 
@@ -24,7 +26,9 @@ import {
 } from '@s4wave/web/ui/dialog.js'
 
 import type { ObjectViewerComponent } from './object.js'
+import { ObjectRelationsSection } from './relations/ObjectRelations.js'
 
+// ObjectViewerDetailsProps are the props of ObjectViewerDetails.
 export interface ObjectViewerDetailsProps {
   objectKey: string
   typeID: string
@@ -36,9 +40,15 @@ export interface ObjectViewerDetailsProps {
   onComponentSelect: (component: ObjectViewerComponent) => void
   onCloseClick?: () => void
   onDeleteConfirm?: () => Promise<void>
+  // world is the World holding the object; with it the details show the
+  // object's relations.
+  world?: Resource<IWorldState>
+  // onOpenObject opens a related object. The details close after it.
+  onOpenObject?: (objectKey: string) => void
 }
 
-// ObjectViewerDetails displays metadata and viewer selection for an object.
+// ObjectViewerDetails displays metadata, relations and viewer selection for
+// an object.
 export function ObjectViewerDetails({
   objectKey,
   typeID,
@@ -50,6 +60,8 @@ export function ObjectViewerDetails({
   onComponentSelect,
   onCloseClick,
   onDeleteConfirm,
+  world,
+  onOpenObject,
 }: ObjectViewerDetailsProps) {
   const [technicalDetailsOpen, setTechnicalDetailsOpen] = useState(false)
   const [selectedComponentOverride, setSelectedComponentOverride] = useState<
@@ -69,6 +81,15 @@ export function ObjectViewerDetails({
       onComponentSelect(component)
     },
     [onComponentSelect],
+  )
+
+  // Opening a related object leaves these details for its viewer.
+  const handleOpenRelated = useCallback(
+    (relatedKey: string) => {
+      onOpenObject?.(relatedKey)
+      onCloseClick?.()
+    },
+    [onOpenObject, onCloseClick],
   )
 
   return (
@@ -117,6 +138,14 @@ export function ObjectViewerDetails({
                   </FactList>
                 </InfoCard>
               </section>
+
+              {world && (
+                <ObjectRelationsSection
+                  world={world}
+                  objectKey={objectKey}
+                  onOpenObject={onOpenObject ? handleOpenRelated : undefined}
+                />
+              )}
 
               <CollapsibleSection
                 title="Technical details"

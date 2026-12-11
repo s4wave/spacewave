@@ -8,12 +8,32 @@ import {
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+
 import type { ObjectViewerComponent } from './object.js'
 import { ObjectViewerDetails } from './ObjectViewerDetails.js'
+import type { ObjectRelations } from './relations/ObjectRelations.js'
 
-const { downloadURL, toast } = vi.hoisted(() => ({
+const { downloadURL, toast, relationsRead } = vi.hoisted(() => ({
   downloadURL: vi.fn(),
   toast: { error: vi.fn() },
+  // relationsRead is what the relations section's World read answers.
+  relationsRead: {
+    current: {
+      value: null,
+      loading: true,
+      error: null,
+      retry: () => {},
+    } as Resource<ObjectRelations>,
+  },
+}))
+
+vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
+  useWorldQuery: () => relationsRead.current,
+}))
+vi.mock('@s4wave/web/hooks/useObjectTypeMetadata.js', () => ({
+  useObjectTypeMetadata: () => undefined,
 }))
 
 vi.mock('@s4wave/web/download.js', () => ({ downloadURL }))
@@ -42,6 +62,97 @@ const components: ObjectViewerComponent[] = [
     component: () => null,
   },
 ]
+
+// world is a live World for the relations section; its read is mocked.
+const world: Resource<IWorldState> = {
+  value: {} as IWorldState,
+  loading: false,
+  error: null,
+  retry: () => {},
+}
+
+// relations is a worklist that holds one task and is owned by one person.
+const relations: ObjectRelations = {
+  objectKey: 'gizmo/worklist/1',
+  typeId: 'gizmo/worklist',
+  title: 'Groceries',
+  truncated: false,
+  groups: [
+    {
+      id: 'out <hasTask> gizmo/task',
+      direction: 'out',
+      predicate: '<hasTask>',
+      label: 'Has task',
+      typeId: 'gizmo/task',
+      members: [
+        {
+          objectKey: 'gizmo/task/1',
+          typeId: 'gizmo/task',
+          title: 'Buy milk',
+          state: '',
+          measures: [],
+        },
+      ],
+    },
+    {
+      id: 'in <owns> gizmo/person',
+      direction: 'in',
+      predicate: '<owns>',
+      label: 'Owns',
+      typeId: 'gizmo/person',
+      members: [
+        {
+          objectKey: 'gizmo/person/ada',
+          typeId: 'gizmo/person',
+          title: 'Ada',
+          state: '',
+          measures: [],
+        },
+      ],
+    },
+  ],
+}
+
+// readRelations sets what the relations read answers.
+function readRelations(read: Partial<Resource<ObjectRelations>>) {
+  relationsRead.current = {
+    value: null,
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+    ...read,
+  } as Resource<ObjectRelations>
+}
+
+// offlineWorld is a World whose connection dropped.
+const offlineWorld: Resource<IWorldState> = {
+  value: null,
+  loading: false,
+  error: new Error('offline'),
+  last: null,
+  retry: () => {},
+}
+
+// renderRelations draws the details of the worklist with its relations.
+function renderRelations(
+  overrides: Partial<React.ComponentProps<typeof ObjectViewerDetails>> = {},
+) {
+  const onOpenObject = vi.fn()
+  const onCloseClick = vi.fn()
+  render(
+    <ObjectViewerDetails
+      objectKey="gizmo/worklist/1"
+      typeID="gizmo/worklist"
+      availableComponents={[]}
+      onComponentSelect={vi.fn()}
+      world={world}
+      onOpenObject={onOpenObject}
+      onCloseClick={onCloseClick}
+      {...overrides}
+    />,
+  )
+  return { onOpenObject, onCloseClick }
+}
 
 describe('ObjectViewerDetails', () => {
   afterEach(() => {
@@ -214,6 +325,97 @@ describe('ObjectViewerDetails', () => {
     })
     expect(
       screen.getByText('The object contents are ready to download.'),
+    ).toBeDefined()
+  })
+
+  it('shows no relations section without a World', () => {
+    render(
+      <ObjectViewerDetails
+        objectKey="gizmo/worklist/1"
+        typeID="gizmo/worklist"
+        availableComponents={[]}
+        onComponentSelect={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: 'Relations' })).toBeNull()
+  })
+
+  it('draws the relations as a graph, then as a list', () => {
+    readRelations({ value: relations })
+    renderRelations()
+
+    const section = screen.getByRole('region', { name: 'Relations' })
+    expect(section.textContent).toContain('2')
+    expect(
+      screen.getByRole('group', { name: 'Relations of Groceries' }),
+    ).toBeDefined()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const list = screen.getByRole('list', { name: 'Related objects' })
+    expect(list.textContent).toContain('Buy milk')
+    expect(list.textContent).toContain('Ada')
+  })
+
+  it('opens a related object and closes the details', () => {
+    readRelations({ value: relations })
+    const { onOpenObject, onCloseClick } = renderRelations()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Owns, incoming, Ada/ }),
+    )
+    expect(onOpenObject).toHaveBeenCalledWith('gizmo/person/ada')
+    expect(onCloseClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens no related object while offline', () => {
+    readRelations({ value: relations })
+    const { onOpenObject } = renderRelations({
+      world: offlineWorld,
+    })
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }))
+    const row = screen.getByRole('button', { name: /^Owns, incoming, Ada/ })
+    expect(row.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(row)
+    expect(onOpenObject).not.toHaveBeenCalled()
+  })
+
+  it('says when the object has no relations', () => {
+    readRelations({ value: { ...relations, groups: [] } })
+    renderRelations()
+    expect(screen.getByText('No relations')).toBeDefined()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+  })
+
+  it('says while the relations load', () => {
+    readRelations({ loading: true })
+    renderRelations()
+    expect(screen.getByText('Loading relations…')).toBeDefined()
+  })
+
+  it('says offline before the relations load', () => {
+    readRelations({ loading: true })
+    renderRelations({
+      world: offlineWorld,
+    })
+    expect(screen.getByText('Offline: reconnecting')).toBeDefined()
+  })
+
+  it('retries a failed relations read', () => {
+    const retry = vi.fn()
+    readRelations({ error: new Error('read failed'), retry })
+    renderRelations()
+    expect(screen.getByText('Could not load relations')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('notes relations past the read limit', () => {
+    readRelations({ value: { ...relations, truncated: true } })
+    renderRelations()
+    expect(
+      screen.getByText('Showing the first 200 relations each way'),
     ).toBeDefined()
   })
 })

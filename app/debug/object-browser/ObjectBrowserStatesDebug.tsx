@@ -1,9 +1,9 @@
 import { LuFolder } from 'react-icons/lu'
 
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+
 import {
-  groupRelations,
   initialBrowserState,
-  nameTypeWith,
   type BrowserScreen,
   type BrowserState,
 } from '@s4wave/app/space/browser/object-browser.js'
@@ -20,6 +20,15 @@ import type {
   ObjectDeclaration,
   ObjectMetadata,
 } from '@s4wave/sdk/world/world.pb.js'
+import {
+  ObjectRelationsPanel,
+  type ObjectRelations,
+  type RelationsView,
+} from '@s4wave/web/object/relations/ObjectRelations.js'
+import {
+  groupRelations,
+  nameTypeWith,
+} from '@s4wave/web/object/relations/relations.js'
 import { useParams } from '@s4wave/web/router/router.js'
 import {
   getObjectTypeIcon,
@@ -54,7 +63,6 @@ const nameType = nameTypeWith(
 // noopWrites stand in for the row actions, which the fixtures do not follow.
 const noopWrites: ObjectWrites = {
   openViewer: noop,
-  showRelations: noop,
   setIndex: async () => {},
   rename: async () => {},
   remove: async () => {},
@@ -72,37 +80,15 @@ const treeState: BrowserState = initialBrowserState
 // keyState is the browser on the tree by key.
 const keyState: BrowserState = { ...initialBrowserState, grouping: 'keys' }
 
-// objectState is the browser on an object opened from the tree.
-const objectState: BrowserState = {
-  ...initialBrowserState,
-  nav: { view: 'object', objectKey: 'goals/dock', list: { view: 'tree' } },
-}
-
 // sessionKey is the LLM session of the mock-up's example.
 const sessionKey = 'sessions/01JD8/llm-session'
-
-// sessionState is the browser on the session, opened from the sessions list.
-const sessionState = (rel: BrowserState['rel']): BrowserState => ({
-  ...initialBrowserState,
-  nav: { view: 'object', objectKey: sessionKey, list: { view: 'tree' } },
-  rel,
-})
-
-// sessionScreen is the session's screen with every read done.
-const sessionScreen: BrowserScreen = {
-  view: 'object',
-  load: 'ready',
-  conn: 'up',
-  target: 'present',
-  count: 49,
-}
 
 // sessionObject is the mock-up's session example as the host reads it: the
 // objects, relations and declarations GLaDOS declares for its session, Goal,
 // Agent and receipts (title, state, time and tokens), a Forge job's state as
 // the host declares it, and an untitled Device. It goes through the same
-// grouping as a live read.
-function sessionObject(): BrowserData {
+// grouping as a live read, and shows in the object details' relations.
+function sessionObject(): ObjectRelations {
   const ago = (h: number) => new Date(Date.now() - h * 3600_000)
   const objects: [
     key: string,
@@ -182,23 +168,17 @@ function sessionObject(): BrowserData {
         obj: self,
       })),
   }
-  const declared = metadata.get(sessionKey)?.declaration
   return {
-    view: 'object',
-    object: {
-      objectKey: sessionKey,
-      typeId: 'glados/llm-session',
-      title: declared?.title ?? '',
-      state: declared?.state ?? '',
-      time: declared?.time,
-      groups: groupRelations(bucket, metadata),
-      truncated: false,
-    },
+    objectKey: sessionKey,
+    typeId: 'glados/llm-session',
+    title: metadata.get(sessionKey)?.declaration?.title ?? '',
+    groups: groupRelations(bucket, metadata),
+    truncated: false,
   }
 }
 
-// Fixture is one state of ObjectBrowser.tla drawn with fixed data.
-interface Fixture {
+// BrowserFixture is one state of ObjectBrowser.tla drawn with fixed data.
+interface BrowserFixture {
   title: string
   state: BrowserState
   screen: BrowserScreen
@@ -208,6 +188,25 @@ interface Fixture {
   expanded?: string[]
 }
 
+// RelationsFixture is an object's relations as the object details draw them.
+interface RelationsFixture {
+  title: string
+  relations: Resource<ObjectRelations>
+  view: RelationsView
+  offline?: boolean
+}
+
+// Fixture is one drawn state: of the browser, or of an object's relations.
+type Fixture = BrowserFixture | RelationsFixture
+
+// readyRelations is a finished read of an object's relations.
+const readyRelations = (value: ObjectRelations): Resource<ObjectRelations> => ({
+  value,
+  loading: false,
+  error: null,
+  retry: noop,
+})
+
 // screenOf is a ready, online screen of a view.
 const screenOf = (
   view: BrowserScreen['view'],
@@ -216,7 +215,6 @@ const screenOf = (
   view,
   load: 'ready',
   conn: 'up',
-  target: 'present',
   count: 29_786,
   ...over,
 })
@@ -334,10 +332,11 @@ const keyLevels: TreeLevels<ObjectTreeNode> = new Map([
 ])
 
 // fixtures are the states of ObjectBrowser.tla: the tree by type with a type
-// open, reading and failed, the tree by key, search results, an object as a graph and as a list, deleted by another
-// writer, offline, a failed read, a read in flight, and a Space with no
-// objects. The session example carries the GLaDOS declarations no scenario
-// Space can hold without the GLaDOS plugin.
+// open, reading and failed, the tree by key, search results, offline, a
+// failed read, a read in flight, and a Space with no objects. The session
+// example draws an object's relations as the object details show them, with
+// the GLaDOS declarations no scenario Space can hold without the GLaDOS
+// plugin.
 const fixtures: Record<string, Fixture> = {
   types: {
     title: 'Objects by type',
@@ -420,34 +419,16 @@ const fixtures: Record<string, Fixture> = {
     screen: screenOf('search', { load: 'loading' }),
     data: null,
   },
-  session: {
-    title: 'Session example',
-    state: sessionState('graph'),
-    screen: sessionScreen,
-    data: sessionObject(),
-  },
-  'session-list': {
-    title: 'Session example, list',
-    state: sessionState('list'),
-    screen: sessionScreen,
-    data: sessionObject(),
-  },
-  'session-offline': {
-    title: 'Session example, offline',
-    state: sessionState('graph'),
-    screen: { ...sessionScreen, conn: 'down' },
-    data: sessionObject(),
-  },
-  deleted: {
-    title: 'Deleted by another writer',
-    state: objectState,
-    screen: screenOf('object', { target: 'deleted' }),
-    data: { view: 'object', object: null },
+  'tree-offline': {
+    title: 'Offline: reconnecting',
+    state: treeState,
+    screen: screenOf('tree', { conn: 'down' }),
+    data: typeTree([]),
   },
   offline: {
     title: 'Cannot load: offline',
-    state: objectState,
-    screen: screenOf('object', { load: 'failed', conn: 'down' }),
+    state: treeState,
+    screen: screenOf('tree', { load: 'failed', conn: 'down' }),
     data: null,
     error: 'connection to the Space closed',
   },
@@ -469,6 +450,33 @@ const fixtures: Record<string, Fixture> = {
     state: treeState,
     screen: screenOf('tree', { count: 0 }),
     data: typeTree([]),
+  },
+  session: {
+    title: 'Session example: relations graph',
+    relations: readyRelations(sessionObject()),
+    view: 'graph',
+  },
+  'session-list': {
+    title: 'Session example: relations list',
+    relations: readyRelations(sessionObject()),
+    view: 'list',
+  },
+  'session-offline': {
+    title: 'Session example: relations offline',
+    relations: readyRelations(sessionObject()),
+    view: 'graph',
+    offline: true,
+  },
+  'relations-empty': {
+    title: 'An object with no relations',
+    relations: readyRelations({
+      objectKey: 'goals/dock',
+      typeId: 'glados/goal',
+      title: 'Dock the world browser',
+      groups: [],
+      truncated: false,
+    }),
+    view: 'graph',
   },
 }
 
@@ -501,9 +509,36 @@ export function ObjectBrowserStatesDebug() {
   )
 }
 
-// FixtureView draws one fixture's browser, its tree open as the fixture
-// says.
+// FixtureView draws one fixture: an object's relations in a details column,
+// or the browser.
 function FixtureView({ name, fixture }: { name: string; fixture: Fixture }) {
+  if ('relations' in fixture) {
+    return (
+      <div className="flex-1 overflow-auto px-4 py-3">
+        <div className="mx-auto w-full max-w-2xl">
+          <ObjectRelationsPanel
+            relations={fixture.relations}
+            offline={!!fixture.offline}
+            nameType={nameType}
+            onOpenObject={noop}
+            initialView={fixture.view}
+          />
+        </div>
+      </div>
+    )
+  }
+  return <BrowserFixtureView name={name} fixture={fixture} />
+}
+
+// BrowserFixtureView draws one fixture's browser, its tree open as the
+// fixture says.
+function BrowserFixtureView({
+  name,
+  fixture,
+}: {
+  name: string
+  fixture: BrowserFixture
+}) {
   const expandedIds = new Set(fixture.expanded)
   const types = useTreeState(null, 'fixture-types-' + name, { expandedIds })
   const keys = useTreeState(null, 'fixture-keys-' + name, { expandedIds })

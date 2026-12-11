@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
 import { LuEllipsis, LuExternalLink } from 'react-icons/lu'
 
+import type { NameType } from '@s4wave/web/object/relations/relations.js'
 import type { ObjectTreeNode } from '@s4wave/web/space/object-tree.js'
 import {
   levelNodes,
@@ -11,7 +12,6 @@ import { Tree } from '@s4wave/web/ui/tree/Tree.js'
 import { isExpandable, type TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 import type { TreeStateHandle } from '@s4wave/web/ui/tree/TreeState.js'
 
-import type { NameType } from './object-browser.js'
 import {
   ObjectActionsMenu,
   useObjectActionsMenu,
@@ -34,8 +34,8 @@ export interface BrowseTreeProps {
   levelActions: LevelActions
   nameType: NameType
   typeIcon: TypeIcon
-  // onOpenObject opens an object's relations; absent where the screen offers
-  // no object to open.
+  // onOpenObject opens an object in its viewer; absent where the screen
+  // offers no object to open.
   onOpenObject?: (objectKey: string) => void
   // writes are the rows' actions; absent where the screen offers none, as
   // offline.
@@ -45,9 +45,9 @@ export interface BrowseTreeProps {
 /**
  * BrowseTree is the Space's objects as one tree: under their types, or under
  * their keys' path segments. A type or key group opens in place, reading its
- * level a page at a time. Enter or a double click on an object opens its
- * relations; each object row also opens its viewer and its actions menu,
- * which a right click opens too.
+ * level a page at a time. Enter or a double click on an object opens it in
+ * its viewer; each object row also offers Open and its actions menu, which a
+ * right click opens too.
  */
 export function BrowseTree({
   tree,
@@ -78,7 +78,7 @@ export function BrowseTree({
     return decorateObjects(nested, typeIcon, writes && { writes, openMenu })
   }, [tree, treeState, levelActions, nameType, typeIcon, writes, openMenu])
 
-  // An object opens its relations; a type or key group opens in place.
+  // An object opens in its viewer; a type or key group opens in place.
   const handleDefault = useCallback(
     (picked: TreeNode<ObjectTreeNode>[]) => {
       const node = picked[0]

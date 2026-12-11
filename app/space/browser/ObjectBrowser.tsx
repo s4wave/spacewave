@@ -4,17 +4,14 @@ import { useOpenCommand } from '@s4wave/web/command/CommandContext.js'
 import { RootContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
+import { nameTypeWith } from '@s4wave/web/object/relations/relations.js'
 import { getObjectTypeIcon } from '@s4wave/web/space/object-tree.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import { useTreeState } from '@s4wave/web/ui/tree/TreeState.js'
 
 import { applySpaceIndexPath } from '../space-settings.js'
 import type { TypeIcon } from './BrowseTree.js'
-import {
-  browserReducer,
-  initialBrowserState,
-  nameTypeWith,
-} from './object-browser.js'
+import { browserReducer, initialBrowserState } from './object-browser.js'
 import type { ObjectWrites } from './ObjectActionsMenu.js'
 import { ObjectBrowserView } from './ObjectBrowserView.js'
 import { useBrowserRead } from './useBrowserRead.js'
@@ -28,10 +25,10 @@ export interface ObjectBrowserProps {
 
 /**
  * ObjectBrowser is the Space object browser: the Space's objects as a tree
- * by type or by key, search, and an object's relations as a graph or a list.
- * It reads through useBrowserRead and draws through ObjectBrowserView, whose
- * presses follow ObjectBrowser.tla. It keeps each tree's expansion, so Back
- * returns to the tree as it was left.
+ * by type or by key, and search. Opening an object opens its viewer, whose
+ * object details show its relations. It reads through useBrowserRead and
+ * draws through ObjectBrowserView, whose presses follow ObjectBrowser.tla. It
+ * keeps each tree's expansion, so Back returns to the tree as it was left.
  */
 export function ObjectBrowser({ className }: ObjectBrowserProps) {
   const { spaceState, spaceWorldResource } = SpaceContainerContext.useContext()
@@ -52,9 +49,7 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
     { types: typeTree[0].expandedIds, keys: keyTree[0].expandedIds },
     metadataById,
   )
-  const writes = useObjectWrites((objectKey) =>
-    dispatch({ type: 'openObject', objectKey }),
-  )
+  const writes = useObjectWrites()
 
   return (
     <ObjectBrowserView
@@ -77,9 +72,7 @@ export function ObjectBrowser({ className }: ObjectBrowserProps) {
 
 // useObjectWrites binds the row actions to the Space: its World, its index
 // setting and the object open in the Space's viewer.
-function useObjectWrites(
-  showRelations: (objectKey: string) => void,
-): ObjectWrites {
+function useObjectWrites(): ObjectWrites {
   const {
     spaceState,
     spaceWorld,
@@ -98,7 +91,6 @@ function useObjectWrites(
     }
     return {
       openViewer,
-      showRelations,
       setIndex,
       // A rename moves the keys below the object too, so the index and the
       // open object follow it when they lie below.
@@ -122,7 +114,6 @@ function useObjectWrites(
   }, [
     spaceWorld,
     navigateToObjects,
-    showRelations,
     indexPath,
     openKey,
     openCommand,

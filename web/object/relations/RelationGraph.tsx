@@ -4,7 +4,7 @@ import { LuArrowDown, LuArrowUp } from 'react-icons/lu'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import type { NameType, RelationGroup } from './object-browser.js'
+import type { NameType, RelationGroup } from './relations.js'
 import { layoutRelationGraph, type GraphNode } from './relation-graph.js'
 
 // RelationGraphProps are the props of RelationGraph.

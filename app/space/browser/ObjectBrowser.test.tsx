@@ -6,6 +6,7 @@ import {
   screen,
   cleanup,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { ObjectBrowser } from './ObjectBrowser.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
@@ -207,6 +208,36 @@ describe('ObjectBrowser', () => {
     expect(
       await screen.findByRole('treeitem', { name: 'Canvas 1' }),
     ).toBeDefined()
+  })
+
+  it('opens an object in its viewer at a double click on its row', async () => {
+    renderBrowser()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /expand canvas/i }),
+    )
+    fireEvent.doubleClick(
+      await screen.findByRole('treeitem', { name: 'Canvas 1' }),
+    )
+    expect(mockNavigateToObjects).toHaveBeenCalledWith(['canvas-1'])
+    expect(screen.getByRole('treeitem', { name: 'Canvas 1' })).toBeDefined()
+  })
+
+  it('opens the selected object in its viewer at Enter', async () => {
+    renderBrowser()
+    fireEvent.click(
+      await screen.findByRole('button', { name: /expand canvas/i }),
+    )
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Canvas 1' }))
+    fireEvent.keyDown(screen.getByRole('tree'), { key: 'Enter' })
+    expect(mockNavigateToObjects).toHaveBeenCalledWith(['canvas-1'])
+  })
+
+  it('offers no relations in the actions menu', async () => {
+    renderBrowser()
+    await openRow(/expand canvas/i, 'Canvas 1')
+    const menu = within(screen.getByTestId('context-menu'))
+    expect(menu.getByRole('button', { name: 'Open' })).toBeDefined()
+    expect(menu.queryByRole('button', { name: /relations/i })).toBeNull()
   })
 
   it('hides object deletion without mutation permission', async () => {

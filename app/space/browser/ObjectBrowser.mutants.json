@@ -1,30 +1,10 @@
 [
   {
-    "name": "Follow shows on a deleted object",
-    "replace": [
-      [
-        "[] target = \"deleted\" -> {}",
-        "[] target = \"deleted\" -> {\"follow\"}"
-      ]
-    ],
-    "expect": "EveryShownActionWorks"
-  },
-  {
-    "name": "Graph or List shows while the relations load",
-    "replace": [
-      [
-        "body == CASE load = \"loading\" -> {}",
-        "body == CASE load = \"loading\" -> IF view = \"object\" THEN {\"toggleRelations\"} ELSE {}"
-      ]
-    ],
-    "expect": "EveryShownActionWorks"
-  },
-  {
-    "name": "an object offers no Back",
+    "name": "Search results offer no Back",
     "replace": [
       [
         "nav == IF view = \"tree\" THEN {} ELSE {\"back\"}",
-        "nav == IF view \\in {\"tree\", \"object\"} THEN {} ELSE {\"back\"}"
+        "nav == IF view \\in {\"tree\", \"search\"} THEN {} ELSE {\"back\"}"
       ]
     ],
     "expect": "CanGoHome"
@@ -33,8 +13,8 @@
     "name": "Search locks while results load",
     "replace": [
       [
-        "[] view = \"search\" -> {\"search\"}",
-        "[] view = \"search\" -> IF load = \"loading\" THEN {} ELSE {\"search\"}"
+        "[] OTHER -> {\"search\"}",
+        "[] OTHER -> IF load = \"loading\" THEN {} ELSE {\"search\"}"
       ]
     ],
     "expect": "SearchNeverLocks"
@@ -53,8 +33,23 @@
     "name": "Row actions show offline",
     "replace": [
       [
-        "THEN {\"copyKey\", \"open\", \"toggleRelations\"} ELSE {}",
-        "THEN {\"copyKey\", \"open\", \"toggleRelations\"} ELSE IF view = \"tree\" THEN {\"rowActions\"} ELSE {}"
+        "[] ~online -> {}\n",
+        "[] ~online -> IF view = \"tree\" THEN {\"rowActions\"} ELSE {}\n"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Open shows offline",
+    "replace": [["[] ~online -> {}\n", "[] ~online -> {\"openObject\"}\n"]],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Search results offer Open with no objects",
+    "replace": [
+      [
+        "[] OTHER -> IF count > 0 THEN {\"openObject\"} ELSE {}",
+        "[] OTHER -> {\"openObject\"}"
       ]
     ],
     "expect": "EveryShownActionWorks"
