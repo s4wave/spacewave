@@ -26,4 +26,9 @@ message Config {
   // node. When set, readers of that Space are admitted in addition to active
   // sessions of the local account.
   string space_id = 4;
+  // FrameKeyEngineId is the Space World engine whose SharedObject key epochs
+  // encrypt each frame once with ChaCha20-Poly1305, so track relays forward
+  // only ciphertext. It must name the Space SpaceId. Empty serves plaintext
+  // frames.
+  string frame_key_engine_id = 5;
 }

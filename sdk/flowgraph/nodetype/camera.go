@@ -17,6 +17,10 @@ const (
 	// cameraPatternParameter selects the test pattern of a camera with no
 	// device: "tags" for the AprilTag pattern, otherwise the color bars.
 	cameraPatternParameter = "pattern"
+	// cameraEncryptParameter set to "true" encrypts each frame once with the
+	// Space's key epochs, so track relays forward only ciphertext. Track
+	// consumers that do not decrypt, such as the tag detector, need it unset.
+	cameraEncryptParameter = "encrypt"
 	// cameraFramesPort is the camera's picture track output.
 	cameraFramesPort = "frames"
 )
@@ -56,14 +60,21 @@ func (camera) Compile(_ context.Context, node *s4wave_flowgraph.PlacedFlowgraphN
 	if params[cameraPatternParameter] == "tags" {
 		pattern = camera_service.TestPattern_TEST_PATTERN_TAGS
 	}
-	return map[string]config.Config{
-		"camera": &camera_service.Config{
-			Device:     params[cameraDeviceParameter],
-			ProtocolId: string(id),
-			Pattern:    pattern,
-			SpaceId:    node.SpaceID,
-		},
-	}, nil
+	cfg := &camera_service.Config{
+		Device:     params[cameraDeviceParameter],
+		ProtocolId: string(id),
+		Pattern:    pattern,
+		SpaceId:    node.SpaceID,
+	}
+
+	// Encrypt frames with the key epochs of the Space holding the node.
+	if params[cameraEncryptParameter] == "true" {
+		cfg.FrameKeyEngineId = node.EngineID
+		if err := cfg.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]config.Config{"camera": cfg}, nil
 }
 
 // GetCapability publishes the protocol viewers use to subscribe to the camera.

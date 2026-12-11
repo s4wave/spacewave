@@ -13,7 +13,9 @@ import (
 	"github.com/s4wave/spacewave/core/camera/v4l2"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/core/testpattern"
+	"github.com/s4wave/spacewave/core/track"
 	track_server "github.com/s4wave/spacewave/core/track/server"
+	track_spacekeys "github.com/s4wave/spacewave/core/track/spacekeys"
 	"github.com/s4wave/spacewave/core/transport"
 	"github.com/s4wave/spacewave/net/protocol"
 )
@@ -52,8 +54,9 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 	// Bind the configured camera source and protocol to this Session bus.
 	cfg := conf.(*Config)
 	device, pattern, id := cfg.GetDevice(), cfg.GetPattern(), protocol.ID(cfg.GetProtocolId())
+	spaceID, keyEngineID := cfg.GetSpaceId(), cfg.GetFrameKeyEngineId()
 	admit := transport.AuthorizeAccountSessionPeer
-	if spaceID := cfg.GetSpaceId(); spaceID != "" {
+	if spaceID != "" {
 		admit = transport.SpaceReaders(spaceID)
 	}
 	info := controller.NewInfo(ControllerID, version, "device camera controller")
@@ -61,36 +64,65 @@ func (f *Factory) Construct(_ context.Context, conf config.Config, opts controll
 
 	// Open one view-only source for this controller execution.
 	return callback.NewCallbackController(info, func(ctx context.Context) error {
-		// With no device configured, serve the selected JPEG pattern.
-		if device == "" {
-			if pattern == TestPattern_TEST_PATTERN_TAGS {
-				source, err := testpattern.NewTagSource(ctx)
-				if err != nil {
-					return err
-				}
-				return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), 1, nil)
+		// Follow the Space's key epochs before opening the camera, so a
+		// Space that cannot supply keys never serves plaintext frames.
+		var keys track.KeyProvider
+		if keyEngineID != "" {
+			_, ring, release, err := track_spacekeys.MountSpace(ctx, f.b, keyEngineID)
+			if err != nil {
+				return err
 			}
-			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil)
+			defer release()
+			keys = ring
 		}
 
-		// Serve an HTTP(S) MJPEG stream when device is a URL, otherwise a local V4L2 device.
-		if strings.HasPrefix(device, "http://") || strings.HasPrefix(device, "https://") {
-			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(newHTTPMJPEGSource(device)), 1, nil)
-		}
-
-		// Serve the device's negotiated compressed frames, using a 2-frame
-		// window for grouped JPEG streams so frames flow continuously over one
-		// QUIC stream while bounding latency, and 4 for H.264 deltas.
-		source, err := v4l2.NewSource(device)
+		// Open the configured camera source and its pending-frame window.
+		source, window, err := openSource(ctx, device, pattern)
 		if err != nil {
 			return err
 		}
-		window := 4
-		if codec, ok := source.(interface{ Codec() frametrack.Codec }); ok && codec.Codec() == frametrack.Codec_CODEC_JPEG {
-			window = 2
+
+		// Seal each frame once before fan-out to viewers and relays.
+		if keys != nil {
+			source = track.NewEncryptingSource(source, spaceID, keys)
 		}
-		return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(source), window, nil)
+		return track_server.Serve(ctx, le, f.b, admit, id, source, window, nil)
 	}, nil, nil), nil
+}
+
+// openSource opens the camera's frame source and returns the window its track
+// uses: the JPEG test pattern when device is empty, an HTTP(S) MJPEG stream
+// when device is a URL, and otherwise a local V4L2 device.
+func openSource(ctx context.Context, device string, pattern TestPattern) (track.Source, int, error) {
+	// With no device configured, serve the selected JPEG pattern.
+	if device == "" {
+		if pattern == TestPattern_TEST_PATTERN_TAGS {
+			source, err := testpattern.NewTagSource(ctx)
+			if err != nil {
+				return nil, 0, err
+			}
+			return frametrack.TrackSource(source), 1, nil
+		}
+		return frametrack.TrackSource(testpattern.NewJPEGSource()), 1, nil
+	}
+
+	// Serve an HTTP(S) MJPEG stream when device is a URL.
+	if strings.HasPrefix(device, "http://") || strings.HasPrefix(device, "https://") {
+		return frametrack.TrackSource(newHTTPMJPEGSource(device)), 1, nil
+	}
+
+	// Serve the device's negotiated compressed frames, using a 2-frame
+	// window for grouped JPEG streams so frames flow continuously over one
+	// QUIC stream while bounding latency, and 4 for H.264 deltas.
+	source, err := v4l2.NewSource(device)
+	if err != nil {
+		return nil, 0, err
+	}
+	window := 4
+	if codec, ok := source.(interface{ Codec() frametrack.Codec }); ok && codec.Codec() == frametrack.Codec_CODEC_JPEG {
+		window = 2
+	}
+	return frametrack.TrackSource(source), window, nil
 }
 
 // GetVersion returns the camera controller version.

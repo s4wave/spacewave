@@ -57,6 +57,13 @@ export interface Config {
    * sessions of the local account.
    */
   spaceId?: string
+  /**
+   * FrameKeyEngineId is the Space World engine whose SharedObject key epochs
+   * encrypt each frame once with ChaCha20-Poly1305, so track relays forward
+   * only ciphertext. It must name the Space SpaceId. Empty serves plaintext
+   * frames.
+   */
+  frameKeyEngineId?: string
 }
 
 export const Config: MessageType<Config> =
@@ -65,4 +72,5 @@ export const Config: MessageType<Config> =
     [2, 'protocol_id', 9],
     [3, 'pattern', 14, 0, TestPattern_Enum],
     [4, 'space_id', 9],
+    [5, 'frame_key_engine_id', 9],
   ])

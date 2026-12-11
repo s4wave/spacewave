@@ -65,6 +65,11 @@ type Config struct {
 	// node. When set, readers of that Space are admitted in addition to active
 	// sessions of the local account.
 	SpaceId string `protobuf:"bytes,4,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+	// FrameKeyEngineId is the Space World engine whose SharedObject key epochs
+	// encrypt each frame once with ChaCha20-Poly1305, so track relays forward
+	// only ciphertext. It must name the Space SpaceId. Empty serves plaintext
+	// frames.
+	FrameKeyEngineId string `protobuf:"bytes,5,opt,name=frame_key_engine_id,json=frameKeyEngineId,proto3" json:"frameKeyEngineId,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -101,6 +106,13 @@ func (x *Config) GetSpaceId() string {
 	return ""
 }
 
+func (x *Config) GetFrameKeyEngineId() string {
+	if x != nil {
+		return x.FrameKeyEngineId
+	}
+	return ""
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
@@ -110,6 +122,7 @@ func (m *Config) CloneVT() *Config {
 	r.ProtocolId = m.ProtocolId
 	r.Pattern = m.Pattern
 	r.SpaceId = m.SpaceId
+	r.FrameKeyEngineId = m.FrameKeyEngineId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -136,6 +149,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	if this.FrameKeyEngineId != that.FrameKeyEngineId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -217,6 +233,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("spaceId")
 		s.WriteString(x.SpaceId)
 	}
+	if x.FrameKeyEngineId != "" || s.HasField("frameKeyEngineId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frameKeyEngineId")
+		s.WriteString(x.FrameKeyEngineId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -246,6 +267,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "space_id", "spaceId":
 			s.AddField("space_id")
 			x.SpaceId = s.ReadString()
+		case "frame_key_engine_id", "frameKeyEngineId":
+			s.AddField("frame_key_engine_id")
+			x.FrameKeyEngineId = s.ReadString()
 		}
 	})
 }
@@ -284,6 +308,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.FrameKeyEngineId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrameKeyEngineId)
+		i--
+		dAtA[i] = 0x2a
+	}
 	if len(m.SpaceId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
 		i--
@@ -317,6 +346,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProtocolId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Pattern)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FrameKeyEngineId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -346,6 +376,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.SpaceId != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
 		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	if x.FrameKeyEngineId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_key_engine_id")
+		protobuf_go_lite.TextWriteString(&sb, x.FrameKeyEngineId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -415,6 +449,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SpaceId = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrameKeyEngineId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FrameKeyEngineId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
