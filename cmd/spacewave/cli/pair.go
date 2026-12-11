@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/pkg/errors"
 	cli_entrypoint "github.com/s4wave/spacewave/bldr/cli/entrypoint"
 	"github.com/s4wave/spacewave/net/crypto"
+	"github.com/s4wave/spacewave/net/link"
+	"github.com/s4wave/spacewave/net/stream"
 	"github.com/s4wave/spacewave/net/transport/wifiaware"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/term"
@@ -125,6 +128,11 @@ func (a *pairNearbyArgs) runWithDriver(
 	}
 	defer pl.Release()
 
+	// Confirm the link end to end before reporting or releasing it.
+	if err := confirmPairingLink(ctx, pl.Link, a.join, a.timeout); err != nil {
+		return errors.Wrap(err, "confirm nearby pairing link")
+	}
+
 	// Report the established nearby PathLocal pairing link.
 	if outputFormat == "json" || outputFormat == "yaml" {
 		return writePairingRecord(outputFormat, "nearby_connected", [][2]string{
@@ -133,5 +141,62 @@ func (a *pairNearbyArgs) runWithDriver(
 		}, nil, false)
 	}
 	fmt.Fprintf(os.Stdout, "Connected to nearby peer %s over Wi-Fi Aware (PathLocal).\n", pl.RemotePeerID.String())
+	return nil
+}
+
+// confirmPairingLink exchanges one byte over a stream so both sides hold the
+// link before either reports it. The dialer's QUIC handshake finishes before
+// the listener accepts the session, so a joiner that released its transport as
+// soon as its dial returned could close the session before the offerer saw it,
+// leaving the offerer waiting until its beacon timed out.
+//
+// The joiner (dialer) opens a stream, writes one byte, and waits for the
+// offerer's reply before releasing. The offerer accepts the stream, replies,
+// and then holds the link until the joiner closes it, so its reply is never
+// discarded by its own release. timeout bounds the whole exchange; closing the
+// link when ctx ends unblocks AcceptStream.
+func confirmPairingLink(ctx context.Context, lnk link.Link, join bool, timeout time.Duration) error {
+	// Bound the exchange and unblock pending calls when it ends.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { _ = lnk.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+
+	// The joiner sends the probe and waits for the reply.
+	buf := make([]byte, 1)
+	if join {
+		strm, err := lnk.OpenStream(stream.OpenOpts{})
+		if err != nil {
+			return errors.Wrap(err, "open confirm stream")
+		}
+		defer strm.Close()
+		_ = strm.SetDeadline(deadline)
+		if _, err := strm.Write(buf); err != nil {
+			return errors.Wrap(err, "write confirm probe")
+		}
+		if _, err := io.ReadFull(strm, buf); err != nil {
+			return errors.Wrap(err, "read confirm reply")
+		}
+		return nil
+	}
+
+	// The offerer answers the probe, then waits for the joiner to close.
+	strm, _, err := lnk.AcceptStream()
+	if err != nil {
+		return errors.Wrap(err, "accept confirm stream")
+	}
+	defer strm.Close()
+	_ = strm.SetDeadline(deadline)
+	if _, err := io.ReadFull(strm, buf); err != nil {
+		return errors.Wrap(err, "read confirm probe")
+	}
+	if _, err := strm.Write(buf); err != nil {
+		return errors.Wrap(err, "write confirm reply")
+	}
+
+	// Any end of the stream here means the joiner has the reply or is gone;
+	// either way the offerer's side of the exchange is complete.
+	_, _ = strm.Read(buf)
 	return nil
 }
