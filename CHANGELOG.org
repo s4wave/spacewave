@@ -108,6 +108,9 @@ storage uses less CPU and memory and gives disk space back.
   unproven and asks for a peer ID instead (6c76f66a27).
 - Dragging files over an empty folder no longer shows "No items" under the
   drop zone (41b6ffe93c).
+- Reloading the page right after an update no longer leaves the app stuck
+  starting, and a restarted plugin worker no longer stops itself
+  (90af408631, ddd103fa9b).
 
 ** Improvements
 - Local storage gives free space at the end of its files back to the disk
