@@ -82,6 +82,11 @@ type Reconciler struct {
 	consent forge_sandbox.PolicyConsent
 	// virtualSessions publishes live virtual display sessions for core/display.
 	virtualSessions *display_virtual.SessionRegistry
+	// displayAttachTimeout bounds how long attachDisplay waits for GuestBridge
+	// to finish booting and accept ATTACHMENT_KIND_DISPLAY.
+	displayAttachTimeout time.Duration
+	// displayAttachInterval is the backoff between GuestBridge dial attempts.
+	displayAttachInterval time.Duration
 
 	// mtx guards deviceKey and active.
 	mtx sync.Mutex
@@ -104,17 +109,19 @@ func New(
 	consent forge_sandbox.PolicyConsent,
 ) *Reconciler {
 	return &Reconciler{
-		le:              le.WithField("component", "sandbox-reconciler"),
-		b:               b,
-		engine:          engine,
-		ws:              ws,
-		peerID:          peerID,
-		workerKey:       workerKey,
-		registry:        registry,
-		consent:         consent,
-		virtualSessions: sharedVirtualDisplayRegistry.Load(),
-		deviceKey:       deviceKey,
-		active:          make(map[string]*managedSandbox),
+		le:                    le.WithField("component", "sandbox-reconciler"),
+		b:                     b,
+		engine:                engine,
+		ws:                    ws,
+		peerID:                peerID,
+		workerKey:             workerKey,
+		registry:              registry,
+		consent:               consent,
+		virtualSessions:       sharedVirtualDisplayRegistry.Load(),
+		displayAttachTimeout:  30 * time.Second,
+		displayAttachInterval: 250 * time.Millisecond,
+		deviceKey:             deviceKey,
+		active:                make(map[string]*managedSandbox),
 	}
 }
 
@@ -371,28 +378,61 @@ func (r *Reconciler) registerRunningInstance(
 
 // attachDisplay opens ATTACHMENT_KIND_DISPLAY on rt, binds its DisplaySession
 // into SessionRegistry, starts the core/display controller, and ensures a
-// spacewave/display World object exists.
+// spacewave/display World object exists. It retries transient dial failures
+// while a freshly booted VM finishes bringing up GuestBridge.
 func (r *Reconciler) attachDisplay(
 	ctx context.Context,
 	objKey, name string,
 	rt forge_sandbox.SandboxRuntime,
 	runtimeID string,
 ) (string, string, func(), func() error) {
-	// Open the GuestBridge-backed display attachment from the running sandbox.
-	sess, err := rt.Attach(ctx, runtimeID, &forge_sandbox.Attachment{
-		Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
-		Name: objKey,
-	})
-	if err != nil {
-		r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
-		return "", "", nil, nil
+	// Open the GuestBridge-backed display attachment, retrying across the
+	// guest boot window until GuestBridge binds its vsock listener.
+	timeout := r.displayAttachTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	interval := r.displayAttachInterval
+	if interval <= 0 {
+		interval = 250 * time.Millisecond
+	}
+	attachCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	// Retry ATTACHMENT_KIND_DISPLAY until GuestBridge answers or the budget expires.
+	var (
+		sess *forge_sandbox.AttachSession
+		err  error
+	)
+	for {
+		sess, err = rt.Attach(attachCtx, runtimeID, &forge_sandbox.Attachment{
+			Kind: forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY,
+			Name: objKey,
+		})
+		if err == nil {
+			break
+		}
+		if attachCtx.Err() != nil {
+			r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+			return "", "", nil, nil
+		}
+		//gostyle:timer backoff
+		timer := time.NewTimer(interval)
+		select {
+		case <-attachCtx.Done():
+			timer.Stop()
+			r.le.WithError(err).WithField("sandbox", objKey).Warn("attach sandbox virtual display failed")
+			return "", "", nil, nil
+		case <-timer.C:
+		}
 	}
 	if sess.DisplaySession == nil || r.virtualSessions == nil {
 		return "", "", nil, sess.CloseAttachment
 	}
 
-	// Register the virtual display session and launch the core/display controller.
-	capID := "sandbox-display-" + runtimeID
+	// Register the virtual display session under a generation-independent
+	// capability ID so stop/boot and restore preserve the linked Display object.
+	capID := "sandbox-display-" + sanitizeSandboxRuntimeID(objKey, 0)
 	r.virtualSessions.Register(capID, sess.DisplaySession)
 	ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.virtualSessions, capID)
 	if err != nil {
