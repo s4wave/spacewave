@@ -88,8 +88,10 @@ export function BreadcrumbInspectorShell({
             {icon}
           </span>
           <div className="min-w-0">
+            {/* The title is the overlay's h1: the frame hides the page
+                beneath, so the lens sections' h2s nest under it. */}
             <div className="flex min-w-0 items-baseline gap-1.5">
-              <span className="min-w-0 truncate tracking-tight">{title}</span>
+              <h1 className="min-w-0 truncate tracking-tight">{title}</h1>
               {/* The scope yields to the title below the md container
                   width, since the title names what is inspected. */}
               {scope && !compact ? (
