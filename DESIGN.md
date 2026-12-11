@@ -162,6 +162,8 @@ spacing:
   viewer-row: 24px
   viewer-fact-row: 28px
   viewer-rail: 32px
+  card-pad: 14px
+  tight-gap: 6px
 
 components:
   app-canvas:
@@ -632,6 +634,11 @@ Rules:
 - Section groups use `space-y-3`.
 - Section heading uses `text-xs font-medium`, icon `h-3.5 w-3.5`, and
   `gap-1.5`.
+- Card rows pad 14px inline (`{spacing.card-pad}`, Tailwind `px-3.5`), the
+  card padding of `{components.info-card}`, so rows line up with the cards
+  beside them. Icon and label pairs, and adjacent header presses, sit
+  `{spacing.tight-gap}` apart (`gap-1.5`). Both are documented steps off the
+  4px grid; `surface align` reads them from this file.
 - Dashboards keep this compact header and its 14px title. A dashboard takes
   the structure of an Operate screen (one figure strip, then a table of the
   objects with right-aligned figures and state chips, no row icons) but not a
