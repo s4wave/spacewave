@@ -2,12 +2,9 @@ import { LuBuilding2 } from 'react-icons/lu'
 
 import { SharedObjectDetails } from '@s4wave/app/sobject/SharedObjectDetails.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { FactRow } from '@s4wave/web/ui/FactList.js'
 
 import { ObjectBrowser } from './browser/ObjectBrowser.js'
-import { SpacePlugins } from './SpacePlugins.js'
-import { SpaceSettingsEditor } from './SpaceSettingsEditor.js'
-import { SpaceDataSection } from './SpaceTransformSection.js'
+import { SpaceSettings } from './SpaceSettings.js'
 
 // SpaceDetailsProps are the Space actions the details panel offers.
 export interface SpaceDetailsProps {
@@ -47,8 +44,6 @@ export function SpaceDetails({
       canShare={canShare}
       onCloseClick={onClose}
       onSharingClick={canShare ? onSharing : undefined}
-      onExportClick={onExport}
-      onDeleteClick={onDelete}
       onRenameStart={onRename}
       orgIndicator={
         orgId ? (
@@ -64,28 +59,10 @@ export function SpaceDetails({
           </button>
         ) : undefined
       }
-      orgInfoSection={
-        org ? (
-          <FactRow
-            label="Organization"
-            value={`${org.displayName || orgId} (${org.role === 'org:owner' ? 'Owner' : 'Member'})`}
-            kind="text"
-            control={null}
-          />
-        ) : undefined
-      }
       objectsSection={<ObjectBrowser onOpened={onClose} />}
       settingsSection={
-        <SpaceSettingsEditor
-          canEdit={true}
-          canRename={canRename}
-          displayName={spaceName}
-          embedded={true}
-          onRenameStart={onRename}
-        />
+        <SpaceSettings orgId={orgId} onExport={onExport} onDelete={onDelete} />
       }
-      dataSection={<SpaceDataSection />}
-      pluginsSection={<SpacePlugins />}
     />
   )
 }

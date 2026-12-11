@@ -1,13 +1,4 @@
 import { useMemo } from 'react'
-import {
-  LuHardDrive,
-  LuLock,
-  LuArchive,
-  LuShieldCheck,
-  LuUsers,
-  LuLayers,
-} from 'react-icons/lu'
-
 import { Config as BlockEncCfg } from '@go/github.com/s4wave/spacewave/db/block/transform/blockenc/blockenc.pb.js'
 import { BlockEnc } from '@go/github.com/s4wave/spacewave/db/util/blockenc/blockenc.pb.js'
 import {
@@ -22,7 +13,7 @@ import {
 import type { StepConfig } from '@go/github.com/s4wave/spacewave/db/block/transform/transform.pb.js'
 import type { TransformInfo } from '@s4wave/sdk/space/space.pb.js'
 
-import { cn } from '@s4wave/web/style/utils.js'
+import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import {
   Tooltip,
   TooltipContent,
@@ -50,7 +41,6 @@ const STEP_GZIP = 'hydra/transform/gzip'
 const STEP_CHKSUM = 'hydra/transform/chksum'
 
 interface StepInfo {
-  icon: typeof LuLock
   label: string
   detail: string
   tooltip: string
@@ -170,7 +160,6 @@ function parseStep(step: StepConfig): StepInfo {
     case STEP_BLOCKENC: {
       const { detail, tooltip } = decodeBlockEnc(step.config)
       return {
-        icon: LuLock,
         label: 'Encryption',
         detail,
         tooltip,
@@ -180,7 +169,6 @@ function parseStep(step: StepConfig): StepInfo {
     case STEP_LZ4: {
       const { detail, tooltip } = decodeLZ4(step.config)
       return {
-        icon: LuArchive,
         label: 'Compression',
         detail,
         tooltip,
@@ -190,7 +178,6 @@ function parseStep(step: StepConfig): StepInfo {
     case STEP_GZIP: {
       const { detail, tooltip } = decodeGzip(step.config)
       return {
-        icon: LuArchive,
         label: 'Compression',
         detail,
         tooltip,
@@ -200,7 +187,6 @@ function parseStep(step: StepConfig): StepInfo {
     case STEP_CHKSUM: {
       const { detail, tooltip } = decodeChksum(step.config)
       return {
-        icon: LuShieldCheck,
         label: 'Integrity',
         detail,
         tooltip,
@@ -209,7 +195,6 @@ function parseStep(step: StepConfig): StepInfo {
     }
     default:
       return {
-        icon: LuLayers,
         label: step.id ?? 'Unknown',
         detail: step.config ? `${step.config.length} bytes` : '',
         tooltip: `Transform step: ${step.id ?? 'unknown'}`,
@@ -224,123 +209,73 @@ export interface TransformConfigDisplayProps {
   info: TransformInfo
 }
 
-// TransformConfigDisplay renders transform pipeline info as an integrated
-// card with rows.
+// TransformConfigDisplay lists how the Space's blocks are stored as facts:
+// encryption first, since it decides who can read the data, then each other
+// step and the size on disk. Each fact explains itself on hover. It draws no
+// card of its own, so it sits in the caller's card.
 export function TransformConfigDisplay({ info }: TransformConfigDisplayProps) {
   const steps = useMemo(() => (info.steps ?? []).map(parseStep), [info.steps])
   const encryptionStep = steps.find((s) => s.isEncryption)
   const contentSteps = steps.filter((s) => !s.isEncryption)
-  const hasEncryption = encryptionStep != null
   const grantCount = info.grantCount ?? 0
   const storageBytes = info.storageBytes ?? 0n
 
   return (
-    <div
-      className={cn(
-        hasEncryption
-          ? 'transform-config-shadow-encryption'
-          : 'transform-config-shadow-default',
-        'divide-foreground/6 divide-y overflow-hidden rounded-lg border',
-        hasEncryption
-          ? 'border-brand/12 bg-background-card/40'
-          : 'border-foreground/6 bg-background-card/30',
+    <FactList>
+      <Fact
+        label="Encryption"
+        value={encryptionStep?.detail ?? 'Not encrypted'}
+        tooltip={
+          encryptionStep?.tooltip ??
+          'Data is not encrypted before storage. Anyone with access to the storage can read it.'
+        }
+      />
+      {encryptionStep && grantCount > 0 && (
+        <Fact
+          label="Key holders"
+          value={`${grantCount} ${grantCount === 1 ? 'member' : 'members'}`}
+          tooltip="Members who hold the key that decrypts this Space."
+        />
       )}
-    >
-      {contentSteps.map((step) => {
-        const Icon = step.icon
-        return (
-          <Tooltip key={`${step.label}-${step.detail}`}>
-            <TooltipTrigger asChild>
-              <div className="flex cursor-default items-center gap-3 px-4 py-2">
-                <div
-                  className={cn(
-                    'bg-foreground/5 flex size-5 shrink-0 items-center justify-center rounded-md',
-                  )}
-                >
-                  <Icon className="text-foreground-alt size-3" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-foreground-alt text-xs font-medium">
-                    {step.label}
-                  </span>
-                  <span className="text-foreground-alt/50 micro-text">
-                    {step.detail}
-                  </span>
-                </div>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-64">
-              {step.tooltip}
-            </TooltipContent>
-          </Tooltip>
-        )
-      })}
-
+      {contentSteps.map((step) => (
+        <Fact
+          key={`${step.label}-${step.detail}`}
+          label={step.label}
+          value={step.detail}
+          tooltip={step.tooltip}
+        />
+      ))}
       {storageBytes > 0n && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex cursor-default items-center gap-3 px-4 py-2">
-              <div className="bg-foreground/5 flex size-5 shrink-0 items-center justify-center rounded-md">
-                <LuHardDrive className="text-foreground-alt size-3" />
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-foreground-alt text-xs font-medium">
-                  Storage
-                </span>
-                <span className="text-foreground-alt/50 micro-text">
-                  {formatBytes(storageBytes)}
-                </span>
-              </div>
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-64">
-            Total storage used by this space on disk.
-          </TooltipContent>
-        </Tooltip>
+        <Fact
+          label="Size"
+          value={formatBytes(storageBytes)}
+          tooltip="Total storage used by this space on disk."
+        />
       )}
+    </FactList>
+  )
+}
 
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div
-            className={cn(
-              'flex cursor-default items-center justify-between gap-3 px-4 py-1.5',
-              hasEncryption
-                ? 'bg-brand/6 border-brand/12 text-brand/80'
-                : 'bg-foreground/3 text-foreground-alt/60',
-            )}
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              <LuLock
-                className={cn(
-                  'size-3 shrink-0',
-                  hasEncryption ? 'text-brand/80' : 'text-foreground-alt/40',
-                )}
-              />
-              <span className="micro-fine tracking-brand-label font-medium uppercase">
-                Encryption
-              </span>
-              <span
-                className={cn(
-                  'truncate micro-label',
-                  hasEncryption ? 'text-brand/90' : 'text-foreground-alt/60',
-                )}
-              >
-                {encryptionStep?.detail ?? 'Not encrypted'}
-              </span>
-            </div>
-            {hasEncryption && grantCount > 0 && (
-              <div className="micro-fine flex shrink-0 items-center gap-1 font-medium">
-                <LuUsers className="size-2.5" />
-                {grantCount} {grantCount === 1 ? 'key' : 'keys'}
-              </div>
-            )}
-          </div>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="max-w-64">
-          {encryptionStep?.tooltip ??
-            'Data is not encrypted before storage. Anyone with access to the storage can read it.'}
-        </TooltipContent>
-      </Tooltip>
-    </div>
+// Fact is one storage fact with its explanation in a tooltip.
+function Fact({
+  label,
+  value,
+  tooltip,
+}: {
+  label: string
+  value: string
+  tooltip: string
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="cursor-default">
+          <FactRow label={label} value={value} kind="text" control={null} />
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-64">
+        {tooltip}
+      </TooltipContent>
+    </Tooltip>
   )
 }

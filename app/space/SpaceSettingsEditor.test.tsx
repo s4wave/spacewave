@@ -57,8 +57,6 @@ describe('SpaceSettingsEditor', () => {
     error: null,
     retry: vi.fn(),
   }
-  const mockRenameStart = vi.fn()
-
   const mockSpaceState: SpaceState = {
     ready: true,
     settings: { indexPath: 'object-layout/main', pluginIds: ['spacewave-app'] },
@@ -88,13 +86,7 @@ describe('SpaceSettingsEditor', () => {
         openObjectInNewTab={vi.fn()}
         navigateToSubPath={vi.fn()}
       >
-        <SpaceSettingsEditor
-          canEdit={canEdit}
-          canRename={true}
-          displayName="Test Space"
-          onRenameStart={mockRenameStart}
-          {...props}
-        />
+        <SpaceSettingsEditor canEdit={canEdit} {...props} />
       </SpaceContainerContext.Provider>
     )
   }
@@ -104,19 +96,11 @@ describe('SpaceSettingsEditor', () => {
     vi.clearAllMocks()
   })
 
-  it('renders "Settings" heading', () => {
+  it('titles the section General and names the default view', () => {
     renderEditor(true)
-    expect(screen.getByText('Settings')).toBeDefined()
-  })
-
-  it('omits the outer heading when embedded', () => {
-    renderEditor(true, mockSpaceState, { embedded: true })
-    expect(screen.queryByText('Settings')).toBeNull()
-  })
-
-  it('renders "Index Path" label', () => {
-    renderEditor(true)
-    expect(screen.getByText('Index Path')).toBeDefined()
+    expect(screen.getByRole('heading', { name: 'General' })).toBeDefined()
+    expect(screen.getByText('Default view')).toBeDefined()
+    expect(screen.queryByText('Rename')).toBeNull()
   })
 
   it('shows ObjectKeySelector when canEdit is true', () => {
@@ -145,31 +129,6 @@ describe('SpaceSettingsEditor', () => {
     renderEditor(false)
     expect(screen.getByText('object-layout/main')).toBeDefined()
     expect(screen.queryByTestId('object-key-selector')).toBeNull()
-  })
-
-  it('shows the display name and rename affordance', () => {
-    renderEditor(true)
-    expect(screen.getByText('Test Space').className).toContain('text-xs')
-    expect(screen.getByText('Rename')).toBeDefined()
-  })
-
-  it('triggers onRenameStart when the display name is double-clicked', () => {
-    renderEditor(true)
-    fireEvent.doubleClick(screen.getByText('Test Space'))
-    expect(mockRenameStart).toHaveBeenCalledTimes(1)
-  })
-
-  it('triggers onRenameStart when the rename button is clicked', async () => {
-    const user = userEvent.setup()
-    renderEditor(true)
-    await user.click(screen.getByText('Rename'))
-    expect(mockRenameStart).toHaveBeenCalledTimes(1)
-  })
-
-  it('renders plain display name when canRename is false', () => {
-    renderEditor(true, mockSpaceState, { canRename: false })
-    expect(screen.getByText('Test Space')).toBeDefined()
-    expect(screen.queryByText('Rename')).toBeNull()
   })
 
   it('calls applyWorldOp with correct op ID when selector changes and preserves non-index settings', async () => {
@@ -260,6 +219,9 @@ describe('SpaceSettingsEditor', () => {
     expect(
       screen.getByTestId('object-key-selector').getAttribute('data-value'),
     ).toBe('object-layout/main')
-    expect(toast.error).toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      'Could not change the default view',
+      expect.anything(),
+    )
   })
 })

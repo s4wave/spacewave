@@ -5,7 +5,7 @@ import {
   useState,
 } from 'react'
 import { useWatchStateRpc } from '@aptre/bldr-react'
-import { LuLoaderCircle, LuPlus, LuPuzzle, LuTrash2, LuX } from 'react-icons/lu'
+import { LuPlus, LuTrash2, LuX } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
@@ -22,12 +22,20 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { Input } from '@s4wave/web/ui/input.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 import {
   SpaceContentsState,
   WatchSpaceContentsStateRequest,
 } from '@s4wave/sdk/space/space.pb.js'
 
+import { PluginOfferRow } from './PluginOfferRow.js'
 import { SpacePluginBuild } from './SpacePluginBuild.js'
 import { SpacePluginImport } from './SpacePluginImport.js'
 
@@ -117,8 +125,9 @@ interface SpacePluginAddPanelProps {
   children?: ReactNode
 }
 
-// SpacePluginAddPanel renders manifest entry, catalog suggestions, and its
-// children while the parent retains mutation and lifecycle state.
+// SpacePluginAddPanel is the card for adding a plugin: manifest entry, then
+// the catalog's plugins as rows, then its children. The parent holds the
+// mutation and lifecycle state.
 function SpacePluginAddPanel({
   draftId,
   draftError,
@@ -131,99 +140,71 @@ function SpacePluginAddPanel({
   children,
 }: SpacePluginAddPanelProps) {
   return (
-    <div className="border-foreground/6 bg-background-card/30 space-y-3 rounded-lg border p-3.5">
-      <div className="space-y-1.5">
-        <label
-          htmlFor="space-plugin-id"
-          className="text-foreground text-xs font-medium select-none"
-        >
-          Plugin manifest ID
-        </label>
-        <div className="flex items-center gap-2">
-          <Input
-            id="space-plugin-id"
-            value={draftId}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && canSubmitDraft) onAdd(trimmedDraft)
-            }}
-            aria-invalid={draftError != null}
-            placeholder="spacewave-notes"
-            disabled={!!pending}
-            variant="plugin"
-            className="flex-1"
-          />
-          <Button
-            type="button"
-            onClick={() => onAdd(trimmedDraft)}
-            disabled={!canSubmitDraft}
-            variant="brandOutline"
-            size="sm"
+    <SettingsCard>
+      <SettingsBlock>
+        <div className="space-y-1.5">
+          <label
+            htmlFor="space-plugin-id"
+            className="text-foreground block text-xs font-medium select-none"
           >
-            {pending !== '' && pending === trimmedDraft ? (
-              <LuLoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              'Add'
-            )}
-          </Button>
+            Plugin manifest ID
+          </label>
+          <div className="flex items-center gap-2">
+            <Input
+              id="space-plugin-id"
+              value={draftId}
+              onChange={(event) => onDraftChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && canSubmitDraft) onAdd(trimmedDraft)
+              }}
+              aria-invalid={draftError != null}
+              placeholder="spacewave-notes"
+              disabled={!!pending}
+              variant="plugin"
+              className="flex-1"
+            />
+            <Button
+              type="button"
+              onClick={() => onAdd(trimmedDraft)}
+              disabled={!canSubmitDraft}
+              variant="brandOutline"
+              size="sm"
+            >
+              {pending !== '' && pending === trimmedDraft ? (
+                <Spinner size="sm" />
+              ) : (
+                'Add'
+              )}
+            </Button>
+          </div>
+          {draftError && (
+            <p className="text-destructive text-xs">{draftError}</p>
+          )}
         </div>
-        {draftError && (
-          <p className="text-destructive/80 text-xs">{draftError}</p>
-        )}
-      </div>
+      </SettingsBlock>
 
       {suggestions.length > 0 && (
-        <div className="space-y-1.5">
-          <span className="text-foreground-alt/50 micro-text font-medium tracking-widest uppercase select-none">
+        <div className="py-1.5">
+          <h3 className="text-foreground-alt px-3.5 py-1.5 text-xs select-none">
             Available plugins
-          </span>
-          <div className="flex flex-col gap-1.5">
-            {suggestions.map((plugin) => {
-              const Icon = plugin.icon
-              const isPending = pending === plugin.id
-              return (
-                <button
-                  key={plugin.id}
-                  type="button"
-                  onClick={() => onAdd(plugin.id)}
-                  disabled={!!pending}
-                  className={cn(
-                    'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-all duration-150',
-                    !!pending && 'cursor-not-allowed opacity-50',
-                  )}
-                >
-                  <span className="bg-brand/10 flex size-8 shrink-0 items-center justify-center rounded-md">
-                    {isPending ? (
-                      <LuLoaderCircle className="text-brand size-4 animate-spin" />
-                    ) : (
-                      <Icon className="text-brand size-4" />
-                    )}
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-foreground text-xs font-medium">
-                        {plugin.name}
-                      </span>
-                      {plugin.revision && (
-                        <span className="text-foreground-alt/50 micro-text tabular-nums">
-                          rev {plugin.revision}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-foreground-alt/70 micro-text truncate">
-                      {plugin.description}
-                    </span>
-                  </span>
-                  <LuPlus className="text-foreground-alt/50 size-3.5 shrink-0" />
-                </button>
-              )
-            })}
-          </div>
+          </h3>
+          {suggestions.map((plugin) => (
+            <PluginOfferRow
+              key={plugin.id}
+              name={plugin.name}
+              description={plugin.description}
+              revision={plugin.revision}
+              icon={plugin.icon}
+              adding={pending === plugin.id}
+              disabled={!!pending}
+              onAdd={() => onAdd(plugin.id)}
+            />
+          ))}
         </div>
       )}
 
       {children}
-    </div>
+    </SettingsCard>
   )
 }
 
@@ -235,8 +216,9 @@ interface RequestedPluginListProps {
 }
 
 // RequestedPluginList renders plugins something in the Space is waiting to
-// load but the Space does not list. A plugin whose manifest is stored in the
-// Space can be added in place. Otherwise the row describes the deploy step.
+// load but the Space does not list, as rows of the plugins card. A plugin
+// whose manifest is stored in the Space can be added in place. Otherwise the
+// row gives the deploy command.
 function RequestedPluginList({
   requestedIds,
   availableIds,
@@ -249,18 +231,17 @@ function RequestedPluginList({
         const stored = availableIds.has(id)
         const isPending = pending === id
         return (
-          <div
-            key={id}
-            className="border-warning/20 bg-warning/5 flex flex-col gap-1.5 rounded-lg border px-3 py-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-col">
-                <span className="text-foreground truncate text-sm">{id}</span>
-                <span className="text-foreground-alt truncate text-xs">
+          <div key={id} className="px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-foreground truncate text-xs font-medium">
+                  {id}
+                </h3>
+                <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
                   {stored
                     ? 'Waiting to load. Add it to this Space to continue.'
                     : 'Waiting to load. Add it from another Space, or deploy it here.'}
-                </span>
+                </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <span className="bg-warning/15 text-warning rounded-full px-2 py-0.5 text-xs">
@@ -275,17 +256,13 @@ function RequestedPluginList({
                     disabled={!!pending}
                     aria-label={`Add ${id}`}
                   >
-                    {isPending ? (
-                      <LuLoaderCircle className="size-3.5 animate-spin" />
-                    ) : (
-                      'Add'
-                    )}
+                    {isPending ? <Spinner size="sm" /> : 'Add'}
                   </Button>
                 )}
               </div>
             </div>
             {!stored && (
-              <code className="text-foreground-alt/80 micro-text truncate font-mono select-all">
+              <code className="text-foreground-alt mt-1 block truncate font-mono text-xs select-all">
                 spacewave space deploy --manifest-id {id}
               </code>
             )}
@@ -310,8 +287,9 @@ interface InstalledPluginListProps {
   onAllowBackground: (pluginId: string) => void
 }
 
-// InstalledPluginList renders plugin lifecycle state, the background choice,
-// and the inline removal confirmation without owning mutation state.
+// InstalledPluginList renders the installed plugins as rows of the plugins
+// card: lifecycle state, the background choice, and the removal confirmation
+// in the row's place. It owns no mutation state.
 function InstalledPluginList({
   plugins,
   pending,
@@ -325,17 +303,8 @@ function InstalledPluginList({
   onDismissBackground,
   onAllowBackground,
 }: InstalledPluginListProps) {
-  if (plugins.length === 0) {
-    return (
-      <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
-        <LuPuzzle className="size-3.5 shrink-0" />
-        <span className="select-none">No plugins installed</span>
-      </div>
-    )
-  }
-
   return (
-    <div className="flex flex-col gap-2">
+    <>
       {plugins.map((plugin) => {
         const id = plugin.pluginId ?? ''
         const meta = knownSpacePlugin(id)
@@ -349,9 +318,9 @@ function InstalledPluginList({
           return (
             <div
               key={id}
-              className="border-destructive/30 bg-destructive/5 flex items-center justify-between gap-2 rounded-lg border px-3 py-2"
+              className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-3"
             >
-              <span className="text-destructive/90 min-w-0 flex-1 truncate text-xs select-none">
+              <span className="text-destructive min-w-0 flex-1 truncate text-xs select-none">
                 Remove {id}?
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -361,11 +330,7 @@ function InstalledPluginList({
                   onClick={() => onConfirmRemove(id)}
                   disabled={isPending}
                 >
-                  {isPending ? (
-                    <LuLoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    'Confirm'
-                  )}
+                  {isPending ? <Spinner size="sm" /> : 'Confirm'}
                 </Button>
                 <Button
                   variant="ghost"
@@ -384,9 +349,9 @@ function InstalledPluginList({
           return (
             <div
               key={id}
-              className="border-brand/30 bg-brand/5 flex items-center justify-between gap-2 rounded-lg border px-3 py-2"
+              className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-3"
             >
-              <span className="text-foreground min-w-0 flex-1 text-xs select-none">
+              <span className="text-foreground min-w-0 flex-1 text-xs leading-relaxed select-none">
                 {meta.name} can keep running while this Space is closed. Allow?
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -396,11 +361,7 @@ function InstalledPluginList({
                   onClick={() => onAllowBackground(id)}
                   disabled={isPending}
                 >
-                  {isPending ? (
-                    <LuLoaderCircle className="size-3.5 animate-spin" />
-                  ) : (
-                    'Allow'
-                  )}
+                  {isPending ? <Spinner size="sm" /> : 'Allow'}
                 </Button>
                 <Button
                   variant="ghost"
@@ -418,19 +379,21 @@ function InstalledPluginList({
         return (
           <div
             key={id}
-            className="border-foreground/8 flex items-center justify-between gap-2 rounded-lg border bg-transparent px-3 py-2"
+            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-3"
           >
-            <div className="flex min-w-0 flex-col">
-              <span className="text-foreground truncate text-sm">{id}</span>
+            <div className="min-w-0">
+              <h3 className="text-foreground truncate text-xs font-medium">
+                {id}
+              </h3>
               {desc && (
-                <span className="text-foreground-alt truncate text-xs">
+                <p className="text-foreground-alt/60 mt-0.5 truncate text-xs">
                   {desc}
-                </span>
+                </p>
               )}
               {detail && (
-                <span className="text-foreground-alt/70 truncate text-xs">
+                <p className="text-foreground-alt/60 truncate text-xs">
                   {detail}
-                </span>
+                </p>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -469,25 +432,53 @@ function InstalledPluginList({
                   disabled={!!pending}
                   aria-label={`Remove ${id}`}
                   className={cn(
-                    'text-foreground-alt/50 hover:text-destructive flex size-6 items-center justify-center rounded-md transition-colors',
+                    'text-foreground-alt/60 hover:text-destructive flex size-7 items-center justify-center rounded-md transition-colors',
+                    'focus-visible:outline-brand focus-visible:outline-2',
                     !!pending && 'cursor-not-allowed opacity-50',
                   )}
                 >
-                  <LuTrash2 className="size-3.5" />
+                  <LuTrash2 aria-hidden className="size-3.5" />
                 </button>
               )}
             </div>
           </div>
         )
       })}
-    </div>
+    </>
   )
 }
 
-// SpacePlugins renders the plugin management UI for a space: the installed
-// plugins with lifecycle badges, an add-by-manifest-ID flow with known-plugin
-// suggestions, a per-row remove with inline confirmation, and the background
-// prompt for plugins that can run while the Space is closed.
+// PluginListStatus is the plugin list's line when it has no rows of its own:
+// the wait for the first read, then the empty state once the read says none.
+// It never says none are installed before the read ends.
+function PluginListStatus({
+  reading,
+  empty,
+}: {
+  reading: boolean
+  empty: boolean
+}) {
+  if (reading) {
+    return (
+      <p role="status" className="flex px-3.5 py-3 select-none">
+        <LoadingInline label="Reading plugins" tone="subtle" />
+      </p>
+    )
+  }
+  if (!empty) return null
+  return (
+    <p className="text-foreground-alt/60 px-3.5 py-3 text-xs select-none">
+      No plugins installed
+    </p>
+  )
+}
+
+// SpacePlugins is the Plugins section of the Space settings. The Add action
+// beside the title opens a card for adding by manifest ID, from the catalog
+// or from another Space. Under it one card lists the plugins the Space waits
+// on and the installed ones, each with its lifecycle state, its background
+// choice and a remove that confirms in the row's place. Building a plugin
+// from source sits below.
 export function SpacePlugins() {
   const spaceResource = SpaceContext.useContext()
   const space = useResourceValue(spaceResource)
@@ -606,17 +597,15 @@ export function SpacePlugins() {
   const suggestions = catalogSuggestions(available, installedIds)
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-foreground-alt/50 micro-text font-medium tracking-widest uppercase select-none">
-          {plugins.length} installed
-        </span>
+    <SettingsSection
+      title="Plugins"
+      action={
         <DashboardButton
           icon={
             adding ? (
-              <LuX className="size-3.5" />
+              <LuX aria-hidden className="size-3.5" />
             ) : (
-              <LuPlus className="size-3.5" />
+              <LuPlus aria-hidden className="size-3.5" />
             )
           }
           onClick={() => {
@@ -627,50 +616,61 @@ export function SpacePlugins() {
         >
           {adding ? 'Cancel' : 'Add'}
         </DashboardButton>
-      </div>
-
-      {adding && (
-        <SpacePluginAddPanel
-          draftId={draftId}
-          draftError={draftError}
-          pending={pending}
-          canSubmitDraft={canSubmitDraft}
-          trimmedDraft={trimmedDraft}
-          suggestions={suggestions}
-          onDraftChange={setDraftId}
-          onAdd={(pluginId) => void handleAdd(pluginId)}
-        >
-          <SpacePluginImport
-            spaceId={spaceId}
-            installedIds={installedIds}
+      }
+    >
+      <div className="space-y-3">
+        {adding && (
+          <SpacePluginAddPanel
+            draftId={draftId}
+            draftError={draftError}
             pending={pending}
-            onImport={(source, pluginId) => void handleAdd(pluginId, source)}
+            canSubmitDraft={canSubmitDraft}
+            trimmedDraft={trimmedDraft}
+            suggestions={suggestions}
+            onDraftChange={setDraftId}
+            onAdd={(pluginId) => void handleAdd(pluginId)}
+          >
+            <SpacePluginImport
+              spaceId={spaceId}
+              installedIds={installedIds}
+              pending={pending}
+              onImport={(source, pluginId) => void handleAdd(pluginId, source)}
+            />
+          </SpacePluginAddPanel>
+        )}
+
+        <SettingsCard>
+          <RequestedPluginList
+            requestedIds={requestedIds}
+            availableIds={
+              new Set(available.map((plugin) => plugin.pluginId ?? ''))
+            }
+            pending={pending}
+            onAdd={(pluginId) => void handleAdd(pluginId)}
           />
-        </SpacePluginAddPanel>
-      )}
+          <PluginListStatus
+            reading={!contentsState}
+            empty={plugins.length === 0}
+          />
+          <InstalledPluginList
+            plugins={plugins}
+            pending={pending}
+            confirmingRemoveId={confirmingRemoveId}
+            background={background}
+            askingBackgroundId={askingBackgroundId}
+            onRequestRemove={setConfirmingRemoveId}
+            onCancelRemove={() => setConfirmingRemoveId('')}
+            onConfirmRemove={(pluginId) => void handleRemove(pluginId)}
+            onAskBackground={setAskingBackgroundId}
+            onDismissBackground={() => setAskingBackgroundId('')}
+            onAllowBackground={(pluginId) =>
+              void handleAllowBackground(pluginId)
+            }
+          />
+        </SettingsCard>
 
-      <SpacePluginBuild space={space} />
-
-      <RequestedPluginList
-        requestedIds={requestedIds}
-        availableIds={new Set(available.map((plugin) => plugin.pluginId ?? ''))}
-        pending={pending}
-        onAdd={(pluginId) => void handleAdd(pluginId)}
-      />
-
-      <InstalledPluginList
-        plugins={plugins}
-        pending={pending}
-        confirmingRemoveId={confirmingRemoveId}
-        background={background}
-        askingBackgroundId={askingBackgroundId}
-        onRequestRemove={setConfirmingRemoveId}
-        onCancelRemove={() => setConfirmingRemoveId('')}
-        onConfirmRemove={(pluginId) => void handleRemove(pluginId)}
-        onAskBackground={setAskingBackgroundId}
-        onDismissBackground={() => setAskingBackgroundId('')}
-        onAllowBackground={(pluginId) => void handleAllowBackground(pluginId)}
-      />
-    </div>
+        <SpacePluginBuild space={space} />
+      </div>
+    </SettingsSection>
   )
 }

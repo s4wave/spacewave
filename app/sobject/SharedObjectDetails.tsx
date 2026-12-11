@@ -1,10 +1,8 @@
 import { useMemo, type ReactNode } from 'react'
 import {
   LuBox,
-  LuDownload,
   LuPencil,
   LuSettings,
-  LuTrash2,
   LuUserPlus,
   LuUsers,
 } from 'react-icons/lu'
@@ -19,12 +17,7 @@ import {
   InspectorLensTabs,
   type InspectorLens,
 } from '@s4wave/web/frame/InspectorLensTabs.js'
-import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
-import {
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-} from '@s4wave/web/ui/SettingsSection.js'
+import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
 import {
@@ -42,21 +35,18 @@ export interface SharedObjectDetailsProps {
   canShare?: boolean
   onCloseClick?: () => void
   onSharingClick?: () => void
-  onExportClick?: () => void
-  onDeleteClick?: () => void
   onRenameStart?: () => void
   orgIndicator?: ReactNode
-  orgInfoSection?: ReactNode
   // objectsSection is the Objects lens: a browser that names, counts and
   // adds objects in its own bar.
   objectsSection?: ReactNode
+  // settingsSection is the Settings lens: the caller's column of titled
+  // settings sections. Without it the Inspector has no Settings lens.
   settingsSection?: ReactNode
-  dataSection?: ReactNode
-  pluginsSection?: ReactNode
 }
 
 // SharedObjectLens is one of the Inspector's views of the shared object:
-// its objects, its members, or its settings and data.
+// its objects, its members, or its settings.
 type SharedObjectLens = 'objects' | 'members' | 'settings'
 
 // defaultLensFor picks the lens shown before the person chooses one.
@@ -121,131 +111,19 @@ function RenameAction({ onRenameStart }: { onRenameStart: () => void }) {
   )
 }
 
-// IdFact shows an identifier with a copy press, or Unknown as plain text
-// while the object's metadata has not arrived.
-function IdFact({ label, value }: { label: string; value?: string }) {
-  if (!value) {
-    return <FactRow label={label} value="Unknown" kind="text" control={null} />
-  }
-  return <FactRow label={label} value={value} />
-}
-
-/** SharedObjectSettings is the Settings lens: the caller's settings, its
- * plugins, the Data card that exports or deletes the object, and the
- * object's identifiers. */
-function SharedObjectSettings({
-  settingsSection,
-  pluginsSection,
-  dataSection,
-  onExportClick,
-  onDeleteClick,
-  sharedObjectId,
-  blockStoreId,
-  peerId,
-  orgInfoSection,
-}: {
-  settingsSection?: ReactNode
-  pluginsSection?: ReactNode
-  dataSection?: ReactNode
-  onExportClick?: () => void
-  onDeleteClick?: () => void
-  sharedObjectId?: string
-  blockStoreId?: string
-  peerId?: string
-  orgInfoSection?: ReactNode
-}) {
-  return (
-    <div className="space-y-6">
-      {settingsSection && (
-        <SettingsSection title="General">
-          <div className="space-y-2">{settingsSection}</div>
-        </SettingsSection>
-      )}
-
-      {pluginsSection && (
-        <SettingsSection title="Plugins">
-          <SettingsCard>
-            <div className="p-3.5">{pluginsSection}</div>
-          </SettingsCard>
-        </SettingsSection>
-      )}
-
-      <SettingsSection title="Data">
-        <div className="space-y-2">
-          {(onExportClick || onDeleteClick) && (
-            <SettingsCard>
-              {onExportClick && (
-                <SettingsRow
-                  title="Export space"
-                  description="Download this space's contents."
-                  action={
-                    <DashboardButton
-                      variant="default"
-                      icon={<LuDownload aria-hidden className="size-3.5" />}
-                      onClick={onExportClick}
-                      className="w-full justify-center"
-                    >
-                      Export
-                    </DashboardButton>
-                  }
-                />
-              )}
-              {onDeleteClick && (
-                <SettingsRow
-                  title="Delete space"
-                  description="This cannot be undone."
-                  action={
-                    <DashboardButton
-                      variant="destructive"
-                      icon={<LuTrash2 aria-hidden className="size-3.5" />}
-                      onClick={onDeleteClick}
-                      className="w-full justify-center"
-                    >
-                      Delete…
-                    </DashboardButton>
-                  }
-                />
-              )}
-            </SettingsCard>
-          )}
-          {dataSection}
-        </div>
-      </SettingsSection>
-
-      <SettingsSection title="Details">
-        <SettingsCard>
-          <div className="px-3.5 py-1.5">
-            <FactList>
-              <IdFact label="Object ID" value={sharedObjectId} />
-              <IdFact label="Block store" value={blockStoreId} />
-              <IdFact label="Peer ID" value={peerId} />
-              {orgInfoSection}
-            </FactList>
-          </div>
-        </SettingsCard>
-      </SettingsSection>
-    </div>
-  )
-}
-
 // SharedObjectDetails is the Space Inspector: lens tabs for the Space's
-// objects, its members, and its settings and data, each drawn as titled
-// settings sections. A lens reads only once selected.
+// objects, its members, and its settings, each drawn as titled settings
+// sections. A lens reads only once selected.
 export function SharedObjectDetails({
   displayName,
   canRename,
   canShare = true,
   onCloseClick,
   onSharingClick,
-  onExportClick,
-  onDeleteClick,
   onRenameStart,
   orgIndicator,
-  orgInfoSection,
   objectsSection,
   settingsSection,
-  dataSection,
-  pluginsSection,
 }: SharedObjectDetailsProps) {
   const { ref: containerRef, density } = useContainerDensity()
   const compact = density === 'compact'
@@ -257,9 +135,12 @@ export function SharedObjectDetails({
     'lens',
     defaultLensFor(!!objectsSection),
   )
-  // A stored Objects lens falls back when this object has no objects list.
+  // A stored lens falls back when this object does not have it.
   const lens =
-    storedLens === 'objects' && !objectsSection ? 'members' : storedLens
+    (storedLens === 'objects' && !objectsSection) ||
+    (storedLens === 'settings' && !settingsSection)
+      ? 'members'
+      : storedLens
 
   const bodyMeta = meta?.sharedObjectMeta?.bodyMeta
   const objectName = useMemo(
@@ -280,49 +161,37 @@ export function SharedObjectDetails({
       fill: true,
     })
   }
-  lenses.push(
-    {
-      id: 'members',
-      label: 'Members',
-      icon: <LuUsers aria-hidden className="size-3.5" />,
-      content: (
-        <SettingsSection
-          title="Members"
-          action={
-            invite && (
-              <DashboardButton
-                variant="default"
-                icon={<LuUserPlus aria-hidden className="size-3.5" />}
-                onClick={invite}
-              >
-                Invite
-              </DashboardButton>
-            )
-          }
-        >
-          <SpaceMembersPanel compact={compact} />
-        </SettingsSection>
-      ),
-    },
-    {
+  lenses.push({
+    id: 'members',
+    label: 'Members',
+    icon: <LuUsers aria-hidden className="size-3.5" />,
+    content: (
+      <SettingsSection
+        title="Members"
+        action={
+          invite && (
+            <DashboardButton
+              variant="default"
+              icon={<LuUserPlus aria-hidden className="size-3.5" />}
+              onClick={invite}
+            >
+              Invite
+            </DashboardButton>
+          )
+        }
+      >
+        <SpaceMembersPanel compact={compact} />
+      </SettingsSection>
+    ),
+  })
+  if (settingsSection) {
+    lenses.push({
       id: 'settings',
       label: 'Settings',
       icon: <LuSettings aria-hidden className="size-3.5" />,
-      content: (
-        <SharedObjectSettings
-          settingsSection={settingsSection}
-          pluginsSection={pluginsSection}
-          dataSection={dataSection}
-          onExportClick={onExportClick}
-          onDeleteClick={onDeleteClick}
-          sharedObjectId={meta?.sharedObjectId}
-          blockStoreId={meta?.blockStoreId}
-          peerId={meta?.peerId}
-          orgInfoSection={orgInfoSection}
-        />
-      ),
-    },
-  )
+      content: settingsSection,
+    })
+  }
 
   return (
     <InspectorLensTabs

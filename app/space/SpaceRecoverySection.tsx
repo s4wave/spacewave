@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useReducer } from 'react'
-import { LuKeyRound, LuShieldAlert, LuShieldCheck } from 'react-icons/lu'
+import { LuKeyRound, LuTriangleAlert } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SpaceControl } from '@s4wave/sdk/space/space.pb.js'
 import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   Dialog,
@@ -15,7 +15,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import {
+  SettingsCard,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 
 type WizardPhase =
@@ -128,12 +131,12 @@ function recoverySummaryText(
   totalShares: number,
 ): string {
   if (degraded) {
-    return 'Local edits continue normally. Supply your Shamir recovery shares to restore membership changes and checkpoints.'
+    return 'Local edits continue normally. Enter your recovery shares to restore membership changes and checkpoints.'
   }
   if (hasEnvelope) {
-    return `Shamir recovery envelope configured (${sharesNeeded} of ${totalShares} shares required if a device is permanently lost).`
+    return `Recovery is set up. ${sharesNeeded} of ${totalShares} recovery shares are needed if a device is permanently lost.`
   }
-  return 'No Shamir recovery envelope is configured on this Space.'
+  return 'Recovery is not set up for this Space.'
 }
 
 // SpaceRecoverySection shows Shamir quorum recovery status in Space Settings
@@ -204,45 +207,43 @@ export function SpaceRecoverySection() {
   const dialogOpen = wizard.phase !== 'closed' && wizard.phase !== 'recovered'
 
   return (
-    <div id="space-settings-recovery" className="mt-2">
-      <h3 className="text-foreground-alt mb-1 text-xs select-none">
-        Quorum Recovery
-      </h3>
-      <InfoCard>
-        <div className="space-y-2">
-          <div className="flex items-start gap-2 text-xs">
-            {degraded ? (
-              <LuShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
-            ) : (
-              <LuShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-500" />
-            )}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-foreground font-medium">
-                {degraded ? 'Quorum degraded' : 'Quorum healthy'}
-              </div>
-              <p className="text-foreground-alt">
-                {recoverySummaryText(
-                  degraded,
-                  hasEnvelope,
-                  sharesNeeded,
-                  totalShares,
-                )}
-              </p>
-            </div>
+    <SettingsSection title="Recovery">
+      <SettingsCard>
+        <div
+          id="space-settings-recovery"
+          className="flex items-center justify-between gap-3 px-3.5 py-3"
+        >
+          <div className="min-w-0">
+            <h3 className="text-foreground flex items-center gap-1.5 text-xs font-medium select-none">
+              {degraded && (
+                <LuTriangleAlert
+                  aria-hidden
+                  className="text-warning size-3.5 shrink-0"
+                />
+              )}
+              {degraded ? 'Quorum degraded' : 'Quorum healthy'}
+            </h3>
+            <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
+              {recoverySummaryText(
+                degraded,
+                hasEnvelope,
+                sharesNeeded,
+                totalShares,
+              )}
+            </p>
           </div>
-
           {hasEnvelope && (
-            <div className="flex items-center justify-end">
-              <DashboardButton
-                icon={<LuKeyRound className="size-3" />}
-                onClick={openWizard}
-              >
-                {degraded ? 'Recover Quorum' : 'Run Recovery Wizard'}
-              </DashboardButton>
-            </div>
+            <DashboardButton
+              variant={degraded ? 'primary' : 'default'}
+              icon={<LuKeyRound aria-hidden className="size-3.5" />}
+              onClick={openWizard}
+              className="shrink-0"
+            >
+              {degraded ? 'Recover quorum' : 'Start recovery'}
+            </DashboardButton>
           )}
         </div>
-      </InfoCard>
+      </SettingsCard>
 
       <QuorumRecoveryDialog
         open={dialogOpen}
@@ -251,7 +252,7 @@ export function SpaceRecoverySection() {
         dispatch={dispatch}
         onSubmit={() => void submitRecovery()}
       />
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -347,40 +348,31 @@ function QuorumRecoveryDialog({
           </div>
 
           {wizard.phase === 'needs_more_shares' && (
-            <p role="alert" className="text-xs text-amber-500">
+            <p role="alert" className="text-warning text-xs">
               Accepted {wizard.sharesAvailable} of {wizard.sharesNeeded}{' '}
               required shares. Enter another valid share to complete recovery.
             </p>
           )}
 
           {wizard.phase === 'error' && wizard.errorMessage && (
-            <p role="alert" className="text-xs text-red-500">
+            <p role="alert" className="text-destructive text-xs">
               {wizard.errorMessage}
             </p>
           )}
         </div>
 
         <DialogFooter>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={() => dispatch({ type: 'close' })}
             disabled={submitting}
-            className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
           >
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onSubmit}
-            disabled={submitting}
-            className={cn(
-              'rounded-md border px-4 py-2 text-sm transition-all',
-              'border-brand/30 bg-brand/10 hover:bg-brand/20',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-            )}
-          >
-            {submitting ? 'Recovering...' : 'Recover Quorum'}
-          </button>
+          </Button>
+          <Button size="sm" onClick={onSubmit} disabled={submitting}>
+            {submitting ? 'Recovering…' : 'Recover quorum'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

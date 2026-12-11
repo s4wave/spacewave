@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   act,
@@ -25,13 +24,30 @@ import { toast } from '@s4wave/web/ui/toaster.js'
 
 import { SpaceSyncSection } from './SpaceSyncSection.js'
 
-const h = vi.hoisted(() => ({
-  setSpaceSequencer: vi.fn().mockResolvedValue({ changed: true }),
-  retryConfigChange: vi.fn().mockResolvedValue({}),
-  unorderedCount: 0,
-  syncPeers: [] as SOSyncPeer[],
-  configChange: undefined as SOConfigChangeState | undefined,
-}))
+const h = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  // details is the technical details choice, which the Details section of
+  // the settings page sets and this section only reads.
+  const details = {
+    shown: false,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(shown: boolean) {
+      details.shown = shown
+      for (const listener of listeners) listener()
+    },
+  }
+  return {
+    setSpaceSequencer: vi.fn().mockResolvedValue({ changed: true }),
+    retryConfigChange: vi.fn().mockResolvedValue({}),
+    unorderedCount: 0,
+    syncPeers: [] as SOSyncPeer[],
+    configChange: undefined as SOConfigChangeState | undefined,
+    details,
+  }
+})
 
 vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: () => ({
@@ -58,10 +74,15 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/state/index.js', () => ({
-  useStateAtom: <T,>(_atom: unknown, _key: string, initial: T) =>
-    useState<T>(initial),
-}))
+vi.mock('./technical-details.js', async () => {
+  const { useSyncExternalStore } = await import('react')
+  return {
+    useShowTechnicalDetails: () => [
+      useSyncExternalStore(h.details.subscribe, () => h.details.shown),
+      h.details.set,
+    ],
+  }
+})
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
@@ -103,7 +124,13 @@ describe('SpaceSyncSection', () => {
     h.unorderedCount = 0
     h.syncPeers = []
     h.configChange = undefined
+    h.details.set(false)
   })
+
+  // showTechnicalDetails turns the choice on, as the Details section does.
+  function showTechnicalDetails() {
+    act(() => h.details.set(true))
+  }
 
   it('lets an owner of a cloud Space choose Spacewave Cloud', () => {
     renderSection({
@@ -237,7 +264,7 @@ describe('SpaceSyncSection', () => {
     })
 
     expect(screen.queryByTitle(otherPeer)).toBeNull()
-    fireEvent.click(screen.getByText('Show technical details'))
+    showTechnicalDetails()
     expect(screen.getByTitle(otherPeer)).toBeDefined()
   })
 
@@ -265,7 +292,7 @@ describe('SpaceSyncSection', () => {
     expect(within(rows[1]).getByText(/^Disconnected since /)).toBeDefined()
     expect(screen.queryByText(/stream reset/)).toBeNull()
     expect(screen.queryByTitle(lostPeer)).toBeNull()
-    fireEvent.click(screen.getByText('Show technical details'))
+    showTechnicalDetails()
     expect(screen.getByTitle(lostPeer)).toBeDefined()
     expect(screen.getByText(/stream reset/)).toBeDefined()
   })
@@ -309,7 +336,7 @@ describe('SpaceSyncSection', () => {
     expect(screen.queryByText(/unauthorized/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Retry now/ }))
     expect(h.retryConfigChange).toHaveBeenCalledWith('test-space')
-    fireEvent.click(screen.getByText('Show technical details'))
+    showTechnicalDetails()
     expect(screen.getByText('Last error: unauthorized')).toBeDefined()
   })
 })

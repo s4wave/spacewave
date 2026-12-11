@@ -100,7 +100,7 @@ export function SpaceStorageMove({
         id={id}
         value={selected.id}
         onChange={(e) => setTarget(e.target.value)}
-        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 min-w-0 rounded-md border px-2 py-1 text-xs outline-none"
+        className="border-foreground/15 bg-background/40 text-foreground focus:border-brand/50 h-7 min-w-0 rounded-md border px-2 text-xs outline-none"
         data-testid="space-storage-move-target"
       >
         {destinations.map((d) => (
@@ -110,7 +110,7 @@ export function SpaceStorageMove({
         ))}
       </select>
       <DashboardButton
-        icon={<LuArrowRightLeft className="size-3.5" />}
+        icon={<LuArrowRightLeft aria-hidden className="size-3.5" />}
         onClick={() => void handleMove()}
       >
         Move

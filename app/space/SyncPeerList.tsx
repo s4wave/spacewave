@@ -2,12 +2,13 @@ import type { SOSyncPeer } from '@s4wave/core/sobject/sobject.pb.js'
 import type { SpaceSharingState } from '@s4wave/sdk/space/space.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import { SettingsBlock } from '@s4wave/web/ui/SettingsSection.js'
 
 import { deviceName } from './device-name.js'
 
-// SyncPeerList shows this device's sync stream with each other device that
-// has synced the Space since this device started, and whether the stream still
-// runs. A device that drops is ordinary, so a disconnected row stays neutral;
+// SyncPeerList is the Other devices block of the sync card. It shows this
+// device's sync stream with each other device that has synced the Space since
+// this device started, and whether the stream still runs. A device that drops is ordinary, so a disconnected row stays neutral;
 // the transport error and the IDs show only with the technical details.
 export function SyncPeerList({
   state,
@@ -19,17 +20,16 @@ export function SyncPeerList({
   showDetails: boolean
 }) {
   return (
-    <div className="space-y-1">
-      <h4 className="text-foreground-alt text-xs select-none">Other devices</h4>
+    <SettingsBlock>
+      <h3 className="text-foreground text-xs font-medium select-none">
+        Other devices
+      </h3>
       {peers.length === 0 ? (
-        <p className="text-foreground-alt text-xs">
+        <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
           No other device has synced since this device started.
         </p>
       ) : (
-        <ul
-          className="divide-foreground/6 border-foreground/6 divide-y rounded-md border"
-          aria-label="Other devices"
-        >
+        <ul className="mt-1" aria-label="Other devices">
           {peers.map((peer) => (
             <SyncPeerRow
               key={peer.peerId}
@@ -40,7 +40,7 @@ export function SyncPeerList({
           ))}
         </ul>
       )}
-    </div>
+    </SettingsBlock>
   )
 }
 
@@ -58,8 +58,8 @@ function SyncPeerRow({
 }) {
   const name = deviceName(state, peer.peerId ?? '', 'Unknown device')
   return (
-    <li className="space-y-1 px-2.5 py-1.5 text-xs">
-      <div className="flex min-w-0 items-center gap-2">
+    <li className="text-xs">
+      <div className="flex min-h-7 min-w-0 items-center gap-2">
         <span
           aria-hidden
           className={cn(
@@ -80,9 +80,8 @@ function SyncPeerRow({
         </FactList>
       )}
       {showDetails && !peer.connected && peer.error && (
-        <p className="text-foreground-alt break-words">
-          <span className="text-foreground-alt/60">Last error: </span>
-          {peer.error}
+        <p className="text-foreground-alt pb-1 break-words">
+          Last error: {peer.error}
         </p>
       )}
     </li>

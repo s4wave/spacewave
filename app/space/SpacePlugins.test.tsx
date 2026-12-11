@@ -134,7 +134,6 @@ describe('SpacePlugins', () => {
     expect(screen.getByText('loaded-plugin')).toBeDefined()
     expect(screen.getByText('Loading')).toBeDefined()
     expect(screen.getByText('Loaded')).toBeDefined()
-    expect(screen.getByText('2 installed')).toBeDefined()
   })
 
   it('shows every projected lifecycle label and scheduler detail', () => {
@@ -178,11 +177,18 @@ describe('SpacePlugins', () => {
     expect(screen.getByText('fetch plugin manifest: copy failed')).toBeDefined()
   })
 
+  it('names the wait until the plugin list arrives', () => {
+    render(<SpacePlugins />)
+
+    expect(screen.getByRole('status').textContent).toContain('Reading plugins')
+    expect(screen.queryByText('No plugins installed')).toBeNull()
+  })
+
   it('shows an empty state and add control with no plugins', () => {
+    contentsState = {}
     render(<SpacePlugins />)
 
     expect(screen.getByText('No plugins installed')).toBeDefined()
-    expect(screen.getByText('0 installed')).toBeDefined()
     expect(screen.getByLabelText('Add plugin')).toBeDefined()
   })
 

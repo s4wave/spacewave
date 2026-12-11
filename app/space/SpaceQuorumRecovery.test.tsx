@@ -144,14 +144,14 @@ describe('SpaceQuorumRecovery journey', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Space Settings → Recovery' }),
     )
-    expect(screen.getByText('Quorum Recovery')).toBeDefined()
+    expect(screen.getByRole('heading', { name: 'Recovery' })).toBeDefined()
 
     // 4. Open recovery wizard and submit 1 share (below threshold).
-    fireEvent.click(screen.getByRole('button', { name: 'Recover Quorum' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
     const share1 = screen.getByLabelText('Recovery Share 1') as HTMLInputElement
     const share2 = screen.getByLabelText('Recovery Share 2') as HTMLInputElement
     fireEvent.change(share1, { target: { value: 'SWREC1-share-alpha' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Recover Quorum' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
 
     await vi.waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain(
@@ -161,7 +161,7 @@ describe('SpaceQuorumRecovery journey', () => {
 
     // 5. Enter second threshold share and complete recovery removing lost device.
     fireEvent.change(share2, { target: { value: 'SWREC1-share-beta' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Recover Quorum' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
 
     await vi.waitFor(() => {
       expect(h.executeQuorumRecovery).toHaveBeenLastCalledWith({

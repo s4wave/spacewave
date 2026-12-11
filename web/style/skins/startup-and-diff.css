@@ -446,6 +446,14 @@
     width: var(--progress-width);
   }
 
+  /* A full-width fill slid in from the left of a clipping track, so progress
+     animates transform and leaves layout alone. */
+  .progress-fill {
+    width: 100%;
+    transform: translateX(calc(var(--progress-width) - 100%));
+    transition: transform 200ms ease-out;
+  }
+
   .directive-tree-indent {
     padding-left: calc(1rem + var(--tree-depth) * 1.25rem);
   }
@@ -779,20 +787,6 @@
 
   .topbar-shadow {
     box-shadow: var(--topbar-shadow);
-  }
-
-  .transform-config-shadow {
-    box-shadow: var(--transform-config-shadow);
-  }
-
-  .transform-config-shadow-encryption {
-    box-shadow:
-      0 4px 20px rgb(0 0 0 / 25%),
-      0 0 40px rgb(200 80 60 / 4%);
-  }
-
-  .transform-config-shadow-default {
-    box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
   }
 
   .toaster-position {

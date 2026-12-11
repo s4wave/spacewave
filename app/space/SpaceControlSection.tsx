@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { LuCheck, LuCrown, LuUsers } from 'react-icons/lu'
+import { LuCheck } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SOConfigChangeType } from '@s4wave/core/sobject/sobject.pb.js'
@@ -11,8 +11,7 @@ import {
 } from '@s4wave/sdk/space/space.pb.js'
 import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useStateAtom } from '@s4wave/web/state/index.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   Dialog,
@@ -22,19 +21,29 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsChoice,
+  SettingsChoices,
+  SettingsRow,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
+
+import { useShowTechnicalDetails } from './technical-details.js'
 
 // SpaceControlSection shows who controls the Space, the owner or the group,
 // and the changes waiting for the group to agree. An owner hands control to
 // the group. Under group control each voter asks for changes and agrees to
-// the changes others asked for.
+// the changes others asked for. The voting terms show in place while the
+// technical details choice is on.
 export function SpaceControlSection() {
   const { spaceSharingState } = SpaceContainerContext.useContext()
   const space = useResourceValue(SpaceContext.useContext())
   const [pending, setPending] = useState(false)
   const [confirmGroup, setConfirmGroup] = useState(false)
+  const [showDetails] = useShowTechnicalDetails()
 
   const run = useCallback(
     async (failure: string, action: () => Promise<boolean | void>) => {
@@ -85,48 +94,45 @@ export function SpaceControlSection() {
   const changes = spaceSharingState.groupChanges ?? []
 
   return (
-    <div className="mt-2">
-      <h3 className="text-foreground-alt mb-1 text-xs select-none">
-        Who controls the Space
-      </h3>
-      <InfoCard>
-        <div className="space-y-2">
-          <div
-            className="space-y-1.5"
-            role="radiogroup"
-            aria-label="Who controls the Space"
-          >
-            <RadioOption
-              selected={!group}
-              onSelect={() => void choose(SpaceControl.SpaceControl_OWNER)}
-              disabled={!canSet || !group}
-              icon={<LuCrown className="size-3.5" />}
-              label="The owner"
-              description="The owner changes members and settings."
-            />
-            <RadioOption
-              selected={group}
-              onSelect={() => setConfirmGroup(true)}
-              disabled={!canSet || group}
-              icon={<LuUsers className="size-3.5" />}
-              label="The group"
-              description="No one changes members or settings alone, including the owner."
-            />
+    <SettingsSection title="Who controls the Space">
+      <SettingsCard>
+        <SettingsChoices label="Who controls the Space">
+          <SettingsChoice
+            selected={!group}
+            onSelect={() => void choose(SpaceControl.SpaceControl_OWNER)}
+            disabled={!canSet || !group}
+            label="The owner"
+            description="The owner changes members and settings."
+          />
+          <SettingsChoice
+            selected={group}
+            onSelect={() => setConfirmGroup(true)}
+            disabled={!canSet || group}
+            label="The group"
+            description="No one changes members or settings alone, including the owner."
+          />
+        </SettingsChoices>
+        <SettingsBlock>
+          <div className="space-y-2">
+            <p className="text-foreground-alt text-xs leading-relaxed">
+              {controlStatus(spaceSharingState)}
+            </p>
+            {showDetails && (
+              <p className="text-foreground-alt/60 text-xs leading-relaxed">
+                {technicalDetails(spaceSharingState)}
+              </p>
+            )}
           </div>
-          <p className="text-foreground-alt text-xs">
-            {controlStatus(spaceSharingState)}
-          </p>
-          {group && changes.length !== 0 && (
-            <GroupChanges
-              state={spaceSharingState}
-              changes={changes}
-              canAgree={!!spaceSharingState.canVote && !pending}
-              onAgree={(hash) => void agree(hash)}
-            />
-          )}
-          <TechnicalDetails state={spaceSharingState} />
-        </div>
-      </InfoCard>
+        </SettingsBlock>
+      </SettingsCard>
+      {group && changes.length !== 0 && (
+        <GroupChanges
+          state={spaceSharingState}
+          changes={changes}
+          canAgree={!!spaceSharingState.canVote && !pending}
+          onAgree={(hash) => void agree(hash)}
+        />
+      )}
       <Dialog
         open={confirmGroup}
         onOpenChange={(open) => !open && setConfirmGroup(false)}
@@ -141,35 +147,30 @@ export function SpaceControlSection() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="ghost"
               onClick={() => setConfirmGroup(false)}
               disabled={pending}
-              className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
             >
               Cancel
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="sm"
               onClick={() => void choose(SpaceControl.SpaceControl_GROUP)}
               disabled={pending}
-              className={cn(
-                'rounded-md border px-4 py-2 text-sm transition-all',
-                'border-brand/30 bg-brand/10 hover:bg-brand/20',
-                'disabled:cursor-not-allowed disabled:opacity-50',
-              )}
             >
               Hand control to the group
-            </button>
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </SettingsSection>
   )
 }
 
-// GroupChanges lists the changes waiting for the group, with how many votes
-// each has and a way for the viewer to agree.
+// GroupChanges lists the changes waiting for the group as a card of rows,
+// each with how many votes it has and a way for the viewer to agree.
 function GroupChanges({
   state,
   changes,
@@ -183,74 +184,47 @@ function GroupChanges({
 }) {
   const quorum = state.quorumWeight ?? 0n
   return (
-    <div className="space-y-1.5">
-      <h4 className="text-foreground text-xs font-medium select-none">
+    <div className="mt-3">
+      <h3 className="text-foreground-alt mb-2 text-xs select-none">
         Waiting for the group
-      </h4>
-      <ul className="space-y-1.5">
+      </h3>
+      <SettingsCard>
         {changes.map((change) => (
-          <li
+          <SettingsRow
             key={hashKey(change.hash)}
-            className="border-foreground/10 flex items-center gap-2 rounded-md border p-2"
-          >
-            <div className="min-w-0 flex-1">
-              <p className="text-foreground truncate text-xs">
-                {describeChange(state, change)}
-              </p>
-              <p className="text-foreground-alt text-xs">
-                {`${change.weight ?? 0n} of ${quorum} votes`}
-              </p>
-            </div>
-            {change.viewerAgreed ? (
-              <span className="text-foreground-alt flex items-center gap-1 text-xs">
-                <LuCheck className="size-3" />
-                You agreed
-              </span>
-            ) : (
-              canAgree &&
-              change.hash && (
-                <DashboardButton
-                  icon={<LuCheck className="size-3" />}
-                  onClick={() => change.hash && onAgree(change.hash)}
-                >
-                  Agree
-                </DashboardButton>
+            title={describeChange(state, change)}
+            description={`${change.weight ?? 0n} of ${quorum} votes`}
+            action={
+              change.viewerAgreed ? (
+                <span className="text-foreground-alt flex items-center gap-1 text-xs">
+                  <LuCheck aria-hidden className="size-3.5" />
+                  You agreed
+                </span>
+              ) : (
+                canAgree &&
+                change.hash && (
+                  <DashboardButton
+                    icon={<LuCheck aria-hidden className="size-3.5" />}
+                    onClick={() => change.hash && onAgree(change.hash)}
+                    className="w-full justify-center"
+                  >
+                    Agree
+                  </DashboardButton>
+                )
               )
-            )}
-          </li>
+            }
+          />
         ))}
-      </ul>
+      </SettingsCard>
     </div>
   )
 }
 
-// TechnicalDetails shows the voting terms behind the plain wording, behind the
-// global technical details toggle.
-function TechnicalDetails({ state }: { state: SpaceSharingState }) {
-  const [show, setShow] = useStateAtom<boolean>(
-    null,
-    'showTechnicalDetails',
-    false,
-  )
-  const group = state.control === SpaceControl.SpaceControl_GROUP
-  return (
-    <>
-      <button
-        type="button"
-        className="text-foreground-alt hover:text-foreground text-xs transition-colors"
-        onClick={() => setShow(!show)}
-      >
-        {show ? 'Hide technical details' : 'Show technical details'}
-      </button>
-      {show && (
-        <p className="text-foreground-alt text-xs">
-          {group
-            ? `Group control: voters decide each control record and checkpoint in rounds. A decision needs precommits from more than two thirds of the voting weight, ${state.quorumWeight ?? 0n} of ${state.totalWeight ?? 0n}. Each member's first writing device votes.`
-            : 'Owner control: any owner device signs control records and checkpoints alone.'}
-        </p>
-      )}
-    </>
-  )
+// technicalDetails says the voting terms behind the plain wording.
+function technicalDetails(state: SpaceSharingState): string {
+  if (state.control !== SpaceControl.SpaceControl_GROUP)
+    return 'Owner control: any owner device signs control records and checkpoints alone.'
+  return `Group control: voters decide each control record and checkpoint in rounds. A decision needs precommits from more than two thirds of the voting weight, ${state.quorumWeight ?? 0n} of ${state.totalWeight ?? 0n}. Each member's first writing device votes.`
 }
 
 // controlStatus says what a change needs now.

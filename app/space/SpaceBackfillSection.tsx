@@ -1,6 +1,4 @@
 import { useCallback, useState } from 'react'
-import { LuHardDriveDownload, LuMousePointerClick } from 'react-icons/lu'
-
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
@@ -8,8 +6,12 @@ import {
   WatchSpaceBackfillRequest,
 } from '@s4wave/sdk/space/space.pb.js'
 import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
+import {
+  SettingsCard,
+  SettingsChoice,
+  SettingsChoices,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 
 // SpaceBackfillSection lets this device choose between downloading the Space
@@ -46,38 +48,31 @@ export function SpaceBackfillSection() {
     [space],
   )
 
-  if (!state) return null
-  const backfill = !!state.backfill
+  // Until the device's choice arrives neither answer is marked and neither
+  // can be pressed, so the section holds its place instead of appearing late.
+  const known = !!state
+  const backfill = !!state?.backfill
 
   return (
-    <div className="mt-2">
-      <h3 className="text-foreground-alt mb-1 text-xs select-none">
-        Storage on this device
-      </h3>
-      <InfoCard>
-        <div
-          className="space-y-1.5"
-          role="radiogroup"
-          aria-label="Storage on this device"
-        >
-          <RadioOption
-            selected={!backfill}
+    <SettingsSection title="Storage on this device">
+      <SettingsCard>
+        <SettingsChoices label="Storage on this device">
+          <SettingsChoice
+            selected={known && !backfill}
             onSelect={() => backfill && void choose(false)}
-            disabled={pending}
-            icon={<LuMousePointerClick className="size-3.5" />}
+            disabled={pending || !known}
             label="On demand"
             description="Download items when you open them, and keep what you open or edit."
           />
-          <RadioOption
+          <SettingsChoice
             selected={backfill}
             onSelect={() => !backfill && void choose(true)}
-            disabled={pending}
-            icon={<LuHardDriveDownload className="size-3.5" />}
+            disabled={pending || !known}
             label="Whole Space"
             description="Download everything in the background, so the whole Space is available offline."
           />
-        </div>
-      </InfoCard>
-    </div>
+        </SettingsChoices>
+      </SettingsCard>
+    </SettingsSection>
   )
 }

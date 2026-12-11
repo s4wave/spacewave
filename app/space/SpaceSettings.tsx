@@ -1,0 +1,133 @@
+import { LuDownload, LuTrash2 } from 'react-icons/lu'
+
+import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsRow,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
+
+import { SpaceBackfillSection } from './SpaceBackfillSection.js'
+import { SpaceControlSection } from './SpaceControlSection.js'
+import { SpacePlugins } from './SpacePlugins.js'
+import { SpaceRecoverySection } from './SpaceRecoverySection.js'
+import { SpaceSettingsEditor } from './SpaceSettingsEditor.js'
+import { SpaceSyncSection } from './SpaceSyncSection.js'
+import { SpaceDataSection } from './SpaceTransformSection.js'
+import { TechnicalDetailsRow } from './technical-details.js'
+
+// SpaceSettingsProps are the Space actions the Settings lens offers.
+export interface SpaceSettingsProps {
+  // orgId is the organization that owns the Space, empty for a personal one.
+  orgId?: string
+  onExport?: () => void
+  onDelete?: () => void
+}
+
+// SpaceSettings is the Settings lens of the Space Inspector: one column of
+// titled sections, each a card of rows. The order runs from what a member
+// changes most to what they change least: the Space's general settings, how
+// it syncs and who controls it, where it is stored, its plugins, its
+// identifiers, and last the actions that export or delete it. A section whose
+// state has not arrived renders nothing.
+export function SpaceSettings({
+  orgId,
+  onExport,
+  onDelete,
+}: SpaceSettingsProps) {
+  return (
+    <div className="space-y-6">
+      <SpaceSettingsEditor canEdit={true} />
+      <SpaceSyncSection />
+      <SpaceControlSection />
+      <SpaceRecoverySection />
+      <SpaceBackfillSection />
+      <SpaceDataSection />
+      <SpacePlugins />
+      <SpaceDetailsSection orgId={orgId} />
+      {(onExport || onDelete) && (
+        <SettingsSection title="Export and delete">
+          <SettingsCard>
+            {onExport && (
+              <SettingsRow
+                title="Export space"
+                description="Download this space's contents."
+                action={
+                  <DashboardButton
+                    variant="default"
+                    icon={<LuDownload aria-hidden className="size-3.5" />}
+                    onClick={onExport}
+                    className="w-full justify-center"
+                  >
+                    Export
+                  </DashboardButton>
+                }
+              />
+            )}
+            {onDelete && (
+              <SettingsRow
+                title="Delete space"
+                description="This cannot be undone."
+                action={
+                  <DashboardButton
+                    variant="destructive"
+                    icon={<LuTrash2 aria-hidden className="size-3.5" />}
+                    onClick={onDelete}
+                    className="w-full justify-center"
+                  >
+                    Delete…
+                  </DashboardButton>
+                }
+              />
+            )}
+          </SettingsCard>
+        </SettingsSection>
+      )}
+    </div>
+  )
+}
+
+// IdFact shows an identifier with a copy press, or Unknown as plain text
+// while the object's metadata has not arrived.
+function IdFact({ label, value }: { label: string; value?: string }) {
+  if (!value) {
+    return <FactRow label={label} value="Unknown" kind="text" control={null} />
+  }
+  return <FactRow label={label} value={value} />
+}
+
+// SpaceDetailsSection is the Details section: the Space's identifiers and
+// owning organization, and the technical details choice the other sections
+// read.
+function SpaceDetailsSection({ orgId }: { orgId?: string }) {
+  const { orgState } = SpaceContainerContext.useContext()
+  const meta = useResourceValue(SharedObjectContext.useContext())?.meta
+  const org = orgId ? orgState?.organization : undefined
+  return (
+    <SettingsSection title="Details">
+      <SettingsCard>
+        <SettingsBlock facts>
+          <FactList>
+            <IdFact label="Object ID" value={meta?.sharedObjectId} />
+            <IdFact label="Block store" value={meta?.blockStoreId} />
+            <IdFact label="Peer ID" value={meta?.peerId} />
+            {org && (
+              <FactRow
+                label="Organization"
+                value={`${org.displayName || orgId} (${org.role === 'org:owner' ? 'Owner' : 'Member'})`}
+                kind="text"
+                control={null}
+              />
+            )}
+          </FactList>
+        </SettingsBlock>
+        <TechnicalDetailsRow />
+      </SettingsCard>
+    </SettingsSection>
+  )
+}

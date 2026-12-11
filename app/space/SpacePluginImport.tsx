@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react'
 import { useWatchStateRpc } from '@aptre/bldr-react'
-import { LuLoaderCircle, LuPlus } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
@@ -12,6 +11,7 @@ import {
 import { useWatchSpacesList } from '@s4wave/app/system/useSystemStatus.js'
 import { SessionContext } from '@s4wave/web/contexts/contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
 import {
   SpaceContentsState,
@@ -19,6 +19,7 @@ import {
 } from '@s4wave/sdk/space/space.pb.js'
 
 import { knownSpacePlugin } from './known-plugins.js'
+import { PluginOfferRow } from './PluginOfferRow.js'
 
 interface SourceSpace {
   id: string
@@ -34,9 +35,10 @@ interface SpacePluginImportProps {
   onImport: (source: Space, pluginId: string) => void
 }
 
-// SpacePluginImport lists the session's other Spaces and, for the one picked,
-// the plugins it stores that this Space has not installed. Adding one copies
-// its builds into this Space and installs it.
+// SpacePluginImport is the last row of the add-plugin card. It lists the
+// session's other Spaces and, for the one picked, the plugins it stores that
+// this Space has not installed. Adding one copies its builds into this Space
+// and installs it.
 export function SpacePluginImport({
   spaceId,
   installedIds,
@@ -56,11 +58,11 @@ export function SpacePluginImport({
   const source = sources.find((space) => space.id === sourceId)
 
   return (
-    <div className="space-y-1.5">
-      <span className="text-foreground-alt/50 micro-text font-medium tracking-widest uppercase select-none">
+    <div className="py-1.5">
+      <h3 className="text-foreground-alt px-3.5 py-1.5 text-xs select-none">
         From another Space
-      </span>
-      <div className="flex flex-wrap gap-1.5">
+      </h3>
+      <div className="flex flex-wrap gap-1.5 px-3.5 pb-1.5">
         {sources.map((space) => (
           <button
             key={space.id}
@@ -70,6 +72,7 @@ export function SpacePluginImport({
             disabled={!!pending}
             className={cn(
               'border-foreground/8 text-foreground-alt hover:border-foreground/16 rounded-md border px-2.5 py-1 text-xs transition-colors',
+              'focus-visible:outline-brand focus-visible:outline-2',
               space.id === sourceId && 'border-brand/40 text-foreground',
               !!pending && 'cursor-not-allowed opacity-50',
             )}
@@ -130,15 +133,18 @@ function SourceSpaceCatalog({
     contentsResource.error
   if (mountError) {
     return (
-      <p className="text-destructive/80 text-xs">
+      <p role="alert" className="text-destructive px-3.5 py-1.5 text-xs">
         Couldn't open {source.name}: {mountError.message}
       </p>
     )
   }
   if (!sourceSpace || !contentsState) {
     return (
-      <p className="text-foreground-alt/70 flex items-center gap-1.5 text-xs">
-        <LuLoaderCircle className="size-3.5 animate-spin" />
+      <p
+        role="status"
+        className="text-foreground-alt flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
+      >
+        <Spinner size="sm" />
         Reading the plugins in {source.name}
       </p>
     )
@@ -149,55 +155,30 @@ function SourceSpaceCatalog({
   )
   if (plugins.length === 0) {
     return (
-      <p className="text-foreground-alt/70 text-xs">
+      <p className="text-foreground-alt/60 px-3.5 py-1.5 text-xs">
         {source.name} has no plugin builds this Space lacks.
       </p>
     )
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <>
       {plugins.map((plugin) => {
         const id = plugin.pluginId ?? ''
         const meta = knownSpacePlugin(id)
-        const Icon = meta.icon
         return (
-          <button
+          <PluginOfferRow
             key={id}
-            type="button"
-            onClick={() => onImport(sourceSpace, id)}
+            name={meta.name}
+            description={plugin.description || meta.description}
+            revision={plugin.revision ?? ''}
+            icon={meta.icon}
+            adding={pending === id}
             disabled={!!pending}
-            className={cn(
-              'border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-all duration-150',
-              !!pending && 'cursor-not-allowed opacity-50',
-            )}
-          >
-            <span className="bg-brand/10 flex size-8 shrink-0 items-center justify-center rounded-md">
-              {pending === id ? (
-                <LuLoaderCircle className="text-brand size-4 animate-spin" />
-              ) : (
-                <Icon className="text-brand size-4" />
-              )}
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-1.5">
-                <span className="text-foreground text-xs font-medium">
-                  {meta.name}
-                </span>
-                {plugin.revision && (
-                  <span className="text-foreground-alt/50 micro-text tabular-nums">
-                    rev {plugin.revision}
-                  </span>
-                )}
-              </span>
-              <span className="text-foreground-alt/70 micro-text truncate">
-                {plugin.description || meta.description}
-              </span>
-            </span>
-            <LuPlus className="text-foreground-alt/50 size-3.5 shrink-0" />
-          </button>
+            onAdd={() => onImport(sourceSpace, id)}
+          />
         )
       })}
-    </div>
+    </>
   )
 }

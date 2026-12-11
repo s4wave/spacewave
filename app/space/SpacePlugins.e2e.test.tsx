@@ -119,6 +119,8 @@ describe('SpacePlugins panel', () => {
   })
 
   it('shows the empty state', async () => {
+    // An arrived, empty list: before it arrives the panel names the wait.
+    contentsState = {}
     await render(<PanelFrame />)
     await expect
       .element(page.getByText('No plugins installed'))

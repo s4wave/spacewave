@@ -31,9 +31,9 @@ const mockSharedObject = {
 } as unknown as SharedObject
 
 // SpaceDetailsSurface fills the viewport and applies the bg-background-primary
-// token so the screenshot captures the Space details panel over its real
-// backdrop. The panel renders fully: real CollapsibleSection, InfoCard,
-// FactRow, and SpaceMembersPanel off the provided context resources.
+// token so the screenshot captures the Space Inspector over its real backdrop.
+// The Inspector renders fully: real lens tabs and SpaceMembersPanel off the
+// provided context resources, with a stand-in for the caller's Settings lens.
 function SpaceDetailsSurface() {
   return (
     <div
@@ -69,8 +69,7 @@ function SpaceDetailsSurface() {
             canRename={true}
             onRenameStart={vi.fn()}
             onCloseClick={vi.fn()}
-            onExportClick={vi.fn()}
-            onDeleteClick={vi.fn()}
+            settingsSection={<p>Space settings</p>}
           />
         </SharedObjectContext.Provider>
       </SpaceContainerContext.Provider>
@@ -93,20 +92,22 @@ async function capture(name: string) {
 }
 
 describe('space details panel browser render', () => {
-  it('renders the header, section list, and sharing state on a desktop viewport', async () => {
+  it('renders the header and opens on the Members lens on a desktop viewport', async () => {
     await render(<SpaceDetailsSurface />)
 
     await expect.element(page.getByText('Team Space')).toBeInTheDocument()
     await expect
-      .element(page.getByText('Sharing', { exact: true }))
+      .element(page.getByRole('tab', { name: 'Members' }))
       .toBeInTheDocument()
     await expect
-      .element(page.getByText('Identifiers', { exact: true }))
+      .element(page.getByRole('heading', { name: 'Members' }))
       .toBeInTheDocument()
-    // Sharing is the default-open section, so its empty state renders inline.
+    // Without an objects list Members is the opening lens, so its empty state
+    // renders inline and the Settings lens stays unmounted.
     await expect
       .element(page.getByText('No users added yet'))
       .toBeInTheDocument()
+    expect(page.getByText('Space settings').query()).toBeNull()
 
     // The bg-background-primary token must resolve to a real color, proving the
     // app stylesheet loaded rather than falling back to a transparent root.
@@ -117,16 +118,17 @@ describe('space details panel browser render', () => {
     await cleanup()
   })
 
-  it('expands the identifiers section to reveal copyable object metadata', async () => {
+  it('shows the caller settings once the Settings lens is selected', async () => {
     await render(<SpaceDetailsSurface />)
 
-    await page.getByText('Identifiers', { exact: true }).click()
+    await page.getByRole('tab', { name: 'Settings' }).click()
 
-    await expect.element(page.getByText('Object ID')).toBeInTheDocument()
-    await expect.element(page.getByText('test-object-id')).toBeInTheDocument()
-    await expect.element(page.getByText('test-peer-id')).toBeInTheDocument()
+    await expect.element(page.getByText('Space settings')).toBeInTheDocument()
+    await expect
+      .element(page.getByRole('tab', { name: 'Settings' }))
+      .toHaveAttribute('aria-selected', 'true')
 
-    await capture('identifiers-expanded')
+    await capture('settings-lens')
     await cleanup()
   })
 

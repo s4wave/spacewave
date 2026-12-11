@@ -291,8 +291,8 @@ function BuildPanel({
 
   // Use the existing settings layout and a retained source-and-preview dialog.
   return (
-    <details className="border-foreground/10 rounded-lg border p-3">
-      <summary className="cursor-pointer text-xs font-medium [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
+    <details className="border-foreground/6 bg-background-card/30 rounded-lg border px-3.5 py-2">
+      <summary className="text-foreground cursor-pointer py-1 text-xs font-medium select-none [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
         Build a TypeScript plugin
       </summary>
       <div className="mt-3 space-y-3">

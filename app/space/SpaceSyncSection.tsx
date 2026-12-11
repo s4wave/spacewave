@@ -1,10 +1,5 @@
 import { useCallback, useState } from 'react'
-import {
-  LuCircleAlert,
-  LuGitMerge,
-  LuListOrdered,
-  LuMonitor,
-} from 'react-icons/lu'
+import { LuCircleAlert, LuMonitor } from 'react-icons/lu'
 
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -22,8 +17,7 @@ import {
 } from '@s4wave/sdk/session/session.pb.js'
 import { SessionContext, SpaceContext } from '@s4wave/web/contexts/contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useStateAtom } from '@s4wave/web/state/index.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -34,12 +28,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
+import {
+  SettingsBlock,
+  SettingsCard,
+  SettingsChoice,
+  SettingsChoices,
+  SettingsSection,
+} from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toaster.js'
 
 import { deviceName } from './device-name.js'
 import { SyncPeerList } from './SyncPeerList.js'
+import { useShowTechnicalDetails } from './technical-details.js'
 
 // TakeOver is the wording of one way to make this device the main device.
 interface TakeOver {
@@ -76,7 +76,8 @@ interface PendingSequencer {
 // working and edits combine, or One order, where Spacewave Cloud or a main
 // device puts every edit in order. It lists the other devices this device
 // syncs the Space with, and shows this device's sharing change while one
-// waits to be confirmed.
+// waits to be confirmed. The sequencer terms and peer IDs show in place while
+// the technical details choice is on.
 export function SpaceSyncSection() {
   const { spaceId, spaceSharingState } = SpaceContainerContext.useContext()
   const space = useResourceValue(SpaceContext.useContext())
@@ -87,11 +88,7 @@ export function SpaceSyncSection() {
     [session, spaceId],
   )
   const [takeOver, setTakeOver] = useState<TakeOver | null>(null)
-  const [showDetails, setShowDetails] = useStateAtom<boolean>(
-    null,
-    'showTechnicalDetails',
-    false,
-  )
+  const [showDetails] = useShowTechnicalDetails()
 
   const current =
     spaceSharingState?.sequencer ?? SpaceSequencer.SpaceSequencer_UNKNOWN
@@ -118,67 +115,66 @@ export function SpaceSyncSection() {
     choices.includes(SpaceSequencer.SpaceSequencer_THIS_DEVICE)
 
   return (
-    <div className="mt-2">
-      <h3 className="text-foreground-alt mb-1 text-xs select-none">
-        How edits sync
-      </h3>
-      <InfoCard>
-        <div className="space-y-2">
-          <SyncChoice
-            sequencer={sequencer}
-            choices={choices}
-            disabled={!canManage}
-            onChoose={(next) => void choose(next)}
-          />
-          <SyncStatus
-            state={spaceSharingState}
-            sequencer={sequencer}
-            switching={switching}
-            unordered={health?.unorderedCount ?? 0}
-          />
-          <ConfigChangeStatus
-            change={health?.configChange}
-            showDetails={showDetails}
-            onRetry={retryConfigChange}
-          />
-          {canTakeOver && (
-            <div className="flex flex-wrap gap-2">
-              <DashboardButton
-                icon={<LuMonitor className="size-3" />}
-                onClick={() => setTakeOver(MAKE_MAIN)}
-              >
-                Make this the main device
-              </DashboardButton>
-              <DashboardButton
-                icon={<LuCircleAlert className="size-3" />}
-                onClick={() => setTakeOver(MAIN_LOST)}
-              >
-                The main device is lost
-              </DashboardButton>
-            </div>
-          )}
-          {health && (
-            <SyncPeerList
+    <SettingsSection title="How edits sync">
+      <SettingsCard>
+        <SyncChoice
+          sequencer={sequencer}
+          choices={choices}
+          disabled={!canManage}
+          onChoose={(next) => void choose(next)}
+        />
+        <SettingsBlock>
+          <div className="space-y-2">
+            <SyncStatus
               state={spaceSharingState}
-              peers={health.syncPeers ?? []}
-              showDetails={showDetails}
+              sequencer={sequencer}
+              switching={switching}
+              unordered={health?.unorderedCount ?? 0}
             />
-          )}
-          <TechnicalDetails
-            merged={merged}
-            peerId={spaceSharingState.sequencerPeerId}
-            show={showDetails}
-            onToggle={() => setShowDetails(!showDetails)}
+            <ConfigChangeStatus
+              change={health?.configChange}
+              showDetails={showDetails}
+              onRetry={retryConfigChange}
+            />
+            {canTakeOver && (
+              <div className="flex flex-wrap gap-2">
+                <DashboardButton
+                  icon={<LuMonitor aria-hidden className="size-3.5" />}
+                  onClick={() => setTakeOver(MAKE_MAIN)}
+                >
+                  Make this the main device
+                </DashboardButton>
+                <DashboardButton
+                  icon={<LuCircleAlert aria-hidden className="size-3.5" />}
+                  onClick={() => setTakeOver(MAIN_LOST)}
+                >
+                  The main device is lost
+                </DashboardButton>
+              </div>
+            )}
+            {showDetails && (
+              <TechnicalDetails
+                merged={merged}
+                peerId={spaceSharingState.sequencerPeerId}
+              />
+            )}
+          </div>
+        </SettingsBlock>
+        {health && (
+          <SyncPeerList
+            state={spaceSharingState}
+            peers={health.syncPeers ?? []}
+            showDetails={showDetails}
           />
-        </div>
-      </InfoCard>
+        )}
+      </SettingsCard>
       <TakeOverDialog
         takeOver={takeOver}
         pending={switching}
         onCancel={() => setTakeOver(null)}
         onConfirm={() => void choose(SpaceSequencer.SpaceSequencer_THIS_DEVICE)}
       />
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -267,24 +263,22 @@ function SyncChoice({
       c === SpaceSequencer.SpaceSequencer_THIS_DEVICE,
   )
   return (
-    <div className="space-y-1.5" role="radiogroup" aria-label="How edits sync">
-      <RadioOption
+    <SettingsChoices label="How edits sync">
+      <SettingsChoice
         selected={merged}
         onSelect={() => onChoose(SpaceSequencer.SpaceSequencer_MERGE)}
         disabled={disabled || merged}
-        icon={<LuGitMerge className="size-3.5" />}
         label="Merge"
         description="Everyone keeps working and edits combine."
       />
-      <RadioOption
+      <SettingsChoice
         selected={!merged}
         onSelect={() => oneOrder && onChoose(oneOrder)}
         disabled={disabled || !merged || !oneOrder}
-        icon={<LuListOrdered className="size-3.5" />}
         label="One order"
         description={oneOrderDescription(merged ? oneOrder : sequencer)}
       />
-    </div>
+    </SettingsChoices>
   )
 }
 
@@ -325,43 +319,28 @@ function SyncStatus({
   )
 }
 
-// TechnicalDetails shows the sequencer terms behind the plain wording, behind
-// the global technical details toggle.
+// TechnicalDetails shows the sequencer terms behind the plain wording, while
+// the technical details choice is on.
 function TechnicalDetails({
   merged,
   peerId,
-  show,
-  onToggle,
 }: {
   merged: boolean
   peerId?: string
-  show: boolean
-  onToggle: () => void
 }) {
   return (
-    <>
-      <button
-        type="button"
-        className="text-foreground-alt hover:text-foreground text-xs transition-colors"
-        onClick={onToggle}
-      >
-        {show ? 'Hide technical details' : 'Show technical details'}
-      </button>
-      {show && (
-        <div className="space-y-1.5">
-          <p className="text-foreground-alt text-xs">
-            {merged
-              ? 'No sequencer is appointed. Each operation becomes stable once every device has acknowledged it.'
-              : 'The sequencer signs a position for each operation. Operations with a position are stable.'}
-          </p>
-          {peerId && (
-            <FactList>
-              <FactRow label="Sequencer peer ID" value={peerId} />
-            </FactList>
-          )}
-        </div>
+    <div className="space-y-1">
+      <p className="text-foreground-alt/60 text-xs leading-relaxed">
+        {merged
+          ? 'No sequencer is appointed. Each operation becomes stable once every device has acknowledged it.'
+          : 'The sequencer signs a position for each operation. Operations with a position are stable.'}
+      </p>
+      {peerId && (
+        <FactList>
+          <FactRow label="Sequencer peer ID" value={peerId} />
+        </FactList>
       )}
-    </>
+    </div>
   )
 }
 
@@ -385,26 +364,17 @@ function TakeOverDialog({
           <DialogDescription>{takeOver?.description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="ghost"
             onClick={onCancel}
             disabled={pending}
-            className="text-foreground-alt hover:text-foreground rounded-md px-4 py-2 text-sm transition-colors"
           >
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={pending}
-            className={cn(
-              'rounded-md border px-4 py-2 text-sm transition-all',
-              'border-brand/30 bg-brand/10 hover:bg-brand/20',
-              'disabled:cursor-not-allowed disabled:opacity-50',
-            )}
-          >
+          </Button>
+          <Button size="sm" onClick={onConfirm} disabled={pending}>
             {takeOver?.confirm}
-          </button>
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

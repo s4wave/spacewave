@@ -56,6 +56,10 @@ const SpaceMembersDebug = debugPage(
   () => import('@s4wave/app/debug/space-members/SpaceMembersDebug.js'),
   'SpaceMembersDebug',
 )
+const SpaceSettingsDebug = debugPage(
+  () => import('@s4wave/app/debug/space-settings/SpaceSettingsDebug.js'),
+  'SpaceSettingsDebug',
+)
 const KeybindingsDebug = debugPage(
   () => import('@s4wave/app/debug/keybindings/KeybindingsDebug.js'),
   'KeybindingsDebug',
@@ -213,6 +217,12 @@ const debugRouteEntries = [
     element: <SpaceMembersDebug />,
   },
   {
+    path: '/debug/ui/space-settings',
+    title: 'Space settings',
+    description: 'Review the Space settings lens in each state.',
+    element: <SpaceSettingsDebug />,
+  },
+  {
     path: '/debug/ui/session-settings',
     title: 'Session settings',
     description: 'Inspect account and session settings fixtures.',
@@ -221,7 +231,7 @@ const debugRouteEntries = [
   {
     path: '/debug/ui/loading',
     title: 'Loading states',
-    description: 'Review loading cards, progress, and spinners.',
+    description: 'Review each loading primitive in every state.',
     element: <LoadingDebug />,
   },
   {

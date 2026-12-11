@@ -149,30 +149,11 @@ describe('SharedObjectDetails', () => {
   }
 
   describe('Rendering', () => {
-    it('displays the object name, body type, and identifiers', () => {
+    it('displays the object name and body type', () => {
       renderWithContext(<SharedObjectDetails />)
       expect(screen.getByText('Untitled')).toBeDefined()
       expect(screen.getByText(/counter/)).toBeDefined()
-      selectLens('Settings')
-      expect(screen.getByTitle('test-object-id')).toBeDefined()
-      expect(screen.getByTitle('test-blockstore-id')).toBeDefined()
-      expect(screen.getByTitle('test-peer-id')).toBeDefined()
     })
-
-    it.each(['test-object-id', 'test-blockstore-id', 'test-peer-id'])(
-      'copies %s to the clipboard when clicked',
-      (id) => {
-        renderWithContext(<SharedObjectDetails />)
-        selectLens('Settings')
-        const field = screen
-          .getByTitle(id)
-          .closest('[data-fact]')
-          ?.querySelector('button')
-        expect(field).not.toBeNull()
-        fireEvent.click(field!)
-        expect(mockClipboard.writeText).toHaveBeenCalledWith(id)
-      },
-    )
 
     it('handles unknown body type', () => {
       const unknownTypeMeta: MountSharedObjectResponse = {
@@ -191,8 +172,6 @@ describe('SharedObjectDetails', () => {
       const emptyObj = createMockSharedObject(emptyMeta)
       renderWithContext(<SharedObjectDetails />, emptyObj)
       expect(screen.getByText(/unknown/)).toBeDefined()
-      selectLens('Settings')
-      expect(screen.getAllByText('Unknown')).toHaveLength(3)
     })
 
     it('starts rename mode when the title is double-clicked', () => {
@@ -249,10 +228,17 @@ describe('SharedObjectDetails', () => {
     })
 
     it('mounts the Settings lens only once selected', () => {
-      renderWithContext(<SharedObjectDetails />)
-      expect(screen.queryByTitle('test-object-id')).toBeNull()
+      renderWithContext(
+        <SharedObjectDetails settingsSection={<div>Space settings</div>} />,
+      )
+      expect(screen.queryByText('Space settings')).toBeNull()
       selectLens('Settings')
-      expect(screen.getByTitle('test-object-id')).toBeDefined()
+      expect(screen.getByText('Space settings')).toBeDefined()
+    })
+
+    it('has no Settings lens without settings', () => {
+      renderWithContext(<SharedObjectDetails />)
+      expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
     })
   })
 
@@ -277,25 +263,6 @@ describe('SharedObjectDetails', () => {
     })
   })
 
-  describe.each([
-    { label: 'Export', title: 'Export space', prop: 'onExportClick' },
-    { label: 'Delete…', title: 'Delete space', prop: 'onDeleteClick' },
-  ] as const)('$title row', ({ label, title, prop }) => {
-    it('is hidden without a handler', () => {
-      renderWithContext(<SharedObjectDetails />)
-      selectLens('Settings')
-      expect(screen.queryByText(title)).toBeNull()
-    })
-
-    it('calls its handler when pressed', () => {
-      const handler = vi.fn()
-      renderWithContext(<SharedObjectDetails {...{ [prop]: handler }} />)
-      selectLens('Settings')
-      fireEvent.click(screen.getByRole('button', { name: label }))
-      expect(handler).toHaveBeenCalledTimes(1)
-    })
-  })
-
   describe('Org Context', () => {
     it('renders org indicator in header when provided', () => {
       renderWithContext(
@@ -313,28 +280,6 @@ describe('SharedObjectDetails', () => {
     it('does not render org indicator when not provided', () => {
       renderWithContext(<SharedObjectDetails />)
       expect(screen.queryByText('Test Org')).toBeNull()
-    })
-
-    it('renders org info section in identifiers when provided', () => {
-      renderWithContext(
-        <SharedObjectDetails
-          orgInfoSection={
-            <div>
-              <span>My Organization</span>
-              <span>Owner</span>
-            </div>
-          }
-        />,
-      )
-      selectLens('Settings')
-      expect(screen.getByText('My Organization')).toBeDefined()
-      expect(screen.getByText('Owner')).toBeDefined()
-    })
-
-    it('does not render org info when not provided (personal space)', () => {
-      renderWithContext(<SharedObjectDetails />)
-      selectLens('Settings')
-      expect(screen.queryByText('Organization')).toBeNull()
     })
   })
 
@@ -355,17 +300,15 @@ describe('SharedObjectDetails', () => {
       expect(screen.getByText(/counter/)).toBeDefined()
     })
 
-    it('keeps the title and Data rows in a compact container', () => {
+    it('keeps the title and the settings in a compact container', () => {
       observedWidth = 240
       renderWithContext(
-        <SharedObjectDetails onExportClick={vi.fn()} onDeleteClick={vi.fn()} />,
+        <SharedObjectDetails settingsSection={<div>Space settings</div>} />,
       )
       expect(screen.getByText('Untitled')).toBeDefined()
       expect(screen.queryByText(/counter/)).toBeNull()
       selectLens('Settings')
-      expect(screen.getByText('Export space')).toBeDefined()
-      expect(screen.getByText('Delete space')).toBeDefined()
-      expect(screen.getByTitle('test-object-id')).toBeDefined()
+      expect(screen.getByText('Space settings')).toBeDefined()
     })
   })
 })
