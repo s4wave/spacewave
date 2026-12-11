@@ -59,6 +59,7 @@ module = [
     "rpcstream.rpcstream_pb2",
     "sdk.command.command_pb2",
     "sdk.plugin.approval.approval_pb2",
+    "sdk.provider.spacewave.spacewave_pb2",
     "sdk.root.root_pb2",
     "sdk.secret.secret_pb2",
     "sdk.session.session_pb2",
