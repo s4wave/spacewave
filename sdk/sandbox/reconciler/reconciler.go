@@ -7,6 +7,7 @@ package s4wave_sandbox_reconciler
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,10 +17,12 @@ import (
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_display "github.com/s4wave/spacewave/sdk/display"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	"github.com/sirupsen/logrus"
@@ -434,13 +437,27 @@ func (r *Reconciler) attachDisplay(
 	// capability ID so stop/boot and restore preserve the linked Display object.
 	capID := "sandbox-display-" + sanitizeSandboxRuntimeID(objKey, 0)
 	r.virtualSessions.Register(capID, sess.DisplaySession)
-	ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.virtualSessions, capID)
+	protocolID, ctrlRelease, err := startVirtualDisplayController(ctx, r.le, r.b, r.virtualSessions, capID)
 	if err != nil {
 		r.virtualSessions.Unregister(capID)
 		r.le.WithError(err).WithField("sandbox", objKey).Warn("start virtual display controller failed")
 		return "", "", nil, sess.CloseAttachment
 	}
+
+	// Publish the display capability on the hosting Device object so viewers
+	// resolve its control protocol and availability.
+	deviceKey := r.currentDeviceKey()
+	displayName := strings.TrimSpace(name)
+	if displayName == "" {
+		displayName = objKey
+	}
+	if deviceKey != "" && protocolID != "" {
+		r.publishDeviceDisplayCapability(ctx, deviceKey, capID, displayName+" Display", protocolID)
+	}
 	release := func() {
+		if deviceKey != "" {
+			r.unpublishDeviceDisplayCapability(context.WithoutCancel(ctx), deviceKey, capID)
+		}
 		if ctrlRelease != nil {
 			ctrlRelease()
 		}
@@ -450,6 +467,98 @@ func (r *Reconciler) attachDisplay(
 	// Publish a linked spacewave/display World object for SandboxViewer.
 	displayObjKey := r.ensureDisplayObject(ctx, objKey, name, capID)
 	return capID, displayObjKey, release, sess.CloseAttachment
+}
+
+// publishDeviceDisplayCapability publishes a selectable display capability on
+// the hosting Device object so DisplayResource viewers can connect.
+func (r *Reconciler) publishDeviceDisplayCapability(
+	ctx context.Context,
+	deviceKey, capID, label, protocolID string,
+) {
+	// Construct the selectable DeviceCapability entry for this virtual display.
+	cap := &s4wave_device.DeviceCapability{
+		Id:    capID,
+		Kind:  s4wave_device.DeviceCapabilityKindDisplay,
+		Label: label,
+		State: s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_AVAILABLE,
+		Link:  &s4wave_device.DeviceCapabilityLink{ProtocolId: protocolID},
+		Policy: &s4wave_device.DeviceCapabilityPolicy{
+			LocalPolicyRef: capID,
+			LocalState:     s4wave_device.DeviceCapabilityLocalState_DEVICE_CAPABILITY_LOCAL_STATE_ENABLED,
+			GrantState:     s4wave_device.DeviceCapabilityGrantState_DEVICE_CAPABILITY_GRANT_STATE_ALLOWED,
+		},
+	}
+	r.updateDeviceDisplayCapability(ctx, deviceKey, capID, cap)
+}
+
+// unpublishDeviceDisplayCapability removes a sandbox display capability from
+// the hosting Device object when the sandbox stops.
+func (r *Reconciler) unpublishDeviceDisplayCapability(ctx context.Context, deviceKey, capID string) {
+	r.updateDeviceDisplayCapability(ctx, deviceKey, capID, nil)
+}
+
+// updateDeviceDisplayCapability upserts or removes capID in the hosting
+// Device object's Capabilities list. Non-Flowgraph capability IDs are
+// preserved across Flowgraph reconciliation passes.
+func (r *Reconciler) updateDeviceDisplayCapability(
+	ctx context.Context,
+	deviceKey, capID string,
+	replacement *s4wave_device.DeviceCapability,
+) {
+	// Open a write transaction and load the hosting Device object.
+	tx, err := r.engine.NewTransaction(ctx, true)
+	if err != nil {
+		r.le.WithError(err).WithField("device", deviceKey).Warn("open tx for device display capability failed")
+		return
+	}
+	defer tx.Discard()
+	obj, exists, err := tx.GetObject(ctx, deviceKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil || !exists {
+		if err != nil {
+			r.le.WithError(err).WithField("device", deviceKey).Warn("load device for display capability failed")
+		}
+		return
+	}
+
+	// Read the current Device state and compute the updated Capabilities list.
+	var current *s4wave_device.Device
+	if _, _, err := world.AccessObjectState(ctx, obj, false, func(cursor *block.Cursor) error {
+		var decErr error
+		current, decErr = block.UnmarshalBlock[s4wave_device.Device](ctx, cursor)
+		return decErr
+	}); err != nil {
+		r.le.WithError(err).WithField("device", deviceKey).Warn("decode device for display capability failed")
+		return
+	}
+	nextCaps := slices.DeleteFunc(slices.Clone(current.GetCapabilities()), func(c *s4wave_device.DeviceCapability) bool {
+		return c.GetId() == capID
+	})
+	if replacement != nil {
+		nextCaps = append(nextCaps, replacement)
+	}
+	if slices.EqualFunc(nextCaps, current.GetCapabilities(), (*s4wave_device.DeviceCapability).EqualVT) {
+		return
+	}
+
+	// Write the updated Device block and commit the transaction.
+	next := current.CloneVT()
+	next.Capabilities = nextCaps
+	next.UpdatedAt = timestamp.New(time.Now().UTC())
+	if err := next.Validate(); err != nil {
+		r.le.WithError(err).WithField("device", deviceKey).Warn("validate device display capability failed")
+		return
+	}
+	if _, _, err := world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+		cursor.SetBlock(next, true)
+		return nil
+	}); err != nil {
+		r.le.WithError(err).WithField("device", deviceKey).Warn("write device display capability failed")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		r.le.WithError(err).WithField("device", deviceKey).Warn("commit device display capability failed")
+	}
 }
 
 // ensureDisplayObject creates the linked spacewave/display World object when absent.

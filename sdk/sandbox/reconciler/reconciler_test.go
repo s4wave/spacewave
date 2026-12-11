@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/display"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/block"
@@ -18,6 +19,7 @@ import (
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_display "github.com/s4wave/spacewave/sdk/display"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	"github.com/sirupsen/logrus"
@@ -178,6 +180,44 @@ func TestReconcilerLifecycle(t *testing.T) {
 	reconciler.displayAttachTimeout = 2 * time.Second
 	t.Cleanup(func() { reconciler.Close(context.Background()) })
 
+	// Seed a hosting Device object so virtual display capability publication is exercised.
+	deviceKey := "device/thumper"
+	readDevice := func() *s4wave_device.Device {
+		t.Helper()
+		obj, ok, err := tb.WorldState.GetObject(ctx, deviceKey)
+		if err != nil || !ok {
+			t.Fatalf("GetObject(%s): ok=%v err=%v", deviceKey, ok, err)
+		}
+		defer world.ReleaseObjectState(obj)
+		var dev *s4wave_device.Device
+		if _, _, err := world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+			var decErr error
+			dev, decErr = block.UnmarshalBlock[s4wave_device.Device](ctx, bcs)
+			return decErr
+		}); err != nil {
+			t.Fatalf("UnmarshalBlock(%s): %v", deviceKey, err)
+		}
+		return dev
+	}
+	if err := world.ExecTransaction(ctx, tb.Engine, true, func(txCtx context.Context, tx world.WorldState) error {
+		dev := &s4wave_device.Device{
+			Label:  "thumper",
+			PeerId: "12D3KooWQHSBXHA9fbDSScZ7raBvoSC9Xj6LFFayKGrhdE2Jih9d",
+		}
+		obj, err := tx.CreateObject(txCtx, deviceKey, nil)
+		defer world.ReleaseObjectState(obj)
+		if err != nil {
+			return err
+		}
+		_, _, err = world.AccessObjectState(txCtx, obj, true, func(cursor *block.Cursor) error {
+			cursor.SetBlock(dev, true)
+			return nil
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed device: %v", err)
+	}
+
 	// Create a GUI KVM spacewave/sandbox object and request BOOTING.
 	objKey := "sandbox/kvm-desktop-1"
 	spec := &forge_sandbox.SandboxSpec{
@@ -245,6 +285,20 @@ func TestReconcilerLifecycle(t *testing.T) {
 	if _, registered := vreg.Lookup(disp.GetCapabilityId()); !registered {
 		t.Fatalf("SessionRegistry missing capability %q", disp.GetCapabilityId())
 	}
+	dev := readDevice()
+	var foundCap *s4wave_device.DeviceCapability
+	for _, cap := range dev.GetCapabilities() {
+		if cap.GetId() == disp.GetCapabilityId() && cap.GetKind() == s4wave_device.DeviceCapabilityKindDisplay {
+			foundCap = cap
+			break
+		}
+	}
+	if foundCap == nil || !s4wave_device.DeviceCapabilityIsSelectable(foundCap) {
+		t.Fatalf("Device missing selectable display capability %q: %+v", disp.GetCapabilityId(), dev.GetCapabilities())
+	}
+	if got, want := foundCap.GetLink().GetProtocolId(), string(display.ControlProtocolID(disp.GetCapabilityId())); got != want {
+		t.Fatalf("Device display protocol_id = %q, want %q", got, want)
+	}
 
 	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded.
 	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING, "", false, now.Add(time.Second)))
@@ -277,5 +331,11 @@ func TestReconcilerLifecycle(t *testing.T) {
 	sb = readSandbox()
 	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT {
 		t.Fatalf("observed state = %s, want DORMANT", sb.GetObservedState())
+	}
+	dev = readDevice()
+	for _, cap := range dev.GetCapabilities() {
+		if cap.GetId() == disp.GetCapabilityId() {
+			t.Fatalf("Device still publishes display capability %q after stop", disp.GetCapabilityId())
+		}
 	}
 }

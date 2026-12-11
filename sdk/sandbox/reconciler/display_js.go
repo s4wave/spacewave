@@ -17,6 +17,6 @@ func startVirtualDisplayController(
 	_ bus.Bus,
 	_ *display_virtual.SessionRegistry,
 	_ string,
-) (func(), error) {
-	return func() {}, nil
+) (string, func(), error) {
+	return "", func() {}, nil
 }
