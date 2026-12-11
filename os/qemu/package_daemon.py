@@ -34,14 +34,23 @@ def entry(
     return info
 
 
-def package_daemon(spacewave: Path, certificates: Path, output: Path) -> None:
-    """Stream the binary, the bundle and the mountpoints into a new archive."""
+def package_daemon(
+    spacewave: Path,
+    certificates: Path,
+    output: Path,
+    guestbridge: Path | None = None,
+) -> None:
+    """Stream the binary, optional GuestBridge, CA bundle and mountpoints into a new archive."""
     require_static(spacewave)
+    files = [
+        ("usr/bin/spacewave", spacewave, 0o755),
+        ("etc/ssl/certs/ca-certificates.crt", certificates, 0o644),
+    ]
+    if guestbridge is not None:
+        require_static(guestbridge)
+        files.append(("usr/bin/spacewave-guestbridge", guestbridge, 0o755))
     with tarfile.open(output, "x") as archive:
-        for name, source, mode in [
-            ("usr/bin/spacewave", spacewave, 0o755),
-            ("etc/ssl/certs/ca-certificates.crt", certificates, 0o644),
-        ]:
+        for name, source, mode in files:
             with source.open("rb") as content:
                 archive.addfile(entry(name, mode, size=source.stat().st_size), content)
         hosts = b"127.0.0.1 localhost\n"
@@ -57,8 +66,19 @@ def main() -> None:
     parser.add_argument("spacewave", type=Path)
     parser.add_argument("certificates", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--guestbridge",
+        type=Path,
+        default=None,
+        help="optional static spacewave-guestbridge binary to install at /usr/bin/spacewave-guestbridge",
+    )
     arguments = parser.parse_args()
-    package_daemon(arguments.spacewave, arguments.certificates, arguments.output)
+    package_daemon(
+        arguments.spacewave,
+        arguments.certificates,
+        arguments.output,
+        guestbridge=arguments.guestbridge,
+    )
 
 
 if __name__ == "__main__":

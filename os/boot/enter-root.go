@@ -40,9 +40,14 @@ func EnterConsole(root string) error {
 // Guest paths of the daemon's state directory and of the card's grant are both
 // bound by RunConsole over mountpoints the image provides.
 const (
-	daemonPath      = "/usr/bin/spacewave"
+	// daemonPath is the signed image's spacewave daemon binary path.
+	daemonPath = "/usr/bin/spacewave"
+	// daemonStatePath is the bound daemon state directory inside the guest.
 	daemonStatePath = "/var/lib/spacewave"
+	// daemonGrantPath is the read-only bootstrap grant file inside the guest.
 	daemonGrantPath = "/etc/spacewave/grant"
+	// guestBridgePath is the signed image's GuestBridge vsock server binary path.
+	guestBridgePath = "/usr/bin/spacewave-guestbridge"
 )
 
 // EnterDaemon replaces an independent bootstrap child with the image's daemon.
@@ -63,5 +68,22 @@ func EnterDaemon(root string, grant bool) error {
 	}
 	return unix.Exec(daemonPath, args, []string{
 		"PATH=/bin:/usr/bin", "HOME=" + daemonStatePath, "TMPDIR=/tmp",
+	})
+}
+
+// EnterGuestBridge replaces an independent bootstrap child with the image's
+// GuestBridge starpc daemon listening on virtio-vsock inside the served root.
+func EnterGuestBridge(root string) error {
+	// Cross into FUSE only from the independently execed bootstrap address space.
+	if err := unix.Chroot(root); err != nil {
+		return err
+	}
+	if err := unix.Chdir("/data"); err != nil {
+		return err
+	}
+
+	// Keep bootstrap paths and backing stores out of the GuestBridge environment.
+	return unix.Exec(guestBridgePath, []string{guestBridgePath}, []string{
+		"PATH=/bin:/usr/bin:/usr/lib/git-core", "HOME=/data", "TMPDIR=/tmp", "TERM=vt100",
 	})
 }
