@@ -12,6 +12,7 @@ import (
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/hash"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/sirupsen/logrus"
 )
 
 // TestBuildGenesisSOState checks that a new shared object's state is valid,
@@ -367,4 +368,224 @@ func advanceTestCheckpoint(t *testing.T, state *SOState, priv crypto.PrivKey) {
 	if err := state.AdoptCheckpoint(mockSharedObjectID, next); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestPendingByteLimitsPerAuthor checks that one author may fill pending
+// operations up to MaxPeerPendingBytes exactly, that one byte more is refused
+// with ErrPendingOperationsLimit while another author can still write, and
+// that adopting a checkpoint resets the author's pending budget.
+func TestPendingByteLimitsPerAuthor(t *testing.T) {
+	// Fill author 0 to just below MaxPeerPendingBytes.
+	peers := createMockPeers(t, 2)
+	keys := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers)
+	const tailRoom = 64 << 10
+	nonce0, prev0 := fillAuthorPendingBytes(t, state, keys[0], 0, nil, MaxPeerPendingBytes-tailRoom)
+
+	// One byte past MaxPeerPendingBytes is refused without mutating state.
+	over := buildSizedTestOp(t, state, keys[0], nonce0+1, prev0, tailRoom+1)
+	beforeOps := len(state.GetOps())
+	if added, err := state.AddOperation(mockSharedObjectID, over); !errors.Is(err, ErrPendingOperationsLimit) || added {
+		t.Fatalf("one byte over author cap: added %v, err %v; want ErrPendingOperationsLimit", added, err)
+	}
+	if len(state.GetOps()) != beforeOps {
+		t.Fatalf("refused operation mutated Ops: got %d, want %d", len(state.GetOps()), beforeOps)
+	}
+
+	// Exact MaxPeerPendingBytes is accepted and validates.
+	exact := buildSizedTestOp(t, state, keys[0], nonce0+1, prev0, tailRoom)
+	if added, err := state.AddOperation(mockSharedObjectID, exact); err != nil || !added {
+		t.Fatalf("exact author cap: added %v, err %v; want added=true, nil", added, err)
+	}
+	if err := state.Validate(mockSharedObjectID); err != nil {
+		t.Fatalf("Validate at exact author cap: %v", err)
+	}
+	if err := NewSOOperationVerifier(mockSharedObjectID).Validate(state); err != nil {
+		t.Fatalf("verifier Validate at exact author cap: %v", err)
+	}
+
+	// Re-adding an already-held op stays idempotent even at the cap.
+	if added, err := state.AddOperation(mockSharedObjectID, exact); err != nil || added {
+		t.Fatalf("re-adding held op at author cap: added %v, err %v; want false, nil", added, err)
+	}
+
+	// Any further operation from author 0 is refused, while author 1 can write.
+	extra0 := buildSizedTestOp(t, state, keys[0], nonce0+2, exact.Hash(), 1024)
+	if _, err := state.AddOperation(mockSharedObjectID, extra0); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("extra op at author cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+	writeTestOp(t, state, keys[1], "other author still has room")
+
+	// Validate also refuses a state whose Ops exceed MaxPeerPendingBytes.
+	invalid := state.CloneVT()
+	invalid.Ops = insertOpSorted(invalid.Ops, extra0)
+	if err := invalid.Validate(mockSharedObjectID); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("Validate over author cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+	if err := NewSOOperationVerifier(mockSharedObjectID).Validate(invalid); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("verifier Validate over author cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+
+	// Adopting a checkpoint covering the held ops resets the budget.
+	advanceTestCheckpoint(t, state, keys[0])
+	if len(state.GetOps()) != 0 {
+		t.Fatalf("checkpoint left %d ops; want 0", len(state.GetOps()))
+	}
+	if added, err := state.AddOperation(mockSharedObjectID, extra0); err != nil || !added {
+		t.Fatalf("post-checkpoint op: added %v, err %v; want true, nil", added, err)
+	}
+}
+
+// TestPendingByteLimitsTotal checks that total pending operations across
+// authors are capped at MaxPendingBytes, accepting the exact boundary,
+// refusing one byte over even for a fresh author, rejecting oversize states
+// during Validate, and resetting after a checkpoint.
+func TestPendingByteLimitsTotal(t *testing.T) {
+	// Fill three authors to MaxPeerPendingBytes and a fourth just shy of it,
+	// leaving tailRoom before MaxPendingBytes for a fifth author with 0 bytes.
+	peers := createMockPeers(t, 5)
+	keys := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers)
+	const tailRoom = 64 << 10
+	for i := range 3 {
+		fillAuthorPendingBytes(t, state, keys[i], 0, nil, MaxPeerPendingBytes)
+	}
+	fillAuthorPendingBytes(t, state, keys[3], 0, nil, MaxPeerPendingBytes-tailRoom)
+
+	// Author 4 has zero pending bytes, yet one byte past MaxPendingBytes fails.
+	over := buildSizedTestOp(t, state, keys[4], 1, nil, tailRoom+1)
+	if added, err := state.AddOperation(mockSharedObjectID, over); !errors.Is(err, ErrPendingOperationsLimit) || added {
+		t.Fatalf("one byte over total cap: added %v, err %v; want ErrPendingOperationsLimit", added, err)
+	}
+
+	// Reaching MaxPendingBytes exactly succeeds and validates.
+	exact := buildSizedTestOp(t, state, keys[4], 1, nil, tailRoom)
+	if added, err := state.AddOperation(mockSharedObjectID, exact); err != nil || !added {
+		t.Fatalf("exact total cap: added %v, err %v; want added=true, nil", added, err)
+	}
+	if err := state.Validate(mockSharedObjectID); err != nil {
+		t.Fatalf("Validate at exact total cap: %v", err)
+	}
+	if err := NewSOOperationVerifier(mockSharedObjectID).Validate(state); err != nil {
+		t.Fatalf("verifier Validate at exact total cap: %v", err)
+	}
+
+	// Any further operation from author 4 is refused by the total cap.
+	extra := buildSizedTestOp(t, state, keys[4], 2, exact.Hash(), 1024)
+	if _, err := state.AddOperation(mockSharedObjectID, extra); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("extra op at total cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+
+	// Validate also refuses a state whose total pending bytes exceed the cap.
+	invalid := state.CloneVT()
+	invalid.Ops = insertOpSorted(invalid.Ops, extra)
+	if err := invalid.Validate(mockSharedObjectID); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("Validate over total cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+	if err := NewSOOperationVerifier(mockSharedObjectID).Validate(invalid); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("verifier Validate over total cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+
+	// Adopting a checkpoint resets the total pending budget.
+	advanceTestCheckpoint(t, state, keys[0])
+	if len(state.GetOps()) != 0 {
+		t.Fatalf("checkpoint left %d ops; want 0", len(state.GetOps()))
+	}
+	if added, err := state.AddOperation(mockSharedObjectID, extra); err != nil || !added {
+		t.Fatalf("post-checkpoint op: added %v, err %v; want true, nil", added, err)
+	}
+}
+
+// TestAddLocalOperationPendingByteLimit checks that SOHost.AddLocalOperation
+// refuses a local write that would exceed MaxPeerPendingBytes with
+// ErrPendingOperationsLimit without modifying the stored state, and accepts
+// writes again after a checkpoint.
+func TestAddLocalOperationPendingByteLimit(t *testing.T) {
+	// Fill author 0 to MaxPeerPendingBytes and mount the state in a host.
+	peers := createMockPeers(t, 2)
+	keys := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers)
+	fillAuthorPendingBytes(t, state, keys[0], 0, nil, MaxPeerPendingBytes)
+	host, current := newTestSOHost(t.Context(), state)
+	le := logrus.New().WithField("test", t.Name())
+
+	// Author 0's local write is refused with ErrPendingOperationsLimit.
+	beforeOps := len((*current).GetOps())
+	if _, _, err := host.AddLocalOperation(t.Context(), le, testStepFactorySet(), keys[0], []byte("blocked")); !errors.Is(err, ErrPendingOperationsLimit) {
+		t.Fatalf("AddLocalOperation over author cap: err %v; want ErrPendingOperationsLimit", err)
+	}
+	if len((*current).GetOps()) != beforeOps {
+		t.Fatalf("refused local write mutated stored Ops: got %d, want %d", len((*current).GetOps()), beforeOps)
+	}
+
+	// After a checkpoint drops the held ops, local writes succeed again.
+	advanceTestCheckpoint(t, *current, keys[0])
+	if _, _, err := host.AddLocalOperation(t.Context(), le, testStepFactorySet(), keys[0], []byte("after checkpoint")); err != nil {
+		t.Fatalf("AddLocalOperation after checkpoint: %v", err)
+	}
+}
+
+// fillAuthorPendingBytes appends signed operations by priv to state whose
+// encoded SizeVT sums to exact targetBytes, returning the last nonce and hash.
+func fillAuthorPendingBytes(t *testing.T, state *SOState, priv crypto.PrivKey, startNonce uint64, prevHash []byte, targetBytes int) (uint64, []byte) {
+	// Fill in chunks well below MaxInnerDataSize, leaving room for a final exact op.
+	t.Helper()
+	const chunkBytes = 512 << 10
+	const minOpBytes = 1024
+	nonce := startNonce
+	prev := prevHash
+	remaining := targetBytes
+	for remaining > 0 {
+		want := remaining
+		if remaining > chunkBytes+minOpBytes {
+			want = chunkBytes
+		} else if remaining > chunkBytes {
+			want = remaining - minOpBytes
+		}
+		nonce++
+		op := buildSizedTestOp(t, state, priv, nonce, prev, want)
+		if added, err := state.AddOperation(mockSharedObjectID, op); err != nil || !added {
+			t.Fatalf("fillAuthorPendingBytes nonce %d (size %d, remaining %d): added %v, err %v", nonce, op.SizeVT(), remaining, added, err)
+		}
+		prev = op.Hash()
+		remaining -= op.SizeVT()
+	}
+	return nonce, prev
+}
+
+// buildSizedTestOp signs an operation by priv at nonce/prevHash whose encoded
+// SizeVT equals targetBytes.
+func buildSizedTestOp(t *testing.T, state *SOState, priv crypto.PrivKey, nonce uint64, prevHash []byte, targetBytes int) *SOOperation {
+	// Adjust the OpData payload length until the encoded SOOperation matches targetBytes.
+	t.Helper()
+	link := &SOOperationLink{
+		Nonce:      nonce,
+		PrevOpHash: prevHash,
+		ConfigHash: state.GetConfig().GetConfigChainHash(),
+		KeyEpoch:   state.CurrentKeyEpoch().GetEpoch(),
+	}
+	localID := NewSOOperationLocalID()
+	dataLen := max(targetBytes-512, 0)
+	for range 4 {
+		op, err := BuildSOOperation(mockSharedObjectID, priv, make([]byte, dataLen), link, localID)
+		if err != nil {
+			t.Fatalf("BuildSOOperation(dataLen=%d): %v", dataLen, err)
+		}
+		diff := targetBytes - op.SizeVT()
+		if diff == 0 {
+			return op
+		}
+		dataLen += diff
+	}
+	t.Fatalf("failed to construct operation of exact size %d bytes", targetBytes)
+	return nil
+}
+
+// insertOpSorted returns ops with op inserted in strict hash order.
+func insertOpSorted(ops []*SOOperation, op *SOOperation) []*SOOperation {
+	h := op.Hash()
+	i, _ := slices.BinarySearchFunc(ops, h, func(a *SOOperation, b []byte) int {
+		return bytes.Compare(a.Hash(), b)
+	})
+	return slices.Insert(slices.Clone(ops), i, op)
 }

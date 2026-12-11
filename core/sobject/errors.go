@@ -81,6 +81,11 @@ var (
 	// ErrMaxCountExceeded is returned if a count limit is exceeded.
 	ErrMaxCountExceeded = errors.New("maximum count exceeded")
 
+	// ErrPendingOperationsLimit is returned when pending operations above the
+	// checkpoint exceed MaxPendingBytes overall or MaxPeerPendingBytes for one
+	// author, matching Cloud's pending_operations_limit refusal.
+	ErrPendingOperationsLimit = errors.New("pending_operations_limit: shared object is waiting for a checkpoint before adding more changes")
+
 	// ErrRejectedOp is returned if the op was rejected.
 	ErrRejectedOp = errors.New("rejected op")
 

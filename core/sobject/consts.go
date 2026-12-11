@@ -16,6 +16,14 @@ const (
 	// MaxOperations is the maximum number of operations above the checkpoint.
 	MaxOperations = 65536
 
+	// MaxPendingBytes bounds the total encoded bytes of pending operations
+	// above the checkpoint for one shared object, matching Spacewave Cloud.
+	MaxPendingBytes = 16 << 20
+
+	// MaxPeerPendingBytes bounds the encoded bytes of pending operations above
+	// the checkpoint for one author, matching Spacewave Cloud.
+	MaxPeerPendingBytes = MaxPendingBytes / 4
+
 	// MaxCheckpointBytes is the one size limit of a checkpoint: Verify refuses
 	// a checkpoint whose encoding, signatures or commit included, exceeds it,
 	// and CoSign refuses to sign one, so every checkpoint a writer builds also
