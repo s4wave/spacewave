@@ -24,7 +24,7 @@ const tileTone: Record<LoadingState, string> = {
 function LoadingCardProgress({ view }: { view: LoadingView }) {
   if (view.progress !== undefined || view.progressIndeterminate) {
     return (
-      <div className="mt-2.5">
+      <div className="mt-3">
         <ProgressBar
           value={view.progress === undefined ? undefined : view.progress * 100}
           indeterminate={view.progressIndeterminate}
@@ -36,10 +36,10 @@ function LoadingCardProgress({ view }: { view: LoadingView }) {
   if (!view.rate) return null
 
   return (
-    <div className="mt-2 grid grid-cols-2 gap-2">
-      <RatePill label="Up" value={view.rate.up ?? '0 B/s'} />
-      <RatePill label="Down" value={view.rate.down ?? '0 B/s'} />
-    </div>
+    <dl className="mt-3 grid max-w-64 grid-cols-2 gap-4">
+      <RateFact label="Upload" value={view.rate.up ?? '0 B/s'} />
+      <RateFact label="Download" value={view.rate.down ?? '0 B/s'} />
+    </dl>
   )
 }
 
@@ -48,7 +48,7 @@ function LoadingCardActions({ view }: { view: LoadingView }) {
   if (!view.onRetry && !view.onCancel) return null
 
   return (
-    <div className="mt-2 flex gap-2">
+    <div className="mt-3 flex gap-2">
       {view.onRetry ? (
         <Button
           type="button"
@@ -68,15 +68,17 @@ function LoadingCardActions({ view }: { view: LoadingView }) {
   )
 }
 
-// LoadingCard is the primary loading surface. The glass card has a size-8 icon
-// box, title, detail, optional progress, rate pills, last-activity footer,
-// error box, and retry / cancel buttons. The four states are loading / active /
-// synced / error.
+// LoadingCard is the primary loading surface: a solid level-1 card, padded as
+// every dashboard and settings card, with a size-8 icon box beside the title,
+// one detail line, then optional progress or transfer rates, the last
+// activity, the error, and retry / cancel buttons. Everything under the title
+// is 12px type on the card itself, with no box inside the card. The four
+// states are loading / active / synced / error.
 export function LoadingCard({ view, className }: LoadingCardProps) {
   return (
     <div
       className={cn(
-        'border-foreground/6 bg-background-card/30 rounded-lg border p-3',
+        'border-foreground/6 bg-background-card/30 rounded-lg border p-3.5',
         className,
       )}
     >
@@ -90,7 +92,7 @@ export function LoadingCard({ view, className }: LoadingCardProps) {
           <LoadingCardIcon state={view.state} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-foreground text-sm font-semibold tracking-tight">
+          <div className="text-foreground text-sm leading-5 font-medium">
             {view.title}
           </div>
           {view.detail ? (
@@ -100,12 +102,12 @@ export function LoadingCard({ view, className }: LoadingCardProps) {
           ) : null}
           <LoadingCardProgress view={view} />
           {view.lastActivity ? (
-            <div className="text-foreground-alt/40 micro-label mt-2">
+            <div className="text-foreground-alt/60 mt-2 text-xs">
               {view.lastActivity}
             </div>
           ) : null}
           {view.error ? (
-            <div className="bg-destructive/5 border-destructive/15 text-destructive micro-label mt-2 rounded-md border px-2 py-1 leading-relaxed">
+            <div className="text-destructive mt-2 text-xs leading-relaxed break-words">
               {view.error}
             </div>
           ) : null}
@@ -134,15 +136,15 @@ function LoadingCardIcon({ state }: { state: LoadingState }) {
   return <Spinner size="md" />
 }
 
-function RatePill({ label, value }: { label: string; value: string }) {
+// RateFact is one transfer rate: a muted 12px label over its value, set in
+// tabular numerals so the rate does not jitter as it updates.
+function RateFact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-foreground/6 bg-foreground/5 rounded-md border px-2 py-1">
-      <div className="text-foreground-alt/50 micro-fine font-medium tracking-widest uppercase">
-        {label}
-      </div>
-      <div className="text-foreground text-xs font-semibold tabular-nums">
+    <div className="min-w-0">
+      <dt className="text-foreground-alt text-xs">{label}</dt>
+      <dd className="text-foreground truncate text-xs font-medium tabular-nums">
         {value}
-      </div>
+      </dd>
     </div>
   )
 }

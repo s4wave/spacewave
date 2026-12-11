@@ -805,19 +805,23 @@ Before and instead of its object, a viewer draws `ViewerStatus` from
 `web/object/ViewerStatus.tsx` under its bar, in one of three states. Waiting
 names what it reads, as in "Loading the notebook", over skeleton rows in a
 `FactList`, so their label column is the one the viewer's facts take at the
-same width. Failed is a notice row: a destructive mark, a sentence saying what
-failed, and Retry only when reading again can succeed; a record of the wrong
-kind or a query's own error offers none. A failure takes the body only when
-nothing arrived; otherwise its notice sits above what did. Empty is one muted
-row of a mark and a sentence that, where one exists, names the press that
-fills it. Every row sizes by the pane, never the window. The bar keeps its icon
-and title throughout. Each press shows in the states where it can succeed: a
-press on the record once the record is drawn, and a standing press, such as
-Refresh or Query Editor, in every state. `resourceStatus` maps a viewer's
-resources to failed with the failed one's retry, or to waiting while one is
-read with nothing arrived; a resource read again keeps its value. The states
-are in `web/object/ViewerStatus.tla`, and `/debug/ui/viewer-status/:state`
-shows each (`waiting`, `failed`, `final`, `long`, `empty`).
+same width. A skeleton bar keeps a fact's length in a pane of any width, the
+rows carry no dividers, as fact rows carry none, and each row is fainter than
+the one above. A body that is not facts, such as a note's prose, passes
+`rows={0}` and shows the line alone. Failed is a notice row: a destructive
+mark, a sentence saying what failed, and Retry only when reading again can
+succeed; a record of the wrong kind or a query's own error offers none. A
+failure takes the body only when nothing arrived; otherwise its notice sits
+above what did. Empty is one muted row of a mark and a sentence that, where one
+exists, names the press that fills it. Every row sizes by the pane, never the
+window. The bar keeps its icon and title throughout. Each press shows in the
+states where it can succeed: a press on the record once the record is drawn,
+and a standing press, such as Refresh or Query Editor, in every state.
+`resourceStatus` maps a viewer's resources to failed with the failed one's
+retry, or to waiting while one is read with nothing arrived; a resource read
+again keeps its value. The states are in `web/object/ViewerStatus.tla`, and
+`/debug/ui/viewer-status/:state` shows each (`waiting`, `failed`, `final`,
+`long`, `empty`).
 
 ### Focused Pages
 
@@ -916,6 +920,30 @@ chips, floating bars, and compact overlays.
 - Use for identifiers, settings summaries, status groups, and non-interactive
   details.
 - Do not wrap a component that already renders its own bordered card.
+
+### Settings Section
+
+**`settings-section`** is one titled group on a settings page or Inspector
+lens, from `web/ui/SettingsSection.tsx`. A settings page is one flat column of
+these, `space-y-6` apart, and nothing else: no card holds another.
+
+- `SettingsSection`: a 12px medium heading, an optional action at its right,
+  over its content. The heading says what the section decides in the reader's
+  words ("How edits sync", "Who controls the Space").
+- `SettingsCard`: the level-1 card for a section's rows, divided by hairlines.
+- `SettingsRow`: a title over one muted line that truncates, with its action
+  in a fixed `w-24` slot so stacked actions line up. Keep the line under
+  about 30 characters so it reads whole in a narrow Inspector.
+- `SettingsBlock`: a free-form row, padded as a row, for sentences, a field
+  or a `FactList`.
+- `SettingsChoices` and `SettingsChoice`: a radio group as rows of a mark, the
+  answer and what it means. The selected answer stays at full strength when
+  it cannot change, so a reader without permission still reads the value;
+  only an answer that cannot be chosen dims.
+- One page has one control for one choice. The technical details switch is a
+  single row in Details (`app/space/technical-details.tsx`), and each section
+  reads it.
+- `/debug/ui/space-settings` shows the Space Settings lens in each state.
 
 ### Action Card
 
@@ -1025,6 +1053,16 @@ description.
 - Uses the shared `LoadingView` contract: `loading`, `active`, `synced`, or
   `error`.
 - Optional progress, rate, activity, retry, and cancel.
+- Card `border-foreground/6 bg-background-card/30 rounded-lg border p-3.5`,
+  with a 32px state tile beside a 14px title over 12px detail.
+- Transfer rates are label-over-value facts, `Upload` and `Download`, never
+  pills. An error is one line of plain `text-destructive` text.
+- `ProgressBar` slides a full-width fill inside its clipping track
+  (`progress-fill`), so progress animates `transform`, never `width`.
+- A section whose first value has not arrived holds its place: its controls
+  render unselected and disabled, or one `LoadingInline` line names the wait
+  ("Reading plugins"). It never claims an empty state before the read ends.
+- `/debug/ui/loading` shows each loading primitive in every state.
 - Domain wrappers adapt watches/resources to `LoadingView`; primitives stay
   presentational.
 - Use render delay for list, grid, and chat loads so sub-300ms waits do not
@@ -1175,6 +1213,8 @@ Spacewave uses container queries and viewport-height variants heavily.
 - `web/ui/InfoCard.tsx`: standard static card.
 - `web/ui/DashboardButton.tsx`: compact panel action button.
 - `web/ui/RadioOption.tsx`: selected/unselected choice row.
+- `web/ui/SettingsSection.tsx`: settings section, card, row, block and
+  choices.
 - `web/ui/FigureStrip.tsx`: figure strip for a screen's figures.
 - `web/ui/loading/*`: `LoadingView`, `Spinner`, `ProgressBar`,
   `LoadingInline`, `LoadingCard`, and `LoadingScreen`.

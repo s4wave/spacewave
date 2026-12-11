@@ -159,7 +159,7 @@ describe('NoteList', () => {
     })
 
     renderList()
-    expect(screen.getByText('Loading…')).toBeDefined()
+    expect(screen.getByText('Loading notes')).toBeDefined()
   })
 
   it('shows error message when entries have an error', () => {

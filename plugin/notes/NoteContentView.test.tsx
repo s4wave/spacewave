@@ -224,7 +224,7 @@ describe('NoteContentView', () => {
         onToggleEdit={vi.fn()}
       />,
     )
-    expect(screen.getByText('Loading…')).toBeDefined()
+    expect(screen.getByText('Loading the note')).toBeDefined()
   })
 
   it('shows error state when text content fails to load', () => {

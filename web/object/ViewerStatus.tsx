@@ -81,8 +81,15 @@ const skeletonClass =
   'bg-foreground/10 h-2 rounded-xs motion-safe:animate-pulse'
 
 // labelWidths and valueWidths vary the skeleton rows so they read as facts.
+// A value bar is as long as a fact's value, a name or a short identifier,
+// whatever the pane's width: a bar sized by the pane grows into a slab across
+// a wide tab. max-w-full lets it give way in a narrow pane.
 const labelWidths = ['w-12', 'w-16', 'w-20']
-const valueWidths = ['w-2/5', 'w-3/5', 'w-1/2', 'w-4/5', 'w-2/3']
+const valueWidths = ['w-40', 'w-64', 'w-52', 'w-72', 'w-56']
+
+// rowFades dims each skeleton row after the first, so the block trails off
+// instead of ending on a hard edge. Rows past the list keep the last step.
+const rowFades = ['', 'opacity-80', 'opacity-60', 'opacity-45', 'opacity-30']
 
 /**
  * ViewerStatus draws a viewer's waiting, failed or empty state in the viewer
@@ -90,7 +97,8 @@ const valueWidths = ['w-2/5', 'w-3/5', 'w-1/2', 'w-4/5', 'w-2/3']
  * rows keep the fact row's height and the pane's padding, and the skeleton
  * rows sit in a FactList, so their label column is the one the viewer's facts
  * take at the same width. Waiting draws skeleton rows under a line naming
- * what is read, or the line alone. Failed is a notice row with Retry when a
+ * what is read, or the line alone. The rows carry no dividers, as fact rows
+ * carry none, and their bars keep a fact's length in a pane of any width. Failed is a notice row with Retry when a
  * read can run again. Empty is one muted row.
  */
 export function ViewerStatus(props: ViewerStatusProps) {
@@ -117,7 +125,8 @@ export function ViewerStatus(props: ViewerStatusProps) {
                 aria-hidden
                 className={cn(
                   factGrid,
-                  'min-h-viewer-fact-row border-foreground/5 items-center border-b',
+                  'min-h-viewer-fact-row items-center',
+                  rowFades[Math.min(i, rowFades.length - 1)],
                 )}
               >
                 <span className="flex">
@@ -132,6 +141,7 @@ export function ViewerStatus(props: ViewerStatusProps) {
                   <span
                     className={cn(
                       skeletonClass,
+                      'max-w-full',
                       valueWidths[i % valueWidths.length],
                     )}
                   />

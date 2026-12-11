@@ -9,6 +9,7 @@ import {
   useUnixFSHandle,
   useUnixFSHandleTextContent,
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import FrontmatterDisplay from './FrontmatterDisplay.js'
@@ -321,11 +322,7 @@ function NoteFileView({
 
   // Show the selected file's pending read.
   if (textResource.loading) {
-    return (
-      <div className="text-muted-foreground flex h-full items-center justify-center text-xs">
-        Loading…
-      </div>
-    )
+    return <ViewerStatus state="waiting" what="the note" rows={0} />
   }
 
   // Keep a failed read retryable through its resource.

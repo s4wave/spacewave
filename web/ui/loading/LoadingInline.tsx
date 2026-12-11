@@ -15,7 +15,7 @@ interface LoadingInlineProps {
 const toneClasses: Record<LoadingInlineTone, string> = {
   brand: 'text-brand',
   muted: 'text-foreground-alt',
-  subtle: 'text-foreground-alt/40',
+  subtle: 'text-foreground-alt/60',
   destructive: 'text-destructive',
 }
 

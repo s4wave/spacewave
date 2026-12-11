@@ -69,8 +69,11 @@ function DocsSidebar({
 
   if (entriesResource.loading) {
     return (
-      <div className="text-muted-foreground flex h-full items-center justify-center text-xs">
-        Loading…
+      <div
+        role="status"
+        className="text-muted-foreground flex h-full items-center justify-center text-xs"
+      >
+        Loading pages
       </div>
     )
   }

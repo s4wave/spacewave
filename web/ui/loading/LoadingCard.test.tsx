@@ -74,7 +74,7 @@ describe('LoadingCard', () => {
     expect(screen.getByText('4.8 MiB/s')).toBeTruthy()
   })
 
-  it('renders rate pills when progress is absent but rate is present', () => {
+  it('renders rates as labelled facts when progress is absent', () => {
     render(
       <LoadingCard
         view={{

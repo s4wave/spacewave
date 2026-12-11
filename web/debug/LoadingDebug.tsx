@@ -1,618 +1,178 @@
-import { useCallback } from 'react'
-import {
-  LuArrowLeft,
-  LuCircleAlert,
-  LuCircleCheck,
-  LuCloud,
-  LuLoader,
-} from 'react-icons/lu'
+import type { ReactNode } from 'react'
 
-import { useClock } from '@s4wave/web/hooks/useClock.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
-import { cn } from '@s4wave/web/style/utils.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { ProgressBar } from '@s4wave/web/ui/loading/ProgressBar.js'
+import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import type { LoadingView } from '@s4wave/web/ui/loading/types.js'
 
-// LoadingDebug renders candidate "unified loading" primitives in one gallery.
-// All primitives are inline in this file. None are extracted to web/ui/ yet.
-// Once the visual treatment is approved, primitives move to web/ui/loading/.
-export function LoadingDebug() {
-  const navigate = useNavigate()
-  const goBack = useCallback(() => {
-    navigate({ path: '/' })
-  }, [navigate])
+const noop = () => {}
 
+// cards lists a LoadingCard view for each of the four loading states, with
+// progress known, unknown and measured as transfer rates.
+const cards: { label: string; view: LoadingView }[] = [
+  {
+    label: 'Loading: nothing measured yet',
+    view: {
+      state: 'loading',
+      title: 'Mounting space',
+      detail: 'Reading the shared object',
+    },
+  },
+  {
+    label: 'Active: progress known',
+    view: {
+      state: 'active',
+      title: 'Syncing files',
+      detail: '12 of 40 packs',
+      progress: 0.42,
+    },
+  },
+  {
+    label: 'Active: progress unknown',
+    view: {
+      state: 'active',
+      title: 'Opening the Space',
+      detail: 'Waiting for the first block',
+      progressIndeterminate: true,
+    },
+  },
+  {
+    label: 'Active: transfer rates',
+    view: {
+      state: 'active',
+      title: 'Syncing with cloud',
+      detail: 'Transferring',
+      rate: { up: '1.2 MB/s', down: '380 KB/s' },
+      lastActivity: 'Last activity 2s ago',
+    },
+  },
+  {
+    label: 'Synced',
+    view: {
+      state: 'synced',
+      title: 'Up to date',
+      detail: 'Everything is on this device',
+    },
+  },
+  {
+    label: 'Error: retry and cancel offered',
+    view: {
+      state: 'error',
+      title: 'Could not sync',
+      detail: 'The Space did not answer',
+      error: 'rpc stream closed: connection reset by peer',
+      onRetry: noop,
+      onCancel: noop,
+    },
+  },
+]
+
+// Fixture is one labelled sample on the contact sheet.
+function Fixture({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
   return (
-    <div className="bg-background flex h-full w-full flex-col overflow-auto">
-      <div className="border-foreground/8 flex h-9 shrink-0 items-center gap-2 border-b px-4">
-        <button
-          type="button"
-          onClick={goBack}
-          className="text-foreground-alt hover:text-foreground transition-colors"
-          aria-label="Back"
-        >
-          <LuArrowLeft className="size-4" />
-        </button>
-        <span className="text-foreground text-sm font-semibold tracking-tight select-none">
-          Loading UI Prototype
-        </span>
-      </div>
-
-      <div className="flex-1 overflow-auto px-4 py-3">
-        <div className="mx-auto max-w-3xl space-y-6">
-          <Intro />
-          <SpinnerSection />
-          <ProgressBarSection />
-          <LoadingCardSection />
-          <LoadingInlineSection />
-          <LoadingScreenSection />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function Intro() {
-  return (
-    <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-      <p className="text-foreground text-sm font-semibold tracking-tight">
-        Unified loading primitive gallery
-      </p>
-      <p className="text-foreground-alt/70 mt-1 text-xs leading-relaxed">
-        Five primitives (Spinner, ProgressBar, LoadingCard, LoadingInline,
-        LoadingScreen) rendered in all states and sizes. Every surface uses the
-        modern token set (brand / foreground / background-card / destructive)
-        and the glass card stack (border-foreground/6, bg-background-card/30,
-        backdrop-blur-sm). Skeleton is intentionally omitted: research shows
-        skeleton placeholders can amplify perceived lag on fast loads. The
-        current production components (LoadingSpinner, LoadingOverlay,
-        LoadingCard, progress.tsx, LoadingScreen) get rewritten to match once
-        the treatment is approved; skeleton.tsx and its dormant shimmer keyframe
-        get removed.
-      </p>
-    </div>
-  )
-}
-
-// -----------------------------------------------------------------------
-// Section wrapper
-// -----------------------------------------------------------------------
-
-interface SectionProps {
-  title: string
-  description: string
-  children: React.ReactNode
-}
-
-function Section({ title, description, children }: SectionProps) {
-  return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-foreground text-sm font-semibold tracking-tight select-none">
-          {title}
-        </h2>
-        <p className="text-foreground-alt/60 mt-0.5 text-xs">{description}</p>
-      </div>
-      <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-4">
-        {children}
-      </div>
+    <section aria-label={label} className={className ?? 'w-full max-w-md'}>
+      <h3 className="text-foreground-alt/70 mb-2 text-xs">{label}</h3>
+      {children}
     </section>
   )
 }
 
-function Label({ children }: { children: React.ReactNode }) {
+// Group is one titled row of fixtures.
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="text-foreground-alt/50 micro-fine font-medium tracking-widest uppercase">
-      {children}
+    <div className="mb-8">
+      <h2 className="text-foreground mb-3 text-xs font-medium">{title}</h2>
+      <div className="flex flex-wrap items-start gap-6">{children}</div>
     </div>
   )
 }
 
-// -----------------------------------------------------------------------
-// 1. Spinner
-// -----------------------------------------------------------------------
-
-type SpinnerSize = 'sm' | 'md' | 'lg' | 'xl'
-
-const spinnerSizes: Record<SpinnerSize, string> = {
-  sm: 'size-3.5',
-  md: 'size-4',
-  lg: 'size-6',
-  xl: 'size-8',
-}
-
-// Spinner inherits text color from parent so container state colors apply.
-function Spinner({
-  size = 'md',
-  variant = 'default',
-  className,
-}: {
-  size?: SpinnerSize
-  variant?: 'default' | 'brand' | 'muted' | 'destructive' | 'success'
-  className?: string
-}) {
-  const variantCls =
-    variant === 'brand'
-      ? 'text-brand'
-      : variant === 'destructive'
-        ? 'text-destructive'
-        : variant === 'muted'
-          ? 'text-foreground-alt'
-          : variant === 'success'
-            ? 'text-success'
-            : ''
+// LoadingDebug renders the loading primitives the app ships, in each state,
+// as one contact sheet: the status card, a pane waiting on its record, the
+// one-line loader, the progress bar and the spinner.
+export function LoadingDebug() {
   return (
-    <LuLoader
-      className={cn('animate-spin', spinnerSizes[size], variantCls, className)}
-      aria-hidden="true"
-    />
-  )
-}
+    <main className="bg-background-primary text-foreground h-full w-full overflow-auto px-6 py-8">
+      <h1 className="mb-1 text-sm font-medium">Loading states</h1>
+      <p className="text-foreground-alt/60 mb-6 text-xs">
+        Demonstration data. Each sample is a shipped primitive in one state.
+      </p>
 
-function SpinnerSection() {
-  return (
-    <Section
-      title="Spinner"
-      description="Atomic loading indicator. Inherits text color from parent; sized h-3.5 / h-4 / h-6 / h-8. Replaces LoadingSpinner and ~20 inline LuLoader animate-spin sites."
-    >
-      <div className="grid grid-cols-4 gap-4">
-        {(['sm', 'md', 'lg', 'xl'] as SpinnerSize[]).map((size) => (
-          <div key={size} className="flex flex-col items-center gap-2">
-            <div className="flex h-12 items-center justify-center">
-              <Spinner size={size} variant="brand" />
-            </div>
-            <Label>{size}</Label>
-          </div>
+      <Group title="Loading card">
+        {cards.map((c) => (
+          <Fixture key={c.label} label={c.label}>
+            <LoadingCard view={c.view} />
+          </Fixture>
         ))}
-      </div>
-      <div className="border-foreground/8 mt-4 grid grid-cols-4 gap-4 border-t pt-4">
-        {(
-          [
-            { tone: 'brand' },
-            { tone: 'muted' },
-            { tone: 'destructive' },
-            { tone: 'success' },
-          ] as const
-        ).map(({ tone }) => (
-          <div key={tone} className="flex flex-col items-center gap-2">
-            <div className="flex h-12 items-center justify-center">
-              <Spinner
-                size="lg"
-                variant={
-                  tone === 'brand'
-                    ? 'brand'
-                    : tone === 'muted'
-                      ? 'muted'
-                      : tone === 'destructive'
-                        ? 'destructive'
-                        : 'success'
-                }
-              />
-            </div>
-            <Label>{tone}</Label>
+      </Group>
+
+      <Group title="Pane waiting on its record">
+        <Fixture label="Wide pane" className="w-full">
+          <div className="border-foreground/6 viewer-pane flex h-56 flex-col overflow-hidden rounded-lg border">
+            <ViewerStatus state="waiting" what="the notebook" />
           </div>
+        </Fixture>
+        <Fixture label="Narrow pane" className="w-72 max-w-full">
+          <div className="border-foreground/6 viewer-pane flex h-56 flex-col overflow-hidden rounded-lg border">
+            <ViewerStatus state="waiting" what="the notebook" />
+          </div>
+        </Fixture>
+      </Group>
+
+      <Group title="One-line loader">
+        <Fixture label="Muted, in a row" className="w-56">
+          <LoadingInline label="Reading plugins" tone="muted" />
+        </Fixture>
+        <Fixture label="Brand" className="w-56">
+          <LoadingInline label="Syncing" tone="brand" />
+        </Fixture>
+        <Fixture label="Subtle" className="w-56">
+          <LoadingInline label="Checking upload" tone="subtle" />
+        </Fixture>
+        <Fixture label="Destructive" className="w-56">
+          <LoadingInline label="Deleting" tone="destructive" />
+        </Fixture>
+      </Group>
+
+      <Group title="Progress bar">
+        <Fixture label="Not started" className="w-72 max-w-full">
+          <ProgressBar value={0} />
+        </Fixture>
+        <Fixture label="Part way" className="w-72 max-w-full">
+          <ProgressBar value={42} />
+        </Fixture>
+        <Fixture label="Part way, with a rate" className="w-72 max-w-full">
+          <ProgressBar value={68} rate="1.2 MB/s" />
+        </Fixture>
+        <Fixture label="Progress unknown" className="w-72 max-w-full">
+          <ProgressBar indeterminate />
+        </Fixture>
+      </Group>
+
+      <Group title="Spinner">
+        {(['sm', 'md', 'lg', 'xl'] as const).map((size) => (
+          <Fixture key={size} label={`Size ${size}`} className="w-24">
+            <Spinner size={size} variant="brand" />
+          </Fixture>
         ))}
-      </div>
-    </Section>
-  )
-}
-
-// -----------------------------------------------------------------------
-// 2. ProgressBar
-// -----------------------------------------------------------------------
-
-function ProgressBar({
-  value,
-  indeterminate,
-  rate,
-}: {
-  value?: number
-  indeterminate?: boolean
-  rate?: string
-}) {
-  const pct =
-    value === undefined ? 0 : Math.max(0, Math.min(100, Math.round(value)))
-  return (
-    <div className="flex w-full items-center gap-3">
-      <div className="bg-foreground/8 relative h-1.5 flex-1 overflow-hidden rounded-full">
-        {indeterminate ? (
-          <div className="bg-brand animate-progress-indeterminate absolute inset-y-0 w-1/3 rounded-full" />
-        ) : (
-          <div
-            className="bg-brand progress-width progress-width-transition h-full rounded-full"
-            style={{ '--progress-width': `${pct}%` }}
-          />
+        {(['muted', 'foreground', 'success', 'destructive'] as const).map(
+          (variant) => (
+            <Fixture key={variant} label={variant} className="w-24">
+              <Spinner variant={variant} />
+            </Fixture>
+          ),
         )}
-      </div>
-      {rate ? (
-        <span className="text-foreground-alt/70 font-mono text-xs tabular-nums">
-          {rate}
-        </span>
-      ) : !indeterminate ? (
-        <span className="text-foreground-alt/70 w-8 text-right font-mono text-xs tabular-nums">
-          {pct}%
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
-function ProgressBarSection() {
-  // Animate a demo determinate bar so motion is visible.
-  const now = useClock(300)
-  const value = (12 + Math.floor(now / 300) * 3) % 102
-
-  return (
-    <Section
-      title="ProgressBar"
-      description="Determinate (with percent or rate label) and indeterminate variants. Uses bg-brand (fixes today's bg-primary drift). Height h-1.5; full-width; tabular-nums labels."
-    >
-      <div className="space-y-4">
-        <div>
-          <Label>Determinate (0 - 100, animated)</Label>
-          <div className="mt-1.5">
-            <ProgressBar value={value} />
-          </div>
-        </div>
-        <div>
-          <Label>Determinate + rate label</Label>
-          <div className="mt-1.5">
-            <ProgressBar value={62} rate="1.5 MiB/s" />
-          </div>
-        </div>
-        <div>
-          <Label>Indeterminate</Label>
-          <div className="mt-1.5">
-            <ProgressBar indeterminate />
-          </div>
-        </div>
-        <div>
-          <Label>Indeterminate + rate label</Label>
-          <div className="mt-1.5">
-            <ProgressBar indeterminate rate="Uploading" />
-          </div>
-        </div>
-        <div className="grid grid-cols-4 gap-3">
-          {[10, 35, 65, 92].map((v) => (
-            <div key={v}>
-              <ProgressBar value={v} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </Section>
-  )
-}
-
-// -----------------------------------------------------------------------
-// 3. LoadingCard
-// -----------------------------------------------------------------------
-
-type LoadingState = 'loading' | 'active' | 'synced' | 'error'
-
-interface LoadingView {
-  state: LoadingState
-  title: string
-  detail?: string
-  progress?: number
-  rate?: { up?: string; down?: string }
-  lastActivity?: string
-  error?: string
-  onRetry?: () => void
-  onCancel?: () => void
-}
-
-const loadingTileTone: Record<LoadingState, string> = {
-  loading: 'bg-foreground/5 text-foreground-alt',
-  active: 'bg-brand/10 text-brand',
-  synced: 'bg-foreground/5 text-brand',
-  error: 'bg-destructive/10 text-destructive',
-}
-
-// LoadingCardProgress renders the progress bar, or the transfer rates when no
-// progress is known.
-function LoadingCardProgress({ view }: { view: LoadingView }) {
-  if (view.progress !== undefined) {
-    return (
-      <div className="mt-2.5">
-        <ProgressBar
-          value={view.progress * 100}
-          rate={view.rate?.down ?? view.rate?.up}
-        />
-      </div>
-    )
-  }
-  if (!view.rate) return null
-
-  return (
-    <div className="mt-2 grid grid-cols-2 gap-2">
-      <RatePill label="Up" value={view.rate.up ?? '0 B/s'} />
-      <RatePill label="Down" value={view.rate.down ?? '0 B/s'} />
-    </div>
-  )
-}
-
-// LoadingCardActions renders the retry and cancel buttons that the view offers.
-function LoadingCardActions({ view }: { view: LoadingView }) {
-  if (!view.onRetry && !view.onCancel) return null
-
-  return (
-    <div className="mt-2.5 flex gap-2">
-      {view.onRetry ? (
-        <button
-          type="button"
-          onClick={view.onRetry}
-          className="border-foreground/8 bg-foreground/5 hover:bg-foreground/10 hover:border-foreground/15 text-foreground-alt hover:text-foreground rounded-md border px-2 py-1 text-xs font-medium transition duration-150"
-        >
-          Retry
-        </button>
-      ) : null}
-      {view.onCancel ? (
-        <button
-          type="button"
-          onClick={view.onCancel}
-          className="text-foreground-alt/60 hover:text-foreground-alt rounded-md px-2 py-1 text-xs font-medium transition-colors"
-        >
-          Cancel
-        </button>
-      ) : null}
-    </div>
-  )
-}
-
-function LoadingCard({ view }: { view: LoadingView }) {
-  return (
-    <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            'flex size-8 shrink-0 items-center justify-center rounded-md',
-            loadingTileTone[view.state],
-          )}
-        >
-          <LoadingCardIcon state={view.state} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-foreground text-sm font-semibold tracking-tight">
-            {view.title}
-          </div>
-          {view.detail ? (
-            <div className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
-              {view.detail}
-            </div>
-          ) : null}
-          <LoadingCardProgress view={view} />
-          {view.lastActivity ? (
-            <div className="text-foreground-alt/40 mt-2 text-xs">
-              {view.lastActivity}
-            </div>
-          ) : null}
-          {view.error ? (
-            <div className="bg-destructive/5 border-destructive/15 text-destructive mt-2 rounded-md border px-2 py-1 text-xs leading-relaxed">
-              {view.error}
-            </div>
-          ) : null}
-          <LoadingCardActions view={view} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function LoadingCardIcon({ state }: { state: LoadingState }) {
-  if (state === 'error') {
-    return <LuCircleAlert className="size-4" aria-hidden="true" />
-  }
-  if (state === 'synced') {
-    return (
-      <span
-        className="relative flex size-4 items-center justify-center"
-        aria-hidden="true"
-      >
-        <LuCloud className="size-3.5" />
-        <LuCircleCheck className="text-brand absolute -right-1 -bottom-1 size-2.5" />
-      </span>
-    )
-  }
-  return <Spinner size="md" />
-}
-
-function RatePill({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border-foreground/6 bg-foreground/5 rounded-md border px-2 py-1">
-      <div className="text-foreground-alt/50 micro-fine font-medium tracking-widest uppercase">
-        {label}
-      </div>
-      <div className="text-foreground text-xs font-semibold tabular-nums">
-        {value}
-      </div>
-    </div>
-  )
-}
-
-function LoadingCardSection() {
-  const examples: Array<{ label: string; view: LoadingView }> = [
-    {
-      label: 'loading (awaiting first status)',
-      view: {
-        state: 'loading',
-        title: 'Checking sync status',
-        detail: 'Waiting for the session sync watcher.',
-      },
-    },
-    {
-      label: 'active (working, with rate pills)',
-      view: {
-        state: 'active',
-        title: 'Uploading changes',
-        detail: 'Sending recent edits to the cloud.',
-        rate: { up: '1.5 MiB/s', down: '24 KiB/s' },
-        lastActivity: 'Last activity 10:42 PM',
-      },
-    },
-    {
-      label: 'active + determinate progress',
-      view: {
-        state: 'active',
-        title: 'Cloning repository',
-        detail: 'Receiving objects from origin.',
-        progress: 0.62,
-        rate: { down: '4.8 MiB/s' },
-      },
-    },
-    {
-      label: 'active + indeterminate (object load)',
-      view: {
-        state: 'active',
-        title: 'Loading space',
-        detail: 'Resolving root, path, stat, readdir (4 stages).',
-      },
-    },
-    {
-      label: 'synced (idle, caught up)',
-      view: {
-        state: 'synced',
-        title: 'Synced',
-        detail: 'All sync work complete.',
-        rate: { up: '0 B/s', down: '0 B/s' },
-        lastActivity: 'Last activity 5 min ago',
-      },
-    },
-    {
-      label: 'error (transport down)',
-      view: {
-        state: 'error',
-        title: 'Sync needs attention',
-        detail: 'Reconnect to finish uploading changes.',
-        error: 'Transport error: WebSocket closed (code 1006).',
-        onRetry: () => {},
-        onCancel: () => {},
-      },
-    },
-  ]
-
-  return (
-    <Section
-      title="LoadingCard"
-      description="The primary loading surface. Glass card with size-8 icon box + title + detail. Four states. Optionally renders a ProgressBar, rate pills, last-activity footer, error box, and retry/cancel buttons. Lifts the shape from SessionSyncStatusSummary."
-    >
-      <div className="space-y-3">
-        {examples.map(({ label, view }) => (
-          <div key={label}>
-            <Label>{label}</Label>
-            <div className="mt-1.5">
-              <LoadingCard view={view} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </Section>
-  )
-}
-
-// -----------------------------------------------------------------------
-// 4. LoadingInline
-// -----------------------------------------------------------------------
-
-function LoadingInline({
-  label,
-  size = 'sm',
-  tone = 'muted',
-}: {
-  label: string
-  size?: SpinnerSize
-  tone?: 'brand' | 'muted' | 'destructive'
-}) {
-  const toneCls =
-    tone === 'brand'
-      ? 'text-brand'
-      : tone === 'destructive'
-        ? 'text-destructive'
-        : 'text-foreground-alt'
-  return (
-    <span className={cn('inline-flex items-center gap-1.5', toneCls)}>
-      <Spinner size={size} />
-      <span className="text-xs">{label}</span>
-    </span>
-  )
-}
-
-function LoadingInlineSection() {
-  return (
-    <Section
-      title="LoadingInline"
-      description="Spinner + one-line label. Replaces ~15 ad-hoc <LuLoader/> + text sites (button labels, row pending states, single-line loaders)."
-    >
-      <div className="space-y-3">
-        <div>
-          <Label>In place of bare text</Label>
-          <div className="border-foreground/6 bg-background-card/30 mt-1.5 rounded-lg border p-3">
-            <LoadingInline label="Loading messages..." />
-          </div>
-        </div>
-        <div>
-          <Label>As a button label (pending action)</Label>
-          <div className="mt-1.5 flex gap-2">
-            <button
-              type="button"
-              className="border-foreground/8 bg-foreground/5 text-foreground flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs"
-              disabled
-            >
-              <Spinner size="sm" variant="brand" />
-              <span>Creating…</span>
-            </button>
-            <button
-              type="button"
-              className="border-destructive/15 bg-destructive/5 text-destructive flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs"
-              disabled
-            >
-              <Spinner size="sm" />
-              <span>Retrying…</span>
-            </button>
-          </div>
-        </div>
-        <div>
-          <Label>Tones</Label>
-          <div className="mt-1.5 flex gap-4">
-            <LoadingInline label="Muted" tone="muted" />
-            <LoadingInline label="Brand" tone="brand" />
-            <LoadingInline label="Destructive" tone="destructive" />
-          </div>
-        </div>
-      </div>
-    </Section>
-  )
-}
-
-// -----------------------------------------------------------------------
-// 5. LoadingScreen (mini preview)
-// -----------------------------------------------------------------------
-
-function LoadingScreenSection() {
-  const now = useClock(200)
-  const progress = (Math.floor(now / 200) * 2) % 102
-
-  return (
-    <Section
-      title="LoadingScreen (mini preview)"
-      description="Full-screen boot state. The real component keeps its animated logo + shine border; only the title / detail / progress treatment gets refreshed to match the other primitives. Mini-preview here to avoid taking over the viewport."
-    >
-      <div className="border-foreground/6 bg-background/80 relative flex h-64 items-center justify-center overflow-hidden rounded-lg border">
-        <div className="relative z-10 flex flex-col items-center gap-4">
-          <div className="bg-brand/10 flex size-12 items-center justify-center rounded-xl">
-            <Spinner size="xl" variant="brand" />
-          </div>
-          <div className="space-y-1 text-center">
-            <div className="text-foreground text-lg font-semibold tracking-tight select-none">
-              Loading Spacewave
-            </div>
-            <div className="text-foreground-alt/60 text-xs select-none">
-              Setting up your session…
-            </div>
-          </div>
-          <div className="w-56">
-            <ProgressBar value={progress} />
-          </div>
-        </div>
-      </div>
-    </Section>
+      </Group>
+    </main>
   )
 }

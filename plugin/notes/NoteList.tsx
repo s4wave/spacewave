@@ -355,7 +355,7 @@ function noteListNotice(
     return { text: 'Invalid source ref', error: false, padded: true }
   }
   if (entriesResource.loading) {
-    return { text: 'Loading…', error: false, padded: false }
+    return { text: 'Loading notes', error: false, padded: false }
   }
   if (entriesResource.error) {
     return { text: entriesResource.error.message, error: true, padded: true }
@@ -364,7 +364,7 @@ function noteListNotice(
     return { text: noteEntries.error.message, error: true, padded: true }
   }
   if (noteEntries.loading && fileEntries.length > 0) {
-    return { text: 'Loading…', error: false, padded: false }
+    return { text: 'Loading notes', error: false, padded: false }
   }
   return null
 }
