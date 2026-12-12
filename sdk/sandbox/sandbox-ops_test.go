@@ -69,7 +69,7 @@ func TestSandboxOpsLifecycle(t *testing.T) {
 	}
 	runObs := NewRecordSandboxObservationOp(objKey, 1, SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING, now.Add(3*time.Second))
 	runObs.BackendId = forge_sandbox.BackendKvmQemu
-	runObs.DeviceName = "thumper"
+	runObs.DeviceKey = "devices/thumper"
 	runObs.ActiveCheckpointKey = "sandbox-checkpoint/cp-1"
 	runObs.DisplayObjectKey = "display/kvm-desktop"
 	runObs.TerminalObjectKey = "terminal/kvm-desktop"
@@ -103,8 +103,8 @@ func TestSandboxOpsLifecycle(t *testing.T) {
 	if sb.GetObservedState() != SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED {
 		t.Fatalf("observed_state = %v, want FAILED", sb.GetObservedState())
 	}
-	if sb.GetRunGeneration() != 1 || sb.GetDeviceName() != "thumper" || sb.GetBackendId() != forge_sandbox.BackendKvmQemu {
-		t.Fatalf("unexpected sandbox metadata: gen=%d device=%q backend=%q", sb.GetRunGeneration(), sb.GetDeviceName(), sb.GetBackendId())
+	if sb.GetRunGeneration() != 1 || sb.GetDeviceKey() != "devices/thumper" || sb.GetBackendId() != forge_sandbox.BackendKvmQemu {
+		t.Fatalf("unexpected sandbox metadata: gen=%d device=%q backend=%q", sb.GetRunGeneration(), sb.GetDeviceKey(), sb.GetBackendId())
 	}
 	if sb.GetActiveCheckpointKey() != "sandbox-checkpoint/cp-1" || len(sb.GetCheckpointKeys()) != 1 {
 		t.Fatalf("unexpected checkpoint lineage: active=%q list=%v", sb.GetActiveCheckpointKey(), sb.GetCheckpointKeys())

@@ -141,10 +141,11 @@ export interface Sandbox {
    */
   backendId?: string
   /**
-   * DeviceName records the human-readable name of the Device hosting the
-   * sandbox when placed.
+   * DeviceKey is the World object key of the Device hosting the sandbox when
+   * placed. The Device owns its label; readers resolve the label from it so a
+   * rename shows everywhere.
    */
-  deviceName?: string
+  deviceKey?: string
   /**
    * DisplayObjectKey optionally points to the spacewave/display object
    * streaming this sandbox's live desktop frames.
@@ -181,7 +182,7 @@ export const Sandbox: MessageType<Sandbox> =
     [8, 'last_display_thumbnail_ref', 11, 0, BlockRef.codec],
     [9, 'error_message', 9],
     [10, 'backend_id', 9],
-    [11, 'device_name', 9],
+    [11, 'device_key', 9],
     [12, 'display_object_key', 9],
     [13, 'terminal_object_key', 9],
     [14, 'run_generation', 4],
@@ -295,9 +296,9 @@ export interface RecordSandboxObservationOp {
    */
   backendId?: string
   /**
-   * DeviceName is the hosting Device name.
+   * DeviceKey is the hosting Device's World object key.
    */
-  deviceName?: string
+  deviceKey?: string
   /**
    * ActiveCheckpointKey updates the active checkpoint key when non-empty.
    */
@@ -336,7 +337,7 @@ export const RecordSandboxObservationOp: MessageType<RecordSandboxObservationOp>
       [2, 'run_generation', 4],
       [3, 'observed_state', 14, 0, SandboxLifecycleState_Enum],
       [4, 'backend_id', 9],
-      [5, 'device_name', 9],
+      [5, 'device_key', 9],
       [6, 'active_checkpoint_key', 9],
       [7, 'last_crash_log_ref', 11, 0, BlockRef.codec],
       [8, 'last_display_thumbnail_ref', 11, 0, BlockRef.codec],

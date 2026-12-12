@@ -5016,7 +5016,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sandbox": {
-          "hash": "724ea3a6e1713a34688e796093066f4814458f870101666a841a9020c015a323",
+          "hash": "9ad02506a8bc260aed6d36b48de7254e80450b075d66e5f5aba4ac1f56f7b198",
           "generatedFiles": [
             "sdk/sandbox/sandbox.pb.go",
             "sdk/sandbox/sandbox.pb.ts",
