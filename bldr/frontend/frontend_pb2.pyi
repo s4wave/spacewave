@@ -58,14 +58,16 @@ class WatchRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class Event(_message.Message):
-    __slots__ = ("session", "sequence", "payload")
+    __slots__ = ("session", "sequence", "payload", "entrypoints")
     SESSION_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    ENTRYPOINTS_FIELD_NUMBER: _ClassVar[int]
     session: Session
     sequence: int
     payload: str
-    def __init__(self, session: _Optional[_Union[Session, _Mapping]] = ..., sequence: _Optional[int] = ..., payload: _Optional[str] = ...) -> None: ...
+    entrypoints: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, session: _Optional[_Union[Session, _Mapping]] = ..., sequence: _Optional[int] = ..., payload: _Optional[str] = ..., entrypoints: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SendRequest(_message.Message):
     __slots__ = ("session_id", "payload", "reload_event")

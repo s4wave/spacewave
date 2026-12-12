@@ -11,6 +11,8 @@ import {
   ChangeDevelopmentResponse,
   DevelopmentConfig,
   DevelopmentResult,
+  UpdateDevelopmentEntrypointsRequest,
+  UpdateDevelopmentEntrypointsResponse,
 } from './vite.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
@@ -100,6 +102,18 @@ export const ViteBundlerDefinition = {
       O: ChangeDevelopmentResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * UpdateDevelopmentEntrypoints updates the running session's configured
+     * frontend entrypoints in place without changing its session ID.
+     *
+     * @generated from rpc bldr.web.bundler.vite.ViteBundler.UpdateDevelopmentEntrypoints
+     */
+    UpdateDevelopmentEntrypoints: {
+      name: 'UpdateDevelopmentEntrypoints',
+      I: UpdateDevelopmentEntrypointsRequest,
+      O: UpdateDevelopmentEntrypointsResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -168,6 +182,17 @@ export interface ViteBundler {
     request: ChangeDevelopmentRequest,
     abortSignal?: AbortSignal,
   ): Promise<ChangeDevelopmentResponse>
+
+  /**
+   * UpdateDevelopmentEntrypoints updates the running session's configured
+   * frontend entrypoints in place without changing its session ID.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.UpdateDevelopmentEntrypoints
+   */
+  UpdateDevelopmentEntrypoints(
+    request: UpdateDevelopmentEntrypointsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateDevelopmentEntrypointsResponse>
 }
 
 /**
@@ -241,6 +266,18 @@ export interface ViteBundlerHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ChangeDevelopmentResponse>
+
+  /**
+   * UpdateDevelopmentEntrypoints updates the running session's configured
+   * frontend entrypoints in place without changing its session ID.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.UpdateDevelopmentEntrypoints
+   */
+  UpdateDevelopmentEntrypoints(
+    request: UpdateDevelopmentEntrypointsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<UpdateDevelopmentEntrypointsResponse>
 }
 
 export const ViteBundlerServiceName = ViteBundlerDefinition.typeName
@@ -257,6 +294,8 @@ export class ViteBundlerClient implements ViteBundler {
     this.WatchDevelopment = this.WatchDevelopment.bind(this)
     this.SendDevelopment = this.SendDevelopment.bind(this)
     this.ChangeDevelopment = this.ChangeDevelopment.bind(this)
+    this.UpdateDevelopmentEntrypoints =
+      this.UpdateDevelopmentEntrypoints.bind(this)
   }
   /**
    * Build runs the Vite compiler with the given configuration.
@@ -370,5 +409,25 @@ export class ViteBundlerClient implements ViteBundler {
       abortSignal || undefined,
     )
     return ChangeDevelopmentResponse.fromBinary(result)
+  }
+
+  /**
+   * UpdateDevelopmentEntrypoints updates the running session's configured
+   * frontend entrypoints in place without changing its session ID.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.UpdateDevelopmentEntrypoints
+   */
+  async UpdateDevelopmentEntrypoints(
+    request: UpdateDevelopmentEntrypointsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateDevelopmentEntrypointsResponse> {
+    const requestMsg = UpdateDevelopmentEntrypointsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      ViteBundlerDefinition.methods.UpdateDevelopmentEntrypoints.name,
+      UpdateDevelopmentEntrypointsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return UpdateDevelopmentEntrypointsResponse.fromBinary(result)
   }
 }

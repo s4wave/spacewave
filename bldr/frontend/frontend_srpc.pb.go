@@ -16,7 +16,7 @@ type SRPCFrontendClient interface {
 	SRPCClient() srpc.Client
 
 	// Watch starts with the current session and sequence, then streams updates.
-	// A new session or a sequence gap requires reloading the document.
+	// A sequence gap or reconnect within the session requires a resync.
 	Watch(ctx context.Context, in *WatchRequest) (SRPCFrontend_WatchClient, error)
 	// Send delivers a client HMR message to the selected compiler session.
 	Send(ctx context.Context, in *SendRequest) (*SendResponse, error)
@@ -125,7 +125,7 @@ func (x *srpcFrontend_FetchClient) RecvTo(m *web_fetch.FetchResponse) error {
 
 type SRPCFrontendServer interface {
 	// Watch starts with the current session and sequence, then streams updates.
-	// A new session or a sequence gap requires reloading the document.
+	// A sequence gap or reconnect within the session requires a resync.
 	Watch(*WatchRequest, SRPCFrontend_WatchStream) error
 	// Send delivers a client HMR message to the selected compiler session.
 	Send(context.Context, *SendRequest) (*SendResponse, error)

@@ -7,7 +7,7 @@ import "github.com/s4wave/spacewave/bldr/web/fetch/fetch.proto";
 // Browser clients reach it through the existing devtool RPC connection.
 service Frontend {
   // Watch starts with the current session and sequence, then streams updates.
-  // A new session or a sequence gap requires reloading the document.
+  // A sequence gap or reconnect within the session requires a resync.
   rpc Watch(WatchRequest) returns (stream Event);
 
   // Send delivers a client HMR message to the selected compiler session.
@@ -50,6 +50,9 @@ message Event {
   // Payload is the upstream Vite HMR JSON message, interpreted by Vite's client.
   // Bldr treats it as opaque data, not an application protocol.
   string payload = 3;
+  // Entrypoints carries the updated configured entrypoint list when the
+  // running session adds or removes frontend entrypoints in place.
+  repeated string entrypoints = 4;
 }
 
 // SendRequest sends one upstream client message or reload report to its originating session.

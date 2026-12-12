@@ -25,15 +25,15 @@ _sym_db = _symbol_database.Default()
 from bldr.web.fetch import fetch_pb2 as github_dot_com_dot_s4wave_dot_spacewave_dot_bldr_dot_web_dot_fetch_dot_fetch__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n8github.com/s4wave/spacewave/bldr/frontend/frontend.proto\x12\rbldr.frontend\x1a\x36github.com/s4wave/spacewave/bldr/web/fetch/fetch.proto\"\x1d\n\x07\x42inding\x12\x12\n\nentrypoint\x18\x01 \x01(\t\"V\n\x07Session\x12\n\n\x02id\x18\x01 \x01(\t\x12\x14\n\x0croute_prefix\x18\x02 \x01(\t\x12\x13\n\x0b\x65ntrypoints\x18\x03 \x03(\t\x12\x14\n\x0cvite_version\x18\x04 \x01(\t\"\x0e\n\x0cWatchRequest\"S\n\x05\x45vent\x12\'\n\x07session\x18\x01 \x01(\x0b\x32\x16.bldr.frontend.Session\x12\x10\n\x08sequence\x18\x02 \x01(\x04\x12\x0f\n\x07payload\x18\x03 \x01(\t\"d\n\x0bSendRequest\x12\x12\n\nsession_id\x18\x01 \x01(\t\x12\x0f\n\x07payload\x18\x02 \x01(\t\x12\x30\n\x0creload_event\x18\x03 \x01(\x0b\x32\x1a.bldr.frontend.ReloadEvent\"\x0e\n\x0cSendResponse\"\xa6\x01\n\x0bReloadEvent\x12\'\n\x04rung\x18\x01 \x01(\x0e\x32\x19.bldr.frontend.ReloadRung\x12\r\n\x05\x63\x61use\x18\x02 \x01(\t\x12\x12\n\nsaved_file\x18\x03 \x01(\t\x12\x10\n\x08replaced\x18\x04 \x03(\t\x12\x13\n\x0b\x64uration_ms\x18\x05 \x01(\x04\x12\x10\n\x08sequence\x18\x06 \x01(\x04\x12\x12\n\nsession_id\x18\x07 \x01(\t*\x93\x02\n\nReloadRung\x12\x17\n\x13RELOAD_RUNG_UNKNOWN\x10\x00\x12\x12\n\x0eRELOAD_RUNG_F0\x10\x01\x12\x12\n\x0eRELOAD_RUNG_F1\x10\x02\x12\x12\n\x0eRELOAD_RUNG_F2\x10\x03\x12\x12\n\x0eRELOAD_RUNG_F3\x10\x04\x12\x12\n\x0eRELOAD_RUNG_F4\x10\x05\x12\x12\n\x0eRELOAD_RUNG_B1\x10\x06\x12\x12\n\x0eRELOAD_RUNG_B2\x10\x07\x12\x12\n\x0eRELOAD_RUNG_P1\x10\x08\x12\x12\n\x0eRELOAD_RUNG_P2\x10\t\x12\x15\n\x11RELOAD_RUNG_ERROR\x10\n\x12!\n\x1dRELOAD_RUNG_ENTRYPOINT_UPDATE\x10\x0b\x32\xc9\x01\n\x08\x46rontend\x12<\n\x05Watch\x12\x1b.bldr.frontend.WatchRequest\x1a\x14.bldr.frontend.Event0\x01\x12?\n\x04Send\x12\x1a.bldr.frontend.SendRequest\x1a\x1b.bldr.frontend.SendResponse\x12>\n\x05\x46\x65tch\x12\x17.web.fetch.FetchRequest\x1a\x18.web.fetch.FetchResponse(\x01\x30\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n8github.com/s4wave/spacewave/bldr/frontend/frontend.proto\x12\rbldr.frontend\x1a\x36github.com/s4wave/spacewave/bldr/web/fetch/fetch.proto\"\x1d\n\x07\x42inding\x12\x12\n\nentrypoint\x18\x01 \x01(\t\"V\n\x07Session\x12\n\n\x02id\x18\x01 \x01(\t\x12\x14\n\x0croute_prefix\x18\x02 \x01(\t\x12\x13\n\x0b\x65ntrypoints\x18\x03 \x03(\t\x12\x14\n\x0cvite_version\x18\x04 \x01(\t\"\x0e\n\x0cWatchRequest\"h\n\x05\x45vent\x12\'\n\x07session\x18\x01 \x01(\x0b\x32\x16.bldr.frontend.Session\x12\x10\n\x08sequence\x18\x02 \x01(\x04\x12\x0f\n\x07payload\x18\x03 \x01(\t\x12\x13\n\x0b\x65ntrypoints\x18\x04 \x03(\t\"d\n\x0bSendRequest\x12\x12\n\nsession_id\x18\x01 \x01(\t\x12\x0f\n\x07payload\x18\x02 \x01(\t\x12\x30\n\x0creload_event\x18\x03 \x01(\x0b\x32\x1a.bldr.frontend.ReloadEvent\"\x0e\n\x0cSendResponse\"\xa6\x01\n\x0bReloadEvent\x12\'\n\x04rung\x18\x01 \x01(\x0e\x32\x19.bldr.frontend.ReloadRung\x12\r\n\x05\x63\x61use\x18\x02 \x01(\t\x12\x12\n\nsaved_file\x18\x03 \x01(\t\x12\x10\n\x08replaced\x18\x04 \x03(\t\x12\x13\n\x0b\x64uration_ms\x18\x05 \x01(\x04\x12\x10\n\x08sequence\x18\x06 \x01(\x04\x12\x12\n\nsession_id\x18\x07 \x01(\t*\x93\x02\n\nReloadRung\x12\x17\n\x13RELOAD_RUNG_UNKNOWN\x10\x00\x12\x12\n\x0eRELOAD_RUNG_F0\x10\x01\x12\x12\n\x0eRELOAD_RUNG_F1\x10\x02\x12\x12\n\x0eRELOAD_RUNG_F2\x10\x03\x12\x12\n\x0eRELOAD_RUNG_F3\x10\x04\x12\x12\n\x0eRELOAD_RUNG_F4\x10\x05\x12\x12\n\x0eRELOAD_RUNG_B1\x10\x06\x12\x12\n\x0eRELOAD_RUNG_B2\x10\x07\x12\x12\n\x0eRELOAD_RUNG_P1\x10\x08\x12\x12\n\x0eRELOAD_RUNG_P2\x10\t\x12\x15\n\x11RELOAD_RUNG_ERROR\x10\n\x12!\n\x1dRELOAD_RUNG_ENTRYPOINT_UPDATE\x10\x0b\x32\xc9\x01\n\x08\x46rontend\x12<\n\x05Watch\x12\x1b.bldr.frontend.WatchRequest\x1a\x14.bldr.frontend.Event0\x01\x12?\n\x04Send\x12\x1a.bldr.frontend.SendRequest\x1a\x1b.bldr.frontend.SendResponse\x12>\n\x05\x46\x65tch\x12\x17.web.fetch.FetchRequest\x1a\x18.web.fetch.FetchResponse(\x01\x30\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'github.com.s4wave.spacewave.bldr.frontend.frontend_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_RELOADRUNG']._serialized_start=639
-  _globals['_RELOADRUNG']._serialized_end=914
+  _globals['_RELOADRUNG']._serialized_start=660
+  _globals['_RELOADRUNG']._serialized_end=935
   _globals['_BINDING']._serialized_start=131
   _globals['_BINDING']._serialized_end=160
   _globals['_SESSION']._serialized_start=162
@@ -41,13 +41,13 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_WATCHREQUEST']._serialized_start=250
   _globals['_WATCHREQUEST']._serialized_end=264
   _globals['_EVENT']._serialized_start=266
-  _globals['_EVENT']._serialized_end=349
-  _globals['_SENDREQUEST']._serialized_start=351
-  _globals['_SENDREQUEST']._serialized_end=451
-  _globals['_SENDRESPONSE']._serialized_start=453
-  _globals['_SENDRESPONSE']._serialized_end=467
-  _globals['_RELOADEVENT']._serialized_start=470
-  _globals['_RELOADEVENT']._serialized_end=636
-  _globals['_FRONTEND']._serialized_start=917
-  _globals['_FRONTEND']._serialized_end=1118
+  _globals['_EVENT']._serialized_end=370
+  _globals['_SENDREQUEST']._serialized_start=372
+  _globals['_SENDREQUEST']._serialized_end=472
+  _globals['_SENDRESPONSE']._serialized_start=474
+  _globals['_SENDRESPONSE']._serialized_end=488
+  _globals['_RELOADEVENT']._serialized_start=491
+  _globals['_RELOADEVENT']._serialized_end=657
+  _globals['_FRONTEND']._serialized_start=938
+  _globals['_FRONTEND']._serialized_end=1139
 # @@protoc_insertion_point(module_scope)

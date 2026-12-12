@@ -75,5 +75,11 @@ func (c *BudgetClient) ChangeDevelopment(ctx context.Context, request *ChangeDev
 	return c.client.ChangeDevelopment(ctx, request)
 }
 
+// UpdateDevelopmentEntrypoints updates the running session's entrypoints without
+// reserving compilation capacity.
+func (c *BudgetClient) UpdateDevelopmentEntrypoints(ctx context.Context, request *UpdateDevelopmentEntrypointsRequest) (*UpdateDevelopmentEntrypointsResponse, error) {
+	return c.client.UpdateDevelopmentEntrypoints(ctx, request)
+}
+
 // _ is a type assertion.
 var _ SRPCViteBundlerClient = (*BudgetClient)(nil)

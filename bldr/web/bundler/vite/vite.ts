@@ -19,6 +19,8 @@ import {
   ChangeDevelopmentResponse,
   DevelopmentConfig,
   DevelopmentResult,
+  UpdateDevelopmentEntrypointsRequest,
+  UpdateDevelopmentEntrypointsResponse,
 } from './vite.pb.js'
 import {
   Event,
@@ -139,6 +141,17 @@ class ViteBundlerService implements ViteBundler {
       throw new Error('Vite development environment is not started')
     environment.change(request.changes ?? [])
     return ChangeDevelopmentResponse.create({})
+  }
+
+  /** UpdateDevelopmentEntrypoints updates configured entrypoints in place. */
+  async UpdateDevelopmentEntrypoints(
+    request: UpdateDevelopmentEntrypointsRequest,
+  ): Promise<UpdateDevelopmentEntrypointsResponse> {
+    const environment = await this.development
+    if (!environment)
+      throw new Error('Vite development environment is not started')
+    environment.updateEntrypoints(request.entrypoints ?? [])
+    return UpdateDevelopmentEntrypointsResponse.create({})
   }
 
   async Build(request: BuildRequest): Promise<BuildResponse> {

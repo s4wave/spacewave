@@ -246,7 +246,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/bldr/frontend": {
-          "hash": "9875ff100fc7dfc4d0227571e5e3b487bb833012db84623da5909e64063cef50",
+          "hash": "6804f0b99954c53a1276221c5da5517ec68160e40950065e8d95896b713860e7",
           "generatedFiles": [
             "bldr/frontend/frontend_pb2.py",
             "bldr/frontend/frontend_pb2.pyi",
@@ -603,7 +603,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/frontend": {
-          "hash": "9875ff100fc7dfc4d0227571e5e3b487bb833012db84623da5909e64063cef50",
+          "hash": "6804f0b99954c53a1276221c5da5517ec68160e40950065e8d95896b713860e7",
           "generatedFiles": [
             "bldr/frontend/frontend.pb.go",
             "bldr/frontend/frontend.pb.ts",
@@ -1135,7 +1135,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/web/bundler/vite": {
-          "hash": "9a2244d4490106b9a930e7751caa4728d6c4df879c2c0f6b6d1d50d8c871a219",
+          "hash": "613911dc894a0e5188d5bab79a0db9a6eefa6e6f0e9f508ec168b6430d7e3deb",
           "generatedFiles": [
             "bldr/web/bundler/vite/vite.pb.go",
             "bldr/web/bundler/vite/vite.pb.ts",

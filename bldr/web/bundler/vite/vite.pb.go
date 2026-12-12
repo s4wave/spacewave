@@ -230,6 +230,38 @@ func (x *ChangeDevelopmentResponse) Reset() {
 
 func (*ChangeDevelopmentResponse) ProtoMessage() {}
 
+// UpdateDevelopmentEntrypointsRequest replaces the running session's
+// configured frontend entrypoints in place.
+type UpdateDevelopmentEntrypointsRequest struct {
+	unknownFields []byte
+	// Entrypoints lists the configured project-relative frontend source paths.
+	Entrypoints []string `protobuf:"bytes,1,rep,name=entrypoints,proto3" json:"entrypoints,omitempty"`
+}
+
+func (x *UpdateDevelopmentEntrypointsRequest) Reset() {
+	*x = UpdateDevelopmentEntrypointsRequest{}
+}
+
+func (*UpdateDevelopmentEntrypointsRequest) ProtoMessage() {}
+
+func (x *UpdateDevelopmentEntrypointsRequest) GetEntrypoints() []string {
+	if x != nil {
+		return x.Entrypoints
+	}
+	return nil
+}
+
+// UpdateDevelopmentEntrypointsResponse confirms the updated entrypoint list.
+type UpdateDevelopmentEntrypointsResponse struct {
+	unknownFields []byte
+}
+
+func (x *UpdateDevelopmentEntrypointsResponse) Reset() {
+	*x = UpdateDevelopmentEntrypointsResponse{}
+}
+
+func (*UpdateDevelopmentEntrypointsResponse) ProtoMessage() {}
+
 // DevelopmentResult publishes readiness of the internal middleware adapter.
 type DevelopmentResult struct {
 	unknownFields []byte
@@ -970,6 +1002,37 @@ func (m *ChangeDevelopmentResponse) CloneMessageVT() protobuf_go_lite.CloneMessa
 	return m.CloneVT()
 }
 
+func (m *UpdateDevelopmentEntrypointsRequest) CloneVT() *UpdateDevelopmentEntrypointsRequest {
+	if m == nil {
+		return (*UpdateDevelopmentEntrypointsRequest)(nil)
+	}
+	r := new(UpdateDevelopmentEntrypointsRequest)
+	r.Entrypoints = protobuf_go_lite.CloneSlice(m.Entrypoints)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdateDevelopmentEntrypointsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) CloneVT() *UpdateDevelopmentEntrypointsResponse {
+	if m == nil {
+		return (*UpdateDevelopmentEntrypointsResponse)(nil)
+	}
+	r := new(UpdateDevelopmentEntrypointsResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *DevelopmentResult) CloneVT() *DevelopmentResult {
 	if m == nil {
 		return (*DevelopmentResult)(nil)
@@ -1279,6 +1342,43 @@ func (this *ChangeDevelopmentResponse) EqualVT(that *ChangeDevelopmentResponse) 
 
 func (this *ChangeDevelopmentResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ChangeDevelopmentResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *UpdateDevelopmentEntrypointsRequest) EqualVT(that *UpdateDevelopmentEntrypointsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Entrypoints, that.Entrypoints) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdateDevelopmentEntrypointsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdateDevelopmentEntrypointsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *UpdateDevelopmentEntrypointsResponse) EqualVT(that *UpdateDevelopmentEntrypointsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdateDevelopmentEntrypointsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdateDevelopmentEntrypointsResponse)
 	if !ok {
 		return false
 	}
@@ -1938,6 +2038,82 @@ func (x *ChangeDevelopmentResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the ChangeDevelopmentResponse from JSON.
 func (x *ChangeDevelopmentResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UpdateDevelopmentEntrypointsRequest message to JSON.
+func (x *UpdateDevelopmentEntrypointsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Entrypoints) > 0 || s.HasField("entrypoints") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("entrypoints")
+		s.WriteStringArray(x.Entrypoints)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdateDevelopmentEntrypointsRequest to JSON.
+func (x *UpdateDevelopmentEntrypointsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdateDevelopmentEntrypointsRequest message from JSON.
+func (x *UpdateDevelopmentEntrypointsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "entrypoints":
+			s.AddField("entrypoints")
+			if s.ReadNil() {
+				x.Entrypoints = nil
+				return
+			}
+			x.Entrypoints = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdateDevelopmentEntrypointsRequest from JSON.
+func (x *UpdateDevelopmentEntrypointsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UpdateDevelopmentEntrypointsResponse message to JSON.
+func (x *UpdateDevelopmentEntrypointsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdateDevelopmentEntrypointsResponse to JSON.
+func (x *UpdateDevelopmentEntrypointsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdateDevelopmentEntrypointsResponse message from JSON.
+func (x *UpdateDevelopmentEntrypointsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdateDevelopmentEntrypointsResponse from JSON.
+func (x *UpdateDevelopmentEntrypointsResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -3221,6 +3397,77 @@ func (m *ChangeDevelopmentResponse) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	return len(dAtA) - i, nil
 }
 
+func (m *UpdateDevelopmentEntrypointsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdateDevelopmentEntrypointsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdateDevelopmentEntrypointsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Entrypoints) > 0 {
+		for iNdEx := len(m.Entrypoints) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Entrypoints[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *DevelopmentResult) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -3959,6 +4206,27 @@ func (m *ChangeDevelopmentResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *UpdateDevelopmentEntrypointsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.Entrypoints)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *DevelopmentResult) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -4275,6 +4543,40 @@ func (x *ChangeDevelopmentResponse) MarshalProtoText() string {
 }
 
 func (x *ChangeDevelopmentResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *UpdateDevelopmentEntrypointsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "UpdateDevelopmentEntrypointsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdateDevelopmentEntrypointsRequest")
+	if len(x.Entrypoints) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "entrypoints")
+		for i, v := range x.Entrypoints {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdateDevelopmentEntrypointsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *UpdateDevelopmentEntrypointsResponse) MarshalProtoText() string {
+	if x == nil {
+		return "UpdateDevelopmentEntrypointsResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "UpdateDevelopmentEntrypointsResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdateDevelopmentEntrypointsResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -5063,6 +5365,102 @@ func (m *ChangeDevelopmentResponse) UnmarshalVT(dAtA []byte) error {
 		}
 		if fieldNum <= 0 {
 			return fmt.Errorf("proto: ChangeDevelopmentResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdateDevelopmentEntrypointsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdateDevelopmentEntrypointsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdateDevelopmentEntrypointsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Entrypoints", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Entrypoints = append(m.Entrypoints, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdateDevelopmentEntrypointsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdateDevelopmentEntrypointsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdateDevelopmentEntrypointsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
 		default:

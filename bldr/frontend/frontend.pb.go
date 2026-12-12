@@ -186,6 +186,9 @@ type Event struct {
 	// Payload is the upstream Vite HMR JSON message, interpreted by Vite's client.
 	// Bldr treats it as opaque data, not an application protocol.
 	Payload string `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	// Entrypoints carries the updated configured entrypoint list when the
+	// running session adds or removes frontend entrypoints in place.
+	Entrypoints []string `protobuf:"bytes,4,rep,name=entrypoints,proto3" json:"entrypoints,omitempty"`
 }
 
 func (x *Event) Reset() {
@@ -213,6 +216,13 @@ func (x *Event) GetPayload() string {
 		return x.Payload
 	}
 	return ""
+}
+
+func (x *Event) GetEntrypoints() []string {
+	if x != nil {
+		return x.Entrypoints
+	}
+	return nil
 }
 
 // SendRequest sends one upstream client message or reload report to its originating session.
@@ -402,6 +412,7 @@ func (m *Event) CloneVT() *Event {
 	r.Sequence = m.Sequence
 	r.Payload = m.Payload
 	r.Session = protobuf_go_lite.CloneVTValue(m.Session)
+	r.Entrypoints = protobuf_go_lite.CloneSlice(m.Entrypoints)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -546,6 +557,9 @@ func (this *Event) EqualVT(that *Event) bool {
 		return false
 	}
 	if this.Payload != that.Payload {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Entrypoints, that.Entrypoints) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -845,6 +859,11 @@ func (x *Event) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("payload")
 		s.WriteString(x.Payload)
 	}
+	if len(x.Entrypoints) > 0 || s.HasField("entrypoints") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("entrypoints")
+		s.WriteStringArray(x.Entrypoints)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -875,6 +894,13 @@ func (x *Event) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "payload":
 			s.AddField("payload")
 			x.Payload = s.ReadString()
+		case "entrypoints":
+			s.AddField("entrypoints")
+			if s.ReadNil() {
+				x.Entrypoints = nil
+				return
+			}
+			x.Entrypoints = s.ReadStringArray()
 		}
 	})
 }
@@ -1222,6 +1248,13 @@ func (m *Event) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Entrypoints) > 0 {
+		for iNdEx := len(m.Entrypoints) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Entrypoints[iNdEx])
+			i--
+			dAtA[i] = 0x22
+		}
+	}
 	if len(m.Payload) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Payload)
 		i--
@@ -1445,6 +1478,7 @@ func (m *Event) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Sequence)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Payload)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Entrypoints)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1576,6 +1610,14 @@ func (x *Event) MarshalProtoText() string {
 	if x.Payload != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
 		protobuf_go_lite.TextWriteString(&sb, x.Payload)
+	}
+	if len(x.Entrypoints) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "entrypoints")
+		for i, v := range x.Entrypoints {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1900,6 +1942,16 @@ func (m *Event) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Payload = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Entrypoints", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Entrypoints = append(m.Entrypoints, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

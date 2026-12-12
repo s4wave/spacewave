@@ -180,6 +180,11 @@ export interface Event {
    * Bldr treats it as opaque data, not an application protocol.
    */
   payload?: string
+  /**
+   * Entrypoints carries the updated configured entrypoint list when the
+   * running session adds or removes frontend entrypoints in place.
+   */
+  entrypoints?: string[]
 }
 
 export const Event: MessageType<Event> =
@@ -187,6 +192,7 @@ export const Event: MessageType<Event> =
     [1, 'session', 11, 0, Session.codec],
     [2, 'sequence', 4],
     [3, 'payload', 9],
+    [4, 'entrypoints', 9, 1],
   ])
 
 /**

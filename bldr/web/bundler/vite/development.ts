@@ -100,6 +100,7 @@ const changeEvents: Record<DevelopmentChangeKind, string> = {
 export class DevelopmentEnvironment {
   private readonly messages = new EventEmitter()
   private readonly clients = new EventEmitter()
+  private readonly entrypoints: Set<string>
   private sequence = 0n
   private server?: ViteDevServer
   private listener?: Server
@@ -126,10 +127,11 @@ export class DevelopmentEnvironment {
     if (!/^\/b\/fe\/(?:rpc\/[a-zA-Z0-9_-]+\/)?$/.test(routePrefix)) {
       throw new Error('Bldr frontend: invalid route prefix')
     }
+    this.entrypoints = new Set(config.entrypoints ?? [])
     this.session = Session.create({
       id: config.sessionId,
       routePrefix: `${routePrefix}${config.sessionId}/`,
-      entrypoints: config.entrypoints,
+      entrypoints: [...this.entrypoints],
       viteVersion: version,
     })
   }
@@ -188,7 +190,7 @@ export class DevelopmentEnvironment {
         )
     const refreshPath = `${this.session.routePrefix}@react-refresh`
     const sessionID = this.session.id!
-    const entrypoints = this.config.entrypoints ?? []
+    const entrypoints = this.entrypoints
 
     // aliasTarget returns the path a project alias rewrites source to.
     const aliasTarget = (source: string) => {
@@ -258,7 +260,7 @@ export class DevelopmentEnvironment {
           const entrypoint = source
             .split('?')[0]!
             .slice(viewWrapperRoute.length + 1)
-          return entrypoints.includes(entrypoint)
+          return entrypoints.has(entrypoint)
             ? viewWrapperVirtual + entrypoint
             : null
         }
@@ -520,6 +522,39 @@ export class DevelopmentEnvironment {
 
     // Vite's watcher listeners own invalidation and HMR for each event.
     for (const { path, event } of events) server.watcher.emit(event, path)
+  }
+
+  /**
+   * updateEntrypoints updates the configured view wrappers in place and emits
+   * an ordered entrypoint-list event in the same compiler session.
+   */
+  public updateEntrypoints(nextEntrypoints: string[]): void {
+    // Validate every requested entrypoint stays inside the project root.
+    const root = resolve(this.config.rootDir!)
+    for (const entry of nextEntrypoints) {
+      if (escapesRoot(root, entry)) {
+        throw new Error(
+          `Bldr frontend: entrypoint escapes the project: ${entry}`,
+        )
+      }
+    }
+
+    // Update the live entrypoint set and publish an ordered event without
+    // changing the session ID.
+    this.entrypoints.clear()
+    for (const entry of nextEntrypoints) {
+      this.entrypoints.add(entry)
+    }
+    const list = [...this.entrypoints]
+    this.session.entrypoints = list
+    this.sequence++
+    this.messages.emit(
+      'update',
+      Event.create({
+        sequence: this.sequence,
+        entrypoints: list,
+      }),
+    )
   }
 
   /** close releases the listener, graph, watchers, and pending subscriptions. */

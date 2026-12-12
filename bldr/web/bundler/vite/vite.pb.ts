@@ -169,6 +169,38 @@ export const ChangeDevelopmentResponse: MessageType<ChangeDevelopmentResponse> =
   )
 
 /**
+ * UpdateDevelopmentEntrypointsRequest replaces the running session's
+ * configured frontend entrypoints in place.
+ *
+ * @generated from message bldr.web.bundler.vite.UpdateDevelopmentEntrypointsRequest
+ */
+export interface UpdateDevelopmentEntrypointsRequest {
+  /**
+   * Entrypoints lists the configured project-relative frontend source paths.
+   */
+  entrypoints?: string[]
+}
+
+export const UpdateDevelopmentEntrypointsRequest: MessageType<UpdateDevelopmentEntrypointsRequest> =
+  /* @__PURE__ */ createMessageType<UpdateDevelopmentEntrypointsRequest>(
+    'bldr.web.bundler.vite.UpdateDevelopmentEntrypointsRequest',
+    () => [[1, 'entrypoints', 9, 1]],
+  )
+
+/**
+ * UpdateDevelopmentEntrypointsResponse confirms the updated entrypoint list.
+ *
+ * @generated from message bldr.web.bundler.vite.UpdateDevelopmentEntrypointsResponse
+ */
+export interface UpdateDevelopmentEntrypointsResponse {}
+
+export const UpdateDevelopmentEntrypointsResponse: MessageType<UpdateDevelopmentEntrypointsResponse> =
+  /* @__PURE__ */ createMessageType<UpdateDevelopmentEntrypointsResponse>(
+    'bldr.web.bundler.vite.UpdateDevelopmentEntrypointsResponse',
+    () => [],
+  )
+
+/**
  * DevelopmentResult publishes readiness of the internal middleware adapter.
  *
  * @generated from message bldr.web.bundler.vite.DevelopmentResult

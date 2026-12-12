@@ -22,6 +22,10 @@ service ViteBundler {
 
   // ChangeDevelopment applies source edits reported by the environment's source owner.
   rpc ChangeDevelopment(ChangeDevelopmentRequest) returns (ChangeDevelopmentResponse);
+
+  // UpdateDevelopmentEntrypoints updates the running session's configured
+  // frontend entrypoints in place without changing its session ID.
+  rpc UpdateDevelopmentEntrypoints(UpdateDevelopmentEntrypointsRequest) returns (UpdateDevelopmentEntrypointsResponse);
 }
 
 // DevelopmentConfig configures a dedicated process's frontend environment.
@@ -79,6 +83,17 @@ message ChangeDevelopmentRequest {
 
 // ChangeDevelopmentResponse confirms the environment accepted the edits.
 message ChangeDevelopmentResponse {
+}
+
+// UpdateDevelopmentEntrypointsRequest replaces the running session's
+// configured frontend entrypoints in place.
+message UpdateDevelopmentEntrypointsRequest {
+  // Entrypoints lists the configured project-relative frontend source paths.
+  repeated string entrypoints = 1;
+}
+
+// UpdateDevelopmentEntrypointsResponse confirms the updated entrypoint list.
+message UpdateDevelopmentEntrypointsResponse {
 }
 
 // DevelopmentResult publishes readiness of the internal middleware adapter.
