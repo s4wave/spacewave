@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/s4wave/spacewave/core/bstore"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 	block_store "github.com/s4wave/spacewave/db/block/store"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -209,4 +210,87 @@ func TestPeerReadWithoutPeerWait(t *testing.T) {
 			t.Fatalf("unmarked read took %v and asked %d times in all, want the 10s bound and 4", elapsed, n)
 		}
 	})
+}
+
+// TestFlushAbsentRootOverSolicitStore checks the same invariant over the
+// read path production builds: a mounted shared object's block store whose peer
+// tier is the running P2P sync's solicit store, with no peer connected. The
+// flush returns within a second with the root in unavailable rather than
+// waiting the peer read bound.
+func TestFlushAbsentRootOverSolicitStore(t *testing.T) {
+	// Bound peer reads far past the check, so a waiting pin fails it.
+	SetPeerReadWait(10 * time.Second)
+	defer SetPeerReadWait(0)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// Start an account's session transport, and mount a shared object.
+	_, _, acc, sess, release := setupProviderAndSessionInternal(ctx, t)
+	defer release()
+	if err := acc.CreateSessionTransport(ctx, sess.GetPrivKey(), ""); err != nil {
+		t.Fatal(err)
+	}
+	defer acc.StopSessionTransport()
+	ref, err := acc.CreateSharedObject(ctx, "flush-solicit", &sobject.SharedObjectMeta{BodyType: "test"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	so, releaseSO, err := acc.MountSharedObject(ctx, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseSO()
+	mounted := so.(*SharedObject).GetBlockStore()
+
+	// Start P2P sync with no peer, and wait for the object's solicit exchange.
+	if err := acc.StartP2PSync(ctx, acc.GetSessionTransport()); err != nil {
+		t.Fatal(err)
+	}
+	defer acc.StopP2PSync()
+	provRef := ref.GetProviderResourceRef()
+	bucketID := BlockStoreBucketID(provRef.GetProviderId(), provRef.GetProviderAccountId(), ref.GetBlockStoreId())
+	var exchange *dex_solicit.Controller
+	for exchange == nil {
+		var state *p2pSyncState
+		acc.p2pSyncBcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			state = acc.p2pSync
+		})
+		if state == nil {
+			t.Fatal("P2P sync did not start")
+		}
+		_, wait := state.getExchangesWithWait()
+		if exchange = state.getExchange(bucketID); exchange != nil {
+			break
+		}
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			t.Fatal("P2P sync did not start the object's exchange")
+		}
+	}
+	if dex_solicit.NewStore(exchange).HasPeerSession() {
+		t.Fatal("a peer session is open with no peer")
+	}
+
+	// Flush a root that no store holds, and time it.
+	root, _, err := newBatchForwardTestStore().PutBlock(ctx, []byte("payload not stored yet"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := block.NewPendingStore(mounted, 1<<20)
+	start := time.Now()
+	releaseFlush, unavailable, absent, err := pending.Flush(ctx, []*block.BlockRef{root})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseFlush()
+
+	// The flush returned well inside the bound, with the root unavailable.
+	if elapsed > time.Second {
+		t.Fatalf("flush took %v, want under 1s", elapsed)
+	}
+	if len(unavailable) != 1 || !unavailable[0].EqualsRef(root) || len(absent) != 0 {
+		t.Fatalf("unavailable %v, absent %v; want the root unavailable", unavailable, absent)
+	}
 }
