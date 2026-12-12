@@ -12,24 +12,21 @@
 
 --------
 
-**Spacewave** runs [in your browser] with no servers: a private, encrypted workspace 
-running entirely on your own machine: no account, no setup, no server to run. Syncs 
-peer-to-peer between your devices and works offline.
+Open **Spacewave** [in your browser] to start a private, encrypted workspace
+on your computer. You can work offline without an account or a server. Your
+devices sync directly when they can reach each other.
 
-As your work grows, the workspace becomes a Space: shared encrypted state for
-files, notes, apps, layouts, devices, and workflows. Spaces are multiplayer:
-invite people into one and work in it together, live.
+A Space brings your files, notes, apps, layouts, devices and workflows
+together. Invite people to a Space to work on it together in real time.
 
-You choose where your data lives and how it moves. Store it on your machines,
-in your browser, on your own server, or in a cloud you pick, and sync over any
-network your devices can reach. A paid account adds managed cloud storage and
-relay, $8/month for 100 GB; the app works without one, and the cloud never
-owns your work.
+Keep your data in the browser, on your devices, on your own server or in a
+cloud you choose. If you want us to manage storage and relay traffic for you,
+a paid account costs $8/month and includes 100 GB.
 
-Make it your own with the same machinery the app is made of: a Go, TypeScript,
-and React stack where every app is local-first, multiplayer, and encrypted by
-default. The Go code runs natively on desktop and servers, and compiles to
-TypeScript with [GoScript] to run in the browser.
+Build your own apps with the same Go, TypeScript and React tools we use for
+Spacewave. Apps work offline and support collaboration and encryption by
+default. Go runs natively on desktops and servers. For browsers, [GoScript]
+compiles Go to TypeScript.
 
 Features:
 

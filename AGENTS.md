@@ -4,9 +4,9 @@ Spacewave is a local-first Go and TypeScript framework for peer-to-peer collabor
 
 ## Browser runtime: GoScript
 
-Browser Go code is compiled to TypeScript by GoScript and runs as JavaScript in browser workers. Use the GoScript build and test lanes for browser work. Native applications use native Go.
+Use the GoScript build and test commands for browser changes. GoScript compiles Go to TypeScript. The resulting JavaScript runs in browser workers. Native apps run Go directly.
 
-The browser runtime does not use WebAssembly, including as an optimization or a compiler workaround. The Go WebAssembly toolchain and browser integration we can use today have too many limits: memory cannot grow as the application needs, binaries are too large, builds are too slow, I/O is too slow, and there is no native WebAssembly GC or asynchronous I/O.
+Keep WebAssembly out of the browser runtime, even for optimization or to work around a compiler bug. Our current Go WebAssembly tools limit memory growth, produce large binaries and slow down builds and I/O. They also lack native WebAssembly garbage collection and asynchronous I/O.
 
 GoScript supports a subset of Go packages, so check the compiled path when you add a dependency. Fix a GoScript lowering, runtime or typecheck defect in `github.com/s4wave/goscript` with a compliance fixture, then update the dependency here. Keep Spacewave source idiomatic Go and regenerate the compiler output after the compiler fix.
 
