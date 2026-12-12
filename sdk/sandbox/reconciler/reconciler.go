@@ -391,7 +391,7 @@ func (r *Reconciler) isHostedByOtherDevice(
 	observed s4wave_sandbox.SandboxLifecycleState,
 ) bool {
 	// Only defer when another Device is explicitly recorded as hosting the live run.
-	owner := sb.GetDeviceName()
+	owner := sb.GetDeviceKey()
 	self := r.currentDeviceKey()
 	return observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING &&
 		owner != "" && self != "" && owner != self
@@ -403,7 +403,7 @@ func (r *Reconciler) isHostedByOtherDevice(
 func (r *Reconciler) isUnsupportedHostBackend(sb *s4wave_sandbox.Sandbox, err error) bool {
 	// Report FAILED only if this Device already owns the sandbox; otherwise let
 	// a capable Worker in the Space claim it.
-	if owner := sb.GetDeviceName(); owner != "" && owner == r.currentDeviceKey() {
+	if owner := sb.GetDeviceKey(); owner != "" && owner == r.currentDeviceKey() {
 		return false
 	}
 	return errors.Is(err, forge_sandbox.ErrPolicyDenied) ||
