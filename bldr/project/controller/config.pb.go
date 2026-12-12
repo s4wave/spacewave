@@ -44,10 +44,12 @@ type Config struct {
 	// FrontendDevelopment attaches watched web development builds to the active
 	// project frontend service. Explicit build commands leave this disabled.
 	FrontendDevelopment bool `protobuf:"varint,8,opt,name=frontend_development,json=frontendDevelopment,proto3" json:"frontendDevelopment,omitempty"`
-	// FrontendRoutePrefix overrides the browser namespace for an attached
-	// compiler. An attached compiler does not watch its source root. The
-	// attaching owner reports each edit through FrontendService.Change.
+	// FrontendRoutePrefix overrides the browser namespace for the frontend
+	// service, such as /b/fe/rpc/<encoded service id>/.
 	FrontendRoutePrefix string `protobuf:"bytes,9,opt,name=frontend_route_prefix,json=frontendRoutePrefix,proto3" json:"frontendRoutePrefix,omitempty"`
+	// FrontendExternalChanges disables the compiler's own filesystem watcher so
+	// an attaching owner reports each edit through FrontendService.Change.
+	FrontendExternalChanges bool `protobuf:"varint,10,opt,name=frontend_external_changes,json=frontendExternalChanges,proto3" json:"frontendExternalChanges,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -117,6 +119,13 @@ func (x *Config) GetFrontendRoutePrefix() string {
 		return x.FrontendRoutePrefix
 	}
 	return ""
+}
+
+func (x *Config) GetFrontendExternalChanges() bool {
+	if x != nil {
+		return x.FrontendExternalChanges
+	}
+	return false
 }
 
 // ManifestBuilderConfig is a configuration for a ManifestBuilder.
@@ -244,6 +253,7 @@ func (m *Config) CloneVT() *Config {
 	r.FetchManifestRemote = m.FetchManifestRemote
 	r.FrontendDevelopment = m.FrontendDevelopment
 	r.FrontendRoutePrefix = m.FrontendRoutePrefix
+	r.FrontendExternalChanges = m.FrontendExternalChanges
 	r.ProjectConfig = protobuf_go_lite.CloneVTValue(m.ProjectConfig)
 	r.BuildBackoff = protobuf_go_lite.CloneVTValue(m.BuildBackoff)
 	if len(m.unknownFields) > 0 {
@@ -326,6 +336,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.FrontendRoutePrefix != that.FrontendRoutePrefix {
+		return false
+	}
+	if this.FrontendExternalChanges != that.FrontendExternalChanges {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -453,6 +466,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("frontendRoutePrefix")
 		s.WriteString(x.FrontendRoutePrefix)
 	}
+	if x.FrontendExternalChanges || s.HasField("frontendExternalChanges") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("frontendExternalChanges")
+		s.WriteBool(x.FrontendExternalChanges)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -505,6 +523,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "frontend_route_prefix", "frontendRoutePrefix":
 			s.AddField("frontend_route_prefix")
 			x.FrontendRoutePrefix = s.ReadString()
+		case "frontend_external_changes", "frontendExternalChanges":
+			s.AddField("frontend_external_changes")
+			x.FrontendExternalChanges = s.ReadBool()
 		}
 	})
 }
@@ -702,6 +723,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.FrontendExternalChanges {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.FrontendExternalChanges)
+		i--
+		dAtA[i] = 0x50
 	}
 	if len(m.FrontendRoutePrefix) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.FrontendRoutePrefix)
@@ -913,6 +939,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FetchManifestRemote)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.FrontendDevelopment)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.FrontendRoutePrefix)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.FrontendExternalChanges)
 	n += len(m.unknownFields)
 	return n
 }
@@ -999,6 +1026,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.FrontendRoutePrefix != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frontend_route_prefix")
 		protobuf_go_lite.TextWriteString(&sb, x.FrontendRoutePrefix)
+	}
+	if x.FrontendExternalChanges != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frontend_external_changes")
+		protobuf_go_lite.TextWriteBool(&sb, x.FrontendExternalChanges)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1193,6 +1224,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.FrontendRoutePrefix = v
+		case 10:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FrontendExternalChanges", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FrontendExternalChanges = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

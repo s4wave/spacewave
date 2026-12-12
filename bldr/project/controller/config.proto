@@ -34,10 +34,12 @@ message Config {
   // FrontendDevelopment attaches watched web development builds to the active
   // project frontend service. Explicit build commands leave this disabled.
   bool frontend_development = 8;
-  // FrontendRoutePrefix overrides the browser namespace for an attached
-  // compiler. An attached compiler does not watch its source root. The
-  // attaching owner reports each edit through FrontendService.Change.
+  // FrontendRoutePrefix overrides the browser namespace for the frontend
+  // service, such as /b/fe/rpc/<encoded service id>/.
   string frontend_route_prefix = 9;
+  // FrontendExternalChanges disables the compiler's own filesystem watcher so
+  // an attaching owner reports each edit through FrontendService.Change.
+  bool frontend_external_changes = 10;
 }
 
 // ManifestBuilderConfig is a configuration for a ManifestBuilder.

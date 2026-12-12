@@ -924,7 +924,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/project/controller": {
-          "hash": "0e9380c770723b16770bfeb9ee81a350d4ff09a91c62dd1cef1cdaeb4433e5f3",
+          "hash": "f974a2530ade5687d57f3562ee7d27233440e56c94572544a8f28bc63d9f940e",
           "generatedFiles": [
             "bldr/project/controller/config.pb.go",
             "bldr/project/controller/config.pb.ts"
