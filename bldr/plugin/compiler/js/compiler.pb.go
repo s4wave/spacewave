@@ -490,6 +490,37 @@ func (x *JsModule) GetWebViewParentId() *filter.StringFilter {
 	return nil
 }
 
+// BackendBinding attaches a live backend entrypoint to a configured project
+// source path served by the project's Vite backend environment. It is stable
+// across compiler sessions and is absent from snapshot builds.
+type BackendBinding struct {
+	unknownFields []byte
+	// Entrypoint is the configured source path relative to the project root.
+	Entrypoint string `protobuf:"bytes,1,opt,name=entrypoint,proto3" json:"entrypoint,omitempty"`
+	// PluginId is the owning plugin identifier for reload reporting.
+	PluginId string `protobuf:"bytes,2,opt,name=plugin_id,json=pluginId,proto3" json:"pluginId,omitempty"`
+}
+
+func (x *BackendBinding) Reset() {
+	*x = BackendBinding{}
+}
+
+func (*BackendBinding) ProtoMessage() {}
+
+func (x *BackendBinding) GetEntrypoint() string {
+	if x != nil {
+		return x.Entrypoint
+	}
+	return ""
+}
+
+func (x *BackendBinding) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
 // BackendEntrypoint configures a backend entrypoint.
 type BackendEntrypoint struct {
 	unknownFields []byte
@@ -501,6 +532,9 @@ type BackendEntrypoint struct {
 	// ImportName is the name of the import to consume from the es module.
 	// Defaults to "default" which is the default export.
 	ImportName string `protobuf:"bytes,2,opt,name=import_name,json=importName,proto3" json:"importName,omitempty"`
+	// LiveBinding binds this backend entrypoint to the live Vite backend
+	// environment in development. Absent from snapshot builds.
+	LiveBinding *BackendBinding `protobuf:"bytes,3,opt,name=live_binding,json=liveBinding,proto3" json:"liveBinding,omitempty"`
 }
 
 func (x *BackendEntrypoint) Reset() {
@@ -521,6 +555,13 @@ func (x *BackendEntrypoint) GetImportName() string {
 		return x.ImportName
 	}
 	return ""
+}
+
+func (x *BackendEntrypoint) GetLiveBinding() *BackendBinding {
+	if x != nil {
+		return x.LiveBinding
+	}
+	return nil
 }
 
 // FrontendEntrypoint configures a frontend entrypoint.
@@ -745,6 +786,23 @@ func (m *JsModule) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *BackendBinding) CloneVT() *BackendBinding {
+	if m == nil {
+		return (*BackendBinding)(nil)
+	}
+	r := new(BackendBinding)
+	r.Entrypoint = m.Entrypoint
+	r.PluginId = m.PluginId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *BackendBinding) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *BackendEntrypoint) CloneVT() *BackendEntrypoint {
 	if m == nil {
 		return (*BackendEntrypoint)(nil)
@@ -752,6 +810,7 @@ func (m *BackendEntrypoint) CloneVT() *BackendEntrypoint {
 	r := new(BackendEntrypoint)
 	r.ImportPath = m.ImportPath
 	r.ImportName = m.ImportName
+	r.LiveBinding = protobuf_go_lite.CloneVTValue(m.LiveBinding)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -948,6 +1007,29 @@ func (this *JsModule) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *BackendBinding) EqualVT(that *BackendBinding) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Entrypoint != that.Entrypoint {
+		return false
+	}
+	if this.PluginId != that.PluginId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *BackendBinding) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*BackendBinding)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *BackendEntrypoint) EqualVT(that *BackendEntrypoint) bool {
 	if this == that {
 		return true
@@ -958,6 +1040,9 @@ func (this *BackendEntrypoint) EqualVT(that *BackendEntrypoint) bool {
 		return false
 	}
 	if this.ImportName != that.ImportName {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.LiveBinding, that.LiveBinding) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1941,6 +2026,56 @@ func (x *JsModule) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the BackendBinding message to JSON.
+func (x *BackendBinding) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Entrypoint != "" || s.HasField("entrypoint") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("entrypoint")
+		s.WriteString(x.Entrypoint)
+	}
+	if x.PluginId != "" || s.HasField("pluginId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pluginId")
+		s.WriteString(x.PluginId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the BackendBinding to JSON.
+func (x *BackendBinding) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the BackendBinding message from JSON.
+func (x *BackendBinding) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "entrypoint":
+			s.AddField("entrypoint")
+			x.Entrypoint = s.ReadString()
+		case "plugin_id", "pluginId":
+			s.AddField("plugin_id")
+			x.PluginId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the BackendBinding from JSON.
+func (x *BackendBinding) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the BackendEntrypoint message to JSON.
 func (x *BackendEntrypoint) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1958,6 +2093,11 @@ func (x *BackendEntrypoint) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("importName")
 		s.WriteString(x.ImportName)
+	}
+	if x.LiveBinding != nil || s.HasField("liveBinding") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("liveBinding")
+		x.LiveBinding.MarshalProtoJSON(s.WithField("liveBinding"))
 	}
 	s.WriteObjectEnd()
 }
@@ -1982,6 +2122,13 @@ func (x *BackendEntrypoint) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "import_name", "importName":
 			s.AddField("import_name")
 			x.ImportName = s.ReadString()
+		case "live_binding", "liveBinding":
+			if s.ReadNil() {
+				x.LiveBinding = nil
+				return
+			}
+			x.LiveBinding = &BackendBinding{}
+			x.LiveBinding.UnmarshalProtoJSON(s.WithField("live_binding", true))
 		}
 	})
 }
@@ -2524,6 +2671,48 @@ func (m *JsModule) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *BackendBinding) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *BackendBinding) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *BackendBinding) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.PluginId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PluginId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Entrypoint) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Entrypoint)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *BackendEntrypoint) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2552,6 +2741,16 @@ func (m *BackendEntrypoint) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.LiveBinding != nil {
+		size, err := m.LiveBinding.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
 	}
 	if len(m.ImportName) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ImportName)
@@ -2783,6 +2982,18 @@ func (m *JsModule) SizeVT() (n int) {
 	return n
 }
 
+func (m *BackendBinding) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Entrypoint)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PluginId)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *BackendEntrypoint) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2791,6 +3002,10 @@ func (m *BackendEntrypoint) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ImportPath)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ImportName)
+	if m.LiveBinding != nil {
+		l = m.LiveBinding.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -3225,6 +3440,27 @@ func (x *JsModule) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *BackendBinding) MarshalProtoText() string {
+	if x == nil {
+		return "BackendBinding {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "BackendBinding")
+	if x.Entrypoint != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "entrypoint")
+		protobuf_go_lite.TextWriteString(&sb, x.Entrypoint)
+	}
+	if x.PluginId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "plugin_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PluginId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *BackendBinding) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *BackendEntrypoint) MarshalProtoText() string {
 	if x == nil {
 		return "BackendEntrypoint {}"
@@ -3238,6 +3474,10 @@ func (x *BackendEntrypoint) MarshalProtoText() string {
 	if x.ImportName != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "import_name")
 		protobuf_go_lite.TextWriteString(&sb, x.ImportName)
+	}
+	if x.LiveBinding != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "live_binding")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.LiveBinding)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3940,6 +4180,69 @@ func (m *JsModule) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *BackendBinding) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: BackendBinding: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: BackendBinding: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Entrypoint", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Entrypoint = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PluginId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PluginId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *BackendEntrypoint) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -3980,6 +4283,21 @@ func (m *BackendEntrypoint) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ImportName = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LiveBinding", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.LiveBinding == nil {
+				m.LiveBinding = &BackendBinding{}
+			}
+			if err := m.LiveBinding.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

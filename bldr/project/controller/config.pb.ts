@@ -59,11 +59,15 @@ export interface Config {
    */
   frontendDevelopment?: boolean
   /**
-   * FrontendRoutePrefix overrides the browser namespace for an attached
-   * compiler. An attached compiler does not watch its source root. The
-   * attaching owner reports each edit through FrontendService.Change.
+   * FrontendRoutePrefix overrides the browser namespace for the frontend
+   * service, such as /b/fe/rpc/<encoded service id>/.
    */
   frontendRoutePrefix?: string
+  /**
+   * FrontendExternalChanges disables the compiler's own filesystem watcher so
+   * an attaching owner reports each edit through FrontendService.Change.
+   */
+  frontendExternalChanges?: boolean
 }
 
 export const Config: MessageType<Config> =
@@ -79,6 +83,7 @@ export const Config: MessageType<Config> =
       [7, 'fetch_manifest_remote', 9],
       [8, 'frontend_development', 8],
       [9, 'frontend_route_prefix', 9],
+      [10, 'frontend_external_changes', 8],
     ],
   )
 

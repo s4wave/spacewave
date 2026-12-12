@@ -17,6 +17,8 @@ import {
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
   Event,
+  InvokeRequest,
+  InvokeResponse,
   SendRequest,
   SendResponse,
   WatchRequest,
@@ -114,6 +116,18 @@ export const ViteBundlerDefinition = {
       O: UpdateDevelopmentEntrypointsResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * InvokeDevelopment executes one Vite module runner transport request against
+     * a named compiler environment.
+     *
+     * @generated from rpc bldr.web.bundler.vite.ViteBundler.InvokeDevelopment
+     */
+    InvokeDevelopment: {
+      name: 'InvokeDevelopment',
+      I: InvokeRequest,
+      O: InvokeResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -193,6 +207,17 @@ export interface ViteBundler {
     request: UpdateDevelopmentEntrypointsRequest,
     abortSignal?: AbortSignal,
   ): Promise<UpdateDevelopmentEntrypointsResponse>
+
+  /**
+   * InvokeDevelopment executes one Vite module runner transport request against
+   * a named compiler environment.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.InvokeDevelopment
+   */
+  InvokeDevelopment(
+    request: InvokeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InvokeResponse>
 }
 
 /**
@@ -278,6 +303,18 @@ export interface ViteBundlerHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<UpdateDevelopmentEntrypointsResponse>
+
+  /**
+   * InvokeDevelopment executes one Vite module runner transport request against
+   * a named compiler environment.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.InvokeDevelopment
+   */
+  InvokeDevelopment(
+    request: InvokeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<InvokeResponse>
 }
 
 export const ViteBundlerServiceName = ViteBundlerDefinition.typeName
@@ -296,6 +333,7 @@ export class ViteBundlerClient implements ViteBundler {
     this.ChangeDevelopment = this.ChangeDevelopment.bind(this)
     this.UpdateDevelopmentEntrypoints =
       this.UpdateDevelopmentEntrypoints.bind(this)
+    this.InvokeDevelopment = this.InvokeDevelopment.bind(this)
   }
   /**
    * Build runs the Vite compiler with the given configuration.
@@ -429,5 +467,25 @@ export class ViteBundlerClient implements ViteBundler {
       abortSignal || undefined,
     )
     return UpdateDevelopmentEntrypointsResponse.fromBinary(result)
+  }
+
+  /**
+   * InvokeDevelopment executes one Vite module runner transport request against
+   * a named compiler environment.
+   *
+   * @generated from rpc bldr.web.bundler.vite.ViteBundler.InvokeDevelopment
+   */
+  async InvokeDevelopment(
+    request: InvokeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InvokeResponse> {
+    const requestMsg = InvokeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      ViteBundlerDefinition.methods.InvokeDevelopment.name,
+      InvokeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return InvokeResponse.fromBinary(result)
   }
 }

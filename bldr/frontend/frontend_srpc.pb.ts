@@ -4,6 +4,8 @@
 
 import {
   Event,
+  InvokeRequest,
+  InvokeResponse,
   SendRequest,
   SendResponse,
   WatchRequest,
@@ -29,7 +31,7 @@ export const FrontendDefinition = {
   methods: {
     /**
      * Watch starts with the current session and sequence, then streams updates.
-     * A new session or a sequence gap requires reloading the document.
+     * A sequence gap or reconnect within the session requires a resync.
      *
      * @generated from rpc bldr.frontend.Frontend.Watch
      */
@@ -61,6 +63,18 @@ export const FrontendDefinition = {
       O: FetchResponse,
       kind: MethodKind.BiDiStreaming,
     },
+    /**
+     * Invoke executes one Vite module runner transport request against a named
+     * compiler environment (such as "backend").
+     *
+     * @generated from rpc bldr.frontend.Frontend.Invoke
+     */
+    Invoke: {
+      name: 'Invoke',
+      I: InvokeRequest,
+      O: InvokeResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -73,7 +87,7 @@ export const FrontendDefinition = {
 export interface Frontend {
   /**
    * Watch starts with the current session and sequence, then streams updates.
-   * A new session or a sequence gap requires reloading the document.
+   * A sequence gap or reconnect within the session requires a resync.
    *
    * @generated from rpc bldr.frontend.Frontend.Watch
    */
@@ -95,6 +109,17 @@ export interface Frontend {
     request: MessageStream<FetchRequest>,
     abortSignal?: AbortSignal,
   ): MessageStream<FetchResponse>
+
+  /**
+   * Invoke executes one Vite module runner transport request against a named
+   * compiler environment (such as "backend").
+   *
+   * @generated from rpc bldr.frontend.Frontend.Invoke
+   */
+  Invoke(
+    request: InvokeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InvokeResponse>
 }
 
 /**
@@ -106,7 +131,7 @@ export interface Frontend {
 export interface FrontendHandler {
   /**
    * Watch starts with the current session and sequence, then streams updates.
-   * A new session or a sequence gap requires reloading the document.
+   * A sequence gap or reconnect within the session requires a resync.
    *
    * @generated from rpc bldr.frontend.Frontend.Watch
    */
@@ -137,6 +162,18 @@ export interface FrontendHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<FetchResponse>
+
+  /**
+   * Invoke executes one Vite module runner transport request against a named
+   * compiler environment (such as "backend").
+   *
+   * @generated from rpc bldr.frontend.Frontend.Invoke
+   */
+  Invoke(
+    request: InvokeRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<InvokeResponse>
 }
 
 export const FrontendServiceName = FrontendDefinition.typeName
@@ -150,10 +187,11 @@ export class FrontendClient implements Frontend {
     this.Watch = this.Watch.bind(this)
     this.Send = this.Send.bind(this)
     this.Fetch = this.Fetch.bind(this)
+    this.Invoke = this.Invoke.bind(this)
   }
   /**
    * Watch starts with the current session and sequence, then streams updates.
-   * A new session or a sequence gap requires reloading the document.
+   * A sequence gap or reconnect within the session requires a resync.
    *
    * @generated from rpc bldr.frontend.Frontend.Watch
    */
@@ -206,5 +244,25 @@ export class FrontendClient implements Frontend {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(FetchResponse)(result)
+  }
+
+  /**
+   * Invoke executes one Vite module runner transport request against a named
+   * compiler environment (such as "backend").
+   *
+   * @generated from rpc bldr.frontend.Frontend.Invoke
+   */
+  async Invoke(
+    request: InvokeRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<InvokeResponse> {
+    const requestMsg = InvokeRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FrontendDefinition.methods.Invoke.name,
+      InvokeRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return InvokeResponse.fromBinary(result)
   }
 }

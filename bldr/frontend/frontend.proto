@@ -15,6 +15,10 @@ service Frontend {
 
   // Fetch serves modules from the session selected by the request URL.
   rpc Fetch(stream .web.fetch.FetchRequest) returns (stream .web.fetch.FetchResponse);
+
+  // Invoke executes one Vite module runner transport request against a named
+  // compiler environment (such as "backend").
+  rpc Invoke(InvokeRequest) returns (InvokeResponse);
 }
 
 // Binding attaches a manifest-loaded view to a configured project entrypoint.
@@ -36,8 +40,12 @@ message Session {
   string vite_version = 4;
 }
 
-// WatchRequest subscribes to the current project frontend environment.
+// WatchRequest subscribes to the current project compiler environment.
 message WatchRequest {
+  // Environment selects the Vite environment to watch. Empty or "client"
+  // selects the browser client environment; "backend" selects the backend
+  // module runner environment.
+  string environment = 1;
 }
 
 // Event is an ordered message from one compiler session.
@@ -65,10 +73,32 @@ message SendRequest {
   // ReloadEvent reports a replacement, entrypoint update, or error applied by
   // the client for terminal reporting and test assertions.
   ReloadEvent reload_event = 3;
+  // Environment selects the Vite environment to receive Payload. Empty or
+  // "client" targets the browser client environment; "backend" targets the
+  // backend module runner environment.
+  string environment = 4;
 }
 
 // SendResponse acknowledges delivery to the selected environment.
 message SendResponse {
+}
+
+// InvokeRequest delivers one Vite ModuleRunner invoke payload to a named
+// compiler environment.
+message InvokeRequest {
+  // SessionId identifies the compiler environment. Empty accepts the current
+  // active session; non-empty rejects stale sessions.
+  string session_id = 1;
+  // Environment selects the Vite environment (for example, "backend").
+  string environment = 2;
+  // Payload contains the JSON-encoded Vite invoke request.
+  string payload = 3;
+}
+
+// InvokeResponse returns the JSON-encoded Vite invoke result or error.
+message InvokeResponse {
+  // Payload contains the JSON-encoded Vite invoke response.
+  string payload = 1;
 }
 
 // ReloadRung identifies the smallest unit replaced by a development save, or

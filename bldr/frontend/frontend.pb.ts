@@ -148,16 +148,23 @@ export const Session: MessageType<Session> =
   ])
 
 /**
- * WatchRequest subscribes to the current project frontend environment.
+ * WatchRequest subscribes to the current project compiler environment.
  *
  * @generated from message bldr.frontend.WatchRequest
  */
-export interface WatchRequest {}
+export interface WatchRequest {
+  /**
+   * Environment selects the Vite environment to watch. Empty or "client"
+   * selects the browser client environment; "backend" selects the backend
+   * module runner environment.
+   */
+  environment?: string
+}
 
 export const WatchRequest: MessageType<WatchRequest> =
   /* @__PURE__ */ createMessageType<WatchRequest>(
     'bldr.frontend.WatchRequest',
-    () => [],
+    () => [[1, 'environment', 9]],
   )
 
 /**
@@ -215,6 +222,12 @@ export interface SendRequest {
    * the client for terminal reporting and test assertions.
    */
   reloadEvent?: ReloadEvent
+  /**
+   * Environment selects the Vite environment to receive Payload. Empty or
+   * "client" targets the browser client environment; "backend" targets the
+   * backend module runner environment.
+   */
+  environment?: string
 }
 
 export const SendRequest: MessageType<SendRequest> =
@@ -224,6 +237,7 @@ export const SendRequest: MessageType<SendRequest> =
       [1, 'session_id', 9],
       [2, 'payload', 9],
       [3, 'reload_event', 11, 0, ReloadEvent.codec],
+      [4, 'environment', 9],
     ],
   )
 
@@ -238,6 +252,56 @@ export const SendResponse: MessageType<SendResponse> =
   /* @__PURE__ */ createMessageType<SendResponse>(
     'bldr.frontend.SendResponse',
     () => [],
+  )
+
+/**
+ * InvokeRequest delivers one Vite ModuleRunner invoke payload to a named
+ * compiler environment.
+ *
+ * @generated from message bldr.frontend.InvokeRequest
+ */
+export interface InvokeRequest {
+  /**
+   * SessionId identifies the compiler environment. Empty accepts the current
+   * active session; non-empty rejects stale sessions.
+   */
+  sessionId?: string
+  /**
+   * Environment selects the Vite environment (for example, "backend").
+   */
+  environment?: string
+  /**
+   * Payload contains the JSON-encoded Vite invoke request.
+   */
+  payload?: string
+}
+
+export const InvokeRequest: MessageType<InvokeRequest> =
+  /* @__PURE__ */ createMessageType<InvokeRequest>(
+    'bldr.frontend.InvokeRequest',
+    () => [
+      [1, 'session_id', 9],
+      [2, 'environment', 9],
+      [3, 'payload', 9],
+    ],
+  )
+
+/**
+ * InvokeResponse returns the JSON-encoded Vite invoke result or error.
+ *
+ * @generated from message bldr.frontend.InvokeResponse
+ */
+export interface InvokeResponse {
+  /**
+   * Payload contains the JSON-encoded Vite invoke response.
+   */
+  payload?: string
+}
+
+export const InvokeResponse: MessageType<InvokeResponse> =
+  /* @__PURE__ */ createMessageType<InvokeResponse>(
+    'bldr.frontend.InvokeResponse',
+    () => [[1, 'payload', 9]],
   )
 
 /**

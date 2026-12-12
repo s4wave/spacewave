@@ -54,8 +54,10 @@ class Session(_message.Message):
     def __init__(self, id: _Optional[str] = ..., route_prefix: _Optional[str] = ..., entrypoints: _Optional[_Iterable[str]] = ..., vite_version: _Optional[str] = ...) -> None: ...
 
 class WatchRequest(_message.Message):
-    __slots__ = ()
-    def __init__(self) -> None: ...
+    __slots__ = ("environment",)
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    environment: str
+    def __init__(self, environment: _Optional[str] = ...) -> None: ...
 
 class Event(_message.Message):
     __slots__ = ("session", "sequence", "payload", "entrypoints")
@@ -70,18 +72,36 @@ class Event(_message.Message):
     def __init__(self, session: _Optional[_Union[Session, _Mapping]] = ..., sequence: _Optional[int] = ..., payload: _Optional[str] = ..., entrypoints: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class SendRequest(_message.Message):
-    __slots__ = ("session_id", "payload", "reload_event")
+    __slots__ = ("session_id", "payload", "reload_event", "environment")
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]
     RELOAD_EVENT_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
     session_id: str
     payload: str
     reload_event: ReloadEvent
-    def __init__(self, session_id: _Optional[str] = ..., payload: _Optional[str] = ..., reload_event: _Optional[_Union[ReloadEvent, _Mapping]] = ...) -> None: ...
+    environment: str
+    def __init__(self, session_id: _Optional[str] = ..., payload: _Optional[str] = ..., reload_event: _Optional[_Union[ReloadEvent, _Mapping]] = ..., environment: _Optional[str] = ...) -> None: ...
 
 class SendResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
+
+class InvokeRequest(_message.Message):
+    __slots__ = ("session_id", "environment", "payload")
+    SESSION_ID_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    session_id: str
+    environment: str
+    payload: str
+    def __init__(self, session_id: _Optional[str] = ..., environment: _Optional[str] = ..., payload: _Optional[str] = ...) -> None: ...
+
+class InvokeResponse(_message.Message):
+    __slots__ = ("payload",)
+    PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    payload: str
+    def __init__(self, payload: _Optional[str] = ...) -> None: ...
 
 class ReloadEvent(_message.Message):
     __slots__ = ("rung", "cause", "saved_file", "replaced", "duration_ms", "sequence", "session_id")

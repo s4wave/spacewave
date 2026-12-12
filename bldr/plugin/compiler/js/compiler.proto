@@ -209,6 +209,16 @@ message JsModule {
   .filter.StringFilter web_view_parent_id = 7;
 }
 
+// BackendBinding attaches a live backend entrypoint to a configured project
+// source path served by the project's Vite backend environment. It is stable
+// across compiler sessions and is absent from snapshot builds.
+message BackendBinding {
+  // Entrypoint is the configured source path relative to the project root.
+  string entrypoint = 1;
+  // PluginId is the owning plugin identifier for reload reporting.
+  string plugin_id = 2;
+}
+
 // BackendEntrypoint configures a backend entrypoint.
 message BackendEntrypoint {
   // ImportPath is the path to the module within the assets fs to import().
@@ -219,6 +229,9 @@ message BackendEntrypoint {
   // ImportName is the name of the import to consume from the es module.
   // Defaults to "default" which is the default export.
   string import_name = 2;
+  // LiveBinding binds this backend entrypoint to the live Vite backend
+  // environment in development. Absent from snapshot builds.
+  BackendBinding live_binding = 3;
 }
 
 // FrontendEntrypoint configures a frontend entrypoint.

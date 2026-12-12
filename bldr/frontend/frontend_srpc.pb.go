@@ -22,6 +22,9 @@ type SRPCFrontendClient interface {
 	Send(ctx context.Context, in *SendRequest) (*SendResponse, error)
 	// Fetch serves modules from the session selected by the request URL.
 	Fetch(ctx context.Context) (SRPCFrontend_FetchClient, error)
+	// Invoke executes one Vite module runner transport request against a named
+	// compiler environment (such as "backend").
+	Invoke(ctx context.Context, in *InvokeRequest) (*InvokeResponse, error)
 }
 
 type srpcFrontendClient struct {
@@ -123,6 +126,15 @@ func (x *srpcFrontend_FetchClient) RecvTo(m *web_fetch.FetchResponse) error {
 	return x.MsgRecv(m)
 }
 
+func (c *srpcFrontendClient) Invoke(ctx context.Context, in *InvokeRequest) (*InvokeResponse, error) {
+	out := new(InvokeResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "Invoke", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCFrontendServer interface {
 	// Watch starts with the current session and sequence, then streams updates.
 	// A sequence gap or reconnect within the session requires a resync.
@@ -131,6 +143,9 @@ type SRPCFrontendServer interface {
 	Send(context.Context, *SendRequest) (*SendResponse, error)
 	// Fetch serves modules from the session selected by the request URL.
 	Fetch(SRPCFrontend_FetchStream) error
+	// Invoke executes one Vite module runner transport request against a named
+	// compiler environment (such as "backend").
+	Invoke(context.Context, *InvokeRequest) (*InvokeResponse, error)
 }
 
 const SRPCFrontendServiceID = "bldr.frontend.Frontend"
@@ -162,6 +177,7 @@ func (SRPCFrontendHandler) GetMethodIDs() []string {
 		"Watch",
 		"Send",
 		"Fetch",
+		"Invoke",
 	}
 }
 
@@ -180,6 +196,8 @@ func (d *SRPCFrontendHandler) InvokeMethod(
 		return true, d.InvokeMethod_Send(d.impl, strm)
 	case "Fetch":
 		return true, d.InvokeMethod_Fetch(d.impl, strm)
+	case "Invoke":
+		return true, d.InvokeMethod_Invoke(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -209,6 +227,18 @@ func (SRPCFrontendHandler) InvokeMethod_Send(impl SRPCFrontendServer, strm srpc.
 func (SRPCFrontendHandler) InvokeMethod_Fetch(impl SRPCFrontendServer, strm srpc.Stream) error {
 	clientStrm := &srpcFrontend_FetchStream{strm}
 	return impl.Fetch(clientStrm)
+}
+
+func (SRPCFrontendHandler) InvokeMethod_Invoke(impl SRPCFrontendServer, strm srpc.Stream) error {
+	req := new(InvokeRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.Invoke(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
 }
 
 type SRPCFrontend_WatchStream interface {
@@ -277,4 +307,12 @@ func (x *srpcFrontend_FetchStream) Recv() (*web_fetch.FetchRequest, error) {
 
 func (x *srpcFrontend_FetchStream) RecvTo(m *web_fetch.FetchRequest) error {
 	return x.MsgRecv(m)
+}
+
+type SRPCFrontend_InvokeStream interface {
+	srpc.Stream
+}
+
+type srpcFrontend_InvokeStream struct {
+	srpc.Stream
 }

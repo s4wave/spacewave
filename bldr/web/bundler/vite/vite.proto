@@ -26,6 +26,10 @@ service ViteBundler {
   // UpdateDevelopmentEntrypoints updates the running session's configured
   // frontend entrypoints in place without changing its session ID.
   rpc UpdateDevelopmentEntrypoints(UpdateDevelopmentEntrypointsRequest) returns (UpdateDevelopmentEntrypointsResponse);
+
+  // InvokeDevelopment executes one Vite module runner transport request against
+  // a named compiler environment.
+  rpc InvokeDevelopment(.bldr.frontend.InvokeRequest) returns (.bldr.frontend.InvokeResponse);
 }
 
 // DevelopmentConfig configures a dedicated process's frontend environment.

@@ -81,5 +81,11 @@ func (c *BudgetClient) UpdateDevelopmentEntrypoints(ctx context.Context, request
 	return c.client.UpdateDevelopmentEntrypoints(ctx, request)
 }
 
+// InvokeDevelopment executes one module runner invoke request without reserving
+// compilation capacity.
+func (c *BudgetClient) InvokeDevelopment(ctx context.Context, request *frontend.InvokeRequest) (*frontend.InvokeResponse, error) {
+	return c.client.InvokeDevelopment(ctx, request)
+}
+
 // _ is a type assertion.
 var _ SRPCViteBundlerClient = (*BudgetClient)(nil)

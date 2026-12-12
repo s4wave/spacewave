@@ -362,6 +362,33 @@ export const JsModule: MessageType<JsModule> =
   )
 
 /**
+ * BackendBinding attaches a live backend entrypoint to a configured project
+ * source path served by the project's Vite backend environment. It is stable
+ * across compiler sessions and is absent from snapshot builds.
+ *
+ * @generated from message bldr.plugin.compiler.js.BackendBinding
+ */
+export interface BackendBinding {
+  /**
+   * Entrypoint is the configured source path relative to the project root.
+   */
+  entrypoint?: string
+  /**
+   * PluginId is the owning plugin identifier for reload reporting.
+   */
+  pluginId?: string
+}
+
+export const BackendBinding: MessageType<BackendBinding> =
+  /* @__PURE__ */ createMessageType<BackendBinding>(
+    'bldr.plugin.compiler.js.BackendBinding',
+    () => [
+      [1, 'entrypoint', 9],
+      [2, 'plugin_id', 9],
+    ],
+  )
+
+/**
  * BackendEntrypoint configures a backend entrypoint.
  *
  * @generated from message bldr.plugin.compiler.js.BackendEntrypoint
@@ -379,6 +406,11 @@ export interface BackendEntrypoint {
    * Defaults to "default" which is the default export.
    */
   importName?: string
+  /**
+   * LiveBinding binds this backend entrypoint to the live Vite backend
+   * environment in development. Absent from snapshot builds.
+   */
+  liveBinding?: BackendBinding
 }
 
 export const BackendEntrypoint: MessageType<BackendEntrypoint> =
@@ -387,6 +419,7 @@ export const BackendEntrypoint: MessageType<BackendEntrypoint> =
     () => [
       [1, 'import_path', 9],
       [2, 'import_name', 9],
+      [3, 'live_binding', 11, 0, BackendBinding.codec],
     ],
   )
 

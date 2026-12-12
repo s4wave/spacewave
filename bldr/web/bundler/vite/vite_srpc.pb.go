@@ -30,6 +30,9 @@ type SRPCViteBundlerClient interface {
 	// UpdateDevelopmentEntrypoints updates the running session's configured
 	// frontend entrypoints in place without changing its session ID.
 	UpdateDevelopmentEntrypoints(ctx context.Context, in *UpdateDevelopmentEntrypointsRequest) (*UpdateDevelopmentEntrypointsResponse, error)
+	// InvokeDevelopment executes one Vite module runner transport request against
+	// a named compiler environment.
+	InvokeDevelopment(ctx context.Context, in *bldr_frontend.InvokeRequest) (*bldr_frontend.InvokeResponse, error)
 }
 
 type srpcViteBundlerClient struct {
@@ -137,6 +140,15 @@ func (c *srpcViteBundlerClient) UpdateDevelopmentEntrypoints(ctx context.Context
 	return out, nil
 }
 
+func (c *srpcViteBundlerClient) InvokeDevelopment(ctx context.Context, in *bldr_frontend.InvokeRequest) (*bldr_frontend.InvokeResponse, error) {
+	out := new(bldr_frontend.InvokeResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "InvokeDevelopment", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCViteBundlerServer interface {
 	// Build runs the Vite compiler with the given configuration.
 	Build(context.Context, *BuildRequest) (*BuildResponse, error)
@@ -153,6 +165,9 @@ type SRPCViteBundlerServer interface {
 	// UpdateDevelopmentEntrypoints updates the running session's configured
 	// frontend entrypoints in place without changing its session ID.
 	UpdateDevelopmentEntrypoints(context.Context, *UpdateDevelopmentEntrypointsRequest) (*UpdateDevelopmentEntrypointsResponse, error)
+	// InvokeDevelopment executes one Vite module runner transport request against
+	// a named compiler environment.
+	InvokeDevelopment(context.Context, *bldr_frontend.InvokeRequest) (*bldr_frontend.InvokeResponse, error)
 }
 
 const SRPCViteBundlerServiceID = "bldr.web.bundler.vite.ViteBundler"
@@ -188,6 +203,7 @@ func (SRPCViteBundlerHandler) GetMethodIDs() []string {
 		"SendDevelopment",
 		"ChangeDevelopment",
 		"UpdateDevelopmentEntrypoints",
+		"InvokeDevelopment",
 	}
 }
 
@@ -214,6 +230,8 @@ func (d *SRPCViteBundlerHandler) InvokeMethod(
 		return true, d.InvokeMethod_ChangeDevelopment(d.impl, strm)
 	case "UpdateDevelopmentEntrypoints":
 		return true, d.InvokeMethod_UpdateDevelopmentEntrypoints(d.impl, strm)
+	case "InvokeDevelopment":
+		return true, d.InvokeMethod_InvokeDevelopment(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -300,6 +318,18 @@ func (SRPCViteBundlerHandler) InvokeMethod_UpdateDevelopmentEntrypoints(impl SRP
 	return strm.MsgSend(out)
 }
 
+func (SRPCViteBundlerHandler) InvokeMethod_InvokeDevelopment(impl SRPCViteBundlerServer, strm srpc.Stream) error {
+	req := new(bldr_frontend.InvokeRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.InvokeDevelopment(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
 type SRPCViteBundler_BuildStream interface {
 	srpc.Stream
 }
@@ -368,5 +398,13 @@ type SRPCViteBundler_UpdateDevelopmentEntrypointsStream interface {
 }
 
 type srpcViteBundler_UpdateDevelopmentEntrypointsStream struct {
+	srpc.Stream
+}
+
+type SRPCViteBundler_InvokeDevelopmentStream interface {
+	srpc.Stream
+}
+
+type srpcViteBundler_InvokeDevelopmentStream struct {
 	srpc.Stream
 }

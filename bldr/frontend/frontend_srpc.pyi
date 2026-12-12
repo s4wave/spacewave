@@ -33,6 +33,10 @@ class FrontendClient:
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_bldr_web_fetch_fetch_pb2.FetchResponse
     ]: ...
+    async def invoke(
+        self,
+        request: _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest,
+    ) -> _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse: ...
 
 class FrontendServer(Protocol):
     def watch(
@@ -53,6 +57,10 @@ class FrontendServer(Protocol):
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_bldr_web_fetch_fetch_pb2.FetchResponse
     ]: ...
+    async def invoke(
+        self,
+        request: _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest,
+    ) -> _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse: ...
 
 def register_frontend(
     registry: ServiceRegistry,

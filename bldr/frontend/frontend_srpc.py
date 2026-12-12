@@ -38,6 +38,13 @@ FRONTEND_SERVICE = ServiceDescriptor(
             True,
             True,
         ),
+        MethodDescriptor(
+            "Invoke",
+            _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest,
+            _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse,
+            False,
+            False,
+        ),
     ),
 )
 
@@ -109,6 +116,27 @@ class FrontendClient:
             response.ParseFromString(data)
             yield response
 
+    async def invoke(
+        self,
+        request: _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest,
+    ) -> _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse:
+        call = await self._client.open_call(
+            self._service, "Invoke", request.SerializeToString(deterministic=True)
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = (
+                _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse()
+            )
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
 
 class FrontendServer(Protocol):
     def watch(
@@ -129,6 +157,10 @@ class FrontendServer(Protocol):
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_bldr_web_fetch_fetch_pb2.FetchResponse
     ]: ...
+    async def invoke(
+        self,
+        request: _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest,
+    ) -> _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeResponse: ...
 
 
 def register_frontend(
@@ -176,3 +208,16 @@ def register_frontend(
             await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "Fetch", fetch_handler)
+
+    async def invoke_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_bldr_frontend_frontend_pb2.InvokeRequest()
+        )
+        request.ParseFromString(first)
+        response = await implementation.invoke(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "Invoke", invoke_handler)

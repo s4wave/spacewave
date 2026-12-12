@@ -164,9 +164,13 @@ func (x *Session) GetViteVersion() string {
 	return ""
 }
 
-// WatchRequest subscribes to the current project frontend environment.
+// WatchRequest subscribes to the current project compiler environment.
 type WatchRequest struct {
 	unknownFields []byte
+	// Environment selects the Vite environment to watch. Empty or "client"
+	// selects the browser client environment; "backend" selects the backend
+	// module runner environment.
+	Environment string `protobuf:"bytes,1,opt,name=environment,proto3" json:"environment,omitempty"`
 }
 
 func (x *WatchRequest) Reset() {
@@ -174,6 +178,13 @@ func (x *WatchRequest) Reset() {
 }
 
 func (*WatchRequest) ProtoMessage() {}
+
+func (x *WatchRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
 
 // Event is an ordered message from one compiler session.
 type Event struct {
@@ -236,6 +247,10 @@ type SendRequest struct {
 	// ReloadEvent reports a replacement, entrypoint update, or error applied by
 	// the client for terminal reporting and test assertions.
 	ReloadEvent *ReloadEvent `protobuf:"bytes,3,opt,name=reload_event,json=reloadEvent,proto3" json:"reloadEvent,omitempty"`
+	// Environment selects the Vite environment to receive Payload. Empty or
+	// "client" targets the browser client environment; "backend" targets the
+	// backend module runner environment.
+	Environment string `protobuf:"bytes,4,opt,name=environment,proto3" json:"environment,omitempty"`
 }
 
 func (x *SendRequest) Reset() {
@@ -265,6 +280,13 @@ func (x *SendRequest) GetReloadEvent() *ReloadEvent {
 	return nil
 }
 
+func (x *SendRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
 // SendResponse acknowledges delivery to the selected environment.
 type SendResponse struct {
 	unknownFields []byte
@@ -275,6 +297,66 @@ func (x *SendResponse) Reset() {
 }
 
 func (*SendResponse) ProtoMessage() {}
+
+// InvokeRequest delivers one Vite ModuleRunner invoke payload to a named
+// compiler environment.
+type InvokeRequest struct {
+	unknownFields []byte
+	// SessionId identifies the compiler environment. Empty accepts the current
+	// active session; non-empty rejects stale sessions.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
+	// Environment selects the Vite environment (for example, "backend").
+	Environment string `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"`
+	// Payload contains the JSON-encoded Vite invoke request.
+	Payload string `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+}
+
+func (x *InvokeRequest) Reset() {
+	*x = InvokeRequest{}
+}
+
+func (*InvokeRequest) ProtoMessage() {}
+
+func (x *InvokeRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *InvokeRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *InvokeRequest) GetPayload() string {
+	if x != nil {
+		return x.Payload
+	}
+	return ""
+}
+
+// InvokeResponse returns the JSON-encoded Vite invoke result or error.
+type InvokeResponse struct {
+	unknownFields []byte
+	// Payload contains the JSON-encoded Vite invoke response.
+	Payload string `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
+}
+
+func (x *InvokeResponse) Reset() {
+	*x = InvokeResponse{}
+}
+
+func (*InvokeResponse) ProtoMessage() {}
+
+func (x *InvokeResponse) GetPayload() string {
+	if x != nil {
+		return x.Payload
+	}
+	return ""
+}
 
 // ReloadEvent records one applied development replacement, entrypoint update,
 // or error with its cause, triggering file, affected targets, and timing.
@@ -394,6 +476,7 @@ func (m *WatchRequest) CloneVT() *WatchRequest {
 		return (*WatchRequest)(nil)
 	}
 	r := new(WatchRequest)
+	r.Environment = m.Environment
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -430,6 +513,7 @@ func (m *SendRequest) CloneVT() *SendRequest {
 	r := new(SendRequest)
 	r.SessionId = m.SessionId
 	r.Payload = m.Payload
+	r.Environment = m.Environment
 	r.ReloadEvent = protobuf_go_lite.CloneVTValue(m.ReloadEvent)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -453,6 +537,40 @@ func (m *SendResponse) CloneVT() *SendResponse {
 }
 
 func (m *SendResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InvokeRequest) CloneVT() *InvokeRequest {
+	if m == nil {
+		return (*InvokeRequest)(nil)
+	}
+	r := new(InvokeRequest)
+	r.SessionId = m.SessionId
+	r.Environment = m.Environment
+	r.Payload = m.Payload
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InvokeRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InvokeResponse) CloneVT() *InvokeResponse {
+	if m == nil {
+		return (*InvokeResponse)(nil)
+	}
+	r := new(InvokeResponse)
+	r.Payload = m.Payload
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InvokeResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -533,6 +651,9 @@ func (this *WatchRequest) EqualVT(that *WatchRequest) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
+	if this.Environment != that.Environment {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -588,6 +709,9 @@ func (this *SendRequest) EqualVT(that *SendRequest) bool {
 	if !protobuf_go_lite.IsEqualVT(this.ReloadEvent, that.ReloadEvent) {
 		return false
 	}
+	if this.Environment != that.Environment {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -610,6 +734,52 @@ func (this *SendResponse) EqualVT(that *SendResponse) bool {
 
 func (this *SendResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SendResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InvokeRequest) EqualVT(that *InvokeRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SessionId != that.SessionId {
+		return false
+	}
+	if this.Environment != that.Environment {
+		return false
+	}
+	if this.Payload != that.Payload {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InvokeRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InvokeRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InvokeResponse) EqualVT(that *InvokeResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Payload != that.Payload {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InvokeResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InvokeResponse)
 	if !ok {
 		return false
 	}
@@ -813,6 +983,12 @@ func (x *WatchRequest) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 	s.WriteObjectStart()
+	var wroteField bool
+	if x.Environment != "" || s.HasField("environment") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("environment")
+		s.WriteString(x.Environment)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -827,7 +1003,13 @@ func (x *WatchRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		return
 	}
 	s.ReadObject(func(key string) {
-		// no fields
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "environment":
+			s.AddField("environment")
+			x.Environment = s.ReadString()
+		}
 	})
 }
 
@@ -933,6 +1115,11 @@ func (x *SendRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("reloadEvent")
 		x.ReloadEvent.MarshalProtoJSON(s.WithField("reloadEvent"))
 	}
+	if x.Environment != "" || s.HasField("environment") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("environment")
+		s.WriteString(x.Environment)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -963,6 +1150,9 @@ func (x *SendRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.ReloadEvent = &ReloadEvent{}
 			x.ReloadEvent.UnmarshalProtoJSON(s.WithField("reload_event", true))
+		case "environment":
+			s.AddField("environment")
+			x.Environment = s.ReadString()
 		}
 	})
 }
@@ -999,6 +1189,106 @@ func (x *SendResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the SendResponse from JSON.
 func (x *SendResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InvokeRequest message to JSON.
+func (x *InvokeRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
+	if x.Environment != "" || s.HasField("environment") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("environment")
+		s.WriteString(x.Environment)
+	}
+	if x.Payload != "" || s.HasField("payload") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payload")
+		s.WriteString(x.Payload)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InvokeRequest to JSON.
+func (x *InvokeRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InvokeRequest message from JSON.
+func (x *InvokeRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
+		case "environment":
+			s.AddField("environment")
+			x.Environment = s.ReadString()
+		case "payload":
+			s.AddField("payload")
+			x.Payload = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InvokeRequest from JSON.
+func (x *InvokeRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InvokeResponse message to JSON.
+func (x *InvokeResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Payload != "" || s.HasField("payload") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("payload")
+		s.WriteString(x.Payload)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InvokeResponse to JSON.
+func (x *InvokeResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InvokeResponse message from JSON.
+func (x *InvokeResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "payload":
+			s.AddField("payload")
+			x.Payload = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InvokeResponse from JSON.
+func (x *InvokeResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -1216,6 +1506,11 @@ func (m *WatchRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Environment) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Environment)
+		i--
+		dAtA[i] = 0xa
+	}
 	return len(dAtA) - i, nil
 }
 
@@ -1307,6 +1602,11 @@ func (m *SendRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Environment) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Environment)
+		i--
+		dAtA[i] = 0x22
+	}
 	if m.ReloadEvent != nil {
 		size, err := m.ReloadEvent.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1358,6 +1658,90 @@ func (m *SendResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InvokeRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InvokeRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InvokeRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Payload) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Payload)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Environment) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Environment)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InvokeResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InvokeResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InvokeResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Payload) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Payload)
+		i--
+		dAtA[i] = 0xa
 	}
 	return len(dAtA) - i, nil
 }
@@ -1462,6 +1846,7 @@ func (m *WatchRequest) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Environment)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1495,6 +1880,7 @@ func (m *SendRequest) SizeVT() (n int) {
 		l = m.ReloadEvent.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Environment)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1505,6 +1891,30 @@ func (m *SendResponse) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InvokeRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Environment)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Payload)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InvokeResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Payload)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1585,7 +1995,11 @@ func (x *WatchRequest) MarshalProtoText() string {
 		return "WatchRequest {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	protobuf_go_lite.TextStartMessage(&sb, "WatchRequest")
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchRequest")
+	if x.Environment != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "environment")
+		protobuf_go_lite.TextWriteString(&sb, x.Environment)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -1644,6 +2058,10 @@ func (x *SendRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reload_event")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ReloadEvent)
 	}
+	if x.Environment != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "environment")
+		protobuf_go_lite.TextWriteString(&sb, x.Environment)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -1661,6 +2079,48 @@ func (x *SendResponse) MarshalProtoText() string {
 }
 
 func (x *SendResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InvokeRequest) MarshalProtoText() string {
+	if x == nil {
+		return "InvokeRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InvokeRequest")
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
+	}
+	if x.Environment != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "environment")
+		protobuf_go_lite.TextWriteString(&sb, x.Environment)
+	}
+	if x.Payload != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
+		protobuf_go_lite.TextWriteString(&sb, x.Payload)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InvokeRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InvokeResponse) MarshalProtoText() string {
+	if x == nil {
+		return "InvokeResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InvokeResponse")
+	if x.Payload != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
+		protobuf_go_lite.TextWriteString(&sb, x.Payload)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InvokeResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1865,6 +2325,16 @@ func (m *WatchRequest) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: WatchRequest: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Environment", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Environment = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2030,6 +2500,16 @@ func (m *SendRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Environment", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Environment = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2073,6 +2553,132 @@ func (m *SendResponse) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: SendResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InvokeRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InvokeRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InvokeRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Environment", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Environment = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Payload = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InvokeResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InvokeResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InvokeResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Payload", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Payload = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
