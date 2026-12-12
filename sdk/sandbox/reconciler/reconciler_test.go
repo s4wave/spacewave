@@ -329,6 +329,18 @@ func TestReconcilerLifecycle(t *testing.T) {
 	if !recoveredCap {
 		t.Fatalf("Device missing re-published display capability %q after worker restart", disp.GetCapabilityId())
 	}
+
+	// Verify a second Worker whose PolicyConsent denies kvm-qemu skips the
+	// unpinned KVM sandbox without overwriting observed_state=RUNNING with FAILED.
+	denyingReconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("mac-peer"), "forge/worker/mac", "device/mac", reg, denyAllConsent{})
+	t.Cleanup(func() { denyingReconciler.Close(context.Background()) })
+	if _, err := denyingReconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(denying worker): %v", err)
+	}
+	sb = readSandbox()
+	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+		t.Fatalf("observed state after non-KVM worker pass = %s, want RUNNING", sb.GetObservedState())
+	}
 	reconciler = reconciler2
 
 	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded.
@@ -369,4 +381,12 @@ func TestReconcilerLifecycle(t *testing.T) {
 			t.Fatalf("Device still publishes display capability %q after stop", disp.GetCapabilityId())
 		}
 	}
+}
+
+// denyAllConsent rejects every sandbox backend with ErrPolicyDenied.
+type denyAllConsent struct{}
+
+// CheckConsent always returns ErrPolicyDenied.
+func (denyAllConsent) CheckConsent(_ context.Context, _, backendID string, _ *forge_sandbox.SandboxSpec) error {
+	return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "backend %q denied", backendID)
 }
