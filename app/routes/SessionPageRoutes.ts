@@ -3,6 +3,7 @@ import {
   Suspense,
   type ComponentProps,
   type FC,
+  type ReactElement,
   type ReactNode,
 } from 'react'
 
@@ -18,18 +19,19 @@ const SessionRoute = Route as FC<
 
 // SessionPageRoutes keeps informational pages and their loading state in the
 // session frame.
-export const SessionPageRoutes = SESSION_PAGE_PREFIXES.map((prefix) =>
-  createElement(
-    SessionRoute,
-    { key: prefix, path: `/${prefix}/*` },
+export const SessionPageRoutes: ReactElement[] = SESSION_PAGE_PREFIXES.map(
+  (prefix) =>
     createElement(
-      SessionFrame,
-      null,
+      SessionRoute,
+      { key: prefix, path: `/${prefix}/*` },
       createElement(
-        Suspense,
-        { fallback: null },
-        createElement(LazySessionPages),
+        SessionFrame,
+        null,
+        createElement(
+          Suspense,
+          { fallback: null },
+          createElement(LazySessionPages),
+        ),
       ),
     ),
-  ),
 )

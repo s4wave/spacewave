@@ -36,7 +36,7 @@ import {
 import { useStateAtom } from '@s4wave/web/state/state.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     error: vi.fn(),
   },

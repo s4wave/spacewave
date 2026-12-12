@@ -130,7 +130,7 @@ const mockJsonModel: MockJsonModel = {
   },
 }
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({ layoutData: 'grid-layout' }),
 }))

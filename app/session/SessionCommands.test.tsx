@@ -45,11 +45,11 @@ vi.mock('@s4wave/web/command/useCommand.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/TabActiveContext.js', () => ({
+vi.mock('@s4wave/web/contexts/tab-active-context.js', () => ({
   useIsTabActive: () => true,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => h.sessionResource,
   },
@@ -61,11 +61,11 @@ vi.mock('@s4wave/web/frame/bottom-bar-context.js', () => ({
   useBottomBarSetOpenMenu: () => h.setOpenMenu,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => h.navigate,
 }))
 
-vi.mock('@s4wave/app/ShellTabContext.js', () => ({
+vi.mock('@s4wave/app/shell-tab-context.js', () => ({
   useShellTabs: () => ({
     activeTabId: 'tab-session',
     openPathInNewTab: h.openPathInNewTab,

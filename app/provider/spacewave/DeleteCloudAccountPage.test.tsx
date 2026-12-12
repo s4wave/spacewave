@@ -20,14 +20,14 @@ const mockSessionResource = vi.hoisted(() => ({
   retry: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },
   useSessionIndex: mockUseSessionIndex,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContext: mockUseOnboardingContext,
   },
@@ -49,11 +49,11 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
   useRootResource: mockUseRootResource,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: mockToastSuccess,
     error: mockToastError,

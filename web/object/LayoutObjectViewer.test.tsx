@@ -62,7 +62,7 @@ vi.mock('@s4wave/web/object/object.js', () => ({
   getObjectKey: () => 'world/layout-1',
 }))
 
-vi.mock('@s4wave/web/state', () => ({
+vi.mock('@s4wave/web/state/state.js', () => ({
   useStateNamespace: () => ['layout', 'world/layout-1'],
   useStateAtom: () => [mockLocalState.value, vi.fn()],
 }))

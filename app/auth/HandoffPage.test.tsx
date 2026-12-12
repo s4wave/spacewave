@@ -7,7 +7,7 @@ const mockNavigate = vi.hoisted(() => vi.fn())
 const mockStoreHandoff = vi.hoisted(() => vi.fn())
 const mockSetSSOStartIntent = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({ payload: 'payload-123' }),
 }))

@@ -30,11 +30,11 @@ vi.mock('@s4wave/app/hooks/useSessionMetadata.js', () => ({
   useSessionMetadata: mockUseSessionMetadata,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('../prerender/StaticContext.js', () => ({
+vi.mock('../prerender/static-context.js', () => ({
   useIsStaticMode: mockUseIsStaticMode,
 }))
 

@@ -43,26 +43,29 @@ vi.mock('@s4wave/app/quickstart/useQuickstartOptions.js', () => ({
   useVisibleQuickstartOptions: mockUseVisibleQuickstartOptions,
 }))
 
-vi.mock('@s4wave/app/session/setup/LocalSessionOnboardingContext.js', () => ({
-  useSessionOnboardingState: () => ({
-    onboarding: {
-      backupComplete: true,
-      lockComplete: true,
-    },
-    markBackupComplete: vi.fn(),
-    markLockComplete: vi.fn(),
+vi.mock(
+  '@s4wave/app/session/setup/local-session-onboarding-context.js',
+  () => ({
+    useSessionOnboardingState: () => ({
+      onboarding: {
+        backupComplete: true,
+        lockComplete: true,
+      },
+      markBackupComplete: vi.fn(),
+      markLockComplete: vi.fn(),
+    }),
   }),
-}))
+)
 
 vi.mock('@s4wave/web/frame/bottom-bar-context.js', () => ({
   useBottomBarSetOpenMenu: () => mockSetOpenMenu,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => ({
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => ({
   ...(await importOriginal()),
   useStateNamespace: () => ['session-settings'],
   useStateAtom: () => ['/', mockSetStateAtom],

@@ -47,7 +47,7 @@ describe('prepared root wire replies', () => {
           value: base,
         })
         return SetRootRefResponse.toBinary({
-          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED],
+          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED as never],
           errorMessage: 'world candidate superseded',
         })
       },
@@ -76,7 +76,7 @@ describe('prepared root wire replies', () => {
           },
         })
         return ExecuteWorldBatchResponse.toBinary({
-          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED],
+          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED as never],
           errorMessage: 'world candidate superseded',
           failedIndex: 0,
         })

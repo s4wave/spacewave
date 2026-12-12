@@ -64,7 +64,7 @@ vi.mock('@aptre/bldr-react', () => ({
       : null,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {
@@ -79,7 +79,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('./technical-details.js', async () => {
+vi.mock('./useShowTechnicalDetails.js', async () => {
   const { useSyncExternalStore } = await import('react')
   return {
     useShowTechnicalDetails: () => [
@@ -89,7 +89,7 @@ vi.mock('./technical-details.js', async () => {
   }
 })
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
 

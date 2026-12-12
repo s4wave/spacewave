@@ -13,7 +13,7 @@ import {
   type SessionMetadata,
 } from '@s4wave/core/session/session.pb.js'
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => vi.fn(),
 }))
 
@@ -21,7 +21,7 @@ vi.mock('@s4wave/app/landing/AnimatedLogo.js', () => ({
   default: () => <div data-testid="animated-logo" />,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => 1,
 }))
 

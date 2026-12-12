@@ -14,7 +14,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResource: mockUseResource,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 

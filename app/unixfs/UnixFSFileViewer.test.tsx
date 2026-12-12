@@ -30,11 +30,11 @@ vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => ({
   useUnixFSHandleTextContent: () => buildResource(''),
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => h.navigate,
 }))
 
-vi.mock('@s4wave/web/router/HistoryRouter.js', () => ({
+vi.mock('@s4wave/web/router/history-router-context.js', () => ({
   localNavigation: (to: { path: string }) => ({ ...to, navigation: 'local' }),
   useHistory: () => null,
 }))

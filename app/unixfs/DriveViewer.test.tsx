@@ -30,11 +30,11 @@ const h = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   usePath: () => h.currentPath,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => ({
       spaceSharingState: { canManage: h.canManageSpace },
@@ -42,7 +42,7 @@ vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/command/CommandContext.js', () => ({
+vi.mock('@s4wave/web/command/command-context.js', () => ({
   useInvokeCommand: () => h.mockInvokeCommand,
 }))
 

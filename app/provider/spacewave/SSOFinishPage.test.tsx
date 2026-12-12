@@ -23,7 +23,7 @@ const mockProvider = vi.hoisted(() => ({
   loginWithEntityKey: mockLogin,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({ nonce: 'finish-nonce' }),
 }))
@@ -33,7 +33,7 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: () => mockRoot,
 }))
-vi.mock('./auth-flow-shared.js', () => ({
+vi.mock('./auth-flow-utils.js', () => ({
   getErrorMessage: (err: unknown, fallback: string) =>
     err instanceof Error ? err.message : fallback,
   withSpacewaveProvider: async <T,>(

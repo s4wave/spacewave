@@ -26,7 +26,7 @@ const mockSessionResource = vi.hoisted(() => ({
   retry: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },
@@ -54,7 +54,7 @@ vi.mock('@s4wave/app/hooks/useSessionMetadata.js', () => ({
   useSessionMetadata: mockUseSessionMetadata,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: {
     useContextSafe: mockOrgListUseContextSafe,
   },
@@ -79,7 +79,7 @@ vi.mock('@s4wave/web/router/Redirect.js', () => ({
   Redirect: ({ to }: { to: string }) => <div data-testid="redirect">{to}</div>,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   usePath: () => mockPath.value,
 }))
 

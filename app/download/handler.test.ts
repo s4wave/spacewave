@@ -5,7 +5,7 @@ import { useDownloadDesktopApp } from './handler.js'
 
 const mockNavigate = vi.fn()
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 

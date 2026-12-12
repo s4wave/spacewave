@@ -5,7 +5,7 @@ import { ObjectLayoutTab } from '@s4wave/sdk/layout/world/world.pb.js'
 import { ObjectInfo } from './object.pb.js'
 
 // Mock the SpaceContainerContext with a valid world state.
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => ({
       spaceWorldResource: { value: {} },

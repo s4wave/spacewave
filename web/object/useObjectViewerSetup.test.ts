@@ -45,13 +45,13 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
   useWorldQuery: () => h.watched,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   RootContext: {
     useContext: () => h.rootResource,
   },
 }))
 
-vi.mock('@s4wave/web/hooks/useViewerRegistry.js', () => ({
+vi.mock('@s4wave/web/hooks/viewer-registry.js', () => ({
   useAllViewers: () => h.allViewers,
   getViewersForType: (typeID: string, viewers: typeof h.allViewers) =>
     viewers.filter((viewer) => viewer.typeID === typeID),

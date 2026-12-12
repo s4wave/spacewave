@@ -7,7 +7,7 @@ import { BillingSection } from './BillingSection.js'
 const mockBillingStateContextSafe = vi.hoisted(() => vi.fn())
 const mockNavigateSession = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionNavigate: () => mockNavigateSession,
 }))
 
@@ -17,18 +17,18 @@ vi.mock('@s4wave/web/ui/CollapsibleSection.js', () => ({
   ),
 }))
 
-vi.mock('@s4wave/web/state/persist.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: () => ['session-settings'],
   useStateAtom: () => [true, vi.fn()],
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: {
     useContextSafe: () => null,
   },
 }))
 
-vi.mock('./BillingStateProvider.js', () => ({
+vi.mock('./billing-state-context.js', () => ({
   useBillingStateContextSafe: mockBillingStateContextSafe,
 }))
 

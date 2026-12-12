@@ -8,17 +8,20 @@ const mockDismiss = vi.hoisted(() => vi.fn())
 const mockUseLocalSessionOnboardingContext = vi.hoisted(() => vi.fn())
 const mockUseSessionStorageStats = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: vi.fn(() => mockNavigate),
   useParentPaths: vi.fn(() => ['/u/7']),
   usePath: vi.fn(() => '/u/7'),
 }))
 
-vi.mock('@s4wave/app/session/setup/LocalSessionOnboardingContext.js', () => ({
-  useLocalSessionOnboardingContext: mockUseLocalSessionOnboardingContext,
-}))
+vi.mock(
+  '@s4wave/app/session/setup/local-session-onboarding-context.js',
+  () => ({
+    useLocalSessionOnboardingContext: mockUseLocalSessionOnboardingContext,
+  }),
+)
 
-vi.mock('@s4wave/app/session/SessionStorageStatsContext.js', () => ({
+vi.mock('@s4wave/app/session/session-storage-stats-context.js', () => ({
   useSessionStorageStats: mockUseSessionStorageStats,
 }))
 

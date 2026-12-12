@@ -77,7 +77,7 @@ vi.mock('@aptre/bldr-sdk/resource/server/index.js', () => ({
   newResourceMux: (handler: unknown) => ({ lookupMethod: handler }),
 }))
 
-vi.mock('./CommandContext.js', () => ({
+vi.mock('./command-context.js', () => ({
   useCommandContext: () => mockContextValue,
 }))
 

@@ -40,11 +40,11 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: () => ({ value: null }) },
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => vi.fn(),
 }))
 

@@ -21,17 +21,17 @@ vi.mock('@aptre/bldr', async (importOriginal) => ({
   isDesktop: true,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: vi.fn(() => mockNavigate),
   useParentPaths: vi.fn(() => ['/setup']),
   usePath: vi.fn(() => '/setup/link-device'),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: vi.fn(() => ({ value: null })) },
 }))
 
@@ -50,11 +50,14 @@ vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
   useSessionInfo: mockUseSessionInfo,
 }))
 
-vi.mock('@s4wave/app/session/setup/LocalSessionOnboardingContext.js', () => ({
-  useOptionalLocalSessionOnboardingContext: vi.fn(() => ({
-    markProviderChoiceComplete: vi.fn(),
-  })),
-}))
+vi.mock(
+  '@s4wave/app/session/setup/local-session-onboarding-context.js',
+  () => ({
+    useOptionalLocalSessionOnboardingContext: vi.fn(() => ({
+      markProviderChoiceComplete: vi.fn(),
+    })),
+  }),
+)
 
 vi.mock('./SetupPageLayout.js', () => ({
   SetupPageLayout: ({

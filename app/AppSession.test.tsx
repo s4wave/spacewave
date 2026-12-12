@@ -20,7 +20,7 @@ const mockUseSessionList = vi.hoisted(() =>
   })),
 )
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   resolvePath: vi.fn(),
   useNavigate: () => mockUseNavigate,
   useParams: mockUseParams,
@@ -39,7 +39,7 @@ vi.mock('@s4wave/web/state/interaction.js', () => ({
   markInteracted: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionIndexContext: {
     Provider: ({ children }: { children?: ReactNode }) => <>{children}</>,
   },

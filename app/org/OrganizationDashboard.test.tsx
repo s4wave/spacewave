@@ -10,7 +10,7 @@ const mockSetOpenMenu = vi.hoisted(() => vi.fn())
 const mockSetOpenSection = vi.hoisted(() => vi.fn())
 const mockUseVisibleQuickstartOptions = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionNavigate: () => mockNavigateSession,
 }))
 
@@ -22,12 +22,12 @@ vi.mock('@s4wave/web/frame/bottom-bar-context.js', () => ({
   useBottomBarSetOpenMenu: () => mockSetOpenMenu,
 }))
 
-vi.mock('@s4wave/web/state/persist.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: () => ['org-details'],
   useStateAtom: () => ['members', mockSetOpenSection] as const,
 }))
 
-vi.mock('./OrgContainer.js', () => ({
+vi.mock('./org-container-context.js', () => ({
   useOrgContainerState: mockUseOrgContainerState,
 }))
 

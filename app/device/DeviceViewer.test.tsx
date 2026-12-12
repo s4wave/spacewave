@@ -110,7 +110,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {},
@@ -140,7 +140,7 @@ vi.mock('@s4wave/web/hooks/useMountAccount.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
       spaceWorld: {

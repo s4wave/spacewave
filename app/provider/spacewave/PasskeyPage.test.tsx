@@ -22,7 +22,7 @@ const mockStartRegistration = vi.hoisted(() => vi.fn())
 const mockCompleteStoredHandoff = vi.hoisted(() => vi.fn())
 const mockHasStoredHandoffRequest = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 

@@ -19,7 +19,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: <T,>(res: { value: T | null }) => res.value,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {

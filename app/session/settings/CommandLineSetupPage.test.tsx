@@ -42,11 +42,11 @@ vi.mock('@s4wave/app/hooks/useListenerStatus.js', () => ({
   useListenerStatus: () => commandLinePageMocks.listenerStatus,
 }))
 
-vi.mock('@s4wave/app/prerender/StaticContext.js', () => ({
+vi.mock('@s4wave/app/prerender/static-context.js', () => ({
   useStaticHref: (path: string) => path,
 }))
 
-vi.mock('@s4wave/app/ShellTabContext.js', () => ({
+vi.mock('@s4wave/app/shell-tab-context.js', () => ({
   useShellTabs: () => ({
     activeTabId: commandLinePageMocks.activeTabId,
     openPathInActiveTabset: commandLinePageMocks.openPathInActiveTabset,
@@ -54,7 +54,7 @@ vi.mock('@s4wave/app/ShellTabContext.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => commandLinePageMocks.sessionIndex,
 }))
 
@@ -63,11 +63,11 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
   useRootResourceWithClient: () => commandLinePageMocks.rootResource,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => commandLinePageMocks.navigate,
 }))
 
-vi.mock('@s4wave/web/state/persist.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: (parts: string[]) => parts.join('/'),
   useStateAtom: () => [false, commandLinePageMocks.stateAtomSetter],
 }))

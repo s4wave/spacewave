@@ -31,7 +31,7 @@ vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
   useSessionInfo: mockUseSessionInfo,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   usePath: () => mockPath.value,
 }))
@@ -40,13 +40,13 @@ vi.mock('@s4wave/web/router/Redirect.js', () => ({
   Redirect: ({ to }: { to: string }) => <div data-testid="redirect">{to}</div>,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContextSafe: mockUseContextSafe,
   },

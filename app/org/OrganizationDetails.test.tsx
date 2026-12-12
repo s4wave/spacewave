@@ -26,7 +26,7 @@ vi.mock('@s4wave/web/ui/tooltip.js', () => ({
   TooltipContent: () => null,
 }))
 // useStateAtom keeps the lens in component state so lens tabs switch.
-vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => {
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => {
   const { useState } = await import('react')
   return {
     ...(await importOriginal<object>()),
@@ -34,7 +34,7 @@ vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => {
     useStateAtom: (_ns: unknown, _key: string, init: unknown) => useState(init),
   }
 })
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({ value: mockSession.value }),
   },
@@ -67,10 +67,10 @@ function lensNames(): string[] {
 function heading(name: string) {
   return screen.queryByRole('heading', { name })
 }
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => vi.fn(),
 }))
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { info: vi.fn(), error: vi.fn() },
 }))
 

@@ -18,7 +18,7 @@ import {
 const mockUseBackendStateAtomValue = vi.hoisted(() => vi.fn())
 const mockNamespace = vi.hoisted(() => ({ current: ['setup'] as string[] }))
 
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/state.js', () => ({
   useStateNamespace: () => ({
     namespace: mockNamespace.current,
     stateAtomAccessor: { value: null, loading: false, error: null },

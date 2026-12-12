@@ -51,7 +51,7 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', async () => {
 })
 
 // WizardGone reads the Space's World and navigation from the Space container.
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => {
       if (h.space?.spaceWorldResource.value !== h.t.world) {
@@ -107,7 +107,7 @@ vi.mock('@s4wave/web/object/ObjectViewer.js', () => ({
   ObjectViewer: () => <div data-testid="object-viewer" />,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     error: h.toastError,
   },

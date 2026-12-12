@@ -36,7 +36,7 @@ const { container } = vi.hoisted(() => ({
   container: { canDeleteObjects: false } as Record<string, unknown>,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: { useContextSafe: () => container },
 }))
 
@@ -44,7 +44,7 @@ vi.mock('@s4wave/app/alarm/AlarmStrip.js', () => ({
   AlarmStrip: () => null,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   usePath: () => reads.path,
   useNavigate: () => vi.fn(),
 }))

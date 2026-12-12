@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   approveSpaceChange: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SpaceContext: {
     useContext: () => ({
       value: {
@@ -29,12 +29,15 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@s4wave/web/state/persist-store.js')
+  >()),
   useStateAtom: <T,>(_atom: unknown, _key: string, initial: T) =>
     useState<T>(initial),
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
 

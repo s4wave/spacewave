@@ -477,7 +477,6 @@ export class DevelopmentEnvironment {
           consumer: 'server',
           resolve: {
             noExternal: true,
-            alias: aliases,
           },
           dev: {
             createEnvironment: (name, resolved) =>
@@ -635,8 +634,7 @@ export class DevelopmentEnvironment {
       }
       if (name === 'fetchModule') {
         const id = String(args[0] ?? '')
-        const importer =
-          typeof args[1] === 'string' ? args[1] : undefined
+        const importer = typeof args[1] === 'string' ? args[1] : undefined
         const options =
           args[2] && typeof args[2] === 'object'
             ? (args[2] as { cached?: boolean; startOffset?: number })

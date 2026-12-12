@@ -74,7 +74,7 @@ vi.mock('@s4wave/web/object/object.js', () => ({
   getObjectKey: () => 'sql/db',
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => ({
       spaceWorld: { createObject },

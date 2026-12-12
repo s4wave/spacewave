@@ -60,7 +60,7 @@ const mockInvokeCommand = vi.fn()
 const mockGetSubItems = vi.fn()
 const mockRegisterOpenCommand = vi.fn(() => () => {})
 
-vi.mock('./CommandContext.js', () => ({
+vi.mock('./command-context.js', () => ({
   useCommands: () => mockCommands,
   useInvokeCommand: () => mockInvokeCommand,
   useCommandContext: () => ({

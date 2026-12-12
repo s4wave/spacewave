@@ -20,10 +20,10 @@ import { buildSessionSyncStatusView } from './session-sync-status-context.js'
 
 const mockUseSessionSyncStatus = vi.hoisted(() => vi.fn())
 
-vi.mock('./SessionSyncStatusContext.js', async () => {
+vi.mock('./session-sync-status-context.js', async () => {
   const actual = await vi.importActual<
-    typeof import('./SessionSyncStatusContext.js')
-  >('./SessionSyncStatusContext.js')
+    typeof import('./session-sync-status-context.js')
+  >('./session-sync-status-context.js')
   return {
     ...actual,
     useSessionSyncStatus: mockUseSessionSyncStatus,

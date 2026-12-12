@@ -5,7 +5,7 @@ import { JoinSpacePage } from './JoinSpacePage.js'
 
 const mockNavigate = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({ code: 'bearer:invite-1' }),
 }))

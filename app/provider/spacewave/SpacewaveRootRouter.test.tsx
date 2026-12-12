@@ -18,13 +18,13 @@ const mockSelfEnrollmentSkip = vi.hoisted<{
   value: { skippedKey: string; skippedAt: number } | null
 }>(() => ({ value: null }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContextSafe: mockUseContextSafe,
   },
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
@@ -32,13 +32,13 @@ vi.mock('@s4wave/web/router/Redirect.js', () => ({
   Redirect: ({ to }: { to: string }) => <div data-testid="redirect">{to}</div>,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     info: mockToastInfo,
   },
 }))
 
-vi.mock('@s4wave/web/state/persist.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateAtom: () => [mockSelfEnrollmentSkip.value, vi.fn()],
 }))
 
