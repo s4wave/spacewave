@@ -36,21 +36,24 @@ import {
 } from '@s4wave/app/quickstart/options.js'
 import { useVisibleQuickstartOptions } from '@s4wave/app/quickstart/useQuickstartOptions.js'
 import { NewSpaceStorageChoice } from '@s4wave/app/session/dashboard/NewSpaceStorageChoice.js'
-import { useSessionOnboardingState } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+import { useSessionOnboardingState } from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 import { SessionLockMode } from '@s4wave/core/session/session.pb.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { downloadPemFile } from '@s4wave/web/download.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import {
   getObjectTypeIconComponent,
   type ObjectTypeMetadataById,
 } from '@s4wave/web/space/object-tree.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { ExperimentalBadge } from '@s4wave/web/ui/ExperimentalBadge.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
 import {

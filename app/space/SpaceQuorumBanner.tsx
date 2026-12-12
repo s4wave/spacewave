@@ -1,6 +1,6 @@
 import { LuShieldAlert } from 'react-icons/lu'
 
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 // SpaceQuorumBanner shows a non-blocking status bar in the Space shell when
 // group quorum is degraded. Local edits stay unblocked and the button links

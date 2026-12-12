@@ -1,16 +1,6 @@
 import { PreBlock } from './CodeBlock.js'
+import { DocsTable } from './DocsTable.js'
 import { MarkdownLink } from './MarkdownLink.js'
-
-// DocsTable wraps rendered markdown tables in a horizontal scroll container so a
-// wide table scrolls inside the content column instead of forcing the whole
-// page to scroll sideways on narrow displays.
-function DocsTable(props: React.TableHTMLAttributes<HTMLTableElement>) {
-  return (
-    <div className="docs-table-scroll">
-      <table {...props} />
-    </div>
-  )
-}
 
 // docsMarkdownOverrides is the shared markdown-to-jsx configuration for every
 // docs surface: internal-link handling, syntax-highlighted code blocks, and

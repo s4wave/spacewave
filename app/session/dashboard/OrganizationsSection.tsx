@@ -6,8 +6,8 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
   SessionContext,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {

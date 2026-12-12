@@ -19,18 +19,14 @@ import {
 
 import {
   SOInviteMessage,
-  SOParticipantAddOutcome,
   SOParticipantRole,
 } from '@s4wave/core/sobject/sobject.pb.js'
 import type { CreateSpaceInviteResponse } from '@s4wave/sdk/session/session.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import type {
-  EnrollSpaceMemberResult,
-  OrgMemberInfo,
-} from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import type { OrgMemberInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Dialog,
@@ -577,39 +573,7 @@ export function AddUserDialog({
 }
 
 // participantRoleNames records each role's name in the enrollment outcome text.
-const participantRoleNames: Record<number, string> = {
-  [SOParticipantRole.SOParticipantRole_READER]: 'reader',
-  [SOParticipantRole.SOParticipantRole_WRITER]: 'writer',
-  [SOParticipantRole.SOParticipantRole_OWNER]: 'owner',
-}
-
-// enrollOutcomeText describes what enrolling an account did across its
-// session peers, or returns null when no peer reports an outcome. Added wins
-// over raised, which wins over unchanged. The role is the highest held.
-export function enrollOutcomeText(
-  name: string,
-  results: EnrollSpaceMemberResult[],
-): string | null {
-  const outcomes = results.map((r) => r.outcome ?? 0)
-  const held = Math.max(0, ...results.map((r) => r.participantRole ?? 0))
-  const role = participantRoleNames[held] ?? 'unknown'
-  if (
-    outcomes.includes(SOParticipantAddOutcome.SOParticipantAddOutcome_ADDED)
-  ) {
-    return `Added ${name} as ${role}`
-  }
-  if (
-    outcomes.includes(SOParticipantAddOutcome.SOParticipantAddOutcome_RAISED)
-  ) {
-    return `${name} is now a ${role}`
-  }
-  if (
-    outcomes.includes(SOParticipantAddOutcome.SOParticipantAddOutcome_UNCHANGED)
-  ) {
-    return `${name} already has ${role} access`
-  }
-  return null
-}
+import { enrollOutcomeText } from './enroll-outcome-text.js'
 
 interface OrgMembersTabProps {
   session: Session | null

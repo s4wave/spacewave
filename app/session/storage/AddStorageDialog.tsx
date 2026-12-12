@@ -2,7 +2,7 @@ import { useCallback, useId, useState } from 'react'
 import { isDesktop } from '@aptre/bldr'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { StorageCheckResult } from './StorageCheckResult.js'
 import {

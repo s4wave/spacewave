@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { LuBox } from 'react-icons/lu'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import type { OrgSpaceInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
 // OrgSpaceList renders the list of spaces owned by an organization.

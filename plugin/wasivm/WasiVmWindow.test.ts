@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatWindowPath, parseWindowPath } from './WasiVmWindow.js'
+import { formatWindowPath, parseWindowPath } from './wasi-vm-window-route.js'
 
 describe('window paths', () => {
   it('round trips a window of a run', () => {

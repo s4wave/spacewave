@@ -17,7 +17,7 @@ import {
   getBrowserShellTabsStore,
   resetBrowserShellTabsStoreForTests,
 } from './BrowserShellTabsStore.js'
-import { useShellTabs } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   installShellTabTestBrowser,
   readShellTabsSnapshot,

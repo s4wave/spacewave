@@ -35,7 +35,7 @@ import {
   getTabDisplayName,
   getTabNameFromPath,
 } from '@s4wave/app/shell-tab.js'
-import { useStateAtom } from '@s4wave/web/state/index.js'
+import { useStateAtom } from '@s4wave/web/state/state.js'
 import {
   TabContextProvider,
   type TabContextValue,
@@ -43,9 +43,9 @@ import {
 import {
   ShellTabStateProvider,
   ShellTabsProvider,
-  useShellTabs,
   type OpenShellTabOptions,
 } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import type { ShellDocumentEntry } from './ShellDocumentEntry.js'
 import {
   addAndSelectShellModelTab,
@@ -62,7 +62,7 @@ import {
   type ShellTabContextMenuState,
 } from './ShellTabContextMenu.js'
 import { ShellTabContent } from './ShellTabContent.js'
-import { reconcileModelWithTabs } from './ShellGridLayout.js'
+import { reconcileModelWithTabs } from './shell-grid-reconcile.js'
 import { ShellTabLabel } from './ShellTabLabel.js'
 import {
   encodeGridLayout,
@@ -1041,6 +1041,3 @@ function ShellTabStripInner({
     </ShellTabStateProvider>
   )
 }
-
-// SHELL_TAB_STRIP_CONTAINER_ID is kept for backwards compatibility.
-export const SHELL_TAB_STRIP_CONTAINER_ID = 'shell-tab-strip-container'

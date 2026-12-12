@@ -18,14 +18,16 @@ export {
 
 export {
   StateDevToolsProvider,
+  type StateAtomEntry,
+  type StateDevToolsContextValue,
+} from './StateDevToolsContext.js'
+export {
   useStateDevToolsContext,
   useStateAtoms,
   useSelectedStateAtomId,
   useSelectedStatePath,
   useAtomValue,
-  type StateAtomEntry,
-  type StateDevToolsContextValue,
-} from './StateDevToolsContext.js'
+} from './state-devtools-context.js'
 
 export {
   useStateDevToolsPanelState,

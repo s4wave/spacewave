@@ -1,31 +1,9 @@
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 
-export type BadgeVariant =
-  | 'default'
-  | 'secondary'
-  | 'destructive'
-  | 'outline'
-  | 'subtle'
-  | 'conflict'
-  | 'brand'
-  | 'success'
-  | 'muted'
-  | 'release'
+import type { BadgeVariant } from './badge-variants.js'
 
-export interface BadgeVariantOptions {
-  variant?: BadgeVariant | null
-  className?: string
-}
-
-function badgeVariants({
-  variant = 'default',
-  className,
-}: BadgeVariantOptions = {}): string {
-  const v = variant ?? 'default'
-  const base = `sw-badge sw-badge--${v}`
-  return className ? `${base} ${className}` : base
-}
+export type { BadgeVariant, BadgeVariantOptions } from './badge-variants.js'
 
 export interface BadgeProps extends React.ComponentProps<'span'> {
   variant?: BadgeVariant | null
@@ -51,4 +29,4 @@ function Badge({
   )
 }
 
-export { Badge, badgeVariants }
+export { Badge }

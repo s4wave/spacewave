@@ -1,6 +1,6 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
-import { useStateAtom } from '@s4wave/web/state/persist.js'
-import { stateDevToolsStateAtom } from './StateDevToolsContext.js'
+import { useStateAtom } from '@s4wave/web/state/persist-store.js'
+import { stateDevToolsStateAtom } from './state-devtools-context.js'
 
 export interface StateDevToolsPanelState {
   selectedAtomId: string | null

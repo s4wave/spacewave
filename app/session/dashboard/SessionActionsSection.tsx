@@ -3,7 +3,7 @@ import { LuArrowRight, LuCloud, LuMerge, LuTrash2 } from 'react-icons/lu'
 
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useInvokeCommand } from '@s4wave/web/command/index.js'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   SettingsCard,

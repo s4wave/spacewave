@@ -31,13 +31,14 @@ import {
   type FlexTabContextMenuState,
 } from '@s4wave/web/layout/FlexTabContextMenu.js'
 import { FlexTabNameInput } from '@s4wave/web/layout/FlexTabNameInput.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import { DocumentTitleFocusContext } from '@s4wave/web/title/DocumentTitleFocusContext.js'
 
 import type { ObjectViewerComponentProps } from './object.js'
 import { getObjectKey } from './object.js'
 import { TabContentContainer } from './TabContent.js'
-import { resourceStatus, ViewerStatus } from './ViewerStatus.js'
+import { ViewerStatus } from './ViewerStatus.js'
+import { resourceStatus } from './viewer-status.js'
 import { buildObjectLayoutExternalDrag } from './layout-object-app-drag.js'
 import { ObjectLayoutTypeID } from '../../sdk/layout/world/world_typeid.pb.js'
 

@@ -8,10 +8,12 @@ import { TabActiveProvider } from '@s4wave/web/contexts/TabActiveContext.js'
 import {
   FocusContextProvider,
   ShellTabFocusContextProvider,
+} from './FocusContext.js'
+import {
   focusContextDomProps,
   resolveFocusContextsForTarget,
   useFocusContextStack,
-} from './FocusContext.js'
+} from './focus-context.js'
 
 if (typeof document === 'undefined') {
   const happyDomWindow = new Window({ url: 'http://localhost/' })

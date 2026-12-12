@@ -18,7 +18,7 @@ import { resourceContent, resourceReady } from '@aptre/bldr-sdk/hooks/index.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { getObjectTypeLabel } from '@s4wave/web/space/object-tree.js'
 import { useUnixFSRootHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
@@ -45,7 +45,8 @@ import {
   getSelectedGraphNodes,
 } from '../graphLinkViewModel.js'
 import { CanvasObjectNode } from './CanvasObjectNode.js'
-import { CanvasView, canvasViewState, sendFailedMessage } from './CanvasView.js'
+import { CanvasView } from './CanvasView.js'
+import { canvasViewState, sendFailedMessage } from './canvas-view-state.js'
 import { deleteCanvasGraphLink } from './graphLinkActions.js'
 import {
   isCanvasInsertableObject,

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import type { SessionSyncStatusView } from '@s4wave/app/session/SessionSyncStatusContext.js'
-import { StateNamespaceProvider, atom } from '@s4wave/web/state/index.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 
 import { SystemStatusDashboard } from './SystemStatusDashboard.js'
 import { buildSystemModel, type SystemModelInputs } from './useSystemModel.js'

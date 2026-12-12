@@ -3,7 +3,7 @@ import {
   type FrameEvent,
 } from '@s4wave/core/frametrack/frametrack.pb.js'
 import type { Device } from '@s4wave/sdk/device/device.pb.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { CameraView } from '@s4wave/app/camera/CameraView.js'
 import type { FrameObjectState } from '@s4wave/app/frame/frame-object-state.js'

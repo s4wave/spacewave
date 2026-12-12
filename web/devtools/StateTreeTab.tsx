@@ -3,12 +3,12 @@ import { useCallback, useMemo } from 'react'
 import { LuChevronDown, LuChevronRight, LuDatabase } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStateAtom } from '@s4wave/web/state/persist.js'
+import { useStateAtom } from '@s4wave/web/state/persist-store.js'
 import {
   useSelectedStateAtomId,
   useStateDevToolsContext,
   stateDevToolsStateAtom,
-} from './StateDevToolsContext.js'
+} from './state-devtools-context.js'
 import {
   useStateInspectorEntries,
   useStateInspectorValue,

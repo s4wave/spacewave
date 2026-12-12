@@ -1,4 +1,4 @@
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 interface DebugIndexLink {
   path: string

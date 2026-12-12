@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { Redirect } from '@s4wave/web/router/Redirect.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useSharedResources } from '@aptre/bldr-sdk/hooks/useSharedResource.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'

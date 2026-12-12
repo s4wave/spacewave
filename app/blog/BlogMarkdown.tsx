@@ -85,7 +85,7 @@ function YouTubeFallback({
   )
 }
 
-function YouTubeEmbed({ videoid, title }: YouTubeEmbedProps) {
+export function YouTubeEmbed({ videoid, title }: YouTubeEmbedProps) {
   const support = useYouTubeEmbedSupport()
 
   if (!videoid) return null
@@ -125,15 +125,19 @@ function YouTubeEmbed({ videoid, title }: YouTubeEmbedProps) {
   )
 }
 
-export const blogMarkdownOptions = {
-  overrides: {
-    a: { component: MarkdownLink },
-    'yt-embed': {
-      component: YouTubeEmbed,
-    },
-  },
-} as const
-
 export function BlogMarkdown({ children }: { children: string }) {
-  return <Markdown options={blogMarkdownOptions}>{children}</Markdown>
+  return (
+    <Markdown
+      options={{
+        overrides: {
+          a: { component: MarkdownLink },
+          'yt-embed': {
+            component: YouTubeEmbed,
+          },
+        },
+      }}
+    >
+      {children}
+    </Markdown>
+  )
 }

@@ -2,7 +2,7 @@ import { render, cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SharedObjectHealthStatus } from '@s4wave/core/sobject/sobject.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SharedObjectSyncNotice } from './SharedObjectSyncNotice.js'
 

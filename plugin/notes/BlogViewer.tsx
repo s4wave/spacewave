@@ -6,12 +6,12 @@ import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import {
   ViewerStatus,
-  resourceStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
 import {
   useUnixFSRootHandle,

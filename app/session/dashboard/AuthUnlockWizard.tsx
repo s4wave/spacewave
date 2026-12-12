@@ -17,7 +17,7 @@ import type { Account } from '@s4wave/sdk/account/account.js'
 import type { Root } from '@s4wave/sdk/root/root.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import type { EntityKeypairState } from '@s4wave/sdk/account/account.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useCloudProviderConfig } from '@s4wave/app/provider/spacewave/useSpacewaveAuth.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -36,7 +36,7 @@ import {
   type RecoveredEntityPem,
 } from './accountEscalationUnlock.js'
 import { startSSOPopupFlow, type SSOPopupFlow } from './sso-popup.js'
-import { useAccountDashboardState } from './AccountDashboardStateContext.js'
+import { useAccountDashboardState } from './account-dashboard-state-context.js'
 import { useEntityKeypairs } from './useEntityKeypairs.js'
 
 export interface AuthUnlockWizardProps {

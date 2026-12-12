@@ -20,10 +20,8 @@ import { ProgressBar } from '@s4wave/web/ui/loading/ProgressBar.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-import {
-  type SessionSelfEnrollmentStatusView,
-  useSessionSelfEnrollmentStatus,
-} from './SessionSelfEnrollmentStatusContext.js'
+import { type SessionSelfEnrollmentStatusView } from './SessionSelfEnrollmentStatusContext.js'
+import { useSessionSelfEnrollmentStatus } from './session-self-enrollment-status-context.js'
 
 const menuId = 'session-self-enrollment-status'
 

@@ -18,18 +18,18 @@ import {
 } from '@s4wave/sdk/unixfs/path.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
-import { useFileListState } from '@s4wave/web/editors/file-browser/FileList.js'
+import { useFileListState } from '@s4wave/web/editors/file-browser/useFileListState.js'
 import { UnixFSPathLoadingCard } from '@s4wave/app/loading/wrappers/UnixFSPathLoadingCard.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import {
   getMimeType,
   type StatResult,
   useUnixFSRootHandle,
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { useSaveHold } from '@s4wave/app/sobject/space-replay.js'
-import { useSessionUploadManager } from '@s4wave/app/session/SessionUploadManagerContext.js'
-import { useSessionSyncStatus } from '../session/SessionSyncStatusContext.js'
+import { useSessionUploadManager } from '@s4wave/app/session/session-upload-manager-context.js'
+import { useSessionSyncStatus } from '../session/session-sync-status-context.js'
 import { FileReferences } from './FileReferences.js'
 import { UnixFSFileViewer } from './UnixFSFileViewer.js'
 import { UnixFSBrowserDialogs } from './UnixFSBrowserDialogs.js'

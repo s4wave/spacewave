@@ -16,13 +16,13 @@ import { messageDecoder } from '@s4wave/sdk/world/entity-set.js'
 import { entitySetRows, useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
 import { PRED_TASK_TO_PASS } from '@s4wave/web/forge/predicates.js'
 import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'

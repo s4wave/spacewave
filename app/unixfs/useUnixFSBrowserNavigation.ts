@@ -6,7 +6,7 @@ import {
   joinUnixFSDisplayPath,
 } from '@s4wave/sdk/unixfs/path.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
-import { useTabContext } from '@s4wave/web/object/TabContext.js'
+import { useTabContext } from '@s4wave/web/object/tab-context.js'
 import type {
   ObjectInfo,
   UnixfsObjectInfo,
@@ -14,8 +14,8 @@ import type {
 import {
   localNavigation,
   useHistory,
-} from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/history-router-context.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 import type { UnixFSBrowserDispatch } from './useUnixFSBrowserState.js'
 

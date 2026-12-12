@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { buildSessionSyncStatusView } from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { buildSessionSyncStatusView } from '@s4wave/app/session/session-sync-status-context.js'
 
 import {
   buildStorageHealthView,
@@ -28,10 +28,10 @@ vi.mock('@s4wave/app/session/SessionStorageStatsContext.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/app/session/SessionSyncStatusContext.js', async (orig) => {
+vi.mock('@s4wave/app/session/session-sync-status-context.js', async (orig) => {
   const mod =
     await orig<
-      typeof import('@s4wave/app/session/SessionSyncStatusContext.js')
+      typeof import('@s4wave/app/session/session-sync-status-context.js')
     >()
   return {
     ...mod,

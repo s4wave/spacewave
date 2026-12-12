@@ -5,7 +5,7 @@ import {
   useSelectedResourceId,
   useTrackedResources,
 } from '@s4wave/web/devtools/index.js'
-import { useSelectedStateAtomId } from '@s4wave/web/devtools/StateDevToolsContext.js'
+import { useSelectedStateAtomId } from '@s4wave/web/devtools/state-devtools-context.js'
 import { StateTreeTab } from '@s4wave/web/devtools/StateTreeTab.js'
 import { useStateInspectorEntryMap } from '@s4wave/web/devtools/useStateInspectorEntries.js'
 

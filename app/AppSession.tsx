@@ -1,20 +1,20 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { type To } from '@s4wave/web/router/router.js'
 import {
   resolvePath,
   useNavigate,
   useParams,
   usePath,
-  type To,
-} from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/router-context.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { markInteracted } from '@s4wave/web/state/interaction.js'
 import {
   SessionIndexContext,
   SessionRouteContext,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import { SessionContainer } from './session/SessionContainer.js'

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'

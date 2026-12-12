@@ -18,15 +18,12 @@ import {
   AccountSessionKind,
   type AccountSession,
 } from '@s4wave/sdk/account/account.pb.js'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 
-import {
-  AuthConfirmDialog,
-  buildEntityCredential,
-  type AuthCredential,
-} from './AuthConfirmDialog.js'
+import { AuthConfirmDialog, type AuthCredential } from './AuthConfirmDialog.js'
+import { buildEntityCredential } from './auth-credential.js'
 
 export interface SessionsSectionProps {
   account: Resource<Account>

@@ -1,13 +1,14 @@
 import { useMemo, useCallback } from 'react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { resolvePath, type To } from '@s4wave/web/router/router.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { ObjectInfo } from '@s4wave/web/object/object.pb.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
 import { buildProjectedFileInlineURL } from '@s4wave/app/space/projected-url.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import { getMimeType } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
 

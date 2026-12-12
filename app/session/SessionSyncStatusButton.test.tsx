@@ -15,10 +15,8 @@ import { ViewerFrame } from '@s4wave/web/frame/ViewerFrame.js'
 import { SyncInspector } from '../system/SyncInspector.js'
 
 import { SessionSyncStatusButton } from './SessionSyncStatusButton.js'
-import {
-  buildSessionSyncStatusView,
-  type SessionSyncStatusView,
-} from './SessionSyncStatusContext.js'
+import { type SessionSyncStatusView } from './SessionSyncStatusContext.js'
+import { buildSessionSyncStatusView } from './session-sync-status-context.js'
 
 const mockUseSessionSyncStatus = vi.hoisted(() => vi.fn())
 

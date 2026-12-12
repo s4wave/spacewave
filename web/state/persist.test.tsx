@@ -1,14 +1,13 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, fireEvent, screen, cleanup } from '@testing-library/react'
+import { StateNamespaceProvider, type StateAtomAccessor } from './persist.js'
 import {
-  StateNamespaceProvider,
   useStateAtom,
   useStateNamespace,
   useStateReducerAtom,
   useParentStateNamespace,
   atom,
-  type StateAtomAccessor,
-} from './persist.js'
+} from './persist-store.js'
 
 // TestCounter is a test component that uses the namespace state.
 function TestCounter({ namespace }: { namespace?: string[] }) {

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import { ForgeClusterViewer } from './ForgeClusterViewer.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'

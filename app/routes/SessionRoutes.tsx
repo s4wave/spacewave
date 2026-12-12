@@ -1,7 +1,8 @@
 import { lazy } from 'react'
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
 
-import { Route, useParams } from '@s4wave/web/router/router.js'
+import { Route } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { CheckoutResultPage } from '@s4wave/app/provider/spacewave/CheckoutResultPage.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'

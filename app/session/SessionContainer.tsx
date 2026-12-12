@@ -23,15 +23,14 @@ import { DebugInfo } from '@aptre/bldr-react'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
+import { Route, Routes } from '@s4wave/web/router/router.js'
 import {
-  Route,
-  Routes,
   useNavigate,
   useParentPaths,
   usePath,
-} from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/router-context.js'
 import { Redirect } from '@s4wave/web/router/Redirect.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { BillingAccountDetailRoute } from '@s4wave/app/billing/BillingAccountDetailRoute.js'
 import { BillingAccountsRoute } from '@s4wave/app/billing/BillingAccountsRoute.js'
 import { BillingCancelRoute } from '@s4wave/app/billing/BillingCancelRoute.js'
@@ -50,15 +49,15 @@ import { bottomBarIconProps } from '@s4wave/web/frame/bottom-icon-props.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   StateNamespaceProvider,
-  useStateNamespace,
   type StateAtomAccessor,
 } from '@s4wave/web/state/index.js'
+import { useStateNamespace } from '@s4wave/web/state/state.js'
 import type { SessionMetadata } from '@s4wave/core/session/session.pb.js'
 import { ProviderAccountStatus } from '@s4wave/core/provider/provider.pb.js'
 import { SpacewaveProvider } from '@s4wave/sdk/provider/spacewave/spacewave.js'
 import type { ReauthenticateSessionRequest } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import {
   SessionLockMode,

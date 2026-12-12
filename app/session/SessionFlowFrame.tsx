@@ -1,7 +1,7 @@
 import { useCallback, useEffect, type ReactNode } from 'react'
 
-import { useHistory } from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useHistory } from '@s4wave/web/router/history-router-context.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 
 import { SessionFrame } from './SessionFrame.js'

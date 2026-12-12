@@ -10,13 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AddTabRequest } from '@s4wave/sdk/layout/layout.pb.js'
 import { ObjectLayoutTab } from '@s4wave/sdk/layout/world/world.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
+import { ObjectLink } from './ObjectLink.js'
 import {
   createObjectLinkAddTabRequest,
-  ObjectLink,
   objectLinkTabId,
-} from './ObjectLink.js'
+} from './object-link-utils.js'
 import { TabContextProvider, type TabContextValue } from './TabContext.js'
 
 const writeText = vi.fn()

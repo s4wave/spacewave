@@ -3,7 +3,7 @@ import { LuCamera, LuLink } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { LinkDeviceBackButton } from './LinkDeviceBackButton.js'

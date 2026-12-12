@@ -5,7 +5,7 @@ import {
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useConnectionGeneration } from '@aptre/bldr-sdk/hooks/ResourcesContext.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 /**
  * useRootResourceWithClient accesses and manages the root resource lifecycle

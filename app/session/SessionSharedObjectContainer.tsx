@@ -39,15 +39,15 @@ import {
   useNavigate,
   useParams,
   useParentPaths,
-} from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/router-context.js'
 import {
   SessionContext,
   SharedObjectContext,
   SharedObjectBodyContext,
   useSessionNavigate,
   useSessionIndex,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import {
   useResourceValue,
   type Resource,
@@ -65,7 +65,7 @@ import { SharedObjectBodyContainer } from '@s4wave/app/sobject/SharedObjectBodyC
 import { SharedObjectSyncNotice } from '@s4wave/app/sobject/SharedObjectSyncNotice.js'
 import { SpaceReplayContext } from '@s4wave/app/sobject/space-replay.js'
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
@@ -80,7 +80,7 @@ import {
 import { SessionFrame } from './SessionFrame.js'
 import { AccountDashboardStateProvider } from './dashboard/AccountDashboardStateContext.js'
 import { AuthConfirmDialog } from './dashboard/AuthConfirmDialog.js'
-import { useSessionSelfEnrollmentStatus } from './SessionSelfEnrollmentStatusContext.js'
+import { useSessionSelfEnrollmentStatus } from './session-self-enrollment-status-context.js'
 import {
   buildSharedObjectFallbackHealth,
   getSharedObjectRouteHealth,

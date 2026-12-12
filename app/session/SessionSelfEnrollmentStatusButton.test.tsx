@@ -12,10 +12,8 @@ import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
 import { ViewerFrame } from '@s4wave/web/frame/ViewerFrame.js'
 
 import { SessionSelfEnrollmentStatusButton } from './SessionSelfEnrollmentStatusButton.js'
-import {
-  buildSessionSelfEnrollmentStatusView,
-  type SessionSelfEnrollmentStatusView,
-} from './SessionSelfEnrollmentStatusContext.js'
+import { type SessionSelfEnrollmentStatusView } from './SessionSelfEnrollmentStatusContext.js'
+import { buildSessionSelfEnrollmentStatusView } from './session-self-enrollment-status-context.js'
 
 const mockUseSessionSelfEnrollmentStatus = vi.hoisted(() => vi.fn())
 

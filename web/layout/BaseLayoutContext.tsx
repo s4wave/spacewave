@@ -1,16 +1,11 @@
-import React, { createContext, use } from 'react'
-import { IJsonModel } from '@aptre/flex-layout'
+import type React from 'react'
 
-// BaseLayoutContextValue defines the shape of BaseLayoutContext.
-export interface BaseLayoutContextValue {
-  // onModelChange is a hook to override the model after a change is made.
-  // Returning undefined or null cancels the change entirely.
-  onModelChange?: (before: IJsonModel, after: IJsonModel) => IJsonModel | null
-}
+import {
+  BaseLayoutContext,
+  type BaseLayoutContextValue,
+} from './base-layout-context.js'
 
-export const BaseLayoutContext = createContext<
-  BaseLayoutContextValue | undefined
->(undefined)
+export type { BaseLayoutContextValue } from './base-layout-context.js'
 
 export interface BaseLayoutContextProviderProps extends BaseLayoutContextValue {
   children: React.ReactNode
@@ -25,8 +20,4 @@ export function BaseLayoutContextProvider({
       {children}
     </BaseLayoutContext.Provider>
   )
-}
-
-export function useBaseLayoutContext(): BaseLayoutContextValue | undefined {
-  return use(BaseLayoutContext)
 }

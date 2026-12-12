@@ -56,7 +56,7 @@ vi.mock('@s4wave/web/hooks/usePromise.js', () => ({
   usePromise: mockUsePromise,
 }))
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 const mockUseNavigate = useNavigate as ReturnType<typeof vi.fn>

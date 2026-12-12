@@ -5,15 +5,15 @@ import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { toast } from '@s4wave/web/ui/toast.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import {
-  resourceStatus,
   ViewerStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ViewerRailGlyph, ViewerSide } from '@s4wave/web/object/ViewerSide.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { useCallback, useState } from 'react'

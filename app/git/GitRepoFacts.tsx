@@ -1,24 +1,11 @@
 import { RepoTypeID } from '@go/github.com/s4wave/spacewave/db/git/block/git_typeid.pb.js'
 import type { GetRepoInfoResponse } from '@s4wave/sdk/git/repo.pb.js'
 import type { GetWorktreeInfoResponse } from '@s4wave/sdk/git/worktree.pb.js'
-import { escapeObjectKey } from '@s4wave/sdk/space/object-uri.js'
 import { ObjectLink } from '@s4wave/web/object/ObjectLink.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
-import { FactList, FactRow, factGrid } from '@s4wave/web/ui/FactList.js'
-
-// gitCloneAddress is the spacewave:// address Git clones the repository
-// object from: spacewave:///u/<session>/so/<space>/-/<key>, with the Space and
-// key escaped for ParseSpacewaveURI, the Git remote's parser. It is null
-// without a session, Space or key.
-export function gitCloneAddress(
-  sessionIndex: number,
-  spaceId: string | undefined,
-  objectKey: string,
-): string | null {
-  if (!sessionIndex || !spaceId || !objectKey) return null
-  return `spacewave:///u/${sessionIndex}/so/${encodeURIComponent(spaceId)}/-/${escapeObjectKey(objectKey)}`
-}
+import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import { factGrid } from '@s4wave/web/ui/fact-list-classes.js'
 
 // GitCloneFact is the Clone fact: the address, shortened in its middle, and
 // a press that copies it whole.

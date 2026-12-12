@@ -3,19 +3,19 @@ import { isDesktop, quitDesktopRuntime } from '@aptre/bldr'
 
 import { useAppNavigation } from '@s4wave/web/sdk/app/environment.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
-import { useFocusContextResolver } from '@s4wave/web/command/FocusContext.js'
+import { useFocusContextResolver } from '@s4wave/web/command/focus-context.js'
 import { ShortcutsCheatSheet } from '@s4wave/web/command/ShortcutsCheatSheet.js'
 import {
   CommandFocusContext,
   CommandSurface,
 } from '@s4wave/sdk/command/command.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { AboutDialog } from '@s4wave/app/AboutDialog.js'
 import { EmailSupportDialog } from '@s4wave/app/EmailSupportDialog.js'
 import { DISCORD_INVITE_URL, GITHUB_ISSUES_URL } from '@s4wave/app/github.js'
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import { useAddSpaceRootAlias } from '@s4wave/app/hooks/useAddSpaceRootAlias.js'
-import { useShellTabs } from '@s4wave/app/ShellTabContext.js'
+import { useShellTabs } from '@s4wave/app/shell-tab-context.js'
 import { SelectAccountCommand } from '@s4wave/app/session/SelectAccountCommand.js'
 
 const noFocusContexts: readonly CommandFocusContext[] = []

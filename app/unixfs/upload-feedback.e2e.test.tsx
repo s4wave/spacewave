@@ -5,13 +5,13 @@ import { cleanup, render } from 'vitest-browser-react'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
-import { SessionRouteContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionRouteContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { ViewerFrame } from '@s4wave/web/frame/ViewerFrame.js'
 import {
   SessionUploadManagerProvider,
   SessionUploadIndicator,
-  useSessionUploadManager,
 } from '@s4wave/app/session/SessionUploadManagerContext.js'
+import { useSessionUploadManager } from '@s4wave/app/session/session-upload-manager-context.js'
 import { IntroWizardOverlay } from '@s4wave/app/wizard/IntroWizardOverlay.js'
 import { driveIntroConfig } from '@s4wave/app/wizard/intro.js'
 

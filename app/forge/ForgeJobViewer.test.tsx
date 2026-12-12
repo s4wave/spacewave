@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'

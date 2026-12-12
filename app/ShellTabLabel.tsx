@@ -1,7 +1,7 @@
 import { getTabDisplayName, type ShellTab } from '@s4wave/app/shell-tab.js'
 import { FlexTabNameInput } from '@s4wave/web/layout/FlexTabNameInput.js'
 
-import { useShellTabs } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 
 // ShellTabLabelProps are the props for ShellTabLabel.
 interface ShellTabLabelProps {

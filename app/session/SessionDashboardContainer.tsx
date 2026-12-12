@@ -16,15 +16,15 @@ import {
   SessionContext,
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboardingContext.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/spacewave-onboarding-context.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import {
   type DashboardSpace,

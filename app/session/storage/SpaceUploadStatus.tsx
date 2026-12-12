@@ -4,7 +4,7 @@ import { isDesktop } from '@aptre/bldr'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import { formatBytes, plural } from '@s4wave/app/system/format.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 
 import { StorageCheckResult } from './StorageCheckResult.js'

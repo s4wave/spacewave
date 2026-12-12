@@ -8,7 +8,7 @@ import {
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 import { hasNativeFileDrag } from '@s4wave/web/dnd/app-drag.js'
 import type { UploadManager } from '@s4wave/app/unixfs/useUploadManager.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { extractNativeUploadSelection } from './native-upload.js'
 import { moveUnixFSItemsFromDirectory, validateUnixFSMove } from './move.js'

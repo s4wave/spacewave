@@ -3,7 +3,7 @@ import type { Root } from '@s4wave/sdk/root/root.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useIsStaticMode } from '@s4wave/app/prerender/StaticContext.js'
+import { useIsStaticMode } from '@s4wave/app/prerender/static-context.js'
 
 const EMPTY_ROOT_ALIASES: Resource<WatchSpaceRootAliasesResponse> = {
   loading: false,

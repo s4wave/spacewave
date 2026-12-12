@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { useListState, type ListState } from '@s4wave/web/ui/list'
 import { FileList } from '@s4wave/web/editors/file-browser/FileList.js'
 import type {

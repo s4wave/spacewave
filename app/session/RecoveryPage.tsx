@@ -12,7 +12,7 @@ import {
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'

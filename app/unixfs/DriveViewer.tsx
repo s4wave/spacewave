@@ -8,12 +8,12 @@ import {
   LuX,
 } from 'react-icons/lu'
 
-import { useInvokeCommand } from '@s4wave/web/command/CommandContext.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { useInvokeCommand } from '@s4wave/web/command/command-context.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { usePath } from '@s4wave/web/router/router.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
 import {
   joinUnixFSDisplayPath,
   normalizeUnixFSLookupPath,

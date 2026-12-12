@@ -1,7 +1,7 @@
 import { BrowserStartupPhaseRail } from '@s4wave/app/loading/BrowserStartupPhaseRail.js'
 import { useBrowserStartupProjection } from '@s4wave/app/loading/status/browser-startup.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
-import { usePath } from '@s4wave/web/router/router.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
 import { LoadingScreen } from '@s4wave/web/ui/loading/LoadingScreen.js'
 
 import { useEffect } from 'react'
@@ -100,13 +100,4 @@ export function QuickstartLoading({ isDev }: { isDev?: boolean } = {}) {
       <BrowserStartupPhaseRail phases={startup.phases} />
     </LoadingScreen>
   )
-}
-
-// buildQuickstartMetadata generates page metadata for a quickstart option.
-export function buildQuickstartMetadata(option: QuickstartOption) {
-  return {
-    title: `${option.name} - Spacewave`,
-    description: option.seoDescription ?? option.description,
-    canonicalPath: `/quickstart/${option.id}`,
-  }
 }

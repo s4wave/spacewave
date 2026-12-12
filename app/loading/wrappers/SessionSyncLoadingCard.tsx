@@ -1,6 +1,6 @@
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 
-import { useSessionSyncStatus } from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { useSessionSyncStatus } from '@s4wave/app/session/session-sync-status-context.js'
 
 import { toSessionSyncView } from '../status/session-sync.js'
 

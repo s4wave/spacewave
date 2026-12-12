@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildSessionSelfEnrollmentStatusView } from './SessionSelfEnrollmentStatusContext.js'
+import { buildSessionSelfEnrollmentStatusView } from './session-self-enrollment-status-context.js'
 
 describe('buildSessionSelfEnrollmentStatusView', () => {
   it.each([

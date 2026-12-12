@@ -9,8 +9,8 @@ import {
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
 import { AccountEscalationIntentKind } from '@s4wave/sdk/account/account.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   Dialog,
@@ -22,11 +22,8 @@ import {
 } from '@s4wave/web/ui/dialog.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { useCloudProviderConfig } from '@s4wave/app/provider/spacewave/useSpacewaveAuth.js'
-import {
-  AuthConfirmDialog,
-  buildEntityCredential,
-  type AuthCredential,
-} from './AuthConfirmDialog.js'
+import { AuthConfirmDialog, type AuthCredential } from './AuthConfirmDialog.js'
+import { buildEntityCredential } from './auth-credential.js'
 import { startSSOPopupFlow, type SSOPopupFlow } from './sso-popup.js'
 
 type SSOProvider = 'google' | 'github'

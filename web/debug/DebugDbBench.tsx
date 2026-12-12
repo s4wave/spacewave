@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { LuArrowLeft, LuDownload, LuPlay } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import {
   useResource,

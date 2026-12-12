@@ -1,13 +1,12 @@
 export {
   ObjectRelationsPanel,
   ObjectRelationsSection,
-  relationLimit,
-  useObjectRelations,
   type ObjectRelations,
   type ObjectRelationsPanelProps,
   type ObjectRelationsSectionProps,
   type RelationsView,
 } from './ObjectRelations.js'
+export { relationLimit, useObjectRelations } from './useObjectRelations.js'
 export { RelationGraph, type RelationGraphProps } from './RelationGraph.js'
 export {
   graphMetrics,

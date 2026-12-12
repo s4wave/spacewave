@@ -19,8 +19,8 @@ import {
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SpaceSyncSection } from './SpaceSyncSection.js'
 

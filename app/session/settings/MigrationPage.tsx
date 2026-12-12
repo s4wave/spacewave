@@ -1,8 +1,8 @@
 import { useCallback } from 'react'
 import { LuCpu, LuHardDrive } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 

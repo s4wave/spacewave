@@ -1,7 +1,7 @@
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
 import {
   ObjectViewerDetails,

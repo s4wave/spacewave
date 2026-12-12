@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import Markdown from 'markdown-to-jsx'
 
-import { blogMarkdownOptions } from './BlogMarkdown.js'
+import { blogMarkdownOptions } from './blog-markdown-options.js'
 
 const launchPostSource = readFileSync(
   join(process.cwd(), 'app/blog/posts/2026-04-20-launch.md'),

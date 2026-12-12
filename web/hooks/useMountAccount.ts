@@ -3,7 +3,7 @@ import {
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 // useMountAccount mounts a provider account resource from the root context.
 // The hook returns a Resource<Account> that resolves when both providerId and

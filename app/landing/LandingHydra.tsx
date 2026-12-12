@@ -8,16 +8,9 @@ import {
   LuServer,
 } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { ExternalLink } from './ExternalLink.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
-
-export const metadata = {
-  title: 'Hydra - A database that lives everywhere you do.',
-  description:
-    'Open-source P2P data store. Block-DAG, content-addressed, encrypted, multi-backend. The storage layer behind Spacewave apps.',
-  canonicalPath: '/landing/hydra',
-}
 
 const FEATURES = [
   {

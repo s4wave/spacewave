@@ -13,11 +13,11 @@ import {
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import {
   SessionContext,
   useSessionIndex,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'

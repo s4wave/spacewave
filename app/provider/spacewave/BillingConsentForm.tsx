@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
 import type { BillingConsent } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import {
@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
+
 import { CLOUD_OFFER, formatStorageRate } from './pricing.js'
 
 // BillingConsentForm binds the visible terms and spending choice to one action.
@@ -92,52 +93,26 @@ export function BillingConsentForm({
   )
 }
 
-// useBillingConsent waits for the explicit action on the displayed offer.
-// Dismissal and unmount cancel the pending request without granting agreement.
-export function useBillingConsent() {
-  const pending = useRef<((consent?: BillingConsent) => void) | null>(null)
-  const [choice, setChoice] = useState<{
-    limit: number
-    spendingOnly: boolean
-    offer: typeof CLOUD_OFFER
-  } | null>(null)
+export interface BillingConsentChoice {
+  limit: number
+  spendingOnly: boolean
+  offer: typeof CLOUD_OFFER
+}
 
-  const finish = useCallback((consent?: BillingConsent) => {
-    const resolve = pending.current
-    pending.current = null
-    setChoice(null)
-    resolve?.(consent)
-  }, [])
-
-  useEffect(
-    () => () => {
-      pending.current?.()
-      pending.current = null
-    },
-    [],
-  )
-
-  const requestConsent = useCallback(
-    (
-      currentLimit = CLOUD_OFFER.defaultOverageLimitCents,
-      spendingOnly = false,
-      offer = CLOUD_OFFER,
-    ) => {
-      pending.current?.()
-      setChoice({ limit: currentLimit, spendingOnly, offer })
-      return new Promise<BillingConsent | undefined>((resolve) => {
-        pending.current = resolve
-      })
-    },
-    [],
-  )
-
+// BillingConsentDialog presents BillingConsentForm inside a modal dialog.
+export function BillingConsentDialog({
+  choice,
+  onFinish,
+}: {
+  choice: BillingConsentChoice | null
+  onFinish: (consent?: BillingConsent) => void
+}) {
   const offer = choice?.offer ?? CLOUD_OFFER
-  const consentDialog = (
+  return (
     <Dialog
       open={choice !== null}
       onOpenChange={(value) => {
-        if (!value) finish()
+        if (!value) onFinish()
       }}
     >
       <DialogContent className="max-h-(--max-height-confirmation) overflow-y-auto">
@@ -154,11 +129,10 @@ export function useBillingConsent() {
             offer={choice.offer}
             initialLimit={choice.limit}
             spendingOnly={choice.spendingOnly}
-            onAccept={finish}
+            onAccept={onFinish}
           />
         )}
       </DialogContent>
     </Dialog>
   )
-  return { requestConsent, consentDialog }
 }

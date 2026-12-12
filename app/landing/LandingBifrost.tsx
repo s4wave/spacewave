@@ -9,16 +9,9 @@ import {
   LuZap,
 } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { ExternalLink } from './ExternalLink.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
-
-export const metadata = {
-  title: 'Bifrost - Encrypted networking for any device',
-  description:
-    'Open-source P2P network router. Transport-agnostic, NAT traversal, multiplexed streams, Ed25519 identity. The networking layer behind Spacewave.',
-  canonicalPath: '/landing/bifrost',
-}
 
 const FEATURES = [
   {

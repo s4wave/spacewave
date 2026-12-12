@@ -10,22 +10,20 @@ import {
 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import {
-  CredentialProofInput,
-  inputClass,
-} from '@s4wave/web/ui/credential/CredentialProofInput.js'
+import { CredentialProofInput } from '@s4wave/web/ui/credential/CredentialProofInput.js'
+import { inputClass } from '@s4wave/web/ui/credential/credential-proof-classes.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { useSetupWizard } from '@s4wave/app/session/setup/useSetupWizard.js'
 import { CloudSetupWizard } from '@s4wave/app/provider/spacewave/CloudSetupWizard.js'
 import { WarningCard } from '@s4wave/app/session/setup/LocalSessionSetup.js'
 import { useDownloadDesktopApp } from '@s4wave/app/download/handler.js'
+import { type LocalSessionOnboardingContextValue } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
 import {
   useOptionalLocalSessionOnboardingContext,
   useSessionOnboardingState,
-  type LocalSessionOnboardingContextValue,
-} from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+} from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 import { completeAndDismissLocalSessionOnboardingProviderChoice } from '@s4wave/app/session/setup/local-session-onboarding-state.js'
 
 import type { SetupWizardState } from '@s4wave/app/session/setup/useSetupWizard.js'

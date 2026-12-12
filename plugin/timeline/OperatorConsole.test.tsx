@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Timeline } from '@s4wave/sdk/timeline/timeline.pb.js'
 
 import { FakeFrames } from './fake-frames.js'
-import { PRIMARY_SETTLE_MS } from './OperatorConsole.js'
+import { PRIMARY_SETTLE_MS } from './operator-console-constants.js'
 import { sampleTimeline } from './sample-timeline.js'
 import { TimelineWorkspace } from './TimelineWorkspace.js'
 

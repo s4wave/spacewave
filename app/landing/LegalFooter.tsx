@@ -1,4 +1,4 @@
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { ExternalLink } from './ExternalLink.js'
 
 // LegalFooter renders the footer for legal pages (ToS, Privacy, Pricing, DMCA).

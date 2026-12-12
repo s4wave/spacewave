@@ -1,52 +1,12 @@
 import { useCallback, useState } from 'react'
 import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
-import type { StatusEntry } from '@s4wave/sdk/git/worktree.pb.js'
-import { FileStatusCode } from '@s4wave/sdk/git/worktree.pb.js'
+import {
+  FileStatusCode,
+  type StatusEntry,
+} from '@s4wave/sdk/git/worktree.pb.js'
 
-// statusCodeToLetter maps a FileStatusCode to a display letter.
-function statusCodeToLetter(code: FileStatusCode): string {
-  switch (code) {
-    case FileStatusCode.ADDED:
-      return 'A'
-    case FileStatusCode.MODIFIED:
-      return 'M'
-    case FileStatusCode.DELETED:
-      return 'D'
-    case FileStatusCode.RENAMED:
-      return 'R'
-    case FileStatusCode.COPIED:
-      return 'C'
-    case FileStatusCode.UNTRACKED:
-      return '?'
-    case FileStatusCode.UPDATED_BUT_UNMERGED:
-      return 'U'
-    default:
-      return ' '
-  }
-}
-
-// statusCodeToColor maps a FileStatusCode to a tailwind text color class.
-function statusCodeToColor(code: FileStatusCode): string {
-  switch (code) {
-    case FileStatusCode.ADDED:
-      return 'text-green-400'
-    case FileStatusCode.MODIFIED:
-      return 'text-yellow-400'
-    case FileStatusCode.DELETED:
-      return 'text-red-400'
-    case FileStatusCode.RENAMED:
-      return 'text-blue-400'
-    case FileStatusCode.COPIED:
-      return 'text-blue-400'
-    case FileStatusCode.UNTRACKED:
-      return 'text-foreground-alt'
-    case FileStatusCode.UPDATED_BUT_UNMERGED:
-      return 'text-orange-400'
-    default:
-      return 'text-foreground-alt'
-  }
-}
+import { statusCodeToColor, statusCodeToLetter } from './status-code-utils.js'
 
 // StatusSectionProps are props for the StatusSection component.
 export interface StatusSectionProps {
@@ -134,5 +94,3 @@ export function StatusSection({
     </div>
   )
 }
-
-export { statusCodeToLetter, statusCodeToColor }

@@ -1,5 +1,5 @@
 import type { GetRepoInfoResponse } from '@s4wave/sdk/git/repo.pb.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { GitCloneAction, GitRepoFacts } from '@s4wave/app/git/GitRepoFacts.js'
 import {

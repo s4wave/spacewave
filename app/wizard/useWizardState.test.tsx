@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useWizardState } from './useWizardState.js'
 import { wizardTestWorld } from './wizard-test-world.js'
 import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'

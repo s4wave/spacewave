@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { StateNamespaceProvider, atom } from '@s4wave/web/state/index.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 import type { NotebookSource } from './proto/notebook.pb.js'
 import NotebookSidebar from './NotebookSidebar.js'
 import type { SourceEditState } from './useNotebookViewerState.js'

@@ -3,13 +3,13 @@ import { render, screen } from '@testing-library/react'
 
 import { StateDevToolsProvider } from './StateDevToolsContext.js'
 import { StateTreeTab } from './StateTreeTab.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
 import {
-  StateNamespaceProvider,
   atom,
   atomWithLocalStorage,
   useStateAtom,
   useStateNamespace,
-} from '@s4wave/web/state/index.js'
+} from '@s4wave/web/state/state.js'
 
 function LocalRegisteredStateAtom() {
   const ns = useStateNamespace(['debug'])

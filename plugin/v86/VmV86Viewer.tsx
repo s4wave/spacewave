@@ -2,14 +2,14 @@ import { useCallback } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import {
   useResource,
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { formatV86ImageLabel, readV86Image } from '@s4wave/app/vm/v86-images.js'
-import { SpaceContentsContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContentsContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'

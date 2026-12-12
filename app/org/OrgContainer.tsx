@@ -1,8 +1,8 @@
-import { createContext, useCallback, use, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { LuArrowUp, LuBuilding2 } from 'react-icons/lu'
 import { useWatchStateRpc } from '@aptre/bldr-react'
 
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import {
   type OrgSpaceInfo,
   WatchOrganizationStateRequest,
@@ -12,15 +12,14 @@ import {
   WatchResourcesListRequest,
   WatchResourcesListResponse,
 } from '@s4wave/sdk/session/session.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { Route, Routes } from '@s4wave/web/router/router.js'
 import {
-  Route,
-  Routes,
   useNavigate,
   useParams,
   useParentPaths,
   usePath,
-} from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/router-context.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
 import { bottomBarIconProps } from '@s4wave/web/frame/bottom-icon-props.js'
@@ -33,27 +32,12 @@ import { SessionSharedObjectContainer } from '@s4wave/app/session/SessionSharedO
 import { ORG_ROLE_OWNER } from './org-constants.js'
 import { OrganizationDashboard } from './OrganizationDashboard.js'
 import { OrganizationDetails } from './OrganizationDetails.js'
+import {
+  OrgContainerContext,
+  type OrgContainerState,
+} from './org-container-context.js'
 
-// OrgContainerState holds the watched organization state provided to children.
-export interface OrgContainerState {
-  orgId: string
-  orgState: WatchOrganizationStateResponse | null
-  orgName: string
-  degraded: boolean
-  isOwner: boolean
-  spaces: OrgSpaceInfo[]
-  billingAccountId: string
-}
-
-const OrgContainerContext = createContext<OrgContainerState | null>(null)
-
-// useOrgContainerState returns the org state from the nearest OrgContainer.
-export function useOrgContainerState(): OrgContainerState {
-  const ctx = use(OrgContainerContext)
-  if (!ctx)
-    throw new Error('useOrgContainerState must be used inside OrgContainer')
-  return ctx
-}
+export type { OrgContainerState } from './org-container-context.js'
 
 // OrgContainer wraps organization routes in a BottomBarLevel, providing the
 // org button in the bottom bar and OrganizationDetails as the overlay panel.

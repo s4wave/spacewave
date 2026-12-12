@@ -1,5 +1,5 @@
 import { useStorageBackends } from '@s4wave/app/session/storage/useStorageBackends.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { TransformConfigDisplay } from '@s4wave/web/transform/TransformConfigDisplay.js'
 import {
   SettingsBlock,

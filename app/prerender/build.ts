@@ -12,10 +12,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, join, resolve } from 'path'
 
 import { RouterProvider } from '@s4wave/web/router/router.js'
-import {
-  Landing,
-  metadata as landingMetadata,
-} from '@s4wave/app/landing/Landing.js'
+import { Landing } from '@s4wave/app/landing/Landing.js'
+import { landingMetadata } from '@s4wave/app/landing/landing-metadata.js'
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 
 import { buildBlog, collectBlogPaths } from '../blog/blog-build.js'

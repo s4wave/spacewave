@@ -4,7 +4,7 @@ import { LuRefreshCw } from 'react-icons/lu'
 import type { SOConfigChangeState } from '@s4wave/core/sobject/sobject.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { configChangeView } from './config-change.js'
 

@@ -9,16 +9,9 @@ import {
   LuZap,
 } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { ExternalLink } from './ExternalLink.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
-
-export const metadata = {
-  title: 'ControllerBus - The kernel for your distributed system.',
-  description:
-    'Open-source controller coordination framework. Hot-reload, directive-based, deterministic lifecycle, protobuf config. The coordination layer behind Spacewave.',
-  canonicalPath: '/landing/controllerbus',
-}
 
 const FEATURES = [
   {

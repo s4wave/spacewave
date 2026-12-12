@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { buildObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { WizardNameField } from '@s4wave/app/wizard/WizardNameField.js'
 import { WizardShell } from '@s4wave/app/wizard/WizardShell.js'
@@ -19,10 +19,6 @@ import { CreateDocumentationOpTypeID } from './proto/docs_typeid.pb.js'
 import { InitNotebookOp } from './proto/notebook.pb.js'
 import { InitNotebookOpTypeID } from './proto/notebook_typeid.pb.js'
 import { WizardLoading } from '@s4wave/app/wizard/WizardLoading.js'
-
-export const NotesNotebookWizardTypeID = 'wizard/notes/notebook'
-export const NotesDocsWizardTypeID = 'wizard/notes/docs'
-export const NotesBlogWizardTypeID = 'wizard/notes/blog'
 
 type NotesTargetTypeId = 'notes/notebook' | 'notes/docs' | 'notes/blog'
 

@@ -11,15 +11,15 @@ import {
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { MiddleEllipsis } from '@s4wave/web/ui/MiddleEllipsis.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 const roleLabels: Record<number, string> = {

@@ -4,8 +4,8 @@ import { LuMaximize, LuMinimize, LuServer } from 'react-icons/lu'
 import {
   ViewerFloat,
   ViewerFloatPress,
-  viewerFloatCardClass,
 } from '@s4wave/web/object/ViewerFloat.js'
+import { viewerFloatCardClass } from '@s4wave/web/object/viewer-float.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 // subscribeFullscreen calls change whenever an element enters or leaves

@@ -19,9 +19,9 @@ import {
   GITHUB_ISSUES_URL,
   GITHUB_REPO_URL,
 } from '@s4wave/app/github.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { useInvokeCommand } from '@s4wave/web/command/index.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ExternalLink } from './ExternalLink.js'
 import {
@@ -30,13 +30,6 @@ import {
   type AnnotatedLicenseEntry,
 } from '@s4wave/app/licenses/data.js'
 import { useLandingBackNavigation } from './useLandingBackNavigation.js'
-
-export const metadata = {
-  title: 'Community - Spacewave',
-  description:
-    'Join the Spacewave open-source community. Built with Go, TypeScript, React, and WebAssembly. Contribute code, docs, ideas.',
-  canonicalPath: '/community',
-}
 
 const PRINCIPLES = [
   {

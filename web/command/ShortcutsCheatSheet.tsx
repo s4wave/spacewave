@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
 
-import { useCommands } from './CommandContext.js'
+import { useCommands } from './command-context.js'
 import {
   focusContextPlace,
   listActiveBindings,

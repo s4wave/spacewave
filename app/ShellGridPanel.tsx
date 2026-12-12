@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 
-import { useShellTabs } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import { ShellAppPanel } from './ShellAppPanel.js'
 
 // ShellGridPanelProps are the props for ShellGridPanel.

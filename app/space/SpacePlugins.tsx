@@ -14,8 +14,8 @@ import { useBackgroundPlugins } from '@s4wave/app/session/useBackgroundPlugins.j
 import {
   SpaceContentsContext,
   SpaceContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
   PluginLifecycleBadge,
   PluginStatusChip,
@@ -32,7 +32,7 @@ import {
   SettingsCard,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import {
   SpaceContentsState,
   WatchSpaceContentsStateRequest,

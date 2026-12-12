@@ -1,10 +1,9 @@
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
+import { type Atom, type StateType } from '@s4wave/web/state/persist.js'
 import {
   useStateAtom,
   atomWithLocalStorage,
-  type Atom,
-  type StateType,
-} from '@s4wave/web/state/persist.js'
+} from '@s4wave/web/state/persist-store.js'
 
 export interface ResourceDevToolsPanelState {
   errorsExpanded: boolean

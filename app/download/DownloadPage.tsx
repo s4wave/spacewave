@@ -14,21 +14,6 @@ import { PlatformSection } from './PlatformSection.js'
 import { PrimaryDownloadButton } from './PrimaryDownloadButton.js'
 import { WindowsBypassNotice } from './WindowsBypassNotice.js'
 
-export const metadata = {
-  title: 'Download Spacewave',
-  description:
-    'Download the Spacewave desktop app and CLI for macOS, Windows, and Linux. Auto-detected build for your platform plus every per-arch option.',
-  canonicalPath: '/download',
-}
-
-export const cliMetadata = {
-  ...metadata,
-  title: 'Download Spacewave CLI',
-  description:
-    'Download the Spacewave CLI for macOS, Windows, and Linux. Auto-detected build for your platform plus every per-arch option.',
-  canonicalPath: '/download/cli',
-}
-
 const PLATFORM_ORDER: readonly DownloadOS[] = ['macos', 'windows', 'linux']
 
 // DownloadPage renders the desktop and CLI download landing page. The

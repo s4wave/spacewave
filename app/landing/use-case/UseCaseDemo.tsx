@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { LuPlay, LuRotateCcw, LuX } from 'react-icons/lu'
 
-import { useAppHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useAppHref } from '@s4wave/app/prerender/static-context.js'
 import { LoadingScreen } from '@s4wave/web/ui/loading/LoadingScreen.js'
 import { cn } from '@s4wave/web/style/utils.js'
 

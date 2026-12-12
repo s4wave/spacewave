@@ -3,7 +3,8 @@ import { page, userEvent } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
 
 import '@s4wave/web/style/app.css'
-import { StateNamespaceProvider, atom } from '@s4wave/web/state/index.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 
 const fixture = vi.hoisted(() => {
   const content =

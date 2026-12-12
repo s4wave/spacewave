@@ -1,6 +1,4 @@
 import {
-  createContext,
-  use,
   useMemo,
   ReactNode,
   useState,
@@ -10,24 +8,21 @@ import {
   useRef,
 } from 'react'
 import { useLatestRef } from '@aptre/bldr-react'
-import { useIsStaticMode } from '@s4wave/app/prerender/StaticContext.js'
 import { TabActiveProvider } from '@s4wave/web/contexts/TabActiveContext.js'
 import {
   useAppEnvironment,
   useAppNavigation,
 } from '@s4wave/web/sdk/app/environment.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
-import { useTabId as useTabContextTabId } from '@s4wave/web/object/TabContext.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import {
   StateNamespaceProvider,
-  StorageAtom,
   type Atom,
   type StateType,
   type Storage as StateStorage,
 } from '@s4wave/web/state/index.js'
+import { StorageAtom } from '@s4wave/web/state/state.js'
 import {
   ShellTab,
-  DEFAULT_HOME_TAB,
   getTabNameFromPath,
   generateTabId,
 } from '@s4wave/app/shell-tab.js'
@@ -51,6 +46,28 @@ import {
   type ShellDocumentState,
 } from './ShellDocumentState.js'
 
+import {
+  SHELL_TAB_PATH_COMMITTED_EVENT,
+  ShellTabContext,
+  ShellTabsContext,
+  useIsTabActive,
+  useShellTabs,
+  type ActiveTabsetPathOpener,
+  type AddShellTabOptions,
+  type OpenShellTabOptions,
+  type ShellTabContextValue,
+  type ShellTabsContextValue,
+} from './shell-tab-context.js'
+
+export type {
+  ActiveTabsetPathOpener,
+  AddShellTabOptions,
+  OpenShellTabOptions,
+  ShellTabContextValue,
+  ShellTabsContextValue,
+  ShellTabsState,
+} from './shell-tab-context.js'
+
 const sessionStorageBackend: StateStorage = {
   getItem: (key) =>
     typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(key),
@@ -61,53 +78,6 @@ const sessionStorageBackend: StateStorage = {
   removeItem: (key) => {
     if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key)
   },
-}
-
-export interface ShellTabContextValue {
-  tabId: string
-}
-
-const ShellTabContext = createContext<ShellTabContextValue | null>(null)
-
-export function useShellTab(): ShellTabContextValue | null {
-  return use(ShellTabContext)
-}
-
-export function useTabId(): string | null {
-  return use(ShellTabContext)?.tabId ?? null
-}
-
-export function useIsTabActive(): boolean {
-  const isStatic = useIsStaticMode()
-  const shellTabId = use(ShellTabContext)?.tabId
-  const tabContextTabId = useTabContextTabId()
-  const tabId = shellTabId ?? tabContextTabId
-  const tabsContext = use(ShellTabsContext)
-  if (isStatic) return true
-  if (!tabId || !tabsContext) return true
-  return tabsContext.activeTabId === tabId
-}
-
-export interface ShellTabsState {
-  tabs: ShellTab[]
-  activeTabId: string
-}
-
-export interface OpenShellTabOptions {
-  afterTabId?: string
-  select?: boolean
-  focusExisting?: boolean
-}
-
-export type ActiveTabsetPathOpener = (
-  path: string,
-  options?: OpenShellTabOptions,
-) => string | null
-
-export interface AddShellTabOptions {
-  afterTabId?: string
-  select?: boolean
-  onCommitted?: () => void
 }
 
 function insertTabId(
@@ -150,38 +120,6 @@ function normalizeLocalOrder(
   }
   return normalized
 }
-// SHELL_TAB_PATH_COMMITTED_EVENT fires after shared tab storage commits a path.
-export const SHELL_TAB_PATH_COMMITTED_EVENT = 's4wave:shell-tab-path-committed'
-
-export interface ShellTabsContextValue {
-  tabs: ShellTab[]
-  setTabs: React.Dispatch<React.SetStateAction<ShellTab[]>>
-  activeTabId: string
-  setActiveTabId: React.Dispatch<React.SetStateAction<string>>
-  documentIncarnation: string
-  openPathInNewTab: (path: string, options?: OpenShellTabOptions) => string
-  openPathInActiveTabset: (
-    path: string,
-    options?: OpenShellTabOptions,
-  ) => string
-  registerActiveTabsetPathOpener: (opener: ActiveTabsetPathOpener) => () => void
-  addShellTab: (tab: ShellTab, options?: AddShellTabOptions) => string
-  selectShellTab: (tabId: string) => void
-  retainShellTabs: (tabIds: Set<string>, fallbackActiveTabId?: string) => void
-  closeShellTab: (tabId: string) => void
-  resetShellTabs: () => void
-  updateTabPath: (
-    tabId: string,
-    path: string,
-    onCommitted?: () => void,
-  ) => Promise<boolean>
-  updateTabName: (tabId: string, customName: string) => void
-  updateTabAutoName: (tabId: string, name: string) => void
-  renamingTabId: string | null
-  startRenaming: (tabId: string) => void
-  stopRenaming: () => void
-  mutationError: BrowserShellTabsStoreError | null
-}
 
 /** reconcileLocalOrder returns the current order when it already matches the records. */
 function reconcileLocalOrder(
@@ -215,22 +153,6 @@ function reconcileActiveTabId(
     return current
   }
   return firstRecordId
-}
-
-const ShellTabsContext = createContext<ShellTabsContextValue | null>(null)
-
-export function useShellTabs(): ShellTabsContextValue {
-  const context = use(ShellTabsContext)
-  if (!context) {
-    throw new Error('useShellTabs must be used within a ShellTabsProvider')
-  }
-  return context
-}
-
-// useShellTabsIfPresent returns the shell tabs, or null outside a
-// ShellTabsProvider, for code that also runs without a tab strip.
-export function useShellTabsIfPresent(): ShellTabsContextValue | null {
-  return use(ShellTabsContext)
 }
 
 function recordAsShellTab(record: BrowserShellTabRecord): ShellTab {
@@ -902,31 +824,3 @@ function TabActiveBridge({ children }: { children: ReactNode }) {
   const isActive = useIsTabActive()
   return <TabActiveProvider value={isActive}>{children}</TabActiveProvider>
 }
-
-export function getTabById(
-  tabs: ShellTab[],
-  tabId: string,
-): ShellTab | undefined {
-  return tabs.find((tab) => tab.id === tabId)
-}
-
-export function addTab(
-  tabs: ShellTab[],
-  path: string,
-  afterTabId?: string,
-): { tabs: ShellTab[]; newTab: ShellTab } {
-  const newTab: ShellTab = {
-    id: generateTabId(),
-    name: getTabNameFromPath(path),
-    path,
-  }
-  const index = afterTabId ? tabs.findIndex((tab) => tab.id === afterTabId) : -1
-  if (index >= 0) {
-    const nextTabs = [...tabs]
-    nextTabs.splice(index + 1, 0, newTab)
-    return { tabs: nextTabs, newTab }
-  }
-  return { tabs: [...tabs, newTab], newTab }
-}
-
-export { DEFAULT_HOME_TAB }

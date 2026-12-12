@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { TagChip } from './TagChip.js'
 import { LuArrowRight } from 'react-icons/lu'
 import type { BlogPost } from './types.js'

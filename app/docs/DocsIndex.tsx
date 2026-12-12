@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { LuArrowRight, LuBookOpen } from 'react-icons/lu'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import type { DocSection } from './types.js'
 
 // DocsIndexProps defines the props for DocsIndex.

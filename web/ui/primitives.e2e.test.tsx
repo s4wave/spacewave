@@ -14,7 +14,8 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { render, cleanup } from 'vitest-browser-react'
 
-import { Button, buttonVariants } from './button.js'
+import { Button } from './button.js'
+import { buttonVariants } from './button-variants.js'
 import { Input } from './input.js'
 
 describe('PrimitiveKit Button and Input', () => {

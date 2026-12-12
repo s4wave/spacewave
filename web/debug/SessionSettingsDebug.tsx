@@ -8,9 +8,12 @@ import {
   LuFingerprint,
 } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/persist.js'
+import {
+  useStateNamespace,
+  useStateAtom,
+} from '@s4wave/web/state/persist-store.js'
 
 // useSectionOpen returns persistent open/close state for a settings section.
 function useSectionOpen(

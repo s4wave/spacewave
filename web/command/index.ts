@@ -1,20 +1,20 @@
+export { CommandProvider } from './CommandContext.js'
 export {
-  CommandProvider,
   useCommandContext,
   useCommands,
   useInvokeCommand,
   useOpenCommand,
   useCommandService,
-} from './CommandContext.js'
+} from './command-context.js'
 export { useCommand } from './useCommand.js'
 export { KeyboardManager } from './KeyboardManager.js'
 export {
   KeyDispatcher,
-  useKeyDispatcherState,
   type KeyDispatcherContinuation,
   type KeyDispatcherMode,
   type KeyDispatcherPrefixState,
 } from './KeyDispatcher.js'
+export { useKeyDispatcherState } from './key-dispatcher-context.js'
 export { WhichKeyPanel } from './WhichKeyPanel.js'
 export { ShortcutsEditor } from './ShortcutsEditor.js'
 export { ShortcutsCheatSheet } from './ShortcutsCheatSheet.js'
@@ -44,12 +44,15 @@ export {
   FocusContextProvider,
   FocusContextStackProvider,
   ShellTabFocusContextProvider,
+} from './FocusContext.js'
+export {
   focusContextDomProps,
   resolveFocusContextsForTarget,
   useFocusContextResolver,
   useFocusContextStack,
-} from './FocusContext.js'
-export { CommandPalette, formatKeybindingHint } from './CommandPalette.js'
+} from './focus-context.js'
+export { CommandPalette } from './CommandPalette.js'
+export { formatKeybindingHint } from './command-palette-utils.js'
 export {
   comboFromKeyboardEvent,
   contextKey,

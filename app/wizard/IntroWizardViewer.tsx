@@ -3,7 +3,7 @@ import { useCallback, useMemo } from 'react'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import type { ObjectInfo } from '@s4wave/web/object/object.pb.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { IntroWizardConfig } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 
 import { useWizardState } from './useWizardState.js'

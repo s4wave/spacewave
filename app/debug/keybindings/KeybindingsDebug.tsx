@@ -9,7 +9,7 @@ import {
   LuTriangleAlert,
 } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { Badge } from '@s4wave/web/ui/badge.js'

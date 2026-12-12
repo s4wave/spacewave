@@ -3,7 +3,7 @@ import { LuCheck, LuCircleAlert } from 'react-icons/lu'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useParams, useNavigate } from '@s4wave/web/router/router.js'
+import { useParams, useNavigate } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -21,7 +21,7 @@ import {
   getSSOBrowserBinding,
 } from './sso-start-intent.js'
 import { base64ToBytes, unwrapPemWithPin } from './keypair-utils.js'
-import { getErrorMessage, withSpacewaveProvider } from './auth-flow-shared.js'
+import { getErrorMessage, withSpacewaveProvider } from './auth-flow-utils.js'
 import { SSOUnlockCard } from './SSOUnlockCard.js'
 
 // SSOFinishState tracks the page lifecycle.

@@ -6,7 +6,8 @@ import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 
-import { DisplayNameForm, useDisplayNameEditor } from '../DisplayNameEditor.js'
+import { DisplayNameForm } from '../DisplayNameEditor.js'
+import { useDisplayNameEditor } from '../display-name-editor.js'
 
 export interface DisplayNameCardProps {
   session: Session | null | undefined

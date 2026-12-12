@@ -2,16 +2,14 @@ import { useCallback, useMemo, type ReactNode } from 'react'
 import { LuCheck, LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerSide } from '@s4wave/web/object/ViewerSide.js'
-import {
-  resourceStatus,
-  ViewerStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import type {
   FlowgraphNode,

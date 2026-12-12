@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 
 import {
   addCommandBindingOverride,

@@ -4,7 +4,7 @@ import {
   type CommandBinding,
 } from '@s4wave/sdk/command/command.pb.js'
 import { applySpaceKeybindingOverrides } from '@s4wave/web/space/space-settings.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 import {
   addCommandBindingOverride,

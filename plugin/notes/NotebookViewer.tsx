@@ -1,11 +1,9 @@
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
-import {
-  ViewerStatus,
-  resourceStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LuArrowLeft, LuChevronDown, LuMenu, LuX } from 'react-icons/lu'
 

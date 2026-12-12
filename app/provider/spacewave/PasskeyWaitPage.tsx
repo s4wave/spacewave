@@ -8,17 +8,19 @@ import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { AuthScreenLayout } from '@s4wave/app/auth/AuthScreenLayout.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 import {
   AuthPrimaryActionButton,
   AuthSecondaryActionButton,
   AuthStatusPanel,
+} from './auth-flow-shared.js'
+import {
   authInputClassName,
   getErrorMessage,
   loginWithEntityPem,
   withSpacewaveProvider,
-} from './auth-flow-shared.js'
+} from './auth-flow-utils.js'
 import { setPendingDesktopPasskeyState } from './desktop-passkey-state.js'
 import { base64ToBytes, unwrapPemWithPin } from './keypair-utils.js'
 import {

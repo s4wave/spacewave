@@ -7,10 +7,9 @@ import {
   AuthCard,
   AuthPrimaryActionButton,
   AuthSecondaryActionButton,
-  authInputClassName,
-  getProviderLabel,
   ProviderIcon,
 } from './auth-flow-shared.js'
+import { authInputClassName, getProviderLabel } from './auth-flow-utils.js'
 
 export interface SSOUnlockCardProps {
   provider: string

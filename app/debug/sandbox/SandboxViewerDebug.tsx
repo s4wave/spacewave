@@ -1,4 +1,4 @@
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { SandboxViewerBody } from '@s4wave/app/sandbox/SandboxViewerBody.js'
 import {

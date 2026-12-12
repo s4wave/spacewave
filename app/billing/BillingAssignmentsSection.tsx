@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { LuCheck, LuLink, LuX } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type {

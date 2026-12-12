@@ -5,9 +5,9 @@ import {
   useNavigate,
   useParentPaths,
   usePath,
-} from '@s4wave/web/router/router.js'
-import { useSessionStorageStats } from '@s4wave/app/session/SessionStorageStatsContext.js'
-import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+} from '@s4wave/web/router/router-context.js'
+import { useSessionStorageStats } from '@s4wave/app/session/session-storage-stats-context.js'
+import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 
 // SetupBanner renders a persistent inline banner while local session onboarding
 // is incomplete. It stays hidden when the onboarding state cannot be read, as on

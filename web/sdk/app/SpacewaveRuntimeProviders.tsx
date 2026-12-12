@@ -20,7 +20,7 @@ import type { Root } from '@s4wave/sdk/root'
 import type { StaticConfigTypeRegistration } from '@s4wave/web/configtype/configtype.js'
 import { ConfigTypeRegistryProvider } from '@s4wave/web/configtype/ConfigTypeRegistryContext.js'
 import { CommandProvider } from '@s4wave/web/command/index.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 import {
   ResourceDevToolsProvider,
   StateDevToolsProvider,
@@ -30,12 +30,12 @@ import { useRootResourceWithClient } from '@s4wave/web/hooks/useRootResource.js'
 import { ViewerRegistryProvider } from '@s4wave/web/hooks/useViewerRegistry.js'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
 import {
-  atom,
   StateNamespaceProvider,
   type Atom,
   type StateAtomAccessor,
   type StateType,
 } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 import { LoadingScreen } from '@s4wave/web/ui/loading/LoadingScreen.js'
 

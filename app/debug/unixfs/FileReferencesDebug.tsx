@@ -1,4 +1,4 @@
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { FileReferencesStrip } from '@s4wave/app/unixfs/FileReferences.js'
 import { TextFileFrame } from '@s4wave/app/unixfs/UnixFSTextFileViewer.js'

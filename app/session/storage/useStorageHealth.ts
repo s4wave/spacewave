@@ -1,11 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
 
 import { useBldrContext } from '@aptre/bldr-react'
-import { useSessionStorageStats } from '@s4wave/app/session/SessionStorageStatsContext.js'
-import {
-  type SessionSyncStatusView,
-  useSessionSyncStatus,
-} from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { useSessionStorageStats } from '@s4wave/app/session/session-storage-stats-context.js'
+import { type SessionSyncStatusView } from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { useSessionSyncStatus } from '@s4wave/app/session/session-sync-status-context.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 
 export type StorageProtectionState =

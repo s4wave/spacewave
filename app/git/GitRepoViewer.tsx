@@ -11,13 +11,13 @@ import {
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { GitRepoHandle } from '@s4wave/sdk/git/repo.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ViewerSideState } from '@s4wave/web/object/ViewerSide.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useHistory } from '@s4wave/web/router/HistoryRouter.js'
+import { useHistory } from '@s4wave/web/router/history-router-context.js'
 import { PanelSizeGate } from '@s4wave/web/ui/PanelSizeGate.js'
 
 import { buildProjectedFileInlineURL } from '@s4wave/app/space/projected-url.js'
@@ -25,12 +25,10 @@ import { buildProjectedFileInlineURL } from '@s4wave/app/space/projected-url.js'
 import { CommitDetail } from './commits/CommitDetail.js'
 import { CommitLog } from './commits/CommitLog.js'
 import { FileTree } from './files/FileTree.js'
-import { commitReadOnly, FileViewer } from './files/FileViewer.js'
-import {
-  GitCloneAction,
-  GitRepoFacts,
-  gitCloneAddress,
-} from './GitRepoFacts.js'
+import { FileViewer } from './files/FileViewer.js'
+import { commitReadOnly } from './files/file-viewer-constants.js'
+import { GitCloneAction, GitRepoFacts } from './GitRepoFacts.js'
+import { gitCloneAddress } from './git-clone-address.js'
 import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'
 import { useGitBrowsingState } from './useGitBrowsingState.js'

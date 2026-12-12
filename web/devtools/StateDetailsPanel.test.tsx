@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
-import { atom } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 
 import { StateDetailsPanel } from './StateDetailsPanel.js'
 import type { StateInspectorEntry } from './useStateInspectorEntries.js'

@@ -1,6 +1,6 @@
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { resourceContent, resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { Canvas } from '@s4wave/app/canvas/Canvas.js'
 import type {
@@ -8,11 +8,11 @@ import type {
   CanvasNodeData,
   CanvasStateData,
 } from '@s4wave/app/canvas/types.js'
+import { CanvasView } from '@s4wave/app/canvas/viewer/CanvasView.js'
 import {
-  CanvasView,
   canvasViewState,
   sendFailedMessage,
-} from '@s4wave/app/canvas/viewer/CanvasView.js'
+} from '@s4wave/app/canvas/viewer/canvas-view-state.js'
 
 // textNode is one text card on the canvas.
 function textNode(

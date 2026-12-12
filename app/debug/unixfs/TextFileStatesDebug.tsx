@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { Toolbar } from '@s4wave/web/editors/file-browser/Toolbar.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { TextFileFrame } from '@s4wave/app/unixfs/UnixFSTextFileViewer.js'
 import {

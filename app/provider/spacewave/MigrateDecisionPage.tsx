@@ -9,16 +9,16 @@ import {
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import {
-  CLOUD_FAQ,
   FaqAccordion,
   PageFooter,
   PageWrapper,
 } from './CloudConfirmationPage.js'
+import { CLOUD_FAQ } from './cloud-faq.js'
 
 // MigrateDecisionPage renders the migration decision UI at /plan/migrate.
 // The page is shown when the user has an active subscription and a linked local

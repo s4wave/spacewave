@@ -1,11 +1,11 @@
 import { useState } from 'react'
 
 import type { BillingUsageInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 import { useBillingConsent } from '../provider/spacewave/useBillingConsent.js'
 import { CLOUD_OFFER } from '../provider/spacewave/pricing.js'
-import { useBillingStateContext } from './BillingStateProvider.js'
+import { useBillingStateContext } from './billing-state-context.js'
 
 // useSpendingLimit changes the payer's extra storage spending limit. It
 // describes the payer's accepted offer for the consent dialog, which the

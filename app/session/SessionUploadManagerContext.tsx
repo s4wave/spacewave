@@ -1,22 +1,14 @@
-import {
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, type ReactNode } from 'react'
 
 import { useUploadManager } from '@s4wave/app/unixfs/useUploadManager.js'
-import type { UploadManager } from '@s4wave/app/unixfs/useUploadManager.js'
 import { UploadConflictDialog } from '@s4wave/app/unixfs/UploadConflictDialog.js'
 import { UploadProgressBottomBar } from '@s4wave/app/unixfs/UploadProgressBottomBar.js'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 
-// SessionUploadManagerContext holds the one upload manager for a session UI
-// tree. It is null outside a provider so presentation-only surfaces (display,
-// debug harnesses) that mount a UnixFS browser without a session have no
-// upload manager rather than crashing.
-const SessionUploadManagerContext = createContext<UploadManager | null>(null)
+import {
+  SessionUploadManagerContext,
+  useSessionUploadManager,
+} from './session-upload-manager-context.js'
 
 // SessionUploadManagerProvider holds the UploadManager for a session, above the
 // object viewers that start uploads, and prompts for its upload conflicts there.
@@ -42,12 +34,6 @@ export function SessionUploadManagerProvider({
       <UploadConflictDialog uploadManager={manager} />
     </SessionUploadManagerContext.Provider>
   )
-}
-
-// useSessionUploadManager returns the session upload manager, or null when
-// mounted outside a SessionUploadManagerProvider.
-export function useSessionUploadManager(): UploadManager | null {
-  return use(SessionUploadManagerContext)
 }
 
 // SessionUploadIndicator renders the session's upload progress indicator in the

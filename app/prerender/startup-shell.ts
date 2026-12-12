@@ -1,6 +1,6 @@
 import { LOADING_SCREEN_CSS } from '@s4wave/web/ui/loading/loading-screen-style.js'
 
-import { BOOT_LOADING_CRITICAL_CSS } from '../loading/boot-loading-critical.js'
+import { BOOT_LOADING_CRITICAL_CSS } from '../loading/boot-loading-critical-css.js'
 import { projectBrowserStartup } from '../loading/status/browser-startup-model.js'
 
 import { ROOT_LOADING_STYLE } from './root-loading-shell.js'

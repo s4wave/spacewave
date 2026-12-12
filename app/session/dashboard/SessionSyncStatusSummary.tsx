@@ -1,7 +1,7 @@
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { SessionSyncStatusGlyph } from '@s4wave/app/session/SessionSyncStatusButton.js'
-import { useSessionSyncStatus } from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { useSessionSyncStatus } from '@s4wave/app/session/session-sync-status-context.js'
 
 // SessionSyncStatusSummary renders a compact sync status card for SessionDetails.
 export function SessionSyncStatusSummary() {

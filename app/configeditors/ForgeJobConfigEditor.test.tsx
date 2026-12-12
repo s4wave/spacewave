@@ -34,10 +34,8 @@ vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { Cluster } from '@go/github.com/s4wave/spacewave/forge/cluster/cluster.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import {
-  ForgeJobConfigEditor,
-  loadForgeClusterOptions,
-} from './ForgeJobConfigEditor.js'
+import { ForgeJobConfigEditor } from './ForgeJobConfigEditor.js'
+import { loadForgeClusterOptions } from './forge-cluster-options.js'
 
 describe('loadForgeClusterOptions', () => {
   it('settles a one-cluster read with its display name and stable key', async () => {

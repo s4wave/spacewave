@@ -11,14 +11,11 @@ import {
   useElapsedSeconds,
 } from '@s4wave/web/ui/credential/useElapsedSeconds.js'
 
+import { slowKeyDerivationNote } from './password-sign-in-notes.js'
+
 // slowKeyDerivationSeconds is how long key derivation runs before the card
 // explains why it is still running.
 const slowKeyDerivationSeconds = 5
-
-// slowKeyDerivationNote explains a long key derivation. The derivation is
-// memory hard by design and runs on this device before any request is sent.
-export const slowKeyDerivationNote =
-  'Deriving your key locally can take a few minutes on a busy device. Spacewave is still working, so keep this page open.'
 
 // PasswordSignInProgress renders the progress card of a running password
 // attempt: the steps the attempt has passed, the running step with its live

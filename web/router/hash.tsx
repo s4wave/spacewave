@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useLatestRef } from '@aptre/bldr-react'
-import { resolvePath, To } from './router.js'
+import { To } from './router.js'
+import { resolvePath } from './router-context.js'
 import { isPathnameAppRoute, normalizeAppPath } from './app-path.js'
 import { isStaticRoute } from './static-routes.js'
 

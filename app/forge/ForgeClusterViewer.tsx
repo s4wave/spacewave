@@ -18,14 +18,14 @@ import { State as TaskState } from '@go/github.com/s4wave/spacewave/forge/task/t
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import { useForgeLinkedEntities } from '@s4wave/web/forge/useForgeLinkedEntities.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
 import { ForgeEntityList } from '@s4wave/web/forge/ForgeEntityList.js'
 import { ForgeEntityLink } from '@s4wave/web/forge/ForgeEntityLink.js'
 import {
@@ -38,8 +38,8 @@ import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'

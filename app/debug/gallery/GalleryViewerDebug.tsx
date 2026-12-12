@@ -1,6 +1,6 @@
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { resourceContent, resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import type {
   UnixFSGalleryCandidate,
@@ -8,9 +8,9 @@ import type {
 } from '@s4wave/app/unixfs/gallery.js'
 import {
   GalleryBody,
-  galleryPreviewItems,
   type LightboxSource,
 } from '@s4wave/app/unixfs/UnixFSGalleryViewer.js'
+import { galleryPreviewItems } from '@s4wave/app/unixfs/gallery-preview-items.js'
 
 // scopePath is the folder the fixture's index reads.
 const scopePath = '/photos/2026/trip-to-the-coast'

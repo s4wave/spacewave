@@ -1,5 +1,5 @@
 import { useEffect, useCallback } from 'react'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { LuArrowLeft, LuArrowRight } from 'react-icons/lu'
 import { LuGithub } from 'react-icons/lu'
 import { BlogLayout } from './BlogLayout.js'

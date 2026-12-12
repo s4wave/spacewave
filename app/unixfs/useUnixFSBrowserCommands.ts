@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
 interface UnixFSBrowserCommandsOptions {
   selectedEntries: FileEntry[]

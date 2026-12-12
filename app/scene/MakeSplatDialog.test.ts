@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
+import { type MakeSplatAction, type MakeSplatState } from './MakeSplatDialog.js'
 import {
   chosenDevice,
   makeSplatReducer,
   splatName,
-  type MakeSplatAction,
-  type MakeSplatState,
-} from './MakeSplatDialog.js'
+} from './make-splat-state.js'
 import { sourceKind } from './source-kind.js'
 
 const initial: MakeSplatState = {

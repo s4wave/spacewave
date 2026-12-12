@@ -1,5 +1,5 @@
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import {
   SettingsCard,

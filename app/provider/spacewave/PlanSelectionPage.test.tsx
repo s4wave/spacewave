@@ -78,7 +78,7 @@ vi.mock('@s4wave/sdk/provider/spacewave/spacewave.pb.js', () => ({
   },
 }))
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 

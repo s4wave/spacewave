@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { LuBriefcase } from 'react-icons/lu'
 
 import type { ConfigEditorProps } from '@s4wave/web/configtype/configtype.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import type { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'

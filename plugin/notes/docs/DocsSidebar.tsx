@@ -10,7 +10,7 @@ import {
   useUnixFSHandle,
   useUnixFSHandleEntries,
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
-import { useStateAtom } from '@s4wave/web/state/index.js'
+import { useStateAtom } from '@s4wave/web/state/state.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   LuChevronDown,

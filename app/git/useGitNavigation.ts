@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 
-import type { useHistory } from '@s4wave/web/router/HistoryRouter.js'
+import type { useHistory } from '@s4wave/web/router/history-router-context.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 
 import {

@@ -4,7 +4,7 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { downloadPemFile } from '@s4wave/web/download.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SessionLockMode } from '@s4wave/core/session/session.pb.js'
 import type { LocalSessionOnboardingContextValue } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
 

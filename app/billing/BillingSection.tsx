@@ -1,9 +1,9 @@
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { useBillingStateContextSafe } from './BillingStateProvider.js'
+import { useBillingStateContextSafe } from './billing-state-context.js'
 import { BillingAccountCard } from './BillingAccountCard.js'
 
 export interface BillingSectionProps {

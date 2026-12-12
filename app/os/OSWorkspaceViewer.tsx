@@ -2,9 +2,9 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import {
   SkiffOSWorkspace,
   type SkiffOSWorkspace as SkiffOSWorkspaceMsg,

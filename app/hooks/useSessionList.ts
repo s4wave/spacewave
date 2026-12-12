@@ -9,7 +9,7 @@ import type {
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useIsStaticMode } from '@s4wave/app/prerender/StaticContext.js'
+import { useIsStaticMode } from '@s4wave/app/prerender/static-context.js'
 
 // EMPTY_SESSIONS is the static-mode fallback for useSessionList.
 const EMPTY_SESSIONS: Resource<WatchSessionsResponse> = {

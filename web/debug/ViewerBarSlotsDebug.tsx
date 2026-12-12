@@ -15,7 +15,7 @@ import {
   ViewerBar,
   type ViewerBarAction,
 } from '@s4wave/web/object/ViewerBar.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 const noop = () => {}

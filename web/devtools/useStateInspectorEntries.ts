@@ -2,7 +2,10 @@ import { useCallback, useMemo } from 'react'
 import { useWatchStateRpc } from '@aptre/bldr-react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
-import { RootContext, SessionContext } from '@s4wave/web/contexts/contexts.js'
+import {
+  RootContext,
+  SessionContext,
+} from '@s4wave/web/contexts/resource-contexts.js'
 import {
   useBackendStateAtomValue,
   type StateAtomAccessor,
@@ -16,11 +19,8 @@ import {
   WatchSessionStateAtomsResponse,
 } from '@s4wave/sdk/session/session.pb.js'
 
-import {
-  useAtomValue,
-  useStateAtoms,
-  type StateAtomEntry,
-} from './StateDevToolsContext.js'
+import { type StateAtomEntry } from './StateDevToolsContext.js'
+import { useAtomValue, useStateAtoms } from './state-devtools-context.js'
 
 export type StateInspectorScope = 'local' | 'persistent' | 'root' | 'session'
 

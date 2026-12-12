@@ -24,7 +24,7 @@ import {
   UpdatePhase,
   WatchLauncherInfoRequest,
 } from '@s4wave/core/provider/spacewave/launcher/launcher.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 const launcherServiceId = 'plugin/spacewave-launcher/' + LauncherServiceName
 

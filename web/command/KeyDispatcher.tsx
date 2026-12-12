@@ -1,8 +1,6 @@
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
 import { useAppEnvironment } from '@s4wave/web/sdk/app/environment.js'
 import {
-  createContext,
-  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -14,35 +12,23 @@ import {
   createSequenceNode,
   selectActiveComboMatch,
   selectActiveSequenceNode,
-  type KeybindingConflict,
   type KeybindingSequenceNode,
 } from './KeybindingResolver.js'
-import { useCommands, useInvokeCommand } from './CommandContext.js'
-import { useFocusContextResolver } from './FocusContext.js'
+import { useCommands, useInvokeCommand } from './command-context.js'
+import { useFocusContextResolver } from './focus-context.js'
+import {
+  KeyDispatcherContext,
+  idlePrefixState,
+  type KeyDispatcherContinuation,
+  type KeyDispatcherPrefixState,
+} from './key-dispatcher-context.js'
 import { useKeybindingGraph } from './useKeybindingGraph.js'
 
-export type KeyDispatcherMode = 'idle' | 'prefix'
-
-export interface KeyDispatcherContinuation {
-  key: string
-  remainingKeys?: string[]
-  label?: string
-  commandId?: string
-  conflict?: boolean
-}
-
-export interface KeyDispatcherPrefixState {
-  mode: KeyDispatcherMode
-  activePath: string[]
-  continuations: KeyDispatcherContinuation[]
-  conflicts: KeybindingConflict[]
-  query?: string
-  selectedIndex?: number
-  whichKeyDelayMs: number
-  // chooser is set when the panel is open because several commands tie on
-  // the key just pressed. The person picks one; the hint delay does not apply.
-  chooser?: boolean
-}
+export type {
+  KeyDispatcherContinuation,
+  KeyDispatcherMode,
+  KeyDispatcherPrefixState,
+} from './key-dispatcher-context.js'
 
 interface PrefixSession {
   activePath: string[]
@@ -50,23 +36,6 @@ interface PrefixSession {
   query: string
   selectedIndex: number
   continuations: KeyDispatcherContinuation[]
-}
-
-const idlePrefixState: KeyDispatcherPrefixState = {
-  mode: 'idle',
-  activePath: [],
-  continuations: [],
-  conflicts: [],
-  query: '',
-  selectedIndex: 0,
-  whichKeyDelayMs: 0,
-}
-
-const KeyDispatcherContext =
-  createContext<KeyDispatcherPrefixState>(idlePrefixState)
-
-export function useKeyDispatcherState(): KeyDispatcherPrefixState {
-  return use(KeyDispatcherContext)
 }
 
 export function KeyDispatcher({ children }: { children?: ReactNode }) {

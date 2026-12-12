@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 // TagChipProps defines the props for TagChip.
 interface TagChipProps {

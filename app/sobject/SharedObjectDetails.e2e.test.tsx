@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
 
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { MountSharedObjectResponse } from '@s4wave/sdk/session/session.pb.js'
 import { SharedObject } from '@s4wave/sdk/sobject/sobject.js'
 

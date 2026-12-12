@@ -7,18 +7,11 @@ import {
   LuServer,
 } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
 import type { LiveDemoAppProps } from './use-case/LiveDemoApp.js'
 import { UseCaseDemo } from './use-case/UseCaseDemo.js'
 import { UseCasePage } from './use-case/UseCasePage.js'
-
-export const metadata = {
-  title: 'Spacewave Devices - Your computers, in one Space.',
-  description:
-    'Try the Spacewave Computers dashboard in your browser. Link a machine with the Spacewave CLI, or add an SSH host and open a terminal to it.',
-  canonicalPath: '/landing/devices',
-}
 
 // LandingDevices renders the Devices use-case page. liveApp mounts the demo
 // Computers dashboard.

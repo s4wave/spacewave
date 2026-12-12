@@ -4,7 +4,7 @@ import { LuMonitor, LuTerminal } from 'react-icons/lu'
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import {
   LoginForm,
   type LoginResult,

@@ -37,7 +37,7 @@ import {
   ILocalState,
 } from '@s4wave/sdk/layout/layout.js'
 import { BASE_MODEL } from './layout.js'
-import { BaseLayoutContext } from './BaseLayoutContext.js'
+import { BaseLayoutContext } from './base-layout-context.js'
 
 // jsonModelToModel converts a json model to a model.
 //

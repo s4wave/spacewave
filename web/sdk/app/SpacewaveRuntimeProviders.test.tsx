@@ -183,8 +183,8 @@ function fakeWebDocument() {
 // realState supplies the real atom factory from the unmocked state module
 // for rootAtom instances.
 const realState = await vi.importActual<
-  typeof import('@s4wave/web/state/index.js')
->('@s4wave/web/state/index.js')
+  typeof import('@s4wave/web/state/state.js')
+>('@s4wave/web/state/state.js')
 
 describe('SpacewaveRuntimeProviders', () => {
   beforeEach(() => {

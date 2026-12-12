@@ -18,18 +18,18 @@ import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
 import { PRED_JOB_TO_TASK } from '@s4wave/web/forge/predicates.js'
 import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'

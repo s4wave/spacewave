@@ -1,10 +1,8 @@
-import {
-  type SubItemsCallback,
-  useOpenCommand,
-} from '@s4wave/web/command/CommandContext.js'
+import { type SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
+import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
 import type { UseCanvasActionsResult } from './useCanvasActions.js'
 import type { CanvasTool } from './types.js'

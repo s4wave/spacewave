@@ -2,12 +2,12 @@ import type { ReactNode } from 'react'
 import { LuGauge } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import { formatBytes } from '@s4wave/web/transform/TransformConfigDisplay.js'
+import { formatBytes } from '@s4wave/web/transform/format-bytes.js'
 import type { BillingUsageInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
 import { formatStorageRate } from '../provider/spacewave/pricing.js'
-import { useBillingStateContext } from './BillingStateProvider.js'
+import { useBillingStateContext } from './billing-state-context.js'
 import { useSpendingLimit } from './useSpendingLimit.js'
 
 const SOFT_USAGE_ALERT_RATIO = 0.8

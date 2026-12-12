@@ -17,9 +17,6 @@ export interface FileViewerProps {
   line?: number
 }
 
-// commitReadOnly is why a file in a commit offers no Edit action.
-export const commitReadOnly = 'Read-only: a file in a commit'
-
 // FileViewer delegates to UnixFSFileViewer for rendering file content.
 // Hides the built-in toolbar since GitToolbar provides navigation.
 export function FileViewer({

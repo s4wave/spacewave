@@ -1,7 +1,7 @@
 import { useCallback, useMemo, createElement } from 'react'
 
 import type { StaticConfigTypeRegistration } from './configtype.js'
-import { useAllConfigTypes } from './ConfigTypeRegistryContext.js'
+import { useAllConfigTypes } from './config-type-registry-context.js'
 
 // ConfigEditorResult is the result of useConfigEditor.
 export interface ConfigEditorResult {

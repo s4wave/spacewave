@@ -5,7 +5,7 @@ import { LuGithub } from 'react-icons/lu'
 
 import { AuthScreenLayout } from '@s4wave/app/auth/AuthScreenLayout.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 interface LinkFinishPayload {
   channel: string

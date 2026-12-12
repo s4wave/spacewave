@@ -1,23 +1,23 @@
-import React, { createContext, use, useMemo, type ReactNode } from 'react'
-import type {
-  OrganizationInfo,
-  WatchOrganizationsResponse,
-} from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import { useMemo, type ReactNode } from 'react'
+import type { WatchOrganizationsResponse } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
-export interface SpacewaveOrgListContextValue {
-  // organizations is the current org list, or empty if not yet loaded.
-  organizations: OrganizationInfo[]
-  // loading indicates the org list has not been loaded yet.
-  loading: boolean
-}
+import {
+  SpacewaveOrgListReactContext,
+  type SpacewaveOrgListContextValue,
+} from './spacewave-org-list-context.js'
 
-const Context = createContext<SpacewaveOrgListContextValue | null>(null)
+export type { SpacewaveOrgListContextValue } from './spacewave-org-list-context.js'
 
-const Provider: React.FC<{
+// SpacewaveOrgListProvider supplies the organization list to session children.
+export function SpacewaveOrgListProvider({
+  response,
+  loading,
+  children,
+}: {
   response: WatchOrganizationsResponse | null
   loading: boolean
   children?: ReactNode
-}> = ({ response, loading, children }) => {
+}) {
   const value: SpacewaveOrgListContextValue = useMemo(
     () => ({
       organizations: response?.organizations ?? [],
@@ -26,27 +26,9 @@ const Provider: React.FC<{
     [response, loading],
   )
 
-  return <Context.Provider value={value}>{children}</Context.Provider>
-}
-
-const useSpacewaveOrgListContext = (): SpacewaveOrgListContextValue => {
-  const context = use(Context)
-  if (!context) {
-    throw new Error(
-      'SpacewaveOrgList context not found. Wrap component in SpacewaveOrgListContext.Provider.',
-    )
-  }
-  return context
-}
-
-const useSpacewaveOrgListContextSafe =
-  (): SpacewaveOrgListContextValue | null => {
-    return use(Context)
-  }
-
-// SpacewaveOrgListContext provides the org list to spacewave session children.
-export const SpacewaveOrgListContext = {
-  Provider,
-  useContext: useSpacewaveOrgListContext,
-  useContextSafe: useSpacewaveOrgListContextSafe,
+  return (
+    <SpacewaveOrgListReactContext.Provider value={value}>
+      {children}
+    </SpacewaveOrgListReactContext.Provider>
+  )
 }

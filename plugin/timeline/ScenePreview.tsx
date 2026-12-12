@@ -8,7 +8,10 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
 import type { ObjectInfo } from '@s4wave/web/object/object.pb.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 
 // ScenePreview is the Scene split beside a Timeline: a picker over the
 // Space's Scenes and the picked Scene's own viewer, live. The pick persists

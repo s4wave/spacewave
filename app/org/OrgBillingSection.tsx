@@ -5,7 +5,7 @@ import { cn } from '@s4wave/web/style/utils.js'
 import {
   SessionContext,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -34,10 +34,8 @@ import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
 import { BillingAccountCard } from '../billing/BillingAccountCard.js'
-import {
-  BillingStateProvider,
-  useBillingStateContext,
-} from '../billing/BillingStateProvider.js'
+import { BillingStateProvider } from '../billing/BillingStateProvider.js'
+import { useBillingStateContext } from '../billing/billing-state-context.js'
 
 export interface OrgBillingSectionProps {
   orgId: string

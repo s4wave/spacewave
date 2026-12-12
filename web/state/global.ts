@@ -1,9 +1,5 @@
-import {
-  atom,
-  atomWithLocalStorage,
-  type Atom,
-  type StateType,
-} from './persist.js'
+import { type Atom, type StateType } from './persist.js'
+import { atom, atomWithLocalStorage } from './persist-store.js'
 
 // localStateAtom is the root atom for tab-local state (not synced across windows).
 // This is the default atom for most UI state.

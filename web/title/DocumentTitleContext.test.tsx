@@ -1,13 +1,13 @@
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { DocumentTitleProvider } from './DocumentTitleContext.js'
 import {
   buildDocumentTitle,
-  DocumentTitleProvider,
   getRouteDocumentTitleParts,
   getSpaceDocumentTitleName,
   useDocumentTitle,
-} from './DocumentTitleContext.js'
+} from './document-title-context.js'
 
 function TitleProbe({
   view,

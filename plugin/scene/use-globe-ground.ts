@@ -6,7 +6,7 @@ import {
   GlobeRefusal,
   type StartGlobeSessionResponse,
 } from '@s4wave/sdk/session/spacewave-session.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 
 import {
@@ -72,18 +72,20 @@ export function useGlobeGround(anchored: boolean): GlobeGround {
 
   // The session ends at its expiresAt; a spent allowance returns at retryAt.
   const deadline =
-    ground.kind === 'shown' ? ground.session.expiresAt
-    : ground.kind === 'limit' ? ground.retryAt
-    : 0
+    ground.kind === 'shown'
+      ? ground.session.expiresAt
+      : ground.kind === 'limit'
+        ? ground.retryAt
+        : 0
   const at = ground.kind === 'shown' || ground.kind === 'limit' ? ground : null
   const kind = at?.kind
   const attempt = at?.attempt ?? 0
   useEffect(() => {
     if (!kind) return
     const event: GroundEvent =
-      kind === 'shown' ?
-        { type: 'expired', attempt }
-      : { type: 'limitEnds', attempt }
+      kind === 'shown'
+        ? { type: 'expired', attempt }
+        : { type: 'limitEnds', attempt }
     const timer = setTimeout(
       () => dispatch(event),
       Math.max(0, deadline - Date.now()),
@@ -135,7 +137,8 @@ export function globeAnswer(
       return {
         type: 'limited',
         attempt,
-        retryAt: retryAt > now ? retryAt : (Math.floor(now / DAY_MS) + 1) * DAY_MS,
+        retryAt:
+          retryAt > now ? retryAt : (Math.floor(now / DAY_MS) + 1) * DAY_MS,
       }
     }
     case GlobeRefusal.UPSTREAM:

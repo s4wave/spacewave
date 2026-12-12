@@ -1,11 +1,11 @@
 import { useCallback, useId, useState } from 'react'
 import { LuLock, LuLockOpen } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import { CredentialProofInput } from '@s4wave/web/ui/credential/CredentialProofInput.js'
 import { useCredentialProof } from '@s4wave/web/ui/credential/useCredentialProof.js'
 import {

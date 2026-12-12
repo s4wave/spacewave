@@ -1,5 +1,5 @@
-import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 // SpaceDebug displays the space dashboard / home page.
 export function SpaceDebug() {

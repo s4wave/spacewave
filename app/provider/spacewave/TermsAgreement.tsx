@@ -1,4 +1,4 @@
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
 export interface TermsAgreementProps {
   agreed: boolean

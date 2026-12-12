@@ -4,9 +4,9 @@ import { isDesktop } from '@aptre/bldr'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import type { StorageBackendInfo } from '@s4wave/sdk/session/session.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SpaceUploadStatus } from './SpaceUploadStatus.js'
 import { StorageCheckResult } from './StorageCheckResult.js'

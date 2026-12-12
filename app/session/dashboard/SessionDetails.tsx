@@ -25,25 +25,22 @@ import {
   SessionContext,
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
 import { useMountAccount } from '@s4wave/web/hooks/useMountAccount.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
+import { Route, Router, Routes, type To } from '@s4wave/web/router/router.js'
+import { resolvePath, useNavigate } from '@s4wave/web/router/router-context.js'
 import {
-  resolvePath,
-  Route,
-  Router,
-  Routes,
-  type To,
-  useNavigate,
-} from '@s4wave/web/router/router.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   InspectorLensTabs,
   type InspectorLens,
 } from '@s4wave/web/frame/InspectorLensTabs.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import {
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,

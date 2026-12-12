@@ -8,8 +8,8 @@ import { FlowgraphRunTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js
 import { MakeSplatOpTypeID } from '@s4wave/sdk/scene/capture/capture_typeid.pb.js'
 import { getUnixFSBaseName } from '@s4wave/sdk/unixfs/path.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { SpaceContentsContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { SpaceContentsContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
@@ -26,6 +26,22 @@ import { Input } from '@s4wave/web/ui/input.js'
 import { sourceKind, type SourceKind } from './source-kind.js'
 import { watchWorkerDevices, type WorkerDevice } from './worker-devices.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import {
+  chosenDevice,
+  editable,
+  makeSplatReducer,
+  runsKind,
+  splatName,
+  validSplatName,
+  type MakeSplatAction,
+  type MakeSplatState,
+} from './make-splat-state.js'
+
+export type {
+  MakeSplatAction,
+  MakeSplatStart,
+  MakeSplatState,
+} from './make-splat-state.js'
 
 // noDevices is the read of a Space whose Devices are still being listed.
 const noDevices: Record<string, WorkerDevice> = {}
@@ -48,120 +64,6 @@ const kindText: Record<
     missing:
       'No Device in this Space offers a Forge Worker. Add a Device with one, then open this again.',
   },
-}
-
-/**
- * MakeSplatStart is the start of the capture, as MakeSplat.tla names it:
- * idle until Start, applying the op, refused by it, approving the run's
- * process binding, unapproved when that failed, or started.
- */
-export type MakeSplatStart =
-  | { kind: 'idle' }
-  | { kind: 'applying' }
-  | { kind: 'refused'; message: string }
-  | { kind: 'approving'; runKey: string }
-  | { kind: 'unapproved'; runKey: string; message: string }
-  | { kind: 'started' }
-
-/**
- * MakeSplatState holds the person's choice and the start. The Devices come
- * from their watch, not this state, so chosenDevice drops a choice whose
- * Device can no longer run the file.
- */
-export interface MakeSplatState {
-  deviceKey: string
-  name: string
-  start: MakeSplatStart
-}
-
-export type MakeSplatAction =
-  | { type: 'choose'; key: string }
-  | { type: 'rename'; name: string }
-  | { type: 'start' }
-  | { type: 'applied'; runKey: string }
-  | { type: 'refused'; message: string }
-  | { type: 'approve' }
-  | { type: 'approved' }
-  | { type: 'unapproved'; message: string }
-
-// editable reports whether the person may still change the choice and start.
-function editable(start: MakeSplatStart): boolean {
-  return start.kind === 'idle' || start.kind === 'refused'
-}
-
-/** makeSplatReducer moves the dialog between the states MakeSplat.tla checks. */
-export function makeSplatReducer(
-  state: MakeSplatState,
-  action: MakeSplatAction,
-): MakeSplatState {
-  switch (action.type) {
-    case 'choose':
-      if (!editable(state.start)) return state
-      return { ...state, deviceKey: action.key }
-    case 'rename':
-      if (!editable(state.start)) return state
-      return { ...state, name: action.name }
-    case 'start':
-      if (!editable(state.start)) return state
-      return { ...state, start: { kind: 'applying' } }
-    case 'applied':
-      return { ...state, start: { kind: 'approving', runKey: action.runKey } }
-    case 'refused':
-      return { ...state, start: { kind: 'refused', message: action.message } }
-    case 'approve':
-      if (state.start.kind !== 'unapproved') return state
-      return {
-        ...state,
-        start: { kind: 'approving', runKey: state.start.runKey },
-      }
-    case 'approved':
-      return { ...state, start: { kind: 'started' } }
-    case 'unapproved':
-      if (state.start.kind !== 'approving') return state
-      return {
-        ...state,
-        start: {
-          kind: 'unapproved',
-          runKey: state.start.runKey,
-          message: action.message,
-        },
-      }
-  }
-}
-
-/** splatName derives a name of one key segment from the file's name. */
-export function splatName(path: string): string {
-  const base = getUnixFSBaseName(path).replace(/\.[^.]*$/, '')
-  return base
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
-
-/** validSplatName reports whether the op accepts name as one key segment. */
-export function validSplatName(name: string): boolean {
-  return name !== '' && !name.includes('/')
-}
-
-/**
- * runsKind reports whether the Device can run the file: a video trains on a
- * graphics card, and a splat file tiles on any Forge Worker.
- */
-export function runsKind(
-  kind: SourceKind,
-  device: WorkerDevice | undefined,
-): boolean {
-  if (!device) return false
-  return kind === 'video' ? device.cards > 0 : device.worker
-}
-
-/** chosenDevice returns the chosen key while its Device can run the file. */
-export function chosenDevice(
-  state: MakeSplatState,
-  kind: SourceKind,
-  devices: Record<string, WorkerDevice>,
-): string {
-  return runsKind(kind, devices[state.deviceKey]) ? state.deviceKey : ''
 }
 
 export interface MakeSplatDialogProps {

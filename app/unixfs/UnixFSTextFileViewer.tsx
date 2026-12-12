@@ -12,10 +12,7 @@ import type {
   TreeUploadResult,
 } from '@s4wave/sdk/unixfs/handle.js'
 import { normalizeUnixFSLookupPath } from '@s4wave/sdk/unixfs/path.js'
-import {
-  useUnixFSHandle,
-  unixFSHandleTextContentMaxBytes,
-} from '@s4wave/web/hooks/useUnixFSHandle.js'
+import { useUnixFSHandle } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
@@ -24,7 +21,7 @@ import {
 } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { useSaveHold } from '@s4wave/app/sobject/space-replay.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import {
   decodeText,
@@ -39,6 +36,7 @@ import {
   type TextFileView,
   type TextPreview,
 } from './text-file.js'
+import { readTextContent } from './read-text-content.js'
 
 export interface UnixFSTextFileViewerProps {
   rootHandle: Resource<FSHandle>
@@ -74,23 +72,6 @@ function errorText(cause: unknown): string {
 /** baseName returns the last path segment. */
 function baseName(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
-}
-
-/**
- * readTextContent reads the file as text, up to the read limit. A file cut at
- * the limit, or a whole file that is not valid UTF-8, is a preview decoded
- * with replacements.
- */
-export async function readTextContent(
-  handle: FSHandle,
-  signal: AbortSignal,
-): Promise<TextContent> {
-  // Read one byte past the limit to know whether the file is whole.
-  const max = unixFSHandleTextContentMaxBytes
-  const result = await handle.readAt(0n, BigInt(max + 1), signal)
-  const cut = !result.eof || result.data.length > max
-  const data = cut ? result.data.subarray(0, max) : result.data
-  return { ...decodeText(data, cut), version: result.version }
 }
 
 /**

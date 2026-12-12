@@ -49,9 +49,9 @@ vi.mock('@s4wave/web/state/index.js', async () => {
 vi.mock('./routes/AppRoutes.js', async () => {
   const [{ useHistory }, { useTabId }, { useNavigate, usePath }] =
     await Promise.all([
-      import('@s4wave/web/router/HistoryRouter.js'),
-      import('@s4wave/web/object/TabContext.js'),
-      import('@s4wave/web/router/router.js'),
+      import('@s4wave/web/router/history-router-context.js'),
+      import('@s4wave/web/object/tab-context.js'),
+      import('@s4wave/web/router/router-context.js'),
     ])
 
   function MockAppRoutes() {

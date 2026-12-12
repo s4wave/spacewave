@@ -38,15 +38,18 @@ import {
   useListenerStatus,
   type ListenerStatus,
 } from '@s4wave/app/hooks/useListenerStatus.js'
-import { useShellTabs } from '@s4wave/app/ShellTabContext.js'
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useShellTabs } from '@s4wave/app/shell-tab-context.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { useRootResourceWithClient } from '@s4wave/web/hooks/useRootResource.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { CollapsibleSection } from '@s4wave/web/ui/CollapsibleSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import {

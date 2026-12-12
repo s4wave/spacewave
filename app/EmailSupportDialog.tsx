@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
 
-export const SUPPORT_EMAIL = 'support@aperture.us'
+import { SUPPORT_EMAIL } from './support-email.js'
 
 export interface EmailSupportDialogProps {
   open: boolean

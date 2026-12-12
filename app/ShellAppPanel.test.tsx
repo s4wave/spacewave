@@ -11,7 +11,8 @@ import {
 import { getAppPath, setAppPath } from '@s4wave/web/router/app-path.js'
 
 import { ShellAppPanel } from './ShellAppPanel.js'
-import { ShellTabsProvider, useShellTabs } from './ShellTabContext.js'
+import { ShellTabsProvider } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   installShellTabTestBrowser,
   readShellTabsSnapshot,
@@ -57,8 +58,8 @@ vi.mock('@s4wave/web/state/index.js', async () => {
 vi.mock('./routes/AppRoutes.js', async () => {
   const [{ useNavigate, usePath }, { useTabContext }, { ObjectLayoutTab }] =
     await Promise.all([
-      import('@s4wave/web/router/router.js'),
-      import('@s4wave/web/object/TabContext.js'),
+      import('@s4wave/web/router/router-context.js'),
+      import('@s4wave/web/object/tab-context.js'),
       import('@s4wave/sdk/layout/world/world.pb.js'),
     ])
 

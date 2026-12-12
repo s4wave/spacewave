@@ -4,7 +4,7 @@ import { LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { CreateGitRepoWizardOp } from '@s4wave/core/git/git.pb.js'
 import {
@@ -24,7 +24,6 @@ import { WizardLoading } from './WizardLoading.js'
 import { WizardNameField } from './WizardNameField.js'
 import { WizardShell, type WizardAction } from './WizardShell.js'
 
-export const GitRepoWizardTypeID = 'wizard/git/repo'
 const githubBrowserCloneError =
   'The browser cannot clone directly from GitHub because GitHub does not set the required cross-origin headers. Use the desktop app to clone this repository.'
 

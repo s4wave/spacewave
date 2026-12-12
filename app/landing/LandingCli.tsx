@@ -1,16 +1,9 @@
 import { LuDownload, LuLayoutGrid, LuTerminal } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import { UseCasePage } from './use-case/UseCasePage.js'
-
-export const metadata = {
-  title: 'Spacewave CLI - Your Spaces from the terminal.',
-  description:
-    'The spacewave command runs the full Spacewave runtime in your terminal. Create Spaces, write files and link devices from a shell or script.',
-  canonicalPath: '/landing/cli',
-}
 
 // CliStep is one group of commands in the CLI walkthrough.
 interface CliStep {

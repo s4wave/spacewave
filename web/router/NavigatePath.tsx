@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { resolvePath, useNavigate, usePath, type To } from './router.js'
+import { type To } from './router.js'
+import { resolvePath, useNavigate, usePath } from './router-context.js'
 
 interface NavigatePathProps {
   to: string | To

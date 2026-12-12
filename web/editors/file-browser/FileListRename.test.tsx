@@ -14,7 +14,8 @@ import {
   useRef,
   useState,
 } from 'react'
-import { FileList, useFileListState } from './FileList.js'
+import { FileList } from './FileList.js'
+import { useFileListState } from './useFileListState.js'
 import type { FileEntry } from './types.js'
 import type { RenderEntryCallback } from './FileListEntry.js'
 

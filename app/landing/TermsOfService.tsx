@@ -1,15 +1,9 @@
 import { LuFileText } from 'react-icons/lu'
 
 import policies from './customer-policies.json'
-import { formatPolicyLastUpdated, LegalPageLayout } from './LegalPageLayout.js'
+import { LegalPageLayout } from './LegalPageLayout.js'
+import { formatPolicyLastUpdated } from './policy-date.js'
 import { LegalPolicyContent } from './LegalPolicyContent.js'
-
-export const metadata = {
-  title: 'Terms of Service - Spacewave',
-  description:
-    'Spacewave service terms, monthly cloud subscriptions, cancellation, content rights, dispute resolution, and business data processing.',
-  canonicalPath: '/tos',
-}
 
 // TermsOfService renders the canonical service terms and processing addendum.
 export function TermsOfService() {

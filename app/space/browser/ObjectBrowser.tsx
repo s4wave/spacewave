@@ -1,12 +1,12 @@
 import { useMemo, useReducer } from 'react'
 
-import { useOpenCommand } from '@s4wave/web/command/CommandContext.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { useOpenCommand } from '@s4wave/web/command/command-context.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
 import { nameTypeWith } from '@s4wave/web/object/relations/relations.js'
 import { getObjectTypeIcon } from '@s4wave/web/space/object-tree.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { useTreeState } from '@s4wave/web/ui/tree/TreeState.js'
 
 import { applySpaceIndexPath } from '../space-settings.js'
@@ -131,11 +131,4 @@ function useObjectWrites(onOpened?: () => void): ObjectWrites {
   ])
 }
 
-// movedKey is key after a rename of oldKey to newKey with the keys below it:
-// the new key for oldKey itself, the moved key for one below it, and key
-// unchanged otherwise.
-export function movedKey(key: string, oldKey: string, newKey: string): string {
-  if (key === oldKey) return newKey
-  if (!key.startsWith(oldKey + '/')) return key
-  return newKey + key.slice(oldKey.length)
-}
+import { movedKey } from './moved-key.js'

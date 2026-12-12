@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 
 import type { NotebookSource } from './proto/notebook.pb.js'
 import type { NotebookHandle } from './sdk/notebook.js'

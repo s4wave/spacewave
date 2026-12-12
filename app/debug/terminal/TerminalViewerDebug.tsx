@@ -3,7 +3,7 @@ import {
   TerminalTargetKind,
   type Terminal,
 } from '@s4wave/sdk/terminal/terminal.pb.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import {
   TerminalView,

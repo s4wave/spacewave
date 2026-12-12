@@ -4,13 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Redirect } from '@s4wave/web/router/Redirect.js'
 import { HistoryRouter } from '@s4wave/web/router/HistoryRouter.js'
-import {
-  resolvePath,
-  Route,
-  Routes,
-  useNavigate,
-  type To,
-} from '@s4wave/web/router/router.js'
+import { Route, Routes, type To } from '@s4wave/web/router/router.js'
+import { resolvePath, useNavigate } from '@s4wave/web/router/router-context.js'
 
 import { SessionFlowFrame } from './SessionFlowFrame.js'
 

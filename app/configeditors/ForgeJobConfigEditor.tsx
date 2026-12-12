@@ -2,45 +2,18 @@ import { useCallback, useMemo, useState } from 'react'
 import { LuCheck, LuPlus, LuServer, LuTrash } from 'react-icons/lu'
 
 import type { ConfigEditorProps } from '@s4wave/web/configtype/configtype.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { Input } from '@s4wave/web/ui/input.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import type { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
-import { Cluster } from '@go/github.com/s4wave/spacewave/forge/cluster/cluster.pb.js'
-import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
-export interface ForgeClusterOption {
-  key: string
-  name: string
-}
+import { loadForgeClusterOptions } from './forge-cluster-options.js'
 
-export async function loadForgeClusterOptions(
-  world: IWorldState,
-  signal: AbortSignal,
-): Promise<ForgeClusterOption[]> {
-  const keys = await listObjectsWithType(world, 'forge/cluster', signal)
-  return Promise.all(
-    keys.map(async (key) => {
-      const obj = await world.getObject(key, signal)
-      if (!obj) return { key, name: key }
-      try {
-        using cursor = await obj.accessWorldState(undefined, signal)
-        const resp = await cursor.unmarshal(
-          { blockType: 'forge/cluster' },
-          signal,
-        )
-        if (!resp.found || !resp.data?.length) return { key, name: key }
-        return { key, name: Cluster.fromBinary(resp.data).name || key }
-      } finally {
-        obj.release()
-      }
-    }),
-  )
-}
+export type { ForgeClusterOption } from './forge-cluster-options.js'
 
 let nextTaskKey = 0
 

@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react'
 import { LuTrash2 } from 'react-icons/lu'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {

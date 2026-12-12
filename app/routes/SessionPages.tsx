@@ -1,12 +1,8 @@
 import { useMemo } from 'react'
 
 import { useSessionIndex } from '@s4wave/web/contexts/SessionIndexContext.js'
-import {
-  Route,
-  RouterContext,
-  Routes,
-  useRouter,
-} from '@s4wave/web/router/router.js'
+import { Route, Routes } from '@s4wave/web/router/router.js'
+import { RouterContext, useRouter } from '@s4wave/web/router/router-context.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 
 import { BlogRoutes } from './BlogRoutes.js'

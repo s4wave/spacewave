@@ -8,12 +8,11 @@ import {
   waitFor,
 } from '@testing-library/react'
 
+import { ShellTabStateProvider, ShellTabsProvider } from './ShellTabContext.js'
 import {
   SHELL_TAB_PATH_COMMITTED_EVENT,
-  ShellTabStateProvider,
-  ShellTabsProvider,
   useShellTabs,
-} from './ShellTabContext.js'
+} from './shell-tab-context.js'
 import {
   BROWSER_SHELL_TABS_STORAGE_KEY,
   BrowserShellTabsStore,
@@ -32,10 +31,10 @@ import {
 } from './ShellDocumentState.js'
 import {
   StateNamespaceProvider,
-  useStateAtom,
   type StateAtomAccessor,
 } from '@s4wave/web/state/index.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { useStateAtom } from '@s4wave/web/state/state.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({
   toast: {

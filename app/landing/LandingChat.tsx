@@ -1,18 +1,11 @@
 import type { ComponentType } from 'react'
 import { LuHash, LuLayoutGrid, LuMessageSquare } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
 import type { LiveDemoAppProps } from './use-case/LiveDemoApp.js'
 import { UseCaseDemo } from './use-case/UseCaseDemo.js'
 import { UseCasePage } from './use-case/UseCasePage.js'
-
-export const metadata = {
-  title: 'Spacewave Chat - Talk in a Space you own.',
-  description:
-    'Try a real Spacewave chat channel in your browser. Messages live in a private Space, encrypted end to end and synced to the devices and people you invite.',
-  canonicalPath: '/landing/chat',
-}
 
 // LandingChat renders the Chat use-case page. liveApp mounts the demo channel.
 export function LandingChat({

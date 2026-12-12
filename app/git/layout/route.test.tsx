@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
-import { isLocalNavigation } from '@s4wave/web/router/HistoryRouter.js'
+import { isLocalNavigation } from '@s4wave/web/router/history-router-context.js'
 import { RouterProvider } from '@s4wave/web/router/router.js'
 
 import { gitPath, parseViewerRoute, useGitNavigate } from './route.js'

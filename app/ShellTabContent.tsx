@@ -1,5 +1,5 @@
 import { ShellAppPanel } from './ShellAppPanel.js'
-import { useIsGridMode } from './ShellContext.js'
+import { useIsGridMode } from './shell-context.js'
 
 // ShellTabContentProps are the props for ShellTabContent.
 export interface ShellTabContentProps {

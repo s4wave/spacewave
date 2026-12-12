@@ -10,13 +10,13 @@ import {
   SessionContext,
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { Redirect } from '@s4wave/web/router/Redirect.js'
-import { usePath } from '@s4wave/web/router/router.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import type { Session } from '@s4wave/sdk/session/session.js'

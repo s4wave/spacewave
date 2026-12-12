@@ -13,26 +13,25 @@ import {
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { SshHostHandle } from '@s4wave/sdk/sshhost/sshhost.js'
-import {
-  SshHostProbeState,
-  type SshHost,
-  type SshHostCredentialRefs,
-  type SshHostKeyPin,
+import type {
+  SshHost,
+  SshHostCredentialRefs,
+  SshHostKeyPin,
 } from '@s4wave/sdk/sshhost/sshhost.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { Button } from '@s4wave/web/ui/button.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import {
-  resourceStatus,
   ViewerStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 
 import {
   NO_SSH_ROUTE_REASON,
@@ -44,55 +43,12 @@ import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { SshHostTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 
-export interface CanonicalSshConnectionStatus {
-  state: 'connecting' | 'ready' | 'failed' | 'unknown'
-  label: 'Connecting' | 'Ready' | 'Failed' | 'Unknown'
-  detail: string
-  observedAt?: Date
-}
+import {
+  projectSshConnectionStatus,
+  type CanonicalSshConnectionStatus,
+} from './ssh-connection-status.js'
 
-export function projectSshConnectionStatus(
-  lastStatus: SshHost['lastStatus'] | undefined,
-  loading = false,
-): CanonicalSshConnectionStatus {
-  const error = lastStatus?.error?.trim() ?? ''
-  const message = lastStatus?.message?.trim() ?? ''
-  const hasTimeout = /timeout|timed out|deadline/i.test(`${error} ${message}`)
-  if (loading && !lastStatus) {
-    return {
-      state: 'connecting',
-      label: 'Connecting',
-      detail: 'Checking the SSH endpoint and host-key trust.',
-    }
-  }
-  if (error || hasTimeout || lastStatus?.state === SshHostProbeState.FAILED) {
-    const detail = hasTimeout
-      ? 'The last connection attempt timed out. Check the host and network, then try again.'
-      : /auth|credential|permission|denied/i.test(`${error} ${message}`)
-        ? 'The last connection attempt was not accepted. Check the username and credential.'
-        : 'The last connection attempt failed. Check the connection details and try again.'
-    return {
-      state: 'failed',
-      label: 'Failed',
-      detail,
-      observedAt: lastStatus?.observedAt,
-    }
-  }
-  if (lastStatus?.state === SshHostProbeState.READY) {
-    return {
-      state: 'ready',
-      label: 'Ready',
-      detail: 'Connected and host key verified.',
-      observedAt: lastStatus.observedAt,
-    }
-  }
-  return {
-    state: 'unknown',
-    label: 'Unknown',
-    detail: 'No connection check has completed yet.',
-    observedAt: lastStatus?.observedAt,
-  }
-}
+export type { CanonicalSshConnectionStatus } from './ssh-connection-status.js'
 
 function formatSshRouteHint(route: SshRoute): string {
   if (route.kind === 'delegated') {

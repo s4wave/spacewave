@@ -1,14 +1,11 @@
 import { useState, useCallback, useRef, type FormEvent } from 'react'
 import { isDesktop } from '@aptre/bldr'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { LuCheck, LuArrowRight, LuGithub } from 'react-icons/lu'
 
 import { EmailCaptureRequest } from '@s4wave/core/provider/spacewave/api/api.pb.js'
-import {
-  Turnstile,
-  TURNSTILE_PROD_SITE_KEY,
-  type TurnstileInstance,
-} from '@s4wave/web/ui/turnstile.js'
+import { Turnstile, type TurnstileInstance } from '@s4wave/web/ui/turnstile.js'
+import { TURNSTILE_PROD_SITE_KEY } from '@s4wave/web/ui/turnstile-constants.js'
 
 type FormState = 'idle' | 'submitting' | 'success' | 'error'
 

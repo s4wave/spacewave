@@ -15,8 +15,11 @@ import {
   WatchSharedObjectHealthRequest,
   WatchSharedObjectHealthResponse,
 } from '@s4wave/sdk/session/session.pb.js'
-import { SessionContext, SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import {
+  SessionContext,
+  SpaceContext,
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -35,11 +38,11 @@ import {
   SettingsChoices,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { deviceName } from './device-name.js'
 import { SyncPeerList } from './SyncPeerList.js'
-import { useShowTechnicalDetails } from './technical-details.js'
+import { useShowTechnicalDetails } from './useShowTechnicalDetails.js'
 
 // TakeOver is the wording of one way to make this device the main device.
 interface TakeOver {

@@ -3,7 +3,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 
 import { useListState } from '@s4wave/web/ui/list'
 
-import { Table, type TableColumn, columnSteps } from './Table.js'
+import { Table, type TableColumn } from './Table.js'
+import { columnSteps } from './table-utils.js'
 
 interface Fruit {
   name: string

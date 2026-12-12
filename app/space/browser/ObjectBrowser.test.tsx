@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import { ObjectBrowser } from './ObjectBrowser.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { SpaceState } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'

@@ -1,7 +1,7 @@
 import { LuBuilding2 } from 'react-icons/lu'
 
 import { SharedObjectDetails } from '@s4wave/app/sobject/SharedObjectDetails.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 import { ObjectBrowser } from './browser/ObjectBrowser.js'
 import { SpaceSettings } from './SpaceSettings.js'

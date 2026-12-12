@@ -5,20 +5,17 @@ import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { AlarmState, AcknowledgeAlarmOp } from '@s4wave/sdk/alarm/alarm.pb.js'
 import { AcknowledgeAlarmOpTypeID } from '@s4wave/sdk/alarm/alarm_typeid.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import type { SpaceSharingState } from '@s4wave/sdk/space/space.pb.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import {
-  ViewerStatus,
-  resourceStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 
-import { shortPeer } from '@s4wave/app/prom/prom-view.js'
+import { memberName } from './alarm-member-name.js'
 
 import { loadAlarm } from './alarm-query.js'
 import { AlarmView } from './AlarmView.js'
@@ -140,18 +137,4 @@ export function AlarmViewer({
       notice={failure ? <ViewerStatus {...failure} /> : null}
     />
   )
-}
-
-// memberName returns the name of the member whose session holds peerId:
-// "you" for this member, otherwise their username, or a short peer ID when no
-// participant lists peerId.
-export function memberName(
-  state: SpaceSharingState | null,
-  peerId: string,
-  myPeerId: string,
-): string {
-  if (peerId && peerId === myPeerId) return 'you'
-  const info = state?.participantInfo?.find((p) => p.peerIds?.includes(peerId))
-  if (info?.isSelf) return 'you'
-  return info?.entityId || info?.accountId || `peer ${shortPeer(peerId)}`
 }

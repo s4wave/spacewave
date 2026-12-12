@@ -16,10 +16,8 @@ import { truncatePeerId } from '@s4wave/web/ui/credential/auth-utils.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import {
-  AuthConfirmDialog,
-  buildEntityCredential,
-} from './AuthConfirmDialog.js'
+import { AuthConfirmDialog } from './AuthConfirmDialog.js'
+import { buildEntityCredential } from './auth-credential.js'
 import type { AuthCredential } from './AuthConfirmDialog.js'
 import { AuthMutationWizard } from './AuthMutationWizard.js'
 import type { AddMethodType } from './AuthMutationWizard.js'
@@ -44,7 +42,7 @@ import {
   AccountAuthMethodKind,
   type AccountAuthMethod,
 } from '@s4wave/core/provider/spacewave/api/api.pb.js'
-import { useAccountDashboardState } from './AccountDashboardStateContext.js'
+import { useAccountDashboardState } from './account-dashboard-state-context.js'
 
 export interface AuthMethodsSectionProps {
   account: Resource<Account>

@@ -6,7 +6,7 @@ import {
   BillingStatus,
 } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
-import { SpacewaveOnboardingContext } from './SpacewaveOnboardingContext.js'
+import { SpacewaveOnboardingContext } from './spacewave-onboarding-context.js'
 
 afterEach(() => {
   cleanup()

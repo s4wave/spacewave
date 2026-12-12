@@ -29,10 +29,10 @@ import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import {
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useTrackedResources } from '@s4wave/web/devtools/index.js'
 import { useStateInspectorEntryMap } from '@s4wave/web/devtools/useStateInspectorEntries.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 

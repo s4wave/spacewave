@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { LuCheck, LuCopy, LuDatabase } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import {
   SettingsCard,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { formatBytes } from '@s4wave/web/transform/TransformConfigDisplay.js'
+import { formatBytes } from '@s4wave/web/transform/format-bytes.js'
 import type { SessionCryptoInfo } from '@s4wave/sdk/session/session.pb.js'
 import { EntityKeypairsSection } from './EntityKeypairsSection.js'
 

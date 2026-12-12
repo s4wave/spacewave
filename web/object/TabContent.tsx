@@ -9,9 +9,10 @@ import type {
   AddTabResponse,
   ReplaceTabResponse,
 } from '@s4wave/sdk/layout/layout.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
-import { resolvePath, type To } from '@s4wave/web/router/router.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
 import {
   TabContextProvider,
   type ReplaceCurrentTabRequest,

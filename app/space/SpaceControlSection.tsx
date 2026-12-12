@@ -9,8 +9,8 @@ import {
   type SpaceGroupChange,
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
-import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -29,9 +29,9 @@ import {
   SettingsRow,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
-import { useShowTechnicalDetails } from './technical-details.js'
+import { useShowTechnicalDetails } from './useShowTechnicalDetails.js'
 
 // SpaceControlSection shows who controls the Space, the owner or the group,
 // and the changes waiting for the group to agree. An owner hands control to

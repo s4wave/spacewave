@@ -1,18 +1,11 @@
 import { useCallback } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { LegalFooter } from '@s4wave/app/landing/LegalFooter.js'
 import { HeroCard } from './HeroCard.js'
 import { PostList } from './PostList.js'
 import { TagChip } from './TagChip.js'
 import type { BlogPost } from './types.js'
-
-// metadata exports SEO metadata for prerender.
-export const metadata = {
-  title: 'Blog - Spacewave',
-  description:
-    'Release announcements, development updates, and technical deep dives on local-first sync, encryption, and peer-to-peer networking from the Spacewave team.',
-}
 
 // BlogIndexProps defines the props for BlogIndex.
 export interface BlogIndexProps {

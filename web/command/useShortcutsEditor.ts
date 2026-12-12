@@ -4,7 +4,7 @@ import {
   type CommandBinding,
 } from '@s4wave/sdk/command/command.pb.js'
 
-import { useCommands } from './CommandContext.js'
+import { useCommands } from './command-context.js'
 import { normalizeKeyCombo, type KeybindingPlatform } from './key-combo.js'
 import {
   bindingKey,

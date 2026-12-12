@@ -6,7 +6,8 @@ import {
   waitFor,
   cleanup,
 } from '@testing-library/react'
-import { StateNamespaceProvider, atom } from '@s4wave/web/state/index.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 
 const mockUseWorldObjectMessageState = vi.hoisted(() => vi.fn())
 const mockUseUnixFSRootHandle = vi.hoisted(() => vi.fn())

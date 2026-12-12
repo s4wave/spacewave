@@ -15,8 +15,8 @@ import type { SpaceContents } from '@s4wave/sdk/space/contents.js'
 import {
   SessionContext,
   SpaceContentsContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import {

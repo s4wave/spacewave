@@ -2,10 +2,8 @@ import { useMemo } from 'react'
 
 import { useAppBuildInfo, type AppBuildInfo } from '@s4wave/app/build-info.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
-import {
-  useSessionSyncStatus,
-  type SessionSyncStatusView,
-} from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { type SessionSyncStatusView } from '@s4wave/app/session/SessionSyncStatusContext.js'
+import { useSessionSyncStatus } from '@s4wave/app/session/session-sync-status-context.js'
 import {
   useStorageHealth,
   type StorageHealthView,

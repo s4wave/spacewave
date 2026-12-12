@@ -2,7 +2,7 @@ import { LuServer, LuTriangleAlert } from 'react-icons/lu'
 
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerRailGlyph, ViewerSide } from '@s4wave/web/object/ViewerSide.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 
 // facts are a device's facts, as the Device viewer lists them.

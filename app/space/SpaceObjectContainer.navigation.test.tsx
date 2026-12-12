@@ -8,14 +8,9 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  resolvePath,
-  Route,
-  Router,
-  Routes,
-  type To,
-} from '@s4wave/web/router/router.js'
-import { worldObjectNavigation } from '@s4wave/web/router/HistoryRouter.js'
+import { Route, Router, Routes, type To } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
+import { worldObjectNavigation } from '@s4wave/web/router/history-router-context.js'
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
 
 import { SpaceObjectContainer } from './SpaceObjectContainer.js'

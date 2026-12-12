@@ -18,14 +18,14 @@ import {
   STORAGE_RATE_DISPLAY,
 } from '@s4wave/app/provider/spacewave/pricing.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useNavigate, usePath } from '@s4wave/web/router/router.js'
+import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { ResourceClientError } from '@aptre/bldr-sdk/resource/client.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import {
   SessionContext,
   useSessionIndex,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import {
   CloudConfirmationPage,
@@ -39,99 +39,13 @@ import { useCloudProviderConfig } from './useSpacewaveAuth.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 
-// checkoutEnded reports whether a watched checkout status ended the checkout
-// unpaid, so the flow offers a new checkout instead of waiting.
-export function checkoutEnded(
-  status: CheckoutStatus | undefined,
-): status is CheckoutStatus {
-  return (
-    status === CheckoutStatus.CheckoutStatus_EXPIRED ||
-    status === CheckoutStatus.CheckoutStatus_CANCELED
-  )
-}
+import {
+  checkoutEnded,
+  checkoutReducer,
+  type CheckoutState,
+} from './checkout-reducer.js'
 
-// CheckoutState is the reducer state for the checkout flow.
-export interface CheckoutState {
-  cloudExpanded: boolean
-  loading: boolean
-  showRetry: boolean
-  polling: boolean
-  error: string | null
-  checkoutUrl: string
-}
-
-export type CheckoutAction =
-  | { type: 'expand' }
-  | { type: 'start_checkout' }
-  | { type: 'checkout_pending'; checkoutUrl?: string }
-  | { type: 'checkout_error'; error: string }
-  | { type: 'show_retry' }
-  | { type: 'popup_blocked' }
-  | { type: 'cancel' }
-  | { type: 'checkout_ended'; status: CheckoutStatus }
-  | { type: 'reset' }
-
-export function checkoutReducer(
-  state: CheckoutState,
-  action: CheckoutAction,
-): CheckoutState {
-  switch (action.type) {
-    case 'expand':
-      return { ...state, cloudExpanded: true }
-    case 'start_checkout':
-      return {
-        ...state,
-        loading: true,
-        showRetry: false,
-        error: null,
-        checkoutUrl: '',
-        cloudExpanded: true,
-      }
-    case 'checkout_pending':
-      return {
-        ...state,
-        polling: true,
-        checkoutUrl: action.checkoutUrl ?? state.checkoutUrl,
-      }
-    case 'checkout_error':
-      return { ...state, loading: false, error: action.error }
-    case 'show_retry':
-      return { ...state, showRetry: true }
-    case 'popup_blocked':
-      return { ...state, showRetry: true, loading: false }
-    case 'cancel':
-      return {
-        ...state,
-        cloudExpanded: true,
-        loading: false,
-        showRetry: false,
-        checkoutUrl: '',
-        error: 'Checkout was not completed. You can try again.',
-      }
-    case 'checkout_ended':
-      return {
-        ...state,
-        cloudExpanded: true,
-        loading: false,
-        showRetry: false,
-        polling: false,
-        checkoutUrl: '',
-        error:
-          action.status === CheckoutStatus.CheckoutStatus_EXPIRED
-            ? 'Checkout expired before it was paid. You can try again.'
-            : 'Checkout was canceled. You can try again.',
-      }
-    case 'reset':
-      return {
-        cloudExpanded: false,
-        loading: false,
-        showRetry: false,
-        polling: false,
-        error: null,
-        checkoutUrl: '',
-      }
-  }
-}
+export type { CheckoutAction, CheckoutState } from './checkout-reducer.js'
 
 const CLOUD_FEATURES = [
   { icon: LuGlobe, text: 'Cloud sync and backup' },

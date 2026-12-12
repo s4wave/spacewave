@@ -4,16 +4,16 @@ import {
   SharedObjectContext,
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { CommandSurface } from '@s4wave/sdk/command/command.pb.js'
-import { useOpenCommand } from '@s4wave/web/command/CommandContext.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useOpenCommand } from '@s4wave/web/command/command-context.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { ObjectWizard } from '@s4wave/sdk/world/wizard/wizard.pb.js'

@@ -29,7 +29,7 @@ import {
   groupRelations,
   nameTypeWith,
 } from '@s4wave/web/object/relations/relations.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import {
   getObjectTypeIcon,
   type ObjectTreeNode,

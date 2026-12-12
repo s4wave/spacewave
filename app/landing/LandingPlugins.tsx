@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import { LuDatabase, LuLayoutGrid, LuPuzzle, LuTable } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
 import type { LiveDemoAppProps } from './use-case/LiveDemoApp.js'
 import { UseCaseDemo } from './use-case/UseCaseDemo.js'
@@ -9,13 +9,6 @@ import { UseCasePage } from './use-case/UseCasePage.js'
 
 // PLUGINS_DEMO_QUERY is the query the demo suggests running.
 const PLUGINS_DEMO_QUERY = 'SELECT name, role FROM quickstart.people'
-
-export const metadata = {
-  title: 'Spacewave Plugins - New kinds of objects, in your Space.',
-  description:
-    'Try the Spacewave SQL Database plugin in your browser. Plugins in Go or TypeScript add object types and viewers that run on your own devices.',
-  canonicalPath: '/landing/plugins',
-}
 
 // LandingPlugins renders the Plugins use-case page. liveApp mounts the demo SQL
 // Database, which a plugin provides.

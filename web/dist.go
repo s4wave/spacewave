@@ -91,4 +91,13 @@ import "embed"
 //go:embed ui/tree/index.ts ui/turnstile.tsx util/isEqual.ts
 //go:embed sync/index.ts sync/react.tsx sync/app-hooks.ts sync/useAppAttachment.ts sync/useObjectQuery.ts
 //go:embed react-css.d.ts
+//go:embed command/command-context.ts command/command-palette-utils.ts command/focus-context.ts command/key-dispatcher-context.ts
+//go:embed configtype/config-type-registry-context.ts
+//go:embed contexts/resource-contexts.ts contexts/space-container-context.ts contexts/spacewave-onboarding-context.ts contexts/spacewave-org-list-context.ts contexts/tab-active-context.ts
+//go:embed devtools/state-devtools-context.ts editors/file-browser/useFileListState.ts forge/forge-block-status.ts hooks/viewer-registry.ts layout/base-layout-context.ts
+//go:embed object/inspector/useObjectChangelogPage.ts object/inspector/useObjectStorage.ts object/object-link-utils.ts object/object-viewer-context.ts object/relations/useObjectRelations.ts object/tab-context.ts object/viewer-float.ts object/viewer-status.ts
+//go:embed router/history-router-context.ts router/router-context.ts sdk/app/lifecycle-labels.ts
+//go:embed state/persist-store.ts state/state-atom-registry-context.ts state/state.ts
+//go:embed title/document-title-context.ts transform/format-bytes.ts
+//go:embed ui/badge-variants.ts ui/button-group-variants.ts ui/button-variants.ts ui/credential/credential-proof-classes.ts ui/credential/password-sign-in-notes.ts ui/fact-list-classes.ts ui/floating-window-context.ts ui/launcher-classes.ts ui/middle-ellipsis.ts ui/panel-size.ts ui/table/table-utils.ts ui/toast.ts ui/turnstile-constants.ts
 var DistSources embed.FS

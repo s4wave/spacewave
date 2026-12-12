@@ -7,11 +7,8 @@ import {
   type CommandBinding,
 } from '@s4wave/sdk/command/command.pb.js'
 
-import {
-  StateNamespaceProvider,
-  atom,
-  type Atom,
-} from '@s4wave/web/state/index.js'
+import { StateNamespaceProvider, type Atom } from '@s4wave/web/state/index.js'
+import { atom } from '@s4wave/web/state/state.js'
 import { useLocalKeybindingOverrides } from './useLocalKeybindingOverrides.js'
 import { localKeybindingStoreId } from './keybinding-overrides.js'
 

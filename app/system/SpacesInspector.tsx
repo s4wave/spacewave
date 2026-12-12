@@ -13,9 +13,9 @@ import {
   type SessionListEntry,
 } from '@s4wave/core/session/session.pb.js'
 import type { SpaceSoListEntry } from '@s4wave/core/space/space.pb.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
 

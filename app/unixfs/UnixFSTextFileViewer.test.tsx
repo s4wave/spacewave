@@ -8,7 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { UnixFSTextFileViewer } from './UnixFSTextFileViewer.js'
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({

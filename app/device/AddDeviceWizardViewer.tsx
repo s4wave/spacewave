@@ -23,10 +23,10 @@ import {
   SessionContext,
   SharedObjectContext,
   SpaceContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { CopyButton } from '@s4wave/web/ui/CopyButton.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -49,7 +49,7 @@ import {
 } from '@s4wave/sdk/sshhost/sshhost.pb.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 import { useWizardState } from '../wizard/useWizardState.js'
 import {
@@ -87,14 +87,14 @@ import { CreateSshHostOpTypeID } from '@s4wave/sdk/sshhost/sshhost_typeid.pb.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
 import { ComputersDashboardTypeID } from '../../sdk/device/device_typeid.pb.js'
 
+import {
+  DEVICE_APPROVAL_CLOUD_REQUIRED,
+  DEVICE_KEY_MISSING,
+  getApprovalErrorMessage,
+} from './device-approval-error.js'
+
 const DEFAULT_SSH_PORT = 22
 const DEVICE_LOCAL_COMPLETION_PREFIX = 'spacelink-local-v1:'
-const DEVICE_APPROVAL_CLOUD_REQUIRED =
-  'Device linking requires a Spacewave Cloud session. Sign in or create an account to continue.'
-// DEVICE_KEY_MISSING is the error for refusing an approval from a responder
-// too old to report the key the approved Device takes.
-const DEVICE_KEY_MISSING =
-  'This Spacewave version did not report the Device key. Update Spacewave and approve the ticket again.'
 const INSTALL_AGENT_UNAVAILABLE =
   'Install Agent is unavailable until secure bootstrap is configured.'
 
@@ -1727,35 +1727,6 @@ async function approveTicket({
   } finally {
     setBusy(false)
   }
-}
-
-export function getApprovalErrorMessage(error: unknown): string {
-  if (isUnimplementedRpcError(error)) {
-    return DEVICE_APPROVAL_CLOUD_REQUIRED
-  }
-  if (error instanceof Error && error.message === DEVICE_KEY_MISSING) {
-    return DEVICE_KEY_MISSING
-  }
-  return 'Check the ticket and try again.'
-}
-
-function isUnimplementedRpcError(error: unknown): boolean {
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'string'
-        ? error
-        : ''
-  if (/\bunimplemented\b|\bmethod not implemented\b/i.test(message)) {
-    return true
-  }
-  if (typeof error !== 'object' || error === null || !('rpcError' in error)) {
-    return false
-  }
-  return (
-    typeof error.rpcError === 'string' &&
-    /\bunimplemented\b|\bmethod not implemented\b/i.test(error.rpcError)
-  )
 }
 
 // createSshCredentialSecrets stores the credentials the person entered as

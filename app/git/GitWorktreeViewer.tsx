@@ -19,13 +19,13 @@ import {
   FileStatusCode,
   type StatusEntry,
 } from '@s4wave/sdk/git/worktree.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useHistory } from '@s4wave/web/router/HistoryRouter.js'
+import { useHistory } from '@s4wave/web/router/history-router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { PanelSizeGate } from '@s4wave/web/ui/PanelSizeGate.js'
 
@@ -35,12 +35,14 @@ import { ChangesView } from './changes/ChangesView.js'
 import {
   statusCodeToColor,
   statusCodeToLetter,
-} from './changes/StatusSection.js'
+} from './changes/status-code-utils.js'
 import { CommitDetail } from './commits/CommitDetail.js'
 import { CommitLog } from './commits/CommitLog.js'
 import { FileTree } from './files/FileTree.js'
-import { commitReadOnly, FileViewer } from './files/FileViewer.js'
-import { gitCloneAddress, GitWorktreeFacts } from './GitRepoFacts.js'
+import { FileViewer } from './files/FileViewer.js'
+import { commitReadOnly } from './files/file-viewer-constants.js'
+import { GitWorktreeFacts } from './GitRepoFacts.js'
+import { gitCloneAddress } from './git-clone-address.js'
 import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
 import { getGitWorktreeInlinePreviewObjectKey } from './inline-preview.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'

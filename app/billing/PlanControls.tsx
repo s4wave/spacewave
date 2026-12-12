@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { LuExternalLink, LuRefreshCw, LuX } from 'react-icons/lu'
 
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
 import type { useBillingAccountCheckout } from '../provider/spacewave/useBillingAccountCheckout.js'

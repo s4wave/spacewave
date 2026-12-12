@@ -6,8 +6,8 @@ import {
   useResource,
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { usePath } from '@s4wave/web/router/router.js'
-import { useStateNamespace } from '@s4wave/web/state/persist.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
+import { useStateNamespace } from '@s4wave/web/state/persist-store.js'
 
 import { parseViewerRoute } from './layout/route.js'
 

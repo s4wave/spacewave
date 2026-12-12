@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { Redirect } from '@s4wave/web/router/Redirect.js'
-import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboardingContext.js'
+import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/spacewave-onboarding-context.js'
 import {
   AccountLifecycleState,
   type WatchOnboardingStatusResponse,

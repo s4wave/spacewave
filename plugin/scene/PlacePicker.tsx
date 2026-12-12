@@ -18,24 +18,11 @@ import { messageDecoder } from '@s4wave/sdk/world/entity-set.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { entitySetRows, useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
 
+import { tagFamilies, tagLabel } from './place-picker-utils.js'
+
 const cameraDecoder = messageDecoder(Camera)
 const deviceDecoder = messageDecoder(Device)
 const tagDecoder = messageDecoder(SpatialTag)
-
-// tagFamilies are the families a person can print, most common first, with
-// the names the AprilTag library gives them.
-const tagFamilies: readonly [SpatialTagFamily, string][] = [
-  [SpatialTagFamily.TAG36H11, 'tag36h11'],
-  [SpatialTagFamily.TAG25H9, 'tag25h9'],
-  [SpatialTagFamily.TAG16H5, 'tag16h5'],
-  [SpatialTagFamily.TAG_STANDARD41H12, 'tagStandard41h12'],
-]
-
-// tagLabel is a tag's family and number, as printed under it.
-export function tagLabel(tag: SpatialTag): string {
-  const family = tagFamilies.find(([f]) => f === tag.family)?.[1] ?? 'tag'
-  return `${family} #${tag.tagId ?? 0}`
-}
 
 // PlacePickerProps are the World to list, the Scene a new tag is made for,
 // the objects already placed, and where to report the pick.

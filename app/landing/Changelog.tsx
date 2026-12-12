@@ -8,11 +8,6 @@ import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { ReleaseCard } from './ReleaseCard.js'
 import { useLandingBackNavigation } from './useLandingBackNavigation.js'
 
-export const metadata = {
-  title: 'Changelog - Spacewave',
-  description: 'See what is new in Spacewave.',
-}
-
 // Changelog renders the changelog landing page.
 export function Changelog() {
   const goBack = useLandingBackNavigation()

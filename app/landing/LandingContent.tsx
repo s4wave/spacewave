@@ -42,7 +42,7 @@ import { useNavLinks } from '@s4wave/app/nav-links.js'
 import {
   useIsStaticMode,
   useStaticHref,
-} from '@s4wave/app/prerender/StaticContext.js'
+} from '@s4wave/app/prerender/static-context.js'
 import { ExternalLink } from './ExternalLink.js'
 
 // Section provides consistent section styling with optional scroll-reveal.

@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { isDesktop } from '@aptre/bldr'
 import { LuArrowLeft, LuCheck, LuUserPlus } from 'react-icons/lu'
 
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { cn } from '@s4wave/web/style/utils.js'
@@ -38,17 +38,19 @@ import {
   AuthPrimaryActionButton,
   AuthSecondaryActionButton,
   AuthStatusPanel,
+  ProviderIcon,
+} from './auth-flow-shared.js'
+import {
   authInputClassName,
   getProviderLabel,
   getErrorMessage,
   isUsernameTakenError,
   loginWithEntityPem,
   normalizeUsernameInput,
-  ProviderIcon,
   validateOptionalPin,
   validateUsername,
   withSpacewaveProvider,
-} from './auth-flow-shared.js'
+} from './auth-flow-utils.js'
 
 type SSOConfirmState =
   | { step: 'form' }

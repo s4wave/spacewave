@@ -11,8 +11,8 @@ import type {
   WatchWizardsResponse,
 } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { ObjectWizardRegistryResourceServiceClient } from '@s4wave/sdk/world/wizard/wizard_srpc.pb.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 // useWizardInstanceKey returns the plugin installation key of the current
 // Space: its world engine id. Outside a Space only global wizards are visible.

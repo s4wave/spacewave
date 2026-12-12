@@ -18,7 +18,7 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 
 import { useCommand } from '@s4wave/web/command/useCommand.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
 // EditorCommandsPlugin bridges Lexical formatting operations to the
 // app command system. The plugin is active when a notebook tab is focused.

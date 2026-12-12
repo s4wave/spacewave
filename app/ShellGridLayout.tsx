@@ -11,11 +11,6 @@ import {
   Model,
   TabNode,
   TabSetNode,
-  IJsonModel,
-  IJsonBorderNode,
-  IJsonRowNode,
-  IJsonTabNode,
-  IJsonTabSetNode,
   ITabRenderValues,
   ITabSetRenderValues,
   BorderNode,
@@ -23,11 +18,13 @@ import {
 } from '@aptre/flex-layout'
 import { LuExternalLink, LuPlus, LuX } from 'react-icons/lu'
 
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 
 import { ShellGridPanel } from './ShellGridPanel.js'
 import { ShellTabLabel } from './ShellTabLabel.js'
-import { useShellTabs, type OpenShellTabOptions } from './ShellTabContext.js'
+import { reconcileModelWithTabs } from './shell-grid-reconcile.js'
+import { type OpenShellTabOptions } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   addShellModelTab,
   addAndSelectShellModelTab,
@@ -54,7 +51,6 @@ import {
   SHELL_GRID_BASE_MODEL,
   type DecodeResult,
 } from './shell-grid-utils.js'
-import { getTabDisplayName, type ShellTab } from '@s4wave/app/shell-tab.js'
 import { buildShellExternalDrag } from './shell-app-drag.js'
 
 // useShellGridController owns the FlexLayout model, URL synchronization, and
@@ -512,107 +508,4 @@ export function ShellGridLayout() {
       />
     </div>
   )
-}
-
-function normalizeSelectedIndex(
-  selected: number | undefined,
-  originalChildren: IJsonTabNode[],
-  children: IJsonTabNode[],
-  emptySelected: number | undefined,
-): number | undefined {
-  if (children.length === 0 || typeof selected !== 'number') {
-    return children.length === 0 ? emptySelected : selected
-  }
-  if (selected < 0) return selected
-  const selectedChildId = originalChildren[selected]?.id
-  if (!selectedChildId) return 0
-  const nextSelected = children.findIndex(
-    (child) => child.id === selectedChildId,
-  )
-  return nextSelected >= 0 ? nextSelected : 0
-}
-
-// reconcileModelWithTabs ensures all tabs in the model exist in global state.
-// Shell tab paths and display names are owned by ShellTabsContext, so decoded
-// grid URL tabs with no global state entry cannot be rendered correctly.
-export function reconcileModelWithTabs(
-  model: IJsonModel,
-  tabs: ShellTab[],
-): IJsonModel {
-  const tabsById = new Map(tabs.map((tab) => [tab.id, tab]))
-
-  const reconcileTabNode = (node: IJsonTabNode): IJsonTabNode | null => {
-    const tab = node.id ? tabsById.get(node.id) : null
-    if (!tab) return null
-    return {
-      ...node,
-      name: getTabDisplayName(tab),
-    }
-  }
-
-  const reconcileTabChildren = (children: IJsonTabNode[]): IJsonTabNode[] =>
-    children.flatMap((child) => {
-      const next = reconcileTabNode(child)
-      return next ? [next] : []
-    })
-
-  const reconcileTabsetNode = (
-    node: IJsonTabSetNode,
-    keepEmpty: boolean,
-  ): IJsonTabSetNode | null => {
-    const children = reconcileTabChildren(node.children)
-    if (children.length === 0 && !keepEmpty) return null
-    return {
-      ...node,
-      children,
-      selected: normalizeSelectedIndex(
-        node.selected,
-        node.children,
-        children,
-        0,
-      ),
-    }
-  }
-
-  const reconcileRowNode = (
-    node: IJsonRowNode,
-    keepEmpty: boolean,
-  ): IJsonRowNode | null => {
-    const children = node.children.flatMap((child) => {
-      const next =
-        child.type === 'row'
-          ? reconcileRowNode(child, false)
-          : reconcileTabsetNode(child, false)
-      return next ? [next] : []
-    })
-    if (children.length === 0 && !keepEmpty) return null
-    return {
-      ...node,
-      children,
-    }
-  }
-
-  const reconcileBorderNode = (node: IJsonBorderNode): IJsonBorderNode => {
-    const children = reconcileTabChildren(node.children)
-    return {
-      ...node,
-      children,
-      selected: normalizeSelectedIndex(
-        node.selected,
-        node.children,
-        children,
-        -1,
-      ),
-    }
-  }
-
-  return {
-    ...model,
-    layout: reconcileRowNode(model.layout, true) ?? {
-      type: 'row',
-      weight: 100,
-      children: [],
-    },
-    borders: model.borders?.map(reconcileBorderNode),
-  }
 }

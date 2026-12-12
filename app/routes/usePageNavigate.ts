@@ -1,7 +1,8 @@
 import { useCallback } from 'react'
 
 import { useSessionIndex } from '@s4wave/web/contexts/SessionIndexContext.js'
-import { useNavigate, type To } from '@s4wave/web/router/router.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 import { sessionPagePath } from './session-page-path.js'
 

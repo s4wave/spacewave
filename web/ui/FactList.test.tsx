@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { FactList, FactRow } from './FactList.js'
-import { hiddenScheme, splitTail } from './MiddleEllipsis.js'
+import { hiddenScheme, splitTail } from './middle-ellipsis.js'
 
 const peerId = '12D3KooWQx7Hc4Lr8VbZ3TfPa9WkEe5Yd2Hs7GuLN2mXq9'
 

@@ -11,7 +11,7 @@ import {
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'

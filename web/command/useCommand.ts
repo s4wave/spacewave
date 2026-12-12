@@ -8,11 +8,8 @@ import {
   type CommandBinding,
 } from '@s4wave/sdk/command/command.pb.js'
 
-import {
-  useCommandContext,
-  type SubItem,
-  type SubItemsCallback,
-} from './CommandContext.js'
+import { type SubItem, type SubItemsCallback } from './CommandContext.js'
+import { useCommandContext } from './command-context.js'
 import {
   CommandHandlerServiceDefinition,
   type CommandHandlerService,

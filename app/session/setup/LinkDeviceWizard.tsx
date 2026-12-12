@@ -28,11 +28,11 @@ import {
   useNavigate,
   useParentPaths,
   usePath,
-} from '@s4wave/web/router/router.js'
+} from '@s4wave/web/router/router-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { useOptionalLocalSessionOnboardingContext } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+import { useOptionalLocalSessionOnboardingContext } from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 import { SPACEWAVE_PUBLIC_BASE_URL } from '@s4wave/app/urls.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 

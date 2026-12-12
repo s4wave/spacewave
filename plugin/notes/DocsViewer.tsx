@@ -2,12 +2,10 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
-import {
-  ViewerStatus,
-  resourceStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
 import {
   useUnixFSRootHandle,

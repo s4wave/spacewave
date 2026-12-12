@@ -3,8 +3,8 @@ import { useAbortSignal } from '@aptre/bldr-react'
 
 import type { Space } from '@s4wave/sdk/space/space.js'
 import { QuickstartRegistryResourceServiceClient } from '@s4wave/sdk/quickstart/registry/registry_srpc.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { Button } from '@s4wave/web/ui/button.js'
 
 import { useQuickstartOptions } from '../quickstart/useQuickstartOptions.js'

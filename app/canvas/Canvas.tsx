@@ -8,10 +8,8 @@ import {
   type RefObject,
 } from 'react'
 
-import {
-  type SubItemsCallback,
-  useOpenCommand,
-} from '@s4wave/web/command/CommandContext.js'
+import { type SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
+import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import type {
@@ -42,11 +40,11 @@ import {
   CanvasContextMenu,
   type CanvasContextMenuState,
 } from './CanvasContextMenu.js'
+import { CanvasMinimap } from './CanvasMinimap.js'
 import {
-  CanvasMinimap,
   DEFAULT_MINIMAP_WIDTH,
   DEFAULT_MINIMAP_HEIGHT,
-} from './CanvasMinimap.js'
+} from './canvas-minimap-constants.js'
 import { CanvasSelectionOverlay } from './CanvasSelectionOverlay.js'
 import { CanvasScaleIndicator } from './CanvasScaleIndicator.js'
 import { CanvasSyncStatus } from './CanvasSyncStatus.js'

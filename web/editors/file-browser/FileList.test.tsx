@@ -10,7 +10,8 @@ import {
 import userEvent from '@testing-library/user-event'
 import { APP_DRAG_MIME, APP_DRAG_VERSION } from '@s4wave/web/dnd/app-drag.js'
 import { DOWNLOAD_URL_DRAG_FORMAT } from '@s4wave/web/dnd/download-url-drag.js'
-import { FileList, useFileListState } from './FileList.js'
+import { FileList } from './FileList.js'
+import { useFileListState } from './useFileListState.js'
 import { FileEntry } from './types.js'
 
 const mockEntries: FileEntry[] = [

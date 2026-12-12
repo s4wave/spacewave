@@ -12,11 +12,8 @@ import { Tree } from '@s4wave/web/ui/tree/Tree.js'
 import { isExpandable, type TreeNode } from '@s4wave/web/ui/tree/TreeNode.js'
 import type { TreeStateHandle } from '@s4wave/web/ui/tree/TreeState.js'
 
-import {
-  ObjectActionsMenu,
-  useObjectActionsMenu,
-  type ObjectWrites,
-} from './ObjectActionsMenu.js'
+import { ObjectActionsMenu, type ObjectWrites } from './ObjectActionsMenu.js'
+import { useObjectActionsMenu } from './object-actions-menu-state.js'
 import {
   typeNodeId,
   type BrowseTree as BrowseTreeData,

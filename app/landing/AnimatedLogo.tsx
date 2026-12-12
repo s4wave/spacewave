@@ -2,7 +2,7 @@ import { useMemo, useEffect, useState, type RefObject } from 'react'
 import { useDocumentVisibility } from '@aptre/bldr-react'
 import { useMouse } from '@uidotdev/usehooks'
 
-import { useIsTabActive } from '@s4wave/app/ShellTabContext.js'
+import { useIsTabActive } from '@s4wave/app/shell-tab-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import spacewaveIcon from '@s4wave/web/images/spacewave-icon.png'
 

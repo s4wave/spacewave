@@ -2,16 +2,16 @@ import { useCallback, useState } from 'react'
 import { LuTable } from 'react-icons/lu'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import {
   ViewerStatus,
-  resourceStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { createWorldObject } from '@s4wave/sdk/world/utils.js'

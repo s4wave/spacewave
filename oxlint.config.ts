@@ -78,7 +78,7 @@ const serverRenderRules = Object.fromEntries(
 
 // declinedReactDoctorRules are recommended rules this codebase does not follow.
 // The prop identity rules ask for memoized callbacks and literals at every
-// call site, and fast refresh does not constrain bldr module exports.
+// call site, and only-export-components is scoped to TSX component trees below.
 const declinedReactDoctorRules = {
   'react-doctor/jsx-no-new-function-as-prop': 'off',
   'react-doctor/jsx-no-new-object-as-prop': 'off',
@@ -161,6 +161,13 @@ export default defineConfig({
       },
     },
     {
+      // Enforce Fast Refresh export boundaries on TSX component modules.
+      files: ['app/**/*.tsx', 'web/**/*.tsx', 'plugin/**/*.tsx'],
+      rules: {
+        'react-doctor/only-export-components': 'error',
+      },
+    },
+    {
       // web/ and sdk/ are reusable lower layers consumed by downstream apps;
       // they must never import upward into app/.
       files: ['web/**/*.{js,mjs,ts,tsx}', 'sdk/**/*.{js,mjs,ts,tsx}'],
@@ -208,6 +215,7 @@ export default defineConfig({
         'react/globals': 'off',
         'react/immutability': 'off',
         'react-doctor/no-prop-callback-in-render': 'off',
+        'react-doctor/only-export-components': 'off',
         'no-polling-timer/no-set-interval': 'off',
         'no-polling-timer/no-timeout-loop': 'off',
       },

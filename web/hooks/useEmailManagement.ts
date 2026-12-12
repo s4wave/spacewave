@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { EmailInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 

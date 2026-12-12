@@ -4,7 +4,7 @@ import { act, render, screen, cleanup, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SpaceSettingsEditor } from './SpaceSettingsEditor.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { SetSpaceIndexPathOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import {
   CommandFocusContext,
@@ -12,7 +12,7 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 import type { SpaceState } from '@s4wave/sdk/space/space.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
 vi.mock('@s4wave/web/ui/toaster.js', () => ({

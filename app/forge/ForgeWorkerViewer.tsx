@@ -6,18 +6,18 @@ import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource
 import { State as ExecutionState } from '@go/github.com/s4wave/spacewave/forge/execution/execution.pb.js'
 import { Worker } from '@go/github.com/s4wave/spacewave/forge/worker/worker.pb.js'
 import type { ProcessBindingInfo } from '@s4wave/sdk/space/space.pb.js'
-import { SpaceContentsContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContentsContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import { useForgeLinkedEntities } from '@s4wave/web/forge/useForgeLinkedEntities.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
 import { ForgeEntityLink } from '@s4wave/web/forge/ForgeEntityLink.js'
 import { PRED_CLUSTER_TO_WORKER } from '@s4wave/web/forge/predicates.js'
 import { StateBadge } from '@s4wave/web/forge/StateBadge.js'

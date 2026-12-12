@@ -12,8 +12,8 @@ import {
   LuTriangleAlert,
 } from 'react-icons/lu'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { AccountLifecycleState } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import {
   FaqAccordion,
@@ -24,7 +24,7 @@ import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { useBillingAccountCheckout } from '../provider/spacewave/useBillingAccountCheckout.js'
-import { useBillingStateContext } from './BillingStateProvider.js'
+import { useBillingStateContext } from './billing-state-context.js'
 
 type CheckoutState = ReturnType<typeof useBillingAccountCheckout>
 

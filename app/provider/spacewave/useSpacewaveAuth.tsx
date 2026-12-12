@@ -5,9 +5,9 @@ import {
   useResource,
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpacewaveProvider } from '@s4wave/sdk/provider/spacewave/spacewave.js'
-import { useNavigate, usePath } from '@s4wave/web/router/router.js'
+import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 import { CloudProviderConfig } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import type {
   LoginResult,

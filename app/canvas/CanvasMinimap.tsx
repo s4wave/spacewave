@@ -4,12 +4,10 @@ import { cn } from '@s4wave/web/style/utils.js'
 
 import type { CanvasNodeData, Viewport } from './types.js'
 import type { ContainerSize } from './useVisibleNodes.js'
-
-// DEFAULT_MINIMAP_WIDTH is the default width of the minimap in pixels.
-export const DEFAULT_MINIMAP_WIDTH = 200
-
-// DEFAULT_MINIMAP_HEIGHT is the default height of the minimap in pixels.
-export const DEFAULT_MINIMAP_HEIGHT = 150
+import {
+  DEFAULT_MINIMAP_HEIGHT,
+  DEFAULT_MINIMAP_WIDTH,
+} from './canvas-minimap-constants.js'
 
 // MINIMAP_PADDING is the padding around content in the minimap.
 const MINIMAP_PADDING = 10

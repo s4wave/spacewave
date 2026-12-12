@@ -36,10 +36,10 @@ import {
   SharedObjectContext,
   SpaceContentsContext,
   SpaceContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import type { To } from '@s4wave/web/router/router.js'
-import { resolvePath } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import type { LoadingState } from '@s4wave/web/ui/loading/types.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'

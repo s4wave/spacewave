@@ -6,7 +6,8 @@ import {
   type SourceEditState,
 } from './useNotebookViewerState.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStateAtom, type StateNamespace } from '@s4wave/web/state/index.js'
+import { type StateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom } from '@s4wave/web/state/state.js'
 import {
   LuChevronRight,
   LuChevronDown,

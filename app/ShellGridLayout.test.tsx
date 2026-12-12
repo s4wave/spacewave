@@ -16,7 +16,8 @@ import {
 } from '@s4wave/web/dnd/app-drag.js'
 
 import { ShellGridLayout } from './ShellGridLayout.js'
-import { ShellTabsProvider, useShellTabs } from './ShellTabContext.js'
+import { ShellTabsProvider } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   installShellTabTestBrowser,
   readShellTabsSnapshot,

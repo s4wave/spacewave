@@ -5,7 +5,7 @@ import type {
   SORejectedEdit,
   SOReplayState,
 } from '@s4wave/core/sobject/sobject.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 // SharedObjectSyncNotice presents peer recovery, rejected edits, a wrong
 // checkpoint and a replay that is not caught up without interrupting local

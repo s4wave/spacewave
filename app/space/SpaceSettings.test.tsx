@@ -5,8 +5,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MountSharedObjectResponse } from '@s4wave/sdk/session/session.pb.js'
 import { SharedObject } from '@s4wave/sdk/sobject/sobject.js'
 import type { WatchOrganizationStateResponse } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 import { SpaceSettings } from './SpaceSettings.js'
 

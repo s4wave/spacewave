@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 
-import { localNavigation } from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { localNavigation } from '@s4wave/web/router/history-router-context.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 // ViewMode controls which content panel is displayed.
 export type ViewMode =

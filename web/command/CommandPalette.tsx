@@ -49,7 +49,7 @@ import {
   useCommandContext,
   useCommands,
   useInvokeCommand,
-} from './CommandContext.js'
+} from './command-context.js'
 import { useCommand } from './useCommand.js'
 import {
   comboFromKeyboardEvent,
@@ -62,12 +62,7 @@ import {
 import { formatKeyCombo, formatKeySteps } from './key-combo.js'
 import { useKeybindingGraph } from './useKeybindingGraph.js'
 import { getSubItemQuery } from './sub-item-navigation.js'
-
-// formatKeybindingHint joins a command's shortcuts, already written for this
-// platform, into the one hint a menu row or palette row shows.
-export function formatKeybindingHint(bindings: string[]): string {
-  return [...new Set(bindings)].join(' / ')
-}
+import { formatKeybindingHint } from './command-palette-utils.js'
 
 function commandSearchValue(
   cmd: CommandState,

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { useConfigEditor } from '@s4wave/web/configtype/useConfigEditor.js'
 import {
   buildCreateOpData,
@@ -18,8 +18,6 @@ import { WizardGone } from './WizardGone.js'
 import { WizardNameField } from './WizardNameField.js'
 import { WizardShell } from './WizardShell.js'
 import { WizardLoading } from './WizardLoading.js'
-
-export const WizardTypePrefix = 'wizard/'
 
 const dns1123NamePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 

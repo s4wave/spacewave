@@ -7,7 +7,7 @@ import {
   guessStoragePreset,
 } from '@s4wave/app/session/storage/storage-backend.js'
 import type { StorageBackendInfo } from '@s4wave/sdk/session/session.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { SessionContext } from '@s4wave/web/contexts/SessionContext.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 

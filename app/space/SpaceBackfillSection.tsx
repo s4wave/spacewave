@@ -5,14 +5,14 @@ import {
   SpaceBackfillState,
   WatchSpaceBackfillRequest,
 } from '@s4wave/sdk/space/space.pb.js'
-import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
 import {
   SettingsCard,
   SettingsChoice,
   SettingsChoices,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 // SpaceBackfillSection lets this device choose between downloading the Space
 // on demand and keeping a complete copy. The choice applies to this device

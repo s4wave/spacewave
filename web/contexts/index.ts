@@ -8,18 +8,16 @@ export {
   SpaceContentsContext,
   SharedObjectContext,
   SharedObjectBodyContext,
-} from './contexts.js'
+} from './resource-contexts.js'
 export {
   createResourceContext,
   type ResourceContextType,
 } from '@aptre/bldr-sdk/hooks/createResourceContext.js'
 export {
-  SpaceContainerContext,
   type SpaceContainerContextValue,
   type NavigateToObjectsFunc,
   type OpenObjectInNewTabFunc,
 } from './SpaceContainerContext.js'
-export {
-  SpacewaveOnboardingContext,
-  type SpacewaveOnboardingContextValue,
-} from './SpacewaveOnboardingContext.js'
+export { SpaceContainerContext } from './space-container-context.js'
+export { type SpacewaveOnboardingContextValue } from './SpacewaveOnboardingContext.js'
+export { SpacewaveOnboardingContext } from './spacewave-onboarding-context.js'

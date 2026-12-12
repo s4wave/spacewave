@@ -23,7 +23,7 @@ import {
   getViewersForType,
   useAllViewers,
   viewerRegistrationToComponent,
-} from './useViewerRegistry.js'
+} from './viewer-registry.js'
 
 function component(
   componentID: string,

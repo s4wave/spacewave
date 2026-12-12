@@ -1,0 +1,95 @@
+import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+
+// checkoutEnded reports whether a watched checkout status ended the checkout
+// unpaid, so the flow offers a new checkout instead of waiting.
+export function checkoutEnded(
+  status: CheckoutStatus | undefined,
+): status is CheckoutStatus {
+  return (
+    status === CheckoutStatus.CheckoutStatus_EXPIRED ||
+    status === CheckoutStatus.CheckoutStatus_CANCELED
+  )
+}
+
+// CheckoutState is the reducer state for the checkout flow.
+export interface CheckoutState {
+  cloudExpanded: boolean
+  loading: boolean
+  showRetry: boolean
+  polling: boolean
+  error: string | null
+  checkoutUrl: string
+}
+
+export type CheckoutAction =
+  | { type: 'expand' }
+  | { type: 'start_checkout' }
+  | { type: 'checkout_pending'; checkoutUrl?: string }
+  | { type: 'checkout_error'; error: string }
+  | { type: 'show_retry' }
+  | { type: 'popup_blocked' }
+  | { type: 'cancel' }
+  | { type: 'checkout_ended'; status: CheckoutStatus }
+  | { type: 'reset' }
+
+export function checkoutReducer(
+  state: CheckoutState,
+  action: CheckoutAction,
+): CheckoutState {
+  switch (action.type) {
+    case 'expand':
+      return { ...state, cloudExpanded: true }
+    case 'start_checkout':
+      return {
+        ...state,
+        loading: true,
+        showRetry: false,
+        error: null,
+        checkoutUrl: '',
+        cloudExpanded: true,
+      }
+    case 'checkout_pending':
+      return {
+        ...state,
+        polling: true,
+        checkoutUrl: action.checkoutUrl ?? state.checkoutUrl,
+      }
+    case 'checkout_error':
+      return { ...state, loading: false, error: action.error }
+    case 'show_retry':
+      return { ...state, showRetry: true }
+    case 'popup_blocked':
+      return { ...state, showRetry: true, loading: false }
+    case 'cancel':
+      return {
+        ...state,
+        cloudExpanded: true,
+        loading: false,
+        showRetry: false,
+        checkoutUrl: '',
+        error: 'Checkout was not completed. You can try again.',
+      }
+    case 'checkout_ended':
+      return {
+        ...state,
+        cloudExpanded: true,
+        loading: false,
+        showRetry: false,
+        polling: false,
+        checkoutUrl: '',
+        error:
+          action.status === CheckoutStatus.CheckoutStatus_EXPIRED
+            ? 'Checkout expired before it was paid. You can try again.'
+            : 'Checkout was canceled. You can try again.',
+      }
+    case 'reset':
+      return {
+        cloudExpanded: false,
+        loading: false,
+        showRetry: false,
+        polling: false,
+        error: null,
+        checkoutUrl: '',
+      }
+  }
+}

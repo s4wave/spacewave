@@ -6,13 +6,13 @@ import {
   SessionContext,
   useSessionIndex,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { useShellTabs } from '@s4wave/app/ShellTabContext.js'
+import { useShellTabs } from '@s4wave/app/shell-tab-context.js'
 import {
   WatchResourcesListRequest,
   WatchResourcesListResponse,

@@ -9,7 +9,7 @@ import {
   useSpaceMount,
 } from '@s4wave/app/hooks/useSharedMounts.js'
 import { useWatchSpacesList } from '@s4wave/app/system/useSystemStatus.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import type { Space } from '@s4wave/sdk/space/space.js'

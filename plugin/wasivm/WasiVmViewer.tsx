@@ -28,11 +28,11 @@ import {
 } from '@s4wave/sdk/vm/wasivm.pb.js'
 import { iriToKey, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { SpaceContentsContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContentsContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
@@ -43,16 +43,19 @@ import { VmHeader, VmStopButton } from '@s4wave/app/vm/VmHeader.js'
 import { VmViewSwitch } from '@s4wave/app/vm/VmViewSwitch.js'
 
 import { WasiVmDisplay, type WasiVmDisplayConnector } from './WasiVmDisplay.js'
-import { useWasiVmDownloads, WasiVmDownloadChip } from './WasiVmDownloadChip.js'
+import { WasiVmDownloadChip } from './WasiVmDownloadChip.js'
+import { useWasiVmDownloads } from './useWasiVmDownloads.js'
 import { WasiVmMachineCard } from './WasiVmMachineCard.js'
 import {
-  useWasiVmWindowRoute,
   WasiVmWindowPane,
   WasiVmWindowPicker,
   WasiVmWindowsMenu,
+} from './WasiVmWindow.js'
+import {
+  useWasiVmWindowRoute,
   windowLabel,
   type WasiVmWindowView,
-} from './WasiVmWindow.js'
+} from './wasi-vm-window-route.js'
 import {
   SetWasiVmStateOpTypeID,
   WasiVmTypeID,

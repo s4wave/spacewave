@@ -9,7 +9,7 @@ import { listObjectsWithType } from '@s4wave/sdk/world/types/types.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { buildObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { useWizardState } from '@s4wave/app/wizard/useWizardState.js'

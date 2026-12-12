@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildSessionStorageStatsView,
   setupBannerStorageThresholdBytes,
-} from './SessionStorageStatsContext.js'
+} from './session-storage-stats-context.js'
 
 describe('buildSessionStorageStatsView', () => {
   it('stays ineligible while the first storage snapshot is loading', () => {

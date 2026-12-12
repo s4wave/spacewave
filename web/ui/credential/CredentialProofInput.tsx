@@ -3,6 +3,8 @@ import { LuUpload } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
+import { inputClass } from './credential-proof-classes.js'
+
 export interface CredentialProofInputProps {
   password: string
   onPasswordChange: (v: string) => void
@@ -20,11 +22,6 @@ export interface CredentialProofInputProps {
   onPasswordKeyDown?: (e: React.KeyboardEvent) => void
   className?: string
 }
-
-export const inputClass = cn(
-  'border-foreground/20 bg-background/30 text-foreground placeholder:text-foreground-alt/50 w-full rounded-md border px-3 py-2 text-sm transition-colors outline-none',
-  'focus:border-brand/50',
-)
 
 // CredentialProofInput renders password + optional PEM file upload for
 // EntityCredential proof. The component is presentational only, with all state

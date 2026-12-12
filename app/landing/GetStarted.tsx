@@ -6,7 +6,7 @@ import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
 import { useAddSpaceRootAlias } from '@s4wave/app/hooks/useAddSpaceRootAlias.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import {
   getVisibleQuickstartOptions,
   getQuickstartPath,
@@ -23,7 +23,7 @@ import {
   CommandList,
 } from '@s4wave/web/ui/command.js'
 import { LauncherTile } from '@s4wave/web/ui/launcher.js'
-import { useIsStaticMode } from '../prerender/StaticContext.js'
+import { useIsStaticMode } from '../prerender/static-context.js'
 
 declare global {
   var __swStaticHandoffLinks: boolean | undefined

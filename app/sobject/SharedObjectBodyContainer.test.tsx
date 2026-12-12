@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { MountSharedObjectResponse } from '@s4wave/sdk/session/session.pb.js'
 import { SharedObject } from '@s4wave/sdk/sobject/sobject.js'
 

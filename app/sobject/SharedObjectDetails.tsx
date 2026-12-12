@@ -11,7 +11,7 @@ import { PiAppStoreLogoBold } from '@s4wave/web/ui/phosphor-icons.js'
 import { SpaceSoMeta } from '@s4wave/core/space/space.pb.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useContainerDensity } from '@s4wave/web/hooks/useContainerDensity.js'
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   InspectorLensTabs,
@@ -19,7 +19,10 @@ import {
 } from '@s4wave/web/frame/InspectorLensTabs.js'
 import { SettingsSection } from '@s4wave/web/ui/SettingsSection.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 import {
   Tooltip,
   TooltipContent,

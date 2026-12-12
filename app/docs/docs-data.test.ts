@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { getHighlightedHtml } from './CodeBlock.js'
+import { getHighlightedHtml } from './code-highlight.js'
 import { readCodeFence } from './code-fence.js'
 import { getLegacyDocRedirect } from './legacy-doc-redirects.js'
 import { loadDocs } from './load-docs.js'

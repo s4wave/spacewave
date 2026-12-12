@@ -7,25 +7,25 @@ import {
   type AppEnvironment,
 } from '@s4wave/web/sdk/app/environment.js'
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import { KeyDispatcher } from '@s4wave/web/command/KeyDispatcher.js'
 import { CommandPalette } from '@s4wave/web/command/CommandPalette.js'
 import { WhichKeyPanel } from '@s4wave/web/command/WhichKeyPanel.js'
 import { ShellTabFocusContextProvider } from '@s4wave/web/command/FocusContext.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useSessionMount } from '@s4wave/app/hooks/useSharedMounts.js'
+import { DocumentTitleProvider } from '@s4wave/web/title/DocumentTitleContext.js'
 import {
-  DocumentTitleProvider,
   getRouteDocumentTitleParts,
   useDocumentTitle,
-} from '@s4wave/web/title/DocumentTitleContext.js'
+} from '@s4wave/web/title/document-title-context.js'
 import { BuiltinCommands } from '@s4wave/app/BuiltinCommands.js'
 import { DebugCommands } from '@s4wave/app/DebugCommands.js'
 import { getTabDisplayName } from './shell-tab.js'
 import { ShellTabStrip } from './ShellFlexLayout.js'
 import { ShellMenuBar } from './ShellMenuBar.js'
-import { useShellTabs } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   classifyShellDocumentEntry,
   resolveShellDocumentEntry,

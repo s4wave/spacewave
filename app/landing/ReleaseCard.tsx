@@ -10,7 +10,7 @@ import type {
 } from '@s4wave/core/changelog/changelog.pb.js'
 
 import { ExternalLink } from './ExternalLink.js'
-import { useStaticHref } from '../prerender/StaticContext.js'
+import { useStaticHref } from '../prerender/static-context.js'
 
 const markdownOptions = {
   forceInline: true,

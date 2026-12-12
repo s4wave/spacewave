@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { LuDatabase, LuShieldCheck } from 'react-icons/lu'
 
 import { SettingsPage } from '@s4wave/app/session/settings/SettingsPage.js'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 
 import { StorageBackendsSection } from './StorageBackendsSection.js'
 import { StorageHealth } from './StorageHealth.js'

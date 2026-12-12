@@ -6,7 +6,7 @@ import {
   WizardShell,
   type WizardShellProps,
 } from '@s4wave/app/wizard/WizardShell.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 const noop = () => {}
 

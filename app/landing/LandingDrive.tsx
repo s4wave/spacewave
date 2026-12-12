@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import { LuFileText, LuFolder, LuHardDrive, LuLayoutGrid } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 import { DRIVE_STARTER_GUIDE_NAME } from '@s4wave/app/quickstart/drive-starter-guide.js'
 
 import {
@@ -11,13 +11,6 @@ import {
 import type { LiveDemoAppProps } from './use-case/LiveDemoApp.js'
 import { UseCaseDemo } from './use-case/UseCaseDemo.js'
 import { UseCasePage } from './use-case/UseCasePage.js'
-
-export const metadata = {
-  title: 'Spacewave Drive - Your files, on your devices.',
-  description:
-    'Try a real Spacewave Drive in your browser. Files live in a private Space that syncs to the devices you link, with encrypted cloud backup only if you want it.',
-  canonicalPath: '/landing/drive',
-}
 
 // LandingDrive renders the Drive use-case page. liveApp mounts the demo Drive.
 export function LandingDrive({

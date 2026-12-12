@@ -5,22 +5,20 @@ import type { BuildSpacePluginRequest } from '@s4wave/sdk/space/space.pb.js'
 import {
   SpaceContext,
   SpaceContentsContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useObjectMetadata } from '@s4wave/web/hooks/useObjectMetadata.js'
 import { ViewerRegistryProvider } from '@s4wave/web/hooks/useViewerRegistry.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
-import {
-  resourceStatus,
-  ViewerStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import type {
   ObjectViewerComponent,
   ObjectViewerComponentProps,
 } from '@s4wave/web/object/object.js'
 import type { ObjectInfo } from '@s4wave/web/object/object.pb.js'
-import { resolvePath } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
 import {
   usePluginFrontend,
   type PluginFrontendSession,

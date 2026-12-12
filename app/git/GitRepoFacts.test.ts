@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { gitCloneAddress } from './GitRepoFacts.js'
+import { gitCloneAddress } from './git-clone-address.js'
 
 describe('gitCloneAddress', () => {
   it('escapes the key for the Git remote parser', () => {

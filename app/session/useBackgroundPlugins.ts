@@ -3,7 +3,7 @@ import { useCallback, useMemo } from 'react'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { BackgroundPlugin } from '@s4wave/core/session/session.pb.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useSessionIndex } from '@s4wave/web/contexts/SessionIndexContext.js'
 
 // BackgroundPlugins is the Session's saved background plugin choices.

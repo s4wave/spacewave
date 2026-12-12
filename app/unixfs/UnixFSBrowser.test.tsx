@@ -19,7 +19,7 @@ import type {
 import type { RenderEntryCallback } from '@s4wave/web/editors/file-browser/FileListEntry.js'
 import type { ListStateHandle } from '@s4wave/web/ui/list'
 
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { UnixFSBrowser, type UnixFSBrowserBodyProps } from './UnixFSBrowser.js'
 import { buildUnixFSEntryAppDragEnvelope } from './unixfs-app-drag.js'
 import type { UnixFSMoveItem } from './move.js'
@@ -187,54 +187,45 @@ vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', async (importOriginal) => ({
   useUnixFSHandleStat: () => h.mockStatResource ?? buildResource(h.mockStat),
 }))
 
-vi.mock(
-  '@s4wave/web/editors/file-browser/FileList.js',
-  async (importOriginal) => ({
-    useFileListState: (
-      await importOriginal<
-        typeof import('@s4wave/web/editors/file-browser/FileList.js')
-      >()
-    ).useFileListState,
-    FileList: (props: MockFileListProps) => {
-      h.latestFileListProps = props
-      const {
-        entries,
-        placeholder,
-        dropTargetEntryId,
-        renderEntry,
-        onEntryDragOver,
-        onEntryDragLeave,
-        onEntryDrop,
-      } = props
-      return (
-        <div>
-          {entries.length === 0 ? placeholder : null}
-          {entries.map((entry) => {
-            const defaultNode = <span>{entry.name}</span>
-            return (
-              <div
-                key={entry.id}
-                data-testid={`file-entry-${entry.id}`}
-                data-drop-active={
-                  dropTargetEntryId === entry.id ? 'true' : 'false'
-                }
-                onDragOver={(event) => {
-                  if (!onEntryDragOver?.(entry, event)) return
-                  event.preventDefault()
-                }}
-                onDragLeave={(event) => onEntryDragLeave?.(entry, event)}
-                onDrop={(event) => onEntryDrop?.(entry, event)}
-              >
-                {renderEntry?.({ entry, defaultNode, path: '/' }) ??
-                  defaultNode}
-              </div>
-            )
-          })}
-        </div>
-      )
-    },
-  }),
-)
+vi.mock('@s4wave/web/editors/file-browser/FileList.js', async () => ({
+  FileList: (props: MockFileListProps) => {
+    h.latestFileListProps = props
+    const {
+      entries,
+      placeholder,
+      dropTargetEntryId,
+      renderEntry,
+      onEntryDragOver,
+      onEntryDragLeave,
+      onEntryDrop,
+    } = props
+    return (
+      <div>
+        {entries.length === 0 ? placeholder : null}
+        {entries.map((entry) => {
+          const defaultNode = <span>{entry.name}</span>
+          return (
+            <div
+              key={entry.id}
+              data-testid={`file-entry-${entry.id}`}
+              data-drop-active={
+                dropTargetEntryId === entry.id ? 'true' : 'false'
+              }
+              onDragOver={(event) => {
+                if (!onEntryDragOver?.(entry, event)) return
+                event.preventDefault()
+              }}
+              onDragLeave={(event) => onEntryDragLeave?.(entry, event)}
+              onDrop={(event) => onEntryDrop?.(entry, event)}
+            >
+              {renderEntry?.({ entry, defaultNode, path: '/' }) ?? defaultNode}
+            </div>
+          )
+        })}
+      </div>
+    )
+  },
+}))
 
 vi.mock('@s4wave/web/editors/file-browser/Toolbar.js', () => ({
   Toolbar: ({ onNewFolder, onNavigate }: MockToolbarProps) => (

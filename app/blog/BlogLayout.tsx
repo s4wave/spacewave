@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { LegalFooter } from '@s4wave/app/landing/LegalFooter.js'
 
 // BlogLayoutProps defines the props for BlogLayout.

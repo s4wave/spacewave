@@ -21,7 +21,7 @@ import {
   base64ToBytes,
   generateAuthKeypairs,
 } from '@s4wave/app/provider/spacewave/keypair-utils.js'
-import { withSpacewaveProvider } from '@s4wave/app/provider/spacewave/auth-flow-shared.js'
+import { withSpacewaveProvider } from '@s4wave/app/provider/spacewave/auth-flow-utils.js'
 import {
   addRegistrationPrfInput,
   generatePasskeyPrfSalt,

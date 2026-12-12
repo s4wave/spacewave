@@ -27,7 +27,8 @@ import {
   type PrerenderContext,
 } from '../prerender/build.js'
 import { authors } from './authors.js'
-import { BlogIndex, metadata as blogIndexMetadata } from './BlogIndex.js'
+import { BlogIndex } from './BlogIndex.js'
+import { blogIndexMetadata } from './blog-index-metadata.js'
 import { BlogPostPage } from './BlogPost.js'
 import { BlogTagPage } from './BlogTagPage.js'
 import type { BlogPost, BlogPostFrontmatter } from './types.js'

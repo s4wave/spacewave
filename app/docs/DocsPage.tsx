@@ -16,7 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@s4wave/web/ui/DropdownMenu.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { ExternalLink } from '@s4wave/app/landing/ExternalLink.js'
 import { docsMarkdownOverrides } from './markdown-overrides.js'
 import { getSectionLabel, siteDefs } from './sections.js'

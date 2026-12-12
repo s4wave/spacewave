@@ -3,7 +3,7 @@ import { lazy } from 'react'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
 import { getBaseObjectViewers } from '@s4wave/web/sdk/app/base-viewers.js'
 import { createViewerCatalog } from '@s4wave/web/sdk/app/viewer-catalog.js'
-import { getViewersForType } from '@s4wave/web/hooks/useViewerRegistry.js'
+import { getViewersForType } from '@s4wave/web/hooks/viewer-registry.js'
 
 const loadDriveViewer = () => import('@s4wave/app/unixfs/DriveViewer.js')
 const loadGitRepoViewer = () => import('@s4wave/app/git/GitRepoViewer.js')

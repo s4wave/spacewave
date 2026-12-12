@@ -21,7 +21,7 @@ import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import { useSessionAccountStatuses } from '@s4wave/app/hooks/useSessionAccountStatuses.js'
 import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
 import { useSelectAccount } from '@s4wave/app/hooks/useSelectAccount.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
@@ -38,7 +38,7 @@ import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ProviderAccountStatus } from '@s4wave/core/provider/provider.pb.js'
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import {
   SpaceRootRuntimeStatus,
@@ -48,9 +48,10 @@ import {
   type WatchSpaceRootRuntimeResponse,
 } from '@s4wave/sdk/root/root.pb.js'
 
-import { AccountRow, accountRowState } from './AccountRow.js'
+import { AccountRow } from './AccountRow.js'
+import { accountRowState } from './account-row-state.js'
 import { accountDescription, accountTitle } from './account-presentation.js'
-import { useDisplayNameEditor } from './DisplayNameEditor.js'
+import { useDisplayNameEditor } from './display-name-editor.js'
 
 // SessionSelector displays a full-page session picker for users with multiple sessions.
 export function SessionSelector() {

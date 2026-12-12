@@ -1,7 +1,7 @@
 /* eslint-disable react-doctor/no-giant-component */
 import { useCallback } from 'react'
 import { LuArrowLeft } from 'react-icons/lu'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 // Swatch renders a color sample with its token name.

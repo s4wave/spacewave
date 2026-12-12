@@ -4,7 +4,7 @@ import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { MknodType } from '@s4wave/sdk/unixfs/index.js'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import type { FileEntry } from '@s4wave/web/editors/file-browser/types.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { moveUnixFSItemsFromDirectory, type UnixFSMoveItem } from './move.js'
 import type {

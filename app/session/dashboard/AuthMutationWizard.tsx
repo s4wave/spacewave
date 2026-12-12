@@ -38,7 +38,7 @@ import type {
   WatchAccountInfoResponse,
 } from '@s4wave/sdk/account/account.pb.js'
 
-import { useAccountDashboardState } from './AccountDashboardStateContext.js'
+import { useAccountDashboardState } from './account-dashboard-state-context.js'
 import { useEntityKeypairs } from './useEntityKeypairs.js'
 
 // WizardMode determines the operation type.

@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 
-import { useBillingStateContext } from './BillingStateProvider.js'
+import { useBillingStateContext } from './billing-state-context.js'
 
 // useBillingPortal opens the Stripe billing portal of the billing account in
 // a new tab, holding the request's progress and error.

@@ -16,11 +16,11 @@ import {
   TerminalPane,
   type TerminalPaneConnector,
 } from '@s4wave/app/terminal/TerminalPane.js'
-import { useCliTerminalSession } from '@s4wave/app/terminal/CliTerminalSessionProvider.js'
+import { useCliTerminalSession } from '@s4wave/app/terminal/cli-terminal-session-context.js'
 import { SessionFrame } from '@s4wave/app/session/SessionFrame.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
 
 const cliTerminalServiceId =
   'plugin/spacewave-cli-plugin/' + CliTerminalServiceServiceName

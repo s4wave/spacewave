@@ -11,38 +11,17 @@ import {
 import { mapAuthError } from '@s4wave/web/ui/credential/auth-utils.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
 import type { AccountEscalationIntent } from '@s4wave/sdk/account/account.pb.js'
-import type { EntityCredential } from '@s4wave/core/session/session.pb.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 
 import { AuthUnlockWizard } from './AuthUnlockWizard.js'
-import { useAccountDashboardState } from './AccountDashboardStateContext.js'
+import { useAccountDashboardState } from './account-dashboard-state-context.js'
 import {
   buildAccountEscalationStateResult,
   useAccountEscalationState,
 } from './useAccountEscalationState.js'
+import type { AuthCredential } from './auth-credential.js'
 
-// AuthCredential is the resolved signing credential.
-export type AuthCredential =
-  | { type: 'tracker' }
-  | { type: 'password'; password: string }
-  | { type: 'pem'; pemData: Uint8Array }
-
-// buildEntityCredential converts a resolved UI auth credential into an
-// EntityCredential request payload, or returns nil when tracker-backed
-// unlocked signers should authorize the mutation instead.
-export function buildEntityCredential(
-  credential: AuthCredential,
-): EntityCredential | undefined {
-  if (credential.type === 'tracker') {
-    return undefined
-  }
-  if (credential.type === 'password') {
-    return { credential: { case: 'password', value: credential.password } }
-  }
-  return {
-    credential: { case: 'pemPrivateKey', value: credential.pemData },
-  }
-}
+export type { AuthCredential } from './auth-credential.js'
 
 export interface AuthConfirmDialogProps {
   open: boolean

@@ -2,7 +2,7 @@ import {
   type DeviceCapability,
   DeviceCapabilityState,
 } from '@s4wave/sdk/device/device.pb.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 
 import { DeviceCapabilityTable } from '@s4wave/app/device/DeviceCapabilityTable.js'
 

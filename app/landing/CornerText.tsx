@@ -4,7 +4,7 @@ import { isDesktop, isMac } from '@aptre/bldr'
 import {
   useIsStaticMode,
   useStaticHref,
-} from '@s4wave/app/prerender/StaticContext.js'
+} from '@s4wave/app/prerender/static-context.js'
 import { useAppBuildInfo } from '@s4wave/app/build-info.js'
 import { ExternalLink } from './ExternalLink.js'
 

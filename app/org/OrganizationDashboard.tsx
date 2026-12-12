@@ -10,7 +10,10 @@ import {
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 import {
   Command,
   CommandEmpty,
@@ -20,10 +23,10 @@ import {
   CommandList,
 } from '@s4wave/web/ui/command.js'
 import { useVisibleQuickstartOptions } from '@s4wave/app/quickstart/useQuickstartOptions.js'
-import { useSessionNavigate } from '@s4wave/web/contexts/contexts.js'
+import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 
 import { MissingBillingAccountBanner } from './MissingBillingAccountBanner.js'
-import { useOrgContainerState } from './OrgContainer.js'
+import { useOrgContainerState } from './org-container-context.js'
 import {
   ORG_DETAILS_LENS_KEY,
   ORG_DETAILS_NAMESPACE,

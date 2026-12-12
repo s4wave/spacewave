@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AlarmState, type Alarm } from '@s4wave/sdk/alarm/alarm.pb.js'
 
 import { alarmStatus, chipText, holdText, linkedAlarms } from './alarm-view.js'
-import { memberName } from './AlarmViewer.js'
+import { memberName } from './alarm-member-name.js'
 
 const min = 60_000
 const t0 = 1_793_000_000_000

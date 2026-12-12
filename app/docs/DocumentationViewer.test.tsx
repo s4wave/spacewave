@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { StateNamespace } from '@s4wave/web/state/index.js'
-import { useDocPage } from './DocumentationViewer.js'
+import { useDocPage } from './useDocPage.js'
 
 // file is the page's file handle the mocked hook returns.
 const file = vi.hoisted(() => ({ handle: null as unknown }))

@@ -1,7 +1,7 @@
 import React, { useCallback, useSyncExternalStore } from 'react'
 
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import AnimatedLogo from './AnimatedLogo.js'

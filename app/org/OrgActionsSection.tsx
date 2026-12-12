@@ -11,7 +11,7 @@ import {
 import {
   SessionContext,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import {
   Dialog,
   DialogContent,

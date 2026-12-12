@@ -8,7 +8,7 @@ import {
   type TreeNode,
   type TreeUpdate,
 } from '@s4wave/web/ui/tree/index.js'
-import { useStateNamespace } from '@s4wave/web/state/persist.js'
+import { useStateNamespace } from '@s4wave/web/state/persist-store.js'
 import {
   useResourceDevToolsContext,
   useTrackedResources,

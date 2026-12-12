@@ -114,10 +114,10 @@ vi.mock('@xterm/addon-fit', () => ({
 
 import {
   TerminalPane,
-  safeTerminalFailureDetail,
   type TerminalPaneConnector,
   type TerminalPaneProps,
 } from './TerminalPane.js'
+import { safeTerminalFailureDetail } from './terminal-failure-detail.js'
 
 async function collectClientFrames(
   frames: AsyncIterable<TerminalFrame>,

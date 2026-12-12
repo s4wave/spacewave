@@ -3,7 +3,7 @@ import { LuPlus } from 'react-icons/lu'
 
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
-import { useOpenCommand } from '@s4wave/web/command/CommandContext.js'
+import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 
 // CreateObjectButton renders a plus button in the bottom bar that opens
 // the command palette in "Create Object" sub-item mode.

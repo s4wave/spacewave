@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { useNavigate, usePath } from '@s4wave/web/router/router.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 
 import { useBillingAccountCheckout } from '../provider/spacewave/useBillingAccountCheckout.js'
-import { useBillingStateContext } from './BillingStateProvider.js'
+import { useBillingStateContext } from './billing-state-context.js'
 
 // hasAutoReactivateIntent reports whether the path asks to reactivate on load.
 function hasAutoReactivateIntent(path: string): boolean {

@@ -1,8 +1,8 @@
 import { LuDownload, LuTrash2 } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import {

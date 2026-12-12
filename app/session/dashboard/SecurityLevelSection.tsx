@@ -6,14 +6,12 @@ import { AccountEscalationIntentKind } from '@s4wave/sdk/account/account.pb.js'
 import type { WatchAccountInfoResponse } from '@s4wave/sdk/account/account.pb.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import {
-  AuthConfirmDialog,
-  buildEntityCredential,
-} from './AuthConfirmDialog.js'
+import { AuthConfirmDialog } from './AuthConfirmDialog.js'
+import { buildEntityCredential } from './auth-credential.js'
 import type { AuthCredential } from './AuthConfirmDialog.js'
 import type { Account } from '@s4wave/sdk/account/account.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { useAccountDashboardState } from './AccountDashboardStateContext.js'
+import { useAccountDashboardState } from './account-dashboard-state-context.js'
 
 export interface SecurityLevelSectionProps {
   account: Resource<Account>

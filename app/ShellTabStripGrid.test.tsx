@@ -13,7 +13,7 @@ import type * as WebState from '@s4wave/web/state/index.js'
 import { resetBrowserShellTabsStoreForTests } from './BrowserShellTabsStore.js'
 import type { ShellDocumentEntry } from './ShellDocumentEntry.js'
 import { ShellTabStrip } from './ShellFlexLayout.js'
-import { useShellTabs } from './ShellTabContext.js'
+import { useShellTabs } from './shell-tab-context.js'
 import {
   installShellTabTestBrowser,
   readShellTabsSnapshot,

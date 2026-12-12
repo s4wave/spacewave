@@ -9,22 +9,29 @@ import { List, type RowComponentProps } from 'react-window'
 
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { usePath } from '@s4wave/web/router/router.js'
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { downloadURL } from '@s4wave/web/download.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { joinUnixFSDisplayPath } from '@s4wave/sdk/unixfs/path.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { viewerFloatPressClass } from '@s4wave/web/object/ViewerFloat.js'
+import { viewerFloatPressClass } from '@s4wave/web/object/viewer-float.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { buildUnixFSFileDownloadURL } from './download.js'
 import {
-  buildUnixFSFileDownloadURL,
-  buildUnixFSFileInlineURL,
-} from './download.js'
+  galleryPreviewItems,
+  type GalleryPreviewItem,
+  type LightboxSource,
+} from './gallery-preview-items.js'
+
+export type {
+  GalleryPreviewItem,
+  LightboxSource,
+} from './gallery-preview-items.js'
 import {
   type UnixFSGalleryCandidate,
   type UnixFSGalleryDiscoveryState,
@@ -45,14 +52,6 @@ const galleryGap = 12
 // galleryCaptionHeight is the height of the caption under each square
 // preview, in pixels. It matches the h-14 class of the caption.
 const galleryCaptionHeight = 56
-
-export interface GalleryPreviewItem {
-  path: string
-  name: string
-  label: string
-  mimeType: string
-  previewURL?: string
-}
 
 function GalleryTile({
   interactive,
@@ -128,13 +127,6 @@ const lightboxButtonClassName = cn(
   'w-viewer-press px-0 text-white hover:bg-white/15 pointer-coarse:min-w-11',
 )
 
-export interface LightboxSource {
-  spaceId: string | null
-  sessionIndex: number | null
-  unixfsId: string
-  httpPathPrefix: string
-}
-
 interface LightboxToolbarProps {
   item: GalleryPreviewItem
   previewURL: string
@@ -203,33 +195,6 @@ function lightboxToolbarRender(
       />
     )
   }
-}
-
-/**
- * galleryPreviewItems maps the index's images to tiles, each with an inline
- * preview URL when the pane has a session and Space to read it through.
- * Session indexes start at 1, so 0 is the context's "no session".
- */
-export function galleryPreviewItems(
-  items: UnixFSGalleryCandidate[],
-  { spaceId, sessionIndex, unixfsId, httpPathPrefix }: LightboxSource,
-): GalleryPreviewItem[] {
-  return items.map((item) => ({
-    path: item.path,
-    name: item.name,
-    label: item.label,
-    mimeType: item.mimeType,
-    previewURL:
-      !sessionIndex || !spaceId
-        ? undefined
-        : buildUnixFSFileInlineURL(
-            sessionIndex,
-            spaceId,
-            unixfsId,
-            item.path,
-            httpPathPrefix,
-          ),
-  }))
 }
 
 // galleryWatchOptions reopens the index watch after a failure and keeps the

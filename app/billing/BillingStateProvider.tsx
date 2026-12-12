@@ -1,22 +1,12 @@
-import { createContext, useCallback, use, useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import type { WatchBillingStateResponse } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
-export interface BillingStateContextValue {
-  // billingAccountId is the watched billing account id, if any.
-  billingAccountId?: string
-  // selfServiceAllowed indicates the viewer can directly manage the subscription.
-  selfServiceAllowed: boolean
-  // response is the current watched billing snapshot.
-  response: WatchBillingStateResponse | null
-  // loading indicates the billing snapshot has not emitted yet.
-  loading: boolean
-}
+import { BillingStateContext } from './billing-state-context.js'
 
-const Context = createContext<BillingStateContextValue | null>(null)
+export type { BillingStateContextValue } from './billing-state-context.js'
 
 // BillingStateProvider watches a billing snapshot and exposes it via context.
 export function BillingStateProvider(props: {
@@ -45,21 +35,9 @@ export function BillingStateProvider(props: {
     [billingAccountId, resource.loading, resource.value],
   )
 
-  return <Context.Provider value={value}>{props.children}</Context.Provider>
-}
-
-// useBillingStateContext returns the current billing snapshot context.
-export function useBillingStateContext(): BillingStateContextValue {
-  const context = use(Context)
-  if (!context) {
-    throw new Error(
-      'Billing state context not found. Wrap component in BillingStateProvider.',
-    )
-  }
-  return context
-}
-
-// useBillingStateContextSafe returns the billing snapshot context or null.
-export function useBillingStateContextSafe(): BillingStateContextValue | null {
-  return use(Context)
+  return (
+    <BillingStateContext.Provider value={value}>
+      {props.children}
+    </BillingStateContext.Provider>
+  )
 }

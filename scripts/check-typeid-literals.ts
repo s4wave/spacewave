@@ -23,26 +23,20 @@ export const allowlist: ReadonlyMap<string, string> = new Map([
     'wizard/device/add',
   ],
   ['app/vm/v86-wizard-config.ts#V86_WIZARD_TYPE_ID', 'wizard/vm/v86'],
-  [
-    'app/wizard/ForgeJobWizardViewer.tsx#ForgeJobWizardTypeID',
-    'wizard/forge/job',
-  ],
-  [
-    'app/wizard/ForgeTaskWizardViewer.tsx#ForgeTaskWizardTypeID',
-    'wizard/forge/task',
-  ],
-  ['app/wizard/GitRepoWizardViewer.tsx#GitRepoWizardTypeID', 'wizard/git/repo'],
+  ['app/wizard/wizard-types.ts#ForgeJobWizardTypeID', 'wizard/forge/job'],
+  ['app/wizard/wizard-types.ts#ForgeTaskWizardTypeID', 'wizard/forge/task'],
+  ['app/wizard/wizard-types.ts#GitRepoWizardTypeID', 'wizard/git/repo'],
   ['app/wizard/intro.ts#IntroWizardTypeID', 'wizard/intro'],
   [
-    'plugin/notes/NotesWizardViewer.tsx#NotesBlogWizardTypeID',
+    'plugin/notes/notes-wizard-types.ts#NotesBlogWizardTypeID',
     'wizard/notes/blog',
   ],
   [
-    'plugin/notes/NotesWizardViewer.tsx#NotesDocsWizardTypeID',
+    'plugin/notes/notes-wizard-types.ts#NotesDocsWizardTypeID',
     'wizard/notes/docs',
   ],
   [
-    'plugin/notes/NotesWizardViewer.tsx#NotesNotebookWizardTypeID',
+    'plugin/notes/notes-wizard-types.ts#NotesNotebookWizardTypeID',
     'wizard/notes/notebook',
   ],
   // Prometheus targets and time series store a KeyValueStore root.

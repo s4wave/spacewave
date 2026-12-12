@@ -10,7 +10,8 @@ import {
 } from '@s4wave/sdk/command/command.pb.js'
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
 
-import { KeyDispatcher, useKeyDispatcherState } from './KeyDispatcher.js'
+import { KeyDispatcher } from './KeyDispatcher.js'
+import { useKeyDispatcherState } from './key-dispatcher-context.js'
 
 if (typeof document === 'undefined') {
   const happyDomWindow = new Window({ url: 'http://localhost/' })

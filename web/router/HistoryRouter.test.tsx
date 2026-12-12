@@ -2,9 +2,11 @@ import { useCallback, useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-import { resolvePath, type To, useNavigate } from '@s4wave/web/router/router.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { resolvePath, useNavigate } from '@s4wave/web/router/router-context.js'
 
-import { HistoryRouter, useHistory } from './HistoryRouter.js'
+import { HistoryRouter } from './HistoryRouter.js'
+import { useHistory } from './history-router-context.js'
 
 vi.mock('@aptre/bldr', () => ({
   cleanPath: (path: string) => path.replace(/\/{2,}/g, '/'),

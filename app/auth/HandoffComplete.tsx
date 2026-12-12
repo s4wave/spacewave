@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { LuArrowRight, LuCheck, LuLaptop, LuUser } from 'react-icons/lu'
 
 import type { HandoffRequest } from '@s4wave/core/session/handoff/handoff.pb.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { clientTypeLabel } from './handoff-state.js'
 

@@ -3,7 +3,7 @@ import { LuChevronDown } from 'react-icons/lu'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/index.js'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 
 import type { NotebookHandle } from './sdk/notebook.js'
 import type { SavedView } from './saved-views.js'

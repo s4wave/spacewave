@@ -21,7 +21,7 @@ import {
   useInvokeCommand,
   useOpenCommand,
 } from '@s4wave/web/command/index.js'
-import { formatKeybindingHint } from '@s4wave/web/command/CommandPalette.js'
+import { formatKeybindingHint } from '@s4wave/web/command/command-palette-utils.js'
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
 import {
   getCommandMenuBinding,

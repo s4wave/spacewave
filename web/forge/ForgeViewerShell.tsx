@@ -1,18 +1,16 @@
 import { type ReactNode, useCallback, useMemo } from 'react'
 
-import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
   ViewerBar,
   type ViewerBarAction,
   type ViewerBarDetails,
 } from '@s4wave/web/object/ViewerBar.js'
 import {
-  resourceStatus,
   ViewerStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStateNamespace, useStateAtom } from '@s4wave/web/state/index.js'
+import { useStateNamespace, useStateAtom } from '@s4wave/web/state/state.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
   Tooltip,
@@ -30,18 +28,6 @@ export interface ForgeViewerTab {
   // stream fills the pane under the tabs edge to edge, for a log opened at
   // its tail, instead of the centred, padded column.
   stream?: boolean
-}
-
-// forgeBlockStatus is what a Forge viewer shows in place of its tabs while
-// its entity block is read: waiting, failed with Retry, or empty when the
-// object holds no block. Null once the block has arrived.
-export function forgeBlockStatus(
-  what: string,
-  block: Resource<unknown>,
-): ViewerStatusProps | null {
-  const status = resourceStatus(what, block)
-  if (status || block.value != null) return status
-  return { state: 'empty', message: `No data is stored for ${what} yet.` }
 }
 
 /** ForgeAction describes an action on a Forge viewer or its selected object. */

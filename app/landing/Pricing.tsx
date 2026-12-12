@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { LuCheck, LuCloud, LuCloudOff, LuPlus } from 'react-icons/lu'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
 import {
@@ -11,34 +11,6 @@ import {
   STORAGE_BASELINE_GB,
   STORAGE_RATE_DISPLAY,
 } from '../provider/spacewave/pricing.js'
-
-export const metadata = {
-  title: 'Spacewave Pricing',
-  description:
-    'Spacewave is free forever. Add cloud sync, backup, and collaboration for $8/month. 100 GiB encrypted storage. Cancel anytime.',
-  canonicalPath: '/pricing',
-  jsonLd: {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: 'Spacewave Cloud',
-    description: 'Cloud sync and backup for Spacewave',
-    offers: [
-      { '@type': 'Offer', price: '0', priceCurrency: 'USD', name: 'Free' },
-      {
-        '@type': 'Offer',
-        price: '8',
-        priceCurrency: 'USD',
-        name: 'Cloud',
-        priceSpecification: {
-          '@type': 'UnitPriceSpecification',
-          price: '8',
-          priceCurrency: 'USD',
-          billingDuration: 'P1M',
-        },
-      },
-    ],
-  },
-}
 
 const FAQ_ITEMS = [
   {

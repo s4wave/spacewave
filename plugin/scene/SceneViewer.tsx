@@ -27,16 +27,16 @@ import type { KeyedSet } from '@s4wave/sdk/world/entity-set.js'
 import type { ObjectQuery } from '@s4wave/sdk/sync/object-query.js'
 import { accessObjectRootWorldState } from '@s4wave/sdk/world/utils.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { useOpenObject } from '@s4wave/web/object/ObjectLink.js'
+import { useOpenObject } from '@s4wave/web/object/object-link-utils.js'
 import { ObjectViewerNotFoundState } from '@s4wave/web/object/ObjectViewerNotFoundState.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import {
   useStateAtomValue,
   useStateNamespace,
-} from '@s4wave/web/state/persist.js'
+} from '@s4wave/web/state/persist-store.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
 
 import {
@@ -49,7 +49,8 @@ import {
 import type { FrameView, LivePoses } from './live-poses.js'
 import type { SceneHistory } from './pose-history.js'
 import { SceneClock } from './scene-clock.js'
-import { PlacePicker, tagLabel } from './PlacePicker.js'
+import { PlacePicker } from './PlacePicker.js'
+import { tagLabel } from './place-picker-utils.js'
 import {
   groundSession,
   initialLayer,

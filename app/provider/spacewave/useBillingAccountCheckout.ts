@@ -5,7 +5,7 @@ import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { CheckoutStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { getBrowserCheckoutResultBaseUrl } from './checkout-url.js'
 import { useCloudProviderConfig } from './useSpacewaveAuth.js'
 

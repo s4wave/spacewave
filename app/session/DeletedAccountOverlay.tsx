@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { LuCircleAlert } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { cn } from '@s4wave/web/style/utils.js'

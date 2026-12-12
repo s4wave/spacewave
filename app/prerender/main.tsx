@@ -4,7 +4,7 @@ import { hasInteracted } from '@s4wave/web/state/interaction.js'
 import { AppLoadingScreen } from '@s4wave/app/loading/AppLoadingScreen.js'
 import { PrerenderedApp } from './PrerenderedApp.js'
 
-function Main() {
+export function Main() {
   const isReturningUser = hasInteracted()
 
   if (isReturningUser) {

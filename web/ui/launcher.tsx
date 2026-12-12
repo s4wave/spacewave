@@ -7,6 +7,8 @@ import {
 
 import { cn } from '@s4wave/web/style/utils.js'
 
+import { launcherRowClass } from './launcher-classes.js'
+
 // LauncherPanel is the raised panel of the landing launcher: a prompt line
 // over grouped rows. The prompt is the page's h1, so a page holds one panel.
 export function LauncherPanel(props: {
@@ -69,12 +71,6 @@ export function LauncherTile(props: {
     </div>
   )
 }
-
-// launcherRowClass lays out a launcher row: tile, text, then any trailing
-// controls. A row holding a LauncherRowButton highlights on hover and shows
-// the button's keyboard focus on the whole row.
-export const launcherRowClass =
-  'text-foreground-alt relative mx-2 flex items-center gap-3 rounded-lg px-3 py-1.5 transition-colors duration-200 has-[[data-row-select]:enabled]:hover:bg-foreground/5 has-[[data-row-select]:focus-visible]:bg-foreground/5 has-[[data-row-select]:focus-visible]:ring-2 has-[[data-row-select]:focus-visible]:ring-ring/50 has-[[data-row-select]:disabled]:opacity-50'
 
 // LauncherRow renders one row: the tile, the row's content, and trailing
 // controls, which sit above a LauncherRowButton's full-row hit area. active

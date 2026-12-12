@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { BlogTagPage } from './BlogTagPage.js'
 import { loadPosts } from './load-posts.js'
 

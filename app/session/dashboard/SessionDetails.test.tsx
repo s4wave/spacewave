@@ -12,7 +12,7 @@ import {
   SessionContext,
   SessionIndexContext,
   SessionRouteContext,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { SessionDetails } from './SessionDetails.js'

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { LuListTodo } from 'react-icons/lu'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { buildForgeObjectKey } from '../space/create-op-builders.js'
 
@@ -15,8 +15,6 @@ import { WizardLoading } from './WizardLoading.js'
 // forgeTaskSteps names the task wizard's steps. Choosing a job opens the
 // second.
 const forgeTaskSteps = ['Job', 'Name'] as const
-
-export const ForgeTaskWizardTypeID = 'wizard/forge/task'
 
 // ForgeTaskWizardViewer is a custom wizard viewer for creating Forge Tasks.
 // Step 0: select a job. Step 1: task name. Finalize creates the task linked to the job.

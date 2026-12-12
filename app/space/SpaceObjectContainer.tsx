@@ -4,17 +4,18 @@ import {
   useResource,
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { resolvePath, type To, useNavigate } from '@s4wave/web/router/router.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { resolvePath, useNavigate } from '@s4wave/web/router/router-context.js'
 import {
   isLocalNavigation,
   isWorldObjectNavigation,
-} from '@s4wave/web/router/HistoryRouter.js'
+} from '@s4wave/web/router/history-router-context.js'
 import { parseObjectUri } from '@s4wave/sdk/space/object-uri.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
   SpaceContentsContext,
   useSessionIndex,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
 import { ObjectViewerLoadingState } from '@s4wave/web/object/ObjectViewerLoadingState.js'

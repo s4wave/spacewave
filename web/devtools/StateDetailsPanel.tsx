@@ -6,7 +6,7 @@ import { Button } from '@s4wave/web/ui/button.js'
 import {
   useSelectedStatePath,
   useStateDevToolsContext,
-} from './StateDevToolsContext.js'
+} from './state-devtools-context.js'
 import {
   useStateInspectorValue,
   type StateInspectorEntry,

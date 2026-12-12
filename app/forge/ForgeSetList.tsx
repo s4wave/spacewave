@@ -9,10 +9,8 @@ import {
   entitySetFailures,
   entitySetRows,
 } from '@s4wave/web/hooks/useEntitySet.js'
-import {
-  resourceStatus,
-  ViewerStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
 // ForgeSetRow is one member of a set with its decoded body.

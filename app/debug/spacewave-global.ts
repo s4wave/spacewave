@@ -1,5 +1,6 @@
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
-import { resolvePath, To } from '@s4wave/web/router/router.js'
+import { To } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
 import { getDebugContext } from '@s4wave/sdk/debug/context.js'
 
 // SpacewaveDebug provides debug commands on window.spacewave.

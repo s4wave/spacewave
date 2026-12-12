@@ -18,7 +18,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@s4wave/web/ui/tooltip.js'
-import { inputClass } from '@s4wave/web/ui/credential/CredentialProofInput.js'
+import { inputClass } from '@s4wave/web/ui/credential/credential-proof-classes.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { useEmailManagement } from '@s4wave/web/hooks/useEmailManagement.js'
 import type { EmailInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'

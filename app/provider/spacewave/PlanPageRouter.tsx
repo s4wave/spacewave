@@ -1,5 +1,5 @@
-import { useSessionIndex } from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboardingContext.js'
+import { useSessionIndex } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/spacewave-onboarding-context.js'
 import { Redirect } from '@s4wave/web/router/Redirect.js'
 import { PlanSelectionPage } from './PlanSelectionPage.js'
 import {

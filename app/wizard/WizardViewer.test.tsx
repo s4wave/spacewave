@@ -6,8 +6,8 @@ import { CanvasInitOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import { ClusterCreateOp } from '@go/github.com/s4wave/spacewave/forge/cluster/cluster.pb.js'
 import type { ObjectWizard } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { WorldErrorCode } from '@s4wave/sdk/world/world.pb.js'
-import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { keysWorld } from '@s4wave/web/test/world-query.js'
 import {
   EXPERIMENTAL_FEATURES_STORAGE_KEY,

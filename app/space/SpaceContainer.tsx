@@ -10,7 +10,11 @@ import { DebugInfo, useWatchStateRpc } from '@aptre/bldr-react'
 import { LuArrowUp } from 'react-icons/lu'
 import { PiAppStoreLogoLight } from '@s4wave/web/ui/phosphor-icons.js'
 
-import { useNavigate, useParams, useRouter } from '@s4wave/web/router/router.js'
+import {
+  useNavigate,
+  useParams,
+  useRouter,
+} from '@s4wave/web/router/router-context.js'
 import { useAppNavigation } from '@s4wave/web/sdk/app/environment.js'
 import {
   RootContext,
@@ -20,9 +24,9 @@ import {
   SpaceContext,
   SpaceContentsContext,
   useSessionIndex,
-} from '@s4wave/web/contexts/contexts.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
@@ -55,22 +59,20 @@ import { AddUserDialog } from '@s4wave/app/sobject/AddUserDialog.js'
 import { DeleteSpaceDialog } from '@s4wave/app/sobject/DeleteSpaceDialog.js'
 import { RenameSpaceDialog } from '@s4wave/app/sobject/RenameSpaceDialog.js'
 import { useBottomBarSetOpenMenu } from '@s4wave/web/frame/bottom-bar-context.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
   getSpaceDocumentTitleName,
   useDocumentTitle,
-} from '@s4wave/web/title/DocumentTitleContext.js'
+} from '@s4wave/web/title/document-title-context.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
-import { useShellTabs, useTabId } from '@s4wave/app/ShellTabContext.js'
+import { useShellTabs, useTabId } from '@s4wave/app/shell-tab-context.js'
 import { SpaceBody } from './SpaceBody.js'
 import { SpaceDetails } from './SpaceDetails.js'
 import { SpaceQuorumBanner } from './SpaceQuorumBanner.js'
-import {
-  buildObjectRoutePath,
-  SpaceTabContextProvider,
-} from './SpaceTabContext.js'
+import { SpaceTabContextProvider } from './SpaceTabContext.js'
+import { buildObjectRoutePath } from './space-tab-requests.js'
 import { SpaceMountingScreen } from './SpaceMountingScreen.js'
 import {
   spaceMountDetailFromWorld,

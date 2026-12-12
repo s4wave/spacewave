@@ -4,11 +4,10 @@ import { useLatestRef } from '@aptre/bldr-react'
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
 import { useAppNavigation } from '@s4wave/web/sdk/app/environment.js'
 import { HistoryRouter } from '@s4wave/web/router/HistoryRouter.js'
-import { resolvePath, type To } from '@s4wave/web/router/router.js'
-import {
-  StateNamespaceProvider,
-  useStateAtom,
-} from '@s4wave/web/state/index.js'
+import { type To } from '@s4wave/web/router/router.js'
+import { resolvePath } from '@s4wave/web/router/router-context.js'
+import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
+import { useStateAtom } from '@s4wave/web/state/state.js'
 import {
   TabContextProvider,
   type TabContextValue,
@@ -17,11 +16,8 @@ import { ObjectLayoutTab } from '@s4wave/sdk/layout/world/world.pb.js'
 import type { AddTabRequest } from '@s4wave/sdk/layout/layout.pb.js'
 
 import { AppRoutes } from './routes/AppRoutes.js'
-import {
-  ShellTabStateProvider,
-  useShellTabs,
-  useTabId,
-} from './ShellTabContext.js'
+import { ShellTabStateProvider } from './ShellTabContext.js'
+import { useShellTabs, useTabId } from './shell-tab-context.js'
 import { buildPathTab } from './shell-layout-tab-utils.js'
 import { getTabObjectKey } from './shell-tab.js'
 

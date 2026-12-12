@@ -13,7 +13,7 @@ import {
   LuUpload,
 } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 // UnixFSBrowserDebug renders prototype variants for the UnixFS browser

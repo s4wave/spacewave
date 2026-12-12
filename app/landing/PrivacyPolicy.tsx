@@ -1,15 +1,9 @@
 import { LuShield } from 'react-icons/lu'
 
 import policies from './customer-policies.json'
-import { formatPolicyLastUpdated, LegalPageLayout } from './LegalPageLayout.js'
+import { LegalPageLayout } from './LegalPageLayout.js'
+import { formatPolicyLastUpdated } from './policy-date.js'
 import { LegalPolicyContent } from './LegalPolicyContent.js'
-
-export const metadata = {
-  title: 'Privacy Policy - Spacewave',
-  description:
-    'How Spacewave handles encrypted content, account and billing records, service providers, retention, deletion, and privacy requests.',
-  canonicalPath: '/privacy',
-}
 
 // PrivacyPolicy renders the canonical privacy and retention account.
 export function PrivacyPolicy() {

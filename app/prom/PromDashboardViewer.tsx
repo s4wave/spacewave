@@ -6,7 +6,7 @@ import { resourceContent, resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { PromDashboard, type PromTargets } from '@s4wave/sdk/prom/prom.js'
 import { Dashboard, type Panel } from '@s4wave/sdk/prom/prom.pb.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import {
   useHeldTypedHandle,
@@ -14,15 +14,13 @@ import {
 } from '@s4wave/web/hooks/useWatchTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { localNavigation } from '@s4wave/web/router/HistoryRouter.js'
-import { useNavigate, usePath } from '@s4wave/web/router/router.js'
+import { localNavigation } from '@s4wave/web/router/history-router-context.js'
+import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { EmptyState } from '@s4wave/web/ui/EmptyState.js'
-import {
-  ViewerStatus,
-  resourceStatus,
-} from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 
 import { AlarmStrip } from '@s4wave/app/alarm/AlarmStrip.js'

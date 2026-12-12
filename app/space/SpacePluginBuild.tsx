@@ -5,10 +5,8 @@ import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import type { Space } from '@s4wave/sdk/space/space.js'
 import { watchTask } from '@s4wave/sdk/forge/task.js'
 import { State } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
-import {
-  SpaceContainerContext,
-  type SpaceContainerContextValue,
-} from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { type SpaceContainerContextValue } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { Input } from '@s4wave/web/ui/input.js'

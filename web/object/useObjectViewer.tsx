@@ -1,20 +1,20 @@
 import { useMemo, useCallback, useEffect, useState } from 'react'
 import type React from 'react'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { ObjectInfo } from './object.pb.js'
 import { useObjectViewerSetup } from './useObjectViewerSetup.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state'
+import { useStateAtom, useStateNamespace } from '@s4wave/web/state/state.js'
 import {
   useAllViewers,
   getViewersForType,
-} from '@s4wave/web/hooks/useViewerRegistry.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
-import { useDocumentTitle } from '@s4wave/web/title/DocumentTitleContext.js'
+} from '@s4wave/web/hooks/viewer-registry.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { useDocumentTitle } from '@s4wave/web/title/document-title-context.js'
 import { useDocumentTitleFocus } from '@s4wave/web/title/DocumentTitleFocusContext.js'
 import type { ObjectViewerComponent } from './object.js'
 import type { ObjectViewerContextValue } from './ObjectViewerContext.js'
@@ -26,10 +26,10 @@ import {
   useBottomBarSetOpenMenu,
 } from '@s4wave/web/frame/bottom-bar-context.js'
 import type { BottomBarContextMenuItem } from '@s4wave/web/frame/bottom-bar-context.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
 import { createSpaceObjectNavigationActions } from '@s4wave/web/space/space-object-navigation-actions.js'
-import { useTabContext } from './TabContext.js'
+import { useTabContext } from './tab-context.js'
 import {
   hasObjectViewerSwitchOwner,
   switchObjectAtViewerPosition,

@@ -2,7 +2,7 @@ import { LuLock } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { authInputClassName } from './auth-flow-shared.js'
+import { authInputClassName } from './auth-flow-utils.js'
 
 export interface OptionalPinLockProps {
   pin: string

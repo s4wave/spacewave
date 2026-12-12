@@ -10,7 +10,7 @@ import {
 } from '@s4wave/core/provider/spacewave/launcher/launcher.pb.js'
 import { LauncherServiceName } from '@s4wave/core/provider/spacewave/launcher/launcher_srpc.pb.js'
 import { asyncValues } from '@s4wave/web/test/async-values.js'
-import type { toast } from '@s4wave/web/ui/toaster.js'
+import type { toast } from '@s4wave/web/ui/toast.js'
 
 const mocks = vi.hoisted(() => ({
   buildWebViewHostOpenStream: vi.fn(() => vi.fn()),

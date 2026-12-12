@@ -1,5 +1,6 @@
 import { createContext, useState } from 'react'
-import { useStateAtom, type StateNamespace } from '@s4wave/web/state/persist.js'
+import { type StateNamespace } from '@s4wave/web/state/persist.js'
+import { useStateAtom } from '@s4wave/web/state/persist-store.js'
 import { ListItem } from './ListItem.js'
 
 export type SortDirection = 'asc' | 'desc'

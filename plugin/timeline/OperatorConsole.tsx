@@ -16,6 +16,7 @@ import type { SmpteTimebase } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 
+import { PRIMARY_SETTLE_MS } from './operator-console-constants.js'
 import type { PlayheadClock } from './playhead-clock.js'
 import { formatTimebase, formatTimecode } from './smpte.js'
 import { nextStop, segmentAt, type TimelineModel } from './timeline-model.js'
@@ -28,12 +29,6 @@ import {
   type RunTone,
   type TransportPress,
 } from './timeline-run.js'
-
-// PRIMARY_SETTLE_MS is how long the primary button ignores taps after its
-// action changes. A double tap on GO, or a tap that lands as the run reaches a
-// gate, would otherwise press the action that replaced the one the operator
-// aimed at: HOLD after GO, or RELEASE GATE after HOLD.
-export const PRIMARY_SETTLE_MS = 500
 
 // ConsolePress is how the console draws one transport press.
 interface ConsolePress {

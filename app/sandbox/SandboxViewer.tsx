@@ -33,7 +33,7 @@ import {
   getObjectKey,
   type ObjectViewerComponentProps,
 } from '@s4wave/web/object/object.js'
-import { useObjectName } from '@s4wave/web/object/ObjectViewerContext.js'
+import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import {
   ViewerStatus,

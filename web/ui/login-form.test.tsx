@@ -14,7 +14,7 @@ import {
   type LoginResult,
   type SignInProgressReporter,
 } from './login-form.js'
-import { slowKeyDerivationNote } from './credential/PasswordSignInProgress.js'
+import { slowKeyDerivationNote } from './credential/password-sign-in-notes.js'
 
 const mockIsDesktop = vi.hoisted(() => ({ value: false }))
 

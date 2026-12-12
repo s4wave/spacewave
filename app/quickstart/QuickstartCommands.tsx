@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 
 import { useCommand } from '@s4wave/web/command/useCommand.js'
-import { useIsTabActive } from '@s4wave/web/contexts/TabActiveContext.js'
+import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
 import type { QuickstartOption } from './options.js'
 import { useVisibleQuickstartOptions } from './useQuickstartOptions.js'

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import type { FlowgraphTrial } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 import type { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 

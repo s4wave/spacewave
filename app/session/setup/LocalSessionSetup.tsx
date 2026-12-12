@@ -14,7 +14,7 @@ import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 import { PLAN_PRICE_MONTHLY } from '@s4wave/app/provider/spacewave/pricing.js'
-import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 import {
   completeAndDismissLocalSessionOnboardingProviderChoice,
   isLocalSessionOnboardingComplete,
@@ -25,10 +25,10 @@ import {
 import type { SessionMetadata } from '@s4wave/core/session/session.pb.js'
 import type { Root } from '@s4wave/sdk/root/root.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 
 import { SetupPageLayout } from './SetupPageLayout.js'
 

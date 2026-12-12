@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { cn } from '@s4wave/web/style/utils.js'
 
-import { useKeyDispatcherState } from './KeyDispatcher.js'
+import { useKeyDispatcherState } from './key-dispatcher-context.js'
 import { Shortcut } from './Shortcut.js'
 
 /**

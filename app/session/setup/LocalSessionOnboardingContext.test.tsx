@@ -8,10 +8,8 @@ import {
   waitFor,
 } from '@testing-library/react'
 
-import {
-  useSessionOnboardingState,
-  type LocalSessionOnboardingContextValue,
-} from './LocalSessionOnboardingContext.js'
+import { type LocalSessionOnboardingContextValue } from './LocalSessionOnboardingContext.js'
+import { useSessionOnboardingState } from './local-session-onboarding-context.js'
 import {
   defaultLocalSessionOnboardingState,
   localSessionOnboardingStoreId,

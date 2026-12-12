@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 
 import { JoinSpaceDialog } from './JoinSpaceDialog.js'
 

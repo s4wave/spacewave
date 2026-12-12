@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 
-import { forgeBlockStatus, ForgeViewerShell } from './ForgeViewerShell.js'
+import { ForgeViewerShell } from './ForgeViewerShell.js'
+import { forgeBlockStatus } from './forge-block-status.js'
 
 // retry stands in for a resource's Retry.
 const retry = () => {}

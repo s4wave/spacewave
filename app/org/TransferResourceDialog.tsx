@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import { LuArrowRight, LuChevronDown } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOrgListContext } from '@s4wave/web/contexts/SpacewaveOrgListContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
 // TransferResourceDialog lets the user transfer a space between personal

@@ -3,8 +3,8 @@ import { LuKeyRound, LuTriangleAlert } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SpaceControl } from '@s4wave/sdk/space/space.pb.js'
-import { SpaceContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -19,7 +19,7 @@ import {
   SettingsCard,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 type WizardPhase =
   | 'closed'

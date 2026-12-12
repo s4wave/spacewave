@@ -34,7 +34,7 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 import {
   SessionContext,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import {
   InspectorLensTabs,
   type InspectorLens,
@@ -49,8 +49,11 @@ import {
   SettingsRow,
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import {
   ORG_DETAILS_LENS_KEY,

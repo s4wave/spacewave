@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { OptimizedLayout, Model, TabNode, IJsonModel } from '@aptre/flex-layout'
 import { LuArrowLeft, LuFile } from 'react-icons/lu'
 
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 interface ColorScheme {

@@ -5,15 +5,15 @@ import {
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
-import { RootContext } from '@s4wave/web/contexts/contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { getObjectType } from '@s4wave/sdk/world/types/types.js'
 import { formatObjectRef } from '@s4wave/sdk/world/object-ref.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import {
   useAllViewers,
   getViewersForType,
-} from '@s4wave/web/hooks/useViewerRegistry.js'
+} from '@s4wave/web/hooks/viewer-registry.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { Root } from '@s4wave/sdk/root/root.js'

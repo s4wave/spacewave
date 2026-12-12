@@ -2,11 +2,11 @@ import { LuActivity, LuListTodo, LuPlay } from 'react-icons/lu'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'

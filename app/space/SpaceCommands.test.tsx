@@ -4,8 +4,8 @@ import { render, waitFor } from '@testing-library/react'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
 import { InitObjectLayoutOp } from '@s4wave/core/space/world/ops/ops.pb.js'
 import type { SubItemsCallback } from '@s4wave/web/command/CommandContext.js'
-import { SharedObjectContext } from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SharedObjectContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
   keysWorld,
   listingWorld,

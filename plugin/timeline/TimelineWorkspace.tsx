@@ -9,7 +9,10 @@ import {
 
 import type { Timeline } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { useMediaQuery } from '@s4wave/web/hooks/useMediaQuery.js'
-import { useStateAtom, useStateNamespace } from '@s4wave/web/state/persist.js'
+import {
+  useStateAtom,
+  useStateNamespace,
+} from '@s4wave/web/state/persist-store.js'
 
 import { OperatorConsole } from './OperatorConsole.js'
 

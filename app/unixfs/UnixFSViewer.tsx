@@ -1,4 +1,4 @@
-import { usePath } from '@s4wave/web/router/router.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
 
 import { joinUnixFSDisplayPath } from '@s4wave/sdk/unixfs/path.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'

@@ -7,18 +7,11 @@ import {
   LuNotebookPen,
 } from 'react-icons/lu'
 
-import { useStaticHref } from '@s4wave/app/prerender/StaticContext.js'
+import { useStaticHref } from '@s4wave/app/prerender/static-context.js'
 
 import type { LiveDemoAppProps } from './use-case/LiveDemoApp.js'
 import { UseCaseDemo } from './use-case/UseCaseDemo.js'
 import { UseCasePage } from './use-case/UseCasePage.js'
-
-export const metadata = {
-  title: 'Spacewave Notes - Write it down. Keep it yours.',
-  description:
-    'Try a real Spacewave notebook in your browser. Notes are Markdown files in a private Space that syncs to the devices you link.',
-  canonicalPath: '/landing/notes',
-}
 
 // LandingNotes renders the Notes use-case page. liveApp mounts the demo notebook.
 export function LandingNotes({

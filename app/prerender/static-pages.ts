@@ -1,76 +1,47 @@
 import { createElement, type FC } from 'react'
+import { Landing } from '@s4wave/app/landing/Landing.js'
+import { Community } from '@s4wave/app/landing/Community.js'
+import { TermsOfService } from '@s4wave/app/landing/TermsOfService.js'
+import { PrivacyPolicy } from '@s4wave/app/landing/PrivacyPolicy.js'
+import { Pricing } from '@s4wave/app/landing/Pricing.js'
+import { DMCA } from '@s4wave/app/landing/DMCA.js'
+import { Licenses } from '@s4wave/app/landing/Licenses.js'
+import { DownloadPage } from '@s4wave/app/download/DownloadPage.js'
 import {
-  Landing,
-  metadata as landingMetadata,
-} from '@s4wave/app/landing/Landing.js'
+  downloadCliMetadata,
+  downloadMetadata,
+} from '@s4wave/app/download/download-metadata.js'
+import { LandingDrive } from '@s4wave/app/landing/LandingDrive.js'
+import { LandingChat } from '@s4wave/app/landing/LandingChat.js'
+import { LandingDevices } from '@s4wave/app/landing/LandingDevices.js'
+import { LandingPlugins } from '@s4wave/app/landing/LandingPlugins.js'
+import { LandingNotes } from '@s4wave/app/landing/LandingNotes.js'
+import { LandingCli } from '@s4wave/app/landing/LandingCli.js'
+import { LandingHydra } from '@s4wave/app/landing/LandingHydra.js'
+import { LandingBifrost } from '@s4wave/app/landing/LandingBifrost.js'
+import { LandingControllerbus } from '@s4wave/app/landing/LandingControllerbus.js'
 import {
-  Community,
-  metadata as communityMetadata,
-} from '@s4wave/app/landing/Community.js'
-import {
-  TermsOfService,
-  metadata as tosMetadata,
-} from '@s4wave/app/landing/TermsOfService.js'
-import {
-  PrivacyPolicy,
-  metadata as privacyMetadata,
-} from '@s4wave/app/landing/PrivacyPolicy.js'
-import {
-  Pricing,
-  metadata as pricingMetadata,
-} from '@s4wave/app/landing/Pricing.js'
-import { DMCA, metadata as dmcaMetadata } from '@s4wave/app/landing/DMCA.js'
-import {
-  Licenses,
-  metadata as licensesMetadata,
-} from '@s4wave/app/landing/Licenses.js'
-import {
-  DownloadPage,
-  cliMetadata as downloadCliMetadata,
-  metadata as downloadMetadata,
-} from '@s4wave/app/download/DownloadPage.js'
-import {
-  LandingDrive,
-  metadata as driveMetadata,
-} from '@s4wave/app/landing/LandingDrive.js'
-import {
-  LandingChat,
-  metadata as chatMetadata,
-} from '@s4wave/app/landing/LandingChat.js'
-import {
-  LandingDevices,
-  metadata as devicesMetadata,
-} from '@s4wave/app/landing/LandingDevices.js'
-import {
-  LandingPlugins,
-  metadata as pluginsMetadata,
-} from '@s4wave/app/landing/LandingPlugins.js'
-import {
-  LandingNotes,
-  metadata as notesMetadata,
-} from '@s4wave/app/landing/LandingNotes.js'
-import {
-  LandingCli,
-  metadata as cliMetadata,
-} from '@s4wave/app/landing/LandingCli.js'
-import {
-  LandingHydra,
-  metadata as hydraMetadata,
-} from '@s4wave/app/landing/LandingHydra.js'
-import {
-  LandingBifrost,
-  metadata as bifrostMetadata,
-} from '@s4wave/app/landing/LandingBifrost.js'
-import {
-  LandingControllerbus,
-  metadata as controllerbusMetadata,
-} from '@s4wave/app/landing/LandingControllerbus.js'
+  bifrostMetadata,
+  chatMetadata,
+  cliMetadata,
+  communityMetadata,
+  controllerbusMetadata,
+  devicesMetadata,
+  dmcaMetadata,
+  driveMetadata,
+  hydraMetadata,
+  landingMetadata,
+  licensesMetadata,
+  notesMetadata,
+  pluginsMetadata,
+  pricingMetadata,
+  privacyMetadata,
+  tosMetadata,
+} from '@s4wave/app/landing/landing-metadata.js'
 import { PUBLIC_QUICKSTART_OPTIONS } from '@s4wave/app/quickstart/options.js'
 import type { QuickstartOption } from '@s4wave/app/quickstart/options.js'
-import {
-  QuickstartLoading,
-  buildQuickstartMetadata,
-} from '@s4wave/app/quickstart/QuickstartLoading.js'
+import { QuickstartLoading } from '@s4wave/app/quickstart/QuickstartLoading.js'
+import { buildQuickstartMetadata } from '@s4wave/app/quickstart/quickstart-metadata.js'
 import type { PageMetadata } from './metadata.js'
 
 // StaticRoute is one prerendered public page: path, component, and SEO

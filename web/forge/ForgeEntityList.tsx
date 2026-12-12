@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 

@@ -6,12 +6,12 @@ import {
   type RegisterCleanup,
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
-import { useParams } from '@s4wave/web/router/router.js'
+import { toast } from '@s4wave/web/ui/toast.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import {
   SessionContext,
   useSessionNavigate,
-} from '@s4wave/web/contexts/contexts.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 
 import { SetupPageLayout } from '@s4wave/app/session/setup/SetupPageLayout.js'

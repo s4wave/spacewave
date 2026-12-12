@@ -3,7 +3,7 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import type { Root } from '@s4wave/sdk/root/root.js'
 import type { SpacewaveProvider } from '@s4wave/sdk/provider/spacewave/spacewave.js'
 
-import { withSpacewaveProvider } from '@s4wave/app/provider/spacewave/auth-flow-shared.js'
+import { withSpacewaveProvider } from '@s4wave/app/provider/spacewave/auth-flow-utils.js'
 import {
   addAuthenticationPrfInputs,
   getCredentialPrfOutput,

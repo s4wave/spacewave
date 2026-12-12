@@ -2,14 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { render, waitFor } from '@testing-library/react'
 
+import { Turnstile, type TurnstileInstance } from './turnstile.js'
 import {
-  Turnstile,
   TURNSTILE_PROD_SITE_KEY,
   TURNSTILE_TEST_SITE_KEY,
   TURNSTILE_TEST_TOKEN,
   isTurnstileBypassed,
-  type TurnstileInstance,
-} from './turnstile.js'
+} from './turnstile-constants.js'
 
 describe('turnstile', () => {
   it('does not bypass the production key', () => {

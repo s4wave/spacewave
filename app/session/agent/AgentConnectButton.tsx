@@ -4,7 +4,7 @@ import { LuBot } from 'react-icons/lu'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { PairingStatus } from '@s4wave/sdk/session/session.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import {
@@ -12,7 +12,7 @@ import {
   useBottomBarSetOpenMenu,
 } from '@s4wave/web/frame/bottom-bar-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
-import { usePath } from '@s4wave/web/router/router.js'
+import { usePath } from '@s4wave/web/router/router-context.js'
 import {
   Popover,
   PopoverTrigger,

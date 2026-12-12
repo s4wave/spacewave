@@ -3,12 +3,12 @@ import { page, userEvent } from 'vitest/browser'
 import { cleanup, render } from 'vitest-browser-react'
 
 import { getAppPath } from '@s4wave/web/router/app-path.js'
-import { useNavigate, usePath } from '@s4wave/web/router/router.js'
+import { useNavigate, usePath } from '@s4wave/web/router/router-context.js'
 
 import { resetBrowserShellTabsStoreForTests } from './BrowserShellTabsStore.js'
 import type { ShellDocumentEntry } from './ShellDocumentEntry.js'
 import { ShellTabStrip } from './ShellFlexLayout.js'
-import { useTabId } from './ShellTabContext.js'
+import { useTabId } from './shell-tab-context.js'
 import { readShellTabsSnapshot, seedShellTabs } from './ShellTabTestHarness.js'
 
 // Keep account startup outside this shell test while using the real tab store,

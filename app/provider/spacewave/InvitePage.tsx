@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SessionContext } from '@s4wave/web/contexts/contexts.js'
-import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/SpacewaveOnboardingContext.js'
+import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { SpacewaveOnboardingContext } from '@s4wave/web/contexts/spacewave-onboarding-context.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { Redirect } from '@s4wave/web/router/Redirect.js'
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 
 import { PageWrapper } from './CloudConfirmationPage.js'

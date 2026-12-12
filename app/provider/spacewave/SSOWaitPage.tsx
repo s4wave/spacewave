@@ -13,18 +13,20 @@ import {
   getAuthReturnPath,
 } from '@s4wave/app/auth/handoff-state.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
-import { useNavigate, useParams } from '@s4wave/web/router/router.js'
+import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 
 import {
   AuthPrimaryActionButton,
   AuthSecondaryActionButton,
+  ProviderIcon,
+} from './auth-flow-shared.js'
+import {
   getErrorMessage,
   getProviderLabel,
   loginWithEntityPem,
-  ProviderIcon,
   withSpacewaveProvider,
-} from './auth-flow-shared.js'
+} from './auth-flow-utils.js'
 import { bytesToBase64, unwrapPemWithPin } from './keypair-utils.js'
 import {
   consumeSSOStartIntent,

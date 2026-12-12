@@ -2,10 +2,10 @@ import { useCallback } from 'react'
 import { LuArrowRight, LuCloud, LuHardDrive } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
-import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/LocalSessionOnboardingContext.js'
+import { useLocalSessionOnboardingContext } from '@s4wave/app/session/setup/local-session-onboarding-context.js'
 
 // ProviderSetup renders the provider choice step of the setup wizard.
 // Users select between Spacewave Cloud (paid, multi-device) and Local Only (free, browser-only).

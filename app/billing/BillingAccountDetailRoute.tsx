@@ -1,4 +1,4 @@
-import { useParams } from '@s4wave/web/router/router.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { SessionFrame } from '@s4wave/app/session/SessionFrame.js'
 
 import { BillingStateProvider } from './BillingStateProvider.js'

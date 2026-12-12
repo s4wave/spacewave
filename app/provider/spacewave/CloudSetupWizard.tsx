@@ -15,10 +15,8 @@ import {
 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
-import {
-  CredentialProofInput,
-  inputClass,
-} from '@s4wave/web/ui/credential/CredentialProofInput.js'
+import { CredentialProofInput } from '@s4wave/web/ui/credential/CredentialProofInput.js'
+import { inputClass } from '@s4wave/web/ui/credential/credential-proof-classes.js'
 import { useCredentialProof } from '@s4wave/web/ui/credential/useCredentialProof.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { RadioOption } from '@s4wave/web/ui/RadioOption.js'

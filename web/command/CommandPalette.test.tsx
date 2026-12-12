@@ -16,7 +16,8 @@ import {
 import type { CommandState } from '@s4wave/sdk/command/registry/registry.pb.js'
 
 import { formatKeyCombo } from './key-combo.js'
-import { CommandPalette, formatKeybindingHint } from './CommandPalette.js'
+import { CommandPalette } from './CommandPalette.js'
+import { formatKeybindingHint } from './command-palette-utils.js'
 import { createSubItemQueryId } from './sub-item-navigation.js'
 
 if (typeof document === 'undefined') {

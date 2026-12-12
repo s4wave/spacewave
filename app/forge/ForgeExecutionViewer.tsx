@@ -5,16 +5,15 @@ import {
   Execution,
   State,
 } from '@go/github.com/s4wave/spacewave/forge/execution/execution.pb.js'
-import type { Waiting } from '@go/github.com/s4wave/spacewave/forge/target/target.pb.js'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import {
-  forgeBlockStatus,
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
+import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
@@ -28,26 +27,7 @@ const execStateLabels: Record<number, string> = {
   [State.ExecutionState_COMPLETE]: 'COMPLETE',
 }
 
-// waitingText says what blocks the Execution, in the words spacewave forge
-// prints, or null when nothing does.
-export function waitingText(waiting: Waiting | undefined): string | null {
-  const reason = waiting?.reason
-  switch (reason?.case) {
-    case 'pluginId':
-      return `Waiting for plugin ${reason.value} to load`
-    case 'capacity': {
-      const count = reason.value.request?.cards?.count ?? 0
-      const what =
-        count === 1
-          ? 'a graphics card'
-          : count > 1
-            ? `${count} graphics cards`
-            : 'CPU and memory'
-      return `Waiting for ${what} on ${reason.value.workerObjectKey ?? ''}`
-    }
-  }
-  return null
-}
+import { waitingText } from './forge-execution-waiting.js'
 
 // logLevelColor returns a text color class for a log level.
 function logLevelColor(level: string): string {

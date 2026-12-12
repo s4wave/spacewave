@@ -20,11 +20,11 @@ import {
   V86WizardConfig_Source,
 } from '@s4wave/sdk/vm/v86-wizard.pb.js'
 import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
 import { markQuickstartStartupBoundary } from '../quickstart/startup-boundary.js'
 import {

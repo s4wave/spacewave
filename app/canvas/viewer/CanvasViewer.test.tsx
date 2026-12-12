@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { readOnlyMessage } from './CanvasView.js'
+import { readOnlyMessage } from './canvas-view-state.js'
 import { isCanvasInsertableObject } from './object-picker.js'
 
 // CanvasProto is the slice of the canvas watch's message the viewer reads.

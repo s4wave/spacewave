@@ -1,14 +1,8 @@
-import { useStateAtom } from '@s4wave/web/state/index.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { SettingsRow } from '@s4wave/web/ui/SettingsSection.js'
 import { LuEye, LuEyeOff } from 'react-icons/lu'
 
-// useShowTechnicalDetails reads and sets the app-wide technical details
-// choice: whether settings show peer IDs, transport errors and protocol terms
-// beside their plain wording.
-export function useShowTechnicalDetails(): [boolean, (show: boolean) => void] {
-  return useStateAtom<boolean>(null, 'showTechnicalDetails', false)
-}
+import { useShowTechnicalDetails } from './useShowTechnicalDetails.js'
 
 // TechnicalDetailsRow is the one control of the technical details choice on a
 // settings page. Each section reads the choice and shows its own details in

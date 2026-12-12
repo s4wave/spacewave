@@ -23,9 +23,11 @@ import { cn } from '@s4wave/web/style/utils.js'
 import {
   type SessionSyncStatusView,
   type SessionSyncSummary,
+} from './SessionSyncStatusContext.js'
+import {
   useSessionSyncStatus,
   useSessionSyncSummary,
-} from './SessionSyncStatusContext.js'
+} from './session-sync-status-context.js'
 
 const menuId = 'session-sync-status'
 

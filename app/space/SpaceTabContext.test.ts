@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createObjectLayoutAddTabRequest } from '@s4wave/sdk/layout/world/object-layout.js'
 import { ObjectLayoutTab } from '@s4wave/sdk/layout/world/world.pb.js'
 
-import { spaceAddTabRequest } from './SpaceTabContext.js'
+import { spaceAddTabRequest } from './space-tab-requests.js'
 
 // tabPath reads the path of the object layout tab a request adds.
 function tabPath(data: Uint8Array | undefined): string {

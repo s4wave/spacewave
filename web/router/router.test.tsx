@@ -1,16 +1,14 @@
 import { useEffect } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, renderHook, cleanup } from '@testing-library/react'
+import { Router, Route, Routes } from './router.js'
 import {
-  Router,
-  Route,
-  Routes,
   useRouter,
   useParams,
   usePath,
   useNavigate,
   resolvePath,
-} from './router.js'
+} from './router-context.js'
 
 describe('Router', () => {
   describe('resolvePath', () => {

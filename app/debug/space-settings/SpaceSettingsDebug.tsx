@@ -29,8 +29,8 @@ import {
   SharedObjectContext,
   SpaceContentsContext,
   SpaceContext,
-} from '@s4wave/web/contexts/contexts.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+} from '@s4wave/web/contexts/resource-contexts.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 
 const spaceId = '01m94pz0space0000000000000'
 const selfPeer = '12D3KooWSelfAAAAAAAAAAAAswAPozWD'

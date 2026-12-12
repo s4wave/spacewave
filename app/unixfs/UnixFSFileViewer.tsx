@@ -22,12 +22,12 @@ import {
 } from '@s4wave/web/hooks/useUnixFSHandle.js'
 import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import { getUnixFSFileInfoKind } from '@s4wave/sdk/unixfs/file-kind.js'
-import { useNavigate } from '@s4wave/web/router/router.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { useNavigate } from '@s4wave/web/router/router-context.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import {
   localNavigation,
   useHistory,
-} from '@s4wave/web/router/HistoryRouter.js'
+} from '@s4wave/web/router/history-router-context.js'
 import { Toolbar } from '@s4wave/web/editors/file-browser/Toolbar.js'
 import {
   ViewerFloat,

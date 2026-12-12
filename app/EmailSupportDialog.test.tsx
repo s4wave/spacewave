@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { EmailSupportDialog, SUPPORT_EMAIL } from './EmailSupportDialog.js'
+import { EmailSupportDialog } from './EmailSupportDialog.js'
+import { SUPPORT_EMAIL } from './support-email.js'
 
 describe('EmailSupportDialog', () => {
   afterEach(() => {

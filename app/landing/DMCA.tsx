@@ -1,13 +1,6 @@
 import { LuShield } from 'react-icons/lu'
 import { LegalPageLayout } from './LegalPageLayout.js'
 
-export const metadata = {
-  title: 'DMCA Policy - Spacewave',
-  description:
-    'Find Spacewave DMCA policy details, designated agent contact information, takedown notice requirements, and counter-notification steps.',
-  canonicalPath: '/dmca',
-}
-
 // DMCA renders the DMCA compliance page.
 export function DMCA() {
   return (

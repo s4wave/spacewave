@@ -15,13 +15,6 @@ import {
 import { ExternalLink } from './ExternalLink.js'
 import { LegalPageLayout } from './LegalPageLayout.js'
 
-export const metadata = {
-  title: 'Open Source Licenses - Spacewave',
-  description:
-    'Review the third-party open source software licenses, package notices, SPDX identifiers, and dependency attributions used by Spacewave.',
-  canonicalPath: '/licenses',
-}
-
 function getLicenseEntryKey(entry: AnnotatedLicenseEntry): string {
   return `${entry.name}:${entry.version}:${entry.spdx}:${entry.source}:${entry.repo ?? 'local'}`
 }

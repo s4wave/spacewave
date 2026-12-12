@@ -13,14 +13,12 @@ import {
   useMediaQuery,
 } from '@s4wave/web/hooks/useMediaQuery.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import { useStateNamespace } from '@s4wave/web/state/persist.js'
 import {
   List,
   ListItem,
   ListSortFn,
   RenderHeaderProps,
   RowComponentProps,
-  useListState,
   type ListStateHandle,
 } from '@s4wave/web/ui/list'
 import type { AppDragEnvelope } from '@s4wave/web/dnd/app-drag.js'
@@ -124,16 +122,6 @@ function buildSortFn(
       data: entry,
     }))
   }
-}
-
-// useFileListState keeps a FileList's selection and sort in the file browser
-// state namespace, sorted by name to start.
-export function useFileListState(): ListStateHandle {
-  const namespace = useStateNamespace(['file-browser'])
-  return useListState(namespace, 'fileList', {
-    sortKey: 'name',
-    sortDirection: 'asc',
-  })
 }
 
 // FileList renders a file browser list with column headers.

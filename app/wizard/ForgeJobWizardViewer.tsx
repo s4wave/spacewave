@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { LuBriefcase } from 'react-icons/lu'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
-import { toast } from '@s4wave/web/ui/toaster.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 import { ForgeJobCreateOp } from '@s4wave/core/forge/job/job.pb.js'
 import { buildForgeObjectKey } from '../space/create-op-builders.js'
 
@@ -14,8 +14,6 @@ import { WizardLoading } from './WizardLoading.js'
 
 // forgeJobSteps names the job wizard's steps.
 const forgeJobSteps = ['Cluster and tasks', 'Name'] as const
-
-export const ForgeJobWizardTypeID = 'wizard/forge/job'
 
 // ForgeJobWizardViewer is a custom wizard viewer for creating Forge Jobs.
 // Step 0: config editor (cluster + tasks). Step 1: job name. Finalize creates the job.
