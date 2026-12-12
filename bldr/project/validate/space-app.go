@@ -68,9 +68,20 @@ func ValidateSpaceApp(fsys fs.FS, manifestID string) (*bldr_plugin_compiler_js.C
 		v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "The folder is missing view.tsx. Add view.tsx to draw the app's view.")
 	}
 
-	// Refuse root build configs, lifecycle scripts, and unpinned dependencies.
+	// Refuse root build configs, stray bun.lock without package.json, lifecycle scripts, and unpinned deps.
 	if err := v.checkRootFiles(fsys); err != nil {
 		return nil, nil, err
+	}
+	hasPkg, err := fileExists(fsys, "package.json")
+	if err != nil {
+		return nil, nil, err
+	}
+	hasLock, err := fileExists(fsys, "bun.lock")
+	if err != nil {
+		return nil, nil, err
+	}
+	if hasLock && !hasPkg {
+		v.refuse(RefusalKind_REFUSAL_KIND_CONFIG, "The folder has bun.lock without package.json. Add package.json or remove bun.lock.")
 	}
 	if err := v.checkPackage(fsys); err != nil {
 		return nil, nil, err

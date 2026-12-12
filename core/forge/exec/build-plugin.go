@@ -459,22 +459,27 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 		}
 		defer dependencies.Discard()
 
-		// Fetch verified npm tarballs only when the folder supplies a non-empty bun.lock.
-		lock, err := fs.ReadFile(fsys, "bun.lock")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if len(lock) != 0 {
-			client := h.httpClient
-			if client == nil {
-				client = http.DefaultClient
-			}
-			fetcher, err := bunlock.NewFetcher(client, "https://registry.npmjs.org", 64<<20)
-			if err != nil {
+		// Fetch verified npm tarballs only when both package.json and a non-empty bun.lock are present.
+		if _, statErr := fs.Stat(fsys, "package.json"); statErr == nil {
+			lock, err := fs.ReadFile(fsys, "bun.lock")
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
-			if _, err := fetcher.Fetch(ctx, lock, dependencies); err != nil {
-				return err
+			if len(lock) > 16<<20 {
+				return errors.New("bun.lock exceeds 16 MiB size limit")
+			}
+			if len(lock) != 0 {
+				client := h.httpClient
+				if client == nil {
+					client = http.DefaultClient
+				}
+				fetcher, err := bunlock.NewFetcher(client, "https://registry.npmjs.org", 64<<20)
+				if err != nil {
+					return err
+				}
+				if _, err := fetcher.Fetch(ctx, lock, dependencies); err != nil {
+					return err
+				}
 			}
 		}
 		if err := dependencies.Commit(ctx); err != nil {

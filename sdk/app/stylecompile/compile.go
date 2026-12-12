@@ -12,9 +12,10 @@ import (
 	"embed"
 	"encoding/hex"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/aperturerobotics/fastjson"
 	quickjs "github.com/aperturerobotics/go-quickjs-wasi-reactor/wazero-quickjs"
@@ -23,13 +24,22 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
+const (
+	// maxCandidates bounds the number of unique candidate tokens compiled per build.
+	maxCandidates = 16384
+	// maxWasmMemoryPages caps QuickJS linear memory at 128 MiB (2048 * 64 KiB).
+	maxWasmMemoryPages = 2048
+	// compileTimeout bounds one stylesheet compile in QuickJS.
+	compileTimeout = 10 * time.Second
+)
+
 //go:embed compiler.mjs meta.json
 var compilerFS embed.FS
 
 // compilerMeta describes the embedded Tailwind compiler version and theme digest.
 type compilerMeta struct {
-	CompilerVersion string `json:"compilerVersion"`
-	ThemeDigest     string `json:"themeDigest"`
+	CompilerVersion string
+	ThemeDigest     string
 }
 
 var (
@@ -101,17 +111,61 @@ func ScopeAttrForManifest(manifestID string) string {
 	return "data-sw-app-" + hex.EncodeToString(sum[:6])
 }
 
-// ExtractCandidates splits view source bytes into unique candidate class tokens.
+// isValidScopeAttr checks that scopeAttr matches ^data-[a-z0-9-]+$ so it
+// cannot break out of @scope ([scopeAttr]).
+func isValidScopeAttr(scopeAttr string) bool {
+	if !strings.HasPrefix(scopeAttr, "data-") || len(scopeAttr) <= len("data-") {
+		return false
+	}
+	for i := len("data-"); i < len(scopeAttr); i++ {
+		c := scopeAttr[i]
+		isLower := c >= 'a' && c <= 'z'
+		isDigit := c >= '0' && c <= '9'
+		if !isLower && !isDigit && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// ExtractCandidates splits view source bytes into unique candidate class tokens,
+// preserving balanced [...] and (...) groups for Tailwind v4 CSS variable
+// shorthands and arbitrary CSS functions.
 func ExtractCandidates(sources ...[]byte) []string {
-	// Tokenize on whitespace, quotes, JSX delimiters, and punctuation.
+	// Scan each source with bracket/paren nesting awareness up to maxCandidates.
 	seen := make(map[string]struct{})
 	for _, src := range sources {
 		start := -1
+		bracketDepth := 0
+		parenDepth := 0
 		for i, b := range src {
-			if isTokenSeparator(b) {
+			if b == '[' {
+				if start < 0 {
+					start = i
+				}
+				bracketDepth++
+				continue
+			}
+			if b == ']' && bracketDepth > 0 {
+				bracketDepth--
+				continue
+			}
+			if b == '(' && start >= 0 {
+				parenDepth++
+				continue
+			}
+			if b == ')' && parenDepth > 0 {
+				parenDepth--
+				continue
+			}
+			if isTokenSeparator(b, bracketDepth, parenDepth) {
 				if start >= 0 {
-					seen[string(src[start:i])] = struct{}{}
+					if len(seen) < maxCandidates {
+						seen[string(src[start:i])] = struct{}{}
+					}
 					start = -1
+					bracketDepth = 0
+					parenDepth = 0
 				}
 				continue
 			}
@@ -119,7 +173,7 @@ func ExtractCandidates(sources ...[]byte) []string {
 				start = i
 			}
 		}
-		if start >= 0 {
+		if start >= 0 && len(seen) < maxCandidates {
 			seen[string(src[start:])] = struct{}{}
 		}
 	}
@@ -133,71 +187,123 @@ func ExtractCandidates(sources ...[]byte) []string {
 	return out
 }
 
-// isTokenSeparator reports whether b separates candidate class tokens.
-func isTokenSeparator(b byte) bool {
+// isTokenSeparator reports whether b terminates a candidate token given current
+// bracket and parenthesis nesting depth.
+func isTokenSeparator(b byte, bracketDepth, parenDepth int) bool {
 	switch b {
-	case ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>', '{', '}', '(', ')', '=', ';', ',':
+	case ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>', '{', '}', '=', ';':
 		return true
+	case '(', ')', ',':
+		return bracketDepth == 0 && parenDepth == 0
 	default:
 		return false
 	}
 }
 
+// AppendJSONString appends s as a valid RFC 8259 JSON string literal to dst.
+func AppendJSONString(dst []byte, s string) []byte {
+	// Quote and escape control bytes, quotes, backslashes, and invalid UTF-8.
+	dst = append(dst, '"')
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			switch b {
+			case '"':
+				dst = append(dst, '\\', '"')
+			case '\\':
+				dst = append(dst, '\\', '\\')
+			case '\b':
+				dst = append(dst, '\\', 'b')
+			case '\f':
+				dst = append(dst, '\\', 'f')
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			default:
+				if b < 0x20 {
+					const hexChars = "0123456789abcdef"
+					dst = append(dst, '\\', 'u', '0', '0', hexChars[b>>4], hexChars[b&0x0f])
+				} else {
+					dst = append(dst, b)
+				}
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			dst = append(dst, `\ufffd`...)
+		} else {
+			dst = append(dst, s[i:i+size]...)
+		}
+		i += size
+	}
+	return append(dst, '"')
+}
+
 // Compile runs the embedded Tailwind compiler in wazero-quickjs over candidates
 // and returns the scoped CSS text wrapped in @scope ([scopeAttr]).
 func Compile(ctx context.Context, scopeAttr string, candidates []string) (string, error) {
-	// Validate scopeAttr and create an isolated wazero runtime sharing the compiled cache.
-	if !strings.HasPrefix(scopeAttr, "data-") {
-		return "", errors.Errorf("style scope attribute %q must start with data-", scopeAttr)
+	// Validate scopeAttr and create a bounded wazero runtime sharing the compiled cache.
+	if !isValidScopeAttr(scopeAttr) {
+		return "", errors.Errorf("style scope attribute %q must match ^data-[a-z0-9-]+$", scopeAttr)
 	}
-	r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().WithCompilationCache(loadCache()).WithCloseOnContextDone(true))
+	compileCtx, cancel := context.WithTimeout(ctx, compileTimeout)
+	defer cancel()
+	r := wazero.NewRuntimeWithConfig(compileCtx, wazero.NewRuntimeConfig().
+		WithCompilationCache(loadCache()).
+		WithMemoryLimitPages(maxWasmMemoryPages).
+		WithCloseOnContextDone(true))
 	defer func() {
-		_ = r.Close(ctx)
+		_ = r.Close(context.Background())
 	}()
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, r); err != nil {
+	if _, err := wasi_snapshot_preview1.Instantiate(compileCtx, r); err != nil {
 		return "", errors.Wrap(err, "instantiate wasi")
 	}
-	mod, err := quickjs.CompileQuickJS(ctx, r)
+	mod, err := quickjs.CompileQuickJS(compileCtx, r)
 	if err != nil {
 		return "", errors.Wrap(err, "compile quickjs module")
 	}
 
-	// Encode the compile request onto stdin and capture stdout and stderr.
-	var reqBuf bytes.Buffer
-	reqBuf.WriteString(`{"scopeAttr":`)
-	reqBuf.WriteString(strconv.Quote(scopeAttr))
-	reqBuf.WriteString(`,"candidates":[`)
+	// Encode the compile request as strict RFC 8259 JSON onto stdin.
+	reqBytes := make([]byte, 0, 128+len(candidates)*16)
+	reqBytes = append(reqBytes, `{"scopeAttr":`...)
+	reqBytes = AppendJSONString(reqBytes, scopeAttr)
+	reqBytes = append(reqBytes, `,"candidates":[`...)
 	for i, c := range candidates {
 		if i > 0 {
-			reqBuf.WriteByte(',')
+			reqBytes = append(reqBytes, ',')
 		}
-		reqBuf.WriteString(strconv.Quote(c))
+		reqBytes = AppendJSONString(reqBytes, c)
 	}
-	reqBuf.WriteString(`]}`)
+	reqBytes = append(reqBytes, `]}`...)
 	var stdout, stderr bytes.Buffer
 	cfg := wazero.NewModuleConfig().
 		WithName("").
-		WithStdin(bytes.NewReader(reqBuf.Bytes())).
+		WithStdin(bytes.NewReader(reqBytes)).
 		WithStdout(&stdout).
 		WithStderr(&stderr).
 		WithSysNanotime().
 		WithSysWalltime()
 
 	// Instantiate QuickJS, evaluate the embedded Tailwind compiler, and drain promises.
-	qjs, err := quickjs.NewQuickJSWithModule(ctx, r, mod, cfg)
+	qjs, err := quickjs.NewQuickJSWithModule(compileCtx, r, mod, cfg)
 	if err != nil {
 		return "", errors.Wrap(err, "create quickjs instance")
 	}
 	defer func() {
-		_ = qjs.Close(ctx)
+		_ = qjs.Close(context.Background())
 	}()
-	if err := qjs.Init(ctx, []string{"qjs", "--std"}); err != nil {
+	if err := qjs.Init(compileCtx, []string{"qjs", "--std"}); err != nil {
 		return "", errors.Wrap(err, "init quickjs")
 	}
-	if err := qjs.EvalWithFilename(ctx, loadScript(), "compiler.mjs", true); err != nil {
+	if err := qjs.EvalWithFilename(compileCtx, loadScript(), "compiler.mjs", true); err != nil {
 		return "", errors.Wrapf(err, "eval style compiler: %s", strings.TrimSpace(stderr.String()))
 	}
-	if err := qjs.RunLoop(ctx); err != nil {
+	if err := qjs.RunLoop(compileCtx); err != nil {
 		return "", errors.Wrapf(err, "run style compiler: %s", strings.TrimSpace(stderr.String()))
 	}
 	if stderr.Len() != 0 && stdout.Len() == 0 {
