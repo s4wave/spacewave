@@ -190,29 +190,17 @@ const HeroButton: React.FC<HeroButtonProps> = ({ icon, children, onClick }) => (
 interface HeroFeatureProps {
   icon: React.ReactNode
   text: string
-  color?: 'primary' | 'emerald' | 'pink' | 'purple' | 'amber'
 }
 
-const HeroFeature: React.FC<HeroFeatureProps> = ({
-  icon,
-  text,
-  color = 'primary',
-}) => {
-  const colorClasses = {
-    primary: 'text-brand',
-    emerald: 'text-green-400',
-    pink: 'text-rose-400',
-    purple: 'text-blue-400',
-    amber: 'text-yellow-400',
-  } as const
-
+// HeroFeature is one line of the hero's feature list. Its icon takes the brand
+// color, as every other landing icon does. Green, yellow and red are status
+// colors, so decoration does not use them.
+const HeroFeature: React.FC<HeroFeatureProps> = ({ icon, text }) => {
   return (
     <li className="group flex items-center transition duration-300 ease-in-out select-none hover:-translate-y-0.25">
       <span
-        className={cn(
-          colorClasses[color],
-          'mr-3 transition-transform duration-300 group-hover:scale-110',
-        )}
+        aria-hidden
+        className="text-brand mr-3 transition-transform duration-300 group-hover:scale-110"
       >
         {icon}
       </span>
@@ -479,22 +467,18 @@ const HeroSection: React.FC = () => {
             <HeroFeature
               icon={<PiAppStoreLogoBold className="size-5" />}
               text="Spaces for any purpose"
-              color="emerald"
             />
             <HeroFeature
               icon={<LuMousePointer className="size-5" />}
               text="Instant live sync"
-              color="pink"
             />
             <HeroFeature
               icon={<LuShield className="size-5" />}
               text="End-to-end encrypted"
-              color="purple"
             />
             <HeroFeature
               icon={<LuGithub className="size-5" />}
               text="Open-source & extensible"
-              color="amber"
             />
           </ul>
         </div>
@@ -1017,7 +1001,7 @@ const USE_CASES = [
 
 // UseCaseCard renders a single use-case card with scroll-reveal animation.
 function UseCaseCard({
-  icon: Icon,
+  icon: CardIcon,
   highlight,
   title,
   description,
@@ -1047,7 +1031,7 @@ function UseCaseCard({
     >
       <div className="mb-4 flex items-center gap-3">
         <div className="bg-brand/8 group-hover:bg-brand/15 inset-ring-brand/14 flex size-10 shrink-0 items-center justify-center rounded-lg inset-ring transition-colors">
-          <Icon className="text-brand size-5" />
+          <CardIcon className="text-brand size-5" />
         </div>
         <span className="text-brand/70 text-metadata font-semibold tracking-widest uppercase">
           {highlight}
@@ -1339,7 +1323,7 @@ const ComparisonChart: React.FC = () => {
         <span>Partial support</span>
       </div>
       <div className="flex items-center gap-2">
-        <LuX className="size-4 text-red-400" />
+        <LuX className="text-destructive size-4" />
         <span>Not supported</span>
       </div>
     </div>
@@ -1379,7 +1363,7 @@ const ComparisonChart: React.FC = () => {
                 ) : feature.spacewave === 'partial' ? (
                   <div className="bg-partial size-5 rounded-full" />
                 ) : (
-                  <LuX className="size-5 text-red-400" />
+                  <LuX className="text-destructive size-5" />
                 )}
               </div>
               <div className="flex justify-center px-2 py-4 @md:p-4">
@@ -1388,7 +1372,7 @@ const ComparisonChart: React.FC = () => {
                 ) : feature.traditional === 'partial' ? (
                   <div className="bg-warning h-0.5 w-4 rounded-full" />
                 ) : (
-                  <LuX className="size-5 text-red-400" />
+                  <LuX className="text-destructive size-5" />
                 )}
               </div>
             </div>
