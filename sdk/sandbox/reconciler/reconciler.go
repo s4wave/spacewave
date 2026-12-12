@@ -102,6 +102,8 @@ type Reconciler struct {
 	// failedGen records the last RunGeneration that failed to start for each
 	// sandbox so unrelated World updates do not tight-loop retries.
 	failedGen map[string]uint64
+	// wakeCh wakes Run when the local Worker declaration changes.
+	wakeCh chan struct{}
 }
 
 // New constructs a Reconciler for one Forge Worker.
@@ -131,6 +133,7 @@ func New(
 		deviceKey:             deviceKey,
 		active:                make(map[string]*managedSandbox),
 		failedGen:             make(map[string]uint64),
+		wakeCh:                make(chan struct{}, 1),
 	}
 }
 
@@ -140,6 +143,18 @@ func (r *Reconciler) SetDeviceKey(deviceKey string) {
 	r.mtx.Lock()
 	r.deviceKey = deviceKey
 	r.mtx.Unlock()
+}
+
+// NotifyDeclarationChanged clears prior start-failure suppression and wakes
+// Run so sandboxes waiting on updated backend consent reconcile immediately.
+func (r *Reconciler) NotifyDeclarationChanged() {
+	r.mtx.Lock()
+	clear(r.failedGen)
+	r.mtx.Unlock()
+	select {
+	case r.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 // SetSpaceID sets the Space shared object ID used to admit Space readers to
@@ -183,11 +198,34 @@ func (r *Reconciler) Run(ctx context.Context) {
 			lastSeqno = seqno
 		}
 
-		// Block on the next World seqno advance instead of polling.
-		if _, err := r.ws.WaitSeqno(ctx, lastSeqno+1); err != nil {
+		// Block on the next World seqno advance or a Worker declaration update.
+		if !r.waitForNextPass(ctx, lastSeqno+1) {
 			return
 		}
 	}
+}
+
+// waitForNextPass blocks until the World reaches nextSeqno, a declaration
+// update arrives on wakeCh, or ctx is cancelled.
+func (r *Reconciler) waitForNextPass(ctx context.Context, nextSeqno uint64) bool {
+	// Cancel WaitSeqno early if a local Worker declaration update arrives.
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-r.wakeCh:
+			cancelWait()
+		case <-waitCtx.Done():
+		}
+	}()
+	_, err := r.ws.WaitSeqno(waitCtx, nextSeqno)
+	cancelWait()
+	<-done
+	if ctx.Err() != nil {
+		return false
+	}
+	return err == nil || errors.Is(err, context.Canceled)
 }
 
 // Close stops every active managed sandbox and tears down its virtual display.
@@ -250,7 +288,7 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 	// Dispatch the requested lifecycle transition.
 	switch desired {
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING:
-		if inst == nil && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
+		if inst == nil && !r.isHostedByOtherDevice(sb, observed) && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
 			r.startSandbox(ctx, objKey, sb)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
@@ -270,8 +308,14 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 // is requested, and commits the RUNNING or FAILED observation.
 func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox) {
 	// Select a matching host backend without ever downgrading isolation.
+	// On unpinned sandboxes in a multi-Worker Space, skip silently when this
+	// host does not offer or approve the requested backend so a capable Worker
+	// can claim it without another Worker overwriting observed_state=FAILED.
 	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
 	if err != nil {
+		if r.isUnsupportedHostBackend(sb, err) {
+			return
+		}
 		r.recordFailedGeneration(objKey, sb.GetRunGeneration())
 		r.commitObservation(
 			ctx, objKey, sb.GetRunGeneration(),
@@ -340,6 +384,34 @@ func (r *Reconciler) clearFailedGeneration(objKey string) {
 	r.mtx.Unlock()
 }
 
+// isHostedByOtherDevice reports whether sb is already observed RUNNING on a
+// different Device so other Workers in the Space do not boot a duplicate.
+func (r *Reconciler) isHostedByOtherDevice(
+	sb *s4wave_sandbox.Sandbox,
+	observed s4wave_sandbox.SandboxLifecycleState,
+) bool {
+	// Only defer when another Device is explicitly recorded as hosting the live run.
+	owner := sb.GetDeviceName()
+	self := r.currentDeviceKey()
+	return observed == s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING &&
+		owner != "" && self != "" && owner != self
+}
+
+// isUnsupportedHostBackend reports whether err indicates this host cannot run
+// sb because the requested backend is unavailable, unregistered, or denied by
+// local Worker policy, and sb is not exclusively owned by this Device.
+func (r *Reconciler) isUnsupportedHostBackend(sb *s4wave_sandbox.Sandbox, err error) bool {
+	// Report FAILED only if this Device already owns the sandbox; otherwise let
+	// a capable Worker in the Space claim it.
+	if owner := sb.GetDeviceName(); owner != "" && owner == r.currentDeviceKey() {
+		return false
+	}
+	return errors.Is(err, forge_sandbox.ErrPolicyDenied) ||
+		errors.Is(err, forge_sandbox.ErrBackendUnavailable) ||
+		errors.Is(err, forge_sandbox.ErrBackendNotFound) ||
+		errors.Is(err, forge_sandbox.ErrIsolationFloorUnmet)
+}
+
 // restoreSandbox restores a sandbox from its active checkpoint, failing closed
 // to ABI_MISMATCH when the checkpoint backend ABI differs from this host.
 func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wave_sandbox.Sandbox, existing *managedSandbox) {
@@ -354,6 +426,9 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	// Select a matching backend and invoke Restore with strict ABI checking.
 	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
 	if err != nil {
+		if r.isUnsupportedHostBackend(sb, err) {
+			return
+		}
 		r.commitObservation(
 			ctx, objKey, sb.GetRunGeneration(),
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,

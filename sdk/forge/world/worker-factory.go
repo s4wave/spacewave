@@ -420,6 +420,7 @@ func (r *forgeWorkerResource) Execute(
 				}
 				le.WithError(err).Warn("Worker runtime stop pending; retaining capacity claim")
 			}
+			reconciler.NotifyDeclarationChanged()
 		case err := <-renewErr:
 			if !errors.Is(err, ErrWorkerStopPending) {
 				return errors.Wrap(err, "renew worker claim")
