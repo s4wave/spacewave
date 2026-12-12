@@ -71,6 +71,11 @@ func (f *PluginFrontend) Fetch(stream frontend.SRPCFrontend_FetchStream) error {
 	return f.service.Fetch(stream)
 }
 
+// Invoke forwards module runner requests through the existing compiler service.
+func (f *PluginFrontend) Invoke(ctx context.Context, request *frontend.InvokeRequest) (*frontend.InvokeResponse, error) {
+	return f.service.Invoke(ctx, request)
+}
+
 // runFrontend serves the selected Session and follows accepted source roots.
 // The Forge context and the authoring Watch both cancel and join the compiler.
 func (h *buildPluginHandler) runFrontend(ctx context.Context, directory string, service *project_controller.FrontendService) error {
