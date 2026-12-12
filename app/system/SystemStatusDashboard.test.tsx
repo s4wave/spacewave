@@ -39,19 +39,22 @@ vi.mock('@s4wave/app/hooks/useSessionMetadata.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@s4wave/web/contexts/contexts.js')
-  >()),
-  useSessionIndex: () => 1,
-  useSessionNavigate: () => mocks.navigateSession,
-}))
+vi.mock(
+  '@s4wave/web/contexts/resource-contexts.js',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@s4wave/web/contexts/contexts.js')
+    >()),
+    useSessionIndex: () => 1,
+    useSessionNavigate: () => mocks.navigateSession,
+  }),
+)
 
 vi.mock('@s4wave/web/frame/bottom-bar-context.js', () => ({
   useBottomBarSetOpenMenu: () => mocks.setOpenMenu,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mocks.navigate,
 }))
 
@@ -72,7 +75,7 @@ vi.mock(
 )
 
 vi.mock(
-  '@s4wave/web/devtools/StateDevToolsContext.js',
+  '@s4wave/web/devtools/state-devtools-context.js',
   async (importOriginal) => ({
     ...(await importOriginal<
       typeof import('@s4wave/web/devtools/StateDevToolsContext.js')

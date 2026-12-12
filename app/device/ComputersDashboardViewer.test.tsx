@@ -43,7 +43,7 @@ const h = vi.hoisted<{
   ],
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
       spaceWorldResource: {},

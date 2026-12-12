@@ -122,7 +122,7 @@ vi.mock('./UnixFSFileViewer.js', () => ({
   UnixFSFileViewer: () => <div>Viewer</div>,
 }))
 
-vi.mock('@s4wave/app/session/SessionUploadManagerContext.js', () => ({
+vi.mock('@s4wave/app/session/session-upload-manager-context.js', () => ({
   useSessionUploadManager: () => ({
     addFiles: h.mockAddFiles,
   }),
@@ -138,23 +138,23 @@ vi.mock('@s4wave/web/command/useCommand.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/TabActiveContext.js', () => ({
+vi.mock('@s4wave/web/contexts/tab-active-context.js', () => ({
   useIsTabActive: () => true,
 }))
 
-vi.mock('@s4wave/web/object/TabContext.js', () => ({
+vi.mock('@s4wave/web/object/tab-context.js', () => ({
   useTabContext: () => null,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => h.mockNavigate,
 }))
 
-vi.mock('@s4wave/web/router/HistoryRouter.js', () => ({
+vi.mock('@s4wave/web/router/history-router-context.js', () => ({
   useHistory: () => null,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => ({
       spaceId: 'space-test',
@@ -163,11 +163,11 @@ vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => 1,
 }))
 
-vi.mock('../session/SessionSyncStatusContext.js', () => ({
+vi.mock('../session/session-sync-status-context.js', () => ({
   useSessionSyncStatus: () => h.mockSyncStatus,
 }))
 

@@ -70,7 +70,7 @@ const hookState = {
   useStreamingResource: vi.fn<() => HookResource>(),
 }
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => hookState.sessionResource,
   },

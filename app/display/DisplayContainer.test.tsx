@@ -85,7 +85,7 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
   useRootResource: () => h.rootResource,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => {
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => {
   function Provider({ children }: { children?: ReactNode }) {
     return <>{children}</>
   }
@@ -99,7 +99,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => {
   }
 })
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => {
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => {
   function Provider({ children }: { children?: ReactNode }) {
     return <>{children}</>
   }

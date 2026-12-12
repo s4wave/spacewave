@@ -53,13 +53,13 @@ vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: mockUseWatchStateRpc,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: mockUseParams,
   useParentPaths: mockUseParentPaths,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: mockSessionUseContext },
   SharedObjectContext: {
     Provider: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -71,7 +71,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   useSessionIndex: () => 1,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: { useContextSafe: mockOrgListUseContextSafe },
 }))
 
@@ -111,7 +111,7 @@ vi.mock('@s4wave/web/ui/ErrorState.js', () => ({
   ),
 }))
 
-vi.mock('@s4wave/app/prerender/StaticContext.js', () => ({
+vi.mock('@s4wave/app/prerender/static-context.js', () => ({
   useIsStaticMode: () => false,
   useStaticHref: () => '/dmca',
 }))
@@ -152,7 +152,7 @@ vi.mock('./dashboard/AuthConfirmDialog.js', () => ({
     ) : null,
 }))
 
-vi.mock('./SessionSelfEnrollmentStatusContext.js', () => ({
+vi.mock('./session-self-enrollment-status-context.js', () => ({
   useSessionSelfEnrollmentStatus: () => mockSelfEnrollmentStatus.value,
 }))
 

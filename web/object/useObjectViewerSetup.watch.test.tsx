@@ -55,11 +55,11 @@ vi.mock('@s4wave/sdk/world/world-query.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   RootContext: { useContext: () => h.rootResource },
 }))
 
-vi.mock('@s4wave/web/hooks/useViewerRegistry.js', () => ({
+vi.mock('@s4wave/web/hooks/viewer-registry.js', () => ({
   useAllViewers: () => [],
   getViewersForType: () => [],
 }))

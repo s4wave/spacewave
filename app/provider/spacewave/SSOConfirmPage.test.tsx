@@ -29,7 +29,7 @@ vi.mock('@aptre/bldr', () => ({
   isDesktop: true,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => mockUseParams(),
 }))
@@ -102,7 +102,7 @@ vi.mock('@s4wave/app/landing/AnimatedLogo.js', () => ({
   default: () => <div>logo</div>,
 }))
 
-vi.mock('@s4wave/app/prerender/StaticContext.js', () => ({
+vi.mock('@s4wave/app/prerender/static-context.js', () => ({
   useStaticHref: (path: string) => `#${path}`,
 }))
 

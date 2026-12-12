@@ -12,11 +12,11 @@ vi.mock('@s4wave/web/command/useCommand.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/command/CommandContext.js', () => ({
+vi.mock('@s4wave/web/command/command-context.js', () => ({
   useOpenCommand: () => mockOpenCommand,
 }))
 
-vi.mock('@s4wave/web/contexts/TabActiveContext.js', () => ({
+vi.mock('@s4wave/web/contexts/tab-active-context.js', () => ({
   useIsTabActive: () => true,
 }))
 

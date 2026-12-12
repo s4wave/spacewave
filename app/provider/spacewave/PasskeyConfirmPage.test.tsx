@@ -26,7 +26,7 @@ const mockConfirmDesktopPasskey = vi.hoisted(() => vi.fn())
 const mockLoginWithEntityKey = vi.hoisted(() => vi.fn())
 const mockWrapPemWithPin = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 

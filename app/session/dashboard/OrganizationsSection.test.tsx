@@ -26,13 +26,13 @@ const mockSessionResource = {
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: (resource: { value: unknown }) => resource.value,
 }))
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },
   useSessionNavigate: () => mockNavigateSession,
 }))
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: {
     useContextSafe: () => ({
       loading: false,
@@ -59,7 +59,7 @@ vi.mock('@s4wave/web/ui/CollapsibleSection.js', () => ({
     </section>
   ),
 }))
-vi.mock('@s4wave/web/state/persist.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: () => ['session-settings'],
   useStateAtom: (_ns: unknown, _key: string, init: boolean) =>
     [init, vi.fn()] as const,

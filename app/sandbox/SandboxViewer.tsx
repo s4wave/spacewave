@@ -26,7 +26,7 @@ import {
 } from '@s4wave/sdk/sandbox/sandbox.pb.js'
 import { SetSandboxStateOpTypeID } from '@s4wave/sdk/sandbox/sandbox_typeid.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import { LuBox } from 'react-icons/lu'
 import {

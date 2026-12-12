@@ -25,7 +25,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResource: () => clusterResource,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({ spaceWorldResource: {} }),
   },

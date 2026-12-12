@@ -5,7 +5,7 @@ import { OrgSpaceList } from './OrgSpaceList.js'
 
 const mockNavigateSession = vi.fn()
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionNavigate: () => mockNavigateSession,
 }))
 

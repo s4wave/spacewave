@@ -23,23 +23,23 @@ const mockOpenCommand = vi.hoisted(() => vi.fn())
 const mockUseSpaceContainer = vi.hoisted(() => vi.fn())
 const mockToastSuccess = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/command/CommandContext.js', () => ({
+vi.mock('@s4wave/web/command/command-context.js', () => ({
   useOpenCommand: () => mockOpenCommand,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: mockUseSpaceContainer,
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   RootContext: {
     useContext: () => mockRootResource,
   },
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: mockToastSuccess,
   },

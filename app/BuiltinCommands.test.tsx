@@ -60,11 +60,11 @@ vi.mock('@s4wave/web/command/ShortcutsCheatSheet.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/command/FocusContext.js', () => ({
+vi.mock('@s4wave/web/command/focus-context.js', () => ({
   useFocusContextResolver: () => () => [],
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     error: vi.fn(),
     success: vi.fn(),
@@ -98,7 +98,7 @@ vi.mock('@s4wave/app/hooks/useAddSpaceRootAlias.js', () => ({
 vi.mock('@s4wave/app/session/SelectAccountCommand.js', () => ({
   SelectAccountCommand: () => null,
 }))
-vi.mock('@s4wave/app/ShellTabContext.js', () => ({
+vi.mock('@s4wave/app/shell-tab-context.js', () => ({
   useShellTabs: () => ({
     tabs: builtinCommandMocks.tabs,
     activeTabId: 'home',

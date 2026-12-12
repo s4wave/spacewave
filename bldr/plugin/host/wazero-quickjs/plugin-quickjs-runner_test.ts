@@ -14,7 +14,9 @@ export default async function main(backendAPI: BackendAPI) {
     g.URL = class MinimalURL {
       href: string
       constructor(input: string, base?: string) {
-        this.href = base ? `${base.replace(/\/+$/, '')}/${input.replace(/^\/+/, '')}` : input
+        this.href = base
+          ? `${base.replace(/\/+$/, '')}/${input.replace(/^\/+/, '')}`
+          : input
       }
       toString() {
         return this.href
@@ -27,11 +29,12 @@ export default async function main(backendAPI: BackendAPI) {
     {
       sourcemapInterceptor: false,
       transport: {
-        async invoke(payload: {
-          data?: { name?: string; data?: unknown[] }
-        }) {
-          const name = payload?.data?.name
-          const args = payload?.data?.data ?? []
+        async invoke(payload: unknown) {
+          const custom = payload as {
+            data?: { name?: string; data?: unknown[] }
+          }
+          const name = custom?.data?.name
+          const args = custom?.data?.data ?? []
           if (name === 'getBuiltins') {
             return { result: [] }
           }

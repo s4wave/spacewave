@@ -95,7 +95,7 @@ vi.mock('./gallery.js', async (importOriginal) => {
   }
 })
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   usePath: () => h.routerPath,
 }))
 
@@ -137,11 +137,11 @@ vi.mock('@s4wave/web/download.js', () => ({
   downloadURL: h.downloadURL,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => 1,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => (h.spaceId ? { spaceId: h.spaceId } : null),
   },

@@ -44,7 +44,7 @@ if (typeof document === 'undefined') {
 let mockCommands: CommandState[] = []
 const mockInvokeCommand = vi.fn()
 
-vi.mock('./CommandContext.js', () => ({
+vi.mock('./command-context.js', () => ({
   useCommands: () => mockCommands,
   useInvokeCommand: () => mockInvokeCommand,
 }))

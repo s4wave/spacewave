@@ -73,7 +73,7 @@ vi.mock('@s4wave/web/download.js', () => ({
   downloadURL: h.downloadURL,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: h.toast,
 }))
 
@@ -83,7 +83,7 @@ vi.mock('@s4wave/web/command/useCommand.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/command/CommandContext.js', () => ({
+vi.mock('@s4wave/web/command/command-context.js', () => ({
   useOpenCommand: () => h.openCommand,
 }))
 
@@ -97,15 +97,15 @@ vi.mock('./useObjectWizards.js', () => ({
   useListObjectWizards: () => h.listWizards,
 }))
 
-vi.mock('@s4wave/web/contexts/TabActiveContext.js', () => ({
+vi.mock('@s4wave/web/contexts/tab-active-context.js', () => ({
   useIsTabActive: () => true,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => h.navigate,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', async (importOriginal) => {
+vi.mock('@s4wave/web/contexts/resource-contexts.js', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@s4wave/web/contexts/contexts.js')>()
   return {

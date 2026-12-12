@@ -12,7 +12,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SpaceMembersPanel } from './SpaceMembersPanel.js'
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { info: vi.fn() },
 }))
 

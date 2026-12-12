@@ -29,11 +29,11 @@ vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: mockUseWatchStateRpc,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: mockToastError },
 }))
 
@@ -42,17 +42,17 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: mockUseResourceValue,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: mockSessionUseContext },
   useSessionIndex: () => mockUseSessionIndex(),
   useSessionNavigate: () => mockUseSessionNavigate,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: { useContextSafe: mockOrgListUseContextSafe },
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContextSafe: mockOnboardingUseContextSafe,
   },

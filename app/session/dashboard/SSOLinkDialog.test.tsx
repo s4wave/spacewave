@@ -27,7 +27,7 @@ vi.mock('@s4wave/app/provider/spacewave/useSpacewaveAuth.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: (...args: unknown[]) => {
       mockToastSuccess(...args)

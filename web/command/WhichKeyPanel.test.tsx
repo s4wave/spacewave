@@ -48,7 +48,7 @@ let localKeybindingSettings: {
   whichKeyDelayMs?: number
 } = {}
 
-vi.mock('./CommandContext.js', () => ({
+vi.mock('./command-context.js', () => ({
   useCommands: () => mockCommands,
   useInvokeCommand: () => mockInvokeCommand,
 }))

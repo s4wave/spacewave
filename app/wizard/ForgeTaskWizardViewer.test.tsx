@@ -55,7 +55,7 @@ vi.mock('./useWizardState.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: h.toastSuccess,
     error: h.toastError,

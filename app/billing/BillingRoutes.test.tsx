@@ -9,7 +9,7 @@ import { BillingCancelRoute } from './BillingCancelRoute.js'
 const mockUseParams = vi.hoisted(() => vi.fn())
 const mockUseSessionInfo = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useParams: mockUseParams,
   useNavigate: () => vi.fn(),
 }))

@@ -16,7 +16,7 @@ import {
 const mocks = vi.hoisted(() => ({
   context: null as unknown,
 }))
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: { useContextSafe: () => mocks.context },
 }))
 vi.mock('./SpacePluginObjects.js', () => ({

@@ -6,7 +6,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 
 import { SharedObjectSyncNotice } from './SharedObjectSyncNotice.js'
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { warning: vi.fn(), dismiss: vi.fn() },
 }))
 

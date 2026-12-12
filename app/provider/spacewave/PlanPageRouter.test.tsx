@@ -7,11 +7,11 @@ import { PlanPageRouter } from './PlanPageRouter.js'
 const mockUseSessionIndex = vi.hoisted(() => vi.fn(() => 3))
 const mockUseContextSafe = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: mockUseSessionIndex,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContextSafe: mockUseContextSafe,
   },

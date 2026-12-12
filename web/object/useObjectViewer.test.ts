@@ -57,7 +57,7 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock('@s4wave/web/hooks/useViewerRegistry.js', () => ({
+vi.mock('@s4wave/web/hooks/viewer-registry.js', () => ({
   useAllViewers: () => [],
   getViewersForType: () => [],
 }))
@@ -66,7 +66,7 @@ vi.mock('./useObjectViewerSetup.js', () => ({
   useObjectViewerSetup: () => h.worldSetup,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => h.spaceContext,
   },

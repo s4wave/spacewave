@@ -47,13 +47,16 @@ vi.mock('@s4wave/app/routes/pendingRoute.js', () => ({
 vi.mock('@s4wave/web/router/router.js', () => ({
   Route: () => null,
   Routes: ({ children }: { children?: ReactNode }) => <>{children}</>,
+}))
+
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
   useParams: () => ({}),
   useParentPaths: () => [],
   usePath: mockUsePath,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     Provider: ({ children }: { children?: ReactNode }) => <>{children}</>,
     useContext: () => ({ value: null }),
@@ -111,8 +114,14 @@ vi.mock('@s4wave/web/frame/bottom-icon-props.js', () => ({
   bottomBarIconProps: {},
 }))
 
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/persist.js', () => ({
   StateNamespaceProvider: ({ children }: { children?: ReactNode }) => children,
+}))
+
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@s4wave/web/state/persist-store.js')
+  >()),
   useStateNamespace: () => ['session'],
 }))
 
@@ -134,6 +143,9 @@ vi.mock('./SessionSelfEnrollmentStatusContext.js', () => ({
     mockSessionSelfEnrollmentProvider()
     return <div data-testid="session-self-enrollment-provider">{children}</div>
   },
+}))
+
+vi.mock('./session-self-enrollment-status-context.js', () => ({
   useSessionSelfEnrollmentStatus: () => ({
     resource: null,
     snapshot: null,

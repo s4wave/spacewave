@@ -347,7 +347,11 @@ async function acceptAppOperation(
     // The Space is catching up to the order it held when it opened, so it
     // took no write. Reads go on and the sync status shows what the Space
     // waits for.
-    if (response.errorCodes?.includes(RpcErrorCode.SOBJECT_REPLAY_WAITS)) {
+    if (
+      (response.errorCodes as readonly number[] | undefined)?.includes(
+        RpcErrorCode.SOBJECT_REPLAY_WAITS,
+      )
+    ) {
       throw new SyncError(
         'UNAVAILABLE',
         'The Space is catching up and is read only until it does; nothing was changed',

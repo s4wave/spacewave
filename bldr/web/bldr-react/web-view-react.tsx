@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { WebViewErrorBoundary } from './web-view-error-boundary.js'
 import type { LoadedProtoComponent } from './react-component.js'
 import { useMemoUint8Array } from './hooks.js'

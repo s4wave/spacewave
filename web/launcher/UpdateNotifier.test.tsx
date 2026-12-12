@@ -55,7 +55,7 @@ vi.mock('starpc', async (importOriginal) => ({
   }),
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: Object.assign(mocks.toast, { error: mocks.toastError }),
 }))
 

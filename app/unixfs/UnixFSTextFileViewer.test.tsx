@@ -11,7 +11,7 @@ import type { FSHandle } from '@s4wave/sdk/unixfs/handle.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { UnixFSTextFileViewer } from './UnixFSTextFileViewer.js'
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
 

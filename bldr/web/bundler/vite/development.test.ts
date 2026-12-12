@@ -126,7 +126,7 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
       'bldr-web-pkg/@s4wave/web/': '/b/pkg/@s4wave/web/',
       'bldr-web-pkg/@local/ui/': '/b/fe/test/@bldr-web-pkg/@local/ui/',
     })
-    const updates = environment.watch(abort.signal)
+    const updates = environment.watch(undefined, abort.signal)
     expect((await updates.next()).value?.session?.routePrefix).toBe(
       '/b/fe/test/',
     )
@@ -153,7 +153,7 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
       attachments.push(
         new FrontendResource(
           {
-            Watch: (_request, signal) => compiler.watch(signal),
+            Watch: (request, signal) => compiler.watch(request, signal),
             Send: async (request) => {
               compiler.send(request)
               return {}

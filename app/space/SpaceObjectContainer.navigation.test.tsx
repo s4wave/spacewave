@@ -63,14 +63,14 @@ vi.mock('@s4wave/web/object/ObjectViewer.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SpaceContentsContext: {
     useContext: () => h.spaceContentsResource,
   },
   useSessionIndex: () => 1,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
       ...h.spaceContext,

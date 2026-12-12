@@ -259,7 +259,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: (resource: { value?: unknown }) => resource.value,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {
@@ -297,12 +297,12 @@ vi.mock('@s4wave/web/hooks/useSessionInfo.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/router/router.js', async (importOriginal) => ({
+vi.mock('@s4wave/web/router/router-context.js', async (importOriginal) => ({
   ...(await importOriginal()),
   useNavigate: () => h.navigate,
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({
       spaceWorldResource: {},
@@ -342,7 +342,7 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', async () => {
   }
 })
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: h.toastSuccess,
     error: h.toastError,

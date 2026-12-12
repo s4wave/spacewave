@@ -20,7 +20,7 @@ import { SessionDetails } from './SessionDetails.js'
 const mockNavigate = vi.hoisted(() => vi.fn())
 const mockToastSuccess = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { success: mockToastSuccess, error: vi.fn() },
 }))
 
@@ -43,7 +43,7 @@ vi.mock('@s4wave/web/ui/tooltip.js', () => ({
 }))
 
 // Mock router hooks
-vi.mock('@s4wave/web/router/router.js', async () => {
+vi.mock('@s4wave/web/router/router-context.js', async () => {
   const React = await import('react')
 
   interface RouterState {
@@ -72,7 +72,19 @@ vi.mock('@s4wave/web/router/router.js', async () => {
   }
 
   return {
+    RouterContext,
     resolvePath,
+    // Like the real router, a nested Router replaces navigate for its subtree.
+    useNavigate: () => React.use(RouterContext).onNavigate ?? mockNavigate,
+    useParams: () => ({ sessionIndex: '1' }),
+  }
+})
+
+vi.mock('@s4wave/web/router/router.js', async () => {
+  const React = await import('react')
+  const { RouterContext } = await import('@s4wave/web/router/router-context.js')
+
+  return {
     Router: ({
       children,
       path,
@@ -82,7 +94,7 @@ vi.mock('@s4wave/web/router/router.js', async () => {
       path: string
       onNavigate: (to: { path: string; replace?: boolean }) => void
     }) => (
-      <RouterContext.Provider value={{ path, onNavigate }}>
+      <RouterContext.Provider value={{ path, onNavigate } as never}>
         {children}
       </RouterContext.Provider>
     ),
@@ -92,7 +104,7 @@ vi.mock('@s4wave/web/router/router.js', async () => {
       children?: React.ReactNode
       fullPath?: boolean
     }) => {
-      const ctx = React.use(RouterContext)
+      const ctx = React.use(RouterContext) as unknown as { path: string }
       const routes = React.Children.toArray(children).filter(
         (
           child,
@@ -107,9 +119,6 @@ vi.mock('@s4wave/web/router/router.js', async () => {
     Route: ({ children }: { children?: React.ReactNode; path: string }) => (
       <>{children}</>
     ),
-    // Like the real router, a nested Router replaces navigate for its subtree.
-    useNavigate: () => React.use(RouterContext).onNavigate ?? mockNavigate,
-    useParams: () => ({ sessionIndex: '1' }),
   }
 })
 
@@ -174,7 +183,7 @@ vi.mock('@s4wave/app/hooks/useSessionList.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/app/billing/BillingStateProvider.js', () => ({
+vi.mock('@s4wave/app/billing/billing-state-context.js', () => ({
   useBillingStateContext: () => ({
     billingAccountId: undefined,
     selfServiceAllowed: true,
@@ -221,7 +230,7 @@ vi.mock('@s4wave/web/hooks/useMountAccount.js', () => ({
   }),
 }))
 
-vi.mock('@s4wave/web/state/persist.js', async (importOriginal) => {
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => {
   const React = await import('react')
   return {
     ...(await importOriginal()),

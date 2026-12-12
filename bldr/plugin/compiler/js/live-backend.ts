@@ -3,7 +3,6 @@ import {
   Client,
   HandleStreamCtr,
   isAbortError,
-  type Packet,
   type PacketStream,
 } from 'starpc'
 import { ESModulesEvaluator, ModuleRunner } from 'vite/module-runner'
@@ -24,7 +23,9 @@ import type { BackendBinding } from './compiler.pb.js'
 /** BackendModuleRunnerFactory creates a ModuleRunner for one backend run. */
 export type BackendModuleRunnerFactory = (options: {
   invoke: (payload: unknown) => Promise<unknown>
-}) => Pick<ModuleRunner, 'import' | 'close'> & {
+}) => {
+  import: (url: string) => Promise<Record<string, unknown>>
+  close: () => Promise<void>
   hmrClient?: {
     hotCallbacksMap?: Map<string, unknown>
     hotModulesMap?: Map<string, unknown>
@@ -80,8 +81,8 @@ function defaultFrontendServiceID(): string {
 }
 
 function createPacketStreamPair(): [PacketStream, PacketStream] {
-  const cToS = pushable<Packet>({ objectMode: true })
-  const sToC = pushable<Packet>({ objectMode: true })
+  const cToS = pushable<Uint8Array>({ objectMode: true })
+  const sToC = pushable<Uint8Array>({ objectMode: true })
   const clientSide: PacketStream = {
     source: sToC,
     sink: async (source) => {
@@ -91,9 +92,13 @@ function createPacketStreamPair(): [PacketStream, PacketStream] {
         cToS.end()
       }
     },
-    close: () => {
+    close: async () => {
       cToS.end()
       sToC.end()
+    },
+    abort: (err: Error) => {
+      cToS.end(err)
+      sToC.end(err)
     },
   }
   const serverSide: PacketStream = {
@@ -105,9 +110,13 @@ function createPacketStreamPair(): [PacketStream, PacketStream] {
         sToC.end()
       }
     },
-    close: () => {
+    close: async () => {
       cToS.end()
       sToC.end()
+    },
+    abort: (err: Error) => {
+      cToS.end(err)
+      sToC.end(err)
     },
   }
   return [clientSide, serverSide]
@@ -170,7 +179,8 @@ function createDefaultRunner(options: {
   return {
     import: (url: string) => runner.import(url),
     close: () => runner.close(),
-    hmrClient: runner.hmrClient as ReturnType<BackendModuleRunnerFactory>['hmrClient'],
+    hmrClient:
+      runner.hmrClient as ReturnType<BackendModuleRunnerFactory>['hmrClient'],
     onMessage: (payload: unknown) => {
       deliver?.(payload)
     },
@@ -215,15 +225,20 @@ export async function startLiveBackendEntrypoint(
   // Connect to the host Frontend RPC service for backend module fetches and HMR.
   const frontendClient =
     options.frontendClient ??
-    new FrontendClient(backendAPI.client, defaultFrontendServiceID())
+    new FrontendClient(backendAPI.client, {
+      service: defaultFrontendServiceID(),
+    })
 
   let currentSessionId = ''
   let lastSequence: bigint | null = null
   let nextRunId = 0
   let activeRun: ActiveRun | null = null
   let restartInFlight: Promise<void> | null = null
-  let pendingRestart: { savedFile: string; cause: string; startedAt: number } | null =
-    null
+  let pendingRestart: {
+    savedFile: string
+    cause: string
+    startedAt: number
+  } | null = null
 
   const reportReload = (event: ReloadEvent): void => {
     console.info(formatReloadEventLine(event))
@@ -580,7 +595,9 @@ export async function startLiveBackendEntrypoint(
                 rung: ReloadRung.B1,
                 cause: 'module accept',
                 savedFile,
-                replaced: msg.updates.map((u) => u.acceptedPath || u.path || ''),
+                replaced: msg.updates.map(
+                  (u) => u.acceptedPath || u.path || '',
+                ),
                 durationMs: BigInt(Math.max(0, Date.now() - startedAt)),
                 sequence: event.sequence,
                 sessionId: currentSessionId,

@@ -38,7 +38,7 @@ const hookState = {
   spaceContext: null as unknown,
 }
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContextSafe: () => hookState.spaceContext,
   },

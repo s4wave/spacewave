@@ -22,7 +22,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: (resource: { value: unknown }) => resource.value,
 }))
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },

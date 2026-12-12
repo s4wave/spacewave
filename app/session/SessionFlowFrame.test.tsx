@@ -7,11 +7,11 @@ import { SessionFlowFrame } from './SessionFlowFrame.js'
 const mockNavigate = vi.hoisted(() => vi.fn())
 const mockUseHistory = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
-vi.mock('@s4wave/web/router/HistoryRouter.js', () => ({
+vi.mock('@s4wave/web/router/history-router-context.js', () => ({
   useHistory: mockUseHistory,
 }))
 

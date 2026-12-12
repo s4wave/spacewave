@@ -31,7 +31,7 @@ const mockBillingState = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {
@@ -44,7 +44,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
@@ -55,7 +55,7 @@ vi.mock('../provider/spacewave/useBillingAccountCheckout.js', () => ({
   },
 }))
 
-vi.mock('./BillingStateProvider.js', () => ({
+vi.mock('./billing-state-context.js', () => ({
   useBillingStateContext: () => mockBillingState,
 }))
 

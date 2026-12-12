@@ -1,11 +1,11 @@
 export {
   Button,
-  buttonVariants,
   type ButtonProps,
   type ButtonSize,
   type ButtonVariant,
   type ButtonVariantOptions,
 } from '../../../web/ui/button.js'
+export { buttonVariants } from '../../../web/ui/button-variants.js'
 
 export {
   Input,
@@ -15,11 +15,11 @@ export {
 
 export {
   Badge,
-  badgeVariants,
   type BadgeProps,
   type BadgeVariant,
   type BadgeVariantOptions,
 } from '../../../web/ui/badge.js'
+export { badgeVariants } from '../../../web/ui/badge-variants.js'
 
 export { Page, type PageProps } from '../../../web/ui/Page.js'
 

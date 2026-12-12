@@ -6,7 +6,7 @@ import { ChangelogReleaseRoute } from './ChangelogReleaseRoute.js'
 const mockParams = vi.hoisted(() => vi.fn<() => { version?: string }>())
 const mockUseResource = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useParams: () => mockParams(),
 }))
 

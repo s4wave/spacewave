@@ -13,7 +13,7 @@ import { DeleteBillingAccountSection } from './DeleteBillingAccountSection.js'
 const mockDeleteBillingAccount = vi.hoisted(() => vi.fn())
 const mockOnDeleted = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {

@@ -97,7 +97,10 @@ vi.mock('@s4wave/web/router/app-path.js', async (importOriginal) => ({
   getAppPath: () => h.appPath,
   getAppNavigation: () => ({ path: h.appPath, params: {} }),
 }))
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@s4wave/web/state/persist-store.js')
+  >()),
   useStateAtom: <T,>(_: unknown, __: string, initialValue: T) => [
     initialValue,
     h.setOpenMenu,
@@ -113,7 +116,7 @@ vi.mock('@s4wave/app/hooks/useSessionMetadata.js', () => ({
   useSessionMetadata: () => null,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     Provider: ({
       children,
@@ -212,6 +215,9 @@ vi.mock('./ShellTabContext.js', () => ({
   ShellTabStateProvider: ({ children }: { children?: ReactNode }) => (
     <>{children}</>
   ),
+}))
+
+vi.mock('./shell-tab-context.js', () => ({
   useShellTabs: () => h.shellTabs,
 }))
 

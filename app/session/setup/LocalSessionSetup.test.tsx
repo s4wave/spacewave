@@ -14,7 +14,7 @@ vi.mock('@aptre/bldr', () => ({
   isDesktop: true,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: vi.fn(() => vi.fn()),
 }))
 
@@ -22,7 +22,7 @@ vi.mock('@s4wave/app/landing/AnimatedLogo.js', () => ({
   default: () => <div data-testid="animated-logo" />,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: vi.fn(() => ({ value: null })) },
 }))
 
@@ -39,14 +39,17 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
 const mockSetOnboarding = vi.hoisted(() => vi.fn())
 const mockOnboardingLoading = vi.hoisted(() => vi.fn(() => false))
 
-vi.mock('@s4wave/app/session/setup/LocalSessionOnboardingContext.js', () => ({
-  useLocalSessionOnboardingContext: vi.fn(() => ({
-    loading: mockOnboardingLoading(),
-    setOnboarding: mockSetOnboarding,
-  })),
-}))
+vi.mock(
+  '@s4wave/app/session/setup/local-session-onboarding-context.js',
+  () => ({
+    useLocalSessionOnboardingContext: vi.fn(() => ({
+      loading: mockOnboardingLoading(),
+      setOnboarding: mockSetOnboarding,
+    })),
+  }),
+)
 
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: vi.fn(() => ({ stateAtomAccessor: { loading: false } })),
 }))
 

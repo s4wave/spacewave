@@ -11,7 +11,7 @@ const mockNavigate = vi.hoisted(() => vi.fn())
 const mockUseEmailManagement = vi.hoisted(() => vi.fn<() => EmailManagement>())
 const mockUseOnboardingContext = vi.hoisted(() => vi.fn())
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 
@@ -29,7 +29,7 @@ vi.mock('@s4wave/web/hooks/useEmailManagement.js', () => ({
   useEmailManagement: mockUseEmailManagement,
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOnboardingContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-onboarding-context.js', () => ({
   SpacewaveOnboardingContext: {
     useContextSafe: mockUseOnboardingContext,
   },

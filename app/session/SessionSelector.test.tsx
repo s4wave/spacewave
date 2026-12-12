@@ -63,7 +63,7 @@ vi.mock('@s4wave/web/hooks/useRootResource.js', () => ({
   useRootResource: () => ({ value: { mountSession: mockMountSession } }),
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => mockNavigate,
 }))
 vi.mock('@s4wave/web/router/app-path.js', async (importOriginal) => ({

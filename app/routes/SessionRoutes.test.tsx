@@ -28,6 +28,9 @@ const mockPairModuleLoaded = vi.hoisted(() => vi.fn())
 vi.mock('@s4wave/web/router/router.js', () => ({
   Route: ({ children, path }: { children?: React.ReactNode; path: string }) =>
     path === mockActiveRoutePath.value ? <>{children}</> : null,
+}))
+
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useParams: () => {
     const params: unknown = mockUseParams()
     return params
@@ -60,7 +63,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
   useResourceValue: <T,>(res: { value: T | null }) => res.value,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {

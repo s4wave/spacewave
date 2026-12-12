@@ -5,7 +5,7 @@ import { PlanSelectionPage } from './PlanSelectionPage.js'
 
 const mockPath = vi.hoisted(() => ({ value: '/u/0/plan' }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: vi.fn(() => vi.fn()),
   usePath: () => mockPath.value,
   useParams: vi.fn(() => ({ sessionIndex: '0' })),
@@ -22,7 +22,7 @@ const mockSessionResource = vi.hoisted(() => ({
   retry: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => mockSessionResource,
   },

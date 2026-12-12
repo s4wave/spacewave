@@ -15,7 +15,7 @@ import type { EngineWorldState } from '@s4wave/sdk/world/engine-state.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { SetSpaceIndexPathOpTypeID } from '@s4wave/core/space/world/ops/ops_typeid.pb.js'
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn() },
 }))
 

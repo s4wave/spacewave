@@ -21,7 +21,7 @@ vi.mock('@s4wave/web/hooks/useUnixFSHandle.js', () => ({
     error: null,
   }),
 }))
-vi.mock('@s4wave/web/state/index.js', () => ({
+vi.mock('@s4wave/web/state/persist-store.js', () => ({
   useStateNamespace: vi.fn(),
   useStateAtom: <T,>(_ns: unknown, key: string, initial: T) =>
     // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -30,7 +30,7 @@ vi.mock('@s4wave/web/state/index.js', () => ({
 vi.mock('@s4wave/app/sobject/space-replay.js', () => ({
   useSaveHold: () => null,
 }))
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
 

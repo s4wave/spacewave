@@ -17,10 +17,10 @@ import { buildSessionSelfEnrollmentStatusView } from './session-self-enrollment-
 
 const mockUseSessionSelfEnrollmentStatus = vi.hoisted(() => vi.fn())
 
-vi.mock('./SessionSelfEnrollmentStatusContext.js', async () => {
+vi.mock('./session-self-enrollment-status-context.js', async () => {
   const actual = await vi.importActual<
-    typeof import('./SessionSelfEnrollmentStatusContext.js')
-  >('./SessionSelfEnrollmentStatusContext.js')
+    typeof import('./session-self-enrollment-status-context.js')
+  >('./session-self-enrollment-status-context.js')
   return {
     ...actual,
     useSessionSelfEnrollmentStatus: mockUseSessionSelfEnrollmentStatus,

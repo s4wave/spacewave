@@ -80,7 +80,7 @@ vi.mock('@s4wave/web/sync/useObjectQuery.js', () => ({
   useObjectQuery: () => ({ ...watchedObject, retry: vi.fn() }),
 }))
 
-vi.mock('../ShellTabContext.js', () => ({
+vi.mock('../shell-tab-context.js', () => ({
   useTabId: () => 'tab-1',
   useShellTabs: () => ({ closeShellTab: mocks.closeShellTab }),
   useShellTabsIfPresent: () => ({ closeShellTab: mocks.closeShellTab }),
@@ -102,11 +102,11 @@ vi.mock('@s4wave/web/frame/bottom-bar-context.js', () => ({
   useBottomBarSetOpenMenu: () => mocks.setOpenMenu,
 }))
 
-vi.mock('@s4wave/web/command/CommandContext.js', () => ({
+vi.mock('@s4wave/web/command/command-context.js', () => ({
   useOpenCommand: () => mocks.openCommand,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,

@@ -9,7 +9,7 @@ vi.mock('@aptre/bldr-react', () => ({
   useWatchStateRpc: mockUseWatchStateRpc,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: {
     useContext: () => ({
       value: {
@@ -21,7 +21,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
+vi.mock('@s4wave/web/contexts/spacewave-org-list-context.js', () => ({
   SpacewaveOrgListContext: {
     useContextSafe: () => ({
       loading: false,
@@ -38,13 +38,16 @@ vi.mock('@s4wave/web/contexts/SpacewaveOrgListContext.js', () => ({
 }))
 
 vi.mock('@s4wave/web/router/router.js', () => ({
+  Routes: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  Route: ({ path, children }: { path: string; children?: React.ReactNode }) =>
+    path === mockActiveRoute() ? <>{children}</> : null,
+}))
+
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ orgId: 'org-1', sharedObjectId: 'space-1' }),
   useParentPaths: () => ['/u/1/org/org-1'],
   usePath: () => '/u/1/org/org-1',
-  Routes: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  Route: ({ path, children }: { path: string; children?: React.ReactNode }) =>
-    path === mockActiveRoute() ? <>{children}</> : null,
 }))
 
 vi.mock('@s4wave/web/frame/bottom-bar-level.js', () => ({

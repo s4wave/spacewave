@@ -28,7 +28,7 @@ const cliPageMocks = vi.hoisted(() => ({
   terminalConnector: null as unknown,
 }))
 
-vi.mock('@s4wave/app/ShellTabContext.js', () => ({
+vi.mock('@s4wave/app/shell-tab-context.js', () => ({
   useTabId: () => cliPageMocks.tabId,
   useShellTabs: () => ({ tabs: cliPageMocks.tabs }),
 }))
@@ -68,11 +68,11 @@ vi.mock('@s4wave/app/terminal/TerminalPane.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => 7,
 }))
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => cliPageMocks.navigate,
 }))
 
