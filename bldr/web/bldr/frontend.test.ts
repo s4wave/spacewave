@@ -4,6 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { Event, ReloadRung, Session } from '../../frontend/frontend.pb.js'
 import type { SendRequest } from '../../frontend/frontend.pb.js'
+import {
+  registerFacade,
+  resetFacadeRegistryForTest,
+} from './facade-registry.js'
 import { FrontendResource } from './frontend.js'
 import { publishShim, publishView } from './view-registry.js'
 
@@ -13,6 +17,7 @@ afterEach(() => {
   delete globalThis.__bldrViewRegistry
   delete globalThis.__bldrShimRegistry
   delete globalThis.__bldrLastChangedShim
+  resetFacadeRegistryForTest()
 })
 
 /** snapshot supplies the ordered compiler capability at attachment time. */
@@ -86,7 +91,7 @@ it('resumes a dropped stream without replacing the unchanged compiler', async ()
   }
 })
 
-it('invalidates after configuration replacement on reconnection', async () => {
+it('rebinds facades and resyncs in place after session replacement on reconnection', async () => {
   // Attach to an admitted graph before interrupting its stream.
   vi.useFakeTimers()
   vi.spyOn(console, 'debug').mockImplementation(() => {})
@@ -100,10 +105,34 @@ it('invalidates after configuration replacement on reconnection', async () => {
     signal?.addEventListener('abort', () => stream.end(), { once: true })
     return stream
   })
-  const invalidated = Promise.withResolvers<Error>()
+  const invalidated = vi.fn()
+  const sent: SendRequest[] = []
+  let reboundValue = 'v1'
+  registerFacade(
+    '@bldr-web-pkg/@s4wave/web/theme.mjs',
+    ['useTheme', 'default'],
+    (next) => {
+      reboundValue = next.useTheme as string
+    },
+  )
+  const imported: string[] = []
   const frontend = new FrontendResource(
-    { Watch: watch, Send: async () => ({}) },
-    invalidated.resolve,
+    {
+      Watch: watch,
+      Send: async (req) => {
+        sent.push(req)
+        return {}
+      },
+    },
+    invalidated,
+    true,
+    async (url) => {
+      imported.push(url)
+      if (url.includes('@bldr-web-pkg/@s4wave/web/theme.mjs')) {
+        return { useTheme: 'v2', default: 'v2' }
+      }
+      return {}
+    },
   )
   try {
     streams[0]!.push(snapshot())
@@ -111,13 +140,21 @@ it('invalidates after configuration replacement on reconnection', async () => {
     streams[0]!.end()
     await vi.advanceTimersByTimeAsync(500)
 
-    // A new session ID must discard the old document attachment until facades land.
+    // A new session ID rebinds facades and resyncs in place at rung F3.
     streams[1]!.push(snapshot('replacement', 0n))
-    expect((await invalidated.promise).message).toBe(
-      'Bldr frontend session changed',
-    )
+    await vi.advanceTimersByTimeAsync(50)
+    expect(invalidated).not.toHaveBeenCalled()
+    expect(reboundValue).toBe('v2')
+    expect((await frontend.getSession()).id).toBe('replacement')
     expect(globalThis.__bldrFrontends?.has('recovery')).toBe(false)
-    await expect(frontend.getSession()).rejects.toThrow('attachment closed')
+    expect(globalThis.__bldrFrontends?.get('replacement')).toBe(frontend)
+    const f3 = sent.find((req) => req.reloadEvent?.rung === ReloadRung.F3)
+    expect(f3?.reloadEvent?.cause).toBe('new session')
+    expect(
+      imported.some((url) =>
+        url.startsWith('/b/fe/replacement/@bldr-web-pkg/@s4wave/web/theme.mjs'),
+      ),
+    ).toBe(true)
   } finally {
     frontend.release()
   }

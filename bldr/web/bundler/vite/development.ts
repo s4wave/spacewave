@@ -35,6 +35,7 @@ import {
   bindDevelopmentImports,
 } from './development-client.js'
 import { goTsResolver } from './go-ts-resolver.js'
+import { collectExportNames, generateFacadeModule } from './facade-exports.js'
 import {
   isWebPkgModule,
   readPackageServedNameMap,
@@ -89,6 +90,12 @@ const sourceWebPkgRoute = '@bldr-web-pkg/'
 
 /** sourceWebPkgShim prefixes the virtual module re-exporting a source package. */
 const sourceWebPkgShim = '\0bldr-web-pkg:'
+
+/** sourceWebPkgFacadeRoute serves session-free live-rebindable facades. */
+const sourceWebPkgFacadeRoute = '@bldr-facade/'
+
+/** sourceWebPkgFacadeVirtual prefixes virtual facade modules. */
+const sourceWebPkgFacadeVirtual = '\0bldr-facade:'
 
 /** viewWrapperRoute serves self-accepting view wrapper modules for entrypoints. */
 const viewWrapperRoute = '@bldr-view/'
@@ -200,6 +207,8 @@ export class DevelopmentEnvironment {
         )
     const refreshPath = `${this.session.routePrefix}@react-refresh`
     const sessionID = this.session.id!
+    const sessionRoutePrefix = this.session.routePrefix!
+    const getServer = () => this.server
     const entrypoints = this.entrypoints
 
     // aliasTarget returns the path a project alias rewrites source to.
@@ -227,19 +236,20 @@ export class DevelopmentEnvironment {
       return inside ? target : null
     }
 
-    // Serve shared packages with editable source from this graph. A separately
-    // bundled view imports them by served name. The shim re-exports the
-    // source module so the view and the application share one instance.
+    // Serve shared packages with editable source through session-free facades
+    // so the browser's frozen import map remains valid across resyncs and
+    // compiler session replacements.
+    const baseRoutePrefix = this.config.routePrefix || '/b/fe/'
     const sourcePkgIDs = webPkgIDs.filter((id) => editableTarget(id))
     const webPkgImports: Record<string, string> = {}
     for (const id of webPkgIDs) {
       const served = sourcePkgIDs.includes(id)
-        ? `${this.session.routePrefix}${sourceWebPkgRoute}${id}/`
+        ? `${baseRoutePrefix}facade/${id}/`
         : `/b/pkg/${id}/`
       webPkgImports[`${webPkgSpecifierPrefix}${id}/`] = served
     }
-    const sourceWebPkgSpecifier = (url: string) => {
-      const served = url.split('?')[0]!.slice(sourceWebPkgRoute.length + 1)
+    const sourceWebPkgSpecifier = (url: string, routePrefix: string) => {
+      const served = url.split('?')[0]!.slice(routePrefix.length + 1)
       const id = sourcePkgIDs.find((id) => served.startsWith(id + '/'))
       return id && served.endsWith('.mjs') ? served.slice(0, -4) : null
     }
@@ -276,8 +286,15 @@ export class DevelopmentEnvironment {
             : null
         }
         if (source.startsWith('/' + sourceWebPkgRoute)) {
-          const specifier = sourceWebPkgSpecifier(source)
+          const specifier = sourceWebPkgSpecifier(source, sourceWebPkgRoute)
           return specifier ? sourceWebPkgShim + specifier : null
+        }
+        if (source.startsWith('/' + sourceWebPkgFacadeRoute)) {
+          const specifier = sourceWebPkgSpecifier(
+            source,
+            sourceWebPkgFacadeRoute,
+          )
+          return specifier ? sourceWebPkgFacadeVirtual + specifier : null
         }
         if (!isExternal(source)) return null
 
@@ -291,7 +308,7 @@ export class DevelopmentEnvironment {
           return { id: source, external: true }
         return null
       },
-      load(id) {
+      async load(id) {
         if (this.environment?.name === 'backend') return null
         // Wrap each configured entrypoint in a self-accepting view boundary so
         // an unaccepted update remounts only that view instead of the document.
@@ -305,6 +322,29 @@ export class DevelopmentEnvironment {
             `export default publishView(${key}, source)\n` +
             `if (import.meta.hot) { import.meta.hot.accept() }\n`
           )
+        }
+
+        // Generate a session-free live-rebindable facade whose export let
+        // bindings initialize from the current session's shim and update in
+        // place on resync or compiler session replacement.
+        if (id.startsWith(sourceWebPkgFacadeVirtual)) {
+          const rawSpecifier = id.slice(sourceWebPkgFacadeVirtual.length)
+          const servedPath = sourceWebPkgRoute + rawSpecifier + '.mjs'
+          const shimUrl = `${sessionRoutePrefix}${servedPath}`
+          const clientEnv = getServer()?.environments.client
+          const exportNames = await collectExportNames(
+            rawSpecifier,
+            async (source, importer) => {
+              const resolved = await this.resolve(source, importer)
+              return resolved && !resolved.external ? resolved.id : null
+            },
+            async (moduleId) => {
+              if (!clientEnv) return null
+              const res = await clientEnv.transformRequest(moduleId)
+              return res?.code ?? null
+            },
+          )
+          return generateFacadeModule(shimUrl, servedPath, exportNames)
         }
 
         // A shim has a default export even when its source has none. Reading

@@ -1,4 +1,11 @@
 export {
+  hasRegisteredFacade,
+  listRegisteredFacades,
+  rebindFacade,
+  registerFacade,
+} from './facade-registry.js'
+export type { FacadeEntry } from './facade-registry.js'
+export {
   consumeLastChangedShim,
   isViewHandle,
   listPublishedShims,

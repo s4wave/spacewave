@@ -17,6 +17,11 @@ import {
 } from './reload-event.js'
 import { retryWithAbort } from './retry.js'
 import {
+  hasRegisteredFacade,
+  listRegisteredFacades,
+  rebindFacade,
+} from './facade-registry.js'
+import {
   consumeLastChangedShim,
   listPublishedShims,
   listPublishedViews,
@@ -98,8 +103,31 @@ export class FrontendResource {
               throw new Error('Bldr frontend returned an invalid session')
             }
             if (this.session && this.session.id !== session.id) {
-              this.invalidate('Bldr frontend session changed')
-              return
+              // Replace the compiler session in place by rebinding shared-package
+              // facades and remounting bound views from the new route prefix.
+              const frontends = (globalThis.__bldrFrontends ??= new Map())
+              if (this.session.id && frontends.get(this.session.id) === this) {
+                frontends.delete(this.session.id)
+              }
+              this.session = session
+              this.sequence = sequence
+              this.pendingResyncCause = undefined
+              this.handlers = undefined
+              this.pending.length = 0
+              this.observerAttached = false
+              const hadClient = Boolean(this.clientReady)
+              this.clientReady = undefined
+              frontends.set(session.id, this)
+              if (hadClient) {
+                const clientURL = session.routePrefix + '@vite/client'
+                this.clientReady = this.importModule(clientURL)
+                const clientMod = (await this.clientReady) as
+                  | ViteClientModule
+                  | undefined
+                this.attachClientObserver(clientMod)
+              }
+              await this.resync('new session', session.routePrefix!)
+              continue
             }
             if (
               this.session &&
@@ -312,28 +340,48 @@ export class FrontendResource {
   }
 
   /**
-   * resync re-imports every published view wrapper and shared-package shim at
-   * a fresh timestamp so edited views remount while untouched siblings keep
-   * state. A shim that publishes a new instance reloads the document.
+   * resync rebinds every registered shared-package facade from routePrefix and
+   * re-imports every published view wrapper at a fresh timestamp so edited
+   * views remount while untouched siblings keep state. Only a missing export
+   * on a facade or a changed un-facaded shim reloads the document (F4).
    */
   private async resync(cause: string, routePrefix: string): Promise<void> {
-    // Re-import every published view wrapper and shim at a fresh timestamp.
+    // Rebind every registered shared-package facade against the current session.
     const started = Date.now()
     const ts = started
+    const facades = listRegisteredFacades()
+    for (const facade of facades) {
+      const nextMod = (await this.importModule(
+        `${routePrefix}${facade.servedPath}?t=${ts}`,
+      )) as Record<string, unknown> | undefined
+      if (nextMod) {
+        const res = rebindFacade(facade.servedPath, nextMod)
+        if (!res.ok) {
+          this.invalidate(
+            `removed export ${res.missingExport} in ${facade.servedPath}`,
+          )
+          return
+        }
+      }
+    }
+
+    // Re-import every published view wrapper and any legacy un-facaded shim.
     const views = listPublishedViews()
-    const shims = listPublishedShims()
+    const legacyShims = listPublishedShims().filter(
+      (shim) => !hasRegisteredFacade(shim),
+    )
     consumeLastChangedShim()
     const urls = [
       ...views.map(
         (entry) => `${routePrefix}${viewWrapperRouteSegment}${entry}?t=${ts}`,
       ),
-      ...shims.map((shim) => `${routePrefix}${shim}?t=${ts}`),
+      ...legacyShims.map((shim) => `${routePrefix}${shim}?t=${ts}`),
     ]
     await Promise.all(urls.map((url) => this.importModule(url)))
 
-    // Reload the document if a shared-package shim published a new instance.
+    // Reload the document only if an un-facaded legacy shim changed.
     const changedShim = consumeLastChangedShim()
-    if (changedShim) {
+    if (changedShim && !hasRegisteredFacade(changedShim)) {
       this.invalidate(`shared package shim changed: ${changedShim}`)
       return
     }
@@ -343,7 +391,11 @@ export class FrontendResource {
       ReloadEvent.create({
         rung: ReloadRung.F3,
         cause,
-        replaced: [...views, ...shims],
+        replaced: [
+          ...views,
+          ...facades.map((f) => f.servedPath),
+          ...legacyShims,
+        ],
         durationMs: BigInt(Math.max(0, Date.now() - started)),
         sequence: this.sequence,
         sessionId: this.session?.id,

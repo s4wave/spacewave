@@ -402,6 +402,20 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// Serve session-free shared-package facades by forwarding to the active
+	// compiler session's @bldr-facade virtual module without redirecting.
+	if facadeRest, ok := cutFrontendFacadePath(req.URL.Path); ok {
+		if env == nil || env.ctx.Err() != nil {
+			http.Error(rw, "frontend session expired", http.StatusGone)
+			return
+		}
+		proxied := req.Clone(req.Context())
+		proxied.URL.Path = env.result.GetSession().GetRoutePrefix() + "@bldr-facade/" + facadeRest
+		rw.Header().Set("Cache-Control", "no-store")
+		env.proxy.ServeHTTP(rw, proxied)
+		return
+	}
+
 	// Redirect entrypoint paths to the session's route prefix, waiting briefly
 	// when a newly configured entrypoint is being registered in place.
 	if entrypoint, ok := strings.CutPrefix(req.URL.Path, frontend.EntrypointRoutePrefix); ok && env != nil && env.ctx.Err() == nil {
@@ -577,6 +591,19 @@ func (f *FrontendService) waitEntrypointActive(
 func cutFrontendBootstrapPath(reqPath string) (string, bool) {
 	_, suffix, ok := strings.Cut(reqPath, "/__bldr-bootstrap/")
 	return suffix, ok
+}
+
+// cutFrontendFacadePath extracts the shared-package subpath after /facade/
+// under /b/fe/ or /b/fe/rpc/<svc>/.
+func cutFrontendFacadePath(reqPath string) (string, bool) {
+	if rest, ok := strings.CutPrefix(reqPath, "/b/fe/facade/"); ok && rest != "" {
+		return rest, true
+	}
+	if idx := strings.Index(reqPath, "/facade/"); idx > 0 && strings.HasPrefix(reqPath, "/b/fe/rpc/") {
+		rest := reqPath[idx+len("/facade/"):]
+		return rest, rest != ""
+	}
+	return "", false
 }
 
 // serveRoutedBootstrap serves the refresh runtime, boot module, and import-map

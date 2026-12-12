@@ -6,10 +6,11 @@ EXTENDS Naturals
    sequence gaps, 64-message backlogs (bounded to MaxBacklog=2), disconnects,
    in-place entrypoint list updates, and compiler session replacements.
 
-   In Phase 7 (before Phase 11 shared-package facades), a sequence gap,
-   backlog overflow, or reconnect within the same session triggers a graph
-   resync in the same document. Only a changed compiler session or a resync
-   with an edited shared-package shim reloads the document. *)
+   In Phase 11 (with session-free shared-package facades), a sequence gap,
+   backlog overflow, reconnect, or new compiler session triggers an in-document
+   graph resync (F3) that rebinds facades from the active session's shims and
+   remounts bound views. Only a missing required export name reloads the
+   document (F4). *)
 
 CONSTANTS MaxSession, MaxSeq, MaxGraph, MaxEntrypoints, MaxBacklog
 
@@ -60,7 +61,8 @@ Snapshot ==
        /\ streamOpen' = TRUE
        /\ backlog' = 0
      ELSE IF clientSession # serverSession THEN
-       /\ clientState' = "reloading"
+       (* New compiler session resyncs facades and bound views in the same document. *)
+       /\ clientState' = "resyncing"
        /\ streamOpen' = FALSE
        /\ backlog' = 0
        /\ UNCHANGED <<clientSession, clientSeq, clientGraph, clientEntrypoints, clientShimStale>>
@@ -146,20 +148,22 @@ Disconnect ==
   /\ clientState' = "connecting"
   /\ UNCHANGED <<serverSession, serverSeq, serverGraph, serverEntrypoints, clientSession, clientSeq, clientGraph, clientEntrypoints, clientShimStale>>
 
-(* Graph resync opens a new Watch and re-imports published roots in the same document. *)
+(* Graph resync rebinds facades from the active session's shims and re-imports
+   bound views in the same document. Only a missing required export reloads. *)
 Resync ==
   /\ clientState = "resyncing"
-  /\ IF clientSession # serverSession \/ clientShimStale THEN
+  /\ IF clientShimStale THEN
        /\ clientState' = "reloading"
        /\ UNCHANGED <<clientSession, clientSeq, clientGraph, clientEntrypoints, clientShimStale, streamOpen, backlog>>
      ELSE
+       /\ clientSession' = serverSession
        /\ clientSeq' = serverSeq
        /\ clientGraph' = serverGraph
        /\ clientEntrypoints' = serverEntrypoints
        /\ clientState' = "live"
        /\ streamOpen' = TRUE
        /\ backlog' = 0
-       /\ UNCHANGED <<clientSession, clientShimStale>>
+       /\ UNCHANGED <<clientShimStale>>
   /\ UNCHANGED <<serverSession, serverSeq, serverGraph, serverEntrypoints>>
 
 (* Vite config edit or compiler crash replaces the session with a new session ID. *)
