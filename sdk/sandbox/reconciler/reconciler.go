@@ -835,7 +835,7 @@ func (r *Reconciler) commitObservation(
 	// Populate the observation op and commit it to the Space World.
 	op := s4wave_sandbox.NewRecordSandboxObservationOp(objKey, gen, observed, time.Now().UTC())
 	op.BackendId = backendID
-	op.DeviceName = r.currentDeviceKey()
+	op.DeviceKey = r.currentDeviceKey()
 	op.ActiveCheckpointKey = checkpointKey
 	op.DisplayObjectKey = displayObjKey
 	op.ErrorMessage = errMsg

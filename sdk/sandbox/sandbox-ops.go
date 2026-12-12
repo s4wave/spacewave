@@ -289,8 +289,8 @@ func (o *RecordSandboxObservationOp) ApplyWorldOp(
 		if o.GetBackendId() != "" {
 			sb.BackendId = o.GetBackendId()
 		}
-		if o.GetDeviceName() != "" {
-			sb.DeviceName = o.GetDeviceName()
+		if o.GetDeviceKey() != "" {
+			sb.DeviceKey = o.GetDeviceKey()
 		}
 		if o.GetDisplayObjectKey() != "" {
 			sb.DisplayObjectKey = o.GetDisplayObjectKey()

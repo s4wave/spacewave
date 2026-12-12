@@ -72,9 +72,10 @@ message Sandbox {
   // BackendId records the resolved Forge backend identifier running this
   // sandbox (for example, kvm-qemu, s4fs-ns, or wasm-vm).
   string backend_id = 10;
-  // DeviceName records the human-readable name of the Device hosting the
-  // sandbox when placed.
-  string device_name = 11;
+  // DeviceKey is the World object key of the Device hosting the sandbox when
+  // placed. The Device owns its label; readers resolve the label from it so a
+  // rename shows everywhere.
+  string device_key = 11;
   // DisplayObjectKey optionally points to the spacewave/display object
   // streaming this sandbox's live desktop frames.
   string display_object_key = 12;
@@ -136,8 +137,8 @@ message RecordSandboxObservationOp {
   SandboxLifecycleState observed_state = 3;
   // BackendId is the active backend identifier.
   string backend_id = 4;
-  // DeviceName is the hosting Device name.
-  string device_name = 5;
+  // DeviceKey is the hosting Device's World object key.
+  string device_key = 5;
   // ActiveCheckpointKey updates the active checkpoint key when non-empty.
   string active_checkpoint_key = 6;
   // LastCrashLogRef updates the retained crash log ref when set.

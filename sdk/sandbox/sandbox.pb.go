@@ -122,9 +122,10 @@ type Sandbox struct {
 	// BackendId records the resolved Forge backend identifier running this
 	// sandbox (for example, kvm-qemu, s4fs-ns, or wasm-vm).
 	BackendId string `protobuf:"bytes,10,opt,name=backend_id,json=backendId,proto3" json:"backendId,omitempty"`
-	// DeviceName records the human-readable name of the Device hosting the
-	// sandbox when placed.
-	DeviceName string `protobuf:"bytes,11,opt,name=device_name,json=deviceName,proto3" json:"deviceName,omitempty"`
+	// DeviceKey is the World object key of the Device hosting the sandbox when
+	// placed. The Device owns its label; readers resolve the label from it so a
+	// rename shows everywhere.
+	DeviceKey string `protobuf:"bytes,11,opt,name=device_key,json=deviceKey,proto3" json:"deviceKey,omitempty"`
 	// DisplayObjectKey optionally points to the spacewave/display object
 	// streaming this sandbox's live desktop frames.
 	DisplayObjectKey string `protobuf:"bytes,12,opt,name=display_object_key,json=displayObjectKey,proto3" json:"displayObjectKey,omitempty"`
@@ -215,9 +216,9 @@ func (x *Sandbox) GetBackendId() string {
 	return ""
 }
 
-func (x *Sandbox) GetDeviceName() string {
+func (x *Sandbox) GetDeviceKey() string {
 	if x != nil {
-		return x.DeviceName
+		return x.DeviceKey
 	}
 	return ""
 }
@@ -383,8 +384,8 @@ type RecordSandboxObservationOp struct {
 	ObservedState SandboxLifecycleState `protobuf:"varint,3,opt,name=observed_state,json=observedState,proto3" json:"observedState,omitempty"`
 	// BackendId is the active backend identifier.
 	BackendId string `protobuf:"bytes,4,opt,name=backend_id,json=backendId,proto3" json:"backendId,omitempty"`
-	// DeviceName is the hosting Device name.
-	DeviceName string `protobuf:"bytes,5,opt,name=device_name,json=deviceName,proto3" json:"deviceName,omitempty"`
+	// DeviceKey is the hosting Device's World object key.
+	DeviceKey string `protobuf:"bytes,5,opt,name=device_key,json=deviceKey,proto3" json:"deviceKey,omitempty"`
 	// ActiveCheckpointKey updates the active checkpoint key when non-empty.
 	ActiveCheckpointKey string `protobuf:"bytes,6,opt,name=active_checkpoint_key,json=activeCheckpointKey,proto3" json:"activeCheckpointKey,omitempty"`
 	// LastCrashLogRef updates the retained crash log ref when set.
@@ -435,9 +436,9 @@ func (x *RecordSandboxObservationOp) GetBackendId() string {
 	return ""
 }
 
-func (x *RecordSandboxObservationOp) GetDeviceName() string {
+func (x *RecordSandboxObservationOp) GetDeviceKey() string {
 	if x != nil {
-		return x.DeviceName
+		return x.DeviceKey
 	}
 	return ""
 }
@@ -502,7 +503,7 @@ func (m *Sandbox) CloneVT() *Sandbox {
 	r.ActiveCheckpointKey = m.ActiveCheckpointKey
 	r.ErrorMessage = m.ErrorMessage
 	r.BackendId = m.BackendId
-	r.DeviceName = m.DeviceName
+	r.DeviceKey = m.DeviceKey
 	r.DisplayObjectKey = m.DisplayObjectKey
 	r.TerminalObjectKey = m.TerminalObjectKey
 	r.RunGeneration = m.RunGeneration
@@ -571,7 +572,7 @@ func (m *RecordSandboxObservationOp) CloneVT() *RecordSandboxObservationOp {
 	r.RunGeneration = m.RunGeneration
 	r.ObservedState = m.ObservedState
 	r.BackendId = m.BackendId
-	r.DeviceName = m.DeviceName
+	r.DeviceKey = m.DeviceKey
 	r.ActiveCheckpointKey = m.ActiveCheckpointKey
 	r.ErrorMessage = m.ErrorMessage
 	r.DisplayObjectKey = m.DisplayObjectKey
@@ -625,7 +626,7 @@ func (this *Sandbox) EqualVT(that *Sandbox) bool {
 	if this.BackendId != that.BackendId {
 		return false
 	}
-	if this.DeviceName != that.DeviceName {
+	if this.DeviceKey != that.DeviceKey {
 		return false
 	}
 	if this.DisplayObjectKey != that.DisplayObjectKey {
@@ -736,7 +737,7 @@ func (this *RecordSandboxObservationOp) EqualVT(that *RecordSandboxObservationOp
 	if this.BackendId != that.BackendId {
 		return false
 	}
-	if this.DeviceName != that.DeviceName {
+	if this.DeviceKey != that.DeviceKey {
 		return false
 	}
 	if this.ActiveCheckpointKey != that.ActiveCheckpointKey {
@@ -869,10 +870,10 @@ func (x *Sandbox) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("backendId")
 		s.WriteString(x.BackendId)
 	}
-	if x.DeviceName != "" || s.HasField("deviceName") {
+	if x.DeviceKey != "" || s.HasField("deviceKey") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("deviceName")
-		s.WriteString(x.DeviceName)
+		s.WriteObjectField("deviceKey")
+		s.WriteString(x.DeviceKey)
 	}
 	if x.DisplayObjectKey != "" || s.HasField("displayObjectKey") {
 		s.WriteMoreIf(&wroteField)
@@ -962,9 +963,9 @@ func (x *Sandbox) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "backend_id", "backendId":
 			s.AddField("backend_id")
 			x.BackendId = s.ReadString()
-		case "device_name", "deviceName":
-			s.AddField("device_name")
-			x.DeviceName = s.ReadString()
+		case "device_key", "deviceKey":
+			s.AddField("device_key")
+			x.DeviceKey = s.ReadString()
 		case "display_object_key", "displayObjectKey":
 			s.AddField("display_object_key")
 			x.DisplayObjectKey = s.ReadString()
@@ -1185,10 +1186,10 @@ func (x *RecordSandboxObservationOp) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("backendId")
 		s.WriteString(x.BackendId)
 	}
-	if x.DeviceName != "" || s.HasField("deviceName") {
+	if x.DeviceKey != "" || s.HasField("deviceKey") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("deviceName")
-		s.WriteString(x.DeviceName)
+		s.WriteObjectField("deviceKey")
+		s.WriteString(x.DeviceKey)
 	}
 	if x.ActiveCheckpointKey != "" || s.HasField("activeCheckpointKey") {
 		s.WriteMoreIf(&wroteField)
@@ -1254,9 +1255,9 @@ func (x *RecordSandboxObservationOp) UnmarshalProtoJSON(s *json.UnmarshalState) 
 		case "backend_id", "backendId":
 			s.AddField("backend_id")
 			x.BackendId = s.ReadString()
-		case "device_name", "deviceName":
-			s.AddField("device_name")
-			x.DeviceName = s.ReadString()
+		case "device_key", "deviceKey":
+			s.AddField("device_key")
+			x.DeviceKey = s.ReadString()
 		case "active_checkpoint_key", "activeCheckpointKey":
 			s.AddField("active_checkpoint_key")
 			x.ActiveCheckpointKey = s.ReadString()
@@ -1365,8 +1366,8 @@ func (m *Sandbox) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x62
 	}
-	if len(m.DeviceName) > 0 {
-		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceName)
+	if len(m.DeviceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceKey)
 		i--
 		dAtA[i] = 0x5a
 	}
@@ -1648,8 +1649,8 @@ func (m *RecordSandboxObservationOp) MarshalToSizedBufferVT(dAtA []byte) (int, e
 		i--
 		dAtA[i] = 0x32
 	}
-	if len(m.DeviceName) > 0 {
-		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceName)
+	if len(m.DeviceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DeviceKey)
 		i--
 		dAtA[i] = 0x2a
 	}
@@ -1701,7 +1702,7 @@ func (m *Sandbox) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BackendId)
-	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceName)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DisplayObjectKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TerminalObjectKey)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.RunGeneration)
@@ -1766,7 +1767,7 @@ func (m *RecordSandboxObservationOp) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.RunGeneration)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ObservedState)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BackendId)
-	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceName)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DeviceKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ActiveCheckpointKey)
 	if m.LastCrashLogRef != nil {
 		l = m.LastCrashLogRef.SizeVT()
@@ -1841,9 +1842,9 @@ func (x *Sandbox) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backend_id")
 		protobuf_go_lite.TextWriteString(&sb, x.BackendId)
 	}
-	if x.DeviceName != "" {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_name")
-		protobuf_go_lite.TextWriteString(&sb, x.DeviceName)
+	if x.DeviceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceKey)
 	}
 	if x.DisplayObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "display_object_key")
@@ -1960,9 +1961,9 @@ func (x *RecordSandboxObservationOp) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "backend_id")
 		protobuf_go_lite.TextWriteString(&sb, x.BackendId)
 	}
-	if x.DeviceName != "" {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_name")
-		protobuf_go_lite.TextWriteString(&sb, x.DeviceName)
+	if x.DeviceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "device_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DeviceKey)
 	}
 	if x.ActiveCheckpointKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "active_checkpoint_key")
@@ -2138,14 +2139,14 @@ func (m *Sandbox) UnmarshalVT(dAtA []byte) error {
 			m.BackendId = v
 		case 11:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field DeviceName", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceKey", wireType)
 			}
 			var v string
 			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
-			m.DeviceName = v
+			m.DeviceKey = v
 		case 12:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field DisplayObjectKey", wireType)
@@ -2492,14 +2493,14 @@ func (m *RecordSandboxObservationOp) UnmarshalVT(dAtA []byte) error {
 			m.BackendId = v
 		case 5:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field DeviceName", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field DeviceKey", wireType)
 			}
 			var v string
 			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
-			m.DeviceName = v
+			m.DeviceKey = v
 		case 6:
 			if wireType != 2 {
 				return fmt.Errorf("proto: wrong wireType = %d for field ActiveCheckpointKey", wireType)
