@@ -2,8 +2,100 @@
 // @generated from file github.com/s4wave/spacewave/bldr/frontend/frontend.proto (package bldr.frontend, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+
+/**
+ * ReloadRung identifies the smallest unit replaced by a development save, or
+ * an error or entrypoint update that replaced no code.
+ *
+ * @generated from enum bldr.frontend.ReloadRung
+ */
+export enum ReloadRung {
+  /**
+   * RELOAD_RUNG_UNKNOWN indicates an unset or unrecognized reload rung.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * RELOAD_RUNG_F0 updates one stylesheet in place via Vite CSS HMR.
+   */
+  F0 = 1,
+
+  /**
+   * RELOAD_RUNG_F1 updates one or more frontend modules in place via Fast
+   * Refresh or an author's import.meta.hot.accept boundary.
+   */
+  F1 = 2,
+
+  /**
+   * RELOAD_RUNG_F2 remounts one view through its generated view wrapper.
+   */
+  F2 = 3,
+
+  /**
+   * RELOAD_RUNG_F3 resyncs views of one graph after lost updates or a new
+   * compiler session.
+   */
+  F3 = 4,
+
+  /**
+   * RELOAD_RUNG_F4 reloads the whole browser document.
+   */
+  F4 = 5,
+
+  /**
+   * RELOAD_RUNG_B1 updates one backend module in place via module accept.
+   */
+  B1 = 6,
+
+  /**
+   * RELOAD_RUNG_B2 restarts one plugin's backend run inside its worker.
+   */
+  B2 = 7,
+
+  /**
+   * RELOAD_RUNG_P1 swaps one plugin with prepared activation while the old
+   * worker continues serving.
+   */
+  P1 = 8,
+
+  /**
+   * RELOAD_RUNG_P2 swaps one plugin in place after stopping the old worker.
+   */
+  P2 = 9,
+
+  /**
+   * RELOAD_RUNG_ERROR reports a transform, load, or evaluation error that
+   * replaced nothing.
+   */
+  ERROR = 10,
+
+  /**
+   * RELOAD_RUNG_ENTRYPOINT_UPDATE updates the running session's entrypoint
+   * list without remounting views.
+   */
+  ENTRYPOINT_UPDATE = 11,
+}
+
+export const ReloadRung_Enum = /* @__PURE__ */ createEnumType(
+  'bldr.frontend.ReloadRung',
+  [
+    [0, 'RELOAD_RUNG_UNKNOWN'],
+    [1, 'RELOAD_RUNG_F0'],
+    [2, 'RELOAD_RUNG_F1'],
+    [3, 'RELOAD_RUNG_F2'],
+    [4, 'RELOAD_RUNG_F3'],
+    [5, 'RELOAD_RUNG_F4'],
+    [6, 'RELOAD_RUNG_B1'],
+    [7, 'RELOAD_RUNG_B2'],
+    [8, 'RELOAD_RUNG_P1'],
+    [9, 'RELOAD_RUNG_P2'],
+    [10, 'RELOAD_RUNG_ERROR'],
+    [11, 'RELOAD_RUNG_ENTRYPOINT_UPDATE'],
+  ],
+)
 
 /**
  * Binding attaches a manifest-loaded view to a configured project entrypoint.
@@ -98,19 +190,25 @@ export const Event: MessageType<Event> =
   ])
 
 /**
- * SendRequest sends one upstream client message to its originating session.
+ * SendRequest sends one upstream client message or reload report to its originating session.
  *
  * @generated from message bldr.frontend.SendRequest
  */
 export interface SendRequest {
   /**
-   * SessionId identifies the compiler environment. Stale sessions are rejected.
+   * SessionId identifies the compiler environment. Stale sessions are rejected
+   * for Vite payloads; reload reports are accepted to record document reloads.
    */
   sessionId?: string
   /**
    * Payload contains an upstream Vite client HMR JSON message.
    */
   payload?: string
+  /**
+   * ReloadEvent reports a replacement, entrypoint update, or error applied by
+   * the client for terminal reporting and test assertions.
+   */
+  reloadEvent?: ReloadEvent
 }
 
 export const SendRequest: MessageType<SendRequest> =
@@ -119,6 +217,7 @@ export const SendRequest: MessageType<SendRequest> =
     () => [
       [1, 'session_id', 9],
       [2, 'payload', 9],
+      [3, 'reload_event', 11, 0, ReloadEvent.codec],
     ],
   )
 
@@ -133,4 +232,58 @@ export const SendResponse: MessageType<SendResponse> =
   /* @__PURE__ */ createMessageType<SendResponse>(
     'bldr.frontend.SendResponse',
     () => [],
+  )
+
+/**
+ * ReloadEvent records one applied development replacement, entrypoint update,
+ * or error with its cause, triggering file, affected targets, and timing.
+ *
+ * @generated from message bldr.frontend.ReloadEvent
+ */
+export interface ReloadEvent {
+  /**
+   * Rung identifies the smallest unit replaced, or an error or entrypoint
+   * update.
+   */
+  rung?: ReloadRung
+  /**
+   * Cause explains why the update climbed to this rung or describes the error.
+   */
+  cause?: string
+  /**
+   * SavedFile is the source path that triggered the update, when known.
+   */
+  savedFile?: string
+  /**
+   * Replaced names the module paths, views, or plugins that were replaced.
+   */
+  replaced?: string[]
+  /**
+   * DurationMs is the elapsed milliseconds from the file event timestamp to
+   * the applied replacement.
+   */
+  durationMs?: bigint
+  /**
+   * Sequence is the compiler session sequence number for this update, used to
+   * merge reports from multiple attached pages.
+   */
+  sequence?: bigint
+  /**
+   * SessionId identifies the compiler session that produced the update.
+   */
+  sessionId?: string
+}
+
+export const ReloadEvent: MessageType<ReloadEvent> =
+  /* @__PURE__ */ createMessageType<ReloadEvent>(
+    'bldr.frontend.ReloadEvent',
+    () => [
+      [1, 'rung', 14, 0, ReloadRung_Enum],
+      [2, 'cause', 9],
+      [3, 'saved_file', 9],
+      [4, 'replaced', 9, 1],
+      [5, 'duration_ms', 4],
+      [6, 'sequence', 4],
+      [7, 'session_id', 9],
+    ],
   )

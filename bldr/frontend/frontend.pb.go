@@ -8,10 +8,93 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
+
+// ReloadRung identifies the smallest unit replaced by a development save, or
+// an error or entrypoint update that replaced no code.
+type ReloadRung int32
+
+const (
+	// RELOAD_RUNG_UNKNOWN indicates an unset or unrecognized reload rung.
+	ReloadRung_RELOAD_RUNG_UNKNOWN ReloadRung = 0
+	// RELOAD_RUNG_F0 updates one stylesheet in place via Vite CSS HMR.
+	ReloadRung_RELOAD_RUNG_F0 ReloadRung = 1
+	// RELOAD_RUNG_F1 updates one or more frontend modules in place via Fast
+	// Refresh or an author's import.meta.hot.accept boundary.
+	ReloadRung_RELOAD_RUNG_F1 ReloadRung = 2
+	// RELOAD_RUNG_F2 remounts one view through its generated view wrapper.
+	ReloadRung_RELOAD_RUNG_F2 ReloadRung = 3
+	// RELOAD_RUNG_F3 resyncs views of one graph after lost updates or a new
+	// compiler session.
+	ReloadRung_RELOAD_RUNG_F3 ReloadRung = 4
+	// RELOAD_RUNG_F4 reloads the whole browser document.
+	ReloadRung_RELOAD_RUNG_F4 ReloadRung = 5
+	// RELOAD_RUNG_B1 updates one backend module in place via module accept.
+	ReloadRung_RELOAD_RUNG_B1 ReloadRung = 6
+	// RELOAD_RUNG_B2 restarts one plugin's backend run inside its worker.
+	ReloadRung_RELOAD_RUNG_B2 ReloadRung = 7
+	// RELOAD_RUNG_P1 swaps one plugin with prepared activation while the old
+	// worker continues serving.
+	ReloadRung_RELOAD_RUNG_P1 ReloadRung = 8
+	// RELOAD_RUNG_P2 swaps one plugin in place after stopping the old worker.
+	ReloadRung_RELOAD_RUNG_P2 ReloadRung = 9
+	// RELOAD_RUNG_ERROR reports a transform, load, or evaluation error that
+	// replaced nothing.
+	ReloadRung_RELOAD_RUNG_ERROR ReloadRung = 10
+	// RELOAD_RUNG_ENTRYPOINT_UPDATE updates the running session's entrypoint
+	// list without remounting views.
+	ReloadRung_RELOAD_RUNG_ENTRYPOINT_UPDATE ReloadRung = 11
+)
+
+// Enum value maps for ReloadRung.
+var (
+	ReloadRung_name = map[int32]string{
+		0:  "RELOAD_RUNG_UNKNOWN",
+		1:  "RELOAD_RUNG_F0",
+		2:  "RELOAD_RUNG_F1",
+		3:  "RELOAD_RUNG_F2",
+		4:  "RELOAD_RUNG_F3",
+		5:  "RELOAD_RUNG_F4",
+		6:  "RELOAD_RUNG_B1",
+		7:  "RELOAD_RUNG_B2",
+		8:  "RELOAD_RUNG_P1",
+		9:  "RELOAD_RUNG_P2",
+		10: "RELOAD_RUNG_ERROR",
+		11: "RELOAD_RUNG_ENTRYPOINT_UPDATE",
+	}
+	ReloadRung_value = map[string]int32{
+		"RELOAD_RUNG_UNKNOWN":           0,
+		"RELOAD_RUNG_F0":                1,
+		"RELOAD_RUNG_F1":                2,
+		"RELOAD_RUNG_F2":                3,
+		"RELOAD_RUNG_F3":                4,
+		"RELOAD_RUNG_F4":                5,
+		"RELOAD_RUNG_B1":                6,
+		"RELOAD_RUNG_B2":                7,
+		"RELOAD_RUNG_P1":                8,
+		"RELOAD_RUNG_P2":                9,
+		"RELOAD_RUNG_ERROR":             10,
+		"RELOAD_RUNG_ENTRYPOINT_UPDATE": 11,
+	}
+)
+
+func (x ReloadRung) Enum() *ReloadRung {
+	p := new(ReloadRung)
+	*p = x
+	return p
+}
+
+func (x ReloadRung) String() string {
+	name, valid := ReloadRung_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // Binding attaches a manifest-loaded view to a configured project entrypoint.
 // It is stable across compiler sessions and is absent from snapshot builds.
@@ -132,13 +215,17 @@ func (x *Event) GetPayload() string {
 	return ""
 }
 
-// SendRequest sends one upstream client message to its originating session.
+// SendRequest sends one upstream client message or reload report to its originating session.
 type SendRequest struct {
 	unknownFields []byte
-	// SessionId identifies the compiler environment. Stale sessions are rejected.
+	// SessionId identifies the compiler environment. Stale sessions are rejected
+	// for Vite payloads; reload reports are accepted to record document reloads.
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
 	// Payload contains an upstream Vite client HMR JSON message.
 	Payload string `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	// ReloadEvent reports a replacement, entrypoint update, or error applied by
+	// the client for terminal reporting and test assertions.
+	ReloadEvent *ReloadEvent `protobuf:"bytes,3,opt,name=reload_event,json=reloadEvent,proto3" json:"reloadEvent,omitempty"`
 }
 
 func (x *SendRequest) Reset() {
@@ -161,6 +248,13 @@ func (x *SendRequest) GetPayload() string {
 	return ""
 }
 
+func (x *SendRequest) GetReloadEvent() *ReloadEvent {
+	if x != nil {
+		return x.ReloadEvent
+	}
+	return nil
+}
+
 // SendResponse acknowledges delivery to the selected environment.
 type SendResponse struct {
 	unknownFields []byte
@@ -171,6 +265,84 @@ func (x *SendResponse) Reset() {
 }
 
 func (*SendResponse) ProtoMessage() {}
+
+// ReloadEvent records one applied development replacement, entrypoint update,
+// or error with its cause, triggering file, affected targets, and timing.
+type ReloadEvent struct {
+	unknownFields []byte
+	// Rung identifies the smallest unit replaced, or an error or entrypoint
+	// update.
+	Rung ReloadRung `protobuf:"varint,1,opt,name=rung,proto3" json:"rung,omitempty"`
+	// Cause explains why the update climbed to this rung or describes the error.
+	Cause string `protobuf:"bytes,2,opt,name=cause,proto3" json:"cause,omitempty"`
+	// SavedFile is the source path that triggered the update, when known.
+	SavedFile string `protobuf:"bytes,3,opt,name=saved_file,json=savedFile,proto3" json:"savedFile,omitempty"`
+	// Replaced names the module paths, views, or plugins that were replaced.
+	Replaced []string `protobuf:"bytes,4,rep,name=replaced,proto3" json:"replaced,omitempty"`
+	// DurationMs is the elapsed milliseconds from the file event timestamp to
+	// the applied replacement.
+	DurationMs uint64 `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"durationMs,omitempty"`
+	// Sequence is the compiler session sequence number for this update, used to
+	// merge reports from multiple attached pages.
+	Sequence uint64 `protobuf:"varint,6,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	// SessionId identifies the compiler session that produced the update.
+	SessionId string `protobuf:"bytes,7,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
+}
+
+func (x *ReloadEvent) Reset() {
+	*x = ReloadEvent{}
+}
+
+func (*ReloadEvent) ProtoMessage() {}
+
+func (x *ReloadEvent) GetRung() ReloadRung {
+	if x != nil {
+		return x.Rung
+	}
+	return ReloadRung_RELOAD_RUNG_UNKNOWN
+}
+
+func (x *ReloadEvent) GetCause() string {
+	if x != nil {
+		return x.Cause
+	}
+	return ""
+}
+
+func (x *ReloadEvent) GetSavedFile() string {
+	if x != nil {
+		return x.SavedFile
+	}
+	return ""
+}
+
+func (x *ReloadEvent) GetReplaced() []string {
+	if x != nil {
+		return x.Replaced
+	}
+	return nil
+}
+
+func (x *ReloadEvent) GetDurationMs() uint64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *ReloadEvent) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *ReloadEvent) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
 
 func (m *Binding) CloneVT() *Binding {
 	if m == nil {
@@ -247,6 +419,7 @@ func (m *SendRequest) CloneVT() *SendRequest {
 	r := new(SendRequest)
 	r.SessionId = m.SessionId
 	r.Payload = m.Payload
+	r.ReloadEvent = protobuf_go_lite.CloneVTValue(m.ReloadEvent)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -269,6 +442,28 @@ func (m *SendResponse) CloneVT() *SendResponse {
 }
 
 func (m *SendResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ReloadEvent) CloneVT() *ReloadEvent {
+	if m == nil {
+		return (*ReloadEvent)(nil)
+	}
+	r := new(ReloadEvent)
+	r.Rung = m.Rung
+	r.Cause = m.Cause
+	r.SavedFile = m.SavedFile
+	r.DurationMs = m.DurationMs
+	r.Sequence = m.Sequence
+	r.SessionId = m.SessionId
+	r.Replaced = protobuf_go_lite.CloneSlice(m.Replaced)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ReloadEvent) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -376,6 +571,9 @@ func (this *SendRequest) EqualVT(that *SendRequest) bool {
 	if this.Payload != that.Payload {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.ReloadEvent, that.ReloadEvent) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -402,6 +600,84 @@ func (this *SendResponse) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+func (this *ReloadEvent) EqualVT(that *ReloadEvent) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Rung != that.Rung {
+		return false
+	}
+	if this.Cause != that.Cause {
+		return false
+	}
+	if this.SavedFile != that.SavedFile {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Replaced, that.Replaced) {
+		return false
+	}
+	if this.DurationMs != that.DurationMs {
+		return false
+	}
+	if this.Sequence != that.Sequence {
+		return false
+	}
+	if this.SessionId != that.SessionId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ReloadEvent) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ReloadEvent)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the ReloadRung to JSON.
+func (x ReloadRung) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), ReloadRung_name)
+}
+
+// MarshalText marshals the ReloadRung to text.
+func (x ReloadRung) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), ReloadRung_name)), nil
+}
+
+// MarshalJSON marshals the ReloadRung to JSON.
+func (x ReloadRung) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReloadRung from JSON.
+func (x *ReloadRung) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(ReloadRung_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read ReloadRung enum: %v", err)
+		return
+	}
+	*x = ReloadRung(v)
+}
+
+// UnmarshalText unmarshals the ReloadRung from text.
+func (x *ReloadRung) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), ReloadRung_value)
+	if err != nil {
+		return err
+	}
+	*x = ReloadRung(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the ReloadRung from JSON.
+func (x *ReloadRung) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the Binding message to JSON.
@@ -626,6 +902,11 @@ func (x *SendRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("payload")
 		s.WriteString(x.Payload)
 	}
+	if x.ReloadEvent != nil || s.HasField("reloadEvent") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("reloadEvent")
+		x.ReloadEvent.MarshalProtoJSON(s.WithField("reloadEvent"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -649,6 +930,13 @@ func (x *SendRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "payload":
 			s.AddField("payload")
 			x.Payload = s.ReadString()
+		case "reload_event", "reloadEvent":
+			if s.ReadNil() {
+				x.ReloadEvent = nil
+				return
+			}
+			x.ReloadEvent = &ReloadEvent{}
+			x.ReloadEvent.UnmarshalProtoJSON(s.WithField("reload_event", true))
 		}
 	})
 }
@@ -685,6 +973,100 @@ func (x *SendResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the SendResponse from JSON.
 func (x *SendResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ReloadEvent message to JSON.
+func (x *ReloadEvent) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Rung != 0 || s.HasField("rung") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rung")
+		x.Rung.MarshalProtoJSON(s)
+	}
+	if x.Cause != "" || s.HasField("cause") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("cause")
+		s.WriteString(x.Cause)
+	}
+	if x.SavedFile != "" || s.HasField("savedFile") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("savedFile")
+		s.WriteString(x.SavedFile)
+	}
+	if len(x.Replaced) > 0 || s.HasField("replaced") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("replaced")
+		s.WriteStringArray(x.Replaced)
+	}
+	if x.DurationMs != 0 || s.HasField("durationMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("durationMs")
+		s.WriteUint64(x.DurationMs)
+	}
+	if x.Sequence != 0 || s.HasField("sequence") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sequence")
+		s.WriteUint64(x.Sequence)
+	}
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ReloadEvent to JSON.
+func (x *ReloadEvent) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ReloadEvent message from JSON.
+func (x *ReloadEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "rung":
+			s.AddField("rung")
+			x.Rung.UnmarshalProtoJSON(s)
+		case "cause":
+			s.AddField("cause")
+			x.Cause = s.ReadString()
+		case "saved_file", "savedFile":
+			s.AddField("saved_file")
+			x.SavedFile = s.ReadString()
+		case "replaced":
+			s.AddField("replaced")
+			if s.ReadNil() {
+				x.Replaced = nil
+				return
+			}
+			x.Replaced = s.ReadStringArray()
+		case "duration_ms", "durationMs":
+			s.AddField("duration_ms")
+			x.DurationMs = s.ReadUint64()
+		case "sequence":
+			s.AddField("sequence")
+			x.Sequence = s.ReadUint64()
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ReloadEvent from JSON.
+func (x *ReloadEvent) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -892,6 +1274,16 @@ func (m *SendRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ReloadEvent != nil {
+		size, err := m.ReloadEvent.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.Payload) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Payload)
 		i--
@@ -933,6 +1325,75 @@ func (m *SendResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ReloadEvent) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ReloadEvent) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ReloadEvent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.Sequence != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Sequence))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.DurationMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.DurationMs))
+		i--
+		dAtA[i] = 0x28
+	}
+	if len(m.Replaced) > 0 {
+		for iNdEx := len(m.Replaced) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Replaced[iNdEx])
+			i--
+			dAtA[i] = 0x22
+		}
+	}
+	if len(m.SavedFile) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SavedFile)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Cause) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Cause)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Rung != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Rung))
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -996,6 +1457,10 @@ func (m *SendRequest) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Payload)
+	if m.ReloadEvent != nil {
+		l = m.ReloadEvent.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1008,6 +1473,27 @@ func (m *SendResponse) SizeVT() (n int) {
 	_ = l
 	n += len(m.unknownFields)
 	return n
+}
+
+func (m *ReloadEvent) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Rung)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Cause)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SavedFile)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Replaced)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.DurationMs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Sequence)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (x ReloadRung) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *Binding) MarshalProtoText() string {
@@ -1112,6 +1598,10 @@ func (x *SendRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "payload")
 		protobuf_go_lite.TextWriteString(&sb, x.Payload)
 	}
+	if x.ReloadEvent != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "reload_event")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.ReloadEvent)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -1129,6 +1619,51 @@ func (x *SendResponse) MarshalProtoText() string {
 }
 
 func (x *SendResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ReloadEvent) MarshalProtoText() string {
+	if x == nil {
+		return "ReloadEvent {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ReloadEvent")
+	if x.Rung != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rung")
+		protobuf_go_lite.TextWriteStringer(&sb, ReloadRung(x.Rung))
+	}
+	if x.Cause != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cause")
+		protobuf_go_lite.TextWriteString(&sb, x.Cause)
+	}
+	if x.SavedFile != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "saved_file")
+		protobuf_go_lite.TextWriteString(&sb, x.SavedFile)
+	}
+	if len(x.Replaced) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "replaced")
+		for i, v := range x.Replaced {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.DurationMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "duration_ms")
+		protobuf_go_lite.TextWriteUint(&sb, x.DurationMs)
+	}
+	if x.Sequence != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sequence")
+		protobuf_go_lite.TextWriteUint(&sb, x.Sequence)
+	}
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ReloadEvent) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1428,6 +1963,21 @@ func (m *SendRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Payload = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReloadEvent", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.ReloadEvent == nil {
+				m.ReloadEvent = &ReloadEvent{}
+			}
+			if err := m.ReloadEvent.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -1471,6 +2021,118 @@ func (m *SendResponse) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: SendResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ReloadEvent) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ReloadEvent: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ReloadEvent: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Rung", wireType)
+			}
+			m.Rung = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Rung = ReloadRung(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Cause", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Cause = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SavedFile", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SavedFile = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Replaced", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Replaced = append(m.Replaced, v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DurationMs", wireType)
+			}
+			m.DurationMs = 0
+			m.DurationMs, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sequence", wireType)
+			}
+			m.Sequence = 0
+			m.Sequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

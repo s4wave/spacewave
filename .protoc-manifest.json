@@ -246,7 +246,7 @@
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6,uv.lock=709584b84658250cad5a0c70948a5402a0029fded19864ac49c57a9b3d942d21",
       "packages": {
         "github.com/s4wave/spacewave/bldr/frontend": {
-          "hash": "acd1b52fb0678bb4d99c27c21adf25654f0e9d038e5018297300678c6593ad93",
+          "hash": "9875ff100fc7dfc4d0227571e5e3b487bb833012db84623da5909e64063cef50",
           "generatedFiles": [
             "bldr/frontend/frontend_pb2.py",
             "bldr/frontend/frontend_pb2.pyi",
@@ -603,7 +603,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/frontend": {
-          "hash": "acd1b52fb0678bb4d99c27c21adf25654f0e9d038e5018297300678c6593ad93",
+          "hash": "9875ff100fc7dfc4d0227571e5e3b487bb833012db84623da5909e64063cef50",
           "generatedFiles": [
             "bldr/frontend/frontend.pb.go",
             "bldr/frontend/frontend.pb.ts",

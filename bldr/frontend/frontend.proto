@@ -52,14 +52,74 @@ message Event {
   string payload = 3;
 }
 
-// SendRequest sends one upstream client message to its originating session.
+// SendRequest sends one upstream client message or reload report to its originating session.
 message SendRequest {
-  // SessionId identifies the compiler environment. Stale sessions are rejected.
+  // SessionId identifies the compiler environment. Stale sessions are rejected
+  // for Vite payloads; reload reports are accepted to record document reloads.
   string session_id = 1;
   // Payload contains an upstream Vite client HMR JSON message.
   string payload = 2;
+  // ReloadEvent reports a replacement, entrypoint update, or error applied by
+  // the client for terminal reporting and test assertions.
+  ReloadEvent reload_event = 3;
 }
 
 // SendResponse acknowledges delivery to the selected environment.
 message SendResponse {
+}
+
+// ReloadRung identifies the smallest unit replaced by a development save, or
+// an error or entrypoint update that replaced no code.
+enum ReloadRung {
+  // RELOAD_RUNG_UNKNOWN indicates an unset or unrecognized reload rung.
+  RELOAD_RUNG_UNKNOWN = 0;
+  // RELOAD_RUNG_F0 updates one stylesheet in place via Vite CSS HMR.
+  RELOAD_RUNG_F0 = 1;
+  // RELOAD_RUNG_F1 updates one or more frontend modules in place via Fast
+  // Refresh or an author's import.meta.hot.accept boundary.
+  RELOAD_RUNG_F1 = 2;
+  // RELOAD_RUNG_F2 remounts one view through its generated view wrapper.
+  RELOAD_RUNG_F2 = 3;
+  // RELOAD_RUNG_F3 resyncs views of one graph after lost updates or a new
+  // compiler session.
+  RELOAD_RUNG_F3 = 4;
+  // RELOAD_RUNG_F4 reloads the whole browser document.
+  RELOAD_RUNG_F4 = 5;
+  // RELOAD_RUNG_B1 updates one backend module in place via module accept.
+  RELOAD_RUNG_B1 = 6;
+  // RELOAD_RUNG_B2 restarts one plugin's backend run inside its worker.
+  RELOAD_RUNG_B2 = 7;
+  // RELOAD_RUNG_P1 swaps one plugin with prepared activation while the old
+  // worker continues serving.
+  RELOAD_RUNG_P1 = 8;
+  // RELOAD_RUNG_P2 swaps one plugin in place after stopping the old worker.
+  RELOAD_RUNG_P2 = 9;
+  // RELOAD_RUNG_ERROR reports a transform, load, or evaluation error that
+  // replaced nothing.
+  RELOAD_RUNG_ERROR = 10;
+  // RELOAD_RUNG_ENTRYPOINT_UPDATE updates the running session's entrypoint
+  // list without remounting views.
+  RELOAD_RUNG_ENTRYPOINT_UPDATE = 11;
+}
+
+// ReloadEvent records one applied development replacement, entrypoint update,
+// or error with its cause, triggering file, affected targets, and timing.
+message ReloadEvent {
+  // Rung identifies the smallest unit replaced, or an error or entrypoint
+  // update.
+  ReloadRung rung = 1;
+  // Cause explains why the update climbed to this rung or describes the error.
+  string cause = 2;
+  // SavedFile is the source path that triggered the update, when known.
+  string saved_file = 3;
+  // Replaced names the module paths, views, or plugins that were replaced.
+  repeated string replaced = 4;
+  // DurationMs is the elapsed milliseconds from the file event timestamp to
+  // the applied replacement.
+  uint64 duration_ms = 5;
+  // Sequence is the compiler session sequence number for this update, used to
+  // merge reports from multiple attached pages.
+  uint64 sequence = 6;
+  // SessionId identifies the compiler session that produced the update.
+  string session_id = 7;
 }
