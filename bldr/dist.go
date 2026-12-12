@@ -49,7 +49,7 @@ import (
 //go:embed web/bldr/shared-worker.ts web/bldr/shutdown.ts
 //go:embed web/bldr/simple-event-emitter.ts web/bldr/startup-marks.ts
 //go:embed web/bldr/storage-durability-owner.ts web/bldr/timeout.ts
-//go:embed web/bldr/ulid.ts web/bldr/view-registry.ts web/bldr/warm-boot.ts web/bldr/wasm-detect.ts
+//go:embed web/bldr/ulid.ts web/bldr/view-registry.ts web/bldr/facade-registry.ts web/bldr/warm-boot.ts web/bldr/wasm-detect.ts
 //go:embed web/bldr/web-document-lock.ts web/bldr/web-document-tracker.ts
 //go:embed web/bldr/web-document.ts web/bldr/web-pkg-imports.ts
 //go:embed web/bldr/web-runtime-client.ts web/bldr/web-runtime.ts
@@ -158,14 +158,14 @@ import (
 //go:embed web/bundler/vite/module-preload.ts web/bundler/vite/output-naming.ts
 //go:embed web/bundler/vite/web-pkg-naming.ts
 //go:embed web/bundler/vite/vite.pb.ts web/bundler/vite/vite_srpc.pb.ts
-//go:embed web/bundler/vite/development.ts
+//go:embed web/bundler/vite/development.ts web/bundler/vite/facade-exports.ts
 //go:embed web/bundler/vite/development-client.ts
 //go:embed frontend/*.ts
 //go:embed web/bundler/vite/vite-base.config.ts
 //go:embed web/bundler/go-module-cache.ts
 //go:embed web/bundler/vite/css-module-layer.ts
 //go:embed web/bundler/vite/go-ts-resolver.ts
-//go:embed plugin/compiler/js/compiler.pb.ts plugin/compiler/js/entrypoint.ts
+//go:embed plugin/compiler/js/compiler.pb.ts plugin/compiler/js/entrypoint.ts plugin/compiler/js/live-backend.ts
 //go:embed project/validate/validate.pb.ts
 //go:embed resource/resource.pb.ts resource/resource_srpc.pb.ts resource/view.pb.ts
 //go:embed resource/state/state.pb.ts resource/state/state_srpc.pb.ts
