@@ -159,6 +159,7 @@ spacing:
   viewer-pad: 8px
   viewer-pad-roomy: 12px
   viewer-title: 4.5rem
+  viewer-title-tile: 3rem
   viewer-row: 24px
   viewer-fact-row: 28px
   viewer-rail: 32px
@@ -435,6 +436,9 @@ allow:
     uppercase: true
     minSize: 10
     decision: 'Typography: micro-cap labels, badges and figure labels at 10px tracked capitals'
+  - rule: type.measure
+    selector: pre
+    decision: 'Typography: a log or terminal output keeps the line length its program wrote'
 ---
 
 ## Overview
@@ -675,6 +679,7 @@ larger type or taller rows. Every size below is a `--spacing-viewer-*` token in
 | `viewer-pad`              |                          8px | Bar and body inset, so the title and first column share an edge                |
 | `viewer-pad-roomy`        |                         12px | The same inset from `@pane-roomy`                                              |
 | `viewer-title`            |                       4.5rem | Least width the bar's title keeps: 8 characters and an ellipsis of most titles |
+| `viewer-title-tile`       |                         3rem | The title's floor below `@pane-xs`, so a tile's state chip stays whole         |
 | `viewer-row`              |            24px, 44px coarse | List and table rows; a coarse pointer raises it                                |
 | `viewer-fact-row`         |                         28px | A one-fact row in the body; a side column or dock packs facts in `viewer-row`  |
 | `viewer-fact-label`       |                       4.5rem | A fact's label; also in a side column or dock                                  |
@@ -698,17 +703,19 @@ The bar is one `viewer-bar` line at every size, drawn by `ViewerBar` in
 state, one muted line of what the object is, then the views or pager, the
 presses, Details and More. A coarse pointer raises the bar to 44px and each
 press to a 44px target. The title truncates last and keeps `viewer-title` of
-width. The muted line gives way first: below `@pane-md` it leaves the bar and
-More shows it above the folded presses. Labeled presses show their labels
-from `@pane-md` and are icons below it, named by their tooltip. Each press
-names where it folds into More: `xs` below `@pane-xs`, `md` below `@pane-md`,
-or `menu` always. The variants alone hide a folded press, so nothing flashes
-and no script measures the pane; More shows exactly while something is folded,
-lists what the pane hides when it opens and on each resize or change of the
-presses while open, and closes when a wider pane folds nothing, sending focus
-to the first shown press or the bar. Outside a pane every press folds into
-More, so each stays reachable. The frame's bottom bar carries the viewer
-selector, so the bar never repeats it.
+width. Below `@pane-xs` the bar is a tile: the object icon leaves and the title
+keeps `viewer-title-tile`, so the state chip stays whole beside it; the tooltip
+and Details carry the full title. The muted line gives way first: below
+`@pane-md` it leaves the bar and More shows it above the folded presses. Labeled
+presses show their labels from `@pane-md` and are icons below it, named by their
+tooltip. Each press names where it folds into More: `xs` below `@pane-xs`, `md`
+below `@pane-md`, or `menu` always. The variants alone hide a folded press, so
+nothing flashes and no script measures the pane; More shows exactly while
+something is folded, lists what the pane hides when it opens and on each resize
+or change of the presses while open, and closes when a wider pane folds nothing,
+sending focus to the first shown press or the bar. Outside a pane every press
+folds into More, so each stays reachable. The frame's bottom bar carries the
+viewer selector, so the bar never repeats it.
 
 The fold points keep the title's floor only within a budget: below `@pane-xs`
 the bar holds the title, Details where the viewer has one, and More; from

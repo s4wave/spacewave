@@ -116,12 +116,13 @@ const choicePressClass: Record<
 interface ViewerBarProps {
   // icon marks the object's kind. The icon keeps its own color.
   icon?: ReactNode
-  // title names the object. The title keeps viewer-title of width at every
-  // size.
+  // title names the object. The title keeps viewer-title of width, and
+  // viewer-title-tile below a 20rem pane, where the state needs the room.
   title: string
   // tone draws the title in the destructive color when set to "alert".
   tone?: 'alert'
-  // state is a short chip such as a badge, kept whole.
+  // state is a short chip such as a badge, kept whole. The title gives way to
+  // its floor before the chip does.
   state?: ReactNode
   // description is one muted line of what the object is, from a 28rem pane.
   // Below that More shows the description above the folded presses.
@@ -255,6 +256,8 @@ function focusSide(header: HTMLElement | null) {
  * is one viewer-bar line at every pane size. As the pane narrows the muted
  * line leaves below 28rem and labeled presses become icons, then each press
  * folds into More at its fold point. The title keeps viewer-title of width.
+ * Below 20rem the bar is a tile: the icon leaves and the title keeps
+ * viewer-title-tile, so the state chip beside it stays whole.
  * A running press stays in place, disabled but focusable.
  *
  * The @pane-* variants decide which presses sit in the bar, so the bar must
@@ -304,16 +307,16 @@ export function ViewerBar({
     >
       {icon ? (
         <span
-          className="text-foreground-alt flex shrink-0 [&_svg]:size-3.5"
+          className="text-foreground-alt @pane-xs:flex hidden shrink-0 [&_svg]:size-3.5"
           aria-hidden
         >
           {icon}
         </span>
       ) : null}
-      <div className="min-w-viewer-title flex flex-1 items-center gap-2 overflow-hidden">
+      <div className="min-w-viewer-title-tile @pane-xs:min-w-viewer-title flex flex-1 items-center gap-2 overflow-hidden">
         <h2
           className={cn(
-            'text-viewer-title min-w-viewer-title shrink truncate select-none',
+            'text-viewer-title min-w-viewer-title-tile @pane-xs:min-w-viewer-title shrink truncate select-none',
             tone === 'alert' ? 'text-destructive' : 'text-foreground',
           )}
           title={title}
