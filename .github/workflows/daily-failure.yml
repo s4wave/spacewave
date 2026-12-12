@@ -24,7 +24,7 @@ jobs:
     steps:
       # No checkout: workflow_run carries write authority and must never run
       # source or interpolate shell code from the workflow it reports.
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const { owner, repo } = context.repo
