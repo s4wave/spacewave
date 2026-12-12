@@ -184,7 +184,7 @@ export function PasskeySection({
           {status === 'success' && (
             <div className="space-y-2">
               <div className="flex items-center gap-2 py-2">
-                <LuFingerprint className="size-5 text-green-500" />
+                <LuFingerprint aria-hidden className="text-success size-5" />
                 <span className="text-foreground text-sm font-medium">
                   Passkey registered
                 </span>
@@ -194,14 +194,20 @@ export function PasskeySection({
                   className={cn(
                     'flex items-center gap-2 rounded-md border px-3 py-2',
                     prfResult
-                      ? 'border-green-500/20 bg-green-500/5'
-                      : 'border-yellow-500/20 bg-yellow-500/5',
+                      ? 'border-foreground/8 bg-foreground/5'
+                      : 'border-warning/20 bg-warning/5',
                   )}
                 >
                   {prfResult ? (
-                    <LuShieldCheck className="size-4 shrink-0 text-green-500" />
+                    <LuShieldCheck
+                      aria-hidden
+                      className="text-foreground-alt size-4 shrink-0"
+                    />
                   ) : (
-                    <LuShieldAlert className="size-4 shrink-0 text-yellow-500" />
+                    <LuShieldAlert
+                      aria-hidden
+                      className="text-warning size-4 shrink-0"
+                    />
                   )}
                   <span className="text-foreground-alt text-xs">
                     {prfResult
