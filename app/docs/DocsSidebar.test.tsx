@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 
 const navigate = vi.fn()
 
-vi.mock('@s4wave/web/router/router.js', () => ({
+vi.mock('@s4wave/web/router/router-context.js', () => ({
   useNavigate: () => navigate,
 }))
 
