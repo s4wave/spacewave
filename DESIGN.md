@@ -439,19 +439,18 @@ allow:
 
 ## Overview
 
-Spacewave's visual language is a dense dark workbench, not a light SaaS shell
-and not a black marketing poster. The app lives on warmed near-black OKLCH
-surfaces with white foreground text, soft secondary text, and a red-pink brand
-accent used sparingly for focus, selected state, and primary action. The
-strongest visual identity comes from low-contrast solid cards, compact tab
-chrome, a gradient animated app icon, and precise control density.
+Use warm, near-black OKLCH surfaces, white text and softer secondary text.
+Reserve the red-pink accent for focus, selection and primary actions. Keep
+cards solid and low in contrast, tabs compact and the gradient app icon
+animated.
 
-The system has two related modes. The app mode is compact: panels, ObjectViewer
-surfaces, Space layouts, session settings, command palettes, and wizards should
-optimize for repeated work and scanning. The marketing and onboarding mode is
-more expressive: taller sections, scroll reveal, larger titles, bigger cards,
-and animated logo treatments are allowed, but the same tokens and interaction
-rules still apply.
+In the app, people scan the same controls many times a day. Keep panels,
+ObjectViewer views, Space layouts, session settings, command palettes and
+wizards compact.
+
+On marketing and onboarding pages, give people more room to read. You can use
+taller sections, larger titles and cards, scroll reveals and animated logos.
+Use the same design tokens and interaction rules as the app.
 
 **Key Characteristics:**
 

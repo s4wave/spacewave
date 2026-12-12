@@ -8,27 +8,27 @@ web
 
 ## Users
 
-People who run Spacewave as their own private workspace in a browser, the
-Electron desktop app, or a self-hosted daemon. They keep files, notes, apps,
-devices, and workflows in Spaces and sync them between their own devices and
-with people they invite. A second audience builds apps and plugins on the same
-stack and inspects the running runtime while developing.
+People use Spacewave in a browser, in the Electron desktop app or through a
+daemon they host themselves. They organize files, notes, apps, devices and
+workflows into Spaces. They can sync a Space across their own devices and
+share it with people they invite.
+
+Developers use the same tools to build apps and plugins. They need to inspect
+the system while their code runs.
 
 ## Product Purpose
 
-Spacewave turns a general purpose computer into a private, encrypted,
-local-first cloud. It works offline with no account or server, syncs
-peer-to-peer, and lets the user choose where data lives and how it moves.
-Success means people trust the system because they can see and control what it
-is doing.
+People should be able to work offline on their own computer without setting up
+a server or creating an account. Spacewave encrypts their workspace and syncs
+it directly between devices. People need to see where their data lives and
+control how it moves.
 
 ## Positioning
 
-Every Spacewave app runs on the user's own machine through the same visible
-machinery: Sessions, Spaces, a controller bus with directives, plugins loaded by
-a plugin host, a bifrost peer network, and a local block store. Nothing is a
-hidden server; the user can look under the hood of any part of the system while
-it runs.
+Every Spacewave app runs locally. Users can inspect the Sessions and Spaces
+the app uses, the directives on the controller bus and the plugins the host
+loads. They can also see how the app connects to peers over bifrost and what
+it keeps in the local block store.
 
 ## Operating Context
 
