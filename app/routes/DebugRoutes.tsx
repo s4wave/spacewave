@@ -20,6 +20,10 @@ const GitSideDebug = debugPage(
   () => import('@s4wave/app/debug/git/GitSideDebug.js'),
   'GitSideDebug',
 )
+const KitDebug = debugPage(
+  () => import('@s4wave/web/debug/KitDebug.js'),
+  'KitDebug',
+)
 const ForgeViewerStatesDebug = debugPage(
   () => import('@s4wave/app/debug/forge/ForgeViewerStatesDebug.js'),
   'ForgeViewerStatesDebug',
@@ -275,6 +279,12 @@ const debugRouteEntries = [
     title: 'Table',
     description: 'Open the table in one state; add /selected, /by-latency...',
     element: <TableDebug />,
+  },
+  {
+    path: '/debug/ui/kit',
+    title: '@s4wave/ui kit',
+    description: 'Every kit primitive exported for Space apps.',
+    element: <KitDebug />,
   },
   {
     path: '/debug/ui/facts',

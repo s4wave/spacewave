@@ -23,6 +23,92 @@ export {
 
 export { Page, type PageProps } from '../../../web/ui/Page.js'
 
+export {
+  Stack,
+  type StackAlign,
+  type StackDirection,
+  type StackGap,
+  type StackJustify,
+  type StackProps,
+} from '../../../web/ui/Stack.js'
+
+export {
+  Icon,
+  ICON_NAMES,
+  type IconName,
+  type IconProps,
+  type IconSize,
+} from '../../../web/ui/Icon.js'
+
+export {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '../../../web/ui/card.js'
+
+export {
+  List,
+  ListRow,
+  useListState,
+  type ListItem,
+  type ListProps,
+  type ListState,
+  type ListStateHandle,
+} from '../../../web/ui/list/index.js'
+
+export {
+  Table,
+  type TableColumn,
+  type TableProps,
+  type TableStep,
+} from '../../../web/ui/table/Table.js'
+
+export {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../../../web/ui/tabs.js'
+
+export { Label } from '../../../web/ui/label.js'
+
+export {
+  SegmentedControl,
+  type SegmentedControlProps,
+  type SegmentedOption,
+} from '../../../web/ui/SegmentedControl.js'
+
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from '../../../web/ui/dialog.js'
+
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from '../../../web/ui/Popover.js'
+
+export {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '../../../web/ui/tooltip.js'
+
 export { SearchBox, type SearchBoxProps } from '../../../web/ui/SearchBox.js'
 
 export {
