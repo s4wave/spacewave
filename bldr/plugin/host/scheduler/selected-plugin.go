@@ -165,7 +165,7 @@ func (t *pluginInstance) probeActivation(ctx context.Context, current plugin.Run
 		return true, nil
 	case err.Error() == srpc.ErrUnimplemented.Error(),
 		err.Error() == "not found: bldr.plugin.Activation/Check",
-		plugin.IsWorkerGone(err):
+		errors.Is(err, plugin.ErrWorkerGone):
 		return false, nil
 	case ctx.Err() != nil:
 		return false, ctx.Err()

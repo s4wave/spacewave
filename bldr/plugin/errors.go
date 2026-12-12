@@ -2,9 +2,9 @@ package bldr_plugin
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/s4wave/spacewave/bldr/plugin/pluginid"
+	bifrost_rpc_errcode "github.com/s4wave/spacewave/net/rpc/errcode"
 )
 
 // ErrEmptyPluginID is returned if the plugin ID was empty.
@@ -19,15 +19,9 @@ var ErrWorkerGone = errors.New("plugin worker is gone")
 // approved by a person. Retrying cannot succeed.
 var ErrNotHostPlugin = errors.New("only plugins the host starts may run controllers on the host bus")
 
-// IsNotHostPlugin reports whether err is the host's refusal to run controllers
-// for a plugin it did not start. The RPC client may return the error itself or
-// a copy of its message, possibly wrapped by the controllers that relayed it.
-func IsNotHostPlugin(err error) bool {
-	return err != nil && (errors.Is(err, ErrNotHostPlugin) || strings.Contains(err.Error(), ErrNotHostPlugin.Error()))
-}
-
-// IsWorkerGone reports whether err ended a call because its worker left. The
-// RPC client may return the close error itself or a copy of its message.
-func IsWorkerGone(err error) bool {
-	return err != nil && (errors.Is(err, ErrWorkerGone) || err.Error() == ErrWorkerGone.Error())
+func init() {
+	// Keep plugin error identities across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_PLUGIN_WORKER_GONE, ErrWorkerGone)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN, ErrNotHostPlugin)
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_PLUGIN_RELAY_REFUSED, ErrRelayRefused)
 }

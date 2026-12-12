@@ -279,7 +279,7 @@ func TestExecControllerRefusesNonHostPlugin(t *testing.T) {
 	for _, caller := range callers {
 		for _, escape := range escapes {
 			err := exec(caller.pluginID, caller.binding, escape.id, escape.conf)
-			if !bldr_plugin.IsNotHostPlugin(err) {
+			if !errors.Is(err, bldr_plugin.ErrNotHostPlugin) {
 				t.Fatalf("%s, %s: escaped (err = %v)", caller.name, escape.name, err)
 			}
 			t.Logf("%s, %s: refused", caller.name, escape.name)
@@ -349,10 +349,10 @@ func TestControllerRefusesSpacePluginHostConfigSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := loaded.(*Controller).Execute(ctx)
-	if !bldr_plugin.IsNotHostPlugin(got) {
+	if !errors.Is(got, bldr_plugin.ErrNotHostPlugin) {
 		t.Fatalf("Execute error = %v, want %v", got, bldr_plugin.ErrNotHostPlugin)
 	}
-	if err := loaded.(*Controller).WaitAccepted(ctx); !bldr_plugin.IsNotHostPlugin(err) {
+	if err := loaded.(*Controller).WaitAccepted(ctx); !errors.Is(err, bldr_plugin.ErrNotHostPlugin) {
 		t.Fatalf("WaitAccepted = %v, want %v", err, bldr_plugin.ErrNotHostPlugin)
 	}
 	t.Logf("Space-keyed plugin hostConfigSet: refused: %v", got)

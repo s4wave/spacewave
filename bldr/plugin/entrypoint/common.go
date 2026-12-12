@@ -504,7 +504,7 @@ func applyStartupConfigSet(ctx context.Context, b bus.Bus, set configset.ConfigS
 		// Record the registrars and any refusal, then report the set started.
 		closed = true
 		for _, st := range keys {
-			if err := st.GetError(); bldr_plugin.IsNotHostPlugin(err) {
+			if err := st.GetError(); errors.Is(err, bldr_plugin.ErrNotHostPlugin) {
 				refused = err
 			}
 			if registrar, ok := st.GetController().(bldr_plugin.InitialCapabilityRegistrar); ok {

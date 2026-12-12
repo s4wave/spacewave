@@ -3,6 +3,7 @@ package bldr_plugin_host_storage_volume
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -121,7 +122,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 	// A host that did not start this plugin refuses the volume for good, so
 	// the refusal becomes the volume's result rather than a retry.
 	if err := hostConfigSetCtrl.WaitAccepted(ctx); err != nil {
-		if bldr_plugin.IsNotHostPlugin(err) {
+		if errors.Is(err, bldr_plugin.ErrNotHostPlugin) {
 			c.volProm.SetResult(nil, err)
 			return nil
 		}
