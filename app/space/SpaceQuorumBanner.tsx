@@ -1,10 +1,12 @@
 import { LuShieldAlert } from 'react-icons/lu'
 
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { Button } from '@s4wave/web/ui/button.js'
 
 // SpaceQuorumBanner shows a non-blocking status bar in the Space shell when
-// group quorum is degraded. Local edits stay unblocked and the button links
-// directly to Space Settings -> Recovery.
+// group quorum is degraded. Local edits stay unblocked and the button opens
+// the Recovery section of the Space settings. It takes the warning tokens of
+// the other shell banners (MissingBillingAccountBanner).
 export function SpaceQuorumBanner() {
   const { quorumHealthState, onOpenRecovery } =
     SpaceContainerContext.useContext()
@@ -20,10 +22,10 @@ export function SpaceQuorumBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="text-foreground flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs"
+      className="text-foreground border-warning/20 bg-warning/5 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
     >
       <div className="flex min-w-0 items-center gap-2">
-        <LuShieldAlert className="size-3.5 shrink-0 text-amber-500" />
+        <LuShieldAlert aria-hidden className="text-warning size-3.5 shrink-0" />
         <span>
           <strong>Quorum degraded</strong> ({reachable} of {needed} votes
           reachable). Local edits continue normally; device removal and
@@ -31,13 +33,14 @@ export function SpaceQuorumBanner() {
         </span>
       </div>
       {onOpenRecovery && (
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="xs"
           onClick={onOpenRecovery}
-          className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-amber-500/25"
+          className="ml-auto shrink-0"
         >
-          Space Settings → Recovery
-        </button>
+          Open recovery
+        </Button>
       )}
     </div>
   )

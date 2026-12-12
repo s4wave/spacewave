@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   executeQuorumRecovery: vi.fn(),
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SpaceContext: {
     useContext: () => ({
       value: {
@@ -28,7 +28,7 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
 
@@ -141,9 +141,7 @@ describe('SpaceQuorumRecovery journey', () => {
     expect(editor.value).toBe('Saved while offline')
 
     // 3. Banner links directly to Space Settings -> Recovery.
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Space Settings → Recovery' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open recovery' }))
     expect(screen.getByRole('heading', { name: 'Recovery' })).toBeDefined()
 
     // 4. Open recovery wizard and submit 1 share (below threshold).
