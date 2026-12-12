@@ -39,13 +39,13 @@ export function StatusSection({
     <div className="border-foreground/8 border-b">
       <button
         type="button"
-        className="text-foreground flex w-full items-center gap-1 px-3 py-1.5 text-xs font-medium select-none hover:bg-white/[0.03]"
+        className="text-foreground flex w-full items-center gap-2 px-3 py-1.5 text-xs font-medium select-none hover:bg-white/[0.03]"
         onClick={toggle}
       >
         {collapsed ? (
-          <LuChevronRight className="size-3.5 shrink-0" />
+          <LuChevronRight aria-hidden className="size-4 shrink-0" />
         ) : (
-          <LuChevronDown className="size-3.5 shrink-0" />
+          <LuChevronDown aria-hidden className="size-4 shrink-0" />
         )}
         <span>
           {title} ({entries.length})
@@ -68,20 +68,23 @@ export function StatusSection({
                 className="group flex items-center gap-2 px-3 py-0.5 hover:bg-white/[0.03]"
               >
                 <span
-                  className={cn('w-4 shrink-0 text-center font-mono', color)}
+                  className={cn(
+                    'w-4 shrink-0 text-center font-mono text-xs font-medium',
+                    color,
+                  )}
                 >
                   {letter}
                 </span>
                 <button
                   type="button"
-                  className="text-foreground min-w-0 flex-1 truncate text-left text-xs"
+                  className="text-foreground min-w-0 flex-1 truncate py-1 text-left text-xs"
                   onClick={() => onFileClick?.(path)}
                 >
                   {path}
                 </button>
                 <button
                   type="button"
-                  className="text-brand hover:text-brand/80 shrink-0 text-xs opacity-0 transition-opacity group-hover:opacity-100"
+                  className="text-brand hover:text-brand/80 shrink-0 py-1 text-xs opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
                   onClick={() => onAction([path])}
                 >
                   {actionLabel}

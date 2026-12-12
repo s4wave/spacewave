@@ -1,4 +1,5 @@
 import type { DiffFileStat } from '@s4wave/sdk/git/repo.pb.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
 // DiffStatSectionProps are props for the DiffStatSection component.
 export interface DiffStatSectionProps {
@@ -9,7 +10,7 @@ export interface DiffStatSectionProps {
 // DiffStatSection displays the file-level diff stats for a commit.
 export function DiffStatSection({ files, loading }: DiffStatSectionProps) {
   if (loading) {
-    return <div className="text-foreground-alt text-xs">Loading diff stat…</div>
+    return <LoadingInline label="Loading diff stat" tone="subtle" />
   }
 
   if (!files || files.length === 0) {
@@ -28,11 +29,11 @@ export function DiffStatSection({ files, loading }: DiffStatSectionProps) {
           </span>
           <span className="shrink-0">
             {(file.additions ?? 0) > 0 && (
-              <span className="text-green-500">+{file.additions}</span>
+              <span className="text-success">+{file.additions}</span>
             )}
             {(file.additions ?? 0) > 0 && (file.deletions ?? 0) > 0 && ' '}
             {(file.deletions ?? 0) > 0 && (
-              <span className="text-red-500">-{file.deletions}</span>
+              <span className="text-destructive">-{file.deletions}</span>
             )}
           </span>
         </div>
@@ -42,10 +43,10 @@ export function DiffStatSection({ files, loading }: DiffStatSectionProps) {
           {files.length} file{files.length !== 1 ? 's' : ''} changed
         </span>
         {totalAdditions > 0 && (
-          <span className="text-green-500">+{totalAdditions}</span>
+          <span className="text-success">+{totalAdditions}</span>
         )}
         {totalDeletions > 0 && (
-          <span className="text-red-500">-{totalDeletions}</span>
+          <span className="text-destructive">-{totalDeletions}</span>
         )}
       </div>
     </div>

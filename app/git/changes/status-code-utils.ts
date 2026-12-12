@@ -22,23 +22,25 @@ export function statusCodeToLetter(code: FileStatusCode): string {
   }
 }
 
-// statusCodeToColor maps a FileStatusCode to a tailwind text color class.
+// statusCodeToColor maps a FileStatusCode to a text color class from the
+// status tokens. An added or deleted file takes the diff viewer's addition and
+// deletion colors, and an unmerged file takes the warning color because it
+// blocks the commit. A modified, renamed or copied file is the ordinary row
+// and stays neutral, and an untracked file is dimmer because Git does not
+// follow it yet. The letter carries the status. The color only marks the rows
+// to look at.
 export function statusCodeToColor(code: FileStatusCode): string {
   switch (code) {
     case FileStatusCode.ADDED:
-      return 'text-green-400'
-    case FileStatusCode.MODIFIED:
-      return 'text-yellow-400'
+      return 'text-success'
     case FileStatusCode.DELETED:
-      return 'text-red-400'
-    case FileStatusCode.RENAMED:
-      return 'text-blue-400'
-    case FileStatusCode.COPIED:
-      return 'text-blue-400'
-    case FileStatusCode.UNTRACKED:
-      return 'text-foreground-alt'
+      return 'text-destructive'
     case FileStatusCode.UPDATED_BUT_UNMERGED:
-      return 'text-orange-400'
+      return 'text-warning'
+    case FileStatusCode.MODIFIED:
+    case FileStatusCode.RENAMED:
+    case FileStatusCode.COPIED:
+      return 'text-foreground'
     default:
       return 'text-foreground-alt'
   }
