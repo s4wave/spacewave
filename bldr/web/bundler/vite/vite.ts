@@ -24,6 +24,8 @@ import {
 } from './vite.pb.js'
 import {
   Event,
+  InvokeRequest,
+  InvokeResponse,
   WatchRequest,
   SendRequest,
   SendResponse,
@@ -114,13 +116,13 @@ class ViteBundlerService implements ViteBundler {
 
   /** WatchDevelopment forwards ordered upstream events until cancellation. */
   async *WatchDevelopment(
-    _request: WatchRequest,
+    request: WatchRequest,
     signal?: AbortSignal,
   ): AsyncGenerator<Event> {
     const environment = await this.development
     if (!environment)
       throw new Error('Vite development environment is not started')
-    yield* environment.watch(signal)
+    yield* environment.watch(request, signal)
   }
 
   /** SendDevelopment validates session identity before delivering client events. */
@@ -152,6 +154,14 @@ class ViteBundlerService implements ViteBundler {
       throw new Error('Vite development environment is not started')
     environment.updateEntrypoints(request.entrypoints ?? [])
     return UpdateDevelopmentEntrypointsResponse.create({})
+  }
+
+  /** InvokeDevelopment executes one module runner invoke request. */
+  async InvokeDevelopment(request: InvokeRequest): Promise<InvokeResponse> {
+    const environment = await this.development
+    if (!environment)
+      throw new Error('Vite development environment is not started')
+    return await environment.invoke(request)
   }
 
   async Build(request: BuildRequest): Promise<BuildResponse> {

@@ -185,6 +185,12 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	// (such as glados-web) from the running daemon.
 	schedConf.HostExportPluginIds = startPlugins
 	schedConf.AdmissionPluginId = admissionPluginID
+	if !attachDaemon {
+		schedConf.AllowedHostServiceIds = append(
+			schedConf.AllowedHostServiceIds,
+			frontend.SRPCFrontendServiceID,
+		)
+	}
 	if attachDaemon {
 		schedConf.PluginIds = localPluginIDs
 		assetsCtrl, err := resource_proxy.NewPluginAssetsController(le, daemonSockPath, localPluginIDs)

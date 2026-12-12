@@ -253,7 +253,16 @@ func (m *JsModule) Validate() error {
 
 // Validate validates the BackendEntrypoint configuration.
 func (m *BackendEntrypoint) Validate() error {
-	// Require a non-empty import path.
+	// Live backend bindings load from the project's Vite backend environment.
+	if live := m.GetLiveBinding(); live.GetEntrypoint() != "" {
+		cleaned := path.Clean(live.GetEntrypoint())
+		if strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "/") {
+			return errors.Errorf("backend entrypoint live binding cannot escape root: %s", live.GetEntrypoint())
+		}
+		return nil
+	}
+
+	// Require a non-empty import path for snapshot bundles.
 	importPath := m.GetImportPath()
 	if importPath == "" {
 		return errors.New("backend entrypoint import path cannot be empty")

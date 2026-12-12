@@ -359,6 +359,21 @@ func (c *Controller) BuildManifest(
 			return nil, errors.Errorf("unknown js module kind: %s", modKind.String())
 		}
 
+		// Live backend modules carry a stable source attachment instead of a
+		// snapshot bundle so backend edits restart only this plugin's run.
+		if liveFrontend && modKind == JsModuleKind_JS_MODULE_KIND_BACKEND {
+			source := path.Clean(mod.GetPath())
+			if mod.GetEntrypoint() {
+				backendEntrypoints = append(backendEntrypoints, &BackendEntrypoint{
+					LiveBinding: &BackendBinding{
+						Entrypoint: source,
+						PluginId:   pluginID,
+					},
+				})
+			}
+			continue
+		}
+
 		// Live views carry a stable source attachment instead of a snapshot bundle.
 		if liveFrontend && modKind == JsModuleKind_JS_MODULE_KIND_FRONTEND {
 			source := path.Clean(mod.GetPath())

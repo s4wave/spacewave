@@ -283,10 +283,13 @@ func (f *FrontendService) Close() {
 }
 
 // Watch forwards the compiler snapshot and ordered events for one session.
-func (f *FrontendService) Watch(_ *frontend.WatchRequest, stream frontend.SRPCFrontend_WatchStream) error {
-	// Track active subscribers so multi-page reload reports can merge.
-	f.watchCount.Add(1)
-	defer f.watchCount.Add(-1)
+func (f *FrontendService) Watch(req *frontend.WatchRequest, stream frontend.SRPCFrontend_WatchStream) error {
+	// Track active frontend page subscribers so multi-page reload reports can merge.
+	isBackend := req.GetEnvironment() == "backend"
+	if !isBackend {
+		f.watchCount.Add(1)
+		defer f.watchCount.Add(-1)
+	}
 
 	// Wait for the project controller to configure this service after it is published.
 	ctx := stream.Context()
@@ -317,7 +320,7 @@ func (f *FrontendService) Watch(_ *frontend.WatchRequest, stream frontend.SRPCFr
 	if err != nil {
 		return err
 	}
-	watch, err := env.client.WatchDevelopment(ctx, &frontend.WatchRequest{})
+	watch, err := env.client.WatchDevelopment(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -352,6 +355,19 @@ func (f *FrontendService) Send(ctx context.Context, req *frontend.SendRequest) (
 		return nil, errors.New("frontend session expired")
 	}
 	return env.client.SendDevelopment(ctx, req)
+}
+
+// Invoke executes one Vite module runner invoke request against the active session.
+func (f *FrontendService) Invoke(ctx context.Context, req *frontend.InvokeRequest) (*frontend.InvokeResponse, error) {
+	// Wait for the compiler session to be ready before invoking a module fetch.
+	env, err := f.ready.Await(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.GetSessionId() != "" && req.GetSessionId() != env.result.GetSession().GetId() {
+		return nil, errors.New("frontend session expired")
+	}
+	return env.client.InvokeDevelopment(ctx, req)
 }
 
 // Change reports source edits the attaching owner already wrote to the source root.

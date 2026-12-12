@@ -60,6 +60,11 @@ func (s *stubFrontendServer) Fetch(stream frontend.SRPCFrontend_FetchStream) err
 	})
 }
 
+// Invoke acknowledges backend module runner invoke calls.
+func (s *stubFrontendServer) Invoke(_ context.Context, _ *frontend.InvokeRequest) (*frontend.InvokeResponse, error) {
+	return &frontend.InvokeResponse{Payload: `{"result":null}`}, nil
+}
+
 // staticFrontendService answers LookupRpcService on the host bus for one service ID.
 type staticFrontendService struct {
 	serviceID string

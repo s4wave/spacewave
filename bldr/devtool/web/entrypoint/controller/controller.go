@@ -15,6 +15,7 @@ import (
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/pkg/errors"
 	devtool_web "github.com/s4wave/spacewave/bldr/devtool/web"
+	bldr_frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	manifest_fetch_rpc "github.com/s4wave/spacewave/bldr/manifest/fetch/rpc"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
@@ -307,6 +308,10 @@ func (c *Controller) Execute(ctx context.Context) (rerr error) {
 	// browser's plugin hosts.
 	pluginSchedConf.HostExportPluginIds = slices.Clone(devtoolInfo.GetStartPlugins())
 	pluginSchedConf.AdmissionPluginId = devtoolInfo.GetAdmissionPluginId()
+	pluginSchedConf.AllowedHostServiceIds = append(
+		pluginSchedConf.AllowedHostServiceIds,
+		devtool_web.HostServiceIDPrefix+bldr_frontend.SRPCFrontendServiceID,
+	)
 
 	// Ask the project's approvals owner about every root the scheduler loads.
 	if owner := devtoolInfo.GetAdmissionPluginId(); owner != "" {

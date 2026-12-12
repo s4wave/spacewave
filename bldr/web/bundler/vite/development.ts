@@ -15,7 +15,14 @@ import {
   type ViteDevServer,
 } from 'vite'
 
-import { Event, SendRequest, Session } from '../../../frontend/frontend.pb.js'
+import {
+  Event,
+  InvokeRequest,
+  InvokeResponse,
+  SendRequest,
+  Session,
+  WatchRequest,
+} from '../../../frontend/frontend.pb.js'
 import {
   DevelopmentChange,
   DevelopmentChangeKind,
@@ -100,8 +107,11 @@ const changeEvents: Record<DevelopmentChangeKind, string> = {
 export class DevelopmentEnvironment {
   private readonly messages = new EventEmitter()
   private readonly clients = new EventEmitter()
+  private readonly backendMessages = new EventEmitter()
+  private readonly backendClients = new EventEmitter()
   private readonly entrypoints: Set<string>
   private sequence = 0n
+  private backendSequence = 0n
   private server?: ViteDevServer
   private listener?: Server
   private root?: string
@@ -253,6 +263,7 @@ export class DevelopmentEnvironment {
         return () => server.middlewares.use(markError)
       },
       async resolveId(source, importer) {
+        if (this.environment?.name === 'backend') return null
         // Preserve the document's refresh runtime and shared package boundary.
         if (source === '/@react-refresh')
           return { id: refreshPath, external: true }
@@ -281,6 +292,7 @@ export class DevelopmentEnvironment {
         return null
       },
       load(id) {
+        if (this.environment?.name === 'backend') return null
         // Wrap each configured entrypoint in a self-accepting view boundary so
         // an unaccepted update remounts only that view instead of the document.
         if (id.startsWith(viewWrapperVirtual)) {
@@ -313,6 +325,7 @@ export class DevelopmentEnvironment {
         )
       },
       transform(code, id) {
+        if (this.environment?.name === 'backend') return null
         if (id.split('?')[0].endsWith('/vite/dist/client/client.mjs')) {
           return { code: adaptDevelopmentClient(code, sessionID), map: null }
         }
@@ -324,7 +337,8 @@ export class DevelopmentEnvironment {
       enforce: 'post',
       transform: {
         order: 'post',
-        handler: (code) => {
+        handler(code) {
+          if (this.environment?.name === 'backend') return null
           const bound = bindDevelopmentImports(
             code,
             this.session.routePrefix!,
@@ -341,6 +355,11 @@ export class DevelopmentEnvironment {
       send: (payload) => this.publish(payload),
       on: this.clients.on.bind(this.clients),
       off: this.clients.off.bind(this.clients),
+    }
+    const backendChannel: HotChannel = {
+      send: (payload) => this.publishBackend(payload),
+      on: this.backendClients.on.bind(this.backendClients),
+      off: this.backendClients.off.bind(this.backendClients),
     }
 
     // Vite's listener is private, so every browser module crosses Bldr Fetch.
@@ -407,6 +426,20 @@ export class DevelopmentEnvironment {
               }),
           },
         },
+        backend: {
+          consumer: 'server',
+          resolve: {
+            noExternal: true,
+            alias: aliases,
+          },
+          dev: {
+            createEnvironment: (name, resolved) =>
+              new DevEnvironment(name, resolved, {
+                hot: true,
+                transport: backendChannel,
+              }),
+          },
+        },
       },
     })
     const server = this.server
@@ -460,7 +493,14 @@ export class DevelopmentEnvironment {
   /**
    * watch emits a snapshot and bounded updates. A gap forces client recovery.
    */
-  public async *watch(signal?: AbortSignal): AsyncGenerator<Event> {
+  public async *watch(
+    request?: WatchRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<Event> {
+    const isBackend = request?.environment === 'backend'
+    const messages = isBackend ? this.backendMessages : this.messages
+    const clients = isBackend ? this.backendClients : this.clients
+
     // Subscribe synchronously before yielding the current sequence.
     const queue = pushable<Event>({ objectMode: true })
     const receive = (event: Event) => {
@@ -471,19 +511,20 @@ export class DevelopmentEnvironment {
       queue.push(event)
     }
     const abort = () => queue.end()
-    this.messages.on('update', receive)
-    this.messages.on('close', abort)
+    messages.on('update', receive)
+    messages.on('close', abort)
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
 
     // Forward the snapshot and updates until this subscription is released.
     try {
-      yield Event.create({ session: this.session, sequence: this.sequence })
-      this.clients.emit('connection')
+      const sequence = isBackend ? this.backendSequence : this.sequence
+      yield Event.create({ session: this.session, sequence })
+      clients.emit('connection')
       yield* queue
     } finally {
-      this.messages.off('update', receive)
-      this.messages.off('close', abort)
+      messages.off('update', receive)
+      messages.off('close', abort)
       signal?.removeEventListener('abort', abort)
       queue.end()
     }
@@ -506,9 +547,73 @@ export class DevelopmentEnvironment {
       throw new Error('Bldr frontend: expected a Vite custom event')
     }
     const data = 'data' in payload ? payload.data : undefined
-    this.clients.emit(payload.event, data, {
-      send: (reply: HotPayload) => this.publish(reply),
+    const isBackend = request.environment === 'backend'
+    const clients = isBackend ? this.backendClients : this.clients
+    const publish = isBackend
+      ? (reply: HotPayload) => this.publishBackend(reply)
+      : (reply: HotPayload) => this.publish(reply)
+    clients.emit(payload.event, data, {
+      send: publish,
     })
+  }
+
+  /**
+   * invoke executes one Vite ModuleRunner transport invoke request against the
+   * named Vite environment (defaulting to "backend").
+   */
+  public async invoke(request: InvokeRequest): Promise<InvokeResponse> {
+    if (request.sessionId && request.sessionId !== this.session.id) {
+      throw new Error('Bldr frontend session expired')
+    }
+    const server = this.server
+    if (!server) {
+      throw new Error('Bldr frontend: environment is not started')
+    }
+    const envName = request.environment || 'backend'
+    const env = server.environments[envName]
+    if (!env) {
+      throw new Error(`Bldr frontend: unknown Vite environment: ${envName}`)
+    }
+
+    const parsed = JSON.parse(request.payload ?? '{}') as {
+      data?: { name?: string; data?: unknown[] }
+    }
+    const name = parsed?.data?.name
+    const args = parsed?.data?.data ?? []
+    try {
+      if (name === 'getBuiltins') {
+        return InvokeResponse.create({
+          payload: JSON.stringify({ result: [] }),
+        })
+      }
+      if (name === 'fetchModule') {
+        const id = String(args[0] ?? '')
+        const importer =
+          typeof args[1] === 'string' ? args[1] : undefined
+        const options =
+          args[2] && typeof args[2] === 'object'
+            ? (args[2] as { cached?: boolean; startOffset?: number })
+            : undefined
+        const result = await env.fetchModule(id, importer, options)
+        return InvokeResponse.create({
+          payload: JSON.stringify({ result }),
+        })
+      }
+      return InvokeResponse.create({
+        payload: JSON.stringify({ result: null }),
+      })
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error))
+      return InvokeResponse.create({
+        payload: JSON.stringify({
+          error: {
+            name: err.name,
+            message: err.message,
+            stack: err.stack,
+          },
+        }),
+      })
+    }
   }
 
   /** change delivers edits the source owner already wrote under the root. */
@@ -572,6 +677,7 @@ export class DevelopmentEnvironment {
   public async close(): Promise<void> {
     // Close subscriptions before awaiting Vite's outstanding transforms.
     this.messages.emit('close')
+    this.backendMessages.emit('close')
     const listener = this.listener
     this.listener = undefined
     const closed =
@@ -597,6 +703,18 @@ export class DevelopmentEnvironment {
       'update',
       Event.create({
         sequence: this.sequence,
+        payload: JSON.stringify(payload),
+      }),
+    )
+  }
+
+  /** publishBackend assigns ordering for backend environment HMR events. */
+  private publishBackend(payload: HotPayload): void {
+    this.backendSequence++
+    this.backendMessages.emit(
+      'update',
+      Event.create({
+        sequence: this.backendSequence,
         payload: JSON.stringify(payload),
       }),
     )

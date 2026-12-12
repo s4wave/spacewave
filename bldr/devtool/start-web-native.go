@@ -199,6 +199,10 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 	schedConf.HostExportPluginIds = preflightPlugins
 	schedConf.AdmissionPluginId = projConf.GetStart().GetAdmissionPluginId()
 	if daemonProxy == nil {
+		schedConf.AllowedHostServiceIds = append(
+			schedConf.AllowedHostServiceIds,
+			frontend.SRPCFrontendServiceID,
+		)
 		if owner := projConf.GetStart().GetAdmissionPluginId(); owner != "" {
 			relAdmit, err := b.mountPluginAdmission(ctx, le, owner)
 			if err != nil {

@@ -25,6 +25,7 @@ import {
   HandleWebPkgsViaPluginAssetsRequest,
   HandleWebViewViaHandlersRequest,
 } from '../../../web/plugin/plugin.pb.js'
+import { startLiveBackendEntrypoint } from './live-backend.js'
 
 // __BLDR_BACKEND_ENTRYPOINTS__ defines the list of backend entrypoints to load.
 declare const __BLDR_BACKEND_ENTRYPOINTS__: BackendEntrypoint[] | undefined
@@ -196,6 +197,18 @@ export async function startBackendEntrypoint(
   loadModule: BackendEntrypointModuleLoader = importBackendEntrypointModule,
   onFailure: BackendEntrypointFailureFunc = () => {},
 ): Promise<void> {
+  // Live backend bindings load from the project's Vite backend environment.
+  if (entrypoint?.liveBinding?.entrypoint) {
+    await startLiveBackendEntrypoint({
+      binding: entrypoint.liveBinding,
+      importName: entrypoint.importName || 'default',
+      backendAPI,
+      abortSignal,
+      onFailure,
+    })
+    return
+  }
+
   // Require a module path before resolving the worker's immutable asset URL.
   if (!entrypoint?.importPath) {
     throw new Error(
