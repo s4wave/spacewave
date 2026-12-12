@@ -307,8 +307,9 @@ test('manifest frontend preserves state and identities across compatible edits',
     await mkdtemp(join(root, '.tmp/frontend-hmr-')),
   )
 
-  // Capture browser errors, backend creation, and frontend transport traffic.
+  // Capture browser errors, console reload lines, backend creation, and frontend traffic.
   const pageErrors: string[] = []
+  const consoleReloads: string[] = []
   const modules: string[] = []
   const responses: {
     url: string
@@ -318,6 +319,10 @@ test('manifest frontend preserves state and identities across compatible edits',
   const sockets: string[] = []
   let workersCreated = 0
   page.on('pageerror', (error) => pageErrors.push(error.message))
+  page.on('console', (msg) => {
+    const text = msg.text()
+    if (text.includes('[reload]')) consoleReloads.push(text)
+  })
   page.on('worker', () => workersCreated++)
 
   // Record browser transport endpoints without accessing private compiler URLs.
@@ -432,6 +437,62 @@ test('manifest frontend preserves state and identities across compatible edits',
       ).toBe('Retained draft')
     }
 
+    // Exercise an F2 view remount by adding a non-component export to App.tsx.
+    const remountedSource =
+      appSource.replace('HMR before', 'HMR remounted') +
+      '\nexport const nonComponentExport = 42\n'
+    await observeEdit(page, join(fixture.directory, 'App.tsx'), remountedSource, {
+      selector: 'h1',
+      text: 'HMR remounted',
+    })
+    expect(await page.evaluate(() => globalThis.__frontendDocument)).toBe(
+      initial.documentID,
+    )
+    expect(fixture.operations()).toEqual(initialOperations)
+    expect(workersCreated).toBe(initialWorkers)
+    await expect
+      .poll(() => consoleReloads.some((line) => line.includes('[reload] F2')))
+      .toBe(true)
+    await expect
+      .poll(() => fixture.lines.some((line) => line.includes('[reload] F2')))
+      .toBe(true)
+    expect(responses.length).toBeGreaterThan(0)
+    expect(
+      responses.every(
+        (response) => response.fromServiceWorker && response.status === 200,
+      ),
+    ).toBe(true)
+
+    // Introduce a syntax error and confirm the last good view stays mounted.
+    const beforeErrorReloads = consoleReloads.length
+    await writeFile(
+      join(fixture.directory, 'App.tsx'),
+      remountedSource + '\nexport const broken = (\n',
+    )
+    await expect
+      .poll(() =>
+        consoleReloads
+          .slice(beforeErrorReloads)
+          .some((line) => line.includes('[reload] ERROR')),
+      )
+      .toBe(true)
+    expect(await page.locator('h1').textContent()).toBe('HMR remounted')
+    expect(await page.evaluate(() => globalThis.__frontendDocument)).toBe(
+      initial.documentID,
+    )
+
+    // Recover from the syntax error cleanly without reloading the document.
+    await observeEdit(
+      page,
+      join(fixture.directory, 'App.tsx'),
+      remountedSource.replace('HMR remounted', 'HMR recovered'),
+      { selector: 'h1', text: 'HMR recovered' },
+    )
+    expect(await page.evaluate(() => globalThis.__frontendDocument)).toBe(
+      initial.documentID,
+    )
+    expect(fixture.operations()).toEqual(initialOperations)
+
     // Prove that browser modules use Bldr Fetch and the devtool socket.
     expect(
       await page.evaluate(() => !!navigator.serviceWorker.controller),
@@ -442,11 +503,7 @@ test('manifest frontend preserves state and identities across compatible edits',
       true,
     )
     expect(responses.length).toBeGreaterThan(0)
-    expect(
-      responses.every(
-        (response) => response.fromServiceWorker && response.status === 200,
-      ),
-    ).toBe(true)
+    expect(responses.every((response) => response.fromServiceWorker)).toBe(true)
     expect(sockets.length).toBeGreaterThan(0)
     expect(
       sockets.every(
