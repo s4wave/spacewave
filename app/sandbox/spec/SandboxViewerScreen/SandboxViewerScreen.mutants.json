@@ -13,8 +13,18 @@
     "name": "Boot button shown while running",
     "replace": [
       [
-        "    [] phase = \"running_watch\" ->\n         IF hasCheckpoint THEN {\"take_control\", \"snapshot\", \"restore\", \"stop\"} ELSE {\"take_control\", \"snapshot\", \"stop\"}\n    [] phase = \"running_control\" ->\n         IF hasCheckpoint THEN {\"release_control\", \"snapshot\", \"restore\", \"stop\"} ELSE {\"release_control\", \"snapshot\", \"stop\"}\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\nAllowedActions ==",
-        "    [] phase = \"running_watch\" ->\n         IF hasCheckpoint THEN {\"boot\", \"take_control\", \"snapshot\", \"restore\", \"stop\"} ELSE {\"boot\", \"take_control\", \"snapshot\", \"stop\"}\n    [] phase = \"running_control\" ->\n         IF hasCheckpoint THEN {\"release_control\", \"snapshot\", \"restore\", \"stop\"} ELSE {\"release_control\", \"snapshot\", \"stop\"}\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\nAllowedActions =="
+        "    [] phase = \"running_watch\" ->\n         Running(IF hasDisplay THEN {\"take_control\"} ELSE {})\n    [] phase = \"running_control\" -> Running({\"release_control\"})\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\n\\* AllowedActions is",
+        "    [] phase = \"running_watch\" ->\n         Running(IF hasDisplay THEN {\"boot\", \"take_control\"} ELSE {\"boot\"})\n    [] phase = \"running_control\" -> Running({\"release_control\"})\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\n\\* AllowedActions is"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Take control shown without a display",
+    "replace": [
+      [
+        "    [] phase = \"running_watch\" ->\n         Running(IF hasDisplay THEN {\"take_control\"} ELSE {})\n    [] phase = \"running_control\" -> Running({\"release_control\"})\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\n\\* AllowedActions is",
+        "    [] phase = \"running_watch\" ->\n         Running({\"take_control\"})\n    [] phase = \"running_control\" -> Running({\"release_control\"})\n    [] phase = \"snapshotting\" -> {\"stop\"}\n    [] phase = \"abi_mismatch\" -> {\"cold_boot_disk\", \"cancel\"}\n    [] phase = \"failed\" ->\n         IF hasCheckpoint THEN {\"boot\", \"restore\"} ELSE {\"boot\"}\n\n\\* AllowedActions is"
       ]
     ],
     "expect": "EveryShownActionWorks"
@@ -22,11 +32,18 @@
   {
     "name": "Crash drops logs and last frame",
     "replace": [
-      [
-        "  /\\ hasCrashArtifacts' = TRUE",
-        "  /\\ hasCrashArtifacts' = FALSE"
-      ]
+      ["  /\\ hasCrashArtifacts' = TRUE", "  /\\ hasCrashArtifacts' = FALSE"]
     ],
     "expect": "CrashViewKeepsArtifacts"
+  },
+  {
+    "name": "Restore leaves the old checkpoint active",
+    "replace": [
+      [
+        "  /\\ phase' = \"booting\"\n  /\\ active' = c\n",
+        "  /\\ phase' = \"booting\"\n  /\\ active' = c + 1\n"
+      ]
+    ],
+    "expect": "RestoreNamesAKnownCheckpoint"
   }
 ]

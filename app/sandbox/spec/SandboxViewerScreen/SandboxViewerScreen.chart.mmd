@@ -1,40 +1,34 @@
 ---
-title: "Sandbox ObjectViewer screen: dormant card, live FrameView, takeover, snapshots, and crash logs"
+title: "Sandbox ObjectViewer screen: dormant card, live screen, takeover, checkpoints, and crash logs"
 ---
 stateDiagram-v2
   s0: Dormant card (Boot / Restore)
   s1: Booting sandbox
   s2: Waiting for capable Device
-  s3: Running (watching live screen)
-  s4: Failed (crash logs and last frame)
-  s5: Saving checkpoint
-  s6: Running (human controls input)
-  s7: Restore blocked (ABI mismatch)
+  s3: Restore blocked (ABI mismatch)
+  s4: Running
+  s5: Failed (crash logs and last frame)
+  s6: Saving checkpoint
+  s7: Running (human controls input)
   [*] --> s0
-  s0 --> s1: click Boot or click Restore (matching ABI)
+  s0 --> s1: click Boot
   s0 --> s2: click Boot (no free Device)
   s1 --> s0: click Stop
-  s1 --> s3: live screen attached
-  s1 --> s4: guest fails
+  s1 --> s4: live screen attached
+  s1 --> s5: guest fails
   s2 --> s0: click Cancel
   s2 --> s1: Device free, booting
-  s3 --> s0: click Stop
-  s3 --> s4: guest fails
-  s3 --> s5: click Snapshot
-  s3 --> s6: click Take Control
-  s4 --> s1: click Boot or click Restore (matching ABI)
-  s4 --> s2: click Boot (no free Device)
-  s5 --> s0: click Stop
-  s5 --> s3: checkpoint saved
+  s3 --> s0: click Cancel
+  s3 --> s1: click Boot from disk
+  s4 --> s0: click Stop
+  s4 --> s5: guest fails
+  s4 --> s6: click Save checkpoint
+  s4 --> s7: click Take control
+  s5 --> s1: click Boot
+  s5 --> s2: click Boot (no free Device)
   s6 --> s0: click Stop
-  s6 --> s3: press Esc / Release
-  s6 --> s4: guest fails
-  s6 --> s5: click Snapshot
-  s3 --> s7: click Restore (ABI differs)
-  s3 --> s1: click Restore (matching ABI)
-  s7 --> s1: opt in: cold-boot disk only
-  s7 --> s0: click Cancel
-  s0 --> s7: click Restore (ABI differs)
-  s6 --> s7: click Restore (ABI differs)
-  s6 --> s1: click Restore (matching ABI)
-  s4 --> s7: click Restore (ABI differs)
+  s6 --> s4: checkpoint saved
+  s7 --> s0: click Stop
+  s7 --> s4: press Esc / Release
+  s7 --> s5: guest fails
+  s7 --> s6: click Save checkpoint

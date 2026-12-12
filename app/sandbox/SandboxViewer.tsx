@@ -5,6 +5,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -13,7 +14,10 @@ import {
   MountKind,
   NetworkMode,
 } from '@go/github.com/s4wave/spacewave/forge/sandbox/sandbox.pb.js'
+import { SandboxCheckpoint } from '@go/github.com/s4wave/spacewave/forge/sandbox/checkpoint/checkpoint.pb.js'
 import type { Input } from '@s4wave/core/frametrack/frametrack.pb.js'
+import { DeviceHandle } from '@s4wave/sdk/device/device.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 import { DisplayHandle, DisplayTypeID } from '@s4wave/sdk/display/display.js'
 import {
   Sandbox,
@@ -22,8 +26,9 @@ import {
 } from '@s4wave/sdk/sandbox/sandbox.pb.js'
 import { SetSandboxStateOpTypeID } from '@s4wave/sdk/sandbox/sandbox_typeid.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/SpaceContainerContext.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
-import { LuBox, LuMonitorOff } from 'react-icons/lu'
+import { LuBox } from 'react-icons/lu'
 import {
   getObjectKey,
   type ObjectViewerComponentProps,
@@ -40,6 +45,7 @@ import { SandboxViewerBody } from './SandboxViewerBody.js'
 import {
   createInitialSandboxViewerState,
   sandboxViewerReducer,
+  type SandboxCheckpointInfo,
   type SandboxFixtureMetadata,
   type SandboxViewerActionId,
   type SandboxViewerPhase,
@@ -84,6 +90,108 @@ async function* watchSandboxObject(
     }
     revision = next.rev
   }
+}
+
+// readCheckpoint reads one SandboxCheckpoint object's info, or null when the
+// object is gone or empty.
+async function readCheckpoint(
+  world: IWorldState,
+  key: string,
+  signal: AbortSignal,
+): Promise<[string, SandboxCheckpointInfo] | null> {
+  const objectState = await world.getObject(key, signal).catch(() => null)
+  if (!objectState) return null
+  using object = objectState
+  using cursor = await object.accessWorldState(undefined, signal)
+  const blockResp = await cursor.getBlock({}, signal)
+  if (!blockResp.found || !blockResp.data) return null
+  const cp = SandboxCheckpoint.fromBinary(blockResp.data)
+  return [
+    key,
+    {
+      label: cp.label ?? '',
+      createdAt: cp.createdAt,
+      crash: cp.crashCheckpoint ?? false,
+    },
+  ]
+}
+
+// readCheckpoints reads every SandboxCheckpoint named in keys at once, one
+// object read each, and yields their info by key. A checkpoint is immutable
+// once written, so the list is read again only when its keys change; a key
+// that does not read is left out and its row keeps its place-in-list name.
+async function* readCheckpoints(
+  world: IWorldState,
+  keys: string[],
+  signal: AbortSignal,
+): AsyncIterable<Record<string, SandboxCheckpointInfo>> {
+  const read = await Promise.all(
+    keys.map((key) => readCheckpoint(world, key, signal)),
+  )
+  yield Object.fromEntries(read.filter((e) => e !== null))
+}
+
+const watchDeviceState = (h: DeviceHandle, signal: AbortSignal) =>
+  h.watchDeviceState(signal)
+
+// useSandboxNames reads what a person calls the sandbox's Device and
+// checkpoints: the Device's own label, watched so a rename shows as it
+// lands, and each checkpoint's label, time and crash mark.
+function useSandboxNames(
+  worldState: ObjectViewerComponentProps['worldState'],
+  deviceKey: string,
+  checkpointKeys: string[],
+): {
+  deviceLabel: string
+  checkpoints: Record<string, SandboxCheckpointInfo>
+} {
+  const deviceHandle = useAccessTypedHandle(
+    worldState,
+    deviceKey || null,
+    DeviceHandle,
+    DeviceTypeID,
+  )
+  const device = useStreamingResource(deviceHandle, watchDeviceState, []).value
+  const keysId = checkpointKeys.join('\n')
+  const factory = useCallback(
+    (world: IWorldState, signal: AbortSignal) =>
+      readCheckpoints(world, keysId.split('\n').filter(Boolean), signal),
+    [keysId],
+  )
+  const checkpoints = useStreamingResource(worldState, factory, [keysId]).value
+  return {
+    deviceLabel: device?.label ?? '',
+    checkpoints: checkpoints ?? emptyCheckpoints,
+  }
+}
+
+const emptyCheckpoints: Record<string, SandboxCheckpointInfo> = {}
+
+// emptyMetadata stands in until the sandbox is read.
+const emptyMetadata: SandboxFixtureMetadata = {
+  name: '',
+  backendId: 'auto',
+  isolationFloor: 'Default',
+  networkMode: 'None (offline)',
+  deviceLabel: '',
+  milliCpu: 0,
+  memoryBytes: 0,
+  gpuCards: 0,
+  mounts: [],
+  checkpoints: {},
+  errorMessage: '',
+  crashLogText: '',
+  lastFrameLabel: '',
+  terminalLines: [],
+}
+
+// hasDisplay reports whether the sandbox has a screen: its spec asks for a
+// graphical display, which the reconciler attaches, or one is linked.
+function hasDisplay(sandbox: Sandbox): boolean {
+  return (
+    Boolean(sandbox.spec?.capabilities?.guiWayland) ||
+    Boolean(sandbox.displayObjectKey)
+  )
 }
 
 function lifecycleToPhase(
@@ -179,7 +287,7 @@ function sandboxToMetadata(sandbox: Sandbox): SandboxFixtureMetadata {
     engine,
     isolationFloor: formatIsolationFloor(spec?.isolationFloor),
     networkMode: formatNetworkMode(spec?.networkMode),
-    deviceName: sandbox.deviceName ?? '',
+    deviceLabel: '',
     milliCpu: Number(spec?.milliCpu ?? 0n),
     memoryBytes: Number(spec?.memoryBytes ?? 0n),
     gpuCards: spec?.capabilities?.gpuCards?.count ?? 0,
@@ -189,8 +297,7 @@ function sandboxToMetadata(sandbox: Sandbox): SandboxFixtureMetadata {
       kind: formatMountKind(m.kind),
       readOnly: m.readOnly ?? false,
     })),
-    checkpointKeys: sandbox.checkpointKeys ?? [],
-    activeCheckpointKey: sandbox.activeCheckpointKey ?? '',
+    checkpoints: {},
     errorMessage: sandbox.errorMessage ?? '',
     crashLogText: sandbox.lastCrashLogRef
       ? 'Crash log block retained in Hydra.'
@@ -219,6 +326,24 @@ function emptyDisplayInput(signal: AbortSignal): AsyncIterable<Input> {
       }
     },
   }
+}
+
+// screenStatus is the Screen view's stage without a frame source: the display
+// is not attached yet, or its handle failed; undefined while it is opened. A
+// sandbox with no display has no Screen view at all.
+function screenStatus(
+  displayKey: string,
+  displayHandle: { error?: Error | null; retry: () => void },
+): ReactNode {
+  if (!displayKey) return <ViewerStatus state="waiting" what="the screen" />
+  if (!displayHandle.error) return undefined
+  return (
+    <ViewerStatus
+      state="failed"
+      message={`Could not open the screen: ${displayHandle.error.message}`}
+      retry={displayHandle.retry}
+    />
+  )
 }
 
 /**
@@ -273,6 +398,7 @@ export function SandboxViewer({
       externalWriter: !isLocalWrite,
       payload: {
         phase: lifecycleToPhase(current.observedState, current.desiredState),
+        hasDisplay: hasDisplay(current),
         hasCheckpoint:
           activeCheckpointKey.length > 0 || checkpointKeys.length > 0,
         hasCrashArtifacts:
@@ -283,7 +409,7 @@ export function SandboxViewer({
         checkpointKeys,
         errorMessage: current.errorMessage ?? '',
         backendId: resolveBackendLabel(current),
-        deviceName: current.deviceName ?? '',
+        deviceKey: current.deviceKey ?? '',
       },
     })
   }, [snapshot])
@@ -311,28 +437,18 @@ export function SandboxViewer({
     }
   }, [displayHandle.value, state.humanInput])
 
-  const metadata = useMemo<SandboxFixtureMetadata>(() => {
-    if (!sandbox) {
-      return {
-        name: '',
-        backendId: 'auto',
-        isolationFloor: 'Default',
-        networkMode: 'None (offline)',
-        deviceName: '',
-        milliCpu: 0,
-        memoryBytes: 0,
-        gpuCards: 0,
-        mounts: [],
-        checkpointKeys: [],
-        activeCheckpointKey: '',
-        errorMessage: '',
-        crashLogText: '',
-        lastFrameLabel: '',
-        terminalLines: [],
-      }
-    }
-    return sandboxToMetadata(sandbox)
-  }, [sandbox])
+  const { deviceLabel, checkpoints } = useSandboxNames(
+    worldState,
+    state.deviceKey,
+    state.checkpointKeys,
+  )
+  const metadata = useMemo<SandboxFixtureMetadata>(
+    () =>
+      sandbox
+        ? { ...sandboxToMetadata(sandbox), deviceLabel, checkpoints }
+        : emptyMetadata,
+    [sandbox, deviceLabel, checkpoints],
+  )
 
   const applyDesiredState = useCallback(
     (
@@ -368,20 +484,22 @@ export function SandboxViewer({
     [worldState, objectKey],
   )
 
+  // handleAction runs a press. Restore resumes checkpointKey, or the active
+  // checkpoint when the bar's Restore was pressed.
   const handleAction = useCallback(
-    (action: SandboxViewerActionId) => {
+    (action: SandboxViewerActionId, checkpointKey?: string) => {
       switch (action) {
         case 'boot':
           dispatch({ type: 'click_boot' })
           applyDesiredState(SandboxLifecycleState.BOOTING)
           break
-        case 'restore':
-          dispatch({ type: 'click_restore' })
-          applyDesiredState(
-            SandboxLifecycleState.RESTORING,
-            state.activeCheckpointKey,
-          )
+        case 'restore': {
+          const key = checkpointKey || state.activeCheckpointKey
+          if (!state.checkpointKeys.includes(key)) break
+          dispatch({ type: 'click_restore', checkpointKey: key })
+          applyDesiredState(SandboxLifecycleState.RESTORING, key)
           break
+        }
         case 'cancel':
           dispatch({ type: 'click_cancel' })
           applyDesiredState(SandboxLifecycleState.DORMANT)
@@ -410,7 +528,18 @@ export function SandboxViewer({
           break
       }
     },
-    [applyDesiredState, state.activeCheckpointKey],
+    [applyDesiredState, state.activeCheckpointKey, state.checkpointKeys],
+  )
+
+  // A UnixFS mount opens in the Space's own file viewer.
+  const container = SpaceContainerContext.useContextSafe()
+  const navigateToObjects = container?.navigateToObjects
+  const handleOpenMount = useMemo(
+    () =>
+      navigateToObjects
+        ? (source: string) => navigateToObjects([source])
+        : undefined,
+    [navigateToObjects],
   )
 
   const handleSelectTab = useCallback((tab: SandboxWorkspaceTab) => {
@@ -441,22 +570,9 @@ export function SandboxViewer({
     )
   }
 
-  // Without a frame source the Screen view says why: no display published,
-  // the display's handle failed, or it is still being opened.
-  const displayKey = sandbox?.displayObjectKey ?? ''
-  const stageSlot = frameSource ? undefined : !displayKey ? (
-    <ViewerStatus
-      state="empty"
-      icon={<LuMonitorOff />}
-      message="This sandbox has no screen. Use the Terminal or Files view."
-    />
-  ) : displayHandle.error ? (
-    <ViewerStatus
-      state="failed"
-      message={`Could not open the screen: ${displayHandle.error.message}`}
-      retry={displayHandle.retry}
-    />
-  ) : undefined
+  const stageSlot = frameSource
+    ? undefined
+    : screenStatus(sandbox?.displayObjectKey ?? '', displayHandle)
 
   return (
     <SandboxViewerBody
@@ -466,6 +582,7 @@ export function SandboxViewer({
       stageSlot={stageSlot}
       actionError={actionError}
       onAction={handleAction}
+      onOpenMount={handleOpenMount}
       onSelectTab={handleSelectTab}
       onDismissChangedElsewhere={handleDismissChangedElsewhere}
       onDismissActionError={() => setActionError('')}

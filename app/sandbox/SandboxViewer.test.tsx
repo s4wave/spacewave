@@ -27,7 +27,7 @@ const kvmDesktopFixture: SandboxFixtureMetadata = {
   backendId: 'kvm-qemu',
   isolationFloor: 'Hardware KVM VM',
   networkMode: 'Space only',
-  deviceName: 'thumper',
+  deviceLabel: 'Studio workstation',
   milliCpu: 6000,
   memoryBytes: 8 * 1024 * 1024 * 1024,
   gpuCards: 1,
@@ -39,8 +39,18 @@ const kvmDesktopFixture: SandboxFixtureMetadata = {
       readOnly: false,
     },
   ],
-  checkpointKeys: ['sandbox-checkpoint/cp-login'],
-  activeCheckpointKey: 'sandbox-checkpoint/cp-login',
+  checkpoints: {
+    'sandbox-checkpoint/cp-first': {
+      label: 'Fresh install',
+      createdAt: new Date('2026-12-09T18:20:00Z'),
+      crash: false,
+    },
+    'sandbox-checkpoint/cp-login': {
+      label: 'Logged in',
+      createdAt: new Date('2026-12-11T16:05:00Z'),
+      crash: false,
+    },
+  },
   errorMessage: '',
   crashLogText: '[   12.401] Kernel panic - not syncing: VFS root',
   lastFrameLabel: 'Last Wayland desktop frame (1280x800)',
@@ -53,7 +63,7 @@ const wasiVmFixture: SandboxFixtureMetadata = {
   engine: 'wasivm',
   isolationFloor: 'WebAssembly VM',
   networkMode: 'None (offline)',
-  deviceName: 'browser-local',
+  deviceLabel: 'This browser',
   milliCpu: 1000,
   memoryBytes: 512 * 1024 * 1024,
   gpuCards: 0,
@@ -65,8 +75,7 @@ const wasiVmFixture: SandboxFixtureMetadata = {
       readOnly: true,
     },
   ],
-  checkpointKeys: [],
-  activeCheckpointKey: '',
+  checkpoints: {},
   errorMessage: '',
   crashLogText: 'wasm trap: unreachable executed in /bin/sh',
   lastFrameLabel: 'Last WasiVM compositor frame (640x480)',
@@ -76,22 +85,27 @@ const wasiVmFixture: SandboxFixtureMetadata = {
 function Harness({
   initial,
   metadata,
+  onOpenMount,
 }: {
   initial?: Partial<SandboxViewerState>
   metadata: SandboxFixtureMetadata
+  onOpenMount?: (source: string) => void
 }) {
   const [state, dispatch] = useReducer(
     sandboxViewerReducer,
     initial,
     createInitialSandboxViewerState,
   )
-  const onAction = (action: SandboxViewerActionId) => {
+  const onAction = (action: SandboxViewerActionId, checkpointKey?: string) => {
     switch (action) {
       case 'boot':
         dispatch({ type: 'click_boot' })
         break
       case 'restore':
-        dispatch({ type: 'click_restore' })
+        dispatch({
+          type: 'click_restore',
+          checkpointKey: checkpointKey ?? state.activeCheckpointKey,
+        })
         break
       case 'cancel':
         dispatch({ type: 'click_cancel' })
@@ -118,6 +132,7 @@ function Harness({
       state={state}
       metadata={metadata}
       onAction={onAction}
+      onOpenMount={onOpenMount}
       onSelectTab={(tab) => dispatch({ type: 'select_tab', tab })}
       onDismissChangedElsewhere={() =>
         dispatch({ type: 'dismiss_changed_elsewhere' })
@@ -136,7 +151,7 @@ describe('SandboxViewerBody', () => {
           activeCheckpointKey: 'sandbox-checkpoint/cp-login',
           checkpointKeys: ['sandbox-checkpoint/cp-login'],
           backendId: 'kvm-qemu',
-          deviceName: 'thumper',
+          deviceKey: 'devices/thumper',
         }}
         metadata={kvmDesktopFixture}
       />,
@@ -163,7 +178,7 @@ describe('SandboxViewerBody', () => {
           checkpointKeys: ['sandbox-checkpoint/cp-login'],
           activeCheckpointKey: 'sandbox-checkpoint/cp-login',
           backendId: 'kvm-qemu',
-          deviceName: 'thumper',
+          deviceKey: 'devices/thumper',
         }}
         metadata={kvmDesktopFixture}
       />,
@@ -192,7 +207,7 @@ describe('SandboxViewerBody', () => {
           hasCheckpoint: true,
           activeCheckpointKey: 'sandbox-checkpoint/cp-login',
           backendId: 'kvm-qemu',
-          deviceName: 'thumper',
+          deviceKey: 'devices/thumper',
         })}
         metadata={kvmDesktopFixture}
         onAction={() => {}}
@@ -211,7 +226,7 @@ describe('SandboxViewerBody', () => {
       hasCrashArtifacts: true,
       errorMessage: 'kernel panic',
       backendId: 'kvm-qemu',
-      deviceName: 'thumper',
+      deviceKey: 'devices/thumper',
     })
     expect(checkSandboxViewerInvariants(failedState)).toEqual([])
     rerender(
@@ -235,7 +250,7 @@ describe('SandboxViewerBody', () => {
           phase: 'running_watch',
           changedElsewhere: true,
           backendId: 'wasm-vm',
-          deviceName: 'browser-local',
+          deviceKey: 'devices/browser',
         })}
         metadata={wasiVmFixture}
         onAction={() => {}}
@@ -260,5 +275,58 @@ describe('SandboxViewerBody', () => {
     )
     expect(screen.getByText(/Someone else deleted this sandbox/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Boot' })).toBeNull()
+  })
+
+  it('names checkpoints, restores the row pressed, and opens a mount', () => {
+    const keys = ['sandbox-checkpoint/cp-first', 'sandbox-checkpoint/cp-login']
+    const opened: string[] = []
+    render(
+      <Harness
+        initial={{
+          phase: 'running_watch',
+          activeTab: 'checkpoints',
+          checkpointKeys: keys,
+          deviceKey: 'devices/thumper',
+        }}
+        metadata={kvmDesktopFixture}
+        onOpenMount={(source) => opened.push(source)}
+      />,
+    )
+    const panel = screen.getByTestId('sandbox-checkpoints-panel')
+    expect(panel.textContent).toContain('Fresh install')
+    expect(panel.textContent).toContain('Logged in')
+    expect(panel.textContent).not.toContain('sandbox-checkpoint/')
+
+    // Restore on the older row boots from it.
+    const rows = panel.querySelectorAll('button')
+    const older = [...rows].find((b) => b.textContent === 'Restore')
+    expect(older).toBeTruthy()
+    fireEvent.click(older!)
+    expect(screen.getByTestId('sandbox-progress-view').textContent).toContain(
+      'Booting on Studio workstation',
+    )
+
+    cleanup()
+    render(
+      <Harness
+        initial={{ phase: 'running_watch', activeTab: 'files' }}
+        metadata={kvmDesktopFixture}
+        onOpenMount={(source) => opened.push(source)}
+      />,
+    )
+    fireEvent.click(press('Open'))
+    expect(opened).toEqual(['unixfs/repo-worktree'])
+  })
+
+  it('opens a sandbox without a display on Terminal with no Take control', () => {
+    render(
+      <Harness
+        initial={{ phase: 'running_watch', hasDisplay: false }}
+        metadata={wasiVmFixture}
+      />,
+    )
+    expect(screen.getByTestId('sandbox-terminal-panel')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Screen' })).toBeNull()
   })
 })

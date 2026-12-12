@@ -1,18 +1,21 @@
 type State = {
   phase: string
-  hasCheckpoint: boolean
+  hasDisplay: boolean
+  onScreen: boolean
+  checkpoints: number
+  active: number
   humanInput: boolean
   hasCrashArtifacts: boolean
 }
 
 export const title =
-  'Sandbox ObjectViewer screen: dormant card, live FrameView, takeover, snapshots, and crash logs'
+  'Sandbox ObjectViewer screen: dormant card, live screen, takeover, checkpoints, and crash logs'
 
 const labels: Record<string, string> = {
   dormant: 'Dormant card (Boot / Restore)',
   waiting_device: 'Waiting for capable Device',
   booting: 'Booting sandbox',
-  running_watch: 'Running (watching live screen)',
+  running_watch: 'Running',
   running_control: 'Running (human controls input)',
   snapshotting: 'Saving checkpoint',
   abi_mismatch: 'Restore blocked (ABI mismatch)',
@@ -29,12 +32,12 @@ export const step = (action: string, _from: State, _to: State) =>
     ClickCancel: 'click Cancel',
     GuestReady: 'live screen attached',
     GuestCrash: 'guest fails',
-    ClickTakeControl: 'click Take Control',
+    ClickTakeControl: 'click Take control',
     ClickReleaseControl: 'press Esc / Release',
-    ClickSnapshot: 'click Snapshot',
+    ClickSnapshot: 'click Save checkpoint',
     SnapshotDone: 'checkpoint saved',
     ClickStop: 'click Stop',
-    ClickRestoreMatch: 'click Restore (matching ABI)',
-    ClickRestoreMismatch: 'click Restore (ABI differs)',
-    ClickColdBootDisk: 'opt in: cold-boot disk only',
+    ClickRestoreMatch: 'click Restore on a checkpoint',
+    ClickRestoreMismatch: 'Restore (checkpoint from another runtime)',
+    ClickColdBootDisk: 'click Boot from disk',
   })[action] ?? null

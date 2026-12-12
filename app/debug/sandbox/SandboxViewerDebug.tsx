@@ -1,5 +1,3 @@
-import { LuMonitorOff } from 'react-icons/lu'
-
 import { useParams } from '@s4wave/web/router/router.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { SandboxViewerBody } from '@s4wave/app/sandbox/SandboxViewerBody.js'
@@ -16,7 +14,7 @@ const metadata: SandboxFixtureMetadata = {
   backendId: 'kvm-qemu',
   isolationFloor: 'Hardware KVM VM',
   networkMode: 'Space only',
-  deviceName: 'devices/c4e5291db90568404a89b5b1ebf921cd',
+  deviceLabel: 'Studio workstation',
   milliCpu: 6000,
   memoryBytes: 8 * 1024 * 1024 * 1024,
   gpuCards: 1,
@@ -34,11 +32,23 @@ const metadata: SandboxFixtureMetadata = {
       readOnly: true,
     },
   ],
-  checkpointKeys: [
-    'sandbox-checkpoint/cp-first-boot',
-    'sandbox-checkpoint/cp-login',
-  ],
-  activeCheckpointKey: 'sandbox-checkpoint/cp-login',
+  checkpoints: {
+    'sandbox-checkpoint/cp-first-boot': {
+      label: 'Fresh install',
+      createdAt: new Date('2026-12-09T18:20:00Z'),
+      crash: false,
+    },
+    'sandbox-checkpoint/cp-crash': {
+      label: '',
+      createdAt: new Date('2026-12-10T22:47:00Z'),
+      crash: true,
+    },
+    'sandbox-checkpoint/cp-login': {
+      label: '',
+      createdAt: new Date('2026-12-11T16:05:00Z'),
+      crash: false,
+    },
+  },
   errorMessage: 'guest kernel panic',
   crashLogText:
     '[   12.401] Kernel panic - not syncing: VFS: Unable to mount root fs\n[   12.402] CPU: 0 PID: 1 Comm: swapper/0 Not tainted 6.8.0',
@@ -46,11 +56,18 @@ const metadata: SandboxFixtureMetadata = {
   terminalLines: ['$ spacewave status', 'Space connected'],
 }
 
+const checkpointKeys = Object.keys(metadata.checkpoints)
+const deviceKey = 'devices/c4e5291db90568404a89b5b1ebf921cd'
+
 const running = { phase: 'running_watch' } as const
+const noDisplay = { ...running, hasDisplay: false } as const
 
 interface Fixture {
   state: Partial<SandboxViewerState>
-  noScreen?: boolean
+  // screenWaiting stands in for a display that is not attached yet.
+  screenWaiting?: boolean
+  // deviceUnread leaves the Device's label unread.
+  deviceUnread?: boolean
   actionError?: string
 }
 
@@ -63,7 +80,10 @@ const fixtures: Record<string, Fixture> = {
   waiting: { state: { phase: 'waiting_device' } },
   booting: { state: { phase: 'booting' } },
   screen: { state: running },
-  'no-screen': { state: running, noScreen: true },
+  'screen-waiting': { state: running, screenWaiting: true },
+  'no-display': { state: noDisplay },
+  'no-display-files': { state: { ...noDisplay, activeTab: 'files' } },
+  'booting-unnamed': { state: { phase: 'booting' }, deviceUnread: true },
   terminal: { state: { ...running, activeTab: 'terminal' } },
   files: { state: { ...running, activeTab: 'files' } },
   checkpoints: { state: { ...running, activeTab: 'checkpoints' } },
@@ -81,7 +101,7 @@ const fixtures: Record<string, Fixture> = {
   changed: { state: { ...running, changedElsewhere: true } },
   'action-error': {
     state: running,
-    actionError: 'the Device refused the snapshot.',
+    actionError: 'the Device refused to save the checkpoint.',
   },
   deleted: { state: { ...running, deleted: true } },
 }
@@ -92,34 +112,28 @@ const fixtures: Record<string, Fixture> = {
 export function SandboxViewerDebug() {
   const { state: name } = useParams()
   const fixture = fixtures[name ?? ''] ?? fixtures.screen
-  const checkpointKeys = fixture.state.checkpointKeys ?? metadata.checkpointKeys
   const state = createInitialSandboxViewerState({
     checkpointKeys,
     activeCheckpointKey: checkpointKeys.at(-1) ?? '',
     backendId: metadata.backendId,
-    deviceName: metadata.deviceName,
+    deviceKey,
     ...fixture.state,
   })
-  const stageSlot = fixture.noScreen ? (
-    <ViewerStatus
-      state="empty"
-      icon={<LuMonitorOff />}
-      message="This sandbox has no screen. Use the Terminal or Files view."
-    />
+  const stageSlot = fixture.screenWaiting ? (
+    <ViewerStatus state="waiting" what="the screen" />
   ) : undefined
   return (
     <div className="viewer-pane h-full w-full">
       <h1 className="sr-only">Sandbox viewer</h1>
       <SandboxViewerBody
         state={state}
-        metadata={{
-          ...metadata,
-          checkpointKeys,
-          activeCheckpointKey: state.activeCheckpointKey,
-        }}
+        metadata={
+          fixture.deviceUnread ? { ...metadata, deviceLabel: '' } : metadata
+        }
         stageSlot={stageSlot}
         actionError={fixture.actionError}
         onAction={noop}
+        onOpenMount={noop}
         onSelectTab={noop}
         onDismissChangedElsewhere={noop}
         onDismissActionError={noop}
