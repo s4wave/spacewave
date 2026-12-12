@@ -2,6 +2,7 @@ import { castToError } from 'starpc'
 import { constantBackoff, retryWithAbort } from '@aptre/bldr'
 import { BldrComponent } from './bldr-component.js'
 import { FunctionComponent } from './function-component.js'
+import { resolveViewModule } from './view-loader.js'
 import { loadWebViewScriptModule } from './web-view-module-loader.js'
 
 // IFunctionComponentContainerProps are props for FunctionComponentContainer.
@@ -36,6 +37,8 @@ export class FunctionComponentContainer extends BldrComponent<
   // updateTimeout asynchronously applies the update() changes.
   // The timeout fixes a React error when unmounting during a ref callback.
   private updateTimeout?: NodeJS.Timeout
+  // unsubscribeViewHandle detaches from live view handle updates.
+  private unsubscribeViewHandle?: () => void
 
   constructor(props: IFunctionComponentContainerProps) {
     super(props)
@@ -50,35 +53,60 @@ export class FunctionComponentContainer extends BldrComponent<
 
   // setScriptPath sets the script path.
   public setScriptPath(scriptPath: string) {
+    // Ignore redundant path assignments and release any previous live handle.
     if (scriptPath === this.scriptPath) {
       return
     }
+    this.unsubscribeViewHandle?.()
+    delete this.unsubscribeViewHandle
     this.scriptPath = scriptPath
     if (scriptPath.length === 0) {
       this.update(undefined, this.divRef)
       return
     }
+
+    // Load the script and subscribe to live view updates when a handle is returned.
     retryWithAbort(
       this.abortController.signal,
       async () => {
-        const script = await loadWebViewScriptModule<{
+        // Load the module and unwrap a live view handle when present.
+        const raw = await loadWebViewScriptModule(this.scriptPath)
+        const { namespace, handle } = resolveViewModule<{
           default?: unknown
-        }>(this.scriptPath)
-        let functionComponent: FunctionComponent | undefined
-        if (script?.default && typeof script.default === 'function') {
-          functionComponent = script.default as FunctionComponent
-        } else {
+        }>(raw)
+        const applyNamespace = (mod: { default?: unknown }) => {
+          if (mod?.default && typeof mod.default === 'function') {
+            this.setState({ loadError: undefined })
+            this.update(mod.default as FunctionComponent, this.divRef)
+            return
+          }
           console.error(
             'expected default exported function for script',
             this.scriptPath,
-            script.default,
+            mod?.default,
           )
           throw new Error(
             'expected default exported function for script: ' + this.scriptPath,
           )
         }
-        this.setState({ loadError: undefined })
-        this.update(functionComponent, this.divRef)
+        applyNamespace(namespace)
+
+        // Subscribe to live handle updates so F2 remounts this function view.
+        if (handle) {
+          this.unsubscribeViewHandle?.()
+          this.unsubscribeViewHandle = handle.subscribe(() => {
+            try {
+              applyNamespace(handle.getNamespace())
+            } catch (err) {
+              this.setState({
+                loadError: castToError(
+                  err,
+                  'error updating script: ' + this.scriptPath,
+                ),
+              })
+            }
+          })
+        }
       },
       {
         backoffFn: constantBackoff(1000),
@@ -95,6 +123,8 @@ export class FunctionComponentContainer extends BldrComponent<
   }
 
   public componentWillUnmount() {
+    this.unsubscribeViewHandle?.()
+    delete this.unsubscribeViewHandle
     super.componentWillUnmount()
     this.update(this.functionComponent, undefined)
   }

@@ -83,6 +83,12 @@ const sourceWebPkgRoute = '@bldr-web-pkg/'
 /** sourceWebPkgShim prefixes the virtual module re-exporting a source package. */
 const sourceWebPkgShim = '\0bldr-web-pkg:'
 
+/** viewWrapperRoute serves self-accepting view wrapper modules for entrypoints. */
+const viewWrapperRoute = '@bldr-view/'
+
+/** viewWrapperVirtual prefixes the virtual module wrapping a configured entrypoint. */
+const viewWrapperVirtual = '\0bldr-view:'
+
 /** changeEvents maps reported edits to Vite's watcher events. */
 const changeEvents: Record<DevelopmentChangeKind, string> = {
   [DevelopmentChangeKind.DevelopmentChangeKind_CHANGE]: 'change',
@@ -168,7 +174,9 @@ export class DevelopmentEnvironment {
     }
 
     // Preserve canonical imports and the project's source aliases.
-    const canonical = this.config.externalPkgs ?? []
+    const canonical = [
+      ...new Set([...(this.config.externalPkgs ?? []), '@aptre/bldr']),
+    ]
     const external = [...canonical, ...webPkgIDs]
     const inPackages = (source: string, pkgs: string[]) =>
       pkgs.some((pkg) => source === pkg || source.startsWith(pkg + '/'))
@@ -180,6 +188,7 @@ export class DevelopmentEnvironment {
         )
     const refreshPath = `${this.session.routePrefix}@react-refresh`
     const sessionID = this.session.id!
+    const entrypoints = this.config.entrypoints ?? []
 
     // aliasTarget returns the path a project alias rewrites source to.
     const aliasTarget = (source: string) => {
@@ -245,6 +254,14 @@ export class DevelopmentEnvironment {
         // Preserve the document's refresh runtime and shared package boundary.
         if (source === '/@react-refresh')
           return { id: refreshPath, external: true }
+        if (source.startsWith('/' + viewWrapperRoute)) {
+          const entrypoint = source
+            .split('?')[0]!
+            .slice(viewWrapperRoute.length + 1)
+          return entrypoints.includes(entrypoint)
+            ? viewWrapperVirtual + entrypoint
+            : null
+        }
         if (source.startsWith('/' + sourceWebPkgRoute)) {
           const specifier = sourceWebPkgSpecifier(source)
           return specifier ? sourceWebPkgShim + specifier : null
@@ -257,10 +274,25 @@ export class DevelopmentEnvironment {
           ? editableTarget(source)
           : aliasTarget(source)
         if (target) return this.resolve(target, importer, { skipSelf: true })
-        if (isWebPkgModule(source)) return { id: source, external: true }
+        if (isWebPkgModule(source) || inPackages(source, canonical))
+          return { id: source, external: true }
         return null
       },
       load(id) {
+        // Wrap each configured entrypoint in a self-accepting view boundary so
+        // an unaccepted update remounts only that view instead of the document.
+        if (id.startsWith(viewWrapperVirtual)) {
+          const entrypoint = id.slice(viewWrapperVirtual.length)
+          const specifier = JSON.stringify('/' + entrypoint)
+          const key = JSON.stringify(entrypoint)
+          return (
+            `import * as source from ${specifier}\n` +
+            `import { publishView } from '@aptre/bldr'\n` +
+            `export default publishView(${key}, source)\n` +
+            `if (import.meta.hot) { import.meta.hot.accept() }\n`
+          )
+        }
+
         // A shim has a default export even when its source has none. Reading
         // the namespace keeps that case from failing to link.
         if (!id.startsWith(sourceWebPkgShim)) return null

@@ -6,9 +6,13 @@ import { FrontendStartup } from './FrontendStartup.js'
 
 /** resolveFrontend is the document's readiness and transport attachment API. */
 const resolveFrontend = vi.hoisted(() => vi.fn())
-vi.mock('@aptre/bldr-react', () => ({
-  useBldrContext: () => ({ webDocument: { resolveFrontend } }),
-}))
+vi.mock('@aptre/bldr-react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@aptre/bldr-react')>()
+  return {
+    ...actual,
+    useBldrContext: () => ({ webDocument: { resolveFrontend } }),
+  }
+})
 
 afterEach(() => {
   cleanup()

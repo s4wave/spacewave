@@ -1,12 +1,11 @@
-import {
-  Suspense,
-  use,
-  useMemo,
-  type ComponentType,
-  type ReactNode,
-} from 'react'
+import { Suspense, useMemo, type ComponentType, type ReactNode } from 'react'
 import type { WebDocument } from '@aptre/bldr'
-import { useBldrContext } from '@aptre/bldr-react'
+import {
+  resolveViewModule,
+  useBldrContext,
+  ViewModuleMount,
+  type ResolvedViewModule,
+} from '@aptre/bldr-react'
 
 /** FrontendStartup loads editable startup UI after the document connects. */
 export function FrontendStartup({ fallback }: { fallback?: ReactNode }) {
@@ -14,33 +13,21 @@ export function FrontendStartup({ fallback }: { fallback?: ReactNode }) {
   const startup = useMemo(() => loadStartup(webDocument), [webDocument])
   return (
     <Suspense fallback={fallback}>
-      <StartupView startup={startup} />
+      <ViewModuleMount promise={startup} componentProps={{}} />
     </Suspense>
   )
 }
 
-/** loadStartup imports the startup module once the document serves it. */
+/** loadStartup imports the startup view wrapper once the document serves it. */
 async function loadStartup(
   webDocument: WebDocument | undefined,
-): Promise<ComponentType> {
+): Promise<ResolvedViewModule<{ default: ComponentType }>> {
   if (!webDocument) {
     throw new Error('A live startup view requires a Bldr document')
   }
   const path = await webDocument.resolveFrontend(
     globalThis.__bldrFrontendStartup!,
   )
-  const mod = (await import(/* @vite-ignore */ path)) as {
-    default: ComponentType
-  }
-  return mod.default
-}
-
-/** StartupView suspends until the startup module loads. */
-function StartupView({ startup }: { startup: Promise<ComponentType> }) {
-  return <StartupMount view={use(startup)} />
-}
-
-/** StartupMount renders the loaded startup component. */
-function StartupMount({ view: View }: { view: ComponentType }) {
-  return <View />
+  const mod = await import(/* @vite-ignore */ path)
+  return resolveViewModule<{ default: ComponentType }>(mod)
 }

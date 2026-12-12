@@ -1,4 +1,5 @@
 import React, { createContext, use, useMemo } from 'react'
+import { createLiveViewComponent } from '@aptre/bldr-react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { Root } from '@s4wave/sdk/root'
@@ -134,7 +135,6 @@ export function viewerRegistrationToComponent(
     category: reg.category || undefined,
     defaultForType: reg.defaultForType || undefined,
     scriptUrl: scriptPath,
-    // eslint-disable-next-line react-doctor/no-dynamic-import-path -- Bldr plugin manifests provide viewer module URLs at runtime.
-    component: React.lazy(() => import(/* @vite-ignore */ scriptPath)),
+    component: createLiveViewComponent(scriptPath),
   }
 }

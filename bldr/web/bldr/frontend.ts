@@ -13,6 +13,7 @@ import {
   emitReloadEvent,
   flushPendingReloadEvent,
   persistPendingReloadEvent,
+  viewWrapperRouteSegment,
 } from './reload-event.js'
 import { retryWithAbort } from './retry.js'
 
@@ -148,7 +149,7 @@ export class FrontendResource {
     const clientMod = (await this.clientReady) as ViteClientModule | undefined
     this.attachClientObserver(clientMod)
     this.abort.signal.throwIfAborted()
-    return session.routePrefix + entrypoint
+    return session.routePrefix + viewWrapperRouteSegment + entrypoint
   }
 
   /** getSession waits for admission and rejects access after owner release. */

@@ -109,8 +109,8 @@ export function classifyVitePayload(
       }
       if (rungSeverity(candidate) > rungSeverity(rung)) {
         rung = candidate
-      }
-      if (!savedFile) {
+        savedFile = update.firstInvalidatedBy || path
+      } else if (!savedFile) {
         savedFile = update.firstInvalidatedBy || path
       }
       if (candidate === ReloadRung.F2 && !cause) {

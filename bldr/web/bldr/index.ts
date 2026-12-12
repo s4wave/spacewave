@@ -1,3 +1,9 @@
+export {
+  isViewHandle,
+  listPublishedViews,
+  publishView,
+} from './view-registry.js'
+export type { ViewHandle } from './view-registry.js'
 export { formatBytes } from './format.js'
 export { FrontendResource } from './frontend.js'
 export {

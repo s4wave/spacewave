@@ -3,6 +3,13 @@ export type { IBldrRootProps } from './bldr-root.js'
 export { WebDocument } from './web-document.js'
 export { WebView, canCloseWindow } from './WebView.js'
 export { webViewRootAssetStatusEvent } from './web-view-module-loader.js'
+export {
+  createLiveViewComponent,
+  resolveViewModule,
+  useViewHandleSnapshot,
+  ViewModuleMount,
+} from './view-loader.js'
+export type { ResolvedViewModule } from './view-loader.js'
 export { ReactComponentContainer } from './web-view-react.js'
 export type { IReactComponentContainerProps } from './web-view-react.js'
 export { FunctionComponentContainer } from './web-view-function.js'

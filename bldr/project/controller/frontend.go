@@ -348,7 +348,10 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			http.NotFound(rw, req)
 			return
 		}
-		target := &url.URL{Path: env.result.GetSession().GetRoutePrefix() + entrypoint, RawQuery: req.URL.RawQuery}
+		target := &url.URL{
+			Path:     env.result.GetSession().GetRoutePrefix() + frontend.ViewWrapperRoutePrefix + entrypoint,
+			RawQuery: req.URL.RawQuery,
+		}
 		rw.Header().Set("Cache-Control", "no-store")
 		http.Redirect(rw, req, target.String(), http.StatusTemporaryRedirect)
 		return

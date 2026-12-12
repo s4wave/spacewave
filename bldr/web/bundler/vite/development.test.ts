@@ -203,6 +203,13 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
     expect(source).toContain('/sdk/hooks/useResource.tsx')
     expect(source).toContain('/b/fe/test/@react-refresh')
 
+    // Each configured entrypoint is wrapped in a self-accepting @bldr-view/ boundary.
+    const wrapper = await fetch(privateURL + '/b/fe/test/@bldr-view/App.tsx')
+    expect(wrapper.status).toBe(200)
+    const wrapperSource = await wrapper.text()
+    expect(wrapperSource).toContain('publishView("App.tsx", source)')
+    expect(wrapperSource).toContain('import.meta.hot.accept(')
+
     // A separately bundled view reaches aliased source through this graph.
     const shim = await fetch(
       privateURL + '/b/fe/test/@bldr-web-pkg/@local/ui/Context.mjs',
