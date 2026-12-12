@@ -58,6 +58,10 @@ type FrontendService struct {
 	bcast broadcast.Broadcast
 	// configured distinguishes a disabled frontend from one not initialized yet.
 	configured bool
+	// watchCount tracks active browser Watch subscribers for reload merging.
+	watchCount atomic.Int32
+	// reporter formats and merges page ReloadEvents into one terminal line.
+	reporter *frontend.ReloadReporter
 }
 
 // frontendEnvironment is a ready compiler capability, valid until ctx ends.
@@ -74,7 +78,12 @@ type frontendEnvironment struct {
 
 // newFrontendService constructs a service without starting its compiler.
 func newFrontendService(le *logrus.Entry, b bus.Bus) *FrontendService {
-	f := &FrontendService{le: le, bus: b, ready: promise.NewPromiseContainer[*frontendEnvironment]()}
+	f := &FrontendService{
+		le:       le,
+		bus:      b,
+		ready:    promise.NewPromiseContainer[*frontendEnvironment](),
+		reporter: frontend.NewReloadReporter(le),
+	}
 	f.run = routine.NewStateRoutineContainerWithLoggerVT[*vite.DevelopmentConfig](le, routine.WithRetry(&backoff.Backoff{}))
 	f.run.SetStateRoutine(f.execute)
 	return f
@@ -232,10 +241,15 @@ func (f *FrontendService) Close() {
 	if done, _, _ := f.run.SetStateRoutine(nil); done != nil {
 		<-done
 	}
+	f.reporter.Close()
 }
 
 // Watch forwards the compiler snapshot and ordered events for one session.
 func (f *FrontendService) Watch(_ *frontend.WatchRequest, stream frontend.SRPCFrontend_WatchStream) error {
+	// Track active subscribers so multi-page reload reports can merge.
+	f.watchCount.Add(1)
+	defer f.watchCount.Add(-1)
+
 	// Wait for the project controller to configure this service after it is published.
 	ctx := stream.Context()
 	for {
@@ -284,8 +298,17 @@ func (f *FrontendService) Watch(_ *frontend.WatchRequest, stream frontend.SRPCFr
 	}
 }
 
-// Send rejects messages for an expired session at the native owner.
+// Send handles client reload reports and rejects Vite payloads for an expired session.
 func (f *FrontendService) Send(ctx context.Context, req *frontend.SendRequest) (*frontend.SendResponse, error) {
+	// Record client reload reports even when the session just changed or closed.
+	if ev := req.GetReloadEvent(); ev.GetRung() != frontend.ReloadRung_RELOAD_RUNG_UNKNOWN {
+		f.reporter.Report(ev, int(f.watchCount.Load()))
+		if req.GetPayload() == "" {
+			return &frontend.SendResponse{}, nil
+		}
+	}
+
+	// Forward opaque Vite client payloads only to the matching active session.
 	env := f.active.Load()
 	if env == nil || env.ctx.Err() != nil || req.GetSessionId() != env.result.GetSession().GetId() {
 		return nil, errors.New("frontend session expired")

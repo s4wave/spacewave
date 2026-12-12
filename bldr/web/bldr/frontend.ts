@@ -1,16 +1,31 @@
 import '../../sdk/dispose-symbol.js'
 
 import {
+  ReloadEvent,
+  ReloadRung,
   Session,
   SendRequest,
   WatchRequest,
 } from '../../frontend/frontend.pb.js'
 import type { Frontend } from '../../frontend/frontend_srpc.pb.js'
+import {
+  classifyVitePayload,
+  emitReloadEvent,
+  flushPendingReloadEvent,
+  persistPendingReloadEvent,
+} from './reload-event.js'
 import { retryWithAbort } from './retry.js'
 
 /** FrontendHandlers is Vite's module runner transport callback boundary. */
 interface FrontendHandlers {
   onMessage(payload: unknown): void
+}
+
+/** ViteClientModule is the subset of @vite/client used for observing applied updates. */
+interface ViteClientModule {
+  createHotContext?: (ownerPath: string) => {
+    on?: (event: string, cb: (payload: unknown) => void) => void
+  }
 }
 
 declare global {
@@ -27,9 +42,11 @@ export class FrontendResource {
   private rejectReady!: (reason: unknown) => void
   private session?: Session
   private clientReady?: Promise<unknown>
+  private observerAttached = false
   private sequence = 0n
   private handlers?: FrontendHandlers
   private readonly pending: unknown[] = []
+  private readonly updateSequences = new WeakMap<object, bigint>()
 
   constructor(
     private readonly client: Pick<Frontend, 'Watch' | 'Send'>,
@@ -37,6 +54,9 @@ export class FrontendResource {
       location.reload(),
     private readonly reconnect = true,
   ) {
+    // Print the reason for any previous document reload once the new document boots.
+    flushPendingReloadEvent()
+
     // A compiler snapshot admits this connection before its modules can load.
     this.ready = new Promise((resolve, reject) => {
       this.resolveReady = resolve
@@ -91,7 +111,7 @@ export class FrontendResource {
             return
           }
           this.sequence = sequence
-          if (event.payload) this.receive(JSON.parse(event.payload))
+          if (event.payload) this.receive(JSON.parse(event.payload), sequence)
         }
         throw new Error('Bldr frontend update stream ended')
       },
@@ -125,7 +145,8 @@ export class FrontendResource {
     // Start its client independently so a failed import cannot strand a reload.
     const clientURL = session.routePrefix + '@vite/client'
     this.clientReady ??= import(/* @vite-ignore */ clientURL)
-    await this.clientReady
+    const clientMod = (await this.clientReady) as ViteClientModule | undefined
+    this.attachClientObserver(clientMod)
     this.abort.signal.throwIfAborted()
     return session.routePrefix + entrypoint
   }
@@ -142,7 +163,9 @@ export class FrontendResource {
     await this.getSession()
     this.handlers = handlers
     handlers.onMessage({ type: 'connected' })
-    for (const payload of this.pending.splice(0)) handlers.onMessage(payload)
+    for (const payload of this.pending.splice(0)) {
+      this.deliverToHandlers(payload, this.updateSequences.get(payload as object))
+    }
   }
 
   /** send forwards upstream custom events through the existing RPC client. */
@@ -183,27 +206,107 @@ export class FrontendResource {
     this.release()
   }
 
-  private receive(payload: unknown): void {
+  /** attachClientObserver subscribes once to Vite's post-update lifecycle hook. */
+  private attachClientObserver(clientMod: ViteClientModule | undefined): void {
+    // Attach once when the loaded @vite/client exposes createHotContext.
+    if (this.observerAttached || !clientMod?.createHotContext) return
+    const hot = clientMod.createHotContext('/@bldr-frontend-observer')
+    if (!hot?.on) return
+    this.observerAttached = true
+
+    // Report each applied update with its stream sequence after Vite finishes.
+    hot.on('vite:afterUpdate', (payload) => {
+      const sequence =
+        payload && typeof payload === 'object'
+          ? this.updateSequences.get(payload)
+          : undefined
+      const event = classifyVitePayload(payload, this.session?.id, sequence)
+      if (event) this.recordAndReport(event)
+    })
+  }
+
+  /** receive classifies incoming Vite payloads and forwards them to Vite's client. */
+  private receive(payload: unknown, sequence: bigint): void {
+    // Remember the stream sequence so post-update hooks report the exact update.
+    if (payload && typeof payload === 'object') {
+      this.updateSequences.set(payload, sequence)
+    }
+
     // A retained authoring view replaces its own compiler after invalidation.
     // Vite must not reload every other open app in the containing document.
     if (
-      !this.reconnect &&
       payload !== null &&
       typeof payload === 'object' &&
       'type' in payload &&
       payload.type === 'full-reload'
     ) {
-      this.invalidate('Frontend configuration changed. Restart the preview.')
-      return
+      if (!this.reconnect) {
+        this.invalidate('Frontend configuration changed. Restart the preview.')
+        return
+      }
+      const event = classifyVitePayload(payload, this.session?.id, sequence)
+      if (event) {
+        persistPendingReloadEvent(event)
+        this.recordAndReport(event)
+      }
+    } else if (
+      payload !== null &&
+      typeof payload === 'object' &&
+      'type' in payload &&
+      payload.type === 'error'
+    ) {
+      const event = classifyVitePayload(payload, this.session?.id, sequence)
+      if (event) this.recordAndReport(event)
     }
 
-    if (this.handlers) this.handlers.onMessage(payload)
+    // Deliver immediately to Vite's client or buffer until it connects.
+    if (this.handlers) this.deliverToHandlers(payload, sequence)
     else if (this.pending.length < 64) this.pending.push(payload)
     else this.invalidate('Bldr frontend update consumer fell behind')
   }
 
+  /** deliverToHandlers forwards one payload and emits immediately when no observer is active. */
+  private deliverToHandlers(payload: unknown, sequence?: bigint): void {
+    this.handlers?.onMessage(payload)
+    if (
+      !this.observerAttached &&
+      payload !== null &&
+      typeof payload === 'object' &&
+      'type' in payload &&
+      payload.type === 'update'
+    ) {
+      const event = classifyVitePayload(payload, this.session?.id, sequence)
+      if (event) this.recordAndReport(event)
+    }
+  }
+
+  /** recordAndReport logs the reload event locally and forwards it to the devtool. */
+  private recordAndReport(event: ReloadEvent): void {
+    emitReloadEvent(event)
+    void this.client
+      .Send(
+        SendRequest.create({
+          sessionId: event.sessionId ?? this.session?.id,
+          reloadEvent: event,
+        }),
+      )
+      .catch(() => {})
+  }
+
   private invalidate(message: string): void {
+    // Ignore duplicate invalidations once the attachment is already closed.
     if (this.abort.signal.aborted) return
+
+    // Persist and report the document reload reason before releasing and reloading.
+    const event = ReloadEvent.create({
+      rung: ReloadRung.F4,
+      cause: message,
+      replaced: ['document'],
+      sequence: this.sequence,
+      sessionId: this.session?.id,
+    })
+    persistPendingReloadEvent(event)
+    this.recordAndReport(event)
     this.release()
     this.onInvalidated(new Error(message))
   }

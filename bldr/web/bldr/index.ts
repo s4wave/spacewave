@@ -1,5 +1,17 @@
 export { formatBytes } from './format.js'
 export { FrontendResource } from './frontend.js'
+export {
+  classifyVitePayload,
+  emitReloadEvent,
+  flushPendingReloadEvent,
+  formatReloadEventLine,
+  formatReloadRung,
+  isStylesheetPath,
+  isViewWrapperPath,
+  persistPendingReloadEvent,
+  reloadEventCustomEvent,
+  viewWrapperRouteSegment,
+} from './reload-event.js'
 export { compareUint8Arrays } from './binary.js'
 export { Retry, retryWithAbort, constantBackoff } from './retry.js'
 export type { RetryWithAbortOpts, RetryOpts, BackoffFn } from './retry.js'
