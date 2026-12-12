@@ -1,0 +1,50 @@
+---
+title: "The frame around a Space app view, in one pane"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: waiting
+    lg1: app
+    lg2: stopped
+    lg3: failure
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 orange
+  class lg3 pink
+  s0: Loading
+  s1: The app
+  s2: Failure with Retry
+  s3: The build for this object is missing
+  s4: This object needs a newer build
+  s5: Previous rows, catching up
+  s6: The app change refused
+  s7: Previous rows, catching up change refused
+  [*] --> s0
+  s0 --> s1: attached
+  s0 --> s2: cannot attach
+  s0 --> s3: no build
+  s0 --> s4: object is newer
+  s1 --> s2: connection lost
+  s1 --> s5: type in search
+  s2 --> s0: press Retry
+  s3 --> s0: a build is installed
+  s4 --> s0: a build is installed
+  s5 --> s1: rows arrive
+  s5 --> s2: connection lost
+  s1 --> s6: change refused
+  s5 --> s7: change refused
+  s6 --> s1: dismiss or try again
+  s6 --> s2: connection lost
+  s6 --> s7: type in search
+  s7 --> s2: connection lost
+  s7 --> s5: dismiss or try again
+  s7 --> s6: rows arrive
+  class s0 tan
+  class s1 teal
+  class s2 pink
+  class s3 orange
+  class s4 orange
+  class s5 teal
+  class s6 pink
+  class s7 pink

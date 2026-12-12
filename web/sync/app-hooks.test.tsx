@@ -128,4 +128,100 @@ describe('application hooks', () => {
       await act(async () => root.unmount())
     }
   })
+
+  it('confirms baseline path-walk call counts for one and three query hooks', async () => {
+    // Track watch starts, releases, and mutate calls against a mock source.
+    let watches = 0
+    let closed = 0
+    const mutates: { name: string; requestId?: string }[] = []
+    const source: Source = {
+      collection: () => {
+        throw new Error('Query reads belong to the source')
+      },
+      mutate: async (name, _input, options) => {
+        mutates.push({ name, requestId: options?.requestId })
+        return 1
+      },
+      watch: async function* (_definition, args, signal) {
+        watches += 1
+        try {
+          yield {
+            status: 'current',
+            seqno: 1n,
+            value: (args as { key: string }).key.length,
+          } as never
+          await new Promise<void>((resolve) => {
+            if (signal?.aborted) resolve()
+            else
+              signal?.addEventListener('abort', () => resolve(), { once: true })
+          })
+        } finally {
+          closed += 1
+        }
+      },
+    } as Source
+
+    // Confirm one hook opens one watch and one mutate submits one call.
+    let controls!: ReturnType<typeof useAppMutation<typeof app.schema, 'add'>>
+    function OneQuery() {
+      const r = useAppQuery(source, query, { key: 'a' })
+      controls = useAppMutation(source, 'add')
+      return <div>{r.status === 'current' ? r.value : r.status}</div>
+    }
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      await act(async () => root.render(<OneQuery />))
+      expect(watches).toBe(1)
+      await act(async () => controls.submit({ amount: 1 }))
+      expect(mutates).toHaveLength(1)
+    } finally {
+      await act(async () => root.unmount())
+    }
+    expect(closed).toBe(1)
+
+    // Confirm three hooks asking one question open three watches in today's hooks.
+    watches = 0
+    closed = 0
+    function ThreeSameQuery() {
+      const a = useAppQuery(source, query, { key: 'same' })
+      const b = useAppQuery(source, query, { key: 'same' })
+      const c = useAppQuery(source, query, { key: 'same' })
+      return (
+        <div>
+          {a.status}/{b.status}/{c.status}
+        </div>
+      )
+    }
+    const root2 = createRoot(container)
+    try {
+      await act(async () => root2.render(<ThreeSameQuery />))
+      expect(watches).toBe(3)
+    } finally {
+      await act(async () => root2.unmount())
+    }
+    expect(closed).toBe(3)
+
+    // Confirm three hooks asking three distinct questions open three watches.
+    watches = 0
+    closed = 0
+    function ThreeDistinctQueries() {
+      const a = useAppQuery(source, query, { key: 'one' })
+      const b = useAppQuery(source, query, { key: 'two' })
+      const c = useAppQuery(source, query, { key: 'three' })
+      return (
+        <div>
+          {a.status}/{b.status}/{c.status}
+        </div>
+      )
+    }
+    const root3 = createRoot(container)
+    try {
+      await act(async () => root3.render(<ThreeDistinctQueries />))
+      expect(watches).toBe(3)
+    } finally {
+      await act(async () => root3.unmount())
+    }
+    expect(closed).toBe(3)
+  })
 })

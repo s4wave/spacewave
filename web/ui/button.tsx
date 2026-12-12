@@ -70,6 +70,7 @@ function buttonVariants({
 export interface ButtonProps extends React.ComponentPropsWithRef<'button'> {
   variant?: ButtonVariant | null
   size?: ButtonSize | null
+  pressed?: boolean
   asChild?: boolean
 }
 
@@ -77,6 +78,7 @@ function Button({
   className,
   variant = 'default',
   size = 'default',
+  pressed,
   asChild = false,
   ...props
 }: ButtonProps) {
@@ -88,6 +90,8 @@ function Button({
       data-slot="button"
       data-variant={v}
       data-size={s}
+      data-pressed={pressed ? 'true' : undefined}
+      aria-pressed={pressed !== undefined ? pressed : props['aria-pressed']}
       className={className ? `sw-button ${className}` : 'sw-button'}
       {...props}
     />

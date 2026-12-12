@@ -92,7 +92,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 		}
 	}
 	spaceHash := "#/u/" + strconv.FormatUint(uint64(scenario.sessionIndex), 10) + "/so/" + scenario.spaceID + "/-/"
-	NavigateHash(t, h, page, spaceHash+"projects/colors/-/ColorViewer.tsx")
+	NavigateHash(t, h, page, spaceHash+"projects/colors/-/view.tsx")
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Edit file", Exact: new(true)}))
 	editor := page.GetByRole("textbox", playwright.PageGetByRoleOptions{Name: "File contents", Exact: new(true)})
 	source, err := editor.InputValue()
@@ -163,34 +163,32 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	if visible, _ := closeMenu.IsVisible(); visible {
 		click(closeMenu)
 	}
-	colors := page.GetByRole("list", playwright.PageGetByRoleOptions{Name: "Colors ranked by votes"})
-	if err := colors.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
+	if err := page.GetByText("Choose a color. Every vote is shared with this Space.", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
 		body, _ := page.Locator("body").InnerText()
 		t.Fatalf("custom viewer: %v\n%s", err, body)
-	}
-	if err := page.GetByText("Choose a color. Every vote is shared with this Space.", playwright.PageGetByTextOptions{Exact: new(true)}).WaitFor(); err != nil {
-		t.Fatalf("built viewer omitted the source edit: %v", err)
 	}
 
 	// Votes converge across pages while React selection remains local to each viewer.
 	NavigateHash(t, h, other, spaceHash+"colors")
-	otherColors := other.GetByRole("list", playwright.PageGetByRoleOptions{Name: "Colors ranked by votes"})
-	if err := otherColors.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
+	blue := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Ocean blue · 0", Exact: new(true)})
+	if err := blue.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
 		t.Fatal(err)
 	}
-	blue := colors.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 0 votes", Exact: new(true)})
-	green := otherColors.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Sea glass 0 votes", Exact: new(true)})
+	green := other.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Sea glass · 0", Exact: new(true)})
+	if err := green.WaitFor(playwright.LocatorWaitForOptions{Timeout: playwright.Float(15000)}); err != nil {
+		t.Fatal(err)
+	}
 	click(blue)
 	click(green)
 	click(page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Vote for Ocean blue", Exact: new(true)}))
-	if err := otherColors.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 1 vote", Exact: new(true)}).WaitFor(); err != nil {
+	if err := other.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Ocean blue · 1", Exact: new(true)}).WaitFor(); err != nil {
 		t.Fatal(err)
 	}
 	if pressed, err := green.GetAttribute("aria-pressed"); err != nil || pressed != "true" {
 		t.Fatalf("remote vote changed personal selection: %q, %v", pressed, err)
 	}
 	click(other.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Vote for Sea glass", Exact: new(true)}))
-	if err := colors.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Sea glass 1 vote", Exact: new(true)}).WaitFor(); err != nil {
+	if err := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Sea glass · 1", Exact: new(true)}).WaitFor(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -198,7 +196,7 @@ func TestSpaceCollectionsPlugin(t *testing.T) {
 	if _, err := other.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if err := otherColors.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 1 vote", Exact: new(true)}).WaitFor(); err != nil {
+	if err := other.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Ocean blue · 1", Exact: new(true)}).WaitFor(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -227,25 +225,30 @@ func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, s
   "manifests": {"space-colors": {"builder": {
     "id": "bldr/plugin/compiler/js",
     "config": {
-      "webPkgs": [{"id": "@s4wave/web", "exclude": true}],
+      "webPkgs": [
+        {"id": "@s4wave/web", "exclude": true},
+        {"id": "@s4wave/ui", "exclude": true},
+        {"id": "spacewave/view", "exclude": true}
+      ],
       "viteConfigPaths": ["vite.config.ts"],
       "viteDisableProjectConfig": true,
       "modules": [
         {"kind": "JS_MODULE_KIND_BACKEND", "path": "./backend.ts", "entrypoint": true},
-        {"kind": "JS_MODULE_KIND_FRONTEND", "path": "./ColorViewer.tsx"}
+        {"kind": "JS_MODULE_KIND_FRONTEND", "path": "./view.tsx"}
       ]
     }
   }}}
 }`), "package.json": []byte(`{"type":"module","dependencies":{"zod":"4.3.6"},"devDependencies":{"@vitejs/plugin-react":"6.0.5","vite":"8.2.2"}}`), "vite.config.ts": []byte(`import react from '@vitejs/plugin-react'
 export default { plugins: [react()] }
 `)}
-	for _, name := range []string{"backend.ts", "app.ts", "ColorViewer.tsx"} {
+	for _, name := range []string{"backend.ts", "app.ts", "view.tsx"} {
 		data, err := os.ReadFile(filepath.Join("../../plugin/colors", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		source := strings.ReplaceAll(string(data), "../../sdk/", "@go/github.com/s4wave/spacewave/sdk/")
-		files[name] = []byte(strings.ReplaceAll(source, "plugin/colors/ColorViewer.tsx", "./ColorViewer.tsx"))
+		source = strings.ReplaceAll(source, "'spacewave/app'", "'@go/github.com/s4wave/spacewave/sdk/app/index.js'")
+		files[name] = []byte(strings.ReplaceAll(source, "plugin/colors/view.tsx", "./view.tsx"))
 	}
 
 	// Write the files into the source object.
@@ -324,9 +327,9 @@ func checkColorsLivePreview(t *testing.T, page playwright.Page, click func(playw
 		t.Fatal(err)
 	}
 	preview := page.GetByRole("region", playwright.PageGetByRoleOptions{Name: "Plugin preview"})
-	click(preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 0 votes", Exact: new(true)}))
+	click(preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue · 0", Exact: new(true)}))
 	sourcePane := page.GetByRole("region", playwright.PageGetByRoleOptions{Name: "Plugin source"})
-	if err := sourcePane.GetByText("ColorViewer.tsx", playwright.LocatorGetByTextOptions{Exact: new(true)}).Dblclick(); err != nil {
+	if err := sourcePane.GetByText("view.tsx", playwright.LocatorGetByTextOptions{Exact: new(true)}).Dblclick(); err != nil {
 		t.Fatal(err)
 	}
 	click(sourcePane.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Edit file", Exact: new(true)}))
@@ -343,11 +346,11 @@ func checkColorsLivePreview(t *testing.T, page playwright.Page, click func(playw
 		body, _ := page.Locator("body").InnerText()
 		t.Fatalf("preview did not apply the source edit: %v\n%s", err, body)
 	}
-	if pressed, err := preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 0 votes", Exact: new(true)}).GetAttribute("aria-pressed"); err != nil || pressed != "true" {
+	if pressed, err := preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue · 0", Exact: new(true)}).GetAttribute("aria-pressed"); err != nil || pressed != "true" {
 		t.Fatalf("source edit reset selection: %q, %v", pressed, err)
 	}
 	click(preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Vote for Ocean blue", Exact: new(true)}))
-	if err := preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue 1 vote", Exact: new(true)}).WaitFor(); err != nil {
+	if err := preview.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Ocean blue · 1", Exact: new(true)}).WaitFor(); err != nil {
 		t.Fatal(err)
 	}
 }

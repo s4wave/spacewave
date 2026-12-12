@@ -61,6 +61,13 @@
     @media (pointer: coarse) {
       min-height: 2.75rem;
     }
+
+    &[data-pressed='true'],
+    &[aria-pressed='true'] {
+      --btn-ring: 0 0 0 2px var(--sw-color-ring, #cf2849);
+      outline: 2px solid var(--sw-color-ring, #cf2849);
+      outline-offset: 1px;
+    }
   }
 
   /* Variants */

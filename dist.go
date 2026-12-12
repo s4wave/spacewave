@@ -95,6 +95,7 @@ import "embed"
 //go:embed sdk/world/wizard/wizard-ending.ts sdk/world/wizard/wizard_typeid.pb.ts sdk/world/world-state.ts
 //go:embed sdk/world/world.pb.ts sdk/world/world_srpc.pb.ts sdk/world/write-fault.ts
 //go:embed sdk/sync/index.ts net/peer/base58.ts
+//go:embed sdk/app/index.ts sdk/app/plugin.ts
 //go:embed sdk/sync/query.ts sdk/sync/live-query.ts sdk/sync/attachment.ts sdk/sync/instance.ts sdk/sync/plugin.ts
 //go:embed sdk/sync/upgrade.ts sdk/sync/plugin-operations.ts sdk/sync/object-query.ts
 //go:embed sdk/plugin/approval/approval.pb.ts sdk/plugin/registration/*.ts

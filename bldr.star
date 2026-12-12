@@ -296,6 +296,8 @@ EXCLUDED_GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared", exclude=Tr
 # Web packages excluded by JS plugins that consume spacewave-web packages.
 EXCLUDED_WEB_PKGS = [
     web_pkg("@s4wave/web", exclude=True),
+    web_pkg("@s4wave/ui", exclude=True),
+    web_pkg("spacewave/view", exclude=True),
     web_pkg("sonner", exclude=True),
 ]
 
@@ -530,6 +532,8 @@ manifest("spacewave-web",
                 "./style", "./style/theme", "./sync", "./title", "./transform", "./ui", "./ui/credential",
                 "./ui/list", "./ui/loading", "./ui/table/Table", "./ui/tree", "./urls",
             ]),
+            web_pkg("@s4wave/ui"),
+            web_pkg("spacewave/view"),
             web_pkg("sonner"),
         ],
     },
@@ -598,7 +602,7 @@ js_plugin("spacewave-notes", rev=2, modules=[
 js_plugin("spacewave-colors", rev=1, modules=[
     js_module("JS_MODULE_KIND_BACKEND", "./plugin/colors/backend.ts",
               entrypoint=True),
-    js_module("JS_MODULE_KIND_FRONTEND", "./plugin/colors/ColorViewer.tsx"),
+    js_module("JS_MODULE_KIND_FRONTEND", "./plugin/colors/view.tsx"),
 ])
 
 js_plugin("spacewave-v86", rev=1, modules=[

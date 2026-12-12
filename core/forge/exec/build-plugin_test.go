@@ -37,12 +37,16 @@ const spaceColorsConfig = `{
       "builder": {
         "id": "bldr/plugin/compiler/js",
         "config": {
-          "webPkgs": [{"id": "@s4wave/web", "exclude": true}],
+          "webPkgs": [
+            {"id": "@s4wave/web", "exclude": true},
+            {"id": "@s4wave/ui", "exclude": true},
+            {"id": "spacewave/view", "exclude": true}
+          ],
           "viteConfigPaths": ["vite.config.ts"],
           "viteDisableProjectConfig": true,
           "modules": [
             {"kind": "JS_MODULE_KIND_BACKEND", "path": "./backend.ts", "entrypoint": true},
-            {"kind": "JS_MODULE_KIND_FRONTEND", "path": "./ColorViewer.tsx"}
+            {"kind": "JS_MODULE_KIND_FRONTEND", "path": "./view.tsx"}
           ]
         }
       }
@@ -59,13 +63,14 @@ func writeSpaceColorsFiles(t *testing.T, ctx context.Context, tb *testbed.Testbe
 		"package.json":   `{"type":"module","dependencies":{"zod":"4.3.6"},"devDependencies":{"@vitejs/plugin-react":"6.0.5","vite":"8.2.2"}}`,
 		"vite.config.ts": "import react from '@vitejs/plugin-react'\nexport default { plugins: [react()] }\n",
 	}
-	for _, name := range []string{"backend.ts", "app.ts", "ColorViewer.tsx"} {
+	for _, name := range []string{"backend.ts", "app.ts", "view.tsx"} {
 		data, err := os.ReadFile(filepath.Join("../../../plugin/colors", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		source := strings.ReplaceAll(string(data), "../../sdk/", "@go/github.com/s4wave/spacewave/sdk/")
-		files[name] = strings.ReplaceAll(source, "plugin/colors/ColorViewer.tsx", "./ColorViewer.tsx")
+		source = strings.ReplaceAll(source, "'spacewave/app'", "'@go/github.com/s4wave/spacewave/sdk/app/index.js'")
+		files[name] = strings.ReplaceAll(source, "plugin/colors/view.tsx", "./view.tsx")
 	}
 
 	// Write each file into the Space directory.

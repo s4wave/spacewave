@@ -12,4 +12,5 @@ export type {
 } from '../../sdk/sync/query.js'
 export { useAppQuery, useAppMutation } from './app-hooks.js'
 export type { AppQueryState, AppMutationState } from './app-hooks.js'
+export { useAppAttachment } from './useAppAttachment.js'
 export { useObjectQuery } from './useObjectQuery.js'

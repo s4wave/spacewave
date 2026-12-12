@@ -3,7 +3,7 @@ import { LuCircleAlert, LuRefreshCw } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from './button.js'
 
-interface ErrorStateProps {
+export interface ErrorStateProps {
   title?: string
   message: string
   onRetry?: () => void
@@ -82,6 +82,7 @@ export function ErrorState({
   if (variant === 'inline') {
     return (
       <div
+        role="alert"
         className={cn(
           'border-error-border bg-error-bg flex items-center gap-3 rounded-md border p-3',
           className,
@@ -106,6 +107,7 @@ export function ErrorState({
   if (variant === 'fullscreen') {
     return (
       <div
+        role="alert"
         className={cn(
           'flex h-full min-h-0 w-full flex-1 flex-col items-center justify-center p-4',
           className,
@@ -118,6 +120,7 @@ export function ErrorState({
 
   return (
     <div
+      role="alert"
       className={cn('flex flex-col items-center justify-center p-6', className)}
     >
       {content}

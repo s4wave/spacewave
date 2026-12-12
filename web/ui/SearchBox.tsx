@@ -3,7 +3,10 @@ import { LuSearch } from 'react-icons/lu'
 import { cn } from '../style/utils.js'
 import { Button } from './button.js'
 
-interface SearchBoxProps {
+export interface SearchBoxProps {
+  label?: string
+  value?: string
+  onChange?: (value: string) => void
   placeholder?: string
   className?: string
   focusOnMount?: boolean
@@ -11,9 +14,12 @@ interface SearchBoxProps {
   onBlur?: () => void
 }
 
-// SearchBox is a search icon button that expands into a search input. The
-// collapsed button matches the other toolbar icon buttons.
+// SearchBox renders either a controlled labeled search input or, when
+// uncontrolled, a collapsed toolbar icon button that expands on click.
 export function SearchBox({
+  label,
+  value,
+  onChange,
   placeholder = 'Search',
   className,
   focusOnMount = false,
@@ -53,6 +59,30 @@ export function SearchBox({
     },
     [query, onSearch],
   )
+
+  if (value !== undefined || onChange !== undefined) {
+    return (
+      <label className={cn('flex flex-col gap-1 text-sm', className)}>
+        {label ? <span className="text-foreground-alt">{label}</span> : null}
+        <span className="border-border bg-file-search-box flex items-center gap-2 rounded-md border px-2.5 py-1.5">
+          <LuSearch
+            aria-hidden
+            className="text-foreground-alt size-4 shrink-0"
+          />
+          <input
+            ref={setInputRef}
+            type="search"
+            aria-label={label ?? placeholder}
+            placeholder={placeholder}
+            value={value ?? ''}
+            onChange={(e) => onChange?.(e.target.value)}
+            onBlur={onBlur}
+            className="text-foreground w-full bg-transparent text-sm outline-none"
+          />
+        </span>
+      </label>
+    )
+  }
 
   if (!focused) {
     return (

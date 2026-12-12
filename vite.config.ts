@@ -108,6 +108,18 @@ export default defineConfig({
         replacement: resolve(__dirname, './web'),
       },
       {
+        find: '@s4wave/ui',
+        replacement: resolve(__dirname, './packages/ui/src/index.ts'),
+      },
+      {
+        find: 'spacewave/app',
+        replacement: resolve(__dirname, './sdk/app/index.ts'),
+      },
+      {
+        find: 'spacewave/view',
+        replacement: resolve(__dirname, './web/app-view/index.ts'),
+      },
+      {
         find: /^@s4wave\/core\/(.*)$/,
         replacement: resolve(__dirname, './core/$1'),
       },
