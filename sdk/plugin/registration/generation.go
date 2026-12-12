@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
@@ -82,7 +84,7 @@ func (h *Holder) Hold(ctx context.Context, b bus.Bus) error {
 	defer rootRef.Release()
 
 	// Open the generation scope. A historical worker gets none.
-	scopeRef, err := PrepareGeneration(ctx, b, resources, root)
+	scopeRef, prepared, err := prepareGenerationWithState(ctx, b, resources, root)
 	if err != nil {
 		return err
 	}
@@ -97,7 +99,8 @@ func (h *Holder) Hold(ctx context.Context, b bus.Bus) error {
 		return err
 	}
 
-	// Register through the scope, then admit the registrations together.
+	// Register through the scope, then admit immediately on initial load or
+	// wait for the scheduler's Activation.Activate call on a prepared swap.
 	refs, err := h.register(ctx, resources, scope)
 	defer func() {
 		for _, ref := range slices.Backward(refs) {
@@ -107,8 +110,16 @@ func (h *Holder) Hold(ctx context.Context, b bus.Bus) error {
 	if err != nil {
 		return err
 	}
-	if err := Activate(ctx, scope); err != nil {
-		return errors.Wrap(err, "activate registrations")
+	if prepared {
+		relAct, err := registerPreparedActivation(ctx, b, scope)
+		if err != nil {
+			return errors.Wrap(err, "register prepared activation")
+		}
+		defer relAct()
+	} else {
+		if err := Activate(ctx, scope); err != nil {
+			return errors.Wrap(err, "activate registrations")
+		}
 	}
 	h.settle()
 	<-ctx.Done()
@@ -129,26 +140,38 @@ func PrepareGeneration(
 	core resource_client.ReferenceCreator,
 	root srpc.Client,
 ) (resource_client.ResourceRef, error) {
+	scopeRef, _, err := prepareGenerationWithState(ctx, b, core, root)
+	return scopeRef, err
+}
+
+// prepareGenerationWithState opens the generation scope and reports whether the
+// host launched this worker as a prepared replacement candidate.
+func prepareGenerationWithState(
+	ctx context.Context,
+	b bus.Bus,
+	core resource_client.ReferenceCreator,
+	root srpc.Client,
+) (resource_client.ResourceRef, bool, error) {
 	// Read this worker's identity from its plugin host.
 	serviceID := bldr_plugin.HostServiceIDPrefix + bldr_plugin.SRPCPluginHostServiceID
 	hostClients, _, hostRef, err := bifrost_rpc.ExLookupRpcClient(ctx, b, serviceID, "", true, nil)
 	if err != nil {
-		return nil, errors.Wrap(err, "look up plugin host")
+		return nil, false, errors.Wrap(err, "look up plugin host")
 	}
 	defer hostRef.Release()
 	host := bldr_plugin.NewSRPCPluginHostClientWithServiceID(hostClients[0], serviceID)
 	info, err := host.GetPluginInfo(ctx, &bldr_plugin.GetPluginInfoRequest{})
 	if err != nil {
-		return nil, errors.Wrap(err, "get plugin info")
+		return nil, false, errors.Wrap(err, "get plugin info")
 	}
 	if info.GetHistorical() {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	// Require the plugin identity and immutable manifest root.
 	manifestRoot := info.GetManifestRef().GetManifestRef().GetRootRef().GetHash().MarshalString()
 	if info.GetPluginId() == "" || manifestRoot == "" {
-		return nil, errors.New("plugin has no immutable manifest")
+		return nil, false, errors.New("plugin has no immutable manifest")
 	}
 
 	// Open the generation scope under the caller's core Resource client.
@@ -158,15 +181,82 @@ func PrepareGeneration(
 		InstanceKey:  info.GetInstanceKey(),
 	})
 	if err != nil {
-		return nil, errors.Wrap(err, "prepare registrations")
+		return nil, false, errors.Wrap(err, "prepare registrations")
 	}
 
 	// Wrap the returned scope resource for the caller.
 	if resp.GetResourceId() == 0 {
-		return nil, errors.New("plugin registration scope returned no resource id")
+		return nil, false, errors.New("plugin registration scope returned no resource id")
 	}
-	return core.CreateResourceReference(resp.GetResourceId()), nil
+	return core.CreateResourceReference(resp.GetResourceId()), info.GetPrepared(), nil
 }
+
+// registerPreparedActivation exposes bldr.plugin.Activation on the plugin bus
+// so the scheduler activates scope atomically after startup completes.
+func registerPreparedActivation(ctx context.Context, b bus.Bus, scope srpc.Client) (func(), error) {
+	// Build a mux with a single-shot Activation handler for scope.
+	mux := srpc.NewMux()
+	act := &preparedScopeActivation{scope: scope}
+	if err := bldr_plugin.SRPCRegisterActivation(mux, act); err != nil {
+		return nil, err
+	}
+	return b.AddController(ctx, &preparedActivationController{mux: mux}, nil)
+}
+
+// preparedScopeActivation activates one prepared registration scope on demand.
+type preparedScopeActivation struct {
+	scope srpc.Client
+	once  sync.Once
+	err   error
+}
+
+// Check confirms this candidate supports prepared activation.
+func (*preparedScopeActivation) Check(context.Context, *bldr_plugin.CheckActivationRequest) (*bldr_plugin.CheckActivationResponse, error) {
+	return &bldr_plugin.CheckActivationResponse{}, nil
+}
+
+// Activate admits the prepared registration generation once.
+func (a *preparedScopeActivation) Activate(ctx context.Context, _ *bldr_plugin.ActivatePluginRequest) (*bldr_plugin.ActivatePluginResponse, error) {
+	a.once.Do(func() {
+		a.err = Activate(ctx, a.scope)
+	})
+	if a.err != nil {
+		return nil, a.err
+	}
+	return &bldr_plugin.ActivatePluginResponse{}, nil
+}
+
+// preparedActivationController resolves LookupRpcService for Activation on the bus.
+type preparedActivationController struct {
+	mux srpc.Mux
+}
+
+// GetControllerInfo returns metadata for the prepared activation controller.
+func (*preparedActivationController) GetControllerInfo() *controller.Info {
+	return controller.NewInfo(
+		"sdk/plugin/registration/activation",
+		controller.MustParseVersion("0.0.1"),
+		"prepared registration activation controller",
+	)
+}
+
+// Execute waits until ctx is canceled.
+func (*preparedActivationController) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+// HandleDirective resolves LookupRpcService for bldr.plugin.Activation.
+func (c *preparedActivationController) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	d, ok := di.GetDirective().(bifrost_rpc.LookupRpcService)
+	if !ok || d.LookupRpcServiceID() != bldr_plugin.SRPCActivationServiceID {
+		return nil, nil
+	}
+	return directive.R(bifrost_rpc.NewLookupRpcServiceResolver(c.mux), nil)
+}
+
+// Close is a no-op.
+func (*preparedActivationController) Close() error { return nil }
 
 // Activate atomically replaces the plugin family's visible registrations with
 // those made in scope.

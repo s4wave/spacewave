@@ -296,10 +296,11 @@ func NewPluginRpcMux(le *logrus.Entry, b bus.Bus) srpc.Mux {
 	// Build the mux around the bus-backed RPC invoker.
 	rpcMux := srpc.NewMux(bifrost_rpc.NewInvoker(b, bldr_plugin.HostServerIDPrefix+"default", true))
 
-	// Go plugins publish their registrations as they start, so they keep the
-	// in-place replacement contract. Answer the scheduler's probe here: the bus
-	// fallback would wait for an Activation service that never appears.
-	_ = bldr_plugin.SRPCRegisterActivation(rpcMux, inPlaceActivation{})
+	// Go plugins support prepared activation (P1) by default. A plugin with
+	// staged core registrations (such as s4wave_plugin_registration.Holder) or
+	// an explicit InPlaceActivation declaration resolves SRPCActivationServiceID
+	// on its bus; defaultPreparedActivation delegates to it when present.
+	_ = bldr_plugin.SRPCRegisterActivation(rpcMux, &defaultPreparedActivation{b: b})
 
 	// handle ManifestFetch requests via bus ManifestFetch.
 	pluginFetchViaBus := manifest.NewManifestFetchViaBus(le, b)
@@ -325,7 +326,13 @@ func NewPluginRpcMux(le *logrus.Entry, b bus.Bus) srpc.Mux {
 	return rpcMux
 }
 
-// inPlaceActivation reports that a Go plugin has no staged registrations.
+// InPlaceActivation returns an Activation server for plugins that declare
+// in-place replacement (P2) instead of prepared activation (P1).
+func InPlaceActivation() bldr_plugin.SRPCActivationServer {
+	return inPlaceActivation{}
+}
+
+// inPlaceActivation reports that a plugin declares in-place replacement.
 type inPlaceActivation struct{}
 
 // Check reports the in-place replacement contract.
@@ -336,6 +343,71 @@ func (inPlaceActivation) Check(context.Context, *bldr_plugin.CheckActivationRequ
 // Activate is never called for a plugin that reports in-place replacement.
 func (inPlaceActivation) Activate(context.Context, *bldr_plugin.ActivatePluginRequest) (*bldr_plugin.ActivatePluginResponse, error) {
 	return nil, srpc.ErrUnimplemented
+}
+
+// defaultPreparedActivation serves prepared activation (P1) by default and
+// delegates to a bus-registered Activation service when the plugin provides one.
+type defaultPreparedActivation struct {
+	b bus.Bus
+}
+
+// lookupBusActivation returns an Activation client registered on the plugin bus
+// without blocking when none is registered.
+func (a *defaultPreparedActivation) lookupBusActivation(ctx context.Context) (bldr_plugin.SRPCActivationClient, func(), error) {
+	// Perform a non-blocking lookup for a plugin-provided Activation service.
+	svcs, _, ref, err := bifrost_rpc.ExLookupRpcService(
+		ctx,
+		a.b,
+		bldr_plugin.SRPCActivationServiceID,
+		bldr_plugin.HostServerIDPrefix+"default",
+		false,
+		nil,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(svcs) == 0 {
+		if ref != nil {
+			ref.Release()
+		}
+		return nil, nil, nil
+	}
+
+	// Wrap the resolved invoker in an in-memory SRPC client.
+	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(svcs[0])))
+	return bldr_plugin.NewSRPCActivationClient(client), ref.Release, nil
+}
+
+// Check delegates to a bus-registered Activation service or accepts prepared swap.
+func (a *defaultPreparedActivation) Check(ctx context.Context, req *bldr_plugin.CheckActivationRequest) (*bldr_plugin.CheckActivationResponse, error) {
+	// Delegate when the plugin registered a custom activation contract.
+	client, release, err := a.lookupBusActivation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if client != nil {
+		defer release()
+		return client.Check(ctx, req)
+	}
+
+	// Accept prepared activation (P1) by default.
+	return &bldr_plugin.CheckActivationResponse{}, nil
+}
+
+// Activate delegates to a bus-registered Activation service or completes immediately.
+func (a *defaultPreparedActivation) Activate(ctx context.Context, req *bldr_plugin.ActivatePluginRequest) (*bldr_plugin.ActivatePluginResponse, error) {
+	// Delegate when the plugin registered staged registrations to flip.
+	client, release, err := a.lookupBusActivation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if client != nil {
+		defer release()
+		return client.Activate(ctx, req)
+	}
+
+	// No staged registrations to flip; scheduler admitExecution switches RPC alias.
+	return &bldr_plugin.ActivatePluginResponse{}, nil
 }
 
 // startInitialCapabilityRegistration serves incoming plugin host streams and

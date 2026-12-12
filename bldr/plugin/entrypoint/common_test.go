@@ -239,7 +239,7 @@ func TestStartInitialCapabilityRegistrationCancellation(t *testing.T) {
 }
 
 // TestPluginActivationProbe checks that a Go plugin answers the scheduler's
-// replacement probe instead of waiting on its bus for an Activation service.
+// replacement probe with prepared activation (P1) by default without blocking.
 func TestPluginActivationProbe(t *testing.T) {
 	// Build a bus and the plugin RPC mux over an in-memory pipe.
 	ctx := t.Context()
@@ -250,9 +250,12 @@ func TestPluginActivationProbe(t *testing.T) {
 	}
 	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(NewPluginRpcMux(le, b))))
 
-	// The activation probe must report in-place replacement.
-	_, err = bldr_plugin.NewSRPCActivationClient(client).Check(ctx, &bldr_plugin.CheckActivationRequest{})
-	if err == nil || err.Error() != srpc.ErrUnimplemented.Error() {
-		t.Fatal("probe did not report in-place replacement", err)
+	// The activation probe must report prepared activation by default.
+	act := bldr_plugin.NewSRPCActivationClient(client)
+	if _, err := act.Check(ctx, &bldr_plugin.CheckActivationRequest{}); err != nil {
+		t.Fatalf("probe did not report prepared activation: %v", err)
+	}
+	if _, err := act.Activate(ctx, &bldr_plugin.ActivatePluginRequest{}); err != nil {
+		t.Fatalf("activate failed: %v", err)
 	}
 }

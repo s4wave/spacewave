@@ -240,8 +240,11 @@ func (t *pluginInstance) execSelectedCandidate(ctx context.Context, args *execut
 	// Probe the current worker's declared admission contract. A prepared
 	// worker stays until the candidate activates. Otherwise the worker is
 	// replaced in place.
+	swapStarted := time.Now()
+	hadCurrent := false
 	prepared := false
 	if current := t.runningPluginCtr.GetValue(); current != nil && t.manifestRoot == "" {
+		hadCurrent = true
 		var err error
 		prepared, err = t.probeActivation(ctx, current, candidate)
 		if err != nil {
@@ -295,6 +298,17 @@ func (t *pluginInstance) execSelectedCandidate(ctx context.Context, args *execut
 		}
 	}
 
+	// Report the completed swap rung and elapsed time when replacing a worker.
+	if hadCurrent {
+		elapsedMs := time.Since(swapStarted).Milliseconds()
+		if prepared {
+			t.le.Infof("[reload] P1 %s (prepared swap, %dms)", t.pluginID, elapsedMs)
+		} else {
+			t.le.Infof("[reload] P2 %s (in-place replacement, %dms)", t.pluginID, elapsedMs)
+		}
+	}
+
+	// Hand the admitted worker off to steady-state supervision.
 	return t.runAdmitted(ctx, worker, args, recovery)
 }
 
