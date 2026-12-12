@@ -1097,7 +1097,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     if (globalThis.__bldrFrontendEnabled) {
       this.frontend = new FrontendResource(
         new FrontendClient(this.client, {
-          service: `devtool/${FrontendDefinition.typeName}`,
+          service:
+            globalThis.__bldrFrontendServiceId ||
+            `devtool/${FrontendDefinition.typeName}`,
         }),
       )
     }
@@ -1370,7 +1372,9 @@ export class WebDocument extends SimpleEventEmitter<WebDocumentEvents> {
     }
     this.frontend ??= new FrontendResource(
       new FrontendClient(this.client, {
-        service: `devtool/${FrontendDefinition.typeName}`,
+        service:
+          globalThis.__bldrFrontendServiceId ||
+          `devtool/${FrontendDefinition.typeName}`,
       }),
     )
     return this.frontend.resolve(entrypoint)

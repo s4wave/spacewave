@@ -29,6 +29,7 @@ import (
 	js_compiler "github.com/s4wave/spacewave/bldr/plugin/compiler/js"
 	vite "github.com/s4wave/spacewave/bldr/web/bundler/vite"
 	vite_compiler "github.com/s4wave/spacewave/bldr/web/bundler/vite/compiler"
+	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
 	web_pkg "github.com/s4wave/spacewave/bldr/web/pkg"
 	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
@@ -105,13 +106,12 @@ func (f *FrontendService) start(ctx context.Context, conf *Config) error {
 func (f *FrontendService) configure(cc *Config) error {
 	// Build the compiler configuration from the project's JS manifests.
 	conf := &vite.DevelopmentConfig{
-		RootDir:      cc.GetSourcePath(),
-		DistDir:      filepath.Join(cc.GetWorkingPath(), "src"),
-		CacheDir:     filepath.Join(cc.GetWorkingPath(), "frontend", "vite-cache"),
-		ExternalPkgs: slices.Clone(web_pkg_external.BldrExternal),
-		RoutePrefix:  cc.GetFrontendRoutePrefix(),
-		// An attached compiler's source owner reports each edit through Change.
-		ExternalChanges: cc.GetFrontendRoutePrefix() != "",
+		RootDir:         cc.GetSourcePath(),
+		DistDir:         filepath.Join(cc.GetWorkingPath(), "src"),
+		CacheDir:        filepath.Join(cc.GetWorkingPath(), "frontend", "vite-cache"),
+		ExternalPkgs:    slices.Clone(web_pkg_external.BldrExternal),
+		RoutePrefix:     cc.GetFrontendRoutePrefix(),
+		ExternalChanges: cc.GetFrontendExternalChanges(),
 	}
 
 	// Collect each JS builder's excluded web packages and frontend modules.
@@ -342,6 +342,12 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 	env := f.active.Load()
 
+	// Serve session-independent bootstrap assets for native hosts (Electron/Saucer).
+	if bootPath, ok := cutFrontendBootstrapPath(req.URL.Path); ok {
+		f.serveRoutedBootstrap(rw, req, bootPath)
+		return
+	}
+
 	// Redirect entrypoint paths to the session's route prefix.
 	if entrypoint, ok := strings.CutPrefix(req.URL.Path, frontend.EntrypointRoutePrefix); ok && env != nil && env.ctx.Err() == nil {
 		if !slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint) {
@@ -404,6 +410,9 @@ func (f *FrontendService) ServeBootstrap(rw http.ResponseWriter, req *http.Reque
 		refresh := strconv.Quote(refreshPath)
 		entry := strconv.Quote("/" + strings.TrimPrefix(entrypoint, "/"))
 		boot := "import " + refresh + "; window.__bldrFrontendEnabled = true;"
+		if svcID, err := frontend.RouteService(env.result.GetSession().GetRoutePrefix()); err == nil && svcID != "" && svcID != "devtool/"+frontend.SRPCFrontendServiceID {
+			boot += " window.__bldrFrontendServiceId = " + strconv.Quote(svcID) + ";"
+		}
 		if startup != "" {
 			boot += " window.__bldrFrontendStartup = " + strconv.Quote(startup) + ";"
 		}
@@ -461,6 +470,63 @@ func (f *FrontendService) webPkgImports(compiler map[string]string) map[string]s
 
 // GetFrontendService returns the development service, if enabled for this project.
 func (c *Controller) GetFrontendService() *FrontendService { return c.frontend }
+
+// cutFrontendBootstrapPath extracts the bootstrap suffix after /__bldr-bootstrap/.
+func cutFrontendBootstrapPath(reqPath string) (string, bool) {
+	_, suffix, ok := strings.Cut(reqPath, "/__bldr-bootstrap/")
+	return suffix, ok
+}
+
+// serveRoutedBootstrap serves the refresh runtime, boot module, and import-map
+// JSON over the Frontend Fetch route so Electron and Saucer reuse one transport.
+func (f *FrontendService) serveRoutedBootstrap(rw http.ResponseWriter, req *http.Request, bootPath string) {
+	// Wait for the compiler session before answering bootstrap requests.
+	if f.run.GetState() == nil {
+		http.NotFound(rw, req)
+		return
+	}
+	env, err := f.ready.Await(req.Context())
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+
+	// Dispatch by bootstrap asset name.
+	rw.Header().Set("Cache-Control", "no-store")
+	switch bootPath {
+	case "imports.json":
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(rw, web_entrypoint_index.ImportMap{
+			Imports: f.webPkgImports(env.result.GetWebPkgImports()),
+		}.String())
+	case "refresh.mjs":
+		rw.Header().Set("Content-Type", "text/javascript")
+		_, _ = io.WriteString(rw, env.result.GetRefreshRuntime())
+		if env.result.GetRefreshRuntime() == "" {
+			return
+		}
+		_, _ = io.WriteString(rw, "\nif (!globalThis.__bldrReactRefresh) {\n"+
+			"globalThis.__bldrReactRefresh = {"+refreshExports+"};\n"+
+			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
+	case "boot.mjs":
+		entry := "/entrypoint.mjs"
+		if req.URL.Query().Get("entry") == "./entrypoint.mjs" {
+			entry = "./entrypoint.mjs"
+		}
+		routePrefix := env.result.GetSession().GetRoutePrefix()
+		basePrefix := strings.TrimSuffix(routePrefix, env.result.GetSession().GetId()+"/")
+		refresh := strconv.Quote(basePrefix + "__bldr-bootstrap/refresh.mjs?s=" + env.result.GetSession().GetId())
+		svcID, _ := frontend.RouteService(routePrefix)
+		rw.Header().Set("Content-Type", "text/javascript")
+		boot := "import " + refresh + "; window.__bldrFrontendEnabled = true;"
+		if svcID != "" {
+			boot += " window.__bldrFrontendServiceId = " + strconv.Quote(svcID) + ";"
+		}
+		_, _ = io.WriteString(rw, boot+" await import("+strconv.Quote(entry)+");\n")
+	default:
+		http.NotFound(rw, req)
+	}
+}
 
 // _ asserts that the project service implements the frontend RPC contract.
 var _ frontend.SRPCFrontendServer = (*FrontendService)(nil)

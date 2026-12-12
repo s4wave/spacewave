@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -106,7 +107,7 @@ func NewRemote(
 	// WebViews.
 	frontendInvoker := srpc.NewClientInvoker(bifrost_rpc.NewBusClient(b))
 	r.rpcMux = srpc.NewMux(srpc.InvokerFunc(func(serviceID, methodID string, stream srpc.Stream) (bool, error) {
-		if serviceID != "devtool/"+frontend.SRPCFrontendServiceID {
+		if !strings.HasSuffix(serviceID, "/"+frontend.SRPCFrontendServiceID) {
 			return false, nil
 		}
 		return frontendInvoker.InvokeMethod(serviceID, methodID, stream)

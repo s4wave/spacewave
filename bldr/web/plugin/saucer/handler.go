@@ -4,10 +4,17 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"maps"
 	"math"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/aperturerobotics/starpc/srpc"
+	frontend "github.com/s4wave/spacewave/bldr/frontend"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
 	"github.com/sirupsen/logrus"
 )
@@ -125,16 +132,83 @@ func (h *RequestHandler) handleStream(ctx context.Context, rwc io.ReadWriteClose
 	rw.finish()
 }
 
-// serveBootstrapHTML serves the bootstrap HTML at / or /index.html.
+// serveBootstrapHTML serves the bootstrap HTML at / or /index.html, injecting
+// the live frontend import map and boot script when a devtool Frontend service
+// is reachable on the host bus.
 func (h *RequestHandler) serveBootstrapHTML(rw http.ResponseWriter, req *http.Request) {
+	// Return 404 when no bootstrap HTML is configured.
 	if h.bootstrapHTML == "" {
 		rw.WriteHeader(404)
 		_, _ = rw.Write([]byte("Bootstrap HTML not configured"))
 		return
 	}
+
+	// Probe the host's live Frontend service for dev import map bindings.
+	html := h.patchBootstrapForLiveFrontend(req.Context(), h.bootstrapHTML)
 	rw.Header().Set("Content-Type", "text/html")
 	rw.WriteHeader(200)
-	_, _ = rw.Write([]byte(h.bootstrapHTML))
+	_, _ = rw.Write([]byte(html))
+}
+
+// patchBootstrapForLiveFrontend merges live frontend webPkgImports and swaps
+// the entrypoint script to the frontend boot module when a dev Frontend
+// service answers on plugin-host/. Snapshot builds get html unchanged.
+func (h *RequestHandler) patchBootstrapForLiveFrontend(ctx context.Context, html string) string {
+	// Ask the runtime HTTP handler for the live frontend bootstrap metadata.
+	prefix := frontend.ServiceRoutePrefix(bldr_plugin.HostServiceIDPrefix + frontend.SRPCFrontendServiceID)
+	probeReq := httptest.NewRequest(http.MethodGet, prefix+"__bldr-bootstrap/imports.json", nil).WithContext(ctx)
+	probeRec := httptest.NewRecorder()
+	h.handler(probeRec, probeReq)
+	if probeRec.Code != http.StatusOK {
+		return html
+	}
+
+	// Decode the live import map entries with fastjson.
+	liveImports := parseImportMapJSON(probeRec.Body.Bytes())
+
+	// Merge live imports into the existing <script type="importmap"> block.
+	if len(liveImports) > 0 {
+		const openTag = `<script type="importmap">`
+		const closeTag = `</script>`
+		if start := strings.Index(html, openTag); start >= 0 {
+			bodyStart := start + len(openTag)
+			if end := strings.Index(html[bodyStart:], closeTag); end >= 0 {
+				existing := parseImportMapJSON([]byte(html[bodyStart : bodyStart+end]))
+				if existing == nil {
+					existing = make(map[string]string, len(liveImports))
+				}
+				maps.Copy(existing, liveImports)
+				merged := web_entrypoint_index.ImportMap{Imports: existing}.String()
+				html = html[:bodyStart] + merged + html[bodyStart+end:]
+			}
+		}
+	}
+
+	// Point the module script at the live frontend boot module.
+	bootSrc := prefix + "__bldr-bootstrap/boot.mjs?entry=/entrypoint.mjs"
+	return strings.Replace(html, `src="/entrypoint.mjs"`, `src="`+bootSrc+`"`, 1)
+}
+
+// parseImportMapJSON extracts the string entries of an importmap JSON object.
+func parseImportMapJSON(raw []byte) map[string]string {
+	// Parse the root JSON object and read its imports sub-object.
+	val, err := fastjson.ParseBytes(raw)
+	if err != nil {
+		return nil
+	}
+	obj := val.GetObject("imports")
+	if obj == nil {
+		return nil
+	}
+
+	// Copy each string mapping into a Go map.
+	out := make(map[string]string, obj.Len())
+	obj.Visit(func(key []byte, v *fastjson.Value) {
+		if sb, err := v.StringBytes(); err == nil {
+			out[string(key)] = string(sb)
+		}
+	})
+	return out
 }
 
 // serveEntrypointJS serves the entrypoint JS module at /entrypoint.mjs.

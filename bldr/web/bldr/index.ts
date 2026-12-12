@@ -6,6 +6,7 @@ export {
 export type { ViewHandle } from './view-registry.js'
 export { formatBytes } from './format.js'
 export { FrontendResource } from './frontend.js'
+export { FrontendClient } from '../../frontend/frontend_srpc.pb.js'
 export {
   classifyVitePayload,
   emitReloadEvent,

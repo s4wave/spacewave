@@ -22,9 +22,12 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	frontend "github.com/s4wave/spacewave/bldr/frontend"
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
+	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
+	bldr_project_watcher "github.com/s4wave/spacewave/bldr/project/watcher"
 	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
@@ -43,6 +46,8 @@ import (
 const (
 	// nativeWebResourcePath is the WebSocket path for the native Resource service.
 	nativeWebResourcePath = "/_spacewave/resource"
+	// nativeWebFrontendRPCPath is the WebSocket path for the live Frontend service.
+	nativeWebFrontendRPCPath = "/bldr-dev/frontend-rpc"
 	// nativeWebAppPluginID is the plugin whose Vite app bundle native web mode loads.
 	nativeWebAppPluginID = "spacewave-app"
 	// nativeWebPkgPluginID is the primary plugin providing shared web packages.
@@ -118,14 +123,32 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 	defer pluginStorageCtrlRef.Release()
 
 	// Start the project controller and wait for the evaluated configuration.
-	projWatcher, projCtrlRef, err := b.StartProjectControllerWithStartup(
-		ctx,
-		repoRoot,
-		a.ConfigPath,
-		a.Remote,
-		a.StartPlugins.Value(),
-		false,
+	// Standalone native web uses the devtool's live frontend graph; attached
+	// mode keeps snapshot assets.
+	var (
+		projWatcher *bldr_project_watcher.Controller
+		projCtrlRef directive.Reference
 	)
+	if daemonProxy == nil {
+		projWatcher, projCtrlRef, err = b.StartNativeFrontendProjectController(
+			ctx,
+			repoRoot,
+			a.ConfigPath,
+			a.Remote,
+			a.StartPlugins.Value(),
+			false,
+			"",
+		)
+	} else {
+		projWatcher, projCtrlRef, err = b.StartProjectControllerWithStartup(
+			ctx,
+			repoRoot,
+			a.ConfigPath,
+			a.Remote,
+			a.StartPlugins.Value(),
+			false,
+		)
+	}
 	if err != nil {
 		return err
 	}
@@ -133,6 +156,17 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 	projCtrl, err := projWatcher.WaitProjectController(ctx)
 	if err != nil {
 		return err
+	}
+
+	// Expose the live Frontend service on the devtool bus in standalone mode.
+	var frontendService *bldr_project_controller.FrontendService
+	if daemonProxy == nil {
+		frontendService = projCtrl.GetFrontendService()
+		relFrontendBus, err := b.RegisterFrontendServiceOnBus(ctx, frontendService)
+		if err != nil {
+			return err
+		}
+		defer relFrontendBus()
 	}
 
 	// Select and preflight either the frontend-only manifests (attached) or all
@@ -210,8 +244,21 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 		}
 	}
 
+	// Build an SRPC WebSocket endpoint for the live Frontend service when active.
+	var frontendRPC *srpc.HTTPServer
+	if frontendService != nil {
+		feMux := srpc.NewMux()
+		if err := frontend.SRPCRegisterFrontend(feMux, frontendService); err != nil {
+			return errors.Wrap(err, "register native web frontend RPC")
+		}
+		frontendRPC, err = srpc.NewHTTPServer(feMux, nativeWebFrontendRPCPath, nil)
+		if err != nil {
+			return errors.Wrap(err, "build native web frontend HTTP server")
+		}
+	}
+
 	// Start the HTTP server serving the checkout's frontend and native RPC bridge.
-	srv := newNativeWebServer(ctx, le, b.b, frontendPlugins, localResources, daemonProxy)
+	srv := newNativeWebServer(ctx, le, b.b, frontendPlugins, localResources, frontendService, frontendRPC, daemonProxy)
 	defer srv.Close()
 	le.Info("building native web frontend assets")
 	if _, err := srv.currentAssets(ctx); err != nil {
@@ -379,6 +426,10 @@ type nativeWebServer struct {
 	localPlugins map[string]struct{}
 	// localResources serves /_spacewave/resource in standalone native mode.
 	localResources *srpc.HTTPServer
+	// frontendService serves live Vite modules and HMR when standalone.
+	frontendService *bldr_project_controller.FrontendService
+	// frontendRPC serves Frontend.Watch/Send/Fetch over an SRPC WebSocket.
+	frontendRPC *srpc.HTTPServer
 	// daemonProxy forwards /_spacewave/resource and non-local plugin assets in attached mode.
 	daemonProxy *nativeWebDaemonProxy
 	// bcast guards retainedAssets and retainedReleases.
@@ -396,6 +447,8 @@ func newNativeWebServer(
 	b bus.Bus,
 	frontendPlugins []string,
 	localResources *srpc.HTTPServer,
+	frontendService *bldr_project_controller.FrontendService,
+	frontendRPC *srpc.HTTPServer,
 	daemonProxy *nativeWebDaemonProxy,
 ) *nativeWebServer {
 	local := make(map[string]struct{}, len(frontendPlugins))
@@ -403,13 +456,15 @@ func newNativeWebServer(
 		local[id] = struct{}{}
 	}
 	return &nativeWebServer{
-		rootCtx:        rootCtx,
-		le:             le,
-		b:              b,
-		bldrHTTP:       web_runtime_http.NewHandler(le, b),
-		localPlugins:   local,
-		localResources: localResources,
-		daemonProxy:    daemonProxy,
+		rootCtx:         rootCtx,
+		le:              le,
+		b:               b,
+		bldrHTTP:        web_runtime_http.NewHandler(le, b),
+		localPlugins:    local,
+		localResources:  localResources,
+		frontendService: frontendService,
+		frontendRPC:     frontendRPC,
+		daemonProxy:     daemonProxy,
 	}
 }
 
@@ -521,8 +576,22 @@ func (s *nativeWebServer) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Serve /b/fe/ from the local bus when standalone, or proxy unknown prefixes to daemon.
+	// Route the live Frontend SRPC WebSocket and bootstrap assets when active.
+	if s.frontendRPC != nil && rpath == nativeWebFrontendRPCPath {
+		s.frontendRPC.ServeHTTP(rw, req)
+		return
+	}
+	if s.frontendService != nil && strings.HasPrefix(rpath, "/bldr-dev/frontend-") {
+		s.frontendService.ServeBootstrap(rw, req, "", "")
+		return
+	}
+
+	// Serve /b/fe/ directly from the live Frontend service when active, or via bus.
 	if strings.HasPrefix(rpath, "/b/fe/") {
+		if s.frontendService != nil {
+			s.frontendService.ServeHTTP(rw, req)
+			return
+		}
 		s.bldrHTTP.ServeBldrHTTP(rw, req)
 		return
 	}
@@ -610,8 +679,19 @@ func (s *nativeWebServer) serveIndex(rw http.ResponseWriter, req *http.Request) 
 		return
 	}
 
-	// Render and write the no-store HTML boot document.
-	html := renderNativeWebIndex(assets.appFrontendPath, assets.webPkgBasePath, assets.pkgBases, nativeWebResourcePath)
+	// Render the live frontend boot document when standalone frontend dev is active.
+	var html []byte
+	if s.frontendService != nil {
+		liveImports, err := s.frontendService.WebPkgImports(req.Context())
+		if err != nil {
+			s.le.WithError(err).Warn("native web live frontend imports unavailable; falling back to snapshot")
+			html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgBasePath, assets.pkgBases, nativeWebResourcePath)
+		} else {
+			html = renderNativeWebLiveIndex(assets.webPkgBasePath, assets.pkgBases, liveImports, nativeWebResourcePath, nativeWebFrontendRPCPath)
+		}
+	} else {
+		html = renderNativeWebIndex(assets.appFrontendPath, assets.webPkgBasePath, assets.pkgBases, nativeWebResourcePath)
+	}
 	rw.Header().Set("Cache-Control", "no-store")
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = rw.Write(html)
@@ -823,6 +903,73 @@ const addStyles = (key) => {
 addStyles('app/App.tsx');
 const app = await import(appBase + manifest['app/App.tsx'].file);
 app.renderBoundApp(document.getElementById('bldr-root'), ` + quoteNativeWebScriptString(resourcePath) + `);
+</script>`)
+}
+
+// renderNativeWebLiveIndex builds the HTML page for standalone native web dev
+// mode using the live Vite graph over /b/fe/ and HMR over frontendRPCPath.
+func renderNativeWebLiveIndex(
+	webPkgBasePath string,
+	pkgBases map[string]string,
+	liveImports map[string]string,
+	resourcePath string,
+	frontendRPCPath string,
+) []byte {
+	// Merge the static package bases with the live compiler's source package shims.
+	var importMapScript string
+	if webPkgBasePath != "" {
+		imports := web_pkg_external.BldrDistImportMap(webPkgBasePath)
+		imports["bldr-web-pkg/"] = webPkgBasePath
+		for pkgID, base := range pkgBases {
+			if base != webPkgBasePath {
+				imports["bldr-web-pkg/"+pkgID+"/"] = base + pkgID + "/"
+			}
+		}
+		maps.Copy(imports, liveImports)
+		importMapScript = `<script type="importmap">` + web_entrypoint_index.ImportMap{Imports: imports}.String() + `</script>`
+	}
+
+	// Emit the HTML document that loads the refresh preamble, connects
+	// FrontendResource over the SRPC WebSocket, and mounts the live app wrapper.
+	return []byte(`<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="darkreader-lock">
+<title>Spacewave (native dev)</title>
+` + importMapScript + `
+<div id="bldr-root" role="main"></div>
+<script type="module">
+import '/b/fe/__bldr-bootstrap/refresh.mjs';
+import { Client as SRPCClient, buildWebSocketStream } from 'starpc';
+import { FrontendClient, FrontendResource, isViewHandle } from '@aptre/bldr';
+
+if (navigator.serviceWorker) {
+  const registrations = await navigator.serviceWorker.getRegistrations();
+  await Promise.all(registrations.map((registration) => registration.unregister()));
+  if (navigator.serviceWorker.controller) {
+    location.reload();
+    await new Promise(() => {});
+  }
+}
+
+const rpcUrl = new URL(` + quoteNativeWebScriptString(frontendRPCPath) + `, location.href);
+rpcUrl.protocol = rpcUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+const srpcClient = new SRPCClient(buildWebSocketStream(rpcUrl.href));
+const frontend = new FrontendResource(new FrontendClient(srpcClient));
+const entryUrl = await frontend.resolve('app/App.tsx');
+const mod = await import(entryUrl);
+const root = document.getElementById('bldr-root');
+const mount = (ns) => {
+  if (ns && typeof ns.renderBoundApp === 'function') {
+    ns.renderBoundApp(root, ` + quoteNativeWebScriptString(resourcePath) + `);
+  }
+};
+if (mod && isViewHandle(mod.default)) {
+  mount(mod.default.getNamespace());
+  mod.default.subscribe(() => mount(mod.default.getNamespace()));
+} else {
+  mount(mod);
+}
 </script>`)
 }
 

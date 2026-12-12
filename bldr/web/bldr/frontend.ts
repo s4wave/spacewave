@@ -31,6 +31,7 @@ interface ViteClientModule {
 
 declare global {
   var __bldrFrontendEnabled: boolean | undefined
+  var __bldrFrontendServiceId: string | undefined
   var __bldrFrontendStartup: string | undefined
   var __bldrFrontends: Map<string, FrontendResource> | undefined
 }

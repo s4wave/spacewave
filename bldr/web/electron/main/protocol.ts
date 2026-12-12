@@ -99,9 +99,18 @@ export async function appRequestHandler(
 
   // check if the file exists
   try {
-    return withElectronAppResponseHeaders(
-      await electron.net.fetch(url.pathToFileURL(filePath).toString()),
+    const fileResp = await electron.net.fetch(
+      url.pathToFileURL(filePath).toString(),
     )
+    if (reqPath === '/index.html' && fileResp.ok) {
+      const patched = await patchElectronIndexForLiveFrontend(
+        swFetch,
+        req,
+        fileResp,
+      )
+      return withElectronAppResponseHeaders(patched)
+    }
+    return withElectronAppResponseHeaders(fileResp)
   } catch (err) {
     // TODO: .map files are not being fetched properly.
     // https://issues.chromium.org/issues/40765087
@@ -134,6 +143,77 @@ export async function appRequestHandler(
       }),
     )
   }
+}
+
+/** nativeFrontendBootstrapPrefix is the plugin-host/ routed Frontend service prefix. */
+const nativeFrontendBootstrapPrefix =
+  '/b/fe/rpc/' +
+  Buffer.from('plugin-host/bldr.frontend.Frontend').toString('base64url') +
+  '/'
+
+/**
+ * patchElectronIndexForLiveFrontend injects the devtool's live import map and
+ * frontend boot module into index.html when a dev Frontend service answers on
+ * plugin-host/. Snapshot and release builds return the static response unchanged.
+ */
+async function patchElectronIndexForLiveFrontend(
+  swFetch: (req: GlobalRequest, clientId?: string) => Promise<GlobalResponse>,
+  req: GlobalRequest,
+  fileResp: GlobalResponse,
+): Promise<GlobalResponse> {
+  // Probe the runtime for live frontend bootstrap metadata.
+  let payload: { imports?: Record<string, string> } | undefined
+  try {
+    const probeURL = new URL(
+      nativeFrontendBootstrapPrefix + '__bldr-bootstrap/imports.json',
+      req.url,
+    )
+    const probe = await swFetch(new Request(probeURL.toString()))
+    if (probe.ok) {
+      payload = (await probe.json()) as { imports?: Record<string, string> }
+    }
+  } catch {
+    return fileResp
+  }
+  if (!payload) {
+    return fileResp
+  }
+
+  // Merge live package bindings into the single importmap tag and swap the boot script.
+  let html = await fileResp.text()
+  if (payload.imports && Object.keys(payload.imports).length > 0) {
+    const openTag = '<script type="importmap">'
+    const closeTag = '</script>'
+    const start = html.indexOf(openTag)
+    if (start >= 0) {
+      const bodyStart = start + openTag.length
+      const end = html.indexOf(closeTag, bodyStart)
+      if (end >= 0) {
+        try {
+          const doc = JSON.parse(html.slice(bodyStart, end)) as {
+            imports?: Record<string, string>
+          }
+          doc.imports = { ...doc.imports, ...payload.imports }
+          html =
+            html.slice(0, bodyStart) + JSON.stringify(doc) + html.slice(end)
+        } catch {
+          // Leave malformed importmap untouched.
+        }
+      }
+    }
+  }
+  const bootSrc =
+    nativeFrontendBootstrapPrefix +
+    '__bldr-bootstrap/boot.mjs?entry=./entrypoint.mjs'
+  html = html.replace(
+    /src=(["'])(?:\.\/|\/)entrypoint\.mjs\1/,
+    `src="${bootSrc}"`,
+  )
+  return new Response(html, {
+    status: fileResp.status,
+    statusText: fileResp.statusText,
+    headers: fileResp.headers,
+  }) as GlobalResponse
 }
 
 function withElectronAppResponseHeaders(

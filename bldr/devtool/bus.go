@@ -519,7 +519,7 @@ func (d *DevtoolBus) StartProjectControllerWithStartup(
 	directive.Reference,
 	error,
 ) {
-	return d.startProjectController(ctx, repoRoot, configPath, startWithRemote, extraPlugins, start, false, "", nil)
+	return d.startProjectController(ctx, repoRoot, configPath, startWithRemote, extraPlugins, start, false, "", false, nil)
 }
 
 // StartFrontendProjectController enables the retained graph for watched web startup.
@@ -529,7 +529,19 @@ func (d *DevtoolBus) StartFrontendProjectController(
 	extraPlugins []string,
 	development bool,
 ) (*bldr_project_watcher.Controller, directive.Reference, error) {
-	return d.startProjectController(ctx, repoRoot, configPath, startWithRemote, extraPlugins, startWithRemote != "", development && d.watch, "", nil)
+	return d.startProjectController(ctx, repoRoot, configPath, startWithRemote, extraPlugins, startWithRemote != "", development && d.watch, "", false, nil)
+}
+
+// StartNativeFrontendProjectController enables the retained graph for native
+// desktop and native web commands while keeping the compiler's own file watcher.
+func (d *DevtoolBus) StartNativeFrontendProjectController(
+	ctx context.Context,
+	repoRoot, configPath, startWithRemote string,
+	extraPlugins []string,
+	start bool,
+	frontendRoutePrefix string,
+) (*bldr_project_watcher.Controller, directive.Reference, error) {
+	return d.startProjectController(ctx, repoRoot, configPath, startWithRemote, extraPlugins, start, d.watch, frontendRoutePrefix, false, nil)
 }
 
 // StartProjectControllerWithRemote builds into an already-mounted World capability.
@@ -543,6 +555,7 @@ func (d *DevtoolBus) StartProjectControllerWithRemote(
 	return d.startProjectController(
 		ctx, repoRoot, configPath, remoteID, nil, false,
 		frontendRoutePrefix != "" && d.watch, frontendRoutePrefix,
+		frontendRoutePrefix != "",
 		map[string]*bldr_project.RemoteConfig{remoteID: remote},
 	)
 }
@@ -554,6 +567,7 @@ func (d *DevtoolBus) startProjectController(
 	extraPlugins []string,
 	start, frontendDevelopment bool,
 	frontendRoutePrefix string,
+	frontendExternalChanges bool,
 	remotes map[string]*bldr_project.RemoteConfig,
 ) (*bldr_project_watcher.Controller, directive.Reference, error) {
 	// Resolve a relative config path against the repository root.
@@ -602,6 +616,7 @@ func (d *DevtoolBus) startProjectController(
 	projCtrlConf.FetchManifestRemote = startWithRemote
 	projCtrlConf.FrontendDevelopment = frontendDevelopment
 	projCtrlConf.FrontendRoutePrefix = frontendRoutePrefix
+	projCtrlConf.FrontendExternalChanges = frontendExternalChanges
 	projWatcherConfig := &bldr_project_watcher.Config{
 		ConfigPath:              absConfigPath,
 		DisableWatch:            !d.watch,
