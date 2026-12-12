@@ -33,12 +33,13 @@ Storage](/docs/users/accounts/accounts-and-storage) compares the three options.
 
 ## Create your first Space
 
-Each Quickstart on the start screen creates a Space. Most also add something
-you can try right away.
+Choose **Create a Drive** on the start screen to try Spacewave with files.
+You'll get a new Space with a Drive and a `getting-started.md` file you can
+open right away.
 
-The quickest way to get started is to choose **Create a Drive**. It opens a new Space
-with a Drive and a `getting-started.md` file. See [Create Your First
-Space](/docs/users/start/create-your-first-space) for the other Quickstarts.
+Most Quickstarts include something to try in your new Space. See [Create
+Your First Space](/docs/users/start/create-your-first-space) for the other
+options.
 
 ## Open the command palette
 

@@ -11,12 +11,12 @@ storage. Spacewave Cloud backs up the Spaces you keep there.
 
 ## Browser storage
 
-Work started in a browser without an account is stored in that browser. There
-is nothing to set up, and nothing you can back up from outside the browser. The
-browser may clear it when disk space runs low.
+If you try Spacewave in a browser without an account, there's nothing to set
+up. Your work stays in that browser, which may clear its storage when disk
+space runs low.
 
-Use browser storage to try Spacewave. Do not leave anything there that you
-would miss.
+You can't back up those Spaces from outside the browser. Move any work you
+want to keep before you rely on it.
 
 ## A state directory on disk
 

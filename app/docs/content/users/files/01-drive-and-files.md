@@ -11,10 +11,9 @@ folders.
 
 ## Start with Drive
 
-Choose **Create a Drive** to open a new Space with a Drive and a
-`getting-started.md` file. A short guide appears at the top of the file
-browser. You can dismiss it at any time, or it will disappear once you start
-using the Drive.
+Choose **Create a Drive** to start a new Space with a `getting-started.md`
+file in the Drive. You can dismiss the guide at the top of the file browser
+or let it disappear as you start using the Drive.
 
 ## Manage files and folders
 

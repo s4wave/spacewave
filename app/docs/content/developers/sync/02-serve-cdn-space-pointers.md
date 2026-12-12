@@ -56,13 +56,15 @@ if err := roots.SetOwned(ptr); err != nil {
 }
 ```
 
-The handler serves Spaces you write from memory. For other Spaces, it checks
-its cached copy against the origin you passed to `NewHandler`.
+For Spaces you write, the handler serves the root pointer from memory. For
+other Spaces, it checks the cached pointer against the origin you passed to
+`NewHandler`.
 
 If the origin is temporarily unreachable, readers can still use the cached
-copy. If the origin reports that a Space is gone, the handler discards the
-copy.
+pointer. The handler discards it if the origin reports that the Space is
+gone.
 
-To give packs the year-long rule on a host you serve yourself, wrap that host's
-handler with `cdn_rootserve.ImmutablePacks`. A bucket behind a CDN sets the
-same `Cache-Control` as object metadata when the pack is written.
+If you host the packs yourself, wrap your handler with
+`cdn_rootserve.ImmutablePacks` to let clients cache them for a year. For a
+bucket behind a CDN, the same `Cache-Control` value goes into the object's
+metadata when the pack is written.

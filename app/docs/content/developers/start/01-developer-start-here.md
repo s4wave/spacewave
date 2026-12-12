@@ -5,8 +5,7 @@ order: 1
 summary: Choose between adding sync to your app, building a plugin for a Space and contributing to Spacewave.
 ---
 
-Start with where your code will run. You can add live data to your own
-application, build a plugin for a Space or change Spacewave itself.
+Choose the setup that fits where your code will run.
 
 - **A live TypeScript application.** The `spacewave` npm package gives your own
   Node server and browser clients typed collections that update live. You do
@@ -20,23 +19,20 @@ application, build a plugin for a Space or change Spacewave itself.
 
 ## The model
 
-When you open a canvas in a shared Space, Spacewave needs to find both the
-drawing and the editor that can display it.
+Suppose two people open the same canvas on different devices. Spacewave
+syncs their Space as a shared object. Inside it, Hydra, Spacewave's storage
+layer, keeps the drawing in a database of typed objects called the World.
 
-Spacewave syncs the whole Space as a shared object across people and
-devices. Inside the Space, each canvas is a separate object in the World, a
-database of typed objects managed by Hydra, Spacewave's storage layer.
+Each canvas has its own key. Both devices use the same key to open the same
+drawing. The canvas type determines which editor can display it.
 
-The key identifies which canvas you opened. The type tells Spacewave how to
-work with any canvas.
+When you add a type, register an ObjectType that takes an object key and
+exposes a typed RPC interface. The viewer uses that resource to read and
+edit the drawing and watch for changes from the other device. Every type
+needs at least one viewer or command.
 
-For each type, you register an ObjectType that turns the key into a typed RPC
-interface. A resource exposes reads, writes and watch streams. A viewer uses
-that interface to display the object. Every type needs at least one viewer
-or command.
-
-A Quickstart creates a new Space with starter content, such as a canvas you
-can edit immediately.
+If you want people to start drawing as soon as they create a Space, add a
+Quickstart that puts a canvas in it.
 
 ## Put code in the right layer
 

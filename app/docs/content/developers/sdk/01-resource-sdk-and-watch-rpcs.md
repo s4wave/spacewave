@@ -30,11 +30,12 @@ adoption. Closing the stream releases every resource in that generation.
 
 ## TypeScript resources
 
-Typed SDK classes extend `Resource`. Each one builds its service clients from
-`resourceRef.client` and exposes typed methods. Release it with `release()` or
-`[Symbol.dispose]`.
+When you extend `Resource`, build your service clients from
+`resourceRef.client` and expose typed methods on the handle.
 
-Declare each resource you create with `using`, or clean it up in a hook:
+If you only need the handle within a block, declare it with `using`. At the
+end of the block, TypeScript calls `[Symbol.dispose]` for you. For a longer
+lifetime, call `release()` when you're done or register cleanup in a hook.
 
 ```ts
 using root = new Root(rootRef)

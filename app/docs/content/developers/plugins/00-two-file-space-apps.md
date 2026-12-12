@@ -5,12 +5,16 @@ order: 0
 summary: Build and install a live shared Space app from two TypeScript files (app.ts and view.tsx) with no project file or build config.
 ---
 
-A Space app is a folder in a Space containing two TypeScript files:
+For the Color votes app below, put two TypeScript files in the same folder
+in your Space.
 
 - `app.ts` declares the app's identity, stored collections, named mutations, named live queries, and initial creation seed.
 - `view.tsx` draws the user interface in React using the kit components from `@s4wave/ui` and live hooks from `spacewave/view`.
 
-No `bldr.yaml`, `bldr.star`, `package.json`, or `vite.config.ts` is required. Press **Build** on the folder in Space settings, install the build, and everyone in the Space can create and use the app live.
+In Space settings, select the folder, press **Build** and install the
+result. Everyone in the Space can then create and use the app together. You
+don't need `bldr.yaml`, `bldr.star`, `package.json` or `vite.config.ts` for
+this example.
 
 ## Complete example: Color votes
 

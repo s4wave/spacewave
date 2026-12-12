@@ -5,10 +5,10 @@ order: 1
 summary: Set up a plugin project, register what it adds to a Space, and test it against a running Space.
 ---
 
-A plugin can add a new kind of item to a Space. Register an ObjectType to read
-and change the item, a viewer to display it and a Quickstart if users should
-be able to create a Space with starter content. Plugins can also register
-resources and host controllers.
+To add a new kind of item to a Space, register an ObjectType for reading and
+changing its data and a viewer for displaying it. If you want users to start
+with a new Space that already contains the item, add a Quickstart. A plugin
+can also register resources and host controllers.
 
 Build the plugin with Bldr, Spacewave's build system and plugin runtime.
 Bldr packages the compiled code and assets into a versioned bundle called a
@@ -22,10 +22,11 @@ and [how manifests load](/docs/developers/plugins/manifests-and-plugin-lifecycle
 
 ## Project config
 
-A Bldr project config defines the manifests to build. A project has an ID,
-start plugins, manifest configs, build configs, remotes, publish settings, and
-a list of other projects it extends. Each manifest config holds a builder
-controller config, a revision, and a description.
+List the manifests you want to build in the Bldr project config. For each
+manifest, specify a builder controller config, a revision and a description.
+
+The project config also holds the project ID, the plugins to start, build
+configs, remotes, publish settings and the list of projects it extends.
 
 Choose the compiler that matches where the plugin runs:
 

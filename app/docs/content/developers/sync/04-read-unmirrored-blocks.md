@@ -32,10 +32,10 @@ Use `stream_srpc.NewOpenStreamFunc` or another function that opens each RPC on
 the current connection. If the connection is down, the function waits for the
 next one.
 
-If the connection drops before a read completes, the chained store retries the
-read. The delay between attempts grows to at most one second. Retries stop
-when the server responds or the read's context ends. This lets a long checkout
-continue after a reconnect.
+A long checkout can continue after a disconnect. The chained store retries
+interrupted reads, waiting a little longer each time, up to one second
+between attempts. It stops when the server responds or the read's context
+ends.
 
 The store retries only interrupted reads. If the server explicitly refuses a
 read, the caller gets the error immediately. An interrupted write also returns
