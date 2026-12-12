@@ -218,6 +218,7 @@ export async function startLiveBackendEntrypoint(
     new FrontendClient(backendAPI.client, defaultFrontendServiceID())
 
   let currentSessionId = ''
+  let lastSequence: bigint | null = null
   let nextRunId = 0
   let activeRun: ActiveRun | null = null
   let restartInFlight: Promise<void> | null = null
@@ -515,10 +516,31 @@ export async function startLiveBackendEntrypoint(
       )) {
         if (event.session?.id) {
           const prev = currentSessionId
+          const seq = event.sequence ?? 0n
           currentSessionId = event.session.id
           if (prev && prev !== currentSessionId) {
+            lastSequence = seq
             scheduleRestart(entrypoint, 'new compiler session')
+          } else if (
+            prev &&
+            prev === currentSessionId &&
+            lastSequence !== null &&
+            seq !== lastSequence
+          ) {
+            lastSequence = seq
+            scheduleRestart(entrypoint, 'lost updates')
+          } else {
+            lastSequence = seq
           }
+          continue
+        }
+        if (event.sequence !== undefined) {
+          if (lastSequence !== null && event.sequence !== lastSequence + 1n) {
+            lastSequence = event.sequence
+            scheduleRestart(entrypoint, 'lost updates')
+            continue
+          }
+          lastSequence = event.sequence
         }
         if (!event.payload) continue
         const msg = JSON.parse(event.payload) as ViteHotPayload

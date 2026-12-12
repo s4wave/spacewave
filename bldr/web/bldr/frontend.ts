@@ -60,6 +60,7 @@ export class FrontendResource {
   private readonly pending: unknown[] = []
   private readonly updateSequences = new WeakMap<object, bigint>()
   private pendingResyncCause?: string
+  private resyncCounter = 0
 
   constructor(
     private readonly client: Pick<Frontend, 'Watch' | 'Send'>,
@@ -105,13 +106,15 @@ export class FrontendResource {
             if (this.session && this.session.id !== session.id) {
               // Replace the compiler session in place by rebinding shared-package
               // facades and remounting bound views from the new route prefix.
+              // Keep pendingResyncCause set until resync succeeds so a failed
+              // attempt retries on reconnect instead of silently converging.
+              this.pendingResyncCause = 'new session'
               const frontends = (globalThis.__bldrFrontends ??= new Map())
               if (this.session.id && frontends.get(this.session.id) === this) {
                 frontends.delete(this.session.id)
               }
               this.session = session
               this.sequence = sequence
-              this.pendingResyncCause = undefined
               this.handlers = undefined
               this.pending.length = 0
               this.observerAttached = false
@@ -127,6 +130,7 @@ export class FrontendResource {
                 this.attachClientObserver(clientMod)
               }
               await this.resync('new session', session.routePrefix!)
+              this.pendingResyncCause = undefined
               continue
             }
             if (
@@ -135,10 +139,11 @@ export class FrontendResource {
               (this.sequence !== sequence || this.pendingResyncCause)
             ) {
               const cause = this.pendingResyncCause ?? 'lost updates'
-              this.pendingResyncCause = undefined
+              this.pendingResyncCause = cause
               this.session = session
               this.sequence = sequence
               await this.resync(cause, session.routePrefix!)
+              this.pendingResyncCause = undefined
               continue
             }
             const frontends = (globalThis.__bldrFrontends ??= new Map())
@@ -211,7 +216,7 @@ export class FrontendResource {
     // Vite can replace dependencies while the first application graph loads.
     // Start its client independently so a failed import cannot strand a reload.
     const clientURL = session.routePrefix + '@vite/client'
-    this.clientReady ??= import(/* @vite-ignore */ clientURL)
+    this.clientReady ??= this.importModule(clientURL)
     const clientMod = (await this.clientReady) as ViteClientModule | undefined
     this.attachClientObserver(clientMod)
     this.abort.signal.throwIfAborted()
@@ -348,7 +353,7 @@ export class FrontendResource {
   private async resync(cause: string, routePrefix: string): Promise<void> {
     // Rebind every registered shared-package facade against the current session.
     const started = Date.now()
-    const ts = started
+    const ts = ++this.resyncCounter
     const facades = listRegisteredFacades()
     for (const facade of facades) {
       const nextMod = (await this.importModule(

@@ -119,8 +119,9 @@ func (f *FrontendService) configure(cc *Config) error {
 		ExternalChanges: cc.GetFrontendExternalChanges(),
 	}
 
-	// Collect each JS builder's excluded web packages and frontend modules.
+	// Collect each JS builder's excluded web packages and frontend/backend modules.
 	configured := false
+	hasBackendModule := false
 	for id, manifest := range cc.GetProjectConfig().GetManifests() {
 		builder := manifest.GetBuilder()
 		if builder.GetId() != js_compiler.ConfigID {
@@ -138,6 +139,10 @@ func (f *FrontendService) configure(cc *Config) error {
 			}
 		}
 		for _, module := range js.GetModules() {
+			if module.GetKind() == js_compiler.JsModuleKind_JS_MODULE_KIND_BACKEND {
+				hasBackendModule = true
+				continue
+			}
 			if module.GetKind() != js_compiler.JsModuleKind_JS_MODULE_KIND_FRONTEND {
 				continue
 			}
@@ -170,7 +175,7 @@ func (f *FrontendService) configure(cc *Config) error {
 	conf.Entrypoints = slices.Compact(conf.Entrypoints)
 	slices.Sort(conf.WebPkgIds)
 	conf.WebPkgIds = slices.Compact(conf.WebPkgIds)
-	if len(conf.Entrypoints) == 0 {
+	if len(conf.Entrypoints) == 0 && !hasBackendModule {
 		conf = nil
 	}
 
@@ -186,6 +191,7 @@ func (f *FrontendService) configure(cc *Config) error {
 				Entrypoints: conf.Entrypoints,
 			}); err == nil {
 				f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+					prev.Entrypoints = slices.Clone(conf.Entrypoints)
 					f.activeEntrypoints = slices.Clone(conf.Entrypoints)
 					broadcast()
 				})
@@ -404,16 +410,14 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 
 	// Serve session-free shared-package facades by forwarding to the active
 	// compiler session's @bldr-facade virtual module without redirecting.
-	if facadeRest, ok := cutFrontendFacadePath(req.URL.Path); ok {
-		if env == nil || env.ctx.Err() != nil {
-			http.Error(rw, "frontend session expired", http.StatusGone)
+	if env != nil && env.ctx.Err() == nil {
+		if facadeRest, ok := cutFrontendFacadePath(req.URL.Path, env.result.GetSession()); ok {
+			proxied := req.Clone(req.Context())
+			proxied.URL.Path = env.result.GetSession().GetRoutePrefix() + "@bldr-facade/" + facadeRest
+			rw.Header().Set("Cache-Control", "no-store")
+			env.proxy.ServeHTTP(rw, proxied)
 			return
 		}
-		proxied := req.Clone(req.Context())
-		proxied.URL.Path = env.result.GetSession().GetRoutePrefix() + "@bldr-facade/" + facadeRest
-		rw.Header().Set("Cache-Control", "no-store")
-		env.proxy.ServeHTTP(rw, proxied)
-		return
 	}
 
 	// Redirect entrypoint paths to the session's route prefix, waiting briefly
@@ -566,8 +570,11 @@ func (f *FrontendService) waitEntrypointActive(
 		var active, desired bool
 		var waitCh <-chan struct{}
 		f.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			active = slices.Contains(f.activeEntrypoints, entrypoint) ||
-				slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint)
+			if f.activeEntrypoints != nil {
+				active = slices.Contains(f.activeEntrypoints, entrypoint)
+			} else {
+				active = slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint)
+			}
 			desired = slices.Contains(f.desiredEntrypoints, entrypoint)
 			waitCh = getWaitCh()
 		})
@@ -593,17 +600,16 @@ func cutFrontendBootstrapPath(reqPath string) (string, bool) {
 	return suffix, ok
 }
 
-// cutFrontendFacadePath extracts the shared-package subpath after /facade/
-// under /b/fe/ or /b/fe/rpc/<svc>/.
-func cutFrontendFacadePath(reqPath string) (string, bool) {
-	if rest, ok := strings.CutPrefix(reqPath, "/b/fe/facade/"); ok && rest != "" {
-		return rest, true
+// cutFrontendFacadePath extracts the shared-package subpath after the
+// session's base route prefix + "facade/" (for example "/b/fe/facade/" or
+// "/b/fe/rpc/<svc>/facade/"), avoiding matches inside normal module paths.
+func cutFrontendFacadePath(reqPath string, sess *frontend.Session) (string, bool) {
+	basePrefix := strings.TrimSuffix(sess.GetRoutePrefix(), sess.GetId()+"/")
+	if basePrefix == "" {
+		return "", false
 	}
-	if idx := strings.Index(reqPath, "/facade/"); idx > 0 && strings.HasPrefix(reqPath, "/b/fe/rpc/") {
-		rest := reqPath[idx+len("/facade/"):]
-		return rest, rest != ""
-	}
-	return "", false
+	rest, ok := strings.CutPrefix(reqPath, basePrefix+"facade/")
+	return rest, ok && rest != ""
 }
 
 // serveRoutedBootstrap serves the refresh runtime, boot module, and import-map

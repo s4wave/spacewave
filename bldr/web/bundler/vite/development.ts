@@ -330,12 +330,19 @@ export class DevelopmentEnvironment {
         if (id.startsWith(sourceWebPkgFacadeVirtual)) {
           const rawSpecifier = id.slice(sourceWebPkgFacadeVirtual.length)
           const servedPath = sourceWebPkgRoute + rawSpecifier + '.mjs'
-          const shimUrl = `${sessionRoutePrefix}${servedPath}`
+          // Emit root-relative shim path so Vite resolves it through adapter.resolveId
+          // and prepends the active session's base route prefix automatically.
+          const shimUrl = `/${servedPath}`
           const clientEnv = getServer()?.environments.client
           const exportNames = await collectExportNames(
             rawSpecifier,
             async (source, importer) => {
-              const resolved = await this.resolve(source, importer)
+              // transformRequest rewrites imports with the session base prefix;
+              // strip it before re-resolving transitive export * targets.
+              const normalized = source.startsWith(sessionRoutePrefix)
+                ? '/' + source.slice(sessionRoutePrefix.length)
+                : source
+              const resolved = await this.resolve(normalized, importer)
               return resolved && !resolved.external ? resolved.id : null
             },
             async (moduleId) => {
