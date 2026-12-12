@@ -373,11 +373,9 @@ func (c *Controller) BuildManifest(
 					WebViewParentId: mod.GetWebViewParentId(),
 				})
 			}
-			// Shared packages still need their immutable provider assets. This
-			// bundle discovers their subpaths without loading a snapshot view.
-			if !providesWebPkgs {
-				continue
-			}
+			// On the live frontend path, never bundle frontend modules into the
+			// manifest; provider plugins build only their node_modules packages.
+			continue
 		} else {
 			snapshotModules = append(snapshotModules, mod)
 		}
@@ -452,12 +450,20 @@ func (c *Controller) BuildManifest(
 		startupInputPaths = append(startupInputPaths, esbuildSrcFiles...)
 	}
 
-	// Build Vite bundles if configured
-	if len(viteBundleMetas) != 0 {
+	// On the live path, classify provider packages so source packages are
+	// served by the live Vite graph and only node_modules packages are built.
+	viteWebPkgs := webPkgs
+	hasLiveNodeProviders := false
+	if liveFrontend && providesWebPkgs {
+		viteWebPkgs, hasLiveNodeProviders = filterLiveProviderWebPkgs(builderConf.GetSourcePath(), webPkgs)
+	}
+
+	// Build Vite bundles if configured or when live node_modules providers need building.
+	if len(viteBundleMetas) != 0 || hasLiveNodeProviders {
 		le.Info("building vite bundles")
 		viteBundlerConf := &bldr_web_bundler_vite_compiler.Config{
 			Bundles:              viteBundleMetas,
-			WebPkgs:              webPkgs,
+			WebPkgs:              viteWebPkgs,
 			ViteConfigPaths:      baseViteConfPaths,
 			DisableProjectConfig: viteDisableProjectConfig,
 			SqlSchemaPaths:       buildCtrlConf.GetSqlSchemaPaths(),

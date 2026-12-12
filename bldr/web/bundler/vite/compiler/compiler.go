@@ -1018,10 +1018,11 @@ func (c *Controller) performFullRebuild(
 		if bundleErr != nil {
 			return nil, bundleErr
 		}
-		if len(bundleList) == 0 {
-			return nil, errors.New("no vite bundles configured, cannot build web pkgs")
+		bundleID := "web-pkgs"
+		if len(bundleList) != 0 {
+			bundleID = bundleList[0].Id
 		}
-		bundlerKey := newViteBundlerKey(distSourcePath, sourcePath, workingPath, bundleList[0].Id, sqlSchema)
+		bundlerKey := newViteBundlerKey(distSourcePath, sourcePath, workingPath, bundleID, sqlSchema)
 		bundlerRef, bundlerTkr, _ := c.viteBundlers.AddKeyRef(bundlerKey)
 		defer bundlerRef.Release()
 		bundlerClient, awaitErr := bundlerTkr.instancePromiseCtr.Await(ctx)
