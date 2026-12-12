@@ -35,6 +35,9 @@ func TestPluginHostWazeroQuickjs(t *testing.T) {
 			true,
 		)
 	})
+	t.Run("vite module runner", func(t *testing.T) {
+		testPluginHostWazeroQuickjs(t, "plugin-quickjs-runner_test.ts", nil, false)
+	})
 }
 
 func testPluginHostWazeroQuickjs(t *testing.T, inputFile string, external []string, withWebPkg bool) {
