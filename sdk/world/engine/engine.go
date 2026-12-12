@@ -110,7 +110,7 @@ func (e *SDKEngine) NewTransaction(ctx context.Context, write bool) (world.Tx, e
 	if err != nil {
 		return nil, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 

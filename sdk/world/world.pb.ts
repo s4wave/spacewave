@@ -8,6 +8,8 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { SOParticipantConfig } from '../../core/sobject/sobject.pb.js'
 import { ObjectRef } from '../../db/bucket/bucket.pb.js'
+import type { ErrorCode } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
+import { ErrorCode_Enum } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
 import { Quad } from '../../db/block/quad/quad.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
 
@@ -140,13 +142,6 @@ export enum WorldErrorCode {
   PLUGIN_EXECUTABLE_MISSING = 6,
 
   /**
-   * WORLD_ERROR_CODE_SUPERSEDED indicates that another writer advanced the
-   * World before the transaction published, so nothing was committed. The
-   * caller may retry from a new transaction.
-   */
-  SUPERSEDED = 7,
-
-  /**
    * WORLD_ERROR_CODE_STALE_GENERATION indicates that the transaction would
    * have published from an older coordinator generation than the current one,
    * so nothing was committed. It is a superseded commit: the caller may retry
@@ -160,25 +155,6 @@ export enum WorldErrorCode {
    * root and nothing was committed.
    */
   ROOT_NOT_HELD = 9,
-
-  /**
-   * WORLD_ERROR_CODE_REPLAY_WAITS indicates that the World takes no writes
-   * because its replay is not caught up: it is opening, or waits at an
-   * operation, such as for a handler this device lacks or the approval of a
-   * plugin. Nothing was written. Reads go on. The Space's health shows the
-   * replay state in SharedObjectHealth.replay. The caller may write again
-   * once it is caught_up.
-   */
-  REPLAY_WAITS = 10,
-
-  /**
-   * WORLD_ERROR_CODE_DURABILITY_UNKNOWN indicates that the World may or may
-   * not hold the write: its outcome is unknown, so it is not a refusal. The
-   * caller must not send the same write again as if nothing was written. The
-   * caller reads the World to learn the outcome. A client that does not
-   * decode this code gets the bare durability unknown text as the call's error.
-   */
-  DURABILITY_UNKNOWN = 11,
 }
 
 export const WorldErrorCode_Enum = /* @__PURE__ */ createEnumType(
@@ -191,11 +167,8 @@ export const WorldErrorCode_Enum = /* @__PURE__ */ createEnumType(
     [4, 'WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT'],
     [5, 'WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE'],
     [6, 'WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING'],
-    [7, 'WORLD_ERROR_CODE_SUPERSEDED'],
     [8, 'WORLD_ERROR_CODE_STALE_GENERATION'],
     [9, 'WORLD_ERROR_CODE_ROOT_NOT_HELD'],
-    [10, 'WORLD_ERROR_CODE_REPLAY_WAITS'],
-    [11, 'WORLD_ERROR_CODE_DURABILITY_UNKNOWN'],
   ],
 )
 
@@ -606,10 +579,14 @@ export interface NewTransactionResponse {
    */
   readOnly?: boolean
   /**
-   * ErrorCode identifies a built-in World refusal to open a write
-   * transaction, such as REPLAY_WAITS. No transaction was opened.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. No transaction was opened.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const NewTransactionResponse: MessageType<NewTransactionResponse> =
@@ -618,7 +595,8 @@ export const NewTransactionResponse: MessageType<NewTransactionResponse> =
     () => [
       [1, 'resource_id', 13],
       [2, 'read_only', 8],
-      [3, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [4, 'error_message', 9],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -1056,14 +1034,21 @@ export const CommitRequest: MessageType<CommitRequest> =
  */
 export interface CommitResponse {
   /**
-   * ErrorCode is the typed refusal or DURABILITY_UNKNOWN, or UNSPECIFIED when
+   * ErrorCode is a typed refusal without a starpc error code (STALE_GENERATION
+   * or ROOT_NOT_HELD), or UNSPECIFIED when error_codes carries the identity or
    * the commit published.
    */
   errorCode?: WorldErrorCode
   /**
-   * ErrorMessage is the server's full error text for a non-zero error_code.
+   * ErrorMessage is the server's full error text for a non-zero error_code or
+   * non-empty error_codes.
    */
   errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const CommitResponse: MessageType<CommitResponse> =
@@ -1072,6 +1057,7 @@ export const CommitResponse: MessageType<CommitResponse> =
     () => [
       [1, 'error_code', 14, 0, WorldErrorCode_Enum],
       [2, 'error_message', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -1211,10 +1197,14 @@ export interface CreateObjectResponse {
    */
   objectKey?: string
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const CreateObjectResponse: MessageType<CreateObjectResponse> =
@@ -1223,7 +1213,8 @@ export const CreateObjectResponse: MessageType<CreateObjectResponse> =
     () => [
       [1, 'resource_id', 13],
       [2, 'object_key', 9],
-      [3, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [4, 'error_message', 9],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -1328,10 +1319,14 @@ export interface RenameObjectResponse {
    */
   objectKey?: string
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const RenameObjectResponse: MessageType<RenameObjectResponse> =
@@ -1340,7 +1335,8 @@ export const RenameObjectResponse: MessageType<RenameObjectResponse> =
     () => [
       [1, 'resource_id', 13],
       [2, 'object_key', 9],
-      [3, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [4, 'error_message', 9],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -1383,10 +1379,14 @@ export interface DeleteObjectResponse {
    */
   deleted?: boolean
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const DeleteObjectResponse: MessageType<DeleteObjectResponse> =
@@ -1394,7 +1394,8 @@ export const DeleteObjectResponse: MessageType<DeleteObjectResponse> =
     's4wave.world.DeleteObjectResponse',
     () => [
       [1, 'deleted', 8],
-      [2, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [3, 'error_message', 9],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -1552,16 +1553,23 @@ export const SetGraphQuadRequest: MessageType<SetGraphQuadRequest> =
  */
 export interface SetGraphQuadResponse {
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const SetGraphQuadResponse: MessageType<SetGraphQuadResponse> =
   /* @__PURE__ */ createMessageType<SetGraphQuadResponse>(
     's4wave.world.SetGraphQuadResponse',
-    () => [[1, 'error_code', 14, 0, WorldErrorCode_Enum]],
+    () => [
+      [2, 'error_message', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
+    ],
   )
 
 /**
@@ -1599,16 +1607,23 @@ export const DeleteGraphQuadRequest: MessageType<DeleteGraphQuadRequest> =
  */
 export interface DeleteGraphQuadResponse {
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const DeleteGraphQuadResponse: MessageType<DeleteGraphQuadResponse> =
   /* @__PURE__ */ createMessageType<DeleteGraphQuadResponse>(
     's4wave.world.DeleteGraphQuadResponse',
-    () => [[1, 'error_code', 14, 0, WorldErrorCode_Enum]],
+    () => [
+      [2, 'error_message', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
+    ],
   )
 
 /**
@@ -2572,16 +2587,23 @@ export const DeleteGraphObjectRequest: MessageType<DeleteGraphObjectRequest> =
  */
 export interface DeleteGraphObjectResponse {
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const DeleteGraphObjectResponse: MessageType<DeleteGraphObjectResponse> =
   /* @__PURE__ */ createMessageType<DeleteGraphObjectResponse>(
     's4wave.world.DeleteGraphObjectResponse',
-    () => [[1, 'error_code', 14, 0, WorldErrorCode_Enum]],
+    () => [
+      [2, 'error_message', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
+    ],
   )
 
 /**
@@ -2648,6 +2670,15 @@ export interface ApplyWorldOpResponse {
    * RejectionMessage is the safe explanation of a rejected operation.
    */
   rejectionMessage?: string
+  /**
+   * ErrorMessage is the server's error text when error_codes is non-empty.
+   */
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const ApplyWorldOpResponse: MessageType<ApplyWorldOpResponse> =
@@ -2659,6 +2690,8 @@ export const ApplyWorldOpResponse: MessageType<ApplyWorldOpResponse> =
       [3, 'error_code', 14, 0, WorldErrorCode_Enum],
       [4, 'rejection_code', 9],
       [5, 'rejection_message', 9],
+      [6, 'error_message', 9],
+      [7, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -2910,6 +2943,15 @@ export interface ExecuteWorldBatchResponse {
    * other kinds leave it zero. A refused batch carries no results.
    */
   results?: WorldMutationResult[]
+  /**
+   * ErrorMessage is the server's error text when error_codes is non-empty.
+   */
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const ExecuteWorldBatchResponse: MessageType<ExecuteWorldBatchResponse> =
@@ -2922,6 +2964,8 @@ export const ExecuteWorldBatchResponse: MessageType<ExecuteWorldBatchResponse> =
       [4, 'rejection_code', 9],
       [5, 'rejection_message', 9],
       [6, 'results', 11, 1, WorldMutationResult.codec],
+      [7, 'error_message', 9],
+      [8, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -3367,10 +3411,14 @@ export interface SetRootRefResponse {
    */
   rev?: bigint
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const SetRootRefResponse: MessageType<SetRootRefResponse> =
@@ -3378,7 +3426,8 @@ export const SetRootRefResponse: MessageType<SetRootRefResponse> =
     's4wave.world.SetRootRefResponse',
     () => [
       [1, 'rev', 4],
-      [2, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [3, 'error_message', 9],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -3446,6 +3495,15 @@ export interface ApplyObjectOpResponse {
    * RejectionMessage is the safe explanation of a rejected operation.
    */
   rejectionMessage?: string
+  /**
+   * ErrorMessage is the server's error text when error_codes is non-empty.
+   */
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const ApplyObjectOpResponse: MessageType<ApplyObjectOpResponse> =
@@ -3457,6 +3515,8 @@ export const ApplyObjectOpResponse: MessageType<ApplyObjectOpResponse> =
       [3, 'error_code', 14, 0, WorldErrorCode_Enum],
       [4, 'rejection_code', 9],
       [5, 'rejection_message', 9],
+      [6, 'error_message', 9],
+      [7, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -3492,10 +3552,14 @@ export interface IncrementRevResponse {
    */
   rev?: bigint
   /**
-   * ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-   * Nothing was written.
+   * ErrorMessage is the server's error text when error_codes is non-empty.
    */
-  errorCode?: WorldErrorCode
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const IncrementRevResponse: MessageType<IncrementRevResponse> =
@@ -3503,7 +3567,8 @@ export const IncrementRevResponse: MessageType<IncrementRevResponse> =
     's4wave.world.IncrementRevResponse',
     () => [
       [1, 'rev', 4],
-      [2, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [3, 'error_message', 9],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 

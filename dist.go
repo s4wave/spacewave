@@ -33,7 +33,7 @@ import "embed"
 //go:embed db/kvtx/block/kvtx.pb.ts db/kvtx/block/kvtx_typeid.pb.ts
 //go:embed db/kvtx/block/okra/okra.pb.ts db/kvtx/rpc/kvtx.pb.ts
 //go:embed db/world/block/tx/tx.pb.ts db/world/block/world.pb.ts db/world/world.pb.ts
-//go:embed db/kvtx/rpc/kvtx_srpc.pb.ts net/crypto/crypto.pb.ts net/hash/hash.pb.ts net/peer/peer.pb.ts sdk/account/account.pb.ts
+//go:embed db/kvtx/rpc/kvtx_srpc.pb.ts net/crypto/crypto.pb.ts net/hash/hash.pb.ts net/peer/peer.pb.ts net/rpc/errcode/errcode.pb.ts sdk/account/account.pb.ts
 //go:embed sdk/account/account.ts sdk/account/account_srpc.pb.ts sdk/block/cursor/cursor.pb.ts
 //go:embed sdk/block/cursor/cursor.ts sdk/block/cursor/cursor_srpc.pb.ts
 //go:embed sdk/block/transaction/transaction.pb.ts sdk/block/transaction/transaction.ts

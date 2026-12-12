@@ -5,6 +5,7 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 import "github.com/s4wave/spacewave/db/bucket/bucket.proto";
 import "github.com/s4wave/spacewave/db/block/quad/quad.proto";
 import "github.com/s4wave/spacewave/core/sobject/sobject.proto";
+import "github.com/aperturerobotics/starpc/srpc/rpcproto.proto";
 import "google/protobuf/timestamp.proto";
 
 service EngineResourceService {
@@ -189,13 +190,16 @@ message NewTransactionRequest {
 
 // NewTransactionResponse is the response type for NewTransaction.
 message NewTransactionResponse {
+  reserved 3;
   // ResourceId is the ID of the created Tx resource.
   uint32 resource_id = 1;
   // ReadOnly indicates whether the transaction is read-only.
   bool read_only = 2;
-  // ErrorCode identifies a built-in World refusal to open a write
-  // transaction, such as REPLAY_WAITS. No transaction was opened.
-  WorldErrorCode error_code = 3;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 4;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. No transaction was opened.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // GetSeqnoRequest is the request type for GetSeqno.
@@ -462,11 +466,16 @@ message CommitRequest {
 // non-zero error_code into its typed error before any caller sees the
 // response.
 message CommitResponse {
-  // ErrorCode is the typed refusal or DURABILITY_UNKNOWN, or UNSPECIFIED when
+  // ErrorCode is a typed refusal without a starpc error code (STALE_GENERATION
+  // or ROOT_NOT_HELD), or UNSPECIFIED when error_codes carries the identity or
   // the commit published.
   WorldErrorCode error_code = 1;
-  // ErrorMessage is the server's full error text for a non-zero error_code.
+  // ErrorMessage is the server's full error text for a non-zero error_code or
+  // non-empty error_codes.
   string error_message = 2;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // DiscardRequest is the request type for Discard.
@@ -508,13 +517,16 @@ message CreateObjectRequest {
 
 // CreateObjectResponse is the response type for CreateObject.
 message CreateObjectResponse {
+  reserved 3;
   // ResourceId is the ID of the created ObjectState resource.
   uint32 resource_id = 1;
   // ObjectKey is the unique identifier of the created object.
   string object_key = 2;
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 3;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 4;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // GetObjectRequest is the request type for GetObject.
@@ -550,13 +562,16 @@ message RenameObjectRequest {
 
 // RenameObjectResponse is the response type for RenameObject.
 message RenameObjectResponse {
+  reserved 3;
   // ResourceId is the ID of the renamed ObjectState resource.
   uint32 resource_id = 1;
   // ObjectKey is the unique identifier of the renamed object.
   string object_key = 2;
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 3;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 4;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // DeleteObjectRequest is the request type for DeleteObject.
@@ -572,11 +587,14 @@ message DeleteObjectRequest {
 
 // DeleteObjectResponse is the response type for DeleteObject.
 message DeleteObjectResponse {
+  reserved 2;
   // Deleted indicates whether the object was found and successfully deleted.
   bool deleted = 1;
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 2;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 3;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // IterateObjectsRequest is the request type for IterateObjects.
@@ -639,9 +657,12 @@ message SetGraphQuadRequest {
 
 // SetGraphQuadResponse is the response type for SetGraphQuad.
 message SetGraphQuadResponse {
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 1;
+  reserved 1;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 2;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // DeleteGraphQuadRequest is the request type for DeleteGraphQuad.
@@ -657,9 +678,12 @@ message DeleteGraphQuadRequest {
 
 // DeleteGraphQuadResponse is the response type for DeleteGraphQuad.
 message DeleteGraphQuadResponse {
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 1;
+  reserved 1;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 2;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // LookupGraphQuadsRequest is the request type for LookupGraphQuads.
@@ -1056,9 +1080,12 @@ message DeleteGraphObjectRequest {
 
 // DeleteGraphObjectResponse is the response type for DeleteGraphObject.
 message DeleteGraphObjectResponse {
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 1;
+  reserved 1;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 2;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // ApplyWorldOpRequest is the request type for ApplyWorldOp.
@@ -1105,10 +1132,7 @@ enum WorldErrorCode {
   // runs. It is final on this device: sending the operation again here meets
   // it again. The operation was never sent to apply, so nothing was written.
   WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING = 6;
-  // WORLD_ERROR_CODE_SUPERSEDED indicates that another writer advanced the
-  // World before the transaction published, so nothing was committed. The
-  // caller may retry from a new transaction.
-  WORLD_ERROR_CODE_SUPERSEDED = 7;
+  reserved 7, 10, 11;
   // WORLD_ERROR_CODE_STALE_GENERATION indicates that the transaction would
   // have published from an older coordinator generation than the current one,
   // so nothing was committed. It is a superseded commit: the caller may retry
@@ -1118,19 +1142,6 @@ enum WorldErrorCode {
   // references a block the Volume does not hold, so the Volume refused the
   // root and nothing was committed.
   WORLD_ERROR_CODE_ROOT_NOT_HELD = 9;
-  // WORLD_ERROR_CODE_REPLAY_WAITS indicates that the World takes no writes
-  // because its replay is not caught up: it is opening, or waits at an
-  // operation, such as for a handler this device lacks or the approval of a
-  // plugin. Nothing was written. Reads go on. The Space's health shows the
-  // replay state in SharedObjectHealth.replay. The caller may write again
-  // once it is caught_up.
-  WORLD_ERROR_CODE_REPLAY_WAITS = 10;
-  // WORLD_ERROR_CODE_DURABILITY_UNKNOWN indicates that the World may or may
-  // not hold the write: its outcome is unknown, so it is not a refusal. The
-  // caller must not send the same write again as if nothing was written. The
-  // caller reads the World to learn the outcome. A client that does not
-  // decode this code gets the bare durability unknown text as the call's error.
-  WORLD_ERROR_CODE_DURABILITY_UNKNOWN = 11;
 }
 
 // ApplyWorldOpResponse is the response type for ApplyWorldOp.
@@ -1145,6 +1156,11 @@ message ApplyWorldOpResponse {
   string rejection_code = 4;
   // RejectionMessage is the safe explanation of a rejected operation.
   string rejection_message = 5;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 6;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them.
+  repeated srpc.ErrorCode error_codes = 7;
 }
 
 // WorldMutation is one write in an ExecuteWorldBatch list.
@@ -1261,6 +1277,11 @@ message ExecuteWorldBatchResponse {
   // order: set_root_ref, apply_object_op and increment_rev fill rev, and the
   // other kinds leave it zero. A refused batch carries no results.
   repeated WorldMutationResult results = 6;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 7;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them.
+  repeated srpc.ErrorCode error_codes = 8;
 }
 
 // WatchWorldStateRequest is the request type for WatchWorldState.
@@ -1437,11 +1458,14 @@ message SetRootRefRequest {
 
 // SetRootRefResponse is the response type for SetRootRef.
 message SetRootRefResponse {
+  reserved 2;
   // Rev is the revision number after the update.
   uint64 rev = 1;
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 2;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 3;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // ApplyObjectOpRequest is the request type for ApplyObjectOp.
@@ -1471,6 +1495,11 @@ message ApplyObjectOpResponse {
   string rejection_code = 4;
   // RejectionMessage is the safe explanation of a rejected operation.
   string rejection_message = 5;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 6;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them.
+  repeated srpc.ErrorCode error_codes = 7;
 }
 
 // IncrementRevRequest is the request type for IncrementRev.
@@ -1484,11 +1513,14 @@ message IncrementRevRequest {
 
 // IncrementRevResponse is the response type for IncrementRev.
 message IncrementRevResponse {
+  reserved 2;
   // Rev is the revision number after the increment.
   uint64 rev = 1;
-  // ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-  // Nothing was written.
-  WorldErrorCode error_code = 2;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 3;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // WaitRevRequest is the request type for WaitRev.

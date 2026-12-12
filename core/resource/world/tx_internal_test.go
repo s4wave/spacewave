@@ -162,10 +162,6 @@ func TestTxResourceCommitRefusalRestoredByType(t *testing.T) {
 					{Mutation: &s4wave_world.WorldMutation_SetRootRef{SetRootRef: &s4wave_world.SetRootRefMutation{ObjectKey: "commit-marker", ExpectedRootRefPresence: &s4wave_world.SetRootRefMutation_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}}}},
 				},
 			})
-			want := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED
-			if errors.Is(c.err, world.ErrDurabilityUnknown) {
-				want = s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN
-			}
 			if engine.writes != 1 {
 				t.Fatalf("prepared commit ran %d attempts, want one", engine.writes)
 			}
@@ -173,21 +169,21 @@ func TestTxResourceCommitRefusalRestoredByType(t *testing.T) {
 				if err == nil || err.Error() != world.ErrDurabilityUnknown.Error() {
 					t.Fatalf("old client's unknown batch outcome = %v", err)
 				}
-			} else if err != nil || resp.GetErrorCode() != want || len(resp.GetResults()) != 0 {
-				t.Fatalf("prepared batch outcome = %v, %v; want %v", resp, err, want)
+			} else if err != nil || !c.is(resp.GetError()) || len(resp.GetResults()) != 0 {
+				t.Fatalf("prepared batch outcome = %v, %v", resp, err)
 			}
 			obj, found, err := world.NewEngineWorldState(tb.Engine, false).GetObject(ctx, "commit-marker")
 			world.ReleaseObjectState(obj)
 			if err != nil || found {
 				t.Fatalf("refused commit marker visible: %v, %v", found, err)
 			}
-			code, unaryErr := writeErrorCode(known, c.err)
+			msg, codes, unaryErr := writeErrorCodes(known, c.err)
 			if c.old {
 				if !errors.Is(unaryErr, world.ErrDurabilityUnknown) || world.IsSuperseded(unaryErr) {
 					t.Fatalf("unary unknown precedence = %v", unaryErr)
 				}
-			} else if unaryErr != nil || code != want {
-				t.Fatalf("unary outcome = %v, %v; want %v", code, unaryErr, want)
+			} else if unaryErr != nil || !c.is(s4wave_world.ErrorFromCodes(msg, codes)) {
+				t.Fatalf("unary outcome = %q %v, %v", msg, codes, unaryErr)
 			}
 		})
 	}
@@ -227,9 +223,9 @@ func TestWriteBudgetSpentRefusal(t *testing.T) {
 		t.Fatal("spent budget reads as superseded")
 	}
 	for _, atomic := range []bool{true, false} {
-		code, rejection, ok := opErrorRefusal(spent, atomic)
-		if !ok || rejection != nil || code != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT {
-			t.Fatalf("atomic %v: refusal = %v %v %v, want PLUGIN_OP_TIMEOUT", atomic, code, rejection, ok)
+		ref, ok := opErrorRefusal(spent, atomic)
+		if !ok || ref.rejection != nil || ref.code != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT {
+			t.Fatalf("atomic %v: refusal = %+v %v, want PLUGIN_OP_TIMEOUT", atomic, ref, ok)
 		}
 	}
 	refusal, err := batchOpRefusal(spent)
@@ -245,9 +241,9 @@ func TestUnavailableRefusal(t *testing.T) {
 		sent, atomic, ok bool
 	}{{false, false, true}, {false, true, true}, {true, true, true}, {true, false, false}} {
 		err := &world.PluginUnavailableError{PluginID: "p", OperationTypeID: "op", Sent: c.sent, Err: errors.New("worker crashed")}
-		code, _, ok := opErrorRefusal(err, c.atomic)
-		if ok != c.ok || (ok && code != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE) {
-			t.Fatalf("sent %v atomic %v: refusal = %v %v, want ok %v", c.sent, c.atomic, code, ok, c.ok)
+		ref, ok := opErrorRefusal(err, c.atomic)
+		if ok != c.ok || (ok && ref.code != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE) {
+			t.Fatalf("sent %v atomic %v: refusal = %+v %v, want ok %v", c.sent, c.atomic, ref, ok, c.ok)
 		}
 	}
 }

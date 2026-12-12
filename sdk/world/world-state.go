@@ -158,7 +158,7 @@ func (ws *WorldState) CreateObject(ctx context.Context, key string, rootRef *buc
 	if err != nil {
 		return nil, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 
@@ -223,7 +223,7 @@ func (ws *WorldState) RenameObject(ctx context.Context, oldKey, newKey string, d
 	if err != nil {
 		return nil, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 
@@ -245,7 +245,7 @@ func (ws *WorldState) DeleteObject(ctx context.Context, key string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return false, err
 	}
 	return resp.Deleted, nil
@@ -267,7 +267,7 @@ func (ws *WorldState) SetGraphQuad(ctx context.Context, q world.GraphQuad) error
 	if err != nil {
 		return err
 	}
-	return ErrorFromCode(resp.GetErrorCode())
+	return ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // DeleteGraphQuad removes a specific quad from the graph store.
@@ -283,7 +283,7 @@ func (ws *WorldState) DeleteGraphQuad(ctx context.Context, q world.GraphQuad) er
 	if err != nil {
 		return err
 	}
-	return ErrorFromCode(resp.GetErrorCode())
+	return ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // LookupGraphQuads searches for graph quads matching the specified filter criteria.
@@ -513,7 +513,7 @@ func (ws *WorldState) DeleteGraphObject(ctx context.Context, objectKey string) e
 	if err != nil {
 		return err
 	}
-	return ErrorFromCode(resp.GetErrorCode())
+	return ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // ApplyWorldOp applies a batch operation at the world level.

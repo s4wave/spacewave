@@ -10,7 +10,6 @@ import {
   TypedObjectResourceServiceClient,
 } from './world_srpc.pb.js'
 import {
-  WorldErrorCode,
   type SearchObjectsWithTypeResponse,
   type WatchTypeCountsResponse,
   type WorldMutation,
@@ -23,7 +22,7 @@ import {
   type ChangeNames,
 } from './change-feed.js'
 import { throwTypedObjectError } from './typed-object-grant-retired-error.js'
-import { typedError } from './errors.js'
+import { typedErrorFromCodes } from './errors.js'
 import { KNOWN_ERROR_CODE } from './known-error-code.js'
 import {
   Tx,
@@ -93,13 +92,12 @@ export class Engine extends Resource {
       { write, knownErrorCode: KNOWN_ERROR_CODE },
       abortSignal,
     )
-    if (response.errorCode) {
-      throw (
-        typedError(response.errorCode) ??
-        new Error(
-          `new transaction refused: ${WorldErrorCode[response.errorCode]}`,
-        )
-      )
+    const txErr = typedErrorFromCodes(
+      response.errorCodes,
+      response.errorMessage,
+    )
+    if (txErr) {
+      throw txErr
     }
     return this.resourceRef.createResource(response.resourceId ?? 0, Tx, {
       readOnly: response.readOnly,

@@ -162,7 +162,7 @@ func (ws *SDKWorldState) CreateObject(ctx context.Context, key string, rootRef *
 	if err != nil {
 		return nil, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 
@@ -266,7 +266,7 @@ func (ws *SDKWorldState) RenameObject(ctx context.Context, oldKey, newKey string
 	if err != nil {
 		return nil, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 
@@ -293,7 +293,7 @@ func (ws *SDKWorldState) DeleteObject(ctx context.Context, key string) (bool, er
 	if err != nil {
 		return false, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return false, err
 	}
 	return resp.Deleted, nil
@@ -330,7 +330,7 @@ func (ws *SDKWorldState) SetGraphQuad(ctx context.Context, q world.GraphQuad) er
 	if err != nil {
 		return err
 	}
-	return s4wave_world.ErrorFromCode(resp.GetErrorCode())
+	return s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // DeleteGraphQuad deletes a quad from the graph store.
@@ -353,7 +353,7 @@ func (ws *SDKWorldState) DeleteGraphQuad(ctx context.Context, q world.GraphQuad)
 	if err != nil {
 		return err
 	}
-	return s4wave_world.ErrorFromCode(resp.GetErrorCode())
+	return s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // LookupGraphQuads searches for graph quads in the store.
@@ -600,7 +600,7 @@ func (ws *SDKWorldState) DeleteGraphObject(ctx context.Context, value string) er
 	if err != nil {
 		return err
 	}
-	return s4wave_world.ErrorFromCode(resp.GetErrorCode())
+	return s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes())
 }
 
 // ApplyWorldOp applies a batch operation at the world level.

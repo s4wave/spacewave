@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { ErrorCode as RpcErrorCode } from '../../net/rpc/errcode/errcode.pb.js'
+
 import { Engine } from './engine.js'
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { ObjectState } from './object-state.js'
@@ -45,7 +47,8 @@ describe('prepared root wire replies', () => {
           value: base,
         })
         return SetRootRefResponse.toBinary({
-          errorCode: WorldErrorCode.SUPERSEDED,
+          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED],
+          errorMessage: 'world candidate superseded',
         })
       },
     )
@@ -53,7 +56,6 @@ describe('prepared root wire replies', () => {
       client: { request: unaryRequest },
     } as unknown as ClientResourceRef)
     await expect(unary.setRootRef({}, base)).rejects.toMatchObject({
-      code: WorldErrorCode.SUPERSEDED,
       superseded: true,
     })
     expect(unaryRequest).toHaveBeenCalledOnce()
@@ -74,7 +76,8 @@ describe('prepared root wire replies', () => {
           },
         })
         return ExecuteWorldBatchResponse.toBinary({
-          errorCode: WorldErrorCode.SUPERSEDED,
+          errorCodes: [RpcErrorCode.WORLD_SUPERSEDED],
+          errorMessage: 'world candidate superseded',
           failedIndex: 0,
         })
       },
@@ -87,8 +90,7 @@ describe('prepared root wire replies', () => {
       {},
     )
     await expect(object.setRootRef({}, base)).rejects.toMatchObject({
-      code: WorldErrorCode.SUPERSEDED,
-      failedIndex: 0,
+      superseded: true,
     })
     expect(batchRequest).toHaveBeenCalledTimes(2)
   })

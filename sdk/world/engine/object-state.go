@@ -101,7 +101,7 @@ func (os *SDKObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootR
 	if err != nil {
 		return 0, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return 0, err
 	}
 	return resp.Rev, nil
@@ -159,7 +159,7 @@ func (os *SDKObjectState) IncrementRev(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := s4wave_world.ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return 0, err
 	}
 	return resp.Rev, nil
