@@ -59,6 +59,11 @@ type FrontendService struct {
 	bcast broadcast.Broadcast
 	// configured distinguishes a disabled frontend from one not initialized yet.
 	configured bool
+	// desiredEntrypoints holds the latest configured entrypoints so requests for
+	// newly added entrypoints wait for in-place wrapper registration.
+	desiredEntrypoints []string
+	// activeEntrypoints holds the entrypoints acknowledged by the active compiler.
+	activeEntrypoints []string
 	// watchCount tracks active browser Watch subscribers for reload merging.
 	watchCount atomic.Int32
 	// reporter formats and merges page ReloadEvents into one terminal line.
@@ -169,7 +174,36 @@ func (f *FrontendService) configure(cc *Config) error {
 		conf = nil
 	}
 
+	// Apply entrypoint-only changes in place without restarting the compiler.
+	prev := f.run.GetState()
+	if prev != nil && conf != nil && configsDifferOnlyByEntrypoints(prev, conf) {
+		f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			f.desiredEntrypoints = slices.Clone(conf.Entrypoints)
+			broadcast()
+		})
+		if env := f.active.Load(); env != nil && env.ctx.Err() == nil {
+			if _, err := env.client.UpdateDevelopmentEntrypoints(env.ctx, &vite.UpdateDevelopmentEntrypointsRequest{
+				Entrypoints: conf.Entrypoints,
+			}); err == nil {
+				f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+					f.activeEntrypoints = slices.Clone(conf.Entrypoints)
+					broadcast()
+				})
+				return nil
+			}
+		}
+	}
+
 	// Replace the compiler state, clearing it when no entrypoints remain.
+	f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		if conf != nil {
+			f.desiredEntrypoints = slices.Clone(conf.Entrypoints)
+		} else {
+			f.desiredEntrypoints = nil
+			f.activeEntrypoints = nil
+		}
+		broadcast()
+	})
 	f.run.SetState(conf)
 
 	// Release attachment calls only after the first configuration is visible.
@@ -225,6 +259,10 @@ func (f *FrontendService) execute(ctx context.Context, config *vite.DevelopmentC
 			Rewrite: func(request *httputil.ProxyRequest) { request.SetURL(target) },
 		}}
 		env.proxy.FlushInterval = -1
+		f.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			f.activeEntrypoints = slices.Clone(result.GetSession().GetEntrypoints())
+			broadcast()
+		})
 		f.active.Store(env)
 		f.ready.SetResult(env, nil)
 	})
@@ -348,9 +386,10 @@ func (f *FrontendService) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Redirect entrypoint paths to the session's route prefix.
+	// Redirect entrypoint paths to the session's route prefix, waiting briefly
+	// when a newly configured entrypoint is being registered in place.
 	if entrypoint, ok := strings.CutPrefix(req.URL.Path, frontend.EntrypointRoutePrefix); ok && env != nil && env.ctx.Err() == nil {
-		if !slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint) {
+		if !f.waitEntrypointActive(req.Context(), env, entrypoint) {
 			http.NotFound(rw, req)
 			return
 		}
@@ -470,6 +509,53 @@ func (f *FrontendService) webPkgImports(compiler map[string]string) map[string]s
 
 // GetFrontendService returns the development service, if enabled for this project.
 func (c *Controller) GetFrontendService() *FrontendService { return c.frontend }
+
+// configsDifferOnlyByEntrypoints reports whether two DevelopmentConfigs match
+// in every field except Entrypoints, allowing an in-place entrypoint update.
+func configsDifferOnlyByEntrypoints(a, b *vite.DevelopmentConfig) bool {
+	return a.GetRootDir() == b.GetRootDir() &&
+		a.GetDistDir() == b.GetDistDir() &&
+		a.GetCacheDir() == b.GetCacheDir() &&
+		a.GetRoutePrefix() == b.GetRoutePrefix() &&
+		a.GetExternalChanges() == b.GetExternalChanges() &&
+		a.GetDisableProjectConfig() == b.GetDisableProjectConfig() &&
+		slices.Equal(a.GetConfigPaths(), b.GetConfigPaths()) &&
+		slices.Equal(a.GetExternalPkgs(), b.GetExternalPkgs()) &&
+		slices.Equal(a.GetWebPkgIds(), b.GetWebPkgIds())
+}
+
+// waitEntrypointActive reports whether entrypoint is served by env, waiting on
+// bcast while an in-place entrypoint update is applying for a desired entry.
+func (f *FrontendService) waitEntrypointActive(
+	ctx context.Context,
+	env *frontendEnvironment,
+	entrypoint string,
+) bool {
+	// Wait while entrypoint is desired but not yet acknowledged by the compiler.
+	for {
+		var active, desired bool
+		var waitCh <-chan struct{}
+		f.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			active = slices.Contains(f.activeEntrypoints, entrypoint) ||
+				slices.Contains(env.result.GetSession().GetEntrypoints(), entrypoint)
+			desired = slices.Contains(f.desiredEntrypoints, entrypoint)
+			waitCh = getWaitCh()
+		})
+		if active {
+			return true
+		}
+		if !desired {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-env.ctx.Done():
+			return false
+		case <-waitCh:
+		}
+	}
+}
 
 // cutFrontendBootstrapPath extracts the bootstrap suffix after /__bldr-bootstrap/.
 func cutFrontendBootstrapPath(reqPath string) (string, bool) {

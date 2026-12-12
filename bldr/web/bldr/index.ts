@@ -1,6 +1,9 @@
 export {
+  consumeLastChangedShim,
   isViewHandle,
+  listPublishedShims,
   listPublishedViews,
+  publishShim,
   publishView,
 } from './view-registry.js'
 export type { ViewHandle } from './view-registry.js'

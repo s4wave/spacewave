@@ -18,6 +18,8 @@ interface MutableViewHandle<T = Record<string, unknown>> extends ViewHandle<T> {
 
 declare global {
   var __bldrViewRegistry: Map<string, MutableViewHandle> | undefined
+  var __bldrShimRegistry: Map<string, Record<string, unknown>> | undefined
+  var __bldrLastChangedShim: string | undefined
 }
 
 /** isViewHandle reports whether value is a live ViewHandle published by a view wrapper. */
@@ -91,4 +93,39 @@ export function publishView<T extends Record<string, unknown>>(
 /** listPublishedViews returns the entrypoint paths registered in this document. */
 export function listPublishedViews(): string[] {
   return [...getViewRegistry().keys()]
+}
+
+/** getShimRegistry returns the document-owned map of loaded shared-package shims. */
+function getShimRegistry(): Map<string, Record<string, unknown>> {
+  return (globalThis.__bldrShimRegistry ??= new Map())
+}
+
+/**
+ * publishShim records the source namespace for a shared-package shim and
+ * reports whether a previously loaded shim switched to a new module instance.
+ */
+export function publishShim(
+  servedPath: string,
+  namespace: Record<string, unknown>,
+): boolean {
+  const registry = getShimRegistry()
+  const previous = registry.get(servedPath)
+  registry.set(servedPath, namespace)
+  if (previous !== undefined && previous !== namespace) {
+    globalThis.__bldrLastChangedShim = servedPath
+    return true
+  }
+  return false
+}
+
+/** listPublishedShims returns the served paths of shared-package shims loaded in this document. */
+export function listPublishedShims(): string[] {
+  return [...getShimRegistry().keys()]
+}
+
+/** consumeLastChangedShim returns and clears the last shim whose instance changed. */
+export function consumeLastChangedShim(): string | undefined {
+  const changed = globalThis.__bldrLastChangedShim
+  globalThis.__bldrLastChangedShim = undefined
+  return changed
 }

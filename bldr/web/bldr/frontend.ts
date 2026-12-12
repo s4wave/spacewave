@@ -16,6 +16,11 @@ import {
   viewWrapperRouteSegment,
 } from './reload-event.js'
 import { retryWithAbort } from './retry.js'
+import {
+  consumeLastChangedShim,
+  listPublishedShims,
+  listPublishedViews,
+} from './view-registry.js'
 
 /** FrontendHandlers is Vite's module runner transport callback boundary. */
 interface FrontendHandlers {
@@ -49,12 +54,15 @@ export class FrontendResource {
   private handlers?: FrontendHandlers
   private readonly pending: unknown[] = []
   private readonly updateSequences = new WeakMap<object, bigint>()
+  private pendingResyncCause?: string
 
   constructor(
     private readonly client: Pick<Frontend, 'Watch' | 'Send'>,
     private readonly onInvalidated: (error: Error) => void = () =>
       location.reload(),
     private readonly reconnect = true,
+    private readonly importModule: (url: string) => Promise<unknown> = (url) =>
+      import(/* @vite-ignore */ url),
   ) {
     // Print the reason for any previous document reload once the new document boots.
     flushPendingReloadEvent()
@@ -89,12 +97,21 @@ export class FrontendResource {
             ) {
               throw new Error('Bldr frontend returned an invalid session')
             }
-            if (
-              this.session &&
-              (this.session.id !== session.id || this.sequence !== sequence)
-            ) {
+            if (this.session && this.session.id !== session.id) {
               this.invalidate('Bldr frontend session changed')
               return
+            }
+            if (
+              this.session &&
+              this.session.id === session.id &&
+              (this.sequence !== sequence || this.pendingResyncCause)
+            ) {
+              const cause = this.pendingResyncCause ?? 'lost updates'
+              this.pendingResyncCause = undefined
+              this.session = session
+              this.sequence = sequence
+              await this.resync(cause, session.routePrefix!)
+              continue
             }
             const frontends = (globalThis.__bldrFrontends ??= new Map())
             const existing = frontends.get(session.id)
@@ -109,11 +126,31 @@ export class FrontendResource {
             continue
           }
           if (sequence !== this.sequence + 1n) {
-            this.invalidate('Bldr frontend update history has a gap')
-            return
+            this.pendingResyncCause = 'lost updates'
+            throw new Error('Bldr frontend update history has a gap')
           }
           this.sequence = sequence
-          if (event.payload) this.receive(JSON.parse(event.payload), sequence)
+          if (event.entrypoints && event.entrypoints.length > 0 && this.session) {
+            this.session = Session.create({
+              ...this.session,
+              entrypoints: [...event.entrypoints],
+            })
+            this.recordAndReport(
+              ReloadEvent.create({
+                rung: ReloadRung.ENTRYPOINT_UPDATE,
+                replaced: [...event.entrypoints],
+                sequence,
+                sessionId: this.session.id,
+              }),
+            )
+          }
+          if (event.payload) {
+            const overflow = this.receive(JSON.parse(event.payload), sequence)
+            if (overflow) {
+              this.pendingResyncCause = 'lost updates'
+              throw new Error('Bldr frontend update consumer fell behind')
+            }
+          }
         }
         throw new Error('Bldr frontend update stream ended')
       },
@@ -157,7 +194,7 @@ export class FrontendResource {
   public async getSession(): Promise<Session> {
     const session = await this.ready
     this.abort.signal.throwIfAborted()
-    return session
+    return this.session ?? session
   }
 
   /** connect attaches the upstream client after the initial session snapshot. */
@@ -228,7 +265,7 @@ export class FrontendResource {
   }
 
   /** receive classifies incoming Vite payloads and forwards them to Vite's client. */
-  private receive(payload: unknown, sequence: bigint): void {
+  private receive(payload: unknown, sequence: bigint): boolean {
     // Remember the stream sequence so post-update hooks report the exact update.
     if (payload && typeof payload === 'object') {
       this.updateSequences.set(payload, sequence)
@@ -244,7 +281,7 @@ export class FrontendResource {
     ) {
       if (!this.reconnect) {
         this.invalidate('Frontend configuration changed. Restart the preview.')
-        return
+        return false
       }
       const event = classifyVitePayload(payload, this.session?.id, sequence)
       if (event) {
@@ -262,9 +299,56 @@ export class FrontendResource {
     }
 
     // Deliver immediately to Vite's client or buffer until it connects.
-    if (this.handlers) this.deliverToHandlers(payload, sequence)
-    else if (this.pending.length < 64) this.pending.push(payload)
-    else this.invalidate('Bldr frontend update consumer fell behind')
+    if (this.handlers) {
+      this.deliverToHandlers(payload, sequence)
+      return false
+    }
+    if (this.pending.length < 64) {
+      this.pending.push(payload)
+      return false
+    }
+    this.pending.length = 0
+    return true
+  }
+
+  /**
+   * resync re-imports every published view wrapper and shared-package shim at
+   * a fresh timestamp so edited views remount while untouched siblings keep
+   * state. A shim that publishes a new instance reloads the document.
+   */
+  private async resync(cause: string, routePrefix: string): Promise<void> {
+    // Re-import every published view wrapper and shim at a fresh timestamp.
+    const started = Date.now()
+    const ts = started
+    const views = listPublishedViews()
+    const shims = listPublishedShims()
+    consumeLastChangedShim()
+    const urls = [
+      ...views.map(
+        (entry) => `${routePrefix}${viewWrapperRouteSegment}${entry}?t=${ts}`,
+      ),
+      ...shims.map((shim) => `${routePrefix}${shim}?t=${ts}`),
+    ]
+    await Promise.all(urls.map((url) => this.importModule(url)))
+
+    // Reload the document if a shared-package shim published a new instance.
+    const changedShim = consumeLastChangedShim()
+    if (changedShim) {
+      this.invalidate(`shared package shim changed: ${changedShim}`)
+      return
+    }
+
+    // Report the in-document graph resync at rung F3.
+    this.recordAndReport(
+      ReloadEvent.create({
+        rung: ReloadRung.F3,
+        cause,
+        replaced: [...views, ...shims],
+        durationMs: BigInt(Math.max(0, Date.now() - started)),
+        sequence: this.sequence,
+        sessionId: this.session?.id,
+      }),
+    )
   }
 
   /** deliverToHandlers forwards one payload and emits immediately when no observer is active. */

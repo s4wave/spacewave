@@ -296,10 +296,21 @@ export class DevelopmentEnvironment {
         }
 
         // A shim has a default export even when its source has none. Reading
-        // the namespace keeps that case from failing to link.
+        // the namespace keeps that case from failing to link, and publishing it
+        // lets graph resync detect when prebuilt code holds a stale instance.
         if (!id.startsWith(sourceWebPkgShim)) return null
-        const specifier = JSON.stringify(id.slice(sourceWebPkgShim.length))
-        return `import * as source from ${specifier}\nexport * from ${specifier}\nexport default source.default\n`
+        const rawSpecifier = id.slice(sourceWebPkgShim.length)
+        const specifier = JSON.stringify(rawSpecifier)
+        const servedPath = JSON.stringify(
+          sourceWebPkgRoute + rawSpecifier + '.mjs',
+        )
+        return (
+          `import * as source from ${specifier}\n` +
+          `import { publishShim } from '@aptre/bldr'\n` +
+          `publishShim(${servedPath}, source)\n` +
+          `export * from ${specifier}\n` +
+          `export default source.default\n`
+        )
       },
       transform(code, id) {
         if (id.split('?')[0].endsWith('/vite/dist/client/client.mjs')) {
