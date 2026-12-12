@@ -116,7 +116,9 @@ func (c *rekeyCloud) has(pid peer.ID) bool {
 // signs in, and that a refused or switched-off re-key never leaves the account
 // without a key the credentials derive.
 func TestRekeyLegacyPassword(t *testing.T) {
+	// Each case builds a cloud whose account stores the given keys.
 	newCloud := func(t *testing.T, keys ...peer.ID) (*rekeyCloud, *Provider) {
+		// Serve the account's keys to a provider that talks to this cloud.
 		c := &rekeyCloud{keys: map[string]bool{}}
 		for _, k := range keys {
 			c.keys[k.String()] = true
@@ -143,9 +145,11 @@ func TestRekeyLegacyPassword(t *testing.T) {
 
 		// The first login signs in through the legacy key, which the session
 		// mount unlocks, and re-keys.
-		got, legacy, err := LoginWithPasswordKey(username, password, currentPriv, c.login)
-		if err != nil || got != legacyPID || legacy == nil {
-			t.Fatalf("legacy login: %v %v %v", got, legacy != nil, err)
+		var retries int
+		onRetry := func() { retries++ }
+		got, legacy, err := LoginWithPasswordKey(t.Context(), username, password, currentPriv, onRetry, c.login)
+		if err != nil || got != legacyPID || legacy == nil || retries != 1 {
+			t.Fatalf("legacy login: %v %v %v retries %d", got, legacy != nil, err, retries)
 		}
 		ref := p.RetainEntityKeyBootstrap("acct", legacy, legacyPID)
 		defer ref.Release()
@@ -168,9 +172,9 @@ func TestRekeyLegacyPassword(t *testing.T) {
 
 		// The next login uses the current key and leaves the account alone.
 		requests := c.requests
-		got, legacy, err = LoginWithPasswordKey(username, password, currentPriv, c.login)
-		if err != nil || got != currentPID || legacy != nil {
-			t.Fatalf("current login: %v %v %v", got, legacy != nil, err)
+		got, legacy, err = LoginWithPasswordKey(t.Context(), username, password, currentPriv, onRetry, c.login)
+		if err != nil || got != currentPID || legacy != nil || retries != 1 {
+			t.Fatalf("current login: %v %v %v retries %d", got, legacy != nil, err, retries)
 		}
 		p.RekeyLegacyPassword(t.Context(), "acct", legacy, currentPriv)
 		if c.requests != requests {

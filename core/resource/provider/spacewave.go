@@ -108,6 +108,43 @@ func (s *SpacewaveProviderResource) LoginAccount(
 	ctx context.Context,
 	req *s4wave_provider_spacewave.LoginAccountRequest,
 ) (*s4wave_provider_spacewave.LoginAccountResponse, error) {
+	return s.loginAccount(ctx, req, func(s4wave_provider_spacewave.LoginAccountPhase) {})
+}
+
+// LoginAccountWithProgress is LoginAccount sending each phase of the login as
+// it starts, then the response. A client that stops reading cancels the
+// stream's context, which stops the key derivation and the cloud requests.
+func (s *SpacewaveProviderResource) LoginAccountWithProgress(
+	req *s4wave_provider_spacewave.LoginAccountRequest,
+	strm s4wave_provider_spacewave.SRPCSpacewaveProviderResourceService_LoginAccountWithProgressStream,
+) error {
+	// Log in, sending each phase the login enters. A phase the stream fails
+	// to send is dropped: the stream's context then ends the login.
+	resp, err := s.loginAccount(strm.Context(), req, func(phase s4wave_provider_spacewave.LoginAccountPhase) {
+		_ = strm.Send(&s4wave_provider_spacewave.LoginAccountProgress{
+			Body: &s4wave_provider_spacewave.LoginAccountProgress_Phase{Phase: phase},
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	// End the stream with the outcome.
+	return strm.Send(&s4wave_provider_spacewave.LoginAccountProgress{
+		Body: &s4wave_provider_spacewave.LoginAccountProgress_Response{Response: resp},
+	})
+}
+
+// loginAccount logs in to an existing account for LoginAccount and
+// LoginAccountWithProgress. It calls report on entering each phase, in the
+// order of the LoginAccountPhase enum: DERIVING_KEY, REGISTERING_SESSION,
+// LEGACY_RETRY when the cloud rejects the current key and the credentials
+// have a legacy one, and LOADING_ACCOUNT once the cloud accepts a key.
+func (s *SpacewaveProviderResource) loginAccount(
+	ctx context.Context,
+	req *s4wave_provider_spacewave.LoginAccountRequest,
+	report func(phase s4wave_provider_spacewave.LoginAccountPhase),
+) (*s4wave_provider_spacewave.LoginAccountResponse, error) {
 	// Require the entity ID for cloud account login.
 	entityID := req.GetEntityId()
 	if entityID == "" {
@@ -123,8 +160,9 @@ func (s *SpacewaveProviderResource) LoginAccount(
 		if password == "" {
 			return nil, errors.New("password is required")
 		}
+		report(s4wave_provider_spacewave.LoginAccountPhase_LoginAccountPhase_DERIVING_KEY)
 		var err error
-		_, privKey, err = auth_method_password.BuildParametersWithUsernamePassword(entityID, []byte(password))
+		_, privKey, err = auth_method_password.BuildParametersWithUsernamePasswordContext(ctx, entityID, []byte(password))
 		if err != nil {
 			return nil, errors.Wrap(err, "derive entity keypair")
 		}
@@ -143,8 +181,12 @@ func (s *SpacewaveProviderResource) LoginAccount(
 	}
 	defer sessionCtrlRef.Release()
 
-	// Log in with the entity key and translate cloud credential failures.
+	// Register a session with a key, reporting when the cloud accepts it and
+	// the account starts to load.
 	password := []byte(req.GetPassword().GetPassword())
+	onVerified := func() {
+		report(s4wave_provider_spacewave.LoginAccountPhase_LoginAccountPhase_LOADING_ACCOUNT)
+	}
 	login := func(key crypto.PrivKey, peerID peer.ID) (*session.SessionListEntry, error) {
 		entityCli := provider_spacewave.NewEntityClientDirect(
 			s.provider.GetHTTPClient(),
@@ -153,9 +195,16 @@ func (s *SpacewaveProviderResource) LoginAccount(
 			key,
 			peerID,
 		)
-		return s.provider.LoginExistingAccount(ctx, entityCli, key, peerID, entityID, turnstileToken, sessionCtrl)
+		return s.provider.LoginExistingAccountObserved(ctx, entityCli, key, peerID, entityID, turnstileToken, sessionCtrl, onVerified)
 	}
-	listEntry, legacyPriv, loginErr := provider_spacewave.LoginWithPasswordKey(entityID, password, privKey, login)
+
+	// Log in with the entity key, then with the legacy key when the cloud
+	// rejects it, and translate cloud credential failures.
+	report(s4wave_provider_spacewave.LoginAccountPhase_LoginAccountPhase_REGISTERING_SESSION)
+	onLegacyRetry := func() {
+		report(s4wave_provider_spacewave.LoginAccountPhase_LoginAccountPhase_LEGACY_RETRY)
+	}
+	listEntry, legacyPriv, loginErr := provider_spacewave.LoginWithPasswordKey(ctx, entityID, password, privKey, onLegacyRetry, login)
 	if loginErr != nil {
 		if errors.Is(loginErr, provider_spacewave.ErrUnknownEntity) {
 			return &s4wave_provider_spacewave.LoginAccountResponse{
@@ -832,7 +881,7 @@ func (s *SpacewaveProviderResource) RecoverExecute(
 	}
 
 	// Derive the replacement entity key from the recovery password.
-	params, privKey, err := auth_method_password.BuildParametersWithUsernamePassword(username, []byte(newPassword))
+	params, privKey, err := auth_method_password.BuildParametersWithUsernamePasswordContext(ctx, username, []byte(newPassword))
 	if err != nil {
 		return nil, errors.Wrap(err, "derive entity keypair")
 	}
@@ -1064,7 +1113,7 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(
 		if entityID == "" {
 			return nil, errors.New("entity_id is required for password credential")
 		}
-		_, entityPriv, err = auth_method_password.BuildParametersWithUsernamePassword(entityID, []byte(password))
+		_, entityPriv, err = auth_method_password.BuildParametersWithUsernamePasswordContext(ctx, entityID, []byte(password))
 		if err != nil {
 			return nil, errors.Wrap(err, "derive entity keypair")
 		}
@@ -1086,7 +1135,7 @@ func (s *SpacewaveProviderResource) ReauthenticateSession(
 
 	// Verify credentials with the cloud by registering a probe session.
 	password := []byte(req.GetPassword().GetPassword())
-	_, legacyPriv, err := provider_spacewave.LoginWithPasswordKey(entityID, password, entityPriv, func(key crypto.PrivKey, peerID peer.ID) (struct{}, error) {
+	_, legacyPriv, err := provider_spacewave.LoginWithPasswordKey(ctx, entityID, password, entityPriv, nil, func(key crypto.PrivKey, peerID peer.ID) (struct{}, error) {
 		entityCli := provider_spacewave.NewEntityClientDirect(
 			s.provider.GetHTTPClient(),
 			s.provider.GetEndpoint(),

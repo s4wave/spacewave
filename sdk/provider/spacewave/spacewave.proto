@@ -28,6 +28,9 @@ service SpacewaveProviderResourceService {
   rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
   // LoginAccount logs in to an existing Spacewave account with the supplied credential.
   rpc LoginAccount(LoginAccountRequest) returns (LoginAccountResponse);
+  // LoginAccountWithProgress is LoginAccount reporting each phase of the login
+  // as it starts. The stream ends with the message that carries the response.
+  rpc LoginAccountWithProgress(LoginAccountRequest) returns (stream LoginAccountProgress);
   // LoginOrCreateAccount logs in or creates an account with username and password.
   rpc LoginOrCreateAccount(LoginOrCreateAccountRequest) returns (LoginOrCreateAccountResponse);
   // LoginWithEntityKey logs in using a provider-owned entity private key PEM.
@@ -139,6 +142,36 @@ message LoginAccountResponse {
     // ErrorCode is set when login failed with a known error.
     // Values: "wrong_password", "key_not_recognized", "passkey_not_recognized".
     string error_code = 3;
+  }
+}
+
+// LoginAccountPhase is a phase of a running LoginAccount.
+enum LoginAccountPhase {
+  // LoginAccountPhase_UNKNOWN is unknown.
+  LoginAccountPhase_UNKNOWN = 0;
+  // LoginAccountPhase_DERIVING_KEY derives the entity key from the credential
+  // on this device.
+  LoginAccountPhase_DERIVING_KEY = 1;
+  // LoginAccountPhase_REGISTERING_SESSION asks the cloud to accept the entity
+  // key for the account.
+  LoginAccountPhase_REGISTERING_SESSION = 2;
+  // LoginAccountPhase_LEGACY_RETRY derives the key earlier browser builds
+  // derived from the same credentials and asks the cloud again with it.
+  LoginAccountPhase_LEGACY_RETRY = 3;
+  // LoginAccountPhase_LOADING_ACCOUNT opens the account's session after the
+  // cloud accepted the key.
+  LoginAccountPhase_LOADING_ACCOUNT = 4;
+}
+
+// LoginAccountProgress is one message of a LoginAccountWithProgress stream.
+message LoginAccountProgress {
+  // Body is a phase the login entered or its outcome.
+  oneof body {
+    // Phase is the phase the login just entered. Phases arrive in enum order
+    // and LEGACY_RETRY is skipped by a login that needs no retry.
+    LoginAccountPhase phase = 1;
+    // Response is the login outcome, sent last.
+    LoginAccountResponse response = 2;
   }
 }
 

@@ -27,6 +27,7 @@ export const goscriptShards: Record<string, readonly string[]> = {
     './net/link/solicit',
     './core/space/http/download',
     './core/space/world/blocktype',
+    './auth/method/password',
   ],
 }
 
@@ -45,7 +46,8 @@ interface PackageResult {
 // the scratch beside a link to the checkout's node_modules, which its tsconfig
 // and the emitted code resolve by walking up. goscript writes its runtime
 // module shims to the work directory's own node_modules, so they never reach
-// the checkout.
+// the checkout. The checkout's gs directory supplies the same package
+// overrides a browser build compiles with.
 function testPackage(pkg: string): PackageResult {
   const scratch = mkdtempSync(join(tmpdir(), 'goscript-test-'))
   const workDir = join(scratch, 'work')
@@ -67,6 +69,8 @@ function testPackage(pkg: string): PackageResult {
       '1',
       '--tags',
       'skip_e2e,purego,goscript',
+      '--gs-path',
+      join(root, 'gs'),
       pkg,
     ]
     const result = spawnSync('go', args, {

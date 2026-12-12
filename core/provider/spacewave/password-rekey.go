@@ -34,10 +34,16 @@ var legacyPasswordRekeyOff = os.Getenv(LegacyPasswordRekeyEnv) == "off"
 // that logged in, for the caller to pass to RekeyLegacyPassword with the
 // account ID, and nil otherwise. The cloud accepts only a key the account
 // stores. Never use it to create an account or add a keypair.
+//
+// onLegacyRetry, when set, runs once before the legacy key is derived, so a
+// caller can report that the login entered its retry. Deriving the legacy key
+// costs as much as deriving privKey did, and stops when ctx is canceled.
 func LoginWithPasswordKey[T any](
+	ctx context.Context,
 	username string,
 	password []byte,
 	privKey crypto.PrivKey,
+	onLegacyRetry func(),
 	login func(privKey crypto.PrivKey, peerID peer.ID) (T, error),
 ) (T, crypto.PrivKey, error) {
 	// Log in with the current key.
@@ -51,13 +57,19 @@ func LoginWithPasswordKey[T any](
 		return res, nil, err
 	}
 
-	// Retry with the legacy key when the credentials have one.
-	legacyPriv, ok, lerr := auth_method_password.LegacyKeyWithUsernamePassword(username, password)
+	// Credentials the legacy builds hashed like the current ones have no
+	// second key to try.
+	if !auth_method_password.HasLegacyKey(username, password) {
+		return res, nil, err
+	}
+	if onLegacyRetry != nil {
+		onLegacyRetry()
+	}
+
+	// Retry with the legacy key.
+	legacyPriv, _, lerr := auth_method_password.LegacyKeyWithUsernamePasswordContext(ctx, username, password)
 	if lerr != nil {
 		return zero, nil, errors.Wrap(lerr, "derive legacy entity keypair")
-	}
-	if !ok {
-		return res, nil, err
 	}
 	legacyPeerID, lerr := peer.IDFromPrivateKey(legacyPriv)
 	if lerr != nil {

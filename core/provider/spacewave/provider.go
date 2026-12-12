@@ -268,7 +268,7 @@ func (p *Provider) CreateSpacewaveAccountAndSession(
 	sessionCtrl session.SessionController,
 ) (*session.SessionListEntry, error) {
 	// Derive the entity keypair and auth parameters from the password.
-	params, privKey, err := auth_method_password.BuildParametersWithUsernamePassword(username, password)
+	params, privKey, err := auth_method_password.BuildParametersWithUsernamePasswordContext(ctx, username, password)
 	if err != nil {
 		return nil, errors.Wrap(err, "derive entity keypair")
 	}
@@ -370,7 +370,7 @@ func (p *Provider) LoginOrCreateAccount(
 	sessionCtrl session.SessionController,
 ) (*session.SessionListEntry, bool, error) {
 	// Derive the entity keypair and auth parameters from the password.
-	params, privKey, err := auth_method_password.BuildParametersWithUsernamePassword(username, password)
+	params, privKey, err := auth_method_password.BuildParametersWithUsernamePasswordContext(ctx, username, password)
 	if err != nil {
 		return nil, false, errors.Wrap(err, "derive entity keypair")
 	}
@@ -408,7 +408,7 @@ func (p *Provider) LoginOrCreateAccount(
 			keyCli := NewEntityClientDirect(p.httpCli, p.endpoint, p.signingEnvPfx, key, keyPeerID)
 			return p.LoginExistingAccount(ctx, keyCli, key, keyPeerID, username, "", sessionCtrl)
 		}
-		sessEntry, legacyPriv, sessErr := LoginWithPasswordKey(username, password, privKey, login)
+		sessEntry, legacyPriv, sessErr := LoginWithPasswordKey(ctx, username, password, privKey, nil, login)
 		if sessErr != nil {
 			return nil, false, sessErr
 		}
@@ -439,6 +439,23 @@ func (p *Provider) LoginExistingAccount(
 	turnstileToken string,
 	sessionCtrl session.SessionController,
 ) (*session.SessionListEntry, error) {
+	return p.LoginExistingAccountObserved(ctx, entityCli, privKey, peerID, entityID, turnstileToken, sessionCtrl, nil)
+}
+
+// LoginExistingAccountObserved is LoginExistingAccount for a caller that
+// reports the login's progress. onVerified, when set, runs once after the
+// cloud accepts the entity key and before the account's session is found or
+// mounted. It does not run when the cloud rejects the key.
+func (p *Provider) LoginExistingAccountObserved(
+	ctx context.Context,
+	entityCli *EntityClient,
+	privKey crypto.PrivKey,
+	peerID peer.ID,
+	entityID string,
+	turnstileToken string,
+	sessionCtrl session.SessionController,
+	onVerified func(),
+) (*session.SessionListEntry, error) {
 	// Register a probe session to verify the entity key and get the accountID.
 	// The session tracker will register its own real session separately.
 	resp, err := entityCli.RegisterSessionDirectWithResponse(ctx, peerID.String(), "probe", entityID, turnstileToken)
@@ -450,6 +467,9 @@ func (p *Provider) LoginExistingAccount(
 	accountID := resp.GetAccountId()
 	if accountID == "" {
 		return nil, errors.New("server response missing account_id")
+	}
+	if onVerified != nil {
+		onVerified()
 	}
 
 	// Use entity ID from the cloud response if the caller didn't provide one

@@ -18,6 +18,58 @@ import (
 	sobject "github.com/s4wave/spacewave/core/sobject"
 )
 
+// LoginAccountPhase is a phase of a running LoginAccount.
+type LoginAccountPhase int32
+
+const (
+	// LoginAccountPhase_UNKNOWN is unknown.
+	LoginAccountPhase_LoginAccountPhase_UNKNOWN LoginAccountPhase = 0
+	// LoginAccountPhase_DERIVING_KEY derives the entity key from the credential
+	// on this device.
+	LoginAccountPhase_LoginAccountPhase_DERIVING_KEY LoginAccountPhase = 1
+	// LoginAccountPhase_REGISTERING_SESSION asks the cloud to accept the entity
+	// key for the account.
+	LoginAccountPhase_LoginAccountPhase_REGISTERING_SESSION LoginAccountPhase = 2
+	// LoginAccountPhase_LEGACY_RETRY derives the key earlier browser builds
+	// derived from the same credentials and asks the cloud again with it.
+	LoginAccountPhase_LoginAccountPhase_LEGACY_RETRY LoginAccountPhase = 3
+	// LoginAccountPhase_LOADING_ACCOUNT opens the account's session after the
+	// cloud accepted the key.
+	LoginAccountPhase_LoginAccountPhase_LOADING_ACCOUNT LoginAccountPhase = 4
+)
+
+// Enum value maps for LoginAccountPhase.
+var (
+	LoginAccountPhase_name = map[int32]string{
+		0: "LoginAccountPhase_UNKNOWN",
+		1: "LoginAccountPhase_DERIVING_KEY",
+		2: "LoginAccountPhase_REGISTERING_SESSION",
+		3: "LoginAccountPhase_LEGACY_RETRY",
+		4: "LoginAccountPhase_LOADING_ACCOUNT",
+	}
+	LoginAccountPhase_value = map[string]int32{
+		"LoginAccountPhase_UNKNOWN":             0,
+		"LoginAccountPhase_DERIVING_KEY":        1,
+		"LoginAccountPhase_REGISTERING_SESSION": 2,
+		"LoginAccountPhase_LEGACY_RETRY":        3,
+		"LoginAccountPhase_LOADING_ACCOUNT":     4,
+	}
+)
+
+func (x LoginAccountPhase) Enum() *LoginAccountPhase {
+	p := new(LoginAccountPhase)
+	*p = x
+	return p
+}
+
+func (x LoginAccountPhase) String() string {
+	name, valid := LoginAccountPhase_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // PasskeyPrfWrapAlgorithm identifies the passkey PRF wrapping algorithm.
 type PasskeyPrfWrapAlgorithm int32
 
@@ -822,6 +874,63 @@ func (*LoginAccountResponse_Session) isLoginAccountResponse_Result() {}
 func (*LoginAccountResponse_IsNewAccount) isLoginAccountResponse_Result() {}
 
 func (*LoginAccountResponse_ErrorCode) isLoginAccountResponse_Result() {}
+
+// LoginAccountProgress is one message of a LoginAccountWithProgress stream.
+type LoginAccountProgress struct {
+	unknownFields []byte
+	// Body is a phase the login entered or its outcome.
+	//
+	// Types that are assignable to Body:
+	//	*LoginAccountProgress_Phase
+	//	*LoginAccountProgress_Response
+	Body isLoginAccountProgress_Body `protobuf_oneof:"body"`
+}
+
+func (x *LoginAccountProgress) Reset() {
+	*x = LoginAccountProgress{}
+}
+
+func (*LoginAccountProgress) ProtoMessage() {}
+
+func (m *LoginAccountProgress) GetBody() isLoginAccountProgress_Body {
+	if m != nil {
+		return m.Body
+	}
+	return nil
+}
+
+func (x *LoginAccountProgress) GetPhase() LoginAccountPhase {
+	if x, ok := x.GetBody().(*LoginAccountProgress_Phase); ok {
+		return x.Phase
+	}
+	return LoginAccountPhase_LoginAccountPhase_UNKNOWN
+}
+
+func (x *LoginAccountProgress) GetResponse() *LoginAccountResponse {
+	if x, ok := x.GetBody().(*LoginAccountProgress_Response); ok {
+		return x.Response
+	}
+	return nil
+}
+
+type isLoginAccountProgress_Body interface {
+	isLoginAccountProgress_Body()
+}
+
+type LoginAccountProgress_Phase struct {
+	// Phase is the phase the login just entered. Phases arrive in enum order
+	// and LEGACY_RETRY is skipped by a login that needs no retry.
+	Phase LoginAccountPhase `protobuf:"varint,1,opt,name=phase,proto3,oneof"`
+}
+
+type LoginAccountProgress_Response struct {
+	// Response is the login outcome, sent last.
+	Response *LoginAccountResponse `protobuf:"bytes,2,opt,name=response,proto3,oneof"`
+}
+
+func (*LoginAccountProgress_Phase) isLoginAccountProgress_Body() {}
+
+func (*LoginAccountProgress_Response) isLoginAccountProgress_Body() {}
 
 // LoginOrCreateAccountRequest logs in or creates an account on the spacewave provider.
 type LoginOrCreateAccountRequest struct {
@@ -8798,6 +8907,52 @@ func (m *LoginAccountResponse_ErrorCode) CloneOneofVT() isLoginAccountResponse_R
 	return m.CloneVT()
 }
 
+func (m *LoginAccountProgress) CloneVT() *LoginAccountProgress {
+	if m == nil {
+		return (*LoginAccountProgress)(nil)
+	}
+	r := new(LoginAccountProgress)
+	if m.Body != nil {
+		r.Body = m.Body.(interface {
+			CloneOneofVT() isLoginAccountProgress_Body
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *LoginAccountProgress) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *LoginAccountProgress_Phase) CloneVT() *LoginAccountProgress_Phase {
+	if m == nil {
+		return (*LoginAccountProgress_Phase)(nil)
+	}
+	r := new(LoginAccountProgress_Phase)
+	r.Phase = m.Phase
+	return r
+}
+
+func (m *LoginAccountProgress_Phase) CloneOneofVT() isLoginAccountProgress_Body {
+	return m.CloneVT()
+}
+
+func (m *LoginAccountProgress_Response) CloneVT() *LoginAccountProgress_Response {
+	if m == nil {
+		return (*LoginAccountProgress_Response)(nil)
+	}
+	r := new(LoginAccountProgress_Response)
+	r.Response = protobuf_go_lite.CloneVTValue(m.Response)
+	return r
+}
+
+func (m *LoginAccountProgress_Response) CloneOneofVT() isLoginAccountProgress_Body {
+	return m.CloneVT()
+}
+
 func (m *LoginOrCreateAccountRequest) CloneVT() *LoginOrCreateAccountRequest {
 	if m == nil {
 		return (*LoginOrCreateAccountRequest)(nil)
@@ -13302,6 +13457,69 @@ func (this *LoginAccountResponse_ErrorCode) EqualVT(thatIface isLoginAccountResp
 		return false
 	}
 	if this.ErrorCode != that.ErrorCode {
+		return false
+	}
+	return true
+}
+
+func (this *LoginAccountProgress) EqualVT(that *LoginAccountProgress) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Body == nil && that.Body != nil {
+		return false
+	} else if this.Body != nil {
+		if that.Body == nil {
+			return false
+		}
+		if !this.Body.(interface {
+			EqualVT(isLoginAccountProgress_Body) bool
+		}).EqualVT(that.Body) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *LoginAccountProgress) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*LoginAccountProgress)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *LoginAccountProgress_Phase) EqualVT(thatIface isLoginAccountProgress_Body) bool {
+	that, ok := thatIface.(*LoginAccountProgress_Phase)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if this.Phase != that.Phase {
+		return false
+	}
+	return true
+}
+
+func (this *LoginAccountProgress_Response) EqualVT(thatIface isLoginAccountProgress_Body) bool {
+	that, ok := thatIface.(*LoginAccountProgress_Response)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Response, that.Response, func() *LoginAccountResponse { return &LoginAccountResponse{} }) {
 		return false
 	}
 	return true
@@ -19098,6 +19316,46 @@ func (this *SpaceLinkCallback) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+// MarshalProtoJSON marshals the LoginAccountPhase to JSON.
+func (x LoginAccountPhase) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), LoginAccountPhase_name)
+}
+
+// MarshalText marshals the LoginAccountPhase to text.
+func (x LoginAccountPhase) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), LoginAccountPhase_name)), nil
+}
+
+// MarshalJSON marshals the LoginAccountPhase to JSON.
+func (x LoginAccountPhase) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the LoginAccountPhase from JSON.
+func (x *LoginAccountPhase) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(LoginAccountPhase_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read LoginAccountPhase enum: %v", err)
+		return
+	}
+	*x = LoginAccountPhase(v)
+}
+
+// UnmarshalText unmarshals the LoginAccountPhase from text.
+func (x *LoginAccountPhase) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), LoginAccountPhase_value)
+	if err != nil {
+		return err
+	}
+	*x = LoginAccountPhase(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the LoginAccountPhase from JSON.
+func (x *LoginAccountPhase) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the PasskeyPrfWrapAlgorithm to JSON.
 func (x PasskeyPrfWrapAlgorithm) MarshalProtoJSON(s *json.MarshalState) {
 	s.WriteEnum(int32(x), PasskeyPrfWrapAlgorithm_name)
@@ -19922,6 +20180,66 @@ func (x *LoginAccountResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the LoginAccountResponse from JSON.
 func (x *LoginAccountResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the LoginAccountProgress message to JSON.
+func (x *LoginAccountProgress) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Body != nil {
+		switch ov := x.Body.(type) {
+		case *LoginAccountProgress_Phase:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("phase")
+			ov.Phase.MarshalProtoJSON(s)
+		case *LoginAccountProgress_Response:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("response")
+			ov.Response.MarshalProtoJSON(s.WithField("response"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the LoginAccountProgress to JSON.
+func (x *LoginAccountProgress) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the LoginAccountProgress message from JSON.
+func (x *LoginAccountProgress) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "phase":
+			s.AddField("phase")
+			ov := &LoginAccountProgress_Phase{}
+			x.Body = ov
+			ov.Phase.UnmarshalProtoJSON(s)
+		case "response":
+			ov := &LoginAccountProgress_Response{}
+			x.Body = ov
+			if s.ReadNil() {
+				ov.Response = nil
+				return
+			}
+			ov.Response = &LoginAccountResponse{}
+			ov.Response.UnmarshalProtoJSON(s.WithField("response", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the LoginAccountProgress from JSON.
+func (x *LoginAccountProgress) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -33151,6 +33469,84 @@ func (m *LoginAccountResponse_ErrorCode) MarshalToSizedBufferVT(dAtA []byte) (in
 	return len(dAtA) - i, nil
 }
 
+func (m *LoginAccountProgress) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *LoginAccountProgress) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LoginAccountProgress) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.Body.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *LoginAccountProgress_Phase) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LoginAccountProgress_Phase) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Phase))
+	i--
+	dAtA[i] = 0x8
+	return len(dAtA) - i, nil
+}
+
+func (m *LoginAccountProgress_Response) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *LoginAccountProgress_Response) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Response != nil {
+		size, err := m.Response.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *LoginOrCreateAccountRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -44126,6 +44522,44 @@ func (m *LoginAccountResponse_ErrorCode) SizeVT() (n int) {
 	return n
 }
 
+func (m *LoginAccountProgress) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.Body.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *LoginAccountProgress_Phase) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintValue(1, m.Phase)
+	return n
+}
+
+func (m *LoginAccountProgress_Response) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Response != nil {
+		l = m.Response.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
 func (m *LoginOrCreateAccountRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -47300,6 +47734,10 @@ func (m *SpaceLinkCallback) SizeVT() (n int) {
 	return n
 }
 
+func (x LoginAccountPhase) MarshalProtoText() string {
+	return x.String()
+}
+
 func (x PasskeyPrfWrapAlgorithm) MarshalProtoText() string {
 	return x.String()
 }
@@ -47521,6 +47959,31 @@ func (x *LoginAccountResponse) MarshalProtoText() string {
 }
 
 func (x *LoginAccountResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *LoginAccountProgress) MarshalProtoText() string {
+	if x == nil {
+		return "LoginAccountProgress {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "LoginAccountProgress")
+	switch body := x.Body.(type) {
+	case *LoginAccountProgress_Phase:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "phase")
+		protobuf_go_lite.TextWriteStringer(&sb, LoginAccountPhase(body.Phase))
+	case *LoginAccountProgress_Response:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "response")
+		if body.Response == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &LoginAccountResponse{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Response)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *LoginAccountProgress) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -53460,6 +53923,81 @@ func (m *LoginAccountResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Result = &LoginAccountResponse_ErrorCode{ErrorCode: v}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *LoginAccountProgress) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: LoginAccountProgress: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: LoginAccountProgress: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Phase", wireType)
+			}
+			var v LoginAccountPhase
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			v = LoginAccountPhase(_v)
+			if err != nil {
+				return err
+			}
+			m.Body = &LoginAccountProgress_Phase{Phase: v}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Response", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Body.(*LoginAccountProgress_Response); ok {
+				if err := oneof.Response.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &LoginAccountResponse{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Body = &LoginAccountProgress_Response{Response: v}
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

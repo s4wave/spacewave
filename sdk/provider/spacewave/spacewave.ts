@@ -5,6 +5,7 @@ import {
   SpacewaveProviderResourceServiceClient,
 } from './spacewave_srpc.pb.js'
 import type {
+  LoginAccountPhase,
   CloudProviderConfig,
   ConfirmDesktopPasskeyRequest,
   ConfirmDesktopPasskeyResponse,
@@ -85,6 +86,24 @@ export class SpacewaveProvider extends Provider {
     abortSignal?: AbortSignal,
   ): Promise<LoginAccountResponse> {
     return await this.swService.LoginAccount(request, abortSignal)
+  }
+
+  // loginAccountWithProgress is loginAccount calling onPhase as the login
+  // enters each phase, in the order of the LoginAccountPhase enum.
+  public async loginAccountWithProgress(
+    request: LoginAccountRequest,
+    onPhase: (phase: LoginAccountPhase) => void,
+    abortSignal?: AbortSignal,
+  ): Promise<LoginAccountResponse> {
+    const stream = this.swService.LoginAccountWithProgress(request, abortSignal)
+    for await (const msg of stream) {
+      if (msg.body?.case === 'phase') {
+        onPhase(msg.body.value)
+      } else if (msg.body?.case === 'response') {
+        return msg.body.value
+      }
+    }
+    throw new Error('login ended without a response')
   }
 
   // loginOrCreateAccount logs in or creates an account on the spacewave provider.

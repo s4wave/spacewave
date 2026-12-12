@@ -10,6 +10,14 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class LoginAccountPhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    LoginAccountPhase_UNKNOWN: _ClassVar[LoginAccountPhase]
+    LoginAccountPhase_DERIVING_KEY: _ClassVar[LoginAccountPhase]
+    LoginAccountPhase_REGISTERING_SESSION: _ClassVar[LoginAccountPhase]
+    LoginAccountPhase_LEGACY_RETRY: _ClassVar[LoginAccountPhase]
+    LoginAccountPhase_LOADING_ACCOUNT: _ClassVar[LoginAccountPhase]
+
 class PasskeyPrfWrapAlgorithm(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     PASSKEY_PRF_WRAP_ALGORITHM_UNSPECIFIED: _ClassVar[PasskeyPrfWrapAlgorithm]
@@ -86,6 +94,11 @@ class SpaceLinkCallbackStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper)
     SpaceLinkCallbackStatus_DENIED: _ClassVar[SpaceLinkCallbackStatus]
     SpaceLinkCallbackStatus_EXPIRED: _ClassVar[SpaceLinkCallbackStatus]
     SpaceLinkCallbackStatus_ERROR: _ClassVar[SpaceLinkCallbackStatus]
+LoginAccountPhase_UNKNOWN: LoginAccountPhase
+LoginAccountPhase_DERIVING_KEY: LoginAccountPhase
+LoginAccountPhase_REGISTERING_SESSION: LoginAccountPhase
+LoginAccountPhase_LEGACY_RETRY: LoginAccountPhase
+LoginAccountPhase_LOADING_ACCOUNT: LoginAccountPhase
 PASSKEY_PRF_WRAP_ALGORITHM_UNSPECIFIED: PasskeyPrfWrapAlgorithm
 PASSKEY_PRF_WRAP_ALGORITHM_AES_256_GCM_V1: PasskeyPrfWrapAlgorithm
 BillingStatus_UNKNOWN: BillingStatus
@@ -195,6 +208,14 @@ class LoginAccountResponse(_message.Message):
     is_new_account: bool
     error_code: str
     def __init__(self, session: _Optional[_Union[_session_pb2.SessionListEntry, _Mapping]] = ..., is_new_account: _Optional[bool] = ..., error_code: _Optional[str] = ...) -> None: ...
+
+class LoginAccountProgress(_message.Message):
+    __slots__ = ("phase", "response")
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    RESPONSE_FIELD_NUMBER: _ClassVar[int]
+    phase: LoginAccountPhase
+    response: LoginAccountResponse
+    def __init__(self, phase: _Optional[_Union[LoginAccountPhase, str]] = ..., response: _Optional[_Union[LoginAccountResponse, _Mapping]] = ...) -> None: ...
 
 class LoginOrCreateAccountRequest(_message.Message):
     __slots__ = ("username", "password")

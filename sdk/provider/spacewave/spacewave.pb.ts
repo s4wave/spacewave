@@ -25,6 +25,53 @@ import {
 } from '../../../core/sobject/sobject.pb.js'
 
 /**
+ * LoginAccountPhase is a phase of a running LoginAccount.
+ *
+ * @generated from enum s4wave.provider.spacewave.LoginAccountPhase
+ */
+export enum LoginAccountPhase {
+  /**
+   * LoginAccountPhase_UNKNOWN is unknown.
+   */
+  LoginAccountPhase_UNKNOWN = 0,
+
+  /**
+   * LoginAccountPhase_DERIVING_KEY derives the entity key from the credential
+   * on this device.
+   */
+  LoginAccountPhase_DERIVING_KEY = 1,
+
+  /**
+   * LoginAccountPhase_REGISTERING_SESSION asks the cloud to accept the entity
+   * key for the account.
+   */
+  LoginAccountPhase_REGISTERING_SESSION = 2,
+
+  /**
+   * LoginAccountPhase_LEGACY_RETRY derives the key earlier browser builds
+   * derived from the same credentials and asks the cloud again with it.
+   */
+  LoginAccountPhase_LEGACY_RETRY = 3,
+
+  /**
+   * LoginAccountPhase_LOADING_ACCOUNT opens the account's session after the
+   * cloud accepted the key.
+   */
+  LoginAccountPhase_LOADING_ACCOUNT = 4,
+}
+
+export const LoginAccountPhase_Enum = /* @__PURE__ */ createEnumType(
+  's4wave.provider.spacewave.LoginAccountPhase',
+  [
+    [0, 'LoginAccountPhase_UNKNOWN'],
+    [1, 'LoginAccountPhase_DERIVING_KEY'],
+    [2, 'LoginAccountPhase_REGISTERING_SESSION'],
+    [3, 'LoginAccountPhase_LEGACY_RETRY'],
+    [4, 'LoginAccountPhase_LOADING_ACCOUNT'],
+  ],
+)
+
+/**
  * PasskeyPrfWrapAlgorithm identifies the passkey PRF wrapping algorithm.
  *
  * @generated from enum s4wave.provider.spacewave.PasskeyPrfWrapAlgorithm
@@ -608,6 +655,32 @@ export const LoginAccountResponse: MessageType<LoginAccountResponse> =
       [1, 'session', 11, 0, SessionListEntry.codec, 'result'],
       [2, 'is_new_account', 8, 0, 0, 'result'],
       [3, 'error_code', 9, 0, 0, 'result'],
+    ],
+  )
+
+/**
+ * LoginAccountProgress is one message of a LoginAccountWithProgress stream.
+ *
+ * @generated from message s4wave.provider.spacewave.LoginAccountProgress
+ */
+export interface LoginAccountProgress {
+  /**
+   * Body is a phase the login entered or its outcome.
+   *
+   * @generated from oneof s4wave.provider.spacewave.LoginAccountProgress.body
+   */
+  body?:
+    | { value?: undefined; case: undefined }
+    | { value: LoginAccountPhase; case: 'phase' }
+    | { value: LoginAccountResponse; case: 'response' }
+}
+
+export const LoginAccountProgress: MessageType<LoginAccountProgress> =
+  /* @__PURE__ */ createMessageType<LoginAccountProgress>(
+    's4wave.provider.spacewave.LoginAccountProgress',
+    () => [
+      [1, 'phase', 14, 0, LoginAccountPhase_Enum, 'body'],
+      [2, 'response', 11, 0, LoginAccountResponse.codec, 'body'],
     ],
   )
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Protocol
 
 from sdk.provider.spacewave import (
@@ -82,6 +83,13 @@ SPACEWAVEPROVIDERRESOURCESERVICE_SERVICE = ServiceDescriptor(
             _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountResponse,
             False,
             False,
+        ),
+        MethodDescriptor(
+            "LoginAccountWithProgress",
+            _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
+            _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress,
+            False,
+            True,
         ),
         MethodDescriptor(
             "LoginOrCreateAccount",
@@ -446,6 +454,28 @@ class SpacewaveProviderResourceServiceClient:
             if await call.receive() is not None:
                 raise CallProtocolError("extra unary response")
             return response
+        finally:
+            await call.aclose()
+
+    async def login_account_with_progress(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "LoginAccountWithProgress",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress()
+                response.ParseFromString(data)
+                yield response
         finally:
             await call.aclose()
 
@@ -932,6 +962,12 @@ class SpacewaveProviderResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
     ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountResponse: ...
+    def login_account_with_progress(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress
+    ]: ...
     async def login_or_create_account(
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginOrCreateAccountRequest,
@@ -1138,6 +1174,19 @@ def register_spacewave_provider_resource_service(
         await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "LoginAccount", login_account_handler)
+
+    async def login_account_with_progress_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest()
+        request.ParseFromString(first)
+        async for response in implementation.login_account_with_progress(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(
+        service, "LoginAccountWithProgress", login_account_with_progress_handler
+    )
 
     async def login_or_create_account_handler(call: Call) -> None:
         first = await call.receive()
