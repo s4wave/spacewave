@@ -2,6 +2,7 @@ package plugin_host_storage
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -162,7 +163,7 @@ func TestSelectedHostStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if vol, err := refused.GetVolume(ctx); !bldr_plugin.IsNotHostPlugin(err) || vol != nil {
+	if vol, err := refused.GetVolume(ctx); !errors.Is(err, bldr_plugin.ErrNotHostPlugin) || vol != nil {
 		t.Fatalf("plugin outside the host set: volume %v, error %v, want %v", vol, err, bldr_plugin.ErrNotHostPlugin)
 	}
 	t.Log("plugin outside the host set opening a host storage volume: refused")

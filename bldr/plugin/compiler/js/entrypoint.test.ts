@@ -1,9 +1,12 @@
 import { describe, expect, test, vi } from 'vitest'
+import { RemoteRPCError, type ErrorCode } from 'starpc'
 import { retryWithAbort } from '@aptre/bldr'
+import { ErrorCode as RpcErrorCode } from '../../../../net/rpc/errcode/errcode.pb.js'
 
 import {
   entrypointRetryOpts,
   isEntrypointLifecycleRetry,
+  isNotHostPluginError,
   loadBackendEntrypoints,
   loadWebPkgs,
   startBackendEntrypoint,
@@ -25,6 +28,17 @@ describe('plugin JS entrypoint retry logging', () => {
       ),
     ).toBe(true)
     expect(isEntrypointLifecycleRetry(new Error('different'))).toBe(false)
+  })
+
+  test('matches not-host-plugin error by starpc error code even with custom text', () => {
+    const remote = new RemoteRPCError(
+      'bldr.plugin.PluginHost',
+      'ExecController',
+      'custom refusal text',
+      RpcErrorCode.PLUGIN_NOT_HOST_PLUGIN as unknown as ErrorCode,
+    )
+    expect(isNotHostPluginError(remote)).toBe(true)
+    expect(isNotHostPluginError(new Error('custom refusal text'))).toBe(false)
   })
 
   test('does not use generic retry warning for stream resets', async () => {

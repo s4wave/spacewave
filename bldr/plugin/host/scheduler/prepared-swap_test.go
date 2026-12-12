@@ -91,9 +91,10 @@ func TestGoPluginContinuousCallsDuringSwap(t *testing.T) {
 	}()
 	run1 := <-started
 	close(run1.ready)
-	if _, err := instance.runningPluginCtr.WaitValueWithValidator(ctx, func(rp plugin.RunningPlugin) (bool, error) {
+	rp1, err := instance.runningPluginCtr.WaitValueWithValidator(ctx, func(rp plugin.RunningPlugin) (bool, error) {
 		return rp != nil, nil
-	}, nil); err != nil {
+	}, nil)
+	if err != nil {
 		t.Fatalf("wait rev 1 running: %v", err)
 	}
 
@@ -139,7 +140,7 @@ func TestGoPluginContinuousCallsDuringSwap(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	close(run2.ready)
 	if _, err := instance.runningPluginCtr.WaitValueWithValidator(ctx, func(rp plugin.RunningPlugin) (bool, error) {
-		return rp != nil && instance.activeExecution == run2.worker, nil
+		return rp != nil && rp != rp1, nil
 	}, nil); err != nil {
 		t.Fatalf("wait rev 2 admitted: %v", err)
 	}

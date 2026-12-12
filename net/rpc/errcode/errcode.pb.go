@@ -74,6 +74,14 @@ const (
 	ErrorCode_ERROR_CODE_KVTX_WATCH_UNSUPPORTED ErrorCode = 1048
 	// ERROR_CODE_KVTX_WATCH_LIMIT is kvtx.ErrWatchLimit.
 	ErrorCode_ERROR_CODE_KVTX_WATCH_LIMIT ErrorCode = 1049
+	// ERROR_CODE_PLUGIN_EMPTY_ID is pluginid.ErrEmptyPluginID.
+	ErrorCode_ERROR_CODE_PLUGIN_EMPTY_ID ErrorCode = 1050
+	// ERROR_CODE_PLUGIN_WORKER_GONE is bldr_plugin.ErrWorkerGone.
+	ErrorCode_ERROR_CODE_PLUGIN_WORKER_GONE ErrorCode = 1051
+	// ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN is bldr_plugin.ErrNotHostPlugin.
+	ErrorCode_ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN ErrorCode = 1052
+	// ERROR_CODE_PLUGIN_RELAY_REFUSED is bldr_plugin.ErrRelayRefused.
+	ErrorCode_ERROR_CODE_PLUGIN_RELAY_REFUSED ErrorCode = 1053
 )
 
 // Enum value maps for ErrorCode.
@@ -106,6 +114,10 @@ var (
 		1047: "ERROR_CODE_KVTX_TX_TOO_BIG",
 		1048: "ERROR_CODE_KVTX_WATCH_UNSUPPORTED",
 		1049: "ERROR_CODE_KVTX_WATCH_LIMIT",
+		1050: "ERROR_CODE_PLUGIN_EMPTY_ID",
+		1051: "ERROR_CODE_PLUGIN_WORKER_GONE",
+		1052: "ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN",
+		1053: "ERROR_CODE_PLUGIN_RELAY_REFUSED",
 	}
 	ErrorCode_value = map[string]int32{
 		"ERROR_CODE_UNSPECIFIED":                          0,
@@ -135,6 +147,10 @@ var (
 		"ERROR_CODE_KVTX_TX_TOO_BIG":                      1047,
 		"ERROR_CODE_KVTX_WATCH_UNSUPPORTED":               1048,
 		"ERROR_CODE_KVTX_WATCH_LIMIT":                     1049,
+		"ERROR_CODE_PLUGIN_EMPTY_ID":                      1050,
+		"ERROR_CODE_PLUGIN_WORKER_GONE":                   1051,
+		"ERROR_CODE_PLUGIN_NOT_HOST_PLUGIN":               1052,
+		"ERROR_CODE_PLUGIN_RELAY_REFUSED":                 1053,
 	}
 )
 

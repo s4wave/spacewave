@@ -1,5 +1,5 @@
 // Import types generated from protobuf definitions.
-import { Client, Server, createMux, isAbortError } from 'starpc'
+import { Client, Server, createMux, errorCodesOf, isAbortError } from 'starpc'
 import type { JsonValue } from '@aptre/protobuf-es-lite'
 import {
   isBackendEntrypointFunc,
@@ -25,6 +25,7 @@ import {
   HandleWebPkgsViaPluginAssetsRequest,
   HandleWebViewViaHandlersRequest,
 } from '../../../web/plugin/plugin.pb.js'
+import { ErrorCode as RpcErrorCode } from '../../../../net/rpc/errcode/errcode.pb.js'
 import { startLiveBackendEntrypoint } from './live-backend.js'
 
 // __BLDR_BACKEND_ENTRYPOINTS__ defines the list of backend entrypoints to load.
@@ -94,7 +95,12 @@ const notHostPluginMessage =
 // isNotHostPluginError reports whether error is the host's refusal to run
 // controllers for this plugin.
 export function isNotHostPluginError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes(notHostPluginMessage)
+  return (
+    (errorCodesOf(error) as number[]).includes(
+      RpcErrorCode.PLUGIN_NOT_HOST_PLUGIN,
+    ) ||
+    (error instanceof Error && error.message.includes(notHostPluginMessage))
+  )
 }
 
 export function entrypointRetryOpts(message: string) {

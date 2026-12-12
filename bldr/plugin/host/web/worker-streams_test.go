@@ -2,6 +2,7 @@ package plugin_host_web
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestWorkerStreamsFailCallsWhenWorkerGone(t *testing.T) {
 	streams.endStreams(plugin.ErrWorkerGone)
 	select {
 	case err := <-done:
-		if !plugin.IsWorkerGone(err) {
+		if !errors.Is(err, plugin.ErrWorkerGone) {
 			t.Fatalf("call failed with %v, want %v", err, plugin.ErrWorkerGone)
 		}
 	case <-ctx.Done():

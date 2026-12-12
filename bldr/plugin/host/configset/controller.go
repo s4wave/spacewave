@@ -2,6 +2,7 @@ package plugin_host_configset
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -121,7 +122,7 @@ func (c *Controller) WaitAccepted(ctx context.Context) error {
 // refused records err as the result of WaitAccepted when it is the host's
 // final refusal, and returns err.
 func (c *Controller) refused(err error) error {
-	if plugin.IsNotHostPlugin(err) {
+	if errors.Is(err, plugin.ErrNotHostPlugin) {
 		c.accepted.SetResult(struct{}{}, err)
 	}
 	return err
