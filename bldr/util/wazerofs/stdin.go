@@ -22,6 +22,10 @@ type StdinBuffer struct {
 	readQueueOffset int
 	// closed causes Read to return eof once readQueue is empty.
 	closed bool
+	// readBytes counts total bytes consumed by Read.
+	readBytes uint64
+	// writeSeq increments on every Write or Close so waiters detect new input.
+	writeSeq uint64
 }
 
 // Read reads from the buffer.
@@ -64,6 +68,7 @@ func (b *StdinBuffer) Read(p []byte) (n int, err error) {
 		n = copy(p, nextEntry[b.readQueueOffset:])
 		b.readQueueOffset += n
 		b.readQueueSize -= n
+		b.readBytes += uint64(n) // #nosec G115 -- copy returns non-negative n.
 
 		// If all data from the first entry has been read, remove the entry
 		// and reset the offset.
@@ -104,6 +109,7 @@ func (b *StdinBuffer) Write(p []byte) (n int, err error) {
 		// Add to the read queue
 		b.readQueue.Push(data)
 		b.readQueueSize += len(data)
+		b.writeSeq++
 		n = len(p)
 
 		// Notify any waiting readers
@@ -117,10 +123,47 @@ func (b *StdinBuffer) Write(p []byte) (n int, err error) {
 func (b *StdinBuffer) Close() error {
 	b.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
 		b.closed = true
+		b.writeSeq++
 		// Notify any waiting readers
 		broadcast()
 	})
 	return nil
+}
+
+// ReadProgress reports total bytes consumed by Read, whether the buffer is
+// closed, and how many unread bytes remain queued.
+func (b *StdinBuffer) ReadProgress() (readBytes uint64, closed bool, queued int) {
+	b.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
+		readBytes = b.readBytes
+		closed = b.closed
+		queued = b.readQueueSize
+	})
+	return
+}
+
+// CheckReadyState checks whether stdin has data or EOF to process. When
+// waitForWrite is true, ready is reported only after writeSeq advances past
+// lastWriteSeq, preventing busy-spins when a poll did not consume queued data.
+func (b *StdinBuffer) CheckReadyState(
+	waitForWrite bool,
+	lastWriteSeq uint64,
+) (ready bool, readBytes uint64, writeSeq uint64, closed bool, waitCh <-chan struct{}) {
+	b.bcast.HoldLock(func(broadcast func(), getWaitCh func() <-chan struct{}) {
+		// Snapshot counters and report readiness against any prior stall watermark.
+		readBytes = b.readBytes
+		writeSeq = b.writeSeq
+		closed = b.closed
+		hasWork := b.readQueueSize > 0 || b.closed
+		if waitForWrite {
+			ready = hasWork && b.writeSeq != lastWriteSeq
+		} else {
+			ready = hasWork
+		}
+		if !ready {
+			waitCh = getWaitCh()
+		}
+	})
+	return
 }
 
 // CheckReady checks if data is available and returns a wait channel if not.

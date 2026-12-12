@@ -150,3 +150,54 @@ func TestFileReadOnlyRejectsWrites(t *testing.T) {
 		t.Fatalf("read-write Pwrite errno = %v", errno)
 	}
 }
+
+// TestStdinBufferCheckReadyState verifies that CheckReadyState parks waiters
+// until a new Write or Close arrives when waitForWrite is set, and tracks read
+// progress across consumed bytes and EOF.
+func TestStdinBufferCheckReadyState(t *testing.T) {
+	// Write one chunk and verify initial readiness and stall parking.
+	var buf StdinBuffer
+	if _, err := buf.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	ready, readBytes, writeSeq, closed, waitCh := buf.CheckReadyState(false, 0)
+	if !ready || readBytes != 0 || writeSeq != 1 || closed || waitCh != nil {
+		t.Fatalf("initial state = (%v, %d, %d, %v, %v)", ready, readBytes, writeSeq, closed, waitCh)
+	}
+	ready, _, _, _, waitCh = buf.CheckReadyState(true, writeSeq)
+	if ready || waitCh == nil {
+		t.Fatalf("stalled state should park until new write: ready=%v waitCh=%v", ready, waitCh)
+	}
+
+	// Verify a subsequent write wakes waitCh and advances writeSeq.
+	if _, err := buf.Write([]byte("!")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-waitCh:
+	default:
+		t.Fatal("waitCh was not signaled on new write")
+	}
+	ready, _, writeSeq2, _, _ := buf.CheckReadyState(true, writeSeq)
+	if !ready || writeSeq2 <= writeSeq {
+		t.Fatalf("post-write state = (ready=%v, writeSeq=%d <= %d)", ready, writeSeq2, writeSeq)
+	}
+
+	// Consume all bytes and close to verify ReadProgress reports EOF cleanly.
+	tmp := make([]byte, 16)
+	n, err := buf.Read(tmp)
+	if err != nil || n != 5 {
+		t.Fatalf("first Read = (%d, %v), want (5, nil)", n, err)
+	}
+	n, err = buf.Read(tmp)
+	if err != nil || n != 1 {
+		t.Fatalf("second Read = (%d, %v), want (1, nil)", n, err)
+	}
+	if err := buf.Close(); err != nil {
+		t.Fatal(err)
+	}
+	gotRead, gotClosed, gotQueued := buf.ReadProgress()
+	if gotRead != 6 || !gotClosed || gotQueued != 0 {
+		t.Fatalf("ReadProgress = (%d, %v, %d), want (6, true, 0)", gotRead, gotClosed, gotQueued)
+	}
+}

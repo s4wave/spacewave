@@ -502,63 +502,104 @@ func (h *WazeroQuickJsHost) ExecutePlugin(
 // has data is more efficient than the command model because the host knows
 // exactly when I/O is ready, avoiding unnecessary poll() syscalls.
 func runLoopWithStdin(ctx context.Context, qjs *quickjs.QuickJS, stdinBuf *wazerofs.StdinBuffer) error {
+	// Track stdin poll progress so unconsumed input or EOF does not busy-spin.
+	var stalled bool
+	var stalledWriteSeq uint64
+	var polledNoRead bool
+	var lastPollRead uint64
+	var lastPollWrite uint64
+	var eofDelivered bool
+
+	// Step the QuickJS event loop until idle on closed stdin, error, or cancel.
 	for {
+		// Stop before stepping when the plugin context is already done.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
 		}
 
+		// Run one microtask and timer iteration of the QuickJS loop.
 		result, err := qjs.LoopOnce(ctx)
 		if err != nil {
 			return err
 		}
 
+		// Act on the loop result: continue on microtasks, else wait on timers or stdin.
 		switch {
 		case result == quickjs.LoopError:
 			return errors.New("JavaScript error occurred")
 		case result == 0:
-			// More microtasks pending, continue immediately
+			stalled = false
+			polledNoRead = false
 			continue
-		case result > 0:
-			// Timer pending: wait for timer, stdin data, or context cancellation
-			ready, waitCh := stdinBuf.CheckReady()
-			if ready {
-				// Data available: poll I/O to invoke read handlers
-				if _, err := qjs.PollIO(ctx, 0); err != nil {
-					return err
+		case result > 0 || result == quickjs.LoopIdle:
+			// Check whether stdin has unread data or an undelivered EOF.
+			ready, beforeRead, writeSeq, closed, waitCh := stdinBuf.CheckReadyState(stalled, stalledWriteSeq)
+			if ready && (!closed || !eofDelivered) {
+				// If a prior PollIO + LoopOnce cycle made no progress on stdin, park until a new write.
+				if polledNoRead && beforeRead == lastPollRead && writeSeq == lastPollWrite {
+					stalled = true
+					stalledWriteSeq = writeSeq
+					_, _, _, closed, waitCh = stdinBuf.CheckReadyState(true, stalledWriteSeq)
+				} else {
+					pollRes, err := qjs.PollIO(ctx, 0)
+					if err != nil {
+						return err
+					}
+					afterRead, afterClosed, afterQueued := stdinBuf.ReadProgress()
+					if afterClosed && afterQueued == 0 {
+						eofDelivered = true
+					}
+					if pollRes >= 0 && afterRead > beforeRead {
+						stalled = false
+						polledNoRead = false
+						continue
+					}
+					if pollRes >= 0 {
+						// Allow one LoopOnce pass for microtasks scheduled by PollIO before parking.
+						polledNoRead = true
+						lastPollRead = afterRead
+						lastPollWrite = writeSeq
+						continue
+					}
+					stalled = true
+					stalledWriteSeq = writeSeq
+					_, _, _, closed, waitCh = stdinBuf.CheckReadyState(true, stalledWriteSeq)
 				}
-				continue
 			}
-			timerDur := time.Duration(result.NextTimerMs()) * time.Millisecond
+
+			// Exit cleanly when stdin reached EOF and QuickJS has no pending timers.
+			if result == quickjs.LoopIdle && closed && eofDelivered {
+				return nil
+			}
+
+			// Wait for new stdin writes, the next QuickJS timer, or cancellation.
+			if result > 0 {
+				timerDur := time.Duration(result.NextTimerMs()) * time.Millisecond
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-waitCh:
+					stalled = false
+					polledNoRead = false
+					if _, err := qjs.PollIO(ctx, 0); err != nil {
+						return err
+					}
+					continue
+				//gostyle:timer deadline
+				case <-time.After(timerDur):
+					stalled = false
+					polledNoRead = false
+					continue
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-waitCh:
-				// Stdin data available: poll I/O to invoke read handlers
-				if _, err := qjs.PollIO(ctx, 0); err != nil {
-					return err
-				}
-				continue
-			//gostyle:timer deadline
-			case <-time.After(timerDur):
-				continue
-			}
-		case result == quickjs.LoopIdle:
-			// Idle: wait for stdin data or context cancellation
-			ready, waitCh := stdinBuf.CheckReady()
-			if ready {
-				// Data available: poll I/O to invoke read handlers
-				if _, err := qjs.PollIO(ctx, 0); err != nil {
-					return err
-				}
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-waitCh:
-				// Stdin data available: poll I/O to invoke read handlers
+				stalled = false
+				polledNoRead = false
 				if _, err := qjs.PollIO(ctx, 0); err != nil {
 					return err
 				}

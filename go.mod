@@ -18,7 +18,7 @@ replace (
 	github.com/pion/webrtc/v4 => github.com/aperturerobotics/pion-webrtc/v4 v4.2.16-0.20260922235615-c5c6104de130
 	github.com/prometheus/prometheus => github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598 // master
 	github.com/sirupsen/logrus => github.com/aperturerobotics/logrus v1.10.2-0.20260922042813-73f013325281 // master
-	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261015230425-cef9eb51e433 // wazevo-check-exit-countdown
+	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261212052554-6f79578b41ce // wazevo-check-exit-countdown
 )
 
 require (
