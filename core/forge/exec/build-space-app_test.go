@@ -161,6 +161,9 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			if !strings.Contains(string(viewMod), "spacewave/view") || !strings.Contains(string(viewMod), "@s4wave/ui") {
 				return errors.New("view module did not keep host-shared imports external")
 			}
+			if !strings.Contains(string(viewMod), "@scope ([data-sw-app-") || !strings.Contains(string(viewMod), "size-5") {
+				return errors.New("view module missing build-compiled scoped utility CSS")
+			}
 			return nil
 		})
 	if err != nil {
@@ -176,8 +179,10 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 	for _, f := range result.GetInputManifest().GetFiles() {
 		paths = append(paths, f.GetPath())
 	}
-	if !slices.Contains(paths, "carried/sdk-revision") {
-		t.Fatalf("build provenance omitted carried/sdk-revision: %v", paths)
+	for _, want := range []string{"carried/sdk-revision", "stylecompile/compiler-version", "stylecompile/theme-digest"} {
+		if !slices.Contains(paths, want) {
+			t.Fatalf("build provenance omitted %q: %v", want, paths)
+		}
 	}
 
 	// 2. Verify an app.ts with a module-level side effect builds without executing it.

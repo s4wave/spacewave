@@ -379,3 +379,20 @@ export function defineView(
     )
   }
 }
+
+/**
+ * withViewStyle wraps a defineView component in a build-chosen PluginStyleScope
+ * so compiled Tailwind utility classes apply only inside the app's pane.
+ */
+export function withViewStyle(
+  View: (props: SpaceAppViewProps) => ReactElement,
+  viewStyle: ViewStyleConfig,
+): (props: SpaceAppViewProps) => ReactElement {
+  return function StyledSpaceAppView(props: SpaceAppViewProps): ReactElement {
+    return (
+      <FrameStyleWrapper viewStyle={viewStyle}>
+        <View {...props} />
+      </FrameStyleWrapper>
+    )
+  }
+}

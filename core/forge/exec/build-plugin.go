@@ -53,6 +53,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 	"github.com/s4wave/spacewave/sdk/app/carried"
+	"github.com/s4wave/spacewave/sdk/app/stylecompile"
 	app_web "github.com/s4wave/spacewave/web"
 	uuid "github.com/satori/go.uuid"
 	"github.com/sirupsen/logrus"
@@ -480,13 +481,30 @@ func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
 			return err
 		}
 
-		// Compile the two-file app in process with the synthesized backend entry and carried SDK.
+		// Compile utility classes from view.tsx and its local folder imports against the carried theme.
+		viewSources, err := collectViewStyleSources(fsys, "view.tsx")
+		if err != nil {
+			return err
+		}
+		scopeAttr := stylecompile.ScopeAttrForManifest(h.manifestID)
+		scopedCSS, err := stylecompile.Compile(ctx, scopeAttr, stylecompile.ExtractCandidates(viewSources...))
+		if err != nil {
+			return errors.Wrap(err, "compile space app styles")
+		}
+		viewWrapperSource := buildSpaceAppViewWrapper(scopeAttr, scopedCSS)
+
+		// Compile the two-file app in process with synthesized entries, carried SDK, and style provenance.
 		opts := &esbuild.ModulesOptions{
 			VirtualFiles: map[string][]byte{
 				validate.SpaceAppBackendEntryPath: []byte(validate.SpaceAppBackendSource),
+				validate.SpaceAppViewEntryPath:    []byte(viewWrapperSource),
 			},
 			Carried:         carried.Modules(),
 			CarriedRevision: carried.Revision(),
+			ExtraProvenance: map[string][]byte{
+				"stylecompile/compiler-version": []byte(stylecompile.CompilerVersion()),
+				"stylecompile/theme-digest":     []byte(stylecompile.ThemeDigest()),
+			},
 		}
 		target, err := esbuild.NewSpaceAppCompiler(ctx, h.le, h.bus, source, dependencies, plugin, 256<<20, opts)
 		if err != nil {

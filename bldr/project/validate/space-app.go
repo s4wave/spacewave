@@ -14,14 +14,15 @@ import (
 // two-file Space app folder.
 const SpaceAppBackendEntryPath = ".spacewave-app-backend.ts"
 
-// SpaceAppViewEntryPath is the frontend module path in a two-file Space app.
-const SpaceAppViewEntryPath = "view.tsx"
+// SpaceAppViewEntryPath is the virtual frontend entrypoint synthesized for a
+// two-file Space app folder to apply its build-compiled stylesheet scope.
+const SpaceAppViewEntryPath = ".spacewave-app-view.tsx"
 
 // SpaceAppBackendSource is the generated text entrypoint that registers what
 // app.ts exports without evaluating app.ts during the build.
 const SpaceAppBackendSource = "import { defineAppPlugin } from 'spacewave/app/plugin'\n" +
 	"import app from './app'\n" +
-	"export default defineAppPlugin(app, './view.tsx')\n"
+	"export default defineAppPlugin(app, './" + SpaceAppViewEntryPath + "')\n"
 
 // IsSpaceAppFolder reports whether fsys should be admitted on the two-file
 // Space app path rather than as a bldr.star or bldr.yaml project.

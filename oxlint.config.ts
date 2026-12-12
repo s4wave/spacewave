@@ -20,6 +20,7 @@ const ignorePatterns = [
   'bldr/plugin/host/wazero-quickjs/quickjs/text-encoding.js',
   'bldr/web/bundler/rolldown/run-build.mjs',
   'sdk/app/carried/*.mjs',
+  'sdk/app/stylecompile/*.mjs',
   'db/prototypes/**',
   'coverage/**',
   'bundle/**',

@@ -31,6 +31,7 @@ import {
   useQuery,
   useRefreshing,
   useRows,
+  withViewStyle,
 } from './index.js'
 
 const colorsApp = defineApp({
@@ -587,6 +588,55 @@ describe('SpaceAppFrame and hooks', () => {
         'The build for this object is missing',
       )
       expect(container.querySelectorAll('button')).toHaveLength(0)
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
+  })
+
+  it('applies build-chosen PluginStyleScope via withViewStyle without affecting outside elements', async () => {
+    const mock = createControllableSource()
+    const BaseView = defineView(colorsApp, function StyledView() {
+      const rows = useQuery(colorsApp, 'ranked', { search: '' })
+      return <div className="tracking-widest">{`styled:${rows.length}`}</div>
+    })
+    const StyledView = withViewStyle(BaseView, {
+      scopeAttr: 'data-sw-app-colors',
+      css: '@scope ([data-sw-app-colors]) { .tracking-widest { letter-spacing: 0.1em; } }',
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(
+          <div>
+            <div data-testid="outside" className="tracking-widest">
+              outside
+            </div>
+            <StyledView
+              objectInfo={null}
+              worldState={null}
+              sourceOverride={{
+                value: mock.source,
+                loading: false,
+                error: null,
+                retry: () => {},
+              }}
+            />
+          </div>,
+        )
+      })
+      await act(async () => {
+        mock.streams[0]!.emit({ status: 'current', seqno: 1n, value: [] })
+        await flushMicrotasks()
+      })
+      const scopedRoot = container.querySelector('[data-sw-app-colors]')
+      const outside = container.querySelector('[data-testid="outside"]')
+      expect(scopedRoot).toBeTruthy()
+      expect(outside?.hasAttribute('data-sw-app-colors')).toBe(false)
+      expect(container.textContent).toContain('styled:0')
     } finally {
       await act(async () => root.unmount())
       container.remove()

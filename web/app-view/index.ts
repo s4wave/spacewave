@@ -1,5 +1,6 @@
 export {
   defineView,
+  withViewStyle,
   type SpaceAppViewProps,
   type ViewStyleConfig,
 } from './frame.js'
