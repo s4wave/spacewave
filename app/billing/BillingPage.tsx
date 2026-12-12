@@ -11,10 +11,9 @@ import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
-import {
-  BillingStatus,
-  type BillingAccountInfo,
-  type ManagedBillingAccount,
+import type {
+  BillingAccountInfo,
+  ManagedBillingAccount,
 } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
@@ -29,16 +28,8 @@ import {
   statusLabel,
   intervalLabel,
   isStatusActive,
-  isStatusPastDue,
+  subscriptionStatusBadgeColor,
 } from './billing-utils.js'
-
-function statusBadgeColor(status?: BillingStatus): string {
-  if (isStatusActive(status)) return 'bg-green-500/15 text-green-500'
-  if (isStatusPastDue(status)) return 'bg-yellow-500/15 text-yellow-500'
-  if (status === BillingStatus.BillingStatus_CANCELED)
-    return 'bg-destructive/15 text-destructive'
-  return 'bg-foreground/10 text-foreground-alt/70'
-}
 
 function formatBillingDate(timestampMs: number | string | bigint): string {
   return new Date(Number(timestampMs)).toLocaleDateString()
@@ -254,7 +245,7 @@ function BillingStatusRow({ billing }: { billing: BillingAccountInfo }) {
         <span
           className={cn(
             'micro-ten rounded-full px-2 py-0.5 font-semibold tracking-wider uppercase',
-            statusBadgeColor(status),
+            subscriptionStatusBadgeColor(status),
           )}
         >
           {statusLabel(status)}

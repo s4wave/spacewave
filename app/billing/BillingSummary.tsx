@@ -2,13 +2,11 @@ import { useCallback } from 'react'
 import { LuCreditCard } from 'react-icons/lu'
 import { cn } from '@s4wave/web/style/utils.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
-import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { useBillingStateContext } from './billing-state-context.js'
 import {
   statusLabel,
   intervalLabel,
-  isStatusActive,
-  isStatusPastDue,
+  subscriptionStatusTextColor,
 } from './billing-utils.js'
 
 // BillingSummary is a compact billing card for the session details overlay.
@@ -28,13 +26,7 @@ export function BillingSummary() {
   if (!billing) return null
 
   const status = billing.status
-  const stColor = isStatusActive(status)
-    ? 'text-green-500'
-    : isStatusPastDue(status)
-      ? 'text-yellow-500'
-      : status === BillingStatus.BillingStatus_CANCELED
-        ? 'text-destructive'
-        : 'text-foreground-alt/50'
+  const stColor = subscriptionStatusTextColor(status)
   const intLabel = intervalLabel(billing.billingInterval)
   const nextDate = billing.currentPeriodEnd
     ? new Date(Number(billing.currentPeriodEnd)).toLocaleDateString()
@@ -54,9 +46,7 @@ export function BillingSummary() {
           <h4 className="text-foreground text-xs font-medium select-none">
             Billing
           </h4>
-          <span className={cn('micro-ten font-semibold', stColor)}>
-            {statusLabel(status)}
-          </span>
+          <span className={cn('text-xs', stColor)}>{statusLabel(status)}</span>
         </div>
         <p className="text-foreground-alt text-xs select-none">
           {[intLabel, nextDate && `Next: ${nextDate}`]

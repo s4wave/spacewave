@@ -1,13 +1,9 @@
 import { cn } from '@s4wave/web/style/utils.js'
-import {
-  BillingStatus,
-  type BillingAccountInfo,
-} from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import type { BillingAccountInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import {
   statusLabel,
   intervalLabel,
-  isStatusActive,
-  isStatusPastDue,
+  subscriptionStatusTextColor,
 } from './billing-utils.js'
 
 export interface BillingAccountCardProps {
@@ -24,13 +20,7 @@ export function BillingAccountCard({
   onManage,
 }: BillingAccountCardProps) {
   const status = billing.status
-  const stColor = isStatusActive(status)
-    ? 'text-green-500'
-    : isStatusPastDue(status)
-      ? 'text-yellow-500'
-      : status === BillingStatus.BillingStatus_CANCELED
-        ? 'text-destructive'
-        : 'text-foreground-alt/50'
+  const stColor = subscriptionStatusTextColor(status)
 
   const intLabel = intervalLabel(billing.billingInterval)
   const nextDate = billing.currentPeriodEnd
@@ -50,15 +40,13 @@ export function BillingAccountCard({
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2">
           <span className="text-foreground text-xs font-medium">{label}</span>
-          <span className={cn('micro-ten font-semibold', stColor)}>
-            {statusLabel(status)}
-          </span>
+          <span className={cn('text-xs', stColor)}>{statusLabel(status)}</span>
         </div>
         {detail && (
-          <p className="text-foreground-alt/50 mt-0.5 text-xs">{detail}</p>
+          <p className="text-foreground-alt/60 mt-0.5 text-xs">{detail}</p>
         )}
       </div>
-      <span className="text-brand/60 shrink-0 self-center text-xs">Manage</span>
+      <span className="text-brand shrink-0 self-center text-xs">Manage</span>
     </button>
   )
 }

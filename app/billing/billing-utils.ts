@@ -43,7 +43,7 @@ export function isStatusActive(status?: BillingStatus): boolean {
 }
 
 // isStatusPastDue returns true for past-due statuses.
-export function isStatusPastDue(status?: BillingStatus): boolean {
+function isStatusPastDue(status?: BillingStatus): boolean {
   return (
     status === BillingStatus.BillingStatus_PAST_DUE ||
     status === BillingStatus.BillingStatus_PAST_DUE_READONLY
@@ -98,20 +98,50 @@ export function lifecycleStateLabel(state?: AccountLifecycleState): string {
   }
 }
 
-// subscriptionStatusBadgeColor returns a tailwind class pair for the badge
-// chip on a billing status.
-export function subscriptionStatusBadgeColor(status?: BillingStatus): string {
+// BillingStatusTone is what a billing status asks of the reader. Settled is
+// a paid subscription, the ordinary state. Warning is a balance to resolve.
+// Failed is a subscription that has ended. Idle is every other status.
+type BillingStatusTone = 'settled' | 'warning' | 'failed' | 'idle'
+
+// billingStatusTone maps a billing status to its tone.
+function billingStatusTone(status?: BillingStatus): BillingStatusTone {
   switch (status) {
     case BillingStatus.BillingStatus_ACTIVE:
-      return 'bg-green-500/15 text-green-500'
+      return 'settled'
     case BillingStatus.BillingStatus_PAST_DUE:
     case BillingStatus.BillingStatus_PAST_DUE_READONLY:
-      return 'bg-yellow-500/15 text-yellow-500'
+      return 'warning'
     case BillingStatus.BillingStatus_CANCELED:
     case BillingStatus.BillingStatus_LAPSED:
     case BillingStatus.BillingStatus_DELETED:
-      return 'bg-destructive/15 text-destructive'
+      return 'failed'
     default:
-      return 'bg-foreground/10 text-foreground-alt/70'
+      return 'idle'
   }
+}
+
+const badgeTones = {
+  settled: 'bg-foreground/5 text-foreground',
+  warning: 'bg-warning/10 text-warning',
+  failed: 'bg-destructive/10 text-destructive',
+  idle: 'bg-foreground/5 text-foreground-alt',
+} satisfies Record<BillingStatusTone, string>
+
+const textTones = {
+  settled: 'text-foreground-alt',
+  warning: 'text-warning',
+  failed: 'text-destructive',
+  idle: 'text-foreground-alt/60',
+} satisfies Record<BillingStatusTone, string>
+
+// subscriptionStatusBadgeColor returns the fill and text classes for the chip
+// on a billing status. Only a status that needs attention takes a color.
+export function subscriptionStatusBadgeColor(status?: BillingStatus): string {
+  return badgeTones[billingStatusTone(status)]
+}
+
+// subscriptionStatusTextColor returns the text class for a billing status
+// written as a label beside a title, with the tones of the chip.
+export function subscriptionStatusTextColor(status?: BillingStatus): string {
+  return textTones[billingStatusTone(status)]
 }

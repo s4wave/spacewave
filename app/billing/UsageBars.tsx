@@ -19,13 +19,6 @@ function formatCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`
 }
 
-// thresholdBarColor colors a usage bar by how full it is.
-function thresholdBarColor(ratio: number): string {
-  if (ratio < 0.7) return 'bg-green-500'
-  if (ratio < 0.9) return 'bg-yellow-500'
-  return 'bg-red-500'
-}
-
 // formatCurrency formats a dollar amount, showing a nonzero sub-cent amount.
 function formatCurrency(amount: number): string {
   if (amount > 0 && amount < 0.01) return '<$0.01'
@@ -56,12 +49,12 @@ export function UsageBars(props: { actions?: ReactNode }) {
         {props.actions}
       </div>
       {meteredThroughAt > 0 && (
-        <div className="text-foreground-alt/45 -mt-2 text-xs">
+        <div className="text-foreground-alt/60 -mt-2 text-xs">
           Usage metered through {formatMeteredThrough(meteredThroughAt)}
         </div>
       )}
       {storageRatio >= SOFT_USAGE_ALERT_RATIO && (
-        <div className="rounded-md border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-2 text-xs leading-relaxed">
+        <div className="border-warning/20 bg-warning/5 rounded-md border px-2.5 py-2 text-xs leading-relaxed">
           <div className="text-foreground text-xs font-medium">
             Included storage alert
           </div>
@@ -76,12 +69,11 @@ export function UsageBars(props: { actions?: ReactNode }) {
         used={storageUsed}
         baseline={storageBaseline}
         formatValue={formatBytes}
-        barClassName="bg-blue-500"
       />
       <div className="text-foreground-alt/70 flex justify-between text-xs">
         <span>Writes {formatCount(writeOps)}</span>
         <span>Reads {formatCount(readOps)}</span>
-        <span className="text-foreground-alt/50">Not billed</span>
+        <span className="text-foreground-alt/60">Not billed</span>
       </div>
       <ExtraStoragePanel usage={usage} />
     </div>
@@ -112,7 +104,7 @@ function ExtraStoragePanel({ usage }: { usage: BillingUsageInfo }) {
           <div className="text-foreground text-xs font-medium">
             Extra storage
           </div>
-          <div className="text-foreground-alt/50 text-xs">
+          <div className="text-foreground-alt/60 text-xs">
             {overageLimit
               ? `${formatCurrency(overageLimit)} monthly limit`
               : 'Off'}{' '}
@@ -121,7 +113,7 @@ function ExtraStoragePanel({ usage }: { usage: BillingUsageInfo }) {
         </div>
         {billingState.selfServiceAllowed && (
           <DashboardButton
-            icon={<LuGauge className="size-3" />}
+            icon={<LuGauge aria-hidden className="size-3" />}
             disabled={spending.saving || !spending.canChange}
             onClick={() => void spending.changeLimit()}
           >
@@ -148,12 +140,12 @@ function ExtraStoragePanel({ usage }: { usage: BillingUsageInfo }) {
         </div>
       )}
       {paused && (
-        <div className="rounded-md border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-2 text-xs leading-relaxed">
+        <div className="border-warning/20 bg-warning/5 rounded-md border px-2.5 py-2 text-xs leading-relaxed">
           Accrued charges remain payable. Uploads are paused until the period
           renews or you raise the limit.
         </div>
       )}
-      <p className="text-foreground-alt/40 text-xs leading-relaxed">
+      <p className="text-foreground-alt/60 text-xs leading-relaxed">
         Storage above the included amount is measured hourly. Reads and writes
         are not billed; rate limits protect the service. One GiB is
         1,073,741,824 bytes.
@@ -197,11 +189,11 @@ function SpendingStat(props: {
 }) {
   return (
     <div className="bg-foreground/4 rounded-md px-2.5 py-2">
-      <dt className="text-foreground-alt/50 text-xs">{props.label}</dt>
+      <dt className="text-foreground-alt/60 text-xs">{props.label}</dt>
       <dd className="text-foreground text-sm font-medium tabular-nums">
         {props.value}
         {props.detail && (
-          <span className="text-foreground-alt/40 ml-1 text-xs font-normal">
+          <span className="text-foreground-alt/60 ml-1 text-xs font-normal whitespace-nowrap">
             {props.detail}
           </span>
         )}
@@ -210,23 +202,25 @@ function SpendingStat(props: {
   )
 }
 
-// UsageBar renders one usage meter against its included amount.
+// UsageBar renders one usage meter against its included amount. The fill is
+// neutral until use reaches the ratio that raises the included storage alert,
+// then takes the warning color, so the bar and the alert change together.
 function UsageBar(props: {
   label: string
   used: number
   baseline: number
   formatValue: (n: number) => string
-  barClassName?: string
 }) {
   const ratio = props.baseline > 0 ? props.used / props.baseline : 0
   const pct = Math.min(ratio * 100, 100)
-  const barClassName = props.barClassName ?? thresholdBarColor(ratio)
+  const barClassName =
+    ratio >= SOFT_USAGE_ALERT_RATIO ? 'bg-warning' : 'bg-foreground/60'
 
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
         <span className="text-foreground-alt/70 text-xs">{props.label}</span>
-        <span className="text-foreground-alt/50 text-xs">
+        <span className="text-foreground-alt/60 text-xs">
           {props.formatValue(props.used)} / {props.formatValue(props.baseline)}
         </span>
       </div>
