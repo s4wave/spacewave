@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -99,9 +100,7 @@ func NewModulesWithOptions(ctx context.Context, source fs.FS, dependencies kvtx.
 		}
 		if len(opts.Carried) != 0 {
 			carried = make(map[string][]byte, len(opts.Carried))
-			for k, v := range opts.Carried {
-				carried[k] = v
-			}
+			maps.Copy(carried, opts.Carried)
 		}
 		if opts.CarriedRevision != "" {
 			revBytes := []byte(opts.CarriedRevision)

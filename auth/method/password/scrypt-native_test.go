@@ -79,8 +79,7 @@ func TestScryptKeyDeliversUnderLiveContext(t *testing.T) {
 	}
 
 	// A finished derivation returns its key unscrubbed.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	key, err := scryptKey(ctx, []byte("p"), []byte("s"), 16, 1, 1, 8)
 	assert.NilError(t, err)
 	assert.DeepEqual(t, key, bytes.Repeat([]byte{0x5a}, 8))

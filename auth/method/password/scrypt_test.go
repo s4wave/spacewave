@@ -48,8 +48,7 @@ var scryptVectors = []scryptVector{
 // package.
 func TestScryptKeyKnownAnswers(t *testing.T) {
 	// Each vector derives its RFC answer under a context that can be canceled.
-	cancelable, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	cancelable := t.Context()
 	for _, vec := range scryptVectors {
 		got, err := scryptKey(cancelable, []byte(vec.password), []byte(vec.salt), vec.n, vec.r, vec.p, vec.keyLen)
 		assert.NilError(t, err)
@@ -77,8 +76,7 @@ func TestScryptKeyMatchesXCrypto(t *testing.T) {
 	}
 
 	// Compare both derivations at each cost.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	for _, cost := range []struct{ n, r, p int }{
 		{n: 2, r: 1, p: 1},
 		{n: 1 << 10, r: 8, p: 1},
@@ -138,8 +136,7 @@ func TestDeriveKeyCanceled(t *testing.T) {
 // native and the browser derivation are held to the same bytes.
 func TestDeriveKeyPinned(t *testing.T) {
 	// Derive the key at the test cost under a cancelable context.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	_, priv, err := buildParametersWithUsernamePassword(ctx, "alice", []byte("hunter2"), testScryptN, DefaultScryptR, DefaultScryptP)
 	assert.NilError(t, err)
 
