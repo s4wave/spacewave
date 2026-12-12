@@ -1,0 +1,105 @@
+syntax = "proto3";
+package provider.graph;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/core/provider/graph;provider_graph";
+
+// Provider is the root typed World object representing one Spacewave Provider
+// deployment (local install, Spacewave Cloud coordinator, or self-hosted peer).
+message Provider {
+  option (typeid.id) = "spacewave/provider";
+
+  // ProviderId is the stable identifier of this provider (such as "local" or
+  // "spacewave").
+  string provider_id = 1;
+  // Kind classifies the provider deployment (such as "local" or "cloud").
+  string kind = 2;
+  // UpdatedAt records when the provider projection was last updated.
+  google.protobuf.Timestamp updated_at = 3;
+}
+
+// Account is a typed World object representing one account hosted by a
+// Provider, matching spacewave-cloud's Account entity shape without billing
+// fields or secret material.
+message Account {
+  option (typeid.id) = "spacewave/provider-account";
+
+  // AccountId is the provider-scoped account identifier.
+  string account_id = 1;
+  // DisplayName is the human-readable account name from AccountSettings.
+  string display_name = 2;
+  // PrimaryPeerId is the account's primary entity peer ID when present.
+  string primary_peer_id = 3;
+  // CreatedAt records when the account was created.
+  google.protobuf.Timestamp created_at = 4;
+  // UpdatedAt records when the account record last changed.
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+// Session is a typed World object representing one authenticated Session bound
+// to an Account.
+message Session {
+  option (typeid.id) = "spacewave/provider-session";
+
+  // PeerId is the session's peer ID.
+  string peer_id = 1;
+  // AccountId is the owning account ID.
+  string account_id = 2;
+  // Name is the optional human-readable device or session name.
+  string name = 3;
+  // CreatedAt records when the session was enrolled.
+  google.protobuf.Timestamp created_at = 4;
+}
+
+// EntityKeypair is a typed World object representing one public entity keypair
+// owned by an Account. Private key material is never projected.
+message EntityKeypair {
+  option (typeid.id) = "spacewave/provider-keypair";
+
+  // PeerId is the public peer ID of the entity keypair.
+  string peer_id = 1;
+  // AccountId is the owning account ID.
+  string account_id = 2;
+  // Label is an optional human-readable keypair label.
+  string label = 3;
+  // CreatedAt records when the keypair was registered.
+  google.protobuf.Timestamp created_at = 4;
+}
+
+// SharedObject is a typed World object representing one Space / SharedObject
+// hosted by a Provider, linked to its owning Account via the owner edge.
+message SharedObject {
+  option (typeid.id) = "spacewave/provider-shared-object";
+
+  // ObjectId is the lowercase ULID of the SharedObject.
+  string object_id = 1;
+  // OwnerAccountId is the owning account ID.
+  string owner_account_id = 2;
+  // BlockStoreId is the block store ID backing this SharedObject.
+  string block_store_id = 3;
+  // StorageBackendId is the optional placed StorageBackend ID, empty when using
+  // the provider default store.
+  string storage_backend_id = 4;
+  // UpdatedAt records when the SharedObject metadata last changed.
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+// BlockStore is a typed World object representing one block store hosted or
+// placed by a Provider, without any bucket credentials or secret material.
+message BlockStore {
+  option (typeid.id) = "spacewave/provider-block-store";
+
+  // BlockStoreId is the stable block store identifier.
+  string block_store_id = 1;
+  // OwnerAccountId is the owning account ID.
+  string owner_account_id = 2;
+  // BackendKind classifies the backing store (such as "local", "s3", "sql",
+  // "ftps", "gdrive", or "cloud").
+  string backend_kind = 3;
+  // StorageBackendId is the optional StorageBackend ID when placed on BYO storage.
+  string storage_backend_id = 4;
+  // UpdatedAt records when the block store metadata last changed.
+  google.protobuf.Timestamp updated_at = 5;
+}

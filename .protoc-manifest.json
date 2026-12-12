@@ -1811,6 +1811,18 @@
             "core/provider/provider.proto"
           ]
         },
+        "github.com/s4wave/spacewave/core/provider/graph": {
+          "hash": "a89f4fec2d83dc96a14a7f5f1ca1e229a662746c2cd6c427717697580378389d",
+          "generatedFiles": [
+            "core/provider/graph/graph.pb.go",
+            "core/provider/graph/graph.pb.ts",
+            "core/provider/graph/graph_typeid.pb.go",
+            "core/provider/graph/graph_typeid.pb.ts"
+          ],
+          "protoFiles": [
+            "core/provider/graph/graph.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/core/provider/local": {
           "hash": "35c49396a58a2b67fccffa88cfcf2764df139f75de0394612669e142816b0a16",
           "generatedFiles": [
