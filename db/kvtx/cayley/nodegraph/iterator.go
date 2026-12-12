@@ -90,6 +90,8 @@ type edgeCursor struct {
 	// A nil seek is the end of a reverse range.
 	seeking bool
 	seek    []byte
+	// seekBuf backs pastInKeys without allocating per node during full scans.
+	seekBuf [nodeKeyLen + 1]byte
 	err     error
 }
 
@@ -151,9 +153,9 @@ func (c *edgeCursor) next() (quadRef, bool) {
 // bare in tag, which sorts above every out key and below every in key.
 func (c *edgeCursor) pastInKeys(id uint64) []byte {
 	if c.reverse {
-		return append(nodeKey(make([]byte, 0, nodeKeyLen+1), id), tagIn)
+		return append(nodeKey(c.seekBuf[:0], id), tagIn)
 	}
-	return nodeKey(make([]byte, 0, nodeKeyLen), id+1)
+	return nodeKey(c.seekBuf[:0], id+1)
 }
 
 // close closes the iterator.

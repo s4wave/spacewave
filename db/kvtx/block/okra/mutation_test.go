@@ -431,7 +431,7 @@ func TestTxCacheDiscardLeavesRootUnchanged(t *testing.T) {
 }
 
 func writeMutatedOkraRoot(
-	t *testing.T,
+	t testing.TB,
 	ctx context.Context,
 	store block.StoreOps,
 	mutate func(*Tx),
@@ -458,7 +458,7 @@ func writeMutatedOkraRoot(
 }
 
 func openOkraRoot(
-	t *testing.T,
+	t testing.TB,
 	ctx context.Context,
 	store block.StoreOps,
 	rootRef *block.BlockRef,

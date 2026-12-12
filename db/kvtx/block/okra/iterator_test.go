@@ -3,6 +3,7 @@ package kvtx_block_okra
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block/blob"
@@ -185,4 +186,148 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// formatSeqKey formats a zero-padded 4-digit test key under prefix.
+func formatSeqKey(prefix string, i int) string {
+	s := strconv.Itoa(i)
+	for len(s) < 4 {
+		s = "0" + s
+	}
+	return prefix + s
+}
+
+// TestIteratorRepeatedSeek verifies forward and reverse repeated seeks across
+// same-leaf, adjacent-leaf, far-jump, out-of-bounds, and mutable-tree cases.
+func TestIteratorRepeatedSeek(t *testing.T) {
+	// Build a multi-page Okra tree of even-numbered keys.
+	ctx := context.Background()
+	store := newOkraTestStore()
+	const count = 400
+	rootRef := writeMutatedOkraRoot(t, ctx, store, func(tx *Tx) {
+		for i := 0; i < count; i += 2 {
+			k := formatSeqKey("k/", i)
+			if err := tx.Set(ctx, []byte(k), []byte("v")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	// Open a read-only iterator and exercise forward seeks across leaf bounds.
+	readTx := openOkraRoot(t, ctx, store, rootRef, false)
+	defer readTx.Discard()
+	fwd := readTx.Iterate(ctx, []byte("k/"), true, false)
+	defer fwd.Close()
+	for _, tc := range []struct {
+		target string
+		want   string
+		valid  bool
+	}{
+		{formatSeqKey("k/", 0), formatSeqKey("k/", 0), true},
+		{formatSeqKey("k/", 3), formatSeqKey("k/", 4), true},
+		{formatSeqKey("k/", 4), formatSeqKey("k/", 4), true},
+		{formatSeqKey("k/", 15), formatSeqKey("k/", 16), true},
+		{formatSeqKey("k/", 60), formatSeqKey("k/", 60), true},
+		{formatSeqKey("k/", 397), formatSeqKey("k/", 398), true},
+		{formatSeqKey("k/", 399), "", false},
+		{formatSeqKey("k/", 10), formatSeqKey("k/", 10), true},
+		{formatSeqKey("k/", 12), formatSeqKey("k/", 12), true},
+	} {
+		if err := fwd.Seek([]byte(tc.target)); err != nil {
+			t.Fatalf("forward Seek(%s): %v", tc.target, err)
+		}
+		if fwd.Valid() != tc.valid {
+			t.Fatalf("forward Seek(%s) valid=%v, want %v", tc.target, fwd.Valid(), tc.valid)
+		}
+		if tc.valid && string(fwd.Key()) != tc.want {
+			t.Fatalf("forward Seek(%s) key=%s, want %s", tc.target, fwd.Key(), tc.want)
+		}
+	}
+
+	// Open a reverse read-only iterator and exercise reverse seeks across leaf bounds.
+	rev := readTx.Iterate(ctx, []byte("k/"), true, true)
+	defer rev.Close()
+	for _, tc := range []struct {
+		target string
+		want   string
+		valid  bool
+	}{
+		{formatSeqKey("k/", 399), formatSeqKey("k/", 398), true},
+		{formatSeqKey("k/", 395), formatSeqKey("k/", 394), true},
+		{formatSeqKey("k/", 350), formatSeqKey("k/", 350), true},
+		{formatSeqKey("k/", 20), formatSeqKey("k/", 20), true},
+		{formatSeqKey("k/", 1), formatSeqKey("k/", 0), true},
+		{"a/0000", "", false},
+		{formatSeqKey("k/", 200), formatSeqKey("k/", 200), true},
+		{formatSeqKey("k/", 199), formatSeqKey("k/", 198), true},
+	} {
+		if err := rev.Seek([]byte(tc.target)); err != nil {
+			t.Fatalf("reverse Seek(%s): %v", tc.target, err)
+		}
+		if rev.Valid() != tc.valid {
+			t.Fatalf("reverse Seek(%s) valid=%v, want %v", tc.target, rev.Valid(), tc.valid)
+		}
+		if tc.valid && string(rev.Key()) != tc.want {
+			t.Fatalf("reverse Seek(%s) key=%s, want %s", tc.target, rev.Key(), tc.want)
+		}
+	}
+
+	// Verify that a mutable cursorWalk iterator sees writes committed between Seeks.
+	writeTx := openOkraRoot(t, ctx, store, rootRef, true)
+	defer writeTx.Discard()
+	mutIt := writeTx.Iterate(ctx, []byte("k/"), true, false)
+	defer mutIt.Close()
+	if err := mutIt.Seek([]byte(formatSeqKey("k/", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if !mutIt.Valid() || string(mutIt.Key()) != formatSeqKey("k/", 2) {
+		t.Fatalf("mutable Seek before write = %q (valid=%v), want k/0002", mutIt.Key(), mutIt.Valid())
+	}
+	if err := writeTx.Set(ctx, []byte(formatSeqKey("k/", 1)), []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTx.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := mutIt.Seek([]byte(formatSeqKey("k/", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if !mutIt.Valid() || string(mutIt.Key()) != formatSeqKey("k/", 1) {
+		t.Fatalf("mutable Seek after write = %q (valid=%v), want k/0001", mutIt.Key(), mutIt.Valid())
+	}
+}
+
+// BenchmarkIteratorRepeatedSeek measures repeated forward seeks across a
+// multi-page read-only tree, matching nodegraph's pastInKeys scan pattern.
+func BenchmarkIteratorRepeatedSeek(b *testing.B) {
+	// Populate a multi-page tree with 1000 keys and prebuild seek targets.
+	ctx := context.Background()
+	store := newOkraTestStore()
+	const count = 1000
+	rootRef := writeMutatedOkraRoot(b, ctx, store, func(tx *Tx) {
+		for i := range count {
+			if err := tx.Set(ctx, []byte(formatSeqKey("k/", i)), []byte("v")); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	targets := make([][]byte, 0, count/2)
+	for i := 0; i < count; i += 2 {
+		targets = append(targets, []byte(formatSeqKey("k/", i)))
+	}
+	readTx := openOkraRoot(b, ctx, store, rootRef, false)
+	defer readTx.Discard()
+
+	// Time repeated forward seeks across the full tree.
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		it := readTx.Iterate(ctx, []byte("k/"), true, false)
+		for _, target := range targets {
+			if err := it.Seek(target); err != nil {
+				b.Fatal(err)
+			}
+		}
+		it.Close()
+	}
 }

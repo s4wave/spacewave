@@ -150,11 +150,11 @@ func (i *Iterator) Seek(key []byte) error {
 		return err
 	}
 
-	// Release the previous traversal and reset the iterator position.
-	i.walk.release()
+	// Reset the iterator position before seeking into the tree.
 	i.valid = false
 	i.started = true
 	if i.tx.root.GetSize() == 0 {
+		i.walk.release()
 		return nil
 	}
 
@@ -225,6 +225,7 @@ func (i *Iterator) seekForward(key []byte) error {
 func (i *Iterator) seekReverse(key []byte) error {
 	// Exclude reverse seek targets below the iterator prefix.
 	if len(key) != 0 && bytes.Compare(key, i.prefix) < 0 {
+		i.walk.release()
 		return nil
 	}
 
@@ -247,12 +248,21 @@ func (i *Iterator) seekReverse(key []byte) error {
 // current leaf page forward.
 func (i *Iterator) firstAtOrAfter(key []byte) error {
 	for {
-		// Find a qualifying entry within the current leaf page.
+		// Position on the first non-anchor entry at or after key in this leaf.
 		page := i.walk.leaf()
-		for idx := range page.Len() {
-			if page.isAnchor(idx) || len(key) != 0 && bytes.Compare(page.entryKey(idx), key) < 0 {
-				continue
+		n := page.Len()
+		var idx int
+		if len(key) == 0 {
+			if n > 0 && page.isAnchor(0) {
+				idx = 1
 			}
+		} else {
+			idx = max(page.searchEntry(key), 0)
+			for idx < n && (page.isAnchor(idx) || bytes.Compare(page.entryKey(idx), key) < 0) {
+				idx++
+			}
+		}
+		if idx < n {
 			i.setCurrent(idx)
 			return nil
 		}
@@ -269,12 +279,18 @@ func (i *Iterator) firstAtOrAfter(key []byte) error {
 // current leaf page backward.
 func (i *Iterator) lastAtOrBefore(key []byte) error {
 	for {
-		// Find a qualifying entry within the current leaf page.
+		// Position on the last non-anchor entry at or before key in this leaf.
 		page := i.walk.leaf()
-		for idx := page.Len() - 1; idx >= 0; idx-- {
-			if page.isAnchor(idx) || len(key) != 0 && bytes.Compare(page.entryKey(idx), key) > 0 {
-				continue
-			}
+		var idx int
+		if len(key) == 0 {
+			idx = page.Len() - 1
+		} else {
+			idx = page.searchEntry(key)
+		}
+		if idx >= 0 && page.isAnchor(idx) {
+			idx--
+		}
+		if idx >= 0 {
 			i.setCurrent(idx)
 			return nil
 		}
@@ -291,12 +307,16 @@ func (i *Iterator) lastAtOrBefore(key []byte) error {
 // leaf page backward.
 func (i *Iterator) lastBefore(key []byte) error {
 	for {
-		// Find a qualifying entry within the current leaf page.
+		// Position on the last non-anchor entry strictly before key in this leaf.
 		page := i.walk.leaf()
-		for idx := page.Len() - 1; idx >= 0; idx-- {
-			if page.isAnchor(idx) || bytes.Compare(page.entryKey(idx), key) >= 0 {
-				continue
-			}
+		idx := page.searchEntry(key)
+		if idx >= 0 && !page.isAnchor(idx) && bytes.Equal(page.entryKey(idx), key) {
+			idx--
+		}
+		if idx >= 0 && page.isAnchor(idx) {
+			idx--
+		}
+		if idx >= 0 {
 			i.setCurrent(idx)
 			return nil
 		}
@@ -441,10 +461,36 @@ type readAhead[P walkPage] struct {
 	width int
 }
 
-// seek loads the path to the leaf page containing key. It reads nothing
-// ahead, so a seek that reads one entry costs only the lookup, and it starts
-// each level's read-ahead again at one child.
+// seek loads the path to the leaf page containing key. When an immutable walk
+// already holds the leaf or its immediate neighbor in the seek direction, it
+// stays on that path and keeps its read-ahead warm; otherwise it descends from
+// the root and restarts each level's read-ahead at one child.
 func (w *leafWalk[P, C]) seek(ctx context.Context, key []byte, last bool) error {
+	// Reuse the current leaf or step one page when key lands nearby.
+	if len(w.path) > 0 && len(key) != 0 {
+		leaf := w.path.leaf().page
+		if leaf.containsKey(key) {
+			return nil
+		}
+		if !last && leaf.Len() > 0 && !leaf.isAnchor(leaf.Len()-1) && bytes.Compare(key, leaf.entryKey(leaf.Len()-1)) > 0 {
+			ok, err := w.step(ctx, false)
+			if err != nil {
+				return err
+			}
+			if !ok || w.path.leaf().page.containsKey(key) {
+				return nil
+			}
+		} else if last && leaf.Len() > 0 && !leaf.isAnchor(0) && bytes.Compare(key, leaf.entryKey(0)) < 0 {
+			ok, err := w.step(ctx, true)
+			if err != nil {
+				return err
+			}
+			if !ok || w.path.leaf().page.containsKey(key) {
+				return nil
+			}
+		}
+	}
+
 	// Descend toward the key, or the first or last leaf without one.
 	w.ahead = nil
 	var err error
@@ -573,7 +619,8 @@ type cursorWalk struct {
 
 // seek pins the current tree, then loads the path to key's leaf page in it.
 func (w *cursorWalk) seek(ctx context.Context, key []byte, last bool) error {
-	// Load the root page so the detached position pins it.
+	// Release any prior snapshot before pinning the current mutable tree.
+	w.release()
 	if _, _, err := w.t.getRootPage(ctx); err != nil {
 		return err
 	}
