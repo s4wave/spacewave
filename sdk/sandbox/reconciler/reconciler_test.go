@@ -300,6 +300,37 @@ func TestReconcilerLifecycle(t *testing.T) {
 		t.Fatalf("Device display protocol_id = %q, want %q", got, want)
 	}
 
+	// Simulate a Worker restart / World checkpoint replacement while the sandbox
+	// still has desired=BOOTING and observed=RUNNING: closing the old reconciler
+	// tears down the VM and unpublishes the Device capability, and a fresh
+	// reconciler must automatically restart the VM and re-publish the display.
+	reconciler.Close(ctx)
+	reconciler2 := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	reconciler2.displayAttachInterval = 5 * time.Millisecond
+	reconciler2.displayAttachTimeout = 2 * time.Second
+	t.Cleanup(func() { reconciler2.Close(context.Background()) })
+	if _, err := reconciler2.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(restart recovery): %v", err)
+	}
+	fakeRT.mtx.Lock()
+	startsAfterRestart := fakeRT.starts
+	fakeRT.mtx.Unlock()
+	if startsAfterRestart != 2 {
+		t.Fatalf("starts after worker restart = %d, want 2", startsAfterRestart)
+	}
+	dev = readDevice()
+	recoveredCap := false
+	for _, cap := range dev.GetCapabilities() {
+		if cap.GetId() == disp.GetCapabilityId() && s4wave_device.DeviceCapabilityIsSelectable(cap) {
+			recoveredCap = true
+			break
+		}
+	}
+	if !recoveredCap {
+		t.Fatalf("Device missing re-published display capability %q after worker restart", disp.GetCapabilityId())
+	}
+	reconciler = reconciler2
+
 	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded.
 	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING, "", false, now.Add(time.Second)))
 	if _, err := reconciler.ReconcilePass(ctx); err != nil {

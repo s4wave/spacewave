@@ -99,6 +99,9 @@ type Reconciler struct {
 	spaceID string
 	// active maps spacewave/sandbox object keys to live managed instances.
 	active map[string]*managedSandbox
+	// failedGen records the last RunGeneration that failed to start for each
+	// sandbox so unrelated World updates do not tight-loop retries.
+	failedGen map[string]uint64
 }
 
 // New constructs a Reconciler for one Forge Worker.
@@ -127,6 +130,7 @@ func New(
 		displayAttachInterval: 250 * time.Millisecond,
 		deviceKey:             deviceKey,
 		active:                make(map[string]*managedSandbox),
+		failedGen:             make(map[string]uint64),
 	}
 }
 
@@ -246,7 +250,7 @@ func (r *Reconciler) reconcileSandbox(ctx context.Context, objKey string, sb *s4
 	// Dispatch the requested lifecycle transition.
 	switch desired {
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING:
-		if inst == nil && observed != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+		if inst == nil && !r.isFailedGeneration(objKey, observed, sb.GetRunGeneration()) {
 			r.startSandbox(ctx, objKey, sb)
 		}
 	case s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT:
@@ -268,6 +272,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 	// Select a matching host backend without ever downgrading isolation.
 	rt, caps, err := r.registry.Select(ctx, sb.GetSpec(), r.consent, "")
 	if err != nil {
+		r.recordFailedGeneration(objKey, sb.GetRunGeneration())
 		r.commitObservation(
 			ctx, objKey, sb.GetRunGeneration(),
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
@@ -291,6 +296,7 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		Spec:       sb.GetSpec(),
 	})
 	if err != nil {
+		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
 			ctx, objKey, gen,
 			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
@@ -298,7 +304,40 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		)
 		return
 	}
+	r.clearFailedGeneration(objKey)
 	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res)
+}
+
+// isFailedGeneration reports whether objKey already failed to start at gen
+// during this reconciler's lifetime, preventing tight-loop retries until a
+// new SetSandboxStateOp advances RunGeneration.
+func (r *Reconciler) isFailedGeneration(
+	objKey string,
+	observed s4wave_sandbox.SandboxLifecycleState,
+	gen uint64,
+) bool {
+	// Only suppress retries when the World currently reports FAILED for this gen.
+	if observed != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED {
+		return false
+	}
+	r.mtx.Lock()
+	failedAt, ok := r.failedGen[objKey]
+	r.mtx.Unlock()
+	return ok && failedAt == gen
+}
+
+// recordFailedGeneration remembers that objKey failed to start at gen.
+func (r *Reconciler) recordFailedGeneration(objKey string, gen uint64) {
+	r.mtx.Lock()
+	r.failedGen[objKey] = gen
+	r.mtx.Unlock()
+}
+
+// clearFailedGeneration clears any recorded start failure for objKey.
+func (r *Reconciler) clearFailedGeneration(objKey string) {
+	r.mtx.Lock()
+	delete(r.failedGen, objKey)
+	r.mtx.Unlock()
 }
 
 // restoreSandbox restores a sandbox from its active checkpoint, failing closed
