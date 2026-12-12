@@ -39,14 +39,36 @@ type Modules struct {
 	remaining int64
 	// external contains host-provided package IDs.
 	external []string
+	// virtualFiles holds synthesized source files overlaid over source without disk writes.
+	virtualFiles map[string][]byte
+	// carried maps bare carried import specifiers (e.g. "spacewave/app", "zod") to embedded JS bytes.
+	carried map[string][]byte
 	// inputs records source files read during module resolution and compilation.
 	inputs map[string]*builder.InputManifest_File
+}
+
+// ModulesOptions configures optional virtual source files and carried bare imports.
+type ModulesOptions struct {
+	// VirtualFiles overlays generated source files at clean relative paths.
+	VirtualFiles map[string][]byte
+	// Carried maps carried bare import specifiers to pre-bundled ESM bytes.
+	Carried map[string][]byte
+	// CarriedRevision records the SDK revision digest in InputManifest when non-empty.
+	CarriedRevision string
+	// ExtraProvenance records additional synthetic provenance entries (e.g. style compiler version/theme).
+	ExtraProvenance map[string][]byte
 }
 
 // NewModules constructs one build's resolver. dependencies must be populated
 // only with verified tarballs, as required by bunlock.Fetcher.Fetch.
 // maxExpandedSize must be positive and smaller than math.MaxInt64.
 func NewModules(ctx context.Context, source fs.FS, dependencies kvtx.TxOps, packages []bunlock.Package, maxExpandedSize int64, external []string) *Modules {
+	return NewModulesWithOptions(ctx, source, dependencies, packages, maxExpandedSize, external, nil)
+}
+
+// NewModulesWithOptions constructs one build's resolver with optional virtual
+// source files and carried in-memory SDK modules.
+func NewModulesWithOptions(ctx context.Context, source fs.FS, dependencies kvtx.TxOps, packages []bunlock.Package, maxExpandedSize int64, external []string, opts *ModulesOptions) *Modules {
 	// Map Bun's nested install keys to Node's nested node_modules directories.
 	pins := make(map[string]bunlock.Package, len(packages))
 	for _, pkg := range packages {
@@ -65,12 +87,46 @@ func NewModules(ctx context.Context, source fs.FS, dependencies kvtx.TxOps, pack
 		pins[install.String()] = pkg
 	}
 
+	// Copy optional virtual files, carried modules, and synthetic provenance records.
+	inputs := make(map[string]*builder.InputManifest_File)
+	var virtualFiles, carried map[string][]byte
+	if opts != nil {
+		if len(opts.VirtualFiles) != 0 {
+			virtualFiles = make(map[string][]byte, len(opts.VirtualFiles))
+			for k, v := range opts.VirtualFiles {
+				virtualFiles[path.Clean(k)] = v
+			}
+		}
+		if len(opts.Carried) != 0 {
+			carried = make(map[string][]byte, len(opts.Carried))
+			for k, v := range opts.Carried {
+				carried[k] = v
+			}
+		}
+		if opts.CarriedRevision != "" {
+			revBytes := []byte(opts.CarriedRevision)
+			digest := sha256.Sum256(revBytes)
+			inputs["carried/sdk-revision"] = &builder.InputManifest_File{
+				Path:     "carried/sdk-revision",
+				Identity: &builder.InputManifest_FileIdentity{SizeBytes: uint64(len(revBytes)), Sha256: digest[:]},
+			}
+		}
+		for k, v := range opts.ExtraProvenance {
+			digest := sha256.Sum256(v)
+			inputs[k] = &builder.InputManifest_File{
+				Path:     k,
+				Identity: &builder.InputManifest_FileIdentity{SizeBytes: uint64(len(v)), Sha256: digest[:]},
+			}
+		}
+	}
+
 	// Retain caller inputs while keeping expansion and provenance local to the build.
 	return &Modules{
 		ctx: ctx, source: source, dependencies: dependencies,
 		packages: pins, archives: make(map[string]map[string][]byte),
 		remaining: maxExpandedSize, external: slices.Clone(external),
-		inputs: make(map[string]*builder.InputManifest_File),
+		virtualFiles: virtualFiles, carried: carried,
+		inputs: inputs,
 	}
 }
 
@@ -86,9 +142,17 @@ func (m *Modules) Plugin() api.Plugin {
 			}
 			defer release()
 
+			// Resolve embedded carried SDK imports directly from memory before external checks.
+			if args.Kind != api.ResolveEntryPoint && len(m.carried) != 0 {
+				if _, ok := m.carried[args.Path]; ok {
+					return api.OnResolveResult{Path: args.Path, Namespace: "carried"}, nil
+				}
+			}
+
 			// Leave the host's shared modules as bare imports for its import map.
 			id, _, _ := web_pkg.CheckStripWebPkgIdPrefix(args.Path)
-			if args.Kind != api.ResolveEntryPoint && slices.Contains(m.external, id) {
+			isExternal := slices.Contains(m.external, args.Path) || slices.Contains(m.external, id)
+			if args.Kind != api.ResolveEntryPoint && isExternal {
 				if args.Kind == api.ResolveJSRequireCall {
 					return api.OnResolveResult{Path: args.Path, Namespace: "shared"}, nil
 				}
@@ -98,6 +162,27 @@ func (m *Modules) Plugin() api.Plugin {
 			// Resolve source files and npm imports in the block namespace.
 			resolved, err := m.resolve(args.Path, args.Importer, args.Kind)
 			return api.OnResolveResult{Path: resolved, Namespace: "blocks"}, err
+		})
+
+		// Serve embedded carried SDK bundles without touching disk or network.
+		build.OnLoad(api.OnLoadOptions{Filter: ".", Namespace: "carried"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			// Acquire the module lock and look up the embedded bundle bytes.
+			release, err := m.mtx.Lock(m.ctx)
+			if err != nil {
+				return api.OnLoadResult{}, err
+			}
+			defer release()
+			data, ok := m.carried[args.Path]
+			if !ok {
+				return api.OnLoadResult{}, errors.Errorf("carried module is missing: %s", args.Path)
+			}
+
+			// Record the carried bundle in InputManifest and return its JS source.
+			digest := sha256.Sum256(data)
+			key := "carried/" + args.Path
+			m.inputs[key] = &builder.InputManifest_File{Path: key, Identity: &builder.InputManifest_FileIdentity{SizeBytes: uint64(len(data)), Sha256: digest[:]}}
+			contents := string(data)
+			return api.OnLoadResult{Contents: &contents, Loader: api.LoaderJS}, nil
 		})
 
 		// Bridge static CommonJS requires to the same shared ESM singleton, including subpaths.
@@ -178,6 +263,13 @@ func (m *Modules) read(name string) ([]byte, bool, error) {
 		return data, exists, nil
 	}
 
+	// Serve overlaid virtual files before reading from the source snapshot.
+	if data, ok := m.virtualFiles[rel]; ok {
+		digest := sha256.Sum256(data)
+		m.inputs[rel] = &builder.InputManifest_File{Path: rel, Identity: &builder.InputManifest_FileIdentity{SizeBytes: uint64(len(data)), Sha256: digest[:]}}
+		return data, true, nil
+	}
+
 	// Read source files directly through the caller's filesystem interface.
 	info, err := fs.Stat(m.source, rel)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -220,6 +312,9 @@ func (m *Modules) resolve(specifier, importer string, kind api.ResolveKind) (str
 		if _, found := m.packages[root]; found {
 			return m.resolvePackage(root, subpath, kind)
 		}
+	}
+	if len(m.carried) != 0 {
+		return "", errors.Errorf("import %q is not in the carried set (spacewave/app, spacewave/view, @s4wave/ui, react, zod) and is not pinned; add package.json and bun.lock to use it", specifier)
 	}
 	return "", errors.Errorf("npm import is not pinned in bun.lock: %s", specifier)
 }

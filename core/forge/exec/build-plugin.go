@@ -52,6 +52,7 @@ import (
 	forge_value "github.com/s4wave/spacewave/forge/value"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
+	"github.com/s4wave/spacewave/sdk/app/carried"
 	app_web "github.com/s4wave/spacewave/web"
 	uuid "github.com/satori/go.uuid"
 	"github.com/sirupsen/logrus"
@@ -88,6 +89,8 @@ type buildPluginHandler struct {
 	config *PluginBuildConfig
 	// loadRepositoryCompiler constructs the JS repository target only during a build.
 	loadRepositoryCompiler RepositoryCompilerLoader
+	// httpClient fetches verified npm tarballs when bun.lock is present.
+	httpClient *http.Client
 }
 
 // NewBuildPluginHandlerWithBus binds the build to the execution's World capability.
@@ -149,17 +152,26 @@ func NewBuildPluginHandlerWithRepositoryCompiler(_ context.Context, b bus.Bus, l
 		le: le, engine: input.GetWorldEngine(), handle: handle,
 		source: source.CloneVT(), manifestID: manifestID, platformID: conf.GetPlatformId(),
 		configPath: configPath, installer: installer, bus: b, config: conf,
-		loadRepositoryCompiler: load,
+		loadRepositoryCompiler: load, httpClient: http.DefaultClient,
 	}, nil
 }
 
 // Execute retains exact source, then lets Bldr write artifacts into the
-// supplied World. Repository builds read blocks. Other sources use a disposable
-// native checkout.
+// supplied World. Repository and two-file Space app builds read blocks directly.
+// Other sources use a disposable native checkout.
 func (h *buildPluginHandler) Execute(ctx context.Context) error {
-	// Build admitted JS repositories from blocks without starting native tooling.
-	if h.config.GetFrontendId() == "" && h.platformID == bldr_platform.PlatformID_JS && strings.HasPrefix(h.source.GetKey(), "plugin-repos/") {
-		return h.buildRepository(ctx)
+	// Build admitted JS repositories and two-file Space apps from blocks without native tooling.
+	if h.config.GetFrontendId() == "" && h.platformID == bldr_platform.PlatformID_JS {
+		if strings.HasPrefix(h.source.GetKey(), "plugin-repos/") {
+			return h.buildRepository(ctx)
+		}
+		isSpaceApp, err := h.isSpaceAppFolder(ctx)
+		if err != nil {
+			return err
+		}
+		if isSpaceApp {
+			return h.buildSpaceApp(ctx)
+		}
 	}
 
 	// Create the disposable checkout directory.
@@ -362,6 +374,145 @@ func (h *buildPluginHandler) buildRepository(ctx context.Context) error {
 	ref := result.GetManifestRef()
 	if ref.GetMeta().GetPlatformId() != h.platformID {
 		return errors.New("repository compiler returned a different platform")
+	}
+	return h.completeBuild(ctx, manifest.NewManifestArtifactKey(ref.GetManifestRef()), ref, result)
+}
+
+// isSpaceAppFolder inspects the pinned source root without touching disk to
+// decide whether this folder builds on the two-file Space app path.
+func (h *buildPluginHandler) isSpaceAppFolder(ctx context.Context) (bool, error) {
+	// Open the pinned directory from blocks and check its root files.
+	var isApp bool
+	err := h.handle.AccessStorage(ctx, h.source.GetRootRef(), func(cursor *bucket_lookup.Cursor) error {
+		// Wrap the block directory as an io/fs and run the Space app detector.
+		filesystem := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
+		source, err := unixfs.NewFSHandle(filesystem)
+		if err != nil {
+			filesystem.Release()
+			return err
+		}
+		defer source.Release()
+		isApp, err = validate.IsSpaceAppFolder(unixfs_iofs.NewFS(ctx, source))
+		return err
+	})
+	return isApp, err
+}
+
+// buildSpaceApp validates and compiles a two-file Space app folder directly
+// from blocks using the embedded carried SDK, with zero disk writes and zero
+// network fetches unless bun.lock pins additional npm packages.
+func (h *buildPluginHandler) buildSpaceApp(ctx context.Context) error {
+	// Resolve the output World without starting the native project controller.
+	engineID := "plugin-build-" + h.handle.GetExecutionUniqueId()
+	releaseEngine, err := h.bus.AddController(ctx, world.NewEngineController(engineID, h.engine), nil)
+	if err != nil {
+		return err
+	}
+	defer releaseEngine()
+
+	// Validate, optionally fetch pinned npm tarballs, and compile from blocks.
+	var result *builder.BuilderResult
+	err = h.handle.AccessStorage(ctx, h.source.GetRootRef(), func(cursor *bucket_lookup.Cursor) error {
+		// Open the pinned directory directly through the execution's capability.
+		filesystem := unixfs_block_fs.NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, cursor.Clone(), nil)
+		source, err := unixfs.NewFSHandle(filesystem)
+		if err != nil {
+			filesystem.Release()
+			return err
+		}
+		defer source.Release()
+		fsys := unixfs_iofs.NewFS(ctx, source)
+
+		// Validate the two-file folder without evaluating any project code.
+		plugin, validation, err := validate.ValidateSpaceApp(fsys, h.manifestID)
+		if err != nil {
+			return err
+		}
+		if refusals := validation.GetRefusals(); len(refusals) != 0 {
+			reasons := make([]string, len(refusals))
+			for i, r := range refusals {
+				reasons[i] = r.GetReason()
+			}
+			return errors.New("Space app refused: " + strings.Join(reasons, " "))
+		}
+
+		// Resolve manifest metadata for this Space app build.
+		meta, platform, err := (&manifest.ManifestMeta{
+			ManifestId: h.manifestID,
+			PlatformId: h.platformID,
+			BuildType:  string(manifest.BuildType_DEV),
+			Rev:        1,
+		}).Resolve()
+		if err != nil {
+			return err
+		}
+		plugin.FlattenBuildTypes(manifest.BuildType_DEV)
+		plugin.FlattenPlatformTypes(platform)
+
+		// Open a writable dependency tree over the snapshot's effective block store.
+		_, root := block.NewTransaction(cursor.GetBlockStore(), cursor.GetTransformer(), nil, nil)
+		root.SetBlock(kvtx_block.NewKeyValueStore(0), true)
+		dependencies, err := kvtx_block.BuildKvTransaction(ctx, root, true)
+		if err != nil {
+			return err
+		}
+		defer dependencies.Discard()
+
+		// Fetch verified npm tarballs only when the folder supplies a non-empty bun.lock.
+		lock, err := fs.ReadFile(fsys, "bun.lock")
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if len(lock) != 0 {
+			client := h.httpClient
+			if client == nil {
+				client = http.DefaultClient
+			}
+			fetcher, err := bunlock.NewFetcher(client, "https://registry.npmjs.org", 64<<20)
+			if err != nil {
+				return err
+			}
+			if _, err := fetcher.Fetch(ctx, lock, dependencies); err != nil {
+				return err
+			}
+		}
+		if err := dependencies.Commit(ctx); err != nil {
+			return err
+		}
+
+		// Compile the two-file app in process with the synthesized backend entry and carried SDK.
+		opts := &esbuild.ModulesOptions{
+			VirtualFiles: map[string][]byte{
+				validate.SpaceAppBackendEntryPath: []byte(validate.SpaceAppBackendSource),
+			},
+			Carried:         carried.Modules(),
+			CarriedRevision: carried.Revision(),
+		}
+		target, err := esbuild.NewSpaceAppCompiler(ctx, h.le, h.bus, source, dependencies, plugin, 256<<20, opts)
+		if err != nil {
+			return err
+		}
+		defer target.Close()
+		if err := h.handle.WriteLog(ctx, "info", "Building "+h.manifestID+" from "+h.source.GetKey()); err != nil {
+			return err
+		}
+		result, err = target.BuildManifest(ctx, &builder.BuildManifestArgs{BuilderConfig: &builder.BuilderConfig{
+			ManifestMeta: meta, EngineId: engineID, PeerId: h.handle.GetPeerId().String(),
+			ProjectId: h.manifestID, LinkObjectKeys: []string{h.source.GetKey()},
+		}}, nil)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	// Store compiler provenance with the source and installation in one transaction.
+	if err := result.Validate(); err != nil {
+		return err
+	}
+	ref := result.GetManifestRef()
+	if ref.GetMeta().GetPlatformId() != h.platformID {
+		return errors.New("space app compiler returned a different platform")
 	}
 	return h.completeBuild(ctx, manifest.NewManifestArtifactKey(ref.GetManifestRef()), ref, result)
 }

@@ -53,6 +53,8 @@ type Compiler struct {
 	config *Config
 	// repository configures Bldr's shared plugin entrypoint when building modules.
 	repository *js.Config
+	// moduleOpts carries optional virtual source files and embedded carried SDK bundles.
+	moduleOpts *ModulesOptions
 }
 
 // NewCompiler constructs a target without loading or starting a build.
@@ -92,6 +94,20 @@ func NewRepositoryCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, sou
 	return &Compiler{le: le, bus: b, source: source, dependencies: dependencies, config: conf, repository: plugin.CloneVT()}, nil
 }
 
+// NewSpaceAppCompiler constructs a compiler for a validated two-file Space app
+// folder, overlaying generated entrypoints and resolving carried SDK imports
+// from embedded memory with zero disk writes.
+func NewSpaceAppCompiler(ctx context.Context, le *logrus.Entry, b bus.Bus, source *unixfs.FSHandle, dependencies kvtx.TxOps, plugin *js.Config, maxExpandedSize int64, opts *ModulesOptions) (builder.Controller, error) {
+	// Reuse the repository module layout and attach the Space app module options.
+	ctrl, err := NewRepositoryCompiler(ctx, le, b, source, dependencies, plugin, maxExpandedSize)
+	if err != nil {
+		return nil, err
+	}
+	compiler := ctrl.(*Compiler)
+	compiler.moduleOpts = opts
+	return compiler, nil
+}
+
 // BuildManifest compiles once and returns the committed manifest and source
 // provenance through Bldr's existing build result interface. Cancellation stops
 // compiler work before manifest publication. It never commits the dependency tree.
@@ -127,7 +143,7 @@ func (c *Compiler) BuildManifest(ctx context.Context, args *builder.BuildManifes
 	// Share the host's Bldr packages and any explicitly excluded frontend packages.
 	shared := slices.Clone(external.BldrExternal)
 	shared = append(shared, slices.Sorted(maps.Keys(bundler.ExcludedWebPkgIDs(c.config.WebPkgs)))...)
-	modules := NewModules(ctx, source, c.dependencies, packages, c.config.MaxExpandedSize, shared)
+	modules := NewModulesWithOptions(ctx, source, c.dependencies, packages, c.config.MaxExpandedSize, shared, c.moduleOpts)
 	if len(lock) != 0 {
 		if _, _, err := modules.read("project/bun.lock"); err != nil {
 			return nil, err

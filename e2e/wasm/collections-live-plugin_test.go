@@ -219,36 +219,14 @@ func seedColorsProject(t *testing.T, ctx context.Context, engine world.Engine, s
 		t.Fatal(err)
 	}
 
-	// Collect the example files, rewriting SDK imports for the Space build.
-	files := map[string][]byte{"bldr.yaml": []byte(`{
-  "id": "space-colors",
-  "manifests": {"space-colors": {"builder": {
-    "id": "bldr/plugin/compiler/js",
-    "config": {
-      "webPkgs": [
-        {"id": "@s4wave/web", "exclude": true},
-        {"id": "@s4wave/ui", "exclude": true},
-        {"id": "spacewave/view", "exclude": true}
-      ],
-      "viteConfigPaths": ["vite.config.ts"],
-      "viteDisableProjectConfig": true,
-      "modules": [
-        {"kind": "JS_MODULE_KIND_BACKEND", "path": "./backend.ts", "entrypoint": true},
-        {"kind": "JS_MODULE_KIND_FRONTEND", "path": "./view.tsx"}
-      ]
-    }
-  }}}
-}`), "package.json": []byte(`{"type":"module","dependencies":{"zod":"4.3.6"},"devDependencies":{"@vitejs/plugin-react":"6.0.5","vite":"8.2.2"}}`), "vite.config.ts": []byte(`import react from '@vitejs/plugin-react'
-export default { plugins: [react()] }
-`)}
-	for _, name := range []string{"backend.ts", "app.ts", "view.tsx"} {
+	// Copy only app.ts and view.tsx with no project file, no package.json, and no import rewriting.
+	files := make(map[string][]byte, 2)
+	for _, name := range []string{"app.ts", "view.tsx"} {
 		data, err := os.ReadFile(filepath.Join("../../plugin/colors", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		source := strings.ReplaceAll(string(data), "../../sdk/", "@go/github.com/s4wave/spacewave/sdk/")
-		source = strings.ReplaceAll(source, "'spacewave/app'", "'@go/github.com/s4wave/spacewave/sdk/app/index.js'")
-		files[name] = []byte(strings.ReplaceAll(source, "plugin/colors/view.tsx", "./view.tsx"))
+		files[name] = data
 	}
 
 	// Write the files into the source object.

@@ -63,14 +63,15 @@ func writeSpaceColorsFiles(t *testing.T, ctx context.Context, tb *testbed.Testbe
 		"package.json":   `{"type":"module","dependencies":{"zod":"4.3.6"},"devDependencies":{"@vitejs/plugin-react":"6.0.5","vite":"8.2.2"}}`,
 		"vite.config.ts": "import react from '@vitejs/plugin-react'\nexport default { plugins: [react()] }\n",
 	}
-	for _, name := range []string{"backend.ts", "app.ts", "view.tsx"} {
+	// Write a minimal backend entry alongside the colors app and view for the native bldr.yaml test.
+	files["backend.ts"] = "import { defineAppPlugin } from '@go/github.com/s4wave/spacewave/sdk/app/plugin.js'\nimport app from './app.js'\nexport default defineAppPlugin(app, './view.tsx')\n"
+	for _, name := range []string{"app.ts", "view.tsx"} {
 		data, err := os.ReadFile(filepath.Join("../../../plugin/colors", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		source := strings.ReplaceAll(string(data), "../../sdk/", "@go/github.com/s4wave/spacewave/sdk/")
-		source = strings.ReplaceAll(source, "'spacewave/app'", "'@go/github.com/s4wave/spacewave/sdk/app/index.js'")
-		files[name] = strings.ReplaceAll(source, "plugin/colors/view.tsx", "./view.tsx")
+		source := strings.ReplaceAll(string(data), "'spacewave/app'", "'@go/github.com/s4wave/spacewave/sdk/app/index.js'")
+		files[name] = source
 	}
 
 	// Write each file into the Space directory.

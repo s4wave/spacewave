@@ -599,12 +599,6 @@ js_plugin("spacewave-notes", rev=2, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./plugin/notes/NotesWizardViewer.tsx"),
 ], extra_web_pkgs=CODE_WEB_PKGS)
 
-js_plugin("spacewave-colors", rev=1, modules=[
-    js_module("JS_MODULE_KIND_BACKEND", "./plugin/colors/backend.ts",
-              entrypoint=True),
-    js_module("JS_MODULE_KIND_FRONTEND", "./plugin/colors/view.tsx"),
-])
-
 js_plugin("spacewave-v86", rev=1, modules=[
     js_module("JS_MODULE_KIND_BACKEND", "./plugin/v86/backend.ts",
               entrypoint=True),

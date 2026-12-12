@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 
@@ -271,7 +271,15 @@ function BuildPanel({
   const [sourceKey, setSourceKey] = useState('')
   const [deviceKey, setDeviceKey] = useState('')
   const [manifestId, setManifestId] = useState('')
+  const manifestIdEditedRef = useRef(false)
   const [authoring, setAuthoring] = useState(false)
+  const handleSelectSource = (nextKey: string) => {
+    setSourceKey(nextKey)
+    if (!manifestIdEditedRef.current || manifestId === '') {
+      const folderName = nextKey.split('/').filter(Boolean).pop() ?? ''
+      setManifestId(folderName)
+    }
+  }
   const {
     request,
     submitted,
@@ -297,8 +305,8 @@ function BuildPanel({
       </summary>
       <div className="mt-3 space-y-3">
         <p className="text-foreground-alt/70 text-xs">
-          Choose a source folder with bldr.yaml and a registered build device. A
-          completed build installs into this Space.
+          Choose a source folder (app.ts and view.tsx, or bldr.yaml) and a
+          registered build device. A completed build installs into this Space.
         </p>
         {choicesError && (
           <ViewerStatus
@@ -317,7 +325,7 @@ function BuildPanel({
               : 'Add a source folder to this Space'
           }
           disabled={locked}
-          onChange={setSourceKey}
+          onChange={handleSelectSource}
         >
           {sourceKey && (
             <Button
@@ -349,7 +357,10 @@ function BuildPanel({
           <Input
             id={`${id}-manifest`}
             value={manifestId}
-            onChange={(event) => setManifestId(event.target.value)}
+            onChange={(event) => {
+              setManifestId(event.target.value)
+              manifestIdEditedRef.current = event.target.value !== ''
+            }}
             placeholder="my-colors"
             variant="plugin"
             className={touchTargetClass}

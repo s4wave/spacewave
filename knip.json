@@ -7,7 +7,7 @@
     "web/entry.ts",
     "plugin/code/entry.ts",
     "plugin/notes/{backend.ts,NotebookViewer.tsx,BlogViewer.tsx,DocsViewer.tsx,NotesWizardViewer.tsx}",
-    "plugin/colors/{backend.ts,view.tsx}",
+    "plugin/colors/{app.ts,view.tsx}",
     "plugin/v86/{backend.ts,VmV86Viewer.tsx}",
     "plugin/scene/{backend.ts,SceneViewer.tsx}",
     "plugin/timeline/{backend.ts,TimelineViewer.tsx}",

@@ -46,8 +46,11 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	// Spacewave code travels with the plugin while Bldr supplies its singletons.
+	// Spacewave data/app code travels with the plugin while the host supplies spacewave/view.
 	for id := range bundler.ExcludedWebPkgIDs(c.WebPkgs) {
+		if id == "spacewave/view" {
+			continue
+		}
 		if id == "spacewave" || strings.HasPrefix(id, "spacewave/") {
 			return errors.New("spacewave must remain bundled in the plugin")
 		}
