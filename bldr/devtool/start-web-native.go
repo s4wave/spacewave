@@ -900,8 +900,9 @@ const addStyles = (key) => {
   }
   for (const dep of entry.imports ?? []) addStyles(dep);
 };
-addStyles('app/App.tsx');
-const app = await import(appBase + manifest['app/App.tsx'].file);
+const entryKey = manifest['app/render-bound-app.tsx'] ? 'app/render-bound-app.tsx' : 'app/App.tsx';
+addStyles(entryKey);
+const app = await import(appBase + manifest[entryKey].file);
 app.renderBoundApp(document.getElementById('bldr-root'), ` + quoteNativeWebScriptString(resourcePath) + `);
 </script>`)
 }
@@ -956,7 +957,7 @@ const rpcUrl = new URL(` + quoteNativeWebScriptString(frontendRPCPath) + `, loca
 rpcUrl.protocol = rpcUrl.protocol === 'https:' ? 'wss:' : 'ws:';
 const srpcClient = new SRPCClient(buildWebSocketStream(rpcUrl.href));
 const frontend = new FrontendResource(new FrontendClient(srpcClient));
-const entryUrl = await frontend.resolve('app/App.tsx');
+const entryUrl = await frontend.resolve('app/render-bound-app.tsx');
 const mod = await import(entryUrl);
 const root = document.getElementById('bldr-root');
 const mount = (ns) => {

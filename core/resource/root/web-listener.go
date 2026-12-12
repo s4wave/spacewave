@@ -869,8 +869,9 @@ const addStyles = (key) => {
   }
   for (const dep of entry.imports ?? []) addStyles(dep);
 };
-addStyles('app/App.tsx');
-const app = await import(appBase + manifest['app/App.tsx'].file);
+const entryKey = manifest['app/render-bound-app.tsx'] ? 'app/render-bound-app.tsx' : 'app/App.tsx';
+addStyles(entryKey);
+const app = await import(appBase + manifest[entryKey].file);
 app.renderBoundApp(document.getElementById('bldr-root'), ` + quoteWebListenerScriptString(webResourcePath) + `);`
 	}
 	stylesheetLinks := quoteWebListenerScriptString(metadata.stylesheetLinks)

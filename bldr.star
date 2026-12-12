@@ -588,6 +588,7 @@ js_plugin("spacewave-app", rev=225, modules=[
     js_module("JS_MODULE_KIND_FRONTEND", "./app/App.tsx",
               entrypoint=True,
               webViewParentId={"empty": True}),
+    js_module("JS_MODULE_KIND_FRONTEND", "./app/render-bound-app.tsx"),
 ], extra_web_pkgs=CODE_WEB_PKGS)
 
 js_plugin("spacewave-notes", rev=2, modules=[

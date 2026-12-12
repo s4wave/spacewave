@@ -57,6 +57,7 @@ export default defineConfig({
       // The input is overridden by bldr, but useful for "vite build" testing.
       input: {
         app: resolve(__dirname, './app/App.tsx'),
+        renderBoundApp: resolve(__dirname, './app/render-bound-app.tsx'),
       },
       preserveEntrySignatures: 'strict',
       output: {

@@ -1,16 +1,11 @@
 import React from 'react'
-import { createRoot } from 'react-dom/client'
-import { Client as SRPCClient } from 'starpc'
 import { isDesktop } from '@aptre/bldr'
-import { Client as ResourceClient } from '@aptre/bldr-sdk/resource/client.js'
-import { ResourceServiceClient } from '@aptre/bldr-sdk/resource/resource_srpc.pb.js'
 
 import { DebugBridgeProvider } from '@s4wave/web/debug/DebugBridgeProvider.js'
 import { loadThemeSelection } from '@s4wave/web/style/theme/theme.js'
 
 import { AppAPI, type AppAPIProps } from './AppAPI.js'
 import { AppShell } from './AppShell.js'
-import { openBoundSocketStream } from './bound-socket.js'
 import { EditorShell } from './EditorShell.js'
 import { FileDropGuard } from './FileDropGuard.js'
 
@@ -41,20 +36,7 @@ export const App: React.FC<AppProps> = (connection) => {
   )
 }
 
-// renderBoundApp renders the app into root without the Bldr runtime, over the
-// Resource service a bound web listener serves at resourcePath.
-export function renderBoundApp(root: HTMLElement, resourcePath: string) {
-  const url = new URL(resourcePath, location.href)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  const service = new ResourceServiceClient(
-    new SRPCClient(openBoundSocketStream(url.href)),
-  )
-  const resourceClient = new ResourceClient(
-    service,
-    new AbortController().signal,
-  )
-  createRoot(root).render(<App resourceClient={resourceClient} />)
+// AppEntrypoint renders App when loaded into a Bldr WebView.
+export default function AppEntrypoint() {
+  return <App />
 }
-
-// App will be loaded to a WebView when the plugin is loaded.
-export default () => <App />
