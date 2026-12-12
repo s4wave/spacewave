@@ -217,6 +217,14 @@ function RowEndSlot() {
   return <span aria-hidden className="size-7 shrink-0" />
 }
 
+// PLUGIN_ROW lays a plugin row out as its text and its controls. The text
+// keeps PLUGIN_ROW_TEXT's minimum width. Where the controls leave it less, at
+// phone width, they wrap to a line of their own and stay at the row's end, so
+// the status chips keep their column.
+const PLUGIN_ROW = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2'
+const PLUGIN_ROW_TEXT = 'min-w-40 flex-1'
+const PLUGIN_ROW_CONTROLS = 'ml-auto flex shrink-0 items-center gap-2'
+
 interface RequestedPluginListProps {
   requestedIds: string[]
   availableIds: Set<string>
@@ -241,8 +249,8 @@ function RequestedPluginList({
         const isPending = pending === id
         return (
           <div key={id} className="px-3.5 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
+            <div className={PLUGIN_ROW}>
+              <div className={PLUGIN_ROW_TEXT}>
                 <h3 className="text-foreground truncate text-xs font-medium">
                   {id}
                 </h3>
@@ -252,7 +260,7 @@ function RequestedPluginList({
                     : 'Waiting to load. Add it from another Space, or deploy it here.'}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className={PLUGIN_ROW_CONTROLS}>
                 {stored && (
                   <Button
                     type="button"
@@ -385,11 +393,8 @@ function InstalledPluginList({
         }
 
         return (
-          <div
-            key={id}
-            className="flex min-h-12 items-center justify-between gap-3 px-3.5 py-3"
-          >
-            <div className="min-w-0">
+          <div key={id} className={cn(PLUGIN_ROW, 'min-h-12 px-3.5 py-3')}>
+            <div className={PLUGIN_ROW_TEXT}>
               <h3 className="text-foreground truncate text-xs font-medium">
                 {id}
               </h3>
@@ -404,7 +409,7 @@ function InstalledPluginList({
                 </p>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className={PLUGIN_ROW_CONTROLS}>
               {choice === 'unconfirmed' && (
                 <Button
                   variant="ghost"
