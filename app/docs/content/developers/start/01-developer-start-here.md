@@ -2,7 +2,7 @@
 title: Developer Start Here
 section: start
 order: 1
-summary: Pick your path: a live app with the sync library, a plugin that runs in a Space, or a change to Spacewave itself.
+summary: Choose between adding sync to your app, building a plugin for a Space and contributing to Spacewave.
 ---
 
 Start with where your code will run. You can add live data to your own
@@ -20,14 +20,15 @@ application, build a plugin for a Space or change Spacewave itself.
 
 ## The model
 
-Suppose you open a canvas in a shared Space. How does Spacewave know which
-data to load and which editor to show?
+When you open a canvas in a shared Space, Spacewave needs to find both the
+drawing and the editor that can display it.
 
-Spacewave syncs the Space as a shared object across people and devices. The
-Space's contents live in a World, a database of typed objects managed by
-Spacewave's storage layer, Hydra. The canvas is one of those objects. Its key
-identifies this particular canvas. Its type tells Spacewave how to work with
-canvases in general.
+Spacewave syncs the whole Space as a shared object across people and
+devices. Inside the Space, each canvas is a separate object in the World, a
+database of typed objects managed by Hydra, Spacewave's storage layer.
+
+The key identifies which canvas you opened. The type tells Spacewave how to
+work with any canvas.
 
 For each type, you register an ObjectType that turns the key into a typed RPC
 interface. A resource exposes reads, writes and watch streams. A viewer uses

@@ -37,7 +37,7 @@ spacewave logout
 to sign in with a backup key instead of a password. `login local` creates an
 account that stays on this computer.
 
-## Look at your Spaces
+## List your Spaces
 
 ```sh
 spacewave space list
@@ -62,10 +62,12 @@ spacewave fs mv my-object/-/old.txt my-object/-/new.txt
 spacewave fs stat my-object/-/docs/report.pdf
 ```
 
-In these paths, `my-object` is an item in the Space, such as a Drive, and the
-part after `/-/` is a path inside it. Short paths like these use your current
-session and Space. You can also paste a full path from the browser address bar,
-such as `/u/1/so/my-space/-/my-object/-/docs/report.pdf`.
+Read the path in two parts. `my-object` identifies an item in the Space,
+such as a Drive. Everything after `/-/` is the path inside that item.
+
+Short paths use your current session and Space. You can also paste the full
+path from your browser's address bar, for example
+`/u/1/so/my-space/-/my-object/-/docs/report.pdf`.
 
 ## Open Spacewave in a browser
 

@@ -10,9 +10,9 @@ and change the item, a viewer to display it and a Quickstart if users should
 be able to create a Space with starter content. Plugins can also register
 resources and host controllers.
 
-Plugins are built with Bldr, Spacewave's build system and plugin runtime. Bldr
-packages a plugin as a manifest: a versioned bundle of compiled code and
-assets. PluginHost, the part of Bldr that runs plugins, loads the manifest.
+Build the plugin with Bldr, Spacewave's build system and plugin runtime.
+Bldr packages the compiled code and assets into a versioned bundle called a
+manifest. At runtime, Bldr's PluginHost loads that manifest.
 
 This page covers the project setup and the registrations every plugin needs.
 The next pages cover [typed collection

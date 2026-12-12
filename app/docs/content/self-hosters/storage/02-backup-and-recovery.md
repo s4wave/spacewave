@@ -5,10 +5,11 @@ order: 2
 summary: Recover access to your account and understand which backups can restore your files.
 ---
 
-First check what you've lost. If you can't sign in, you may be able to recover
-access with a backup key, a PIN reset or a password reset. If the files
-themselves are gone, you'll need a copy of the data. A transfer can move a
-Space while you still have access to it.
+If you can't sign in, a backup key, a PIN reset or a password reset may get
+you back into your account. If you've lost the files themselves, you'll need
+a copy of the data.
+
+While you still have access to a Space, you can transfer it elsewhere.
 
 ## Backup keys: get back into an account
 
@@ -34,9 +35,9 @@ longer have.
 
 ## Transfers: move data between places
 
-A transfer moves Spaces from one place to another, such as from this device to
-Cloud. It lists what is on the source and lets you choose what to move. If it
-stops partway, it resumes where it stopped.
+For example, you can move Spaces from this device to Cloud. The transfer
+page lists the Spaces on this device so you can choose which ones to move.
+If the transfer stops partway through, it resumes where it left off.
 
 ## Which one to use
 

@@ -5,10 +5,11 @@ order: 1
 summary: Pick a browser, the desktop app, a background service, or Spacewave Cloud by deciding who holds the data.
 ---
 
-Who should keep the backup of your project? If you want to manage it yourself,
-choose a setup that stores your Spaces in a directory you can back up. If you
-want Spacewave to handle backups, use Spacewave Cloud. You can also try the
-app in a browser before deciding.
+If you manage your own backups, choose a setup that keeps your Spaces in a
+directory you can back up. If you want Spacewave to handle backups, use
+Spacewave Cloud.
+
+You can try Spacewave in a browser before you decide.
 
 ## In a browser
 
@@ -20,11 +21,12 @@ first. Use a browser to try Spacewave, never as the only copy of anything.
 
 ## In the desktop app
 
-The desktop app keeps a state directory on your own disk. The state directory
-holds your accounts and Spaces. You back it up like any other directory. The
-app can also open a `.spacewave` state directory you already have.
+The desktop app stores your accounts and Spaces in a folder on disk called
+the state directory. If you already have a `.spacewave` state directory, you
+can open it in the app.
 
-Choose the desktop app when you want the data on a filesystem you control.
+Choose the desktop app if you want to keep that directory on a filesystem
+you control and include it in your regular backups.
 
 ## As a background service
 

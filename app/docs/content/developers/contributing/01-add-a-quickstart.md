@@ -5,10 +5,13 @@ order: 1
 summary: Add a built-in Quickstart to Spacewave, fill its new Space with content, test where it opens, and rebuild its public page.
 ---
 
-Most Quickstarts create a Space, add starter content, save the settings and
-open the first view in one click. Before adding one, decide whether you need a
-new Space at all. The local session option creates or reuses a session without
-creating a Space. The account and pairing options open existing setup pages.
+Before you add a Quickstart, decide whether it needs to create a Space. Most
+Quickstarts create one, add starter content, save the settings and open the
+first view in one click.
+
+Some Quickstarts only help people get set up. The local session option
+creates or reuses a session without creating a Space. The account and
+pairing options open existing setup pages.
 
 This page is for contributors changing Spacewave itself. To add a Quickstart
 from a plugin, see [Build a Plugin](/docs/developers/plugins/build-a-plugin).
@@ -122,10 +125,9 @@ dashboard. The Space may still exist if creation was already underway.
 
 ## Space settings
 
-Each Space keeps its settings in a hidden settings object. Today the settings
-hold the Space's index path and its plugin IDs. The helpers that change the
-index path keep the other settings. A plugin Quickstart can return plugin IDs
-and an index path, and Spacewave writes them into the settings.
+Spacewave saves the Space's index path and plugin IDs in a hidden settings
+object. A plugin Quickstart can return both values for Spacewave to save. If
+you change the index path later, the helpers preserve the other settings.
 
 ## Seed only what exists
 

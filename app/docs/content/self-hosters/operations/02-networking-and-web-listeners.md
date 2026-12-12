@@ -5,11 +5,13 @@ order: 2
 summary: What Spacewave listens on, how to open it in a browser, and how devices connect when you link them.
 ---
 
-The command line connects to Spacewave through a local socket. Your browser
-uses a local web address. To link two devices directly, each device first collects the network routes
-the other can use to reach it. Exchange the connection details by scanning a
-QR code or by copying and pasting. Confirm that both devices show the same
-emoji before completing the link.
+On a single machine, the command line uses a local socket and the browser
+uses a local web address.
+
+To link two devices directly, each device first finds the network routes the
+other can use to reach it. Scan a QR code or copy and paste the connection
+details to exchange them. Before you finish linking, check that both screens
+show the same emoji.
 
 ## The local socket
 
@@ -66,6 +68,6 @@ Devices](/docs/users/devices/link-devices) walks through each method.
 
 ## Everything else
 
-You may notice other connections, for example between the desktop app and its
-embedded browser. They are internal. There is nothing to configure there, and
-no command exposes them.
+You may also see connections between parts of Spacewave, such as the desktop
+app and its embedded browser. You don't need to configure these internal
+connections, and no command exposes them.

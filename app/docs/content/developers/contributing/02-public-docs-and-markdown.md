@@ -2,7 +2,7 @@
 title: Public Docs and Markdown
 section: contributing
 order: 2
-summary: Add or change a page on this docs site, and know which of Spacewave's markdown locations your writing belongs in.
+summary: Edit a public docs page and choose where to publish Markdown for the website, blog or a Space.
 ---
 
 To edit a page on this site, change its Markdown file under
@@ -11,9 +11,8 @@ see the other Markdown locations below.
 
 ## How a page is loaded
 
-Each docs page is a markdown file under `app/docs/content/`. The app loads the
-files with Vite's raw markdown import, reads their front matter, and builds
-each page URL from the file's folder path.
+The app imports the Markdown files as raw text through Vite. It reads each
+file's front matter and uses the folder path to build the page URL.
 
 The docs routes are:
 
@@ -57,8 +56,9 @@ are not part of that step yet, so the app renders them when they are opened.
 
 ## Where each kind of markdown belongs
 
-Spacewave keeps markdown in several places. They are stored and released
-differently, so content written for one does not work in another.
+Where you put a Markdown file determines how Spacewave stores and publishes
+it. A page written for one of these locations won't automatically work in
+another.
 
 - **Public docs.** `app/docs/content/` holds these docs. The app renders them
   under `/docs` and links each page to its source on GitHub. They are not part

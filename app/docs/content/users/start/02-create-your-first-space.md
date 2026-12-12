@@ -35,14 +35,14 @@ and chat. A missing Quickstart doesn't affect your existing Spaces.
 
 ## Check that it worked
 
-Open the first item and check that it looks right. For a Drive, open
-`getting-started.md` and read the starter guide. For an empty Space, open the
-command palette with Cmd+K or Ctrl+K and use the create command to add an item.
+Open the first item and check that it looks right. For a Drive, open `getting-started.md` and read the starter
+guide. If you started with an empty Space, press Cmd+K or Ctrl+K to open the
+command palette and use the create command to add your first item.
 
-Add a file or another item, then reload the page. If you can open the item
-again, Spacewave saved your change.
+To check that Spacewave saved your work, add a file or another item, reload
+the page and open it again.
 
-## Before you rely on it
+## Protect your work
 
 A Space you create without an account stays on the device that made it.
 Signing in to Spacewave Cloud adds sync, backup, and access from your other

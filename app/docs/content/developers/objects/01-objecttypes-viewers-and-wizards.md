@@ -5,14 +5,14 @@ order: 1
 summary: Register a new kind of object, choose which viewer opens it, and let users create it from a wizard.
 ---
 
-When you add a new kind of object to a Space, decide how users will create it,
-how the app will open it and how your code will read and change it. The object
-lives in the Space's World, a database of typed objects.
+Each object in a Space lives in its World, a database of typed objects. When
+you add a new kind of object, decide how people will create and open it and
+how your code will read and change it.
 
-Register a wizard to create the object and a viewer to display it. Register an
-ObjectType to turn an object key into a typed resource. The ObjectType also
-supplies the label, icon and visibility settings the app uses when listing
-objects.
+Register a wizard to create the object and a viewer to display it. To read and change
+the object, register an ObjectType that turns its key into a typed resource.
+Spacewave also uses the ObjectType's label, icon and visibility settings
+when it lists objects.
 
 ## Register an ObjectType
 

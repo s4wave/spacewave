@@ -48,9 +48,10 @@ Each release keeps the newest three revisions of every platform's manifest in
 the release World and deletes the older ones before staging. Set
 `ReleaseOptions.Retain` to keep a different count.
 
-A launcher runs the highest revision it sees, so you can't roll back by
-publishing an older one again. `publisher.Reissue` copies a retained revision
-to a new revision above the platform's newest and releases it:
+Launchers always choose the highest revision they see, so republishing an
+older revision won't roll back an app. Use `publisher.Reissue` to copy a
+retained revision, give it a number higher than the platform's latest
+revision and release the copy.
 
 ```go
 released, err := publisher.Reissue(ctx, w.Engine, opts, &bldr_manifest.ManifestMeta{

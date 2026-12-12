@@ -5,10 +5,10 @@ order: 1
 summary: Decide where your Spaces are kept: in this browser, on this computer, or in Spacewave Cloud.
 ---
 
-Where would you look for your work if you lost this device? In a browser, the
-only copy may be in browser storage. The desktop app gives you a folder you
-can back up yourself. Spacewave Cloud keeps an encrypted copy you can open on
-another device.
+If you lose this device, will you still have a copy of your work? In a
+browser, the only copy may be in browser storage. With the desktop app, you
+can back up the folder that holds your Spaces. Spacewave Cloud keeps an
+encrypted copy you can open from another device.
 
 ## In this browser
 

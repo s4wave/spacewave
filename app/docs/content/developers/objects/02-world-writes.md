@@ -2,7 +2,7 @@
 title: World Writes and Reads
 section: objects
 order: 2
-summary: Write World operations that replay alike on every replica, rehearse them before the writer slot, check them in a test, and look objects up through an index object.
+summary: Test that World operations replay consistently, load blocks before taking the writer slot, and use an index to find objects.
 ---
 
 Only one writer at a time can change a Space's World. Other devices replay
@@ -47,16 +47,19 @@ func (o *SetTitleOp) ApplyWorldOp(
 }
 ```
 
-Work outside the World, such as fetching a file, belongs before the operation:
-fetch it, write its blocks, and give the operation their refs.
+Finish any work outside the World before you run the operation. For example,
+if you need a file, fetch it first, write its blocks and pass the block refs
+to the operation.
 
 ## Rehearse before the writer slot
 
-Other writers have to wait while you hold the writer slot, even if you're just
-waiting for a disk read. `world.ApplyRehearsed` first runs your operation on a
-temporary fork of the latest World. This rehearsal takes no lock and never
-commits. It brings the blocks into memory before the operation runs again with
-the writer slot.
+A disk read can keep every other writer waiting if you've already taken the
+writer slot. To load the blocks into memory first, use
+`world.ApplyRehearsed`.
+
+It runs your operation on a temporary fork of the latest World. This first
+run takes no lock and never commits. The operation then runs again with the
+writer slot.
 
 ```go
 _, _, err := world.ApplyRehearsed(ctx, ws, op, sender)

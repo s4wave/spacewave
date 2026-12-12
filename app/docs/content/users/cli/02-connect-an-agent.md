@@ -23,8 +23,9 @@ but its session gives it access to every Space in your account.
 In the desktop app, the agent connects through the app's command-line socket.
 The desktop app connects without a separate approval prompt.
 
-The prompt carries a pairing code that lasts ten minutes and works once. If it
-expires, click **Copy new prompt** in the panel.
+The pairing code in the prompt works once and expires after ten minutes. If
+it expires before the agent connects, click **Copy new prompt** in the
+panel.
 
 ## What the agent can reach
 

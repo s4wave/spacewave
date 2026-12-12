@@ -68,11 +68,10 @@ them.
 
 ## Share with collaborators
 
-The large files are only as available as the Space. A collaborator needs access
-to the Space and the `spacewave` command to push or download them; someone who
-can read the Git repository but not the Space sees only the pointers. To work
-together, [share the Space](/docs/users/spaces/share-spaces-and-organizations)
-with each collaborator.
+Someone who can read the Git repository but can't open the Space sees only
+the pointers. To let collaborators push or download large files, [share the
+Space](/docs/users/spaces/share-spaces-and-organizations) with each of them.
+They'll also need the `spacewave` command.
 
-You can see the stored files in the Space: they are kept under `objects/` in the
-`git-lfs/<repository>` item, named by their content hash.
+To find the files in the Space, open `git-lfs/<repository>` and look under
+`objects/`. Each file is named after its content hash.

@@ -11,12 +11,12 @@ folders.
 
 ## Start with Drive
 
-The **Create a Drive** Quickstart creates a Space with a Drive in it. It writes
-a `getting-started.md` file and opens the file browser with a short guide at
-the top. The guide goes away once you start using the Drive, and you can
-dismiss it at any time.
+Choose **Create a Drive** to open a new Space with a Drive and a
+`getting-started.md` file. A short guide appears at the top of the file
+browser. You can dismiss it at any time, or it will disappear once you start
+using the Drive.
 
-## What you can do
+## Manage files and folders
 
 Use the toolbar, or right-click a file or folder, to:
 
@@ -28,7 +28,7 @@ Use the toolbar, or right-click a file or folder, to:
 - move items with the move dialog or by dragging them onto a folder;
 - download a file, a whole folder as a zip, or your current selection.
 
-## Changes show up everywhere
+## How an open folder updates
 
 Leave a folder open while you change a file in another tab, on another device
 or from the command line. The folder updates automatically.
@@ -39,7 +39,7 @@ The `spacewave fs` commands work on the same files. See [Command Line
 Basics](/docs/users/cli/command-line-basics) for the commands and how paths
 work.
 
-## Good to know
+## Large file previews and browser storage
 
 Spacewave shows only the first part of a very large text file, and that preview
 is read-only.

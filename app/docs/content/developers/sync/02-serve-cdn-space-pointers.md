@@ -5,13 +5,14 @@ order: 2
 summary: Serve a public CDN Space's root pointer from your own server while its packs stay on the CDN.
 ---
 
-When you publish a commit, the root pointer changes, but existing packs keep
-the same contents. That difference determines what a CDN can cache.
+A CDN can keep serving an existing pack after you publish a commit because
+its contents stay the same. The root pointer changes with each commit, so it
+needs a different cache rule.
 
-Each pack stores blocks and takes its name from its contents. The root
+Each pack contains blocks and gets its name from its contents. The root
 pointer, `root.packedmsg`, identifies the signed checkpoint and lists the
-packs to fetch. Because they need different cache rules, readers can fetch the
-pointer and packs from separate hosts.
+packs to fetch. Readers can fetch the pointer and the packs from separate
+hosts so you can set cache rules independently.
 
 ## Where a reader looks
 

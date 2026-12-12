@@ -2,12 +2,12 @@
 title: Read Blocks the CDN Lacks
 section: sync
 order: 4
-summary: Read a CDN Space first and your server's block store second, so a head newer than the last mirror still loads and a reconnect does not fail a checkout.
+summary: Fetch missing blocks from your server when the CDN is behind and retry interrupted reads after a reconnect.
 ---
 
-The mirror copies a World to its CDN Space in batches. Between batches, your
-server may tell a client about a new revision before the CDN has all the
-blocks needed to read it.
+A client may hear about a new revision from your server before it can read
+that revision from the CDN. The mirror copies the World to its CDN Space in
+batches, and the next batch may contain blocks the client needs.
 
 Use `cdn_bstore.NewChainedStore` to try the CDN Space first. If a block is
 missing, the client reads it from your server's block store.

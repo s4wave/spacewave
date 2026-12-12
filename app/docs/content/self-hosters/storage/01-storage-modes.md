@@ -5,9 +5,9 @@ order: 1
 summary: Know which disk or account holds each Space, and who backs it up.
 ---
 
-To plan a backup, find out where Spacewave writes the data. The browser uses
-its own storage. The desktop app and background service use a directory on
-disk. Spacewave Cloud backs up the Spaces you store there.
+What you need to back up depends on where you use Spacewave. The desktop app
+and background service write to a directory on disk. A browser uses its own
+storage. Spacewave Cloud backs up the Spaces you keep there.
 
 ## Browser storage
 
@@ -20,9 +20,8 @@ would miss.
 
 ## A state directory on disk
 
-The desktop app keeps its data in a state directory. You can choose where it
-is, back it up, and copy it. In this mode, ordinary disk backups work as you
-expect.
+You can choose where the desktop app keeps its state directory. Copy the
+directory to move the data or include it in your regular disk backups.
 
 The desktop app can also add an existing `.spacewave` state directory with
 **Open a local state root**. Opening a single `.s4wave` file is not available in the app

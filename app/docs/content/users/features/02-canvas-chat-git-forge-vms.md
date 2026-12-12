@@ -12,9 +12,9 @@ Quickstart.
 
 ## Canvas
 
-A canvas is a board where you lay out an idea visually instead of as a list.
-You can drag items around and group them. The **Create a Canvas** Quickstart
-makes a Space with a small demo on the board, so it does not start blank.
+On a canvas, you can drag items around the board and group related ideas.
+Choose **Create a Canvas** to open a new Space with a small demo already on
+the board.
 
 ## Git
 
@@ -25,17 +25,16 @@ its branches in Spacewave.
 
 ## Chat
 
-A chat channel keeps a conversation next to the work it is about, instead of
-in a separate app. You can add a chat channel to any Space. The **Start a
-Chat** Quickstart, which creates a new Space with a channel in it, is
-experimental and may not appear.
+Add a chat channel to any Space to discuss the project where you're working
+on it. To start a new Space with a channel, choose **Start a Chat**. This
+Quickstart is experimental and may not appear in your version.
 
 ## Forge
 
-In Forge, you divide a job into tasks and assign the work to workers. Group
-workers into clusters and follow the job's progress on a dashboard. You can
-add these items to any Space. If your version includes the experimental
-**Create Forge Dashboard** Quickstart, use it to try a working example.
+Use Forge to split a job into tasks, assign them to workers and track
+progress on a dashboard. You can group workers into clusters and add these
+items to any Space. If your version includes the experimental **Create Forge
+Dashboard** Quickstart, try it to see a working example.
 
 ## Virtual machines
 

@@ -5,9 +5,9 @@ order: 1
 summary: Every command group in the spacewave CLI, the flags they share, and how commands find the background service.
 ---
 
-Use the `spacewave` CLI to control a Spacewave background service from your
-terminal. Find the command group for your task below, then choose the service
-and session with flags. For a walkthrough, see [Command Line
+The `spacewave` CLI lets you control a Spacewave background service from
+your terminal. Choose a command group below and use the flags to select the
+service and session. For a walkthrough, see [Command Line
 Basics](/docs/users/cli/command-line-basics).
 
 The CLI is a Go command tree under `cmd/spacewave/cli`. From the repository,
@@ -28,9 +28,10 @@ Commands that talk to the background service accept these flags:
 - `--session-index` picks the session to use. The default is `1`, and
   `SPACEWAVE_SESSION_INDEX` sets it too.
 
-Commands that print data take their own `--output`, or `-o`, flag with `text`,
-`json`, or `yaml`. There is no global `--output` flag. The binary's entrypoint
-also accepts `--log-level`, `--log-file`, and `--color`.
+To choose an output format, pass `--output` or `-o` to the command that
+prints the data. It accepts `text`, `json` or `yaml`. There's no global
+`--output` flag. The binary's entrypoint also accepts `--log-level`,
+`--log-file` and `--color`.
 
 ## Running the service
 

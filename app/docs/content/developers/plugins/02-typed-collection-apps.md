@@ -54,11 +54,10 @@ If that manifest is no longer available, the operation fails with an error.
 Keep old manifests installed while app data or accepted operations still use
 them.
 
-When a new plugin version starts, the scheduler waits for it to finish
-starting. Then it switches the ObjectTypes, operations, viewer, and Quickstart
-to the new version together. If startup fails, the previous version and its
-viewer stay available. Spaces that are already open see the new registrations
-without reopening.
+Once the new plugin starts successfully, the scheduler switches the
+ObjectTypes, operations, viewer and Quickstart together. You can use the
+new registrations without reopening the Space. If startup fails, the
+previous version and its viewer stay available.
 
 ## Build the viewer
 
@@ -68,8 +67,8 @@ with `useAppQuery` and submit mutations with `useAppMutation`, both from
 `@s4wave/web/sync/app-hooks.js`. The attachment uses the signed-in session of
 the open Space. Closing the viewer stops its queries and releases its handles.
 
-Keep personal state, such as the current selection or search text, in
-component state. Keep shared state, such as the votes, in collections.
+Store votes in collections so everyone sees them. Keep each person's search
+text and current selection in component state.
 
 The `spacewave-colors` manifest and the `plugin/colors` sources contain the
 complete example.

@@ -43,16 +43,17 @@ using child = root.getResourceRef().createResource(id, SomeHandle)
 
 ## React hooks
 
-Use `useResource` when a component needs a resource handle or a one-time async
-load. Register handles that need releasing with the `cleanup` callback passed
-to the factory.
+If your component needs a resource handle or loads data asynchronously just
+once, use `useResource`. The factory receives a `cleanup` callback. Register
+any handles you'll need to release with that callback.
 
-Use `useStreamingResource` for watch RPCs. It subscribes to an `AsyncIterable`
-and updates its value on each result. When the parent or the dependencies
-change, it stops the previous stream.
+For a watch RPC, use `useStreamingResource`. It subscribes to an
+`AsyncIterable` and updates the value as each result arrives. If the parent
+or any dependency changes, the hook stops the old stream.
 
-Use the root-resource hooks that track `connectionGeneration`. After a
-reconnect, they drop the old resources and create new ones.
+After a reconnect, you need fresh resources. The root-resource hooks that
+track `connectionGeneration` drop the old resources and create new ones for
+you.
 
 ## When to watch
 

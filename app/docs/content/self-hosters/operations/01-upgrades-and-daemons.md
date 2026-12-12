@@ -5,14 +5,13 @@ order: 1
 summary: Run the background service, choose its directory, control when it stops, and replace it with a new copy.
 ---
 
-The desktop app and the `spacewave` command both use a background service
+The desktop app and the `spacewave` command use the same background service,
 called the daemon. It manages the data in your state directory. When you
-upgrade Spacewave, you can replace the running daemon and keep using that
-directory.
+upgrade Spacewave, you can replace the running daemon without moving your
+data.
 
-The commands and the desktop app reach the service through one Unix socket,
-`spacewave.sock`. The socket sits inside the state directory in use. The state
-directory is where Spacewave keeps its data.
+Both the app and the command connect to the daemon through `spacewave.sock`,
+a Unix socket in the state directory you're using.
 
 ## Choose the directory
 
@@ -41,10 +40,12 @@ holds the directory, `serve` fails with an error that names it.
 
 ## Control when it stops
 
-The service stops on its own when nothing is using it. The idle timer starts
-when the last command, app, or other client disconnects. A web address kept
-open with `spacewave web --background` counts as a user, so the service stays
-up while one is open.
+The daemon starts its idle timer when the last client disconnects, whether
+that's the desktop app, a command or another client. Once the timer expires,
+the daemon stops.
+
+If you started a web listener with `spacewave web --background`, the daemon
+stays up as long as that listener is open. It counts as a client.
 
 ```sh
 spacewave serve --idle-timeout 5m

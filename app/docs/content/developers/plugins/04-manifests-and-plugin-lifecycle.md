@@ -5,9 +5,9 @@ order: 4
 summary: What a manifest contains, how PluginHost starts and keeps a plugin running, and how plugins call each other.
 ---
 
-PluginHost is the part of Bldr that runs plugins. It loads a versioned
-package called a manifest, which identifies the target platform and points
-to the files the plugin needs.
+Bldr runs plugins through PluginHost. To start a plugin, PluginHost loads
+its manifest, a versioned package that specifies the target platform and
+points to the files the plugin needs.
 
 If a plugin won't start, check which manifest the project selected. If it
 starts and then stops, check whether the caller kept the load stream open.
@@ -51,6 +51,6 @@ plugin ID and instance key. `PluginFsRpc` serves a plugin's assets and dist
 files under component IDs such as `plugin-assets`, `plugin-dist`,
 `plugin-assets/{plugin}`, and `plugin-dist/{plugin}`.
 
-Each plugin runs on its own bus, the message channel its controllers share.
-Separate plugin packages have separate buses. For behavior that spans plugins,
-use RPC or host config, not shared process state.
+The controllers in a plugin share a message bus. Each plugin package has
+its own bus, so use RPC or host config to communicate across plugins.
+Don't rely on shared process state.

@@ -5,9 +5,9 @@ order: 2
 summary: Invite people into a Space, move a Space to an organization, and repair a Space that will not open.
 ---
 
-Invite someone to give them access to your Space. Transfer the Space to an
-organization if you want the team account to own it. You can invite
-collaborators and keep ownership yourself.
+You can invite people to work in your Space and keep ownership yourself.
+Transfer the Space to an organization only if you want the team account to
+own it.
 
 ## Who a Space belongs to
 
@@ -29,9 +29,10 @@ before the person can open the Space.
 Use the transfer dialog to move ownership from your account to an organization
 or back again.
 
-A transfer changes ownership only. It does not copy work that is stored only in
-a browser on one machine. Moving that work is a separate step, described in
-[Move to Cloud](/docs/users/accounts/move-to-cloud).
+A transfer changes only who owns the Space. If the only copy of your work is
+in a browser on one machine, transferring ownership won't copy it anywhere
+else. See [Move to Cloud](/docs/users/accounts/move-to-cloud) for how to
+move that work.
 
 ## When a Space will not open
 

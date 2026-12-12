@@ -5,9 +5,9 @@ order: 1
 summary: Learn what a Space holds, how its items open, and how to arrange them.
 ---
 
-Spacewave syncs, shares and backs up an entire Space together. You can create
-as many Spaces as you like. If two projects have different collaborators,
-consider giving each project its own Space.
+If you work with different people on two projects, consider giving each
+project its own Space. You can create as many Spaces as you like. Spacewave
+shares, syncs and backs up everything in a Space together.
 
 ## What a Space holds
 
@@ -37,6 +37,6 @@ Spacewave opens items in tabs. Drag a tab to the edge of the window to split the
 view and see two items side by side. A split made this way lasts only as long as
 the window.
 
-To keep an arrangement with the Space, add an **Object Layout** item. It
-arranges the Space's items in a grid, and everyone who opens it sees the same
-arrangement on any device.
+To give everyone the same view on any device, add an **Object Layout** item.
+It saves a grid of items with the Space so anyone who opens it sees the same
+arrangement.

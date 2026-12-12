@@ -9,9 +9,9 @@ A private CDN Space uses a bucket that blocks anonymous reads. Your server
 keeps the bucket key and issues a `CdnSpaceGrant` to each client. The grant
 lasts a few hours and covers only the key prefix for that Space.
 
-Clients use the grant to download packs directly from the bucket. Your server
-never relays the pack contents. You can also issue a grant that allows the
-client to publish to the Space.
+Clients download packs directly from the bucket using the grant. Your server
+never relays the contents of a pack. If a client also needs to publish to
+the Space, you can issue a grant that allows it.
 
 ## Keep public and private content on separate volumes
 

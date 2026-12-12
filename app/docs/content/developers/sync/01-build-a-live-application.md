@@ -34,10 +34,12 @@ npm install
 npm start
 ```
 
-Use Node.js 24. Open `http://127.0.0.1:8787` and `http://127.0.0.1:8787/react`.
-Add a task in one page and complete it in the other. Restart the server: the
-tasks are still there, loaded from its `.data` directory. Replace the example's
-local token check before other people use the server.
+Use Node.js 24. Open `http://127.0.0.1:8787` and
+`http://127.0.0.1:8787/react`. Add a task on one page and mark it complete
+on the other. Restart the server and you'll still see the task because the
+server reloads it from `.data`.
+
+Replace the example's local token check before anyone else uses the server.
 
 ## Read, write, and subscribe
 
@@ -46,11 +48,13 @@ confirmed that both sides use the same schema version. `collection(name)`
 returns typed `get`, `put`, `delete`, `scan`, `watch`, and `subscribe`
 operations.
 
-A subscription delivers the whole matching set of records, ordered by key,
-each time it changes. Each delivery has a status: `loading`, `current`,
-`stale`, or `error`. After a reconnect, subscriptions load the server's latest
-state again. In React, `createSyncContext(schema)` returns a provider and typed
-hooks. Your application still opens and closes the connection.
+Whenever the matching records change, the subscription sends the entire set
+in key order. Each result has a status of `loading`, `current`, `stale` or
+`error`. After a reconnect, subscriptions reload the latest state from the
+server.
+
+In React, `createSyncContext(schema)` gives you a provider and typed hooks.
+Your application still opens and closes the connection.
 
 ## Retry writes safely
 

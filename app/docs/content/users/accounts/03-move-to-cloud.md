@@ -5,9 +5,8 @@ order: 3
 summary: Move Spaces you made on this device into Spacewave Cloud.
 ---
 
-If you created Spaces without an account, they stay on this device until you
-choose to move them. Move a Space to Spacewave Cloud to back it up and sync it
-across your devices. You choose which Spaces to transfer.
+Spaces you create without an account stay on this device. To back them up
+and sync them across devices, choose which ones to move to Spacewave Cloud.
 
 ## Sign in first
 
@@ -29,8 +28,8 @@ Spaces to move. Start the transfer and watch its progress. You can cancel it.
 If a transfer stops partway, for example because the app closed, it resumes
 where it stopped the next time you open the page.
 
-Move everything you want to keep. A backup key is not a copy of your work. It
-only gets you back into your account.
+Make sure you've selected everything you want to keep. A backup key only
+gets you back into your account. It doesn't contain your files.
 
 ## Then link your other devices
 

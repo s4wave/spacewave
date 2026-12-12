@@ -2,11 +2,11 @@
 title: Relay Peer Links Through TURN
 section: sync
 order: 5
-summary: Hand each signed-in session short-lived TURN credentials so its WebRTC links connect when no direct path exists.
+summary: Use short-lived TURN credentials for each signed-in session when WebRTC peers can’t connect directly.
 ---
 
-If a firewall or NAT prevents two peers from connecting directly, WebRTC can
-route their traffic through a TURN relay.
+When a firewall or NAT keeps two peers from connecting directly, WebRTC can
+send their traffic through a TURN relay.
 
 Keep the relay provider's API token on your server. Anyone with that token can
 issue credentials. Give each signed-in session a separate credential that

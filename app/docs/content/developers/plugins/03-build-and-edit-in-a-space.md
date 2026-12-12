@@ -58,11 +58,12 @@ in the same World. The action uses the session you are signed in with.
 
 ## How builds are stored
 
-A revision number alone doesn't identify a build. Each build stores its
-manifest under a content hash and records which source produced it. Two builds
-can have the same revision number and still keep separate outputs. In watch
-mode, each rebuild increments the revision so the scheduler loads the new
-code.
+Two builds can have the same revision number and still produce different
+files. To tell them apart, each build stores its manifest under a content
+hash and records which source produced it.
+
+In watch mode, every rebuild increments the revision so the scheduler loads
+the new code.
 
 When you build from a Space, the manifest's World also keeps a copy of the
 source. That snapshot is independent of both the editable folder and the Forge
@@ -107,10 +108,12 @@ export default { plugins: [react()] }
 Then set `viteConfigPaths: [vite.config.ts]` and
 `viteDisableProjectConfig: true` in the builder config above.
 
-A release client explains that a development client is needed before it starts
-a compiler. The preview uses the page's own React and React Refresh, and your
-changes apply only inside the preview. Installed viewers keep running their
-built version until you install a new one.
+If you're using a release client, you'll see a message asking you to switch
+to a development client before compilation can start.
+
+The preview uses the page's own React and React Refresh. Your edits appear
+only in the preview. Installed viewers keep running the version you built
+until you install a new one.
 
 ## How the preview connects
 

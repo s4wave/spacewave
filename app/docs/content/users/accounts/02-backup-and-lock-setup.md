@@ -23,13 +23,13 @@ a password manager, another computer or a USB drive.
 With the backup key you can sign in on a new device, add another way to sign
 in, or reset a forgotten PIN.
 
-## Choose how it locks
+## Decide when to require a PIN
 
-**Auto-unlock** opens Spacewave as soon as you open the app. It is convenient,
-but anyone who can open your device can open your Spaces.
+With **Auto-unlock**, anyone who can unlock your device can open the app and
+get straight into your Spaces.
 
-**PIN lock** asks for a PIN each time. It takes a moment longer and protects
-your Spaces from anyone who does not know the PIN.
+**PIN lock** adds a step each time you open the app. Even when the device is
+unlocked, you need the PIN to open your Spaces.
 
 You can switch between the two, or change your PIN, in settings.
 
@@ -37,7 +37,7 @@ If you forget your PIN, choose **Forgot PIN?** and sign in again with your
 account password or your backup key. An account on this device that has
 neither cannot reset its PIN this way.
 
-## Before it matters
+## Account recovery checklist
 
 Do these three things once:
 

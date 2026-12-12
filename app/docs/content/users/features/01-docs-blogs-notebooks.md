@@ -5,8 +5,8 @@ order: 1
 summary: Write inside a Space with a Notebook, a Documentation set, or a Blog.
 ---
 
-Choose a format based on how people will read your work. A single Space can
-contain all three.
+You can keep a Notebook, Documentation and a Blog in the same Space. Choose
+the format that suits how people will read each piece.
 
 - A **Notebook** holds notes you keep for yourself, organized with folders and
   tags.
@@ -14,9 +14,9 @@ contain all three.
   of contents at the side.
 - A **Blog** holds dated posts, newest first.
 
-All three keep your writing as markdown files in the Space. The files sync with
-the Space and are shared with everyone who can open it. Each Quickstart writes
-a starter page, so you have something to open and edit right away.
+Each Quickstart gives you a starter page you can edit right away. All three
+store your writing as Markdown files that sync with the Space. Anyone who
+can open the Space can read those files.
 
 ## Which one to use
 
@@ -30,7 +30,7 @@ copy of Spacewave may not show them. These items are provided by an add-on. A
 copy of Spacewave without that add-on shows a plain file view instead of the
 editor.
 
-## Not the same as this website
+## Where the Spacewave website keeps its pages
 
 The pages you are reading now, and the posts on the Spacewave blog, are part of
 the Spacewave website. They are not stored in a Space, and you cannot edit

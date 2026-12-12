@@ -135,7 +135,8 @@ export default defineView(app, function Colors() {
 
 ## Carried imports (no `package.json` required)
 
-A two-file app may import from these five carried modules with no other file in the folder:
+You can import from these five modules without adding any files to the app
+folder.
 
 - `spacewave/app` — `defineApp`, `z`, `fail(message)`. Never import React in `app.ts`.
 - `spacewave/view` — `defineView`, `useQuery`, `useRows`, `useMutation`, `useRefreshing`, and types `RowOf`, `Mutate`.
@@ -179,4 +180,7 @@ Prefer kit components before writing CSS classes:
 - Data & overlays: `List` (with `useListState`), `Table`, `Dialog`, `Popover`, `Tooltip`.
 - States: `EmptyState` (`title`, `description?`, `action?`), `ErrorState`, `LoadingCard`, `LoadingInline`, `Spinner`.
 
-When you need custom layout or spacing, Tailwind v4 utility classes written in `view.tsx` (and local files it imports) are compiled automatically against Spacewave's theme and scoped to your app's pane. Switching Spacewave's theme restyles the app with no rebuild.
+For custom spacing or layout, use Tailwind v4 utilities in `view.tsx` or the
+local files it imports. Spacewave automatically compiles the classes against
+its theme and limits them to your app's pane. When someone switches themes,
+the app updates without a rebuild.
