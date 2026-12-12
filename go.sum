@@ -84,8 +84,8 @@ github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb35
 github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592/go.mod h1:OoWp0DqYDPOCFHswO/z3H9jgEmDOwPJxxR9Meosb5zQ=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c h1:32+9phqiA+X/w4YAT3sP8DyhfP81mo3k6v/RI/t1qGk=
 github.com/aperturerobotics/saucer v0.0.0-20260317232052-4db05a4e0b4c/go.mod h1:L9/rUdjzzI9mMWKJcbh7T8LSQ43JKwrxYv4I2i2YsY4=
-github.com/aperturerobotics/starpc v0.52.5 h1:Rvp5iIA6rQXy4bKcqaJA+uDiEFyKWtzcicwZwKtC0ko=
-github.com/aperturerobotics/starpc v0.52.5/go.mod h1:chz013N7PdJSOGl4z+5PbN+FjqCctcCvfaRqr8b9Weo=
+github.com/aperturerobotics/starpc v0.52.6-0.20261212050633-7d0b40c75e1a h1:kQfv9mix1+cbL9uNR3Yeoia3gAmqgB1pbLTvfjP4ZMk=
+github.com/aperturerobotics/starpc v0.52.6-0.20261212050633-7d0b40c75e1a/go.mod h1:chz013N7PdJSOGl4z+5PbN+FjqCctcCvfaRqr8b9Weo=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e h1:DNF62DNG/cDU3ec2JVcrzOKIfJRtC2QA+BtQJKtMt2o=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e/go.mod h1:SjqV+ZLhFQ3AlYiXk1n4HKR5gwLNou1tpq03CGmLATQ=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=
@@ -309,8 +309,6 @@ github.com/restic/chunker v0.5.0/go.mod h1:z0cH2BejpW636LXw0R/BGyv+Ey8+m9QGiOanD
 github.com/rogpeppe/go-internal v1.9.0/go.mod h1:WtVeX8xhTBvf0smdhujwtBcq4Qrzq/fJaraNFVN+nFs=
 github.com/rogpeppe/go-internal v1.16.0 h1:O9DK+vNMDVGLr2BeZqmpLeMjiMNkuXfcqntWbZV6S5g=
 github.com/rogpeppe/go-internal v1.16.0/go.mod h1:DrUVZyrJU+txYW5/1kwtXQSMFio52ZOxX7yM1VHvnxs=
-github.com/s4wave/goscript v0.6.8-0.20261211091948-c453460d9fbf h1:/CP34msKAJ4M4Y9EHJis3QslrMb/s0sX+Cu1pWozKAE=
-github.com/s4wave/goscript v0.6.8-0.20261211091948-c453460d9fbf/go.mod h1:g2psiTXAhkiM7vtr8YEgkq/xUlYHLSghruODJL8VpAU=
 github.com/s4wave/goscript v0.6.8-0.20261211100605-f21badc635ba h1:PtCATsIi65eWrXWw5s+l0c5dhVxzsWVXXupHMOESzBI=
 github.com/s4wave/goscript v0.6.8-0.20261211100605-f21badc635ba/go.mod h1:g2psiTXAhkiM7vtr8YEgkq/xUlYHLSghruODJL8VpAU=
 github.com/sasha-s/go-deadlock v0.3.9 h1:fiaT9rB7g5sr5ddNZvlwheclN9IP86eFW9WgqlEQV+w=

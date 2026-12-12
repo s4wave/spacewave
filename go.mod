@@ -46,7 +46,7 @@ require (
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592 // master
-	github.com/aperturerobotics/starpc v0.52.5 // latest
+	github.com/aperturerobotics/starpc v0.52.6-0.20261212050633-7d0b40c75e1a // master
 	github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
@@ -59,7 +59,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.32.7
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261210142117-bb7e36604f60 // main
-	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261210122519-888f972252dd // main
+	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261211115134-8c59b6798c4f // main
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4
