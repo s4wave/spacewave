@@ -217,17 +217,17 @@ function UploadItemAction({
   }, [item.id, onCancel])
 
   if (item.status === 'done') {
-    return <LuCheck className="size-4 text-green-500" />
+    return <LuCheck aria-hidden className="text-foreground-alt size-4" />
   }
   const dismissing = item.status === 'error' || item.status === 'skipped'
   return (
     <button
       type="button"
-      className="text-foreground-alt hover:text-foreground"
+      className="text-foreground-alt hover:text-foreground flex size-6 items-center justify-center rounded transition-colors"
       onClick={handleCancel}
       title={dismissing ? 'Dismiss' : 'Cancel'}
     >
-      <LuX className={cn('size-4', dismissing && 'text-destructive')} />
+      <LuX aria-hidden className="size-4" />
     </button>
   )
 }
@@ -279,9 +279,9 @@ function UploadItemRow({
     <div className="border-popover-border flex items-start gap-3 border-t px-5 py-4 first:border-t-0">
       <div className="bg-muted text-foreground-alt mt-0.5 flex size-9 flex-shrink-0 items-center justify-center rounded-md">
         {item.kind === 'directory' ? (
-          <LuFolder className="size-4" />
+          <LuFolder aria-hidden className="size-4" />
         ) : (
-          <LuUpload className="size-4" />
+          <LuUpload aria-hidden className="size-4" />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -295,11 +295,9 @@ function UploadItemRow({
           <span
             className={cn(
               'text-xs',
-              item.status === 'done' && 'text-green-500',
-              item.status === 'error' && 'text-destructive',
-              item.status !== 'done' &&
-                item.status !== 'error' &&
-                'text-foreground-alt',
+              item.status === 'error'
+                ? 'text-destructive'
+                : 'text-foreground-alt',
             )}
           >
             {uploadStatusLabel(item)}
@@ -308,7 +306,7 @@ function UploadItemRow({
         {item.status === 'error' && (
           <button
             type="button"
-            className="text-brand hover:text-brand-highlight w-fit text-xs font-medium transition-colors"
+            className="text-brand hover:text-brand-highlight w-fit py-1 text-xs font-medium transition-colors"
             onClick={() => onRetry(item.id)}
           >
             Retry
@@ -317,7 +315,7 @@ function UploadItemRow({
         {quotaError && onOpenStorageHealth && (
           <button
             type="button"
-            className="text-brand hover:text-brand-highlight w-fit text-xs font-medium transition-colors"
+            className="text-brand hover:text-brand-highlight w-fit py-1 text-xs font-medium transition-colors"
             onClick={onOpenStorageHealth}
           >
             View storage health
@@ -365,9 +363,12 @@ function uploadFeedbackCopy(feedback: UploadEvent): UploadFeedbackCopy {
   }
 }
 
+// feedbackToneClassName colors the tile of the one notification an upload
+// raises. A completed upload confirms with success here. In the list of
+// uploads a completed row stays neutral, so color there marks only a failure.
 const feedbackToneClassName: Record<UploadFeedbackTone, string> = {
   started: 'bg-brand/10 text-brand',
-  complete: 'bg-green-500/10 text-green-500',
+  complete: 'bg-success/10 text-success',
   errors: 'bg-destructive/10 text-destructive',
 }
 
@@ -390,7 +391,7 @@ function UploadFeedbackContent({ feedback }: { feedback: UploadEvent }) {
           feedbackToneClassName[tone],
         )}
       >
-        <ToneIcon className="size-4" />
+        <ToneIcon aria-hidden className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
         <div className="text-foreground text-sm font-semibold">{title}</div>
@@ -449,7 +450,7 @@ export function UploadProgressBottomBar({
             {activeUploading > 0 ? (
               <Spinner size="sm" />
             ) : (
-              <LuUpload className="size-3" />
+              <LuUpload aria-hidden className="size-3" />
             )}
             {activeUploading > 0
               ? `Uploading ${activeUploading}/${totalCount}`

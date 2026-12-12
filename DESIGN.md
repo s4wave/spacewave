@@ -1081,6 +1081,9 @@ description.
 - A Git status letter names the change. Color marks only an added (`success`),
   deleted (`destructive`), or unmerged (`warning`) file; diff counts use
   `success` and `destructive`.
+- A finished row in a list of work stays neutral, so color in the list marks
+  only a failure (`UploadProgressBottomBar`). The one notification that
+  confirms the work uses `success`. A dismiss or cancel control stays neutral.
 - A section whose first value has not arrived holds its place: its controls
   render unselected and disabled, or one `LoadingInline` line names the wait
   ("Reading plugins"). It never claims an empty state before the read ends.
