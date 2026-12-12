@@ -5,10 +5,10 @@ order: 1
 summary: Every command group in the spacewave CLI, the flags they share, and how commands find the background service.
 ---
 
-The `spacewave` CLI controls a Spacewave background service from the terminal.
-Use this page to find the command group for a task and the flags that select
-which service and session a command uses. For a guided start, see [Command
-Line Basics](/docs/users/cli/command-line-basics).
+Use the `spacewave` CLI to control a Spacewave background service from your
+terminal. Find the command group for your task below, then choose the service
+and session with flags. For a walkthrough, see [Command Line
+Basics](/docs/users/cli/command-line-basics).
 
 The CLI is a Go command tree under `cmd/spacewave/cli`. From the repository,
 `bun run build:cli` builds it with Bldr and writes `bin/spacewave`.

@@ -5,11 +5,11 @@ order: 1
 summary: Hold server objects through Resource SDK handles, release them on time, and follow changing state with watch RPCs.
 ---
 
-The Resource SDK is how Spacewave app code talks to the Spacewave backend. The
-server hands out resource IDs, one for each object the client holds, such as a
-Space or a file. The TypeScript client wraps each ID in a typed class with
-methods for that object. Use it whenever app code reads or changes backend
-state, and release each handle when you are done with it.
+Use the Resource SDK whenever your app reads or changes backend state. For
+example, when you open a file, the server supplies a resource ID. The
+TypeScript client wraps that ID in a typed handle with methods for the file.
+The same pattern applies to a Space or any other server object. Release each
+handle when you're done with it.
 
 ## How it works on the wire
 
@@ -20,11 +20,13 @@ state, and release each handle when you are done with it.
 - `ResourceRpc` routes RPC streams to a resource.
 - `ResourceAttach` passes resources the client created to server calls.
 
-The first local reference to a resource sends `Adopt`. The last reference sends
-`Release` on the same `ResourceClient` stream. A child resource the server
-returns stays pending under its parent until the client adopts it. Releasing a
-parent also releases its pending children. Closing the stream releases every
-resource in that generation.
+The client sends `Adopt` when it takes its first local reference to a
+resource. When it drops the last reference, it sends `Release` over the same
+`ResourceClient` stream.
+
+If the server returns a child resource, the parent holds it until the client
+adopts it. Releasing the parent also releases any children still waiting for
+adoption. Closing the stream releases every resource in that generation.
 
 ## TypeScript resources
 

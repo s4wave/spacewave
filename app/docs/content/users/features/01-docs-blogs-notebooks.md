@@ -5,9 +5,8 @@ order: 1
 summary: Write inside a Space with a Notebook, a Documentation set, or a Blog.
 ---
 
-You can write inside a Space, which is a container for one project in
-Spacewave. There are three kinds of writing item. They store your writing the
-same way and differ in how it is laid out for readers.
+Choose a format based on how people will read your work. A single Space can
+contain all three.
 
 - A **Notebook** holds notes you keep for yourself, organized with folders and
   tags.
@@ -21,9 +20,8 @@ a starter page, so you have something to open and edit right away.
 
 ## Which one to use
 
-Choose by how people will read it. Use a Notebook for your own notes.
-Use Documentation to explain how something works. Use a Blog for updates that
-people follow over time. One Space can hold all three.
+For example, you could collect research notes in a Notebook, turn them into a
+guide in Documentation and announce updates on a Blog.
 
 ## Still experimental
 

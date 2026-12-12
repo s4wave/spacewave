@@ -5,19 +5,18 @@ order: 1
 summary: Learn what a Space holds, how its items open, and how to arrange them.
 ---
 
-A Space is a container for your work. Everything you make in Spacewave lives in
-a Space. A whole Space is what gets synced, shared, and backed up. You can have
-as many Spaces as you like; many people keep one per project.
+Spacewave syncs, shares and backs up an entire Space together. You can create
+as many Spaces as you like. If two projects have different collaborators,
+consider giving each project its own Space.
 
 ## What a Space holds
 
-A Space holds items. A Drive is an item, and so is a canvas, a chat channel, a
-Git repository, or a notebook. Each item opens in a view made for it. Files open
-in the file browser, and a canvas opens in the canvas editor.
+A Space can contain a Drive, a canvas, a chat channel, a Git repository or a
+notebook. Spacewave opens each item in the appropriate view. For example, a
+Drive opens in the file browser and a canvas opens in the canvas editor.
 
-Sometimes you open an item that has no view in your copy of Spacewave. Spacewave
-says so and offers a raw view of the stored data instead. Nothing is lost. It
-means the add-on that shows that kind of item is not installed.
+If the add-on for an item is missing, Spacewave offers to show the raw data.
+The item is still there. You'll need the add-on to open its usual view.
 
 ## Add to a Space
 
@@ -28,9 +27,9 @@ you finish it.
 
 ## Open a Space
 
-When you open a Space, it shows the item it is set to show first. A Quickstart
-sets this for you, so a Space made with **Create a Drive** opens in the file
-browser. You can change the first item in the Space's settings.
+A Quickstart chooses which item opens first. For example, a Space made with
+**Create a Drive** opens in the file browser. To open a different item by
+default, choose it in the Space's settings.
 
 ## Arrange your work
 

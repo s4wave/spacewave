@@ -5,8 +5,8 @@ order: 1
 summary: Pick your path: a live app with the sync library, a plugin that runs in a Space, or a change to Spacewave itself.
 ---
 
-There are three ways to build with Spacewave. Pick the one that matches what
-you are making.
+Start with where your code will run. You can add live data to your own
+application, build a plugin for a Space or change Spacewave itself.
 
 - **A live TypeScript application.** The `spacewave` npm package gives your own
   Node server and browser clients typed collections that update live. You do
@@ -20,16 +20,22 @@ you are making.
 
 ## The model
 
-A Space is a shared object: state that Spacewave syncs between devices and
-people.
-The body of a Space is a World, a Hydra database of typed objects. Hydra is
-Spacewave's storage layer. Each object in a World has a key and a type. An
-ObjectType is the registered code that turns an object key into a typed RPC
-interface for one kind of object. A viewer is the UI component that displays it. A Quickstart
-creates a new Space with starter content.
+Suppose you open a canvas in a shared Space. How does Spacewave know which
+data to load and which editor to show?
 
-Every typed object needs an ObjectType, a resource that exposes its reads,
-writes, and watch streams, and at least one viewer or command.
+Spacewave syncs the Space as a shared object across people and devices. The
+Space's contents live in a World, a database of typed objects managed by
+Spacewave's storage layer, Hydra. The canvas is one of those objects. Its key
+identifies this particular canvas. Its type tells Spacewave how to work with
+canvases in general.
+
+For each type, you register an ObjectType that turns the key into a typed RPC
+interface. A resource exposes reads, writes and watch streams. A viewer uses
+that interface to display the object. Every type needs at least one viewer
+or command.
+
+A Quickstart creates a new Space with starter content, such as a canvas you
+can edit immediately.
 
 ## Put code in the right layer
 

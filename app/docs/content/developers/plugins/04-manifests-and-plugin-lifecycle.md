@@ -5,12 +5,12 @@ order: 4
 summary: What a manifest contains, how PluginHost starts and keeps a plugin running, and how plugins call each other.
 ---
 
-This page explains how a built plugin gets loaded and kept running, so you can
-tell why a plugin is or is not running and how plugins talk to each other.
+PluginHost is the part of Bldr that runs plugins. It loads a versioned
+package called a manifest, which identifies the target platform and points
+to the files the plugin needs.
 
-A manifest is the versioned package that PluginHost loads. PluginHost is the
-part of Bldr that runs plugins. Each manifest targets one platform and points
-at the files the plugin needs to run.
+If a plugin won't start, check which manifest the project selected. If it
+starts and then stops, check whether the caller kept the load stream open.
 
 ## Manifest fields
 
@@ -29,10 +29,10 @@ manifest.
 
 ## Startup
 
-At startup, the devtool checks each manifest that is both listed in the
-project's start plugins and present in the project's manifests. The native and
-web clients start the plugin scheduler, attach plugin status, and start
-PluginHost. Then they start the project's startup controllers.
+At startup, the devtool checks the plugins listed in both the project's
+startup list and its manifests. The native and web clients start the
+scheduler, attach plugin status and start PluginHost. They then start the
+project's startup controllers.
 
 ## Loading and running
 

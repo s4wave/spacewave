@@ -5,11 +5,11 @@ order: 1
 summary: Share a typed schema, run a durable Node server, and subscribe to live data from TypeScript or React.
 ---
 
-The `spacewave` npm package, also called the sync library, keeps application
-data in sync between your Node.js server and your TypeScript clients. You
-declare typed collections once. Clients read and write them and receive live
-updates. The server stores accepted writes durably and decides who may read or
-write each collection.
+Use the `spacewave` npm package to sync data between a Node.js server and
+TypeScript clients. Define your typed collections once. The server controls
+who can read and write each collection and durably stores the writes it
+accepts. Clients use the same definitions to read, write and receive live
+updates.
 
 The package has three entry points:
 

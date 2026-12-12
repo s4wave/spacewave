@@ -5,12 +5,10 @@ order: 1
 summary: Work with your Spaces and files from a terminal with the spacewave command.
 ---
 
-The `spacewave` command lets you do much of what the app does, from a terminal.
-You can sign in, list your Spaces, and read and write files. A Space is a
-container for one project in Spacewave.
+Use the `spacewave` command to sign in, list your Spaces and work with files
+from a terminal. Changes you make here also appear in the app.
 
-The command talks to Spacewave running on the same computer. If Spacewave is
-not running, the command starts it.
+The command connects to Spacewave on this computer and starts it if necessary.
 
 ## Check where you are
 

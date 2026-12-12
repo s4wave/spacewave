@@ -5,18 +5,20 @@ order: 2
 summary: Write World operations that replay alike on every replica, rehearse them before the writer slot, check them in a test, and look objects up through an index object.
 ---
 
-A Space World has one writer at a time, and every replica replays the same
-operations to reach the same World. Four rules keep writes fast and replicas
-in agreement, and each has a helper or a lint that checks it.
+Only one writer at a time can change a Space's World. Other devices replay
+those changes, so each operation has to produce the same result on every
+replica. The four rules below explain how to keep replicas in sync and avoid
+delaying other writers. Each rule has a helper or a lint check.
 
 ## An operation carries its inputs
 
-A replica that replays your operation runs its `ApplyWorldOp` again, later and
-on another machine. Anything the apply reads from outside the World, such as
-the clock, a random source or the network, comes out differently there, and
-the replica's World no longer matches yours. So the operation carries every
-input: the caller sets the timestamp and any generated identity when it builds
-the operation, and the apply reads only the operation and the World.
+Suppose `ApplyWorldOp` reads the clock to timestamp a title change. A second
+device might replay that operation an hour later and record a different time
+for the same edit.
+
+Set the timestamp and any generated IDs when you build the operation. During
+replay, read only the operation and the World. The clock, random values and
+network responses can all differ between machines.
 
 ```go
 // NewSetTitleOp builds the operation, taking the time from the caller.
@@ -50,29 +52,33 @@ fetch it, write its blocks, and give the operation their refs.
 
 ## Rehearse before the writer slot
 
-Every block the apply reads from disk while it holds the writer slot delays
-every other write. `world.ApplyRehearsed` applies the operation first to a
-rehearsal, a fork of the newest World that takes no lock and never commits,
-which loads the blocks the real apply reads. Then it applies the operation
-under the slot, where those blocks are already in memory:
+Other writers have to wait while you hold the writer slot, even if you're just
+waiting for a disk read. `world.ApplyRehearsed` first runs your operation on a
+temporary fork of the latest World. This rehearsal takes no lock and never
+commits. It brings the blocks into memory before the operation runs again with
+the writer slot.
 
 ```go
 _, _, err := world.ApplyRehearsed(ctx, ws, op, sender)
 ```
 
-A rehearsal that rejects the operation, such as one naming a missing object,
-returns that rejection without taking the slot. The locked apply checks the
-operation again on the head it starts from, and its result is the one that
-counts. Because a rehearsed operation applies twice, use `ApplyRehearsed` only
-for operations whose apply has no effect outside the World.
+If the rehearsal fails because an object is missing, for example, you get the
+error without taking the writer slot. A successful rehearsal doesn't guarantee
+a successful write. The World may change before you acquire the slot, so the
+second run checks the current head and determines the final result.
+
+Use `ApplyRehearsed` only for operations with no side effects outside the
+World. Otherwise, running the operation twice could repeat an external action.
 
 ## Check an operation in a test
 
-`world_opcheck.Check` runs an operation through validation, a rehearsal, the
-locked apply and a replay of its decoded form on a second replica a moment
-later. It fails when the runs disagree, when the replayed World differs from
-the applied one, or when the apply calls the network through the HTTP
-transport, which fails every call while the check runs:
+`world_opcheck.Check` validates the operation, rehearses it and applies it
+under the writer lock. It then decodes the operation and replays it on a
+second replica after a short delay.
+
+The test fails if the runs disagree or produce different Worlds. During the
+check, the HTTP transport rejects every request, so a network call from
+`ApplyWorldOp` also fails the test.
 
 ```go
 func TestSetTitleConforms(t *testing.T) {
@@ -88,16 +94,18 @@ func TestSetTitleConforms(t *testing.T) {
 }
 ```
 
-Run it for each operation type you register. An apply that reads the clock
-fails it on the World root, and one that calls the network fails it on the
-call.
+Run this check for every operation type you register. If the operation reads
+the clock, look for a mismatch between the two World roots. If it makes a
+network request, the test fails at the call itself.
 
 ## Look objects up through an index object
 
-A graph lookup is indexed by its subject or its object. A lookup that fixes
-only the predicate scans every quad with that predicate in the World, so it
-slows down as the World grows. Instead, link each member to an index object
-and look up by the index object:
+A query that specifies only a predicate scans every quad with that predicate
+in the World. The graph indexes subjects and objects, so you can narrow the
+search by supplying either one.
+
+For example, to list notes, link each new note to a shared index object. Query
+that index when you need the list.
 
 ```go
 // Link the note to the notes index when the operation creates it.

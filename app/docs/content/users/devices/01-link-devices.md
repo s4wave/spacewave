@@ -5,13 +5,12 @@ order: 1
 summary: Connect another browser or the desktop app to the same account and Spaces.
 ---
 
-Linking a device signs another browser or desktop app in to an account you
-already have. Afterwards both see the same Spaces, the containers that hold your
-work. Each linked client gets its own session, which is that client's sign-in
-to the account. You can remove a session later.
+Link a second browser or desktop app to open the same Spaces on both devices.
+Each browser or app gets its own sign-in session, so you can remove one later
+without signing out of the others.
 
-Before any access changes, both clients show a row of emoji. You confirm that
-the emoji match.
+Before granting access, compare the emoji on both screens. Approve the
+connection only if they match.
 
 ## Link with a code
 
@@ -43,12 +42,13 @@ sessions of one account into the other. The account you merge into keeps its
 identity, settings, and storage, whether local or Cloud. Space IDs and sharing
 with other people stay the same.
 
-A permission problem, or an account that has no room for more sessions, stops
-the merge. Spacewave tells you what needs attention. The data of the account
-being merged stays available, so you can fix the problem and try again. Other
-sessions of the account pick up the change when they reconnect. After a merge
-between local accounts, reconnect those sessions before you merge the
-destination account again.
+If you lack permission or the account has reached its session limit, Spacewave
+stops the merge and explains what to fix. The source account's data remains
+available while you resolve the problem and try again.
+
+Other sessions pick up the merge when they reconnect. If you merged two local
+accounts, reconnect those sessions before merging the destination account
+again.
 
 ## Link with a QR code
 
@@ -63,12 +63,13 @@ session.
 
 ## After connecting
 
-**Account connected** means the new session can use the account. For a local
-account, Spacewave then copies each Space's files to the new client in the
-background. Keep a client that has the data online until copying finishes. The
-copy status shows progress and any interruption. Copying resumes when the
-source is reachable again. After the copy finishes, the new client can read
-that data on its own.
+**Account connected** means you can use the account on the new device. For a
+local account, Spacewave still needs to copy the files in each Space.
+
+Keep a device that already has the files online until the copy finishes. The
+status shows progress and any interruptions. If the source goes offline,
+copying resumes when it reconnects. Once the transfer finishes, the new device
+can open the files on its own.
 
 From then on, changes and new Spaces sync through the account. Removing a
 session stops its future access and syncing. It does not erase data that the

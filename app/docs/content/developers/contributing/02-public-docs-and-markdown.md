@@ -5,9 +5,9 @@ order: 2
 summary: Add or change a page on this docs site, and know which of Spacewave's markdown locations your writing belongs in.
 ---
 
-This page is for contributors who edit these docs. It explains how a markdown
-file becomes a docs page, and how the public docs differ from the other places
-Spacewave keeps markdown.
+To edit a page on this site, change its Markdown file under
+`app/docs/content/`. If you're writing inside a Space or working on the blog,
+see the other Markdown locations below.
 
 ## How a page is loaded
 

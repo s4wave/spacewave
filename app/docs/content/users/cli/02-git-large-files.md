@@ -5,11 +5,10 @@ order: 2
 summary: Keep a Git repository's large files in a Space with Git LFS.
 ---
 
-Git LFS keeps large files, such as images, video, and audio, out of a Git
-repository's history. The repository stores a small pointer for each file, and
-the files themselves live somewhere else. Spacewave can be that somewhere else:
-one command points a repository's large files at a Space, and your Git history
-stays wherever it is today, such as GitHub.
+You can keep your Git repository on a service like GitHub and store its large
+files in a Space. Git LFS puts a small pointer in the commit history for each
+image, video or audio file. One command configures the repository to store the
+files themselves in Spacewave.
 
 You need [Git LFS](https://git-lfs.com) installed.
 

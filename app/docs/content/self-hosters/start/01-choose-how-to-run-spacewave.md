@@ -5,9 +5,10 @@ order: 1
 summary: Pick a browser, the desktop app, a background service, or Spacewave Cloud by deciding who holds the data.
 ---
 
-Spacewave keeps your work in Spaces. A Space is a container for one project,
-and its data has to be stored somewhere. You can run Spacewave in several ways.
-Choose by asking who holds the data and who is responsible for getting it back.
+Who should keep the backup of your project? If you want to manage it yourself,
+choose a setup that stores your Spaces in a directory you can back up. If you
+want Spacewave to handle backups, use Spacewave Cloud. You can also try the
+app in a browser before deciding.
 
 ## In a browser
 

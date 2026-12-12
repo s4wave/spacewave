@@ -5,10 +5,9 @@ order: 3
 summary: Move Spaces you made on this device into Spacewave Cloud.
 ---
 
-A Space is a container for one project in Spacewave. Spaces you create without
-an account stay on the device that made them. You can move them to Spacewave
-Cloud, Spacewave's hosted service, to get sync, backup, and access from your
-other devices. Nothing moves until you choose to move it.
+If you created Spaces without an account, they stay on this device until you
+choose to move them. Move a Space to Spacewave Cloud to back it up and sync it
+across your devices. You choose which Spaces to transfer.
 
 ## Sign in first
 

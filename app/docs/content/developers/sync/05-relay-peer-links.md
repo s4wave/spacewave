@@ -5,11 +5,12 @@ order: 5
 summary: Hand each signed-in session short-lived TURN credentials so its WebRTC links connect when no direct path exists.
 ---
 
-Two peers behind strict NATs or firewalls can't reach each other directly, so
-their WebRTC link needs a TURN relay. A relay provider's API token mints
-credentials for anyone who holds it, so only your server holds it. The server
-issues each signed-in session a credential good for a few hours, and the
-session's client uses it for new links.
+If a firewall or NAT prevents two peers from connecting directly, WebRTC can
+route their traffic through a TURN relay.
+
+Keep the relay provider's API token on your server. Anyone with that token can
+issue credentials. Give each signed-in session a separate credential that
+lasts a few hours. The client uses that credential for new connections.
 
 ## Issue credentials on your server
 

@@ -5,9 +5,9 @@ order: 1
 summary: Store files and folders in a Space and work with them in the browser.
 ---
 
-A Drive is file storage inside a Space, which is a container for one project in
-Spacewave. You can upload, organize, preview, and download files in a Drive,
-the same way you would in any file browser.
+Use a Drive to organize files and folders inside a Space. In the file browser,
+you can upload files, preview them and download individual files or entire
+folders.
 
 ## Start with Drive
 
@@ -30,9 +30,8 @@ Use the toolbar, or right-click a file or folder, to:
 
 ## Changes show up everywhere
 
-Folder listings update on their own. If you change a file from another tab,
-another device, or the command line, the folder you are viewing shows the
-change without a reload.
+Leave a folder open while you change a file in another tab, on another device
+or from the command line. The folder updates automatically.
 
 ## From the command line
 

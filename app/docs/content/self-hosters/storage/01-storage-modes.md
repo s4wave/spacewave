@@ -5,9 +5,9 @@ order: 1
 summary: Know which disk or account holds each Space, and who backs it up.
 ---
 
-A Space is a container for one project in Spacewave. For each Space, one place
-holds the data and one party is responsible for backing it up. This page tells
-you which place and which party for each way of running Spacewave.
+To plan a backup, find out where Spacewave writes the data. The browser uses
+its own storage. The desktop app and background service use a directory on
+disk. Spacewave Cloud backs up the Spaces you store there.
 
 ## Browser storage
 
@@ -37,9 +37,8 @@ yet.
 - otherwise `~/.spacewave` on Linux and macOS, or a `spacewave` directory in
   the user configuration directory on other systems.
 
-The service listens on `spacewave.sock` inside that directory. The socket is
-how commands reach the service. The directory is where the data lives. Back up
-the directory.
+Inside the state directory, `spacewave.sock` lets commands reach the running
+service. Back up the entire directory to preserve your data.
 
 ## Spacewave Cloud
 
@@ -50,6 +49,6 @@ for other storage.
 
 ## What a backup key is not
 
-A backup key gets you back into an account. It is not a copy of your Spaces.
-Back up whatever holds the data: the state directory, or Cloud, which does it
-for you.
+Use a backup key to regain access to your account. To restore the contents of
+your Spaces, you need a backup of the state directory or the copy that
+Spacewave Cloud keeps for you.

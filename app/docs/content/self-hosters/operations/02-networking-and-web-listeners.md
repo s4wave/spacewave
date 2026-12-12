@@ -5,10 +5,11 @@ order: 2
 summary: What Spacewave listens on, how to open it in a browser, and how devices connect when you link them.
 ---
 
-A self-hosted Spacewave carries traffic over three paths: the local socket that
-commands use, the local web address you open in a browser, and the direct
-connection two devices make when you link them. None of them is exposed to the
-public internet.
+The command line connects to Spacewave through a local socket. Your browser
+uses a local web address. To link two devices directly, each device first collects the network routes
+the other can use to reach it. Exchange the connection details by scanning a
+QR code or by copying and pasting. Confirm that both devices show the same
+emoji before completing the link.
 
 ## The local socket
 

@@ -5,22 +5,20 @@ order: 2
 summary: Keep a way back into your account, and decide who can open it on this device.
 ---
 
-Two settings protect your account. A backup key gets you back into your account
-if you lose your password or your device. A lock decides whether someone who
-picks up your device can open your Spaces.
+If you lose your device or forget your password, a backup key lets you sign in
+again. A lock protects the Spaces on this device when someone else picks it
+up.
 
-A backup key is a key, not a copy of your files. Having one does not mean your
-Spaces are backed up.
+You still need a separate backup of your files. The key restores access to
+your account, but it can't recover files that existed only on a lost device.
 
 ## Get a backup key
 
 Open **Crypto & Keys** in settings and download a backup key. With a Spacewave
 Cloud account, you confirm who you are first.
 
-The downloaded file is your way back in. Keep it somewhere other than the
-device that made it: a password manager, another computer, or a USB drive. A
-backup key kept on the device it recovers does not help when you lose that
-device.
+Store the downloaded key somewhere you can reach without this device, such as
+a password manager, another computer or a USB drive.
 
 With the backup key you can sign in on a new device, add another way to sign
 in, or reset a forgotten PIN.
@@ -44,8 +42,8 @@ neither cannot reset its PIN this way.
 Do these three things once:
 
 1. Download a backup key and store it somewhere else.
-2. Choose auto-unlock or PIN lock on purpose.
-3. Keep anything you want to keep in Spacewave Cloud or the desktop app.
+2. Decide whether Spacewave should ask for a PIN when you open it.
+3. Save important work in Spacewave Cloud or the desktop app.
 
 Cloud backs up your Spaces for you. Work kept only in a browser can still be
 deleted by that browser.

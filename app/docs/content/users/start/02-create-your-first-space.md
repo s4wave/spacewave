@@ -5,9 +5,9 @@ order: 2
 summary: Create a Space with a Quickstart and check that your work is saved.
 ---
 
-A Space is a container for one project in Spacewave. A Quickstart creates a
-Space and puts a first item in it, so you start with something to open instead
-of an empty screen.
+Choose a Quickstart based on what you want to do first. For example, **Create
+a Drive** opens a new Space with a file you can read. If you already know what
+you want to add, choose **Create an Empty Space**.
 
 ## Create the Space
 
@@ -30,9 +30,8 @@ Spacewave opens the new Space as soon as it is ready.
 - **Create an Empty Space** gives you a Space with nothing in it, ready for
   whatever you add next.
 
-Some Quickstarts, such as notebooks and chat, are still experimental. Your copy
-of Spacewave may not show them. A missing Quickstart means that feature is not
-available in this copy. It does not mean something is wrong with your Space.
+Your version of Spacewave may omit experimental Quickstarts such as notebooks
+and chat. A missing Quickstart doesn't affect your existing Spaces.
 
 ## Check that it worked
 
@@ -40,8 +39,8 @@ Open the first item and check that it looks right. For a Drive, open
 `getting-started.md` and read the starter guide. For an empty Space, open the
 command palette with Cmd+K or Ctrl+K and use the create command to add an item.
 
-Then add something and reload the page. If it is still there, your Space is
-saving your work.
+Add a file or another item, then reload the page. If you can open the item
+again, Spacewave saved your change.
 
 ## Before you rely on it
 

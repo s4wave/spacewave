@@ -5,11 +5,13 @@ order: 3
 summary: Let a client read, and optionally write, one private CDN Space straight from the bucket with a short-lived grant.
 ---
 
-A private CDN Space lives in a bucket no one reads anonymously. Your server
-holds the bucket's key and hands each client a `CdnSpaceGrant`: a download
-authorization scoped to that one Space's key prefix, good for a few hours. The
-client reads packs from the bucket itself, so your server never relays pack
-bytes. A grant can also let its holder publish to the Space.
+A private CDN Space uses a bucket that blocks anonymous reads. Your server
+keeps the bucket key and issues a `CdnSpaceGrant` to each client. The grant
+lasts a few hours and covers only the key prefix for that Space.
+
+Clients use the grant to download packs directly from the bucket. Your server
+never relays the pack contents. You can also issue a grant that allows the
+client to publish to the Space.
 
 ## Keep public and private content on separate volumes
 
@@ -67,11 +69,12 @@ src := cdn_bstore.GrantSourceFunc(func(ctx context.Context, spaceID string) (*cd
 })
 ```
 
-The reader renews the grant after three quarters of its life, without stalling
-reads while the old grant is still valid. If a renewal fails, it keeps the
-valid grant and asks again a few seconds later. If the bucket refuses a grant
-with 401 or 403, the reader drops that grant and fetches a new one on the next
-read.
+The reader starts renewing a grant when three quarters of its lifetime have
+passed. Reads continue with the existing grant while it's valid. If renewal
+fails, the reader tries again a few seconds later.
+
+A 401 or 403 response from the bucket means the reader must discard the grant.
+It requests a new one on the next read.
 
 ## Publish with a grant
 

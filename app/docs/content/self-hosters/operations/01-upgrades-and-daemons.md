@@ -5,10 +5,10 @@ order: 1
 summary: Run the background service, choose its directory, control when it stops, and replace it with a new copy.
 ---
 
-The background service, also called the daemon, is the Spacewave process that
-holds your data and serves the `spacewave` commands and the desktop app. This
-page shows how to start it, point it at the right directory, stop it, and
-replace a running copy, for example after you install a new version.
+The desktop app and the `spacewave` command both use a background service
+called the daemon. It manages the data in your state directory. When you
+upgrade Spacewave, you can replace the running daemon and keep using that
+directory.
 
 The commands and the desktop app reach the service through one Unix socket,
 `spacewave.sock`. The socket sits inside the state directory in use. The state
@@ -67,9 +67,9 @@ says so.
 spacewave serve --takeover
 ```
 
-`--takeover` asks whatever is using the socket to shut down, then starts this
-copy in its place. Use it when a service is already running and you want this
-one to replace it, for example a newly installed version.
+Use `--takeover` after installing a new version if the previous version is
+still running. The new process asks the process using the socket to shut down,
+then takes its place.
 
 If the desktop app is using the socket, it shows a prompt and asks you to
 approve the handover. If you deny it, `serve --takeover` fails and asks you to

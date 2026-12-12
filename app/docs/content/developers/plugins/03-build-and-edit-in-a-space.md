@@ -11,12 +11,13 @@ viewer, a live preview shows each saved change without a rebuild.
 
 ## Build plugin source from a Space
 
-Open the Space **Plugins** panel. Choose a source folder that contains a Bldr
-project, a manifest ID, and a registered build device. **Build** takes a
-snapshot of the source and starts a Forge build on that device. Forge is
-Spacewave's job runner. Edits made after the build starts do not change it.
-Open the build's logs to follow compilation. When the build succeeds, install
-the manifest into the open Space.
+Open **Plugins** in the Space. Select the source folder containing your Bldr
+project, choose the manifest ID and pick a registered build device.
+
+Click **Build** to take a snapshot of the source. Forge, Spacewave's job
+runner, builds that snapshot on the selected device. You can keep editing
+without affecting the build in progress. Follow compilation in the build logs,
+then install the manifest in the open Space once the build succeeds.
 
 The build device needs the local Bldr toolchain. The build uses the Space's
 existing World and plugin host.
@@ -57,12 +58,15 @@ in the same World. The action uses the session you are signed in with.
 
 ## How builds are stored
 
-Each build stores its manifest under a hash of its content, with a record of
-the source it came from. Two builds at the same revision number keep separate
-outputs. Rebuilds in watch mode increase the revision, so the scheduler picks
-up the new code. A build from Space source keeps a copy of that source in the
-manifest's World. That copy is separate from the editable folder and from the
-Forge build.
+A revision number alone doesn't identify a build. Each build stores its
+manifest under a content hash and records which source produced it. Two builds
+can have the same revision number and still keep separate outputs. In watch
+mode, each rebuild increments the revision so the scheduler loads the new
+code.
+
+When you build from a Space, the manifest's World also keeps a copy of the
+source. That snapshot is independent of both the editable folder and the Forge
+build.
 
 ## Edit with a live preview
 

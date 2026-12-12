@@ -5,11 +5,13 @@ order: 2
 summary: Serve a public CDN Space's root pointer from your own server while its packs stay on the CDN.
 ---
 
-A public CDN Space is read from two kinds of objects. Its packs hold the
-blocks; a pack is named by its content, so its bytes never change. Its root
-pointer, `root.packedmsg`, names the signed checkpoint and lists the packs; it
-changes on every commit. The two cannot share a cache rule, so a reader can
-fetch them from different hosts.
+When you publish a commit, the root pointer changes, but existing packs keep
+the same contents. That difference determines what a CDN can cache.
+
+Each pack stores blocks and takes its name from its contents. The root
+pointer, `root.packedmsg`, identifies the signed checkpoint and lists the
+packs to fetch. Because they need different cache rules, readers can fetch the
+pointer and packs from separate hosts.
 
 ## Where a reader looks
 
@@ -53,11 +55,12 @@ if err := roots.SetOwned(ptr); err != nil {
 }
 ```
 
-A Space you write is served from memory. Any other Space is fetched from the
-origin given to `NewHandler`, revalidated with the copy the handler holds. When
-the origin fails, the handler keeps serving its last copy, so a reader does
-not lose a Space when the origin blinks. When the origin reports the Space
-gone, the handler drops it.
+The handler serves Spaces you write from memory. For other Spaces, it checks
+its cached copy against the origin you passed to `NewHandler`.
+
+If the origin is temporarily unreachable, readers can still use the cached
+copy. If the origin reports that a Space is gone, the handler discards the
+copy.
 
 To give packs the year-long rule on a host you serve yourself, wrap that host's
 handler with `cdn_rootserve.ImmutablePacks`. A bucket behind a CDN sets the

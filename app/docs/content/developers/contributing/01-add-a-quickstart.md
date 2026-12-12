@@ -5,11 +5,10 @@ order: 1
 summary: Add a built-in Quickstart to Spacewave, fill its new Space with content, test where it opens, and rebuild its public page.
 ---
 
-A Quickstart is a one-click way to create something in Spacewave. Most
-Quickstarts create a new Space, fill it with starter content, save its
-settings, and open the first view. Some only open a setup page: the local
-session option creates or reuses a session without creating a Space, and the
-account and pairing options open their existing setup pages.
+Most Quickstarts create a Space, add starter content, save the settings and
+open the first view in one click. Before adding one, decide whether you need a
+new Space at all. The local session option creates or reuses a session without
+creating a Space. The account and pairing options open existing setup pages.
 
 This page is for contributors changing Spacewave itself. To add a Quickstart
 from a plugin, see [Build a Plugin](/docs/developers/plugins/build-a-plugin).
@@ -111,15 +110,15 @@ release step.
 
 ## What happens when a user picks a Quickstart
 
-From the public Quickstart route, Spacewave creates or reuses a local session.
-For options that create content, it creates a Space and fills it. Then it
-redirects to `/u/{session}/so/{space}`, plus the first object's route when
-there is one.
+The public Quickstart route first creates or reuses a local session. If the
+user chose a Quickstart that creates content, Spacewave creates and populates
+the Space. It redirects to `/u/{session}/so/{space}`, appending the first
+object's route if available.
 
-From inside a session, the create-Space route uses the current session or
-organization. It opens the new Space, fills it, and navigates to the result.
-Canceling the progress screen returns to the dashboard. It does not promise to
-delete a Space that is already being created.
+If the user is already signed in, the create-Space route uses the current
+session or organization. It opens the new Space, adds the content and
+navigates to the result. Canceling the progress screen returns the user to the
+dashboard. The Space may still exist if creation was already underway.
 
 ## Space settings
 

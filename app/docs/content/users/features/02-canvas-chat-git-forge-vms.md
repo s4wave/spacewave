@@ -5,9 +5,10 @@ order: 2
 summary: The other items you can put in a Space, and which ones are still experimental.
 ---
 
-A Space is a container for one project in Spacewave. Besides files and writing,
-it can hold the items below. To add one to a Space, use the create command in
-the command palette or the add button in the Space.
+To add a canvas, Git repository, chat channel, Forge job or virtual machine to
+an existing Space, use the add button or the create command in the command
+palette. To start a new Space with one of these items, look for its
+Quickstart.
 
 ## Canvas
 
@@ -31,19 +32,19 @@ experimental and may not appear.
 
 ## Forge
 
-Forge runs jobs for you. You set up workers that do the work, clusters that
-group them, and jobs made of tasks, and a dashboard shows their progress. You
-can add these Forge items to any Space. The **Create Forge Dashboard**
-Quickstart sets up a working example at once. That Quickstart is experimental
-and may not appear.
+In Forge, you divide a job into tasks and assign the work to workers. Group
+workers into clusters and follow the job's progress on a dashboard. You can
+add these items to any Space. If your version includes the experimental
+**Create Forge Dashboard** Quickstart, use it to try a working example.
 
 ## Virtual machines
 
-An x86 VM is a computer that runs in a browser tab, inside a Space. When you
-add one, you choose a published disk image, and the VM downloads it as it
-reads it. VMs are experimental and may not
-appear. They also depend on an add-on. Without it, the VM appears in the Space
-but does not open.
+An x86 virtual machine (VM) runs in a browser tab inside your Space. Choose a
+published disk image when you add the VM. It downloads the parts of the image
+it needs as it reads them.
+
+VMs are experimental and may be unavailable in your version. If the VM appears
+in your Space but won't open, check that you have the VM add-on.
 
 ## If something is missing
 

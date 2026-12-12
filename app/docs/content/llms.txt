@@ -1,15 +1,14 @@
 # Spacewave
 
-> Spacewave is a local-first app for Spaces: Drives, Git repositories, canvases
-> and other objects that sync between a person's devices. Agents use Spacewave
-> through the `spacewave` command-line interface (CLI). This file tells you how
-> to install the CLI, connect it to the person's account, and work in the Space
-> they are looking at.
+> Spacewave keeps a project's files, Git repositories, canvases and other
+> objects together in a Space. These objects sync across the user's devices.
+> Use the `spacewave` command-line interface (CLI) to connect to the account
+> and work in the Space the user has open.
 
-A person usually sends you here with a prompt copied from the Spacewave app.
-It carries either a pairing code or a desktop socket path, and the Space ID,
-object key and path they had open. Follow the steps in order. Ask the person
-only when a step below says to.
+The user usually gives you a prompt copied from the Spacewave app. It tells
+you how to connect (a pairing code or desktop socket path) and where to work
+(the Space ID, object key and path). Follow the steps in order. Ask the user
+only when a step below tells you to.
 
 ## 1. Fit the project you are in
 

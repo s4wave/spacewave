@@ -2,12 +2,13 @@
 title: Backup and Recovery
 section: storage
 order: 2
-summary: Four separate ways to recover, and which one fits what went wrong.
+summary: Recover access to your account and understand which backups can restore your files.
 ---
 
-Spacewave has no single restore button. It has four separate ways to recover,
-and each one fixes a different problem. Most of the work is picking the right
-one.
+First check what you've lost. If you can't sign in, you may be able to recover
+access with a backup key, a PIN reset or a password reset. If the files
+themselves are gone, you'll need a copy of the data. A transfer can move a
+Space while you still have access to it.
 
 ## Backup keys: get back into an account
 
@@ -15,9 +16,8 @@ Both Spacewave Cloud accounts and accounts kept on one machine can save a
 backup key, a `.pem` file. Store it somewhere other than the device that made
 it.
 
-A backup key gets you back in. With it you can sign in on a new device, add
-another way to sign in, or reset a forgotten PIN. It does not contain your
-Spaces, the containers that hold your work, so it cannot restore them.
+Use the key to sign in on a new device, add a sign-in method or reset a
+forgotten PIN. The key contains none of the files in your Spaces.
 
 ## Locks: reset a forgotten PIN
 
@@ -40,6 +40,7 @@ stops partway, it resumes where it stopped.
 
 ## Which one to use
 
-For data in a state directory on disk, back up the directory. For data in
-Cloud, Cloud backs it up for you. A backup key is neither of these. A transfer
-is how data moves between them.
+If you keep your data on disk, back up the state directory. Spacewave Cloud
+handles backups for Spaces you store there. To move a Space from your device
+to Cloud, start a transfer. Keep a backup key separately so you can still sign
+in if you lose the device.

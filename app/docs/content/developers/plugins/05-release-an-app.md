@@ -5,9 +5,9 @@ order: 5
 summary: Publish your app's release manifests to a CDN Space and sign the launcher's selector only once the Space serves them.
 ---
 
-Your launchers read releases from a CDN Space. A `publisher.Deployment` names
-the Space and the identifiers your launchers mount, and `publisher.Release`
-publishes a local release World to it:
+Launchers fetch your app's releases from a CDN Space. Set the Space and the
+identifiers your launchers mount in `publisher.Deployment`. Then call
+`publisher.Release` to publish the local release World to that Space.
 
 ```go
 d := publisher.Deployment{
@@ -35,12 +35,12 @@ your launchers fetch their DistConfig.
 
 ## Why the order matters
 
-A launcher that verifies a new selector fetches the release at once. If the
-selector were signed first, a launcher could adopt it while the Space still
-served the previous root. So `Release` signs nothing until the root is
-posted: a manifest whose content the World lacks stops the release before
-any upload, and a failed upload or checkpoint returns an error with no
-selector.
+As soon as a launcher verifies a new selector, it fetches the release. If the
+CDN still serves the previous root, the launcher won't find the new release.
+
+To prevent that race, `Release` waits until the new root is posted before
+signing the selector. Missing manifest content stops the release before any
+upload. If an upload or checkpoint fails, you get an error and no selector.
 
 ## Retention and rollback
 
@@ -133,10 +133,12 @@ manifest("myapp-launcher", builder = "bldr/plugin/compiler/go", rev = 1, config 
 })
 ```
 
-`release_world_config_set` returns the controllers `d.HostConfigSet()`
-returns for the same values, so the launcher you build mounts what your
-release tool publishes. Leave `root_pointer_base_url` empty to read the root
-pointer from the pack host. A launcher whose plugin buses read the World
-through the host uses `release_world_serve_config_set` on the host and
-`release_world_reader_config_set` on the plugin bus, so only one bus opens the
-CDN.
+For the same inputs, `release_world_config_set` and `d.HostConfigSet()` return
+the same controllers. That lets your launcher mount the World your release
+tool publishes. Leave `root_pointer_base_url` empty to fetch the root pointer
+from the pack host.
+
+If plugins read the World through the host, use
+`release_world_serve_config_set` on the host and
+`release_world_reader_config_set` on the plugin bus. Only the host bus opens
+the CDN connection.

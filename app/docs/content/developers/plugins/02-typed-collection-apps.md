@@ -5,12 +5,11 @@ order: 2
 summary: Run a typed collection app as a Space plugin, update its data safely, and add collections to an existing plugin.
 ---
 
-A typed collection app keeps its shared data in validated collections and
-changes that data through named mutations. The same app definition runs in a
-Node server with the [sync
-library](/docs/developers/sync/build-a-live-application) and in a Space as a
-plugin. A Space is the container for one project in Spacewave, and its data is
-stored in a World, a database of typed objects.
+A typed collection app validates shared data and exposes named mutations for
+changing it. You can run the same app definition on a Node server with the
+[sync library](/docs/developers/sync/build-a-live-application) or install it
+as a plugin in a Space. In a Space, the data lives in a World, a database of
+typed objects.
 
 In a Bldr project, import the SDK from
 `@go/github.com/s4wave/spacewave/sdk/sync/index.js`.

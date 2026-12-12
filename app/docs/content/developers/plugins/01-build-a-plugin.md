@@ -5,11 +5,10 @@ order: 1
 summary: Set up a plugin project, register what it adds to a Space, and test it against a running Space.
 ---
 
-A plugin adds new kinds of items to a Space, the container that holds one
-project in Spacewave. A plugin can register ObjectTypes, viewers, Quickstarts,
-resources, and host controllers. An ObjectType is the code that reads and
-changes one kind of object. A viewer displays it. A Quickstart creates a new
-Space with starter content.
+A plugin can add a new kind of item to a Space. Register an ObjectType to read
+and change the item, a viewer to display it and a Quickstart if users should
+be able to create a Space with starter content. Plugins can also register
+resources and host controllers.
 
 Plugins are built with Bldr, Spacewave's build system and plugin runtime. Bldr
 packages a plugin as a manifest: a versioned bundle of compiled code and
@@ -66,17 +65,23 @@ export default defineViewerPlugin([
 List each `entry` as a frontend module in the manifest, so the build includes
 it.
 
-A second argument lists object wizards. Each one adds an entry to the Space's
-Create Object list while the plugin runs. Its `createOpId` names the World
-operation that creates the object, and `keyPrefix` and `defaultNamePattern`
-choose its key and name. The app sends that operation a `CreateObjectOpArgs`
-message from `@s4wave/sdk/world/wizard/wizard.pb.js`: the new object's key in
-field 1, its name in field 2, the creation time in field 3, and any wizard
-configuration in field 4. Decode it in the operation's handler, or give the
-operation's own message those field numbers and types, as the Scenes plugin's
-`CreateSceneOp` does. An operation whose message needs other fields, such as
-`CreateTimelineOp` with its timebase in field 3, registers a builder for its
-`createOpId` in `app/space/create-op-builders.ts`.
+Pass the object wizards as the second argument. Each wizard appears in the
+Space's Create Object list while the plugin runs. Set `createOpId` to the
+World operation that creates the object. Use `keyPrefix` and
+`defaultNamePattern` to choose its key and name.
+
+The app passes a `CreateObjectOpArgs` message from
+`@s4wave/sdk/world/wizard/wizard.pb.js` to the operation. Fields 1 through 4
+contain the object's key, name, creation time and optional wizard
+configuration, respectively.
+
+Your handler can decode that message directly. You can also use a message with
+matching field numbers and types, as the Scenes plugin does for
+`CreateSceneOp`.
+
+What if your operation already uses field 3 for something else? For example,
+`CreateTimelineOp` expects a timebase there. In that case, register a builder
+for the operation's `createOpId` in `app/space/create-op-builders.ts`.
 
 If the plugin's Quickstart creates a Space, return the required plugin IDs and
 the index path from the Quickstart. Spacewave saves them in the Space settings,

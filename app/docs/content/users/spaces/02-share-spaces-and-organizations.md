@@ -5,10 +5,9 @@ order: 2
 summary: Invite people into a Space, move a Space to an organization, and repair a Space that will not open.
 ---
 
-A Space is a container for your work in Spacewave. You can let other people
-into a Space, and you can give a Space to an organization. An organization is a
-group account for a team. Letting people in and changing who a Space belongs to
-are separate actions.
+Invite someone to give them access to your Space. Transfer the Space to an
+organization if you want the team account to own it. You can invite
+collaborators and keep ownership yourself.
 
 ## Who a Space belongs to
 
@@ -27,8 +26,8 @@ before the person can open the Space.
 
 ## Move a Space to or from an organization
 
-The transfer dialog changes who a Space belongs to. You can move a Space from
-your own account to an organization, or back again.
+Use the transfer dialog to move ownership from your account to an organization
+or back again.
 
 A transfer changes ownership only. It does not copy work that is stored only in
 a browser on one machine. Moving that work is a separate step, described in

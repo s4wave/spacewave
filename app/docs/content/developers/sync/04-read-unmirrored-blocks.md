@@ -5,10 +5,12 @@ order: 4
 summary: Read a CDN Space first and your server's block store second, so a head newer than the last mirror still loads and a reconnect does not fail a checkout.
 ---
 
-A mirror copies a World to its CDN Space in batches, so a client that learns of
-a newer head from your server can ask for blocks the Space does not hold yet.
-`cdn_bstore.NewChainedStore` reads each block from the CDN Space first and
-from your server's block store second:
+The mirror copies a World to its CDN Space in batches. Between batches, your
+server may tell a client about a new revision before the CDN has all the
+blocks needed to read it.
+
+Use `cdn_bstore.NewChainedStore` to try the CDN Space first. If a block is
+missing, the client reads it from your server's block store.
 
 ```go
 rpcStore := block_rpc_client.NewBlockStore(
@@ -21,19 +23,20 @@ rpcStore := block_rpc_client.NewBlockStore(
 store := cdn_bstore.NewChainedStore(ctx, le, cdnStore, rpcStore)
 ```
 
-Blocks the Space's packs hold come from the CDN, and only the newest blocks
-cost your server a read. Open a `bucket_lookup.Cursor` over `store` at the
-newer head and read the World as usual.
+Open a `bucket_lookup.Cursor` over `store` at the newer head. Read the World
+as usual. Only blocks missing from the CDN require a read from your server.
 
 ## Reconnects
 
-Build the RPC client on an open function that opens each call on the current
-connection, as `stream_srpc.NewOpenStreamFunc` does: while the link is down,
-it waits for the next one. When a read loses its connection before the server
-answers, the chained store sends it again with a growing delay, up to a second
-apart, until the server answers or the read's context ends. A long checkout
-rides through a reconnect instead of failing.
+Use `stream_srpc.NewOpenStreamFunc` or another function that opens each RPC on
+the current connection. If the connection is down, the function waits for the
+next one.
 
-Only reads are sent again. A write lost with its connection may still have
-applied, so its error reaches the caller. An error the server's store returns,
-such as a refused read, is the answer and is not retried.
+If the connection drops before a read completes, the chained store retries the
+read. The delay between attempts grows to at most one second. Retries stop
+when the server responds or the read's context ends. This lets a long checkout
+continue after a reconnect.
+
+The store retries only interrupted reads. If the server explicitly refuses a
+read, the caller gets the error immediately. An interrupted write also returns
+an error because the server may already have applied it.

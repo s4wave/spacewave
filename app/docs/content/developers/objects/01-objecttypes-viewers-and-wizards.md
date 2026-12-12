@@ -5,22 +5,23 @@ order: 1
 summary: Register a new kind of object, choose which viewer opens it, and let users create it from a wizard.
 ---
 
-This page covers the three registrations that make a new kind of object usable
-in a Space: its ObjectType, its viewer, and its wizard. A Space stores its
-objects in a World, a database of typed objects.
+When you add a new kind of object to a Space, decide how users will create it,
+how the app will open it and how your code will read and change it. The object
+lives in the Space's World, a database of typed objects.
 
-An ObjectType is the code for one kind of World object. It turns an object key
-into a typed resource, and it gives the app a label, an icon, and a visibility
-setting for the object. A viewer is the UI component that displays the object.
-A wizard creates a new object from inside a Space.
+Register a wizard to create the object and a viewer to display it. Register an
+ObjectType to turn an object key into a typed resource. The ObjectType also
+supplies the label, icon and visibility settings the app uses when listing
+objects.
 
 ## Register an ObjectType
 
-The Go object-type registry resolves the built-in ObjectTypes. A plugin
-registers its own with `ObjectTypeRegistryResource.RegisterObjectType`. The
-call needs a type ID, a plugin ID, and a `/` in the type ID. A second
-registration of the same type ID is rejected. The call returns a resource. The
-type stays registered until you release that resource.
+The Go registry resolves built-in ObjectTypes. To register a plugin type, call
+`ObjectTypeRegistryResource.RegisterObjectType` with the plugin ID and a
+unique type ID containing `/`. The registry rejects duplicate type IDs.
+
+Keep the resource the call returns for as long as the type should be
+available. Releasing the resource unregisters the type.
 
 The bridge controller forwards lookups for a plugin's types back to that
 plugin. Each registration can set a display name, a description, an icon, and
@@ -45,10 +46,10 @@ The list of wizards comes from `space.watchWizards`. A wizard can create
 objects when it has a type ID and a display name, plus either a wizard type
 that stores its progress or a direct create operation with a known builder.
 
-A wizard that stores its progress creates a `wizard/*` object and opens it.
-It collects settings, runs the create operation, deletes the wizard object,
-and opens the new object. A direct wizard runs its create operation and opens
-the new object right away.
+If setup takes several steps, the wizard saves progress in a temporary
+`wizard/*` object. It opens that object, collects the settings and creates the
+requested object. It then deletes the temporary object and opens the new one.
+A direct wizard can create and open the object immediately.
 
 ## Objects and links between them
 
