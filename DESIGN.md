@@ -1074,7 +1074,13 @@ description.
   neutral because it holds failed results too.
 - Status chips in one list share one width and one column. A conditional chip
   or button sits on their inner side, and a row without the trailing control
-  keeps that control's slot empty.
+  keeps that control's slot empty. Where a row is too narrow for its text and
+  its controls, the controls wrap to a line of their own at the row's end.
+- A usage meter stays neutral until it reaches the ratio that raises its
+  alert, then turns `warning` together with the alert (`UsageBar`).
+- A Git status letter names the change. Color marks only an added (`success`),
+  deleted (`destructive`), or unmerged (`warning`) file; diff counts use
+  `success` and `destructive`.
 - A section whose first value has not arrived holds its place: its controls
   render unselected and disabled, or one `LoadingInline` line names the wait
   ("Reading plugins"). It never claims an empty state before the read ends.
