@@ -1,11 +1,10 @@
+export { Button, type ButtonProps } from '../../../web/ui/button.js'
 export {
-  Button,
   buttonVariants,
-  type ButtonProps,
   type ButtonSize,
   type ButtonVariant,
   type ButtonVariantOptions,
-} from '../../../web/ui/button.js'
+} from '../../../web/ui/button-variants.js'
 
 export {
   Input,
@@ -13,13 +12,12 @@ export {
   type InputVariant,
 } from '../../../web/ui/input.js'
 
+export { Badge, type BadgeProps } from '../../../web/ui/badge.js'
 export {
-  Badge,
   badgeVariants,
-  type BadgeProps,
   type BadgeVariant,
   type BadgeVariantOptions,
-} from '../../../web/ui/badge.js'
+} from '../../../web/ui/badge-variants.js'
 
 export { Page, type PageProps } from '../../../web/ui/Page.js'
 
@@ -34,11 +32,10 @@ export {
 
 export {
   Icon,
-  ICON_NAMES,
-  type IconName,
   type IconProps,
   type IconSize,
-} from '../../../web/ui/Icon.js'
+} from '../../../web/icons/Icon.js'
+export { ICON_NAMES, type IconName } from '../../../web/icons/icon-names.js'
 
 export {
   Card,

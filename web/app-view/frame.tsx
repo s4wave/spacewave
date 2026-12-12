@@ -12,10 +12,7 @@ import {
 } from 'react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
-import {
-  readAppDeclaration,
-  type AppDeclarationData,
-} from '../../sdk/app/index.js'
+import type { AppDeclarationData } from '../../sdk/app/index.js'
 import type { AppSource } from '../../sdk/sync/app.js'
 import { SyncError, publicError } from '../../sdk/sync/errors.js'
 import type { Schema } from '../../sdk/sync/schema.js'
@@ -147,7 +144,7 @@ function FrameTerminalMessage({ message }: { message: string }) {
 }
 
 // FrameErrorPanel chooses between the two wrong-build sentences and failure with Retry.
-function FrameErrorPanel({
+export function FrameErrorPanel({
   error,
   onRetry,
 }: {
@@ -174,12 +171,12 @@ function FrameErrorPanel({
 }
 
 // FrameStyleWrapper wraps the frame in PluginStyleScope when the builder supplies CSS.
-function FrameStyleWrapper({
+export function FrameStyleWrapper({
   viewStyle,
   children,
 }: {
   viewStyle?: ViewStyleConfig
-  children: ReactNode
+  children?: ReactNode
 }) {
   // Build the optional PluginStyleScope and wrap the frame content when present.
   const styleScope = useMemo(
@@ -218,7 +215,7 @@ function useFrameReadStore(
 }
 
 // SpaceAppFrame owns attachment, read-store lifetime, error recovery, and mutation notices.
-function SpaceAppFrame({
+export function SpaceAppFrame({
   declaration,
   render: Render,
   viewStyle,
@@ -347,52 +344,4 @@ function SpaceAppFrame({
       </AppViewContext.Provider>
     </FrameStyleWrapper>
   )
-}
-
-/**
- * defineView wraps a view component with SpaceAppFrame so attachment, loading,
- * error recovery, live query sharing, and mutation notices belong to the frame.
- */
-export function defineView(
-  app: { readonly id: string },
-  render: () => ReactElement,
-  viewStyle?: ViewStyleConfig,
-): (props: SpaceAppViewProps) => ReactElement {
-  return function SpaceAppView(props: SpaceAppViewProps): ReactElement {
-    let declaration: AppDeclarationData
-    try {
-      declaration = readAppDeclaration(app)
-    } catch (error) {
-      return (
-        <div data-slot="space-app-frame">
-          <FrameErrorPanel error={publicError(error)} onRetry={() => {}} />
-        </div>
-      )
-    }
-    return (
-      <SpaceAppFrame
-        {...props}
-        declaration={declaration}
-        render={render}
-        viewStyle={viewStyle}
-      />
-    )
-  }
-}
-
-/**
- * withViewStyle wraps a defineView component in a build-chosen PluginStyleScope
- * so compiled Tailwind utility classes apply only inside the app's pane.
- */
-export function withViewStyle(
-  View: (props: SpaceAppViewProps) => ReactElement,
-  viewStyle: ViewStyleConfig,
-): (props: SpaceAppViewProps) => ReactElement {
-  return function StyledSpaceAppView(props: SpaceAppViewProps): ReactElement {
-    return (
-      <FrameStyleWrapper viewStyle={viewStyle}>
-        <View {...props} />
-      </FrameStyleWrapper>
-    )
-  }
 }

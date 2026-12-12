@@ -1,9 +1,5 @@
-export {
-  defineView,
-  withViewStyle,
-  type SpaceAppViewProps,
-  type ViewStyleConfig,
-} from './frame.js'
+export { defineView, withViewStyle } from './define-view.js'
+export type { SpaceAppViewProps, ViewStyleConfig } from './frame.js'
 export {
   useMutation,
   useQuery,

@@ -168,6 +168,13 @@ export default defineConfig({
       },
     },
     {
+      // Two-file Space app views export defineView(app, fn) as their default entry point.
+      files: ['plugin/*/view.tsx'],
+      rules: {
+        'react-doctor/only-export-components': 'off',
+      },
+    },
+    {
       // web/ and sdk/ are reusable lower layers consumed by downstream apps;
       // they must never import upward into app/.
       files: ['web/**/*.{js,mjs,ts,tsx}', 'sdk/**/*.{js,mjs,ts,tsx}'],
