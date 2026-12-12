@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
+	kvtx_rpc_client "github.com/s4wave/spacewave/db/kvtx/rpc/client"
 	"github.com/s4wave/spacewave/db/s4db"
 )
 
@@ -67,12 +69,115 @@ func TestTxHandleCloseOpsWaitsForActiveStreams(t *testing.T) {
 	}
 }
 
-func TestRetryClassForError(t *testing.T) {
-	if got := retryClassForError(errors.Join(errors.New("backend detail"), kvtx.ErrInvalidSnapshot)); got != kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT {
-		t.Fatalf("retry class = %v, want invalid snapshot", got)
+// failingStore injects failures at transaction open, commit, and watch boundaries.
+type failingStore struct {
+	openErr   error
+	commitErr error
+	watchErr  error
+}
+
+// NewTransaction returns openErr or a failingTx whose Commit returns commitErr.
+func (s failingStore) NewTransaction(context.Context, bool) (kvtx.Tx, error) {
+	if s.openErr != nil {
+		return nil, s.openErr
 	}
-	if got := retryClassForError(errors.New("backend detail")); got != kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED {
-		t.Fatalf("retry class = %v, want unspecified", got)
+	return failingTx{commitErr: s.commitErr}, nil
+}
+
+// WatchPrefixBounded returns watchErr.
+func (s failingStore) WatchPrefixBounded(context.Context, []byte, kvtx.WatchLimits, func([]kvtx.WatchEntry) error) error {
+	return s.watchErr
+}
+
+// failingTx embeds failedOps and returns commitErr from Commit.
+type failingTx struct {
+	failedOps
+	commitErr error
+}
+
+// Commit returns the injected commit failure.
+func (t failingTx) Commit(context.Context) error { return t.commitErr }
+
+// Discard is a no-op for the failing test transaction.
+func (t failingTx) Discard() {}
+
+func TestStoreSentinelErrorsSurviveRPC(t *testing.T) {
+	// Verify wrapped sentinels survive transaction open, commit, and bounded watch.
+	cases := []struct {
+		name     string
+		store    failingStore
+		sentinel error
+		call     func(context.Context, *kvtx_rpc_client.Store) error
+	}{
+		{
+			name:     "open-invalid-snapshot",
+			store:    failingStore{openErr: errors.Join(errors.New("open detail"), kvtx.ErrInvalidSnapshot)},
+			sentinel: kvtx.ErrInvalidSnapshot,
+			call: func(ctx context.Context, client *kvtx_rpc_client.Store) error {
+				_, err := client.NewTransaction(ctx, false)
+				return err
+			},
+		},
+		{
+			name:     "commit-conflict",
+			store:    failingStore{commitErr: errors.Join(errors.New("commit detail"), kvtx.ErrConflict)},
+			sentinel: kvtx.ErrConflict,
+			call: func(ctx context.Context, client *kvtx_rpc_client.Store) error {
+				tx, err := client.NewTransaction(ctx, true)
+				if err != nil {
+					return err
+				}
+				defer tx.Discard()
+				return tx.Commit(ctx)
+			},
+		},
+		{
+			name:     "commit-not-write",
+			store:    failingStore{commitErr: errors.Join(errors.New("commit ro detail"), kvtx.ErrNotWrite)},
+			sentinel: kvtx.ErrNotWrite,
+			call: func(ctx context.Context, client *kvtx_rpc_client.Store) error {
+				tx, err := client.NewTransaction(ctx, false)
+				if err != nil {
+					return err
+				}
+				defer tx.Discard()
+				return tx.Commit(ctx)
+			},
+		},
+		{
+			name:     "watch-limit",
+			store:    failingStore{watchErr: errors.Join(errors.New("watch detail"), kvtx.ErrWatchLimit)},
+			sentinel: kvtx.ErrWatchLimit,
+			call: func(ctx context.Context, client *kvtx_rpc_client.Store) error {
+				return client.WatchPrefixBounded(ctx, nil, kvtx.WatchLimits{MaxRecords: 1}, func([]kvtx.WatchEntry) error {
+					return nil
+				})
+			},
+		},
+	}
+
+	// Run each store RPC scenario and check sentinel identity and wrapped text.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Register the failing store on an in-memory SRPC server pipe.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			mux := srpc.NewMux()
+			if err := kvtx_rpc.SRPCRegisterKvtx(mux, NewStore(tc.store)); err != nil {
+				t.Fatal(err)
+			}
+			transport := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux)))
+			client := kvtx_rpc_client.NewStore(kvtx_rpc.NewSRPCKvtxClient(transport))
+
+			// Execute the store operation and require the sentinel identity.
+			err := tc.call(ctx, client)
+			if !errors.Is(err, tc.sentinel) {
+				t.Fatalf("store error = %v, want %v", err, tc.sentinel)
+			}
+			if !strings.Contains(err.Error(), "detail") {
+				t.Fatalf("store error = %q, want wrapped detail text", err.Error())
+			}
+		})
 	}
 }
 

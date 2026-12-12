@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
 )
@@ -43,7 +44,7 @@ func newIterator(client kvtx_rpc.SRPCKvtxOps_IterateClient) *Iterator {
 func (i *Iterator) Err() error {
 	status := i.status.Load()
 	if errStr := status.GetError(); errStr != "" {
-		return remoteError(errStr, status.GetRetryClass())
+		return srpc.NewRemoteError(errStr, status.GetErrorCodes()...)
 	}
 	return nil
 }
@@ -101,7 +102,7 @@ func (i *Iterator) Value() ([]byte, error) {
 			i.value.Store(&itValue{value: value})
 			return value, nil
 		case *kvtx_rpc.KvtxIterateResponse_ReqError:
-			return nil, remoteError(b.ReqError, resp.GetRetryClass())
+			return nil, srpc.NewRemoteError(b.ReqError, resp.GetErrorCodes()...)
 		}
 	}
 
@@ -134,13 +135,9 @@ func (i *Iterator) ValueCopy(buf []byte) ([]byte, error) {
 func (i *Iterator) storeErr(err error) {
 	if err != nil {
 		_ = i.client.Close()
-		retryClass := kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
-		if errors.Is(err, kvtx.ErrInvalidSnapshot) {
-			retryClass = kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT
-		}
 		i.status.Store(&kvtx_rpc.KvtxIterateStatus{
 			Error:      err.Error(),
-			RetryClass: retryClass,
+			ErrorCodes: srpc.ErrorCodesOf(err),
 		})
 	}
 }
@@ -179,7 +176,7 @@ func (i *Iterator) Next() bool {
 			i.status.Store(status)
 			return status.GetValid()
 		case *kvtx_rpc.KvtxIterateResponse_ReqError:
-			i.storeErr(remoteError(b.ReqError, resp.GetRetryClass()))
+			i.storeErr(srpc.NewRemoteError(b.ReqError, resp.GetErrorCodes()...))
 			return false
 		}
 	}
@@ -228,12 +225,12 @@ func (i *Iterator) Seek(k []byte) error {
 			i.status.Store(status)
 			var err error
 			if errStr := status.GetError(); errStr != "" {
-				err = remoteError(errStr, status.GetRetryClass())
+				err = srpc.NewRemoteError(errStr, status.GetErrorCodes()...)
 				_ = i.client.Close()
 			}
 			return err
 		case *kvtx_rpc.KvtxIterateResponse_ReqError:
-			err := remoteError(b.ReqError, resp.GetRetryClass())
+			err := srpc.NewRemoteError(b.ReqError, resp.GetErrorCodes()...)
 			i.storeErr(err)
 			return err
 		}
@@ -260,7 +257,8 @@ func (i *Iterator) Close() {
 	// Clear the cached entry and expose the discarded iterator status.
 	i.value.Store(nil)
 	i.status.Store(&kvtx_rpc.KvtxIterateStatus{
-		Error: kvtx.ErrDiscarded.Error(),
+		Error:      kvtx.ErrDiscarded.Error(),
+		ErrorCodes: srpc.ErrorCodesOf(kvtx.ErrDiscarded),
 	})
 
 	// timeout the close call

@@ -2,41 +2,21 @@ package kvtx_rpc_client
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
 )
 
-func TestRemoteErrorReconstructsInvalidSnapshot(t *testing.T) {
-	err := remoteError(
-		"backend page diagnostic",
-		kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT,
-	)
-	if !errors.Is(err, kvtx.ErrInvalidSnapshot) {
-		t.Fatalf("error = %v, want ErrInvalidSnapshot", err)
-	}
-	if !strings.Contains(err.Error(), "backend page diagnostic") {
-		t.Fatalf("error = %v, want diagnostic text", err)
-	}
-}
-
-func TestRemoteErrorLeavesUnclassifiedErrorUntyped(t *testing.T) {
-	err := remoteError(
-		"backend page diagnostic",
-		kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED,
-	)
-	if errors.Is(err, kvtx.ErrInvalidSnapshot) {
-		t.Fatalf("error = %v, unexpectedly classified as ErrInvalidSnapshot", err)
-	}
-}
-
-func TestRetryClassRoundTripsOnComplete(t *testing.T) {
-	// Encode a transaction completion carrying a classified failure.
+func TestErrorCodesRoundTripOnComplete(t *testing.T) {
+	// Encode a transaction completion carrying a wrapped sentinel identity.
+	sourceErr := errors.Join(errors.New("backend page diagnostic"), kvtx.ErrInvalidSnapshot)
 	want := &kvtx_rpc.KvtxTransactionComplete{
-		Error:      "backend page diagnostic",
-		RetryClass: kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT,
+		Error:      sourceErr.Error(),
+		ErrorCodes: srpc.ErrorCodesOf(sourceErr),
 	}
 	data, err := want.MarshalVT()
 	if err != nil {
@@ -49,17 +29,20 @@ func TestRetryClassRoundTripsOnComplete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify the completion retains its retry class and diagnostic.
-	if got.GetRetryClass() != want.GetRetryClass() {
-		t.Fatalf("retry class = %v, want %v", got.GetRetryClass(), want.GetRetryClass())
+	// Verify the completion retains its error codes and diagnostic text.
+	if !slices.Equal(got.GetErrorCodes(), want.GetErrorCodes()) {
+		t.Fatalf("error codes = %v, want %v", got.GetErrorCodes(), want.GetErrorCodes())
 	}
 	if got.GetError() != want.GetError() {
 		t.Fatalf("diagnostic = %q, want %q", got.GetError(), want.GetError())
 	}
 
-	// Verify the decoded retry class reconstructs the snapshot error.
-	err = remoteError(got.GetError(), got.GetRetryClass())
-	if !errors.Is(err, kvtx.ErrInvalidSnapshot) {
-		t.Fatalf("round-trip error = %v, want ErrInvalidSnapshot", err)
+	// Verify the decoded error codes reconstruct the snapshot error identity.
+	rebuilt := srpc.NewRemoteError(got.GetError(), got.GetErrorCodes()...)
+	if !errors.Is(rebuilt, kvtx.ErrInvalidSnapshot) {
+		t.Fatalf("round-trip error = %v, want ErrInvalidSnapshot", rebuilt)
+	}
+	if !strings.Contains(rebuilt.Error(), "backend page diagnostic") {
+		t.Fatalf("round-trip error = %v, want diagnostic text", rebuilt)
 	}
 }

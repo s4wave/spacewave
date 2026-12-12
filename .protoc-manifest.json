@@ -2852,7 +2852,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/rpc": {
-          "hash": "9a02932fd805459e58cd377273ba9751c2d426384a1d4302a0438b8a0dbefae3",
+          "hash": "634f0ceaeff19037cacf8c5c9572dd58f4f61e1f1238b15c8fc058d9e849e18e",
           "generatedFiles": [
             "db/kvtx/rpc/kvtx.pb.go",
             "db/kvtx/rpc/kvtx.pb.ts",
@@ -3954,7 +3954,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/rpc/errcode": {
-          "hash": "80e54521ff3d944239f453dc3c749c01bcc0a162b512643fa5f63544e0c956cb",
+          "hash": "5941ccf3a4c7e3391e900c36055bf27d01f5906b7f41b9f4fc23377d769ebdb4",
           "generatedFiles": [
             "net/rpc/errcode/errcode.pb.go",
             "net/rpc/errcode/errcode.pb.ts"

@@ -22,14 +22,6 @@ type Tx struct {
 	released atomic.Bool
 }
 
-func remoteError(errStr string, retryClass kvtx_rpc.KvtxRetryClass) error {
-	err := errors.New(errStr)
-	if retryClass == kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT {
-		return errors.Join(kvtx.ErrInvalidSnapshot, err)
-	}
-	return err
-}
-
 // InitTx negotiates the transaction with the client stream.
 // le can be nil to disable error logging.
 // The caller should usually call Store.NewTransaction().
@@ -63,7 +55,7 @@ func InitTx(
 	ackMsg := resp.GetAck()
 	if errStr := ackMsg.GetError(); errStr != "" {
 		_ = client.Close()
-		return nil, remoteError(errStr, ackMsg.GetRetryClass())
+		return nil, srpc.NewRemoteError(errStr, ackMsg.GetErrorCodes()...)
 	}
 
 	// Require the remote transaction ID for operation routing.
@@ -109,7 +101,7 @@ func (t *Tx) Commit(ctx context.Context) error {
 	// Report the remote commit result or a discarded transaction.
 	complete := resp.GetComplete()
 	if errStr := complete.GetError(); errStr != "" {
-		err = remoteError(errStr, complete.GetRetryClass())
+		err = srpc.NewRemoteError(errStr, complete.GetErrorCodes()...)
 	}
 	if err == nil && !resp.GetComplete().GetCommitted() {
 		err = kvtx.ErrDiscarded

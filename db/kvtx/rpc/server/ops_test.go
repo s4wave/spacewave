@@ -3,6 +3,7 @@ package kvtx_rpc_server
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -173,10 +174,94 @@ func TestIteratorSnapshotErrorsSurviveRPC(t *testing.T) {
 	}
 }
 
-func TestKeyCountPreservesErrorsForOlderClients(t *testing.T) {
-	service := NewOps(failedOps{err: kvtx.ErrInvalidSnapshot})
-	response, err := service.KeyCount(context.Background(), &kvtx_rpc.KeyCountRequest{})
-	if response != nil || !errors.Is(err, kvtx.ErrInvalidSnapshot) {
-		t.Fatalf("old client response=%v error=%v, want RPC error", response, err)
+func TestKeyCountEncodesErrorCodes(t *testing.T) {
+	// Call KeyCount against a failing ops store and check the encoded response.
+	failure := errors.Join(errors.New("custom size failure"), kvtx.ErrKvtxSizeUnimplemented)
+	service := NewOps(failedOps{err: failure})
+	response, err := service.KeyCount(t.Context(), &kvtx_rpc.KeyCountRequest{})
+	if err != nil {
+		t.Fatalf("KeyCount RPC error = %v, want in-band error", err)
+	}
+
+	// Rebuild the remote error and verify its sentinel identity and custom text.
+	rebuilt := srpc.NewRemoteError(response.GetError(), response.GetErrorCodes()...)
+	if !errors.Is(rebuilt, kvtx.ErrKvtxSizeUnimplemented) {
+		t.Fatalf("rebuilt error = %v, want ErrKvtxSizeUnimplemented", rebuilt)
+	}
+	if !strings.Contains(rebuilt.Error(), "custom size failure") {
+		t.Fatalf("rebuilt error = %v, want custom text", rebuilt)
+	}
+}
+
+func TestOperationSentinelErrorsSurviveRPC(t *testing.T) {
+	// List every registered kvtx sentinel that must cross the kvtx RPC boundary.
+	sentinels := []struct {
+		name     string
+		sentinel error
+	}{
+		{name: "empty-key", sentinel: kvtx.ErrEmptyKey},
+		{name: "block-tx-ops-unimplemented", sentinel: kvtx.ErrBlockTxOpsUnimplemented},
+		{name: "size-unimplemented", sentinel: kvtx.ErrKvtxSizeUnimplemented},
+		{name: "not-found", sentinel: kvtx.ErrNotFound},
+		{name: "not-write", sentinel: kvtx.ErrNotWrite},
+		{name: "invalid-snapshot", sentinel: kvtx.ErrInvalidSnapshot},
+		{name: "discarded", sentinel: kvtx.ErrDiscarded},
+		{name: "conflict", sentinel: kvtx.ErrConflict},
+		{name: "tx-too-big", sentinel: kvtx.ErrTxTooBig},
+		{name: "watch-unsupported", sentinel: kvtx.ErrWatchUnsupported},
+		{name: "watch-limit", sentinel: kvtx.ErrWatchLimit},
+	}
+
+	// Verify each wrapped sentinel preserves errors.Is and custom text across every op.
+	for _, tc := range sentinels {
+		t.Run(tc.name, func(t *testing.T) {
+			// Wire an in-memory RPC client to a server returning the wrapped sentinel.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			customText := "custom wrapped " + tc.name
+			failure := errors.Join(errors.New(customText), tc.sentinel)
+			mux := srpc.NewMux()
+			if err := kvtx_rpc.SRPCRegisterKvtxOps(mux, NewOps(failedOps{err: failure})); err != nil {
+				t.Fatal(err)
+			}
+			transport := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux)))
+			client := kvtx_rpc_client.NewOps(kvtx_rpc.NewSRPCKvtxOpsClient(transport), nil)
+
+			// Exercise every KvtxOps RPC path with the wrapped sentinel.
+			checks := map[string]func() error{
+				"size": func() error {
+					_, err := client.Size(ctx)
+					return err
+				},
+				"get": func() error {
+					_, _, err := client.Get(ctx, []byte("key"))
+					return err
+				},
+				"exists": func() error {
+					_, err := client.Exists(ctx, []byte("key"))
+					return err
+				},
+				"set":       func() error { return client.Set(ctx, []byte("key"), []byte("value")) },
+				"delete":    func() error { return client.Delete(ctx, []byte("key")) },
+				"scan":      func() error { return client.ScanPrefix(ctx, nil, func([]byte, []byte) error { return nil }) },
+				"scan-keys": func() error { return client.ScanPrefixKeys(ctx, nil, func([]byte) error { return nil }) },
+				"iterate": func() error {
+					it := client.Iterate(ctx, nil, true, false)
+					defer it.Close()
+					return it.Err()
+				},
+			}
+
+			// Check that each op keeps both the sentinel identity and the custom message.
+			for opName, check := range checks {
+				err := check()
+				if !errors.Is(err, tc.sentinel) {
+					t.Errorf("%s: error = %v, want %v", opName, err, tc.sentinel)
+				}
+				if !strings.Contains(err.Error(), customText) {
+					t.Errorf("%s: error = %q, want substring %q", opName, err.Error(), customText)
+				}
+			}
+		})
 	}
 }

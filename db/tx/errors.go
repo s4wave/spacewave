@@ -14,6 +14,7 @@ var (
 )
 
 func init() {
-	// Keep this error's identity across RPC calls.
+	// Keep these errors' identity across RPC calls.
+	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_TX_DISCARDED, ErrDiscarded)
 	bifrost_rpc_errcode.Register(bifrost_rpc_errcode.ErrorCode_ERROR_CODE_TX_NOT_WRITE, ErrNotWrite)
 }

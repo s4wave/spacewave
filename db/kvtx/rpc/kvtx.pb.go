@@ -8,47 +8,11 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
-	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	srpc "github.com/aperturerobotics/starpc/srpc"
 )
-
-// KvtxRetryClass identifies a typed transaction retry signal.
-type KvtxRetryClass int32
-
-const (
-	// KVTX_RETRY_CLASS_UNSPECIFIED carries no retry authorization.
-	KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED KvtxRetryClass = 0
-	// KVTX_RETRY_CLASS_INVALID_SNAPSHOT requires a new transaction snapshot.
-	KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT KvtxRetryClass = 1
-)
-
-// Enum value maps for KvtxRetryClass.
-var (
-	KvtxRetryClass_name = map[int32]string{
-		0: "KVTX_RETRY_CLASS_UNSPECIFIED",
-		1: "KVTX_RETRY_CLASS_INVALID_SNAPSHOT",
-	}
-	KvtxRetryClass_value = map[string]int32{
-		"KVTX_RETRY_CLASS_UNSPECIFIED":      0,
-		"KVTX_RETRY_CLASS_INVALID_SNAPSHOT": 1,
-	}
-)
-
-func (x KvtxRetryClass) Enum() *KvtxRetryClass {
-	p := new(KvtxRetryClass)
-	*p = x
-	return p
-}
-
-func (x KvtxRetryClass) String() string {
-	name, valid := KvtxRetryClass_name[int32(x)]
-	if valid {
-		return name
-	}
-	return strconv.Itoa(int(x))
-}
 
 // KvtxTransactionRequest is a request in a KvtxTransaction rpc.
 type KvtxTransactionRequest struct {
@@ -210,8 +174,10 @@ type KvtxTransactionAck struct {
 	// TransactionId is the identifier to use for the RpcStream.
 	// If error != "" this will be empty.
 	TransactionId string `protobuf:"bytes,2,opt,name=transaction_id,json=transactionId,proto3" json:"transactionId,omitempty"`
-	// RetryClass is the typed retry classification for Error.
-	RetryClass KvtxRetryClass `protobuf:"varint,3,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxTransactionAck) Reset() {
@@ -234,11 +200,11 @@ func (x *KvtxTransactionAck) GetTransactionId() string {
 	return ""
 }
 
-func (x *KvtxTransactionAck) GetRetryClass() KvtxRetryClass {
+func (x *KvtxTransactionAck) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxTransactionComplete contains information about the result of a tx.
@@ -253,8 +219,10 @@ type KvtxTransactionComplete struct {
 	// Discarded indicates the transaction is/was discarded.
 	// No changes will be applied.
 	Discarded bool `protobuf:"varint,3,opt,name=discarded,proto3" json:"discarded,omitempty"`
-	// RetryClass is the typed retry classification for Error.
-	RetryClass KvtxRetryClass `protobuf:"varint,4,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxTransactionComplete) Reset() {
@@ -284,19 +252,16 @@ func (x *KvtxTransactionComplete) GetDiscarded() bool {
 	return false
 }
 
-func (x *KvtxTransactionComplete) GetRetryClass() KvtxRetryClass {
+func (x *KvtxTransactionComplete) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KeyCountRequest is a request for the number of keys in the store.
 type KeyCountRequest struct {
 	unknownFields []byte
-	// AcceptRetryClass permits typed response errors instead of RPC errors.
-	// Older clients require RPC errors to avoid interpreting failures as zero keys.
-	AcceptRetryClass bool `protobuf:"varint,1,opt,name=accept_retry_class,json=acceptRetryClass,proto3" json:"acceptRetryClass,omitempty"`
 }
 
 func (x *KeyCountRequest) Reset() {
@@ -305,13 +270,6 @@ func (x *KeyCountRequest) Reset() {
 
 func (*KeyCountRequest) ProtoMessage() {}
 
-func (x *KeyCountRequest) GetAcceptRetryClass() bool {
-	if x != nil {
-		return x.AcceptRetryClass
-	}
-	return false
-}
-
 // KeyCountResponse is a response to the KeyCountRequest.
 type KeyCountResponse struct {
 	unknownFields []byte
@@ -319,8 +277,10 @@ type KeyCountResponse struct {
 	KeyCount uint64 `protobuf:"varint,1,opt,name=key_count,json=keyCount,proto3" json:"keyCount,omitempty"`
 	// Error reports failure to count keys.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,3,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KeyCountResponse) Reset() {
@@ -343,11 +303,11 @@ func (x *KeyCountResponse) GetError() string {
 	return ""
 }
 
-func (x *KeyCountResponse) GetRetryClass() KvtxRetryClass {
+func (x *KeyCountResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxKeyRequest is a request that accepts a single key as a parameter.
@@ -380,8 +340,10 @@ type KvtxKeyDataResponse struct {
 	Found bool `protobuf:"varint,2,opt,name=found,proto3" json:"found,omitempty"`
 	// Data contains the data, if found=true.
 	Data []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,4,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxKeyDataResponse) Reset() {
@@ -411,11 +373,11 @@ func (x *KvtxKeyDataResponse) GetData() []byte {
 	return nil
 }
 
-func (x *KvtxKeyDataResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxKeyDataResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxKeyExistsResponse responds to a request to check if a key exists.
@@ -426,8 +388,10 @@ type KvtxKeyExistsResponse struct {
 	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
 	// Found indicates the key was found.
 	Found bool `protobuf:"varint,2,opt,name=found,proto3" json:"found,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,3,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxKeyExistsResponse) Reset() {
@@ -450,11 +414,11 @@ func (x *KvtxKeyExistsResponse) GetFound() bool {
 	return false
 }
 
-func (x *KvtxKeyExistsResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxKeyExistsResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxSetKeyRequest is a request to set a key to a value.
@@ -492,8 +456,10 @@ type KvtxSetKeyResponse struct {
 	// Error is any error setting the key.
 	// If empty, the operation succeeded.
 	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,2,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxSetKeyResponse) Reset() {
@@ -509,11 +475,11 @@ func (x *KvtxSetKeyResponse) GetError() string {
 	return ""
 }
 
-func (x *KvtxSetKeyResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxSetKeyResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxDeleteKeyRequest is a request to delete a key from the store.
@@ -542,8 +508,10 @@ type KvtxDeleteKeyResponse struct {
 	// Error is any error removing the key.
 	// If empty, the operation succeeded.
 	Error string `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,2,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxDeleteKeyResponse) Reset() {
@@ -559,11 +527,11 @@ func (x *KvtxDeleteKeyResponse) GetError() string {
 	return ""
 }
 
-func (x *KvtxDeleteKeyResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxDeleteKeyResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxScanPrefixRequest is a request to scan for key/value pairs by prefix.
@@ -606,8 +574,10 @@ type KvtxScanPrefixResponse struct {
 	Key []byte `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
 	// Value is the value for this key/value pair.
 	Value []byte `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,4,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxScanPrefixResponse) Reset() {
@@ -637,11 +607,11 @@ func (x *KvtxScanPrefixResponse) GetValue() []byte {
 	return nil
 }
 
-func (x *KvtxScanPrefixResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxScanPrefixResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 // KvtxWatchRequest is a request to watch key/value snapshots by prefix.
@@ -730,6 +700,10 @@ type KvtxWatchResponse struct {
 	Entries []*KvtxWatchEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
 	// LimitExceeded indicates the error was the snapshot limit.
 	LimitExceeded bool `protobuf:"varint,3,opt,name=limit_exceeded,json=limitExceeded,proto3" json:"limitExceeded,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxWatchResponse) Reset() {
@@ -757,6 +731,13 @@ func (x *KvtxWatchResponse) GetLimitExceeded() bool {
 		return x.LimitExceeded
 	}
 	return false
+}
+
+func (x *KvtxWatchResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // KvtxIterateRequest is a request to open an iterator on a kvtx store.
@@ -927,8 +908,10 @@ type KvtxIterateResponse struct {
 	//	*KvtxIterateResponse_Value
 	//	*KvtxIterateResponse_Closed
 	Body isKvtxIterateResponse_Body `protobuf_oneof:"body"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,6,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,7,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxIterateResponse) Reset() {
@@ -979,11 +962,11 @@ func (x *KvtxIterateResponse) GetClosed() bool {
 	return false
 }
 
-func (x *KvtxIterateResponse) GetRetryClass() KvtxRetryClass {
+func (x *KvtxIterateResponse) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 type isKvtxIterateResponse_Body interface {
@@ -1035,8 +1018,10 @@ type KvtxIterateStatus struct {
 	// Key is the current entry key.
 	// If len(key) == 0, no change.
 	Key []byte `protobuf:"bytes,3,opt,name=key,proto3" json:"key,omitempty"`
-	// RetryClass identifies whether the failed operation requires a fresh transaction.
-	RetryClass KvtxRetryClass `protobuf:"varint,4,opt,name=retry_class,json=retryClass,proto3" json:"retryClass,omitempty"`
+	// ErrorCodes are the identities error's chain held on the serving store,
+	// outermost first, as srpc.ErrorCodesOf returns them, so the client's
+	// errors.Is matches each sentinel the store's error did.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *KvtxIterateStatus) Reset() {
@@ -1066,11 +1051,11 @@ func (x *KvtxIterateStatus) GetKey() []byte {
 	return nil
 }
 
-func (x *KvtxIterateStatus) GetRetryClass() KvtxRetryClass {
+func (x *KvtxIterateStatus) GetErrorCodes() []srpc.ErrorCode {
 	if x != nil {
-		return x.RetryClass
+		return x.ErrorCodes
 	}
-	return KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
+	return nil
 }
 
 func (m *KvtxTransactionRequest) CloneVT() *KvtxTransactionRequest {
@@ -1201,7 +1186,7 @@ func (m *KvtxTransactionAck) CloneVT() *KvtxTransactionAck {
 	r := new(KvtxTransactionAck)
 	r.Error = m.Error
 	r.TransactionId = m.TransactionId
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1220,7 +1205,7 @@ func (m *KvtxTransactionComplete) CloneVT() *KvtxTransactionComplete {
 	r.Error = m.Error
 	r.Committed = m.Committed
 	r.Discarded = m.Discarded
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1236,7 +1221,6 @@ func (m *KeyCountRequest) CloneVT() *KeyCountRequest {
 		return (*KeyCountRequest)(nil)
 	}
 	r := new(KeyCountRequest)
-	r.AcceptRetryClass = m.AcceptRetryClass
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1254,7 +1238,7 @@ func (m *KeyCountResponse) CloneVT() *KeyCountResponse {
 	r := new(KeyCountResponse)
 	r.KeyCount = m.KeyCount
 	r.Error = m.Error
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1288,8 +1272,8 @@ func (m *KvtxKeyDataResponse) CloneVT() *KvtxKeyDataResponse {
 	r := new(KvtxKeyDataResponse)
 	r.Error = m.Error
 	r.Found = m.Found
-	r.RetryClass = m.RetryClass
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1307,7 +1291,7 @@ func (m *KvtxKeyExistsResponse) CloneVT() *KvtxKeyExistsResponse {
 	r := new(KvtxKeyExistsResponse)
 	r.Error = m.Error
 	r.Found = m.Found
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1341,7 +1325,7 @@ func (m *KvtxSetKeyResponse) CloneVT() *KvtxSetKeyResponse {
 	}
 	r := new(KvtxSetKeyResponse)
 	r.Error = m.Error
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1374,7 +1358,7 @@ func (m *KvtxDeleteKeyResponse) CloneVT() *KvtxDeleteKeyResponse {
 	}
 	r := new(KvtxDeleteKeyResponse)
 	r.Error = m.Error
-	r.RetryClass = m.RetryClass
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1408,9 +1392,9 @@ func (m *KvtxScanPrefixResponse) CloneVT() *KvtxScanPrefixResponse {
 	}
 	r := new(KvtxScanPrefixResponse)
 	r.Error = m.Error
-	r.RetryClass = m.RetryClass
 	r.Key = protobuf_go_lite.CloneBytes(m.Key)
 	r.Value = protobuf_go_lite.CloneBytes(m.Value)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1465,6 +1449,7 @@ func (m *KvtxWatchResponse) CloneVT() *KvtxWatchResponse {
 	r.Error = m.Error
 	r.LimitExceeded = m.LimitExceeded
 	r.Entries = protobuf_go_lite.CloneVTSlice(m.Entries)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1596,12 +1581,12 @@ func (m *KvtxIterateResponse) CloneVT() *KvtxIterateResponse {
 		return (*KvtxIterateResponse)(nil)
 	}
 	r := new(KvtxIterateResponse)
-	r.RetryClass = m.RetryClass
 	if m.Body != nil {
 		r.Body = m.Body.(interface {
 			CloneOneofVT() isKvtxIterateResponse_Body
 		}).CloneOneofVT()
 	}
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1684,8 +1669,8 @@ func (m *KvtxIterateStatus) CloneVT() *KvtxIterateStatus {
 	r := new(KvtxIterateStatus)
 	r.Error = m.Error
 	r.Valid = m.Valid
-	r.RetryClass = m.RetryClass
 	r.Key = protobuf_go_lite.CloneBytes(m.Key)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1871,7 +1856,7 @@ func (this *KvtxTransactionAck) EqualVT(that *KvtxTransactionAck) bool {
 	if this.TransactionId != that.TransactionId {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1900,7 +1885,7 @@ func (this *KvtxTransactionComplete) EqualVT(that *KvtxTransactionComplete) bool
 	if this.Discarded != that.Discarded {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1918,9 +1903,6 @@ func (this *KeyCountRequest) EqualVT(that *KeyCountRequest) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
-		return false
-	}
-	if this.AcceptRetryClass != that.AcceptRetryClass {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1946,7 +1928,7 @@ func (this *KeyCountResponse) EqualVT(that *KeyCountResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1995,7 +1977,7 @@ func (this *KvtxKeyDataResponse) EqualVT(that *KvtxKeyDataResponse) bool {
 	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2021,7 +2003,7 @@ func (this *KvtxKeyExistsResponse) EqualVT(that *KvtxKeyExistsResponse) bool {
 	if this.Found != that.Found {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2067,7 +2049,7 @@ func (this *KvtxSetKeyResponse) EqualVT(that *KvtxSetKeyResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2110,7 +2092,7 @@ func (this *KvtxDeleteKeyResponse) EqualVT(that *KvtxDeleteKeyResponse) bool {
 	if this.Error != that.Error {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2162,7 +2144,7 @@ func (this *KvtxScanPrefixResponse) EqualVT(that *KvtxScanPrefixResponse) bool {
 	if !protobuf_go_lite.EqualBytes(this.Value, that.Value) {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2241,6 +2223,9 @@ func (this *KvtxWatchResponse) EqualVT(that *KvtxWatchResponse) bool {
 		return false
 	}
 	if this.LimitExceeded != that.LimitExceeded {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2429,7 +2414,7 @@ func (this *KvtxIterateResponse) EqualVT(that *KvtxIterateResponse) bool {
 			return false
 		}
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2543,7 +2528,7 @@ func (this *KvtxIterateStatus) EqualVT(that *KvtxIterateStatus) bool {
 	if !protobuf_go_lite.EqualBytes(this.Key, that.Key) {
 		return false
 	}
-	if this.RetryClass != that.RetryClass {
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -2555,46 +2540,6 @@ func (this *KvtxIterateStatus) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
-}
-
-// MarshalProtoJSON marshals the KvtxRetryClass to JSON.
-func (x KvtxRetryClass) MarshalProtoJSON(s *json.MarshalState) {
-	s.WriteEnum(int32(x), KvtxRetryClass_name)
-}
-
-// MarshalText marshals the KvtxRetryClass to text.
-func (x KvtxRetryClass) MarshalText() ([]byte, error) {
-	return []byte(json.GetEnumString(int32(x), KvtxRetryClass_name)), nil
-}
-
-// MarshalJSON marshals the KvtxRetryClass to JSON.
-func (x KvtxRetryClass) MarshalJSON() ([]byte, error) {
-	return json.DefaultMarshalerConfig.Marshal(x)
-}
-
-// UnmarshalProtoJSON unmarshals the KvtxRetryClass from JSON.
-func (x *KvtxRetryClass) UnmarshalProtoJSON(s *json.UnmarshalState) {
-	v := s.ReadEnum(KvtxRetryClass_value)
-	if err := s.Err(); err != nil {
-		s.SetErrorf("could not read KvtxRetryClass enum: %v", err)
-		return
-	}
-	*x = KvtxRetryClass(v)
-}
-
-// UnmarshalText unmarshals the KvtxRetryClass from text.
-func (x *KvtxRetryClass) UnmarshalText(b []byte) error {
-	i, err := json.ParseEnumString(string(b), KvtxRetryClass_value)
-	if err != nil {
-		return err
-	}
-	*x = KvtxRetryClass(i)
-	return nil
-}
-
-// UnmarshalJSON unmarshals the KvtxRetryClass from JSON.
-func (x *KvtxRetryClass) UnmarshalJSON(b []byte) error {
-	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the KvtxTransactionRequest message to JSON.
@@ -2790,10 +2735,16 @@ func (x *KvtxTransactionAck) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("transactionId")
 		s.WriteString(x.TransactionId)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2818,9 +2769,17 @@ func (x *KvtxTransactionAck) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "transaction_id", "transactionId":
 			s.AddField("transaction_id")
 			x.TransactionId = s.ReadString()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2853,10 +2812,16 @@ func (x *KvtxTransactionComplete) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("discarded")
 		s.WriteBool(x.Discarded)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2884,9 +2849,17 @@ func (x *KvtxTransactionComplete) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "discarded":
 			s.AddField("discarded")
 			x.Discarded = s.ReadBool()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -2903,12 +2876,6 @@ func (x *KeyCountRequest) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 	s.WriteObjectStart()
-	var wroteField bool
-	if x.AcceptRetryClass || s.HasField("acceptRetryClass") {
-		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("acceptRetryClass")
-		s.WriteBool(x.AcceptRetryClass)
-	}
 	s.WriteObjectEnd()
 }
 
@@ -2923,13 +2890,7 @@ func (x *KeyCountRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		return
 	}
 	s.ReadObject(func(key string) {
-		switch key {
-		default:
-			s.Skip() // ignore unknown field
-		case "accept_retry_class", "acceptRetryClass":
-			s.AddField("accept_retry_class")
-			x.AcceptRetryClass = s.ReadBool()
-		}
+		// no fields
 	})
 }
 
@@ -2956,10 +2917,16 @@ func (x *KeyCountResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -2984,9 +2951,17 @@ func (x *KeyCountResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3061,10 +3036,16 @@ func (x *KvtxKeyDataResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("data")
 		s.WriteBytes(x.Data)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3092,9 +3073,17 @@ func (x *KvtxKeyDataResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "data":
 			s.AddField("data")
 			x.Data = s.ReadBytes()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3122,10 +3111,16 @@ func (x *KvtxKeyExistsResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("found")
 		s.WriteBool(x.Found)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3150,9 +3145,17 @@ func (x *KvtxKeyExistsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "found":
 			s.AddField("found")
 			x.Found = s.ReadBool()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3225,10 +3228,16 @@ func (x *KvtxSetKeyResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3250,9 +3259,17 @@ func (x *KvtxSetKeyResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3317,10 +3334,16 @@ func (x *KvtxDeleteKeyResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("error")
 		s.WriteString(x.Error)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3342,9 +3365,17 @@ func (x *KvtxDeleteKeyResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error":
 			s.AddField("error")
 			x.Error = s.ReadString()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3427,10 +3458,16 @@ func (x *KvtxScanPrefixResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("value")
 		s.WriteBytes(x.Value)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3458,9 +3495,17 @@ func (x *KvtxScanPrefixResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "value":
 			s.AddField("value")
 			x.Value = s.ReadBytes()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3615,6 +3660,17 @@ func (x *KvtxWatchResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("limitExceeded")
 		s.WriteBool(x.LimitExceeded)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3656,6 +3712,17 @@ func (x *KvtxWatchResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "limit_exceeded", "limitExceeded":
 			s.AddField("limit_exceeded")
 			x.LimitExceeded = s.ReadBool()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3851,10 +3918,16 @@ func (x *KvtxIterateResponse) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteBool(ov.Closed)
 		}
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3902,9 +3975,17 @@ func (x *KvtxIterateResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			ov := &KvtxIterateResponse_Closed{}
 			x.Body = ov
 			ov.Closed = s.ReadBool()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -3937,10 +4018,16 @@ func (x *KvtxIterateStatus) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("key")
 		s.WriteBytes(x.Key)
 	}
-	if x.RetryClass != 0 || s.HasField("retryClass") {
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("retryClass")
-		x.RetryClass.MarshalProtoJSON(s)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -3968,9 +4055,17 @@ func (x *KvtxIterateStatus) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "key":
 			s.AddField("key")
 			x.Key = s.ReadBytes()
-		case "retry_class", "retryClass":
-			s.AddField("retry_class")
-			x.RetryClass.UnmarshalProtoJSON(s)
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -4226,10 +4321,10 @@ func (m *KvtxTransactionAck) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x22
 	}
 	if len(m.TransactionId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.TransactionId)
@@ -4273,10 +4368,10 @@ func (m *KvtxTransactionComplete) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x20
+		dAtA[i] = 0x2a
 	}
 	if m.Discarded {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Discarded)
@@ -4325,11 +4420,6 @@ func (m *KeyCountRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.AcceptRetryClass {
-		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AcceptRetryClass)
-		i--
-		dAtA[i] = 0x8
-	}
 	return len(dAtA) - i, nil
 }
 
@@ -4362,10 +4452,10 @@ func (m *KeyCountResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x22
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -4446,10 +4536,10 @@ func (m *KvtxKeyDataResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x20
+		dAtA[i] = 0x2a
 	}
 	if len(m.Data) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
@@ -4498,10 +4588,10 @@ func (m *KvtxKeyExistsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x22
 	}
 	if m.Found {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Found)
@@ -4587,10 +4677,10 @@ func (m *KvtxSetKeyResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x1a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -4666,10 +4756,10 @@ func (m *KvtxDeleteKeyResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x1a
 	}
 	if len(m.Error) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
@@ -4750,10 +4840,10 @@ func (m *KvtxScanPrefixResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x20
+		dAtA[i] = 0x2a
 	}
 	if len(m.Value) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Value)
@@ -4895,6 +4985,11 @@ func (m *KvtxWatchResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x22
 	}
 	if m.LimitExceeded {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.LimitExceeded)
@@ -5136,10 +5231,10 @@ func (m *KvtxIterateResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		}
 		i -= size
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x30
+		dAtA[i] = 0x3a
 	}
 	return len(dAtA) - i, nil
 }
@@ -5249,10 +5344,10 @@ func (m *KvtxIterateStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.RetryClass != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.RetryClass))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x20
+		dAtA[i] = 0x2a
 	}
 	if len(m.Key) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Key)
@@ -5382,7 +5477,7 @@ func (m *KvtxTransactionAck) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TransactionId)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5396,7 +5491,7 @@ func (m *KvtxTransactionComplete) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Committed)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Discarded)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5407,7 +5502,6 @@ func (m *KeyCountRequest) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	n += protobuf_go_lite.SizeBoolNonZero(1, m.AcceptRetryClass)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5420,7 +5514,7 @@ func (m *KeyCountResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.KeyCount)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5445,7 +5539,7 @@ func (m *KvtxKeyDataResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Found)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5458,7 +5552,7 @@ func (m *KvtxKeyExistsResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Found)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5482,7 +5576,7 @@ func (m *KvtxSetKeyResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5505,7 +5599,7 @@ func (m *KvtxDeleteKeyResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5531,7 +5625,7 @@ func (m *KvtxScanPrefixResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Key)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Value)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5574,6 +5668,7 @@ func (m *KvtxWatchResponse) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.LimitExceeded)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5678,7 +5773,7 @@ func (m *KvtxIterateResponse) SizeVT() (n int) {
 	if vtmsg, ok := m.Body.(interface{ SizeVT() int }); ok {
 		n += vtmsg.SizeVT()
 	}
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5747,13 +5842,9 @@ func (m *KvtxIterateStatus) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Valid)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Key)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.RetryClass)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
-}
-
-func (x KvtxRetryClass) MarshalProtoText() string {
-	return x.String()
 }
 
 func (x *KvtxTransactionRequest) MarshalProtoText() string {
@@ -5844,9 +5935,13 @@ func (x *KvtxTransactionAck) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transaction_id")
 		protobuf_go_lite.TextWriteString(&sb, x.TransactionId)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5873,9 +5968,13 @@ func (x *KvtxTransactionComplete) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "discarded")
 		protobuf_go_lite.TextWriteBool(&sb, x.Discarded)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5889,11 +5988,7 @@ func (x *KeyCountRequest) MarshalProtoText() string {
 		return "KeyCountRequest {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	initialLen := protobuf_go_lite.TextStartMessage(&sb, "KeyCountRequest")
-	if x.AcceptRetryClass != false {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "accept_retry_class")
-		protobuf_go_lite.TextWriteBool(&sb, x.AcceptRetryClass)
-	}
+	protobuf_go_lite.TextStartMessage(&sb, "KeyCountRequest")
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -5915,9 +6010,13 @@ func (x *KeyCountResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5961,9 +6060,13 @@ func (x *KvtxKeyDataResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5986,9 +6089,13 @@ func (x *KvtxKeyExistsResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "found")
 		protobuf_go_lite.TextWriteBool(&sb, x.Found)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6028,9 +6135,13 @@ func (x *KvtxSetKeyResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6066,9 +6177,13 @@ func (x *KvtxDeleteKeyResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
 		protobuf_go_lite.TextWriteString(&sb, x.Error)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6116,9 +6231,13 @@ func (x *KvtxScanPrefixResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Value)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6202,6 +6321,14 @@ func (x *KvtxWatchResponse) MarshalProtoText() string {
 	if x.LimitExceeded != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "limit_exceeded")
 		protobuf_go_lite.TextWriteBool(&sb, x.LimitExceeded)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6299,9 +6426,13 @@ func (x *KvtxIterateResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "closed")
 		protobuf_go_lite.TextWriteBool(&sb, body.Closed)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6328,9 +6459,13 @@ func (x *KvtxIterateStatus) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Key)
 	}
-	if x.RetryClass != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "retry_class")
-		protobuf_go_lite.TextWriteStringer(&sb, KvtxRetryClass(x.RetryClass))
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -6600,16 +6735,39 @@ func (m *KvtxTransactionAck) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.TransactionId = v
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -6684,16 +6842,39 @@ func (m *KvtxTransactionComplete) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Discarded = bool(v)
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -6738,16 +6919,6 @@ func (m *KeyCountRequest) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: KeyCountRequest: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field AcceptRetryClass", wireType)
-			}
-			var v bool
-			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
-			if err != nil {
-				return err
-			}
-			m.AcceptRetryClass = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -6810,16 +6981,39 @@ func (m *KeyCountResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -6943,16 +7137,39 @@ func (m *KvtxKeyDataResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7017,16 +7234,39 @@ func (m *KvtxKeyExistsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Found = bool(v)
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7140,16 +7380,39 @@ func (m *KvtxSetKeyResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7255,16 +7518,39 @@ func (m *KvtxDeleteKeyResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Error = v
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7396,16 +7682,39 @@ func (m *KvtxScanPrefixResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7621,6 +7930,40 @@ func (m *KvtxWatchResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.LimitExceeded = bool(v)
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -7914,16 +8257,39 @@ func (m *KvtxIterateResponse) UnmarshalVT(dAtA []byte) error {
 			}
 			b := bool(v)
 			m.Body = &KvtxIterateResponse_Closed{Closed: b}
-		case 6:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 7:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -7996,16 +8362,39 @@ func (m *KvtxIterateStatus) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-		case 4:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field RetryClass", wireType)
-			}
-			m.RetryClass = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.RetryClass = KvtxRetryClass(_v)
-			if err != nil {
-				return err
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex

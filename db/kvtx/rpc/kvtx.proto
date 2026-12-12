@@ -2,6 +2,7 @@ syntax = "proto3";
 package kvtx.rpc;
 
 import "github.com/aperturerobotics/starpc/rpcstream/rpcstream.proto";
+import "github.com/aperturerobotics/starpc/srpc/rpcproto.proto";
 
 // Kvtx proxies a Kvtx store via RPC.
 service Kvtx {
@@ -15,14 +16,6 @@ service Kvtx {
   rpc KvtxTransactionRpc(stream .rpcstream.RpcStreamPacket) returns (stream .rpcstream.RpcStreamPacket);
   // Watch streams key/value snapshots after committed store changes.
   rpc Watch(KvtxWatchRequest) returns (stream KvtxWatchResponse);
-}
-
-// KvtxRetryClass identifies a typed transaction retry signal.
-enum KvtxRetryClass {
-  // KVTX_RETRY_CLASS_UNSPECIFIED carries no retry authorization.
-  KVTX_RETRY_CLASS_UNSPECIFIED = 0;
-  // KVTX_RETRY_CLASS_INVALID_SNAPSHOT requires a new transaction snapshot.
-  KVTX_RETRY_CLASS_INVALID_SNAPSHOT = 1;
 }
 
 // KvtxTransactionRequest is a request in a KvtxTransaction rpc.
@@ -67,8 +60,11 @@ message KvtxTransactionAck {
   // TransactionId is the identifier to use for the RpcStream.
   // If error != "" this will be empty.
   string transaction_id = 2;
-  // RetryClass is the typed retry classification for Error.
-  KvtxRetryClass retry_class = 3;
+  reserved 3;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // KvtxTransactionComplete contains information about the result of a tx.
@@ -82,8 +78,11 @@ message KvtxTransactionComplete {
   // Discarded indicates the transaction is/was discarded.
   // No changes will be applied.
   bool discarded = 3;
-  // RetryClass is the typed retry classification for Error.
-  KvtxRetryClass retry_class = 4;
+  reserved 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // KvtxOps exposes a KvtxOps object with a service.
@@ -111,9 +110,7 @@ service KvtxOps {
 
 // KeyCountRequest is a request for the number of keys in the store.
 message KeyCountRequest {
-  // AcceptRetryClass permits typed response errors instead of RPC errors.
-  // Older clients require RPC errors to avoid interpreting failures as zero keys.
-  bool accept_retry_class = 1;
+  reserved 1;
 }
 
 // KeyCountResponse is a response to the KeyCountRequest.
@@ -122,8 +119,11 @@ message KeyCountResponse {
   uint64 key_count = 1;
   // Error reports failure to count keys.
   string error = 2;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 3;
+  reserved 3;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // KvtxKeyRequest is a request that accepts a single key as a parameter.
@@ -141,8 +141,11 @@ message KvtxKeyDataResponse {
   bool found = 2;
   // Data contains the data, if found=true.
   bytes data = 3;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 4;
+  reserved 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // KvtxKeyExistsResponse responds to a request to check if a key exists.
@@ -152,8 +155,11 @@ message KvtxKeyExistsResponse {
   string error = 1;
   // Found indicates the key was found.
   bool found = 2;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 3;
+  reserved 3;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // KvtxSetKeyRequest is a request to set a key to a value.
@@ -169,8 +175,11 @@ message KvtxSetKeyResponse {
   // Error is any error setting the key.
   // If empty, the operation succeeded.
   string error = 1;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 2;
+  reserved 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // KvtxDeleteKeyRequest is a request to delete a key from the store.
@@ -184,8 +193,11 @@ message KvtxDeleteKeyResponse {
   // Error is any error removing the key.
   // If empty, the operation succeeded.
   string error = 1;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 2;
+  reserved 2;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // KvtxScanPrefixRequest is a request to scan for key/value pairs by prefix.
@@ -206,8 +218,11 @@ message KvtxScanPrefixResponse {
   bytes key = 2;
   // Value is the value for this key/value pair.
   bytes value = 3;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 4;
+  reserved 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
 }
 
 // KvtxWatchRequest is a request to watch key/value snapshots by prefix.
@@ -239,6 +254,10 @@ message KvtxWatchResponse {
   repeated KvtxWatchEntry entries = 2;
   // LimitExceeded indicates the error was the snapshot limit.
   bool limit_exceeded = 3;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 4;
 }
 
 // KvtxIterateRequest is a request to open an iterator on a kvtx store.
@@ -287,8 +306,11 @@ message KvtxIterateResponse {
     // Closed acknowledges the close request.
     bool closed = 5;
   }
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 6;
+  reserved 6;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 7;
 }
 
 // KvtxIterateStatus contains an update to the iterator status.
@@ -300,6 +322,9 @@ message KvtxIterateStatus {
   // Key is the current entry key.
   // If len(key) == 0, no change.
   bytes key = 3;
-  // RetryClass identifies whether the failed operation requires a fresh transaction.
-  KvtxRetryClass retry_class = 4;
+  reserved 4;
+  // ErrorCodes are the identities error's chain held on the serving store,
+  // outermost first, as srpc.ErrorCodesOf returns them, so the client's
+  // errors.Is matches each sentinel the store's error did.
+  repeated srpc.ErrorCode error_codes = 5;
 }

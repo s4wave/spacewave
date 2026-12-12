@@ -35,8 +35,8 @@ func (o *Ops) Size(ctx context.Context) (uint64, error) {
 	if o.released.Load() {
 		return 0, kvtx.ErrDiscarded
 	}
-	resp, err := o.client.KeyCount(ctx, &kvtx_rpc.KeyCountRequest{AcceptRetryClass: true})
-	return resp.GetKeyCount(), o.err(err, resp.GetError(), resp.GetRetryClass())
+	resp, err := o.client.KeyCount(ctx, &kvtx_rpc.KeyCountRequest{})
+	return resp.GetKeyCount(), o.err(err, resp.GetError(), resp.GetErrorCodes())
 }
 
 // Get looks up a key and data from the store.
@@ -46,12 +46,9 @@ func (o *Ops) Get(ctx context.Context, key []byte) (data []byte, found bool, err
 		return nil, false, kvtx.ErrDiscarded
 	}
 
-	// Read the remote key and preserve its classified failure.
+	// Read the remote key and preserve its error identities.
 	resp, err := o.client.KeyData(ctx, kvtx_rpc.NewKeyRequest(key))
-	if err != nil {
-		return nil, false, err
-	}
-	if err := o.err(err, resp.GetError(), resp.GetRetryClass()); err != nil {
+	if err := o.err(err, resp.GetError(), resp.GetErrorCodes()); err != nil {
 		return nil, false, err
 	}
 	return resp.GetData(), resp.GetFound(), nil
@@ -69,7 +66,7 @@ func (o *Ops) Set(ctx context.Context, key []byte, value []byte) error {
 		Key:   key,
 		Value: value,
 	})
-	if err := o.err(err, resp.GetError(), resp.GetRetryClass()); err != nil {
+	if err := o.err(err, resp.GetError(), resp.GetErrorCodes()); err != nil {
 		return err
 	}
 	return nil
@@ -83,7 +80,7 @@ func (o *Ops) Delete(ctx context.Context, key []byte) error {
 	resp, err := o.client.DeleteKey(ctx, &kvtx_rpc.KvtxDeleteKeyRequest{
 		Key: key,
 	})
-	if err := o.err(err, resp.GetError(), resp.GetRetryClass()); err != nil {
+	if err := o.err(err, resp.GetError(), resp.GetErrorCodes()); err != nil {
 		return err
 	}
 	return nil
@@ -95,7 +92,7 @@ func (o *Ops) Exists(ctx context.Context, key []byte) (bool, error) {
 		return false, kvtx.ErrDiscarded
 	}
 	resp, err := o.client.KeyExists(ctx, kvtx_rpc.NewKeyRequest(key))
-	if err := o.err(err, resp.GetError(), resp.GetRetryClass()); err != nil {
+	if err := o.err(err, resp.GetError(), resp.GetErrorCodes()); err != nil {
 		return false, err
 	}
 	return resp.GetFound(), err
@@ -136,7 +133,7 @@ func (o *Ops) Iterate(ctx context.Context, prefix []byte, sort bool, reverse boo
 	switch m := ackMsg.GetBody().(type) {
 	case *kvtx_rpc.KvtxIterateResponse_ReqError:
 		_ = itClient.Close()
-		return kvtx.NewErrIterator(remoteError(m.ReqError, ackMsg.GetRetryClass()))
+		return kvtx.NewErrIterator(srpc.NewRemoteError(m.ReqError, ackMsg.GetErrorCodes()...))
 	case *kvtx_rpc.KvtxIterateResponse_Ack:
 		break
 	default:
@@ -195,7 +192,7 @@ func (o *Ops) scanPrefix(ctx context.Context, prefix []byte, onlyKeys bool, cb f
 		}
 
 		if errStr := resp.GetError(); errStr != "" {
-			return remoteError(errStr, resp.GetRetryClass())
+			return srpc.NewRemoteError(errStr, resp.GetErrorCodes()...)
 		}
 
 		if key := resp.GetKey(); len(key) != 0 {
@@ -206,32 +203,21 @@ func (o *Ops) scanPrefix(ctx context.Context, prefix []byte, onlyKeys bool, cb f
 	}
 }
 
-// err converts an error into the appropriate error.
-func (o *Ops) err(err error, errStr string, retryClass kvtx_rpc.KvtxRetryClass) error {
-	if err == nil {
-		if errStr != "" {
-			err = remoteError(errStr, retryClass)
-		} else {
-			return nil
+// err converts an RPC or in-band operation error into a client error.
+func (o *Ops) err(err error, errStr string, errorCodes []srpc.ErrorCode) error {
+	// Map closed-stream RPC failures to a discarded transaction.
+	if err != nil {
+		if errors.Is(err, srpc.ErrCompleted) || errors.Is(err, io.EOF) {
+			return kvtx.ErrDiscarded
 		}
-	} else {
-		errStr = err.Error()
+		return err
 	}
-	switch errStr {
-	case srpc.ErrCompleted.Error():
-		fallthrough
-	case io.EOF.Error():
-		err = kvtx.ErrDiscarded
-	case kvtx.ErrEmptyKey.Error():
-		err = kvtx.ErrEmptyKey
-	case kvtx.ErrBlockTxOpsUnimplemented.Error():
-		err = kvtx.ErrBlockTxOpsUnimplemented
-	case kvtx.ErrNotFound.Error():
-		err = kvtx.ErrNotFound
-	case kvtx.ErrNotWrite.Error():
-		err = kvtx.ErrNotWrite
+
+	// Rebuild any in-band error with its remote sentinel identities.
+	if errStr != "" {
+		return srpc.NewRemoteError(errStr, errorCodes...)
 	}
-	return err
+	return nil
 }
 
 // _ is a type assertion

@@ -2,34 +2,10 @@
 // @generated from file github.com/s4wave/spacewave/db/kvtx/rpc/kvtx.proto (package kvtx.rpc, syntax proto3)
 /* eslint-disable */
 
-import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
-
-/**
- * KvtxRetryClass identifies a typed transaction retry signal.
- *
- * @generated from enum kvtx.rpc.KvtxRetryClass
- */
-export enum KvtxRetryClass {
-  /**
-   * KVTX_RETRY_CLASS_UNSPECIFIED carries no retry authorization.
-   */
-  UNSPECIFIED = 0,
-
-  /**
-   * KVTX_RETRY_CLASS_INVALID_SNAPSHOT requires a new transaction snapshot.
-   */
-  INVALID_SNAPSHOT = 1,
-}
-
-export const KvtxRetryClass_Enum = /* @__PURE__ */ createEnumType(
-  'kvtx.rpc.KvtxRetryClass',
-  [
-    [0, 'KVTX_RETRY_CLASS_UNSPECIFIED'],
-    [1, 'KVTX_RETRY_CLASS_INVALID_SNAPSHOT'],
-  ],
-)
+import type { ErrorCode } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
+import { ErrorCode_Enum } from '@go/github.com/aperturerobotics/starpc/srpc/rpcproto.pb.js'
 
 /**
  * KvtxTransactionRequest is a request in a KvtxTransaction rpc.
@@ -124,9 +100,11 @@ export interface KvtxTransactionAck {
    */
   transactionId?: string
   /**
-   * RetryClass is the typed retry classification for Error.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxTransactionAck: MessageType<KvtxTransactionAck> =
@@ -135,7 +113,7 @@ export const KvtxTransactionAck: MessageType<KvtxTransactionAck> =
     () => [
       [1, 'error', 9],
       [2, 'transaction_id', 9],
-      [3, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -161,9 +139,11 @@ export interface KvtxTransactionComplete {
    */
   discarded?: boolean
   /**
-   * RetryClass is the typed retry classification for Error.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxTransactionComplete: MessageType<KvtxTransactionComplete> =
@@ -173,7 +153,7 @@ export const KvtxTransactionComplete: MessageType<KvtxTransactionComplete> =
       [1, 'error', 9],
       [2, 'committed', 8],
       [3, 'discarded', 8],
-      [4, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -182,18 +162,12 @@ export const KvtxTransactionComplete: MessageType<KvtxTransactionComplete> =
  *
  * @generated from message kvtx.rpc.KeyCountRequest
  */
-export interface KeyCountRequest {
-  /**
-   * AcceptRetryClass permits typed response errors instead of RPC errors.
-   * Older clients require RPC errors to avoid interpreting failures as zero keys.
-   */
-  acceptRetryClass?: boolean
-}
+export interface KeyCountRequest {}
 
 export const KeyCountRequest: MessageType<KeyCountRequest> =
   /* @__PURE__ */ createMessageType<KeyCountRequest>(
     'kvtx.rpc.KeyCountRequest',
-    () => [[1, 'accept_retry_class', 8]],
+    () => [],
   )
 
 /**
@@ -211,9 +185,11 @@ export interface KeyCountResponse {
    */
   error?: string
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KeyCountResponse: MessageType<KeyCountResponse> =
@@ -222,7 +198,7 @@ export const KeyCountResponse: MessageType<KeyCountResponse> =
     () => [
       [1, 'key_count', 4],
       [2, 'error', 9],
-      [3, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -264,9 +240,11 @@ export interface KvtxKeyDataResponse {
    */
   data?: Uint8Array
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxKeyDataResponse: MessageType<KvtxKeyDataResponse> =
@@ -276,7 +254,7 @@ export const KvtxKeyDataResponse: MessageType<KvtxKeyDataResponse> =
       [1, 'error', 9],
       [2, 'found', 8],
       [3, 'data', 12],
-      [4, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -296,9 +274,11 @@ export interface KvtxKeyExistsResponse {
    */
   found?: boolean
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxKeyExistsResponse: MessageType<KvtxKeyExistsResponse> =
@@ -307,7 +287,7 @@ export const KvtxKeyExistsResponse: MessageType<KvtxKeyExistsResponse> =
     () => [
       [1, 'error', 9],
       [2, 'found', 8],
-      [3, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -348,9 +328,11 @@ export interface KvtxSetKeyResponse {
    */
   error?: string
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxSetKeyResponse: MessageType<KvtxSetKeyResponse> =
@@ -358,7 +340,7 @@ export const KvtxSetKeyResponse: MessageType<KvtxSetKeyResponse> =
     'kvtx.rpc.KvtxSetKeyResponse',
     () => [
       [1, 'error', 9],
-      [2, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -392,9 +374,11 @@ export interface KvtxDeleteKeyResponse {
    */
   error?: string
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxDeleteKeyResponse: MessageType<KvtxDeleteKeyResponse> =
@@ -402,7 +386,7 @@ export const KvtxDeleteKeyResponse: MessageType<KvtxDeleteKeyResponse> =
     'kvtx.rpc.KvtxDeleteKeyResponse',
     () => [
       [1, 'error', 9],
-      [2, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -452,9 +436,11 @@ export interface KvtxScanPrefixResponse {
    */
   value?: Uint8Array
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxScanPrefixResponse: MessageType<KvtxScanPrefixResponse> =
@@ -464,7 +450,7 @@ export const KvtxScanPrefixResponse: MessageType<KvtxScanPrefixResponse> =
       [1, 'error', 9],
       [2, 'key', 12],
       [3, 'value', 12],
-      [4, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -547,6 +533,12 @@ export interface KvtxWatchResponse {
    * LimitExceeded indicates the error was the snapshot limit.
    */
   limitExceeded?: boolean
+  /**
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
+   */
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxWatchResponse: MessageType<KvtxWatchResponse> =
@@ -556,6 +548,7 @@ export const KvtxWatchResponse: MessageType<KvtxWatchResponse> =
       [1, 'error', 9],
       [2, 'entries', 11, 1, KvtxWatchEntry.codec],
       [3, 'limit_exceeded', 8],
+      [4, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -631,9 +624,11 @@ export const KvtxIterateInit: MessageType<KvtxIterateInit> =
  */
 export interface KvtxIterateResponse {
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
   /**
    * Body contains the message body.
    * First message MUST contain Ack or IteratorError.
@@ -658,7 +653,7 @@ export const KvtxIterateResponse: MessageType<KvtxIterateResponse> =
       [3, 'status', 11, 0, KvtxIterateStatus.codec, 'body'],
       [4, 'value', 12, 0, 0, 'body'],
       [5, 'closed', 8, 0, 0, 'body'],
-      [6, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [7, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )
 
@@ -682,9 +677,11 @@ export interface KvtxIterateStatus {
    */
   key?: Uint8Array
   /**
-   * RetryClass identifies whether the failed operation requires a fresh transaction.
+   * ErrorCodes are the identities error's chain held on the serving store,
+   * outermost first, as srpc.ErrorCodesOf returns them, so the client's
+   * errors.Is matches each sentinel the store's error did.
    */
-  retryClass?: KvtxRetryClass
+  errorCodes?: ErrorCode[]
 }
 
 export const KvtxIterateStatus: MessageType<KvtxIterateStatus> =
@@ -694,6 +691,6 @@ export const KvtxIterateStatus: MessageType<KvtxIterateStatus> =
       [1, 'error', 9],
       [2, 'valid', 8],
       [3, 'key', 12],
-      [4, 'retry_class', 14, 0, KvtxRetryClass_Enum],
+      [5, 'error_codes', 14, 3, ErrorCode_Enum],
     ],
   )

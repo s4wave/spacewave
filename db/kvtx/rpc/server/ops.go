@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
 )
@@ -20,26 +21,25 @@ func NewOps(ops kvtx.TxOps) *Ops {
 }
 
 // KeyCount counts the keys in the store.
-func (o *Ops) KeyCount(ctx context.Context, req *kvtx_rpc.KeyCountRequest) (*kvtx_rpc.KeyCountResponse, error) {
+func (o *Ops) KeyCount(ctx context.Context, _ *kvtx_rpc.KeyCountRequest) (*kvtx_rpc.KeyCountResponse, error) {
 	count, err := o.ops.Size(ctx)
 	if err != nil {
-		if !req.GetAcceptRetryClass() {
-			return nil, err
-		}
-		return &kvtx_rpc.KeyCountResponse{Error: err.Error(), RetryClass: retryClassForError(err)}, nil
+		return &kvtx_rpc.KeyCountResponse{
+			Error:      err.Error(),
+			ErrorCodes: srpc.ErrorCodesOf(err),
+		}, nil
 	}
 	return &kvtx_rpc.KeyCountResponse{KeyCount: count}, nil
 }
 
 // KeyData looks up data for a key.
 func (o *Ops) KeyData(ctx context.Context, req *kvtx_rpc.KvtxKeyRequest) (*kvtx_rpc.KvtxKeyDataResponse, error) {
-	// Read the requested KV record and encode its value or retry class.
+	// Read the requested KV record and encode its value or error identities.
 	key := req.GetKey()
 	data, found, err := o.ops.Get(ctx, key)
 	resp := &kvtx_rpc.KvtxKeyDataResponse{}
 	if err != nil {
-		resp.Error = err.Error()
-		resp.RetryClass = retryClassForError(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Data = data
 		resp.Found = found
@@ -49,13 +49,12 @@ func (o *Ops) KeyData(ctx context.Context, req *kvtx_rpc.KvtxKeyRequest) (*kvtx_
 
 // KeyExists checks if the key exists in the store.
 func (o *Ops) KeyExists(ctx context.Context, req *kvtx_rpc.KvtxKeyRequest) (*kvtx_rpc.KvtxKeyExistsResponse, error) {
-	// Check the requested KV key and encode its presence or retry class.
+	// Check the requested KV key and encode its presence or error identities.
 	key := req.GetKey()
 	found, err := o.ops.Exists(ctx, key)
 	resp := &kvtx_rpc.KvtxKeyExistsResponse{}
 	if err != nil {
-		resp.Error = err.Error()
-		resp.RetryClass = retryClassForError(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	} else {
 		resp.Found = found
 	}
@@ -67,8 +66,7 @@ func (o *Ops) SetKey(ctx context.Context, req *kvtx_rpc.KvtxSetKeyRequest) (*kvt
 	err := o.ops.Set(ctx, req.GetKey(), req.GetValue())
 	resp := &kvtx_rpc.KvtxSetKeyResponse{}
 	if err != nil {
-		resp.Error = err.Error()
-		resp.RetryClass = retryClassForError(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	}
 	return resp, nil
 }
@@ -78,8 +76,7 @@ func (o *Ops) DeleteKey(ctx context.Context, req *kvtx_rpc.KvtxDeleteKeyRequest)
 	err := o.ops.Delete(ctx, req.GetKey())
 	resp := &kvtx_rpc.KvtxDeleteKeyResponse{}
 	if err != nil {
-		resp.Error = err.Error()
-		resp.RetryClass = retryClassForError(err)
+		resp.Error, resp.ErrorCodes = err.Error(), srpc.ErrorCodesOf(err)
 	}
 	return resp, nil
 }
@@ -104,7 +101,7 @@ func (o *Ops) ScanPrefix(req *kvtx_rpc.KvtxScanPrefixRequest, strm kvtx_rpc.SRPC
 	if err != nil {
 		return strm.Send(&kvtx_rpc.KvtxScanPrefixResponse{
 			Error:      err.Error(),
-			RetryClass: retryClassForError(err),
+			ErrorCodes: srpc.ErrorCodesOf(err),
 		})
 	}
 	return nil
@@ -128,10 +125,10 @@ func (o *Ops) Iterate(strm kvtx_rpc.SRPCKvtxOps_IterateStream) error {
 		defer it.Close()
 	}
 
-	// Prepare KV iterator request error responses with their retry classes.
+	// Prepare KV iterator request error responses with their error identities.
 	sendReqErr := func(err error) error {
 		return strm.Send(&kvtx_rpc.KvtxIterateResponse{
-			RetryClass: retryClassForError(err),
+			ErrorCodes: srpc.ErrorCodesOf(err),
 			Body: &kvtx_rpc.KvtxIterateResponse_ReqError{
 				ReqError: err.Error(),
 			},
@@ -151,20 +148,22 @@ func (o *Ops) Iterate(strm kvtx_rpc.SRPCKvtxOps_IterateStream) error {
 		}
 	}
 
-	// Prepare KV iterator status responses with the current key and retry class.
+	// Prepare KV iterator status responses with the current key and error identities.
 	sendStatus := func(valid bool) error {
 		// Read the KV iterator key and error for its status response.
 		key := it.Key()
 		var itErrStr string
+		var itErrCodes []srpc.ErrorCode
 		itErr := it.Err()
 		if itErr != nil {
 			itErrStr = itErr.Error()
+			itErrCodes = srpc.ErrorCodesOf(itErr)
 		}
 		return strm.Send(&kvtx_rpc.KvtxIterateResponse{
 			Body: &kvtx_rpc.KvtxIterateResponse_Status{
 				Status: &kvtx_rpc.KvtxIterateStatus{
 					Error:      itErrStr,
-					RetryClass: retryClassForError(itErr),
+					ErrorCodes: itErrCodes,
 					Valid:      valid,
 					Key:        key,
 				},

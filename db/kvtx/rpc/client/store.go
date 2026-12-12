@@ -2,9 +2,9 @@ package kvtx_rpc_client
 
 import (
 	"context"
-	"errors"
 	"io"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_rpc "github.com/s4wave/spacewave/db/kvtx/rpc"
 )
@@ -69,10 +69,10 @@ func (s *Store) WatchPrefixBounded(ctx context.Context, prefix []byte, limits kv
 
 		// Preserve remote failures and snapshot limit errors.
 		if errStr := resp.GetError(); errStr != "" {
-			if resp.GetLimitExceeded() {
+			if resp.GetLimitExceeded() && len(resp.GetErrorCodes()) == 0 {
 				return kvtx.ErrWatchLimit
 			}
-			return errors.New(errStr)
+			return srpc.NewRemoteError(errStr, resp.GetErrorCodes()...)
 		}
 
 		// Convert the remote snapshot and deliver it to the consumer.

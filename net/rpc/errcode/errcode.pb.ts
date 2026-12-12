@@ -105,6 +105,51 @@ export enum ErrorCode {
    * sobject.ErrSharedObjectRecoveryCredentialRequired.
    */
   SOBJECT_RECOVERY_CREDENTIAL_REQUIRED = 1040,
+
+  /**
+   * ERROR_CODE_TX_DISCARDED is tx.ErrDiscarded.
+   */
+  TX_DISCARDED = 1041,
+
+  /**
+   * ERROR_CODE_KVTX_EMPTY_KEY is kvtx.ErrEmptyKey.
+   */
+  KVTX_EMPTY_KEY = 1042,
+
+  /**
+   * ERROR_CODE_KVTX_BLOCK_TX_OPS_UNIMPLEMENTED is kvtx.ErrBlockTxOpsUnimplemented.
+   */
+  KVTX_BLOCK_TX_OPS_UNIMPLEMENTED = 1043,
+
+  /**
+   * ERROR_CODE_KVTX_SIZE_UNIMPLEMENTED is kvtx.ErrKvtxSizeUnimplemented.
+   */
+  KVTX_SIZE_UNIMPLEMENTED = 1044,
+
+  /**
+   * ERROR_CODE_KVTX_NOT_FOUND is kvtx.ErrNotFound.
+   */
+  KVTX_NOT_FOUND = 1045,
+
+  /**
+   * ERROR_CODE_KVTX_CONFLICT is kvtx.ErrConflict.
+   */
+  KVTX_CONFLICT = 1046,
+
+  /**
+   * ERROR_CODE_KVTX_TX_TOO_BIG is kvtx.ErrTxTooBig.
+   */
+  KVTX_TX_TOO_BIG = 1047,
+
+  /**
+   * ERROR_CODE_KVTX_WATCH_UNSUPPORTED is kvtx.ErrWatchUnsupported.
+   */
+  KVTX_WATCH_UNSUPPORTED = 1048,
+
+  /**
+   * ERROR_CODE_KVTX_WATCH_LIMIT is kvtx.ErrWatchLimit.
+   */
+  KVTX_WATCH_LIMIT = 1049,
 }
 
 export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
@@ -128,5 +173,14 @@ export const ErrorCode_Enum = /* @__PURE__ */ createEnumType(
     [1038, 'ERROR_CODE_COORD_SCOPE_EMPTY'],
     [1039, 'ERROR_CODE_BLOCK_CORRUPT'],
     [1040, 'ERROR_CODE_SOBJECT_RECOVERY_CREDENTIAL_REQUIRED'],
+    [1041, 'ERROR_CODE_TX_DISCARDED'],
+    [1042, 'ERROR_CODE_KVTX_EMPTY_KEY'],
+    [1043, 'ERROR_CODE_KVTX_BLOCK_TX_OPS_UNIMPLEMENTED'],
+    [1044, 'ERROR_CODE_KVTX_SIZE_UNIMPLEMENTED'],
+    [1045, 'ERROR_CODE_KVTX_NOT_FOUND'],
+    [1046, 'ERROR_CODE_KVTX_CONFLICT'],
+    [1047, 'ERROR_CODE_KVTX_TX_TOO_BIG'],
+    [1048, 'ERROR_CODE_KVTX_WATCH_UNSUPPORTED'],
+    [1049, 'ERROR_CODE_KVTX_WATCH_LIMIT'],
   ],
 )

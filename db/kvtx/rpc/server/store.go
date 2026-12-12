@@ -49,13 +49,6 @@ func NewStore(store kvtx.Store) *Store {
 	}
 }
 
-func retryClassForError(err error) kvtx_rpc.KvtxRetryClass {
-	if errors.Is(err, kvtx.ErrInvalidSnapshot) {
-		return kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_INVALID_SNAPSHOT
-	}
-	return kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
-}
-
 func newTxHandle(tx kvtx.Tx) (*txHandle, error) {
 	mux := srpc.NewMux()
 	if err := kvtx_rpc.SRPCRegisterKvtxOps(mux, NewOps(tx)); err != nil {
@@ -148,15 +141,14 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 	write := req.GetInit().GetWrite()
 	tx, err := s.store.NewTransaction(strm.Context(), write)
 	var errStr, txID string
-	var retryClass kvtx_rpc.KvtxRetryClass
+	var errCodes []srpc.ErrorCode
 	if err != nil {
 		errStr = err.Error()
-		retryClass = retryClassForError(err)
+		errCodes = srpc.ErrorCodesOf(err)
 	} else {
 		// Assign an RPC transaction identifier for the opened KV transaction.
 		txIDNumeric := s.idCounter.Add(1) - 1
 		txID = "tx/" + strconv.Itoa(int(txIDNumeric))
-		retryClass = kvtx_rpc.KvtxRetryClass_KVTX_RETRY_CLASS_UNSPECIFIED
 
 		// Create the KV operations handle for the RPC transaction.
 		handle, hErr := newTxHandle(tx)
@@ -194,7 +186,7 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 			Ack: &kvtx_rpc.KvtxTransactionAck{
 				Error:         errStr,
 				TransactionId: txID,
-				RetryClass:    retryClass,
+				ErrorCodes:    errCodes,
 			},
 		},
 	})
@@ -215,7 +207,7 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 	// Close the KV operations route before committing or discarding the transaction.
 	var commitErrStr string
 	var commitErr error
-	var commitRetryClass kvtx_rpc.KvtxRetryClass
+	var commitErrCodes []srpc.ErrorCode
 	if txID != "" {
 		s.rmtx.Lock()
 		handle := s.txs[txID]
@@ -231,7 +223,7 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 		commitErr = tx.Commit(strm.Context())
 		if commitErr != nil {
 			commitErrStr = commitErr.Error()
-			commitRetryClass = retryClassForError(commitErr)
+			commitErrCodes = srpc.ErrorCodesOf(commitErr)
 		}
 	} else {
 		tx.Discard()
@@ -243,7 +235,7 @@ func (s *Store) KvtxTransaction(strm kvtx_rpc.SRPCKvtx_KvtxTransactionStream) er
 				Error:      commitErrStr,
 				Committed:  doCommit && commitErr == nil,
 				Discarded:  doDiscard || commitErr != nil,
-				RetryClass: commitRetryClass,
+				ErrorCodes: commitErrCodes,
 			},
 		},
 	})
@@ -261,13 +253,20 @@ func (s *Store) Watch(req *kvtx_rpc.KvtxWatchRequest, strm kvtx_rpc.SRPCKvtx_Wat
 	if limits.MaxRecords != 0 || limits.MaxBytes != 0 {
 		bounded, ok := s.store.(kvtx.BoundedWatchStore)
 		if !ok {
-			return strm.Send(&kvtx_rpc.KvtxWatchResponse{Error: kvtx.ErrWatchUnsupported.Error()})
+			return strm.Send(&kvtx_rpc.KvtxWatchResponse{
+				Error:      kvtx.ErrWatchUnsupported.Error(),
+				ErrorCodes: srpc.ErrorCodesOf(kvtx.ErrWatchUnsupported),
+			})
 		}
 		err := bounded.WatchPrefixBounded(strm.Context(), req.GetPrefix(), limits, func(entries []kvtx.WatchEntry) error {
 			return sendWatchResponse(strm, req, entries)
 		})
 		if errors.Is(err, kvtx.ErrWatchLimit) {
-			return strm.Send(&kvtx_rpc.KvtxWatchResponse{Error: err.Error(), LimitExceeded: true})
+			return strm.Send(&kvtx_rpc.KvtxWatchResponse{
+				Error:         err.Error(),
+				LimitExceeded: true,
+				ErrorCodes:    srpc.ErrorCodesOf(err),
+			})
 		}
 		return err
 	}
@@ -275,7 +274,10 @@ func (s *Store) Watch(req *kvtx_rpc.KvtxWatchRequest, strm kvtx_rpc.SRPCKvtx_Wat
 	// Retain the unbounded watch path for public compatibility.
 	watchStore, ok := s.store.(kvtx.WatchStore)
 	if !ok {
-		return strm.Send(&kvtx_rpc.KvtxWatchResponse{Error: kvtx.ErrWatchUnsupported.Error()})
+		return strm.Send(&kvtx_rpc.KvtxWatchResponse{
+			Error:      kvtx.ErrWatchUnsupported.Error(),
+			ErrorCodes: srpc.ErrorCodesOf(kvtx.ErrWatchUnsupported),
+		})
 	}
 	return watchStore.WatchPrefix(strm.Context(), req.GetPrefix(), func(entries []kvtx.WatchEntry) error {
 		return sendWatchResponse(strm, req, entries)
