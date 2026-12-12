@@ -36,10 +36,19 @@ const (
 // for at most walkSlice blocks at a time, so readers and writers of kept blocks
 // wait only that long.
 //
+// Invariant: no read on the admission or install path waits for a peer to
+// connect. A World install and an admission flush before they take the lock
+// that holds every World writer, and a root no store holds yet, which the swap
+// or a pack still in flight stores moments later, would otherwise hold those
+// writers for the whole peer read bound. The pins read under WithoutPeerWait,
+// so with no peer session open such a root returns at once in unavailable, as
+// it would after the bound. Two waits remain: a fetch over an open session
+// may take up to the peer read bound, and a peer store may wait briefly for a
+// session that just closed to be replaced.
+//
 // Cost: one inner put per slice of the kept trees, and one existence read and
-// pin per unkept root, all before the caller's lock. A pin may wait on the
-// store's read path, such as a peer fetch, before it reports a root
-// unavailable.
+// pin per unkept root, all before the caller's lock. A pin reads the local
+// store and the backend, and asks peers only over a live session.
 func (s *PendingStore) Flush(ctx context.Context, roots []*BlockRef) (release func(), unavailable, absent []*BlockRef, err error) {
 	// Gather the kept trees no open flush stored, and the roots kept nowhere
 	// here.
@@ -98,9 +107,11 @@ func (s *PendingStore) Flush(ctx context.Context, roots []*BlockRef) (release fu
 		marked, batchBytes, batchLinks = i+1, 0, 0
 	}
 
-	// Pin each unkept root the inner store lacks, copying it in. A root no
-	// store holds yet, such as a block the swap itself puts, and one no
-	// source served go back to the caller.
+	// Pin each unkept root the inner store lacks, copying it in, without
+	// waiting for a peer to connect. A root no store holds yet, such as a
+	// block the swap itself puts, and one no source served go back to the
+	// caller.
+	pinCtx, _ := WithoutPeerWait(ctx)
 	for _, root := range unkept {
 		found, err := s.StoreOps.GetBlockExists(ctx, root)
 		if err != nil {
@@ -110,7 +121,7 @@ func (s *PendingStore) Flush(ctx context.Context, roots []*BlockRef) (release fu
 		if found {
 			continue
 		}
-		unpin, err := PinRoot(ctx, s.StoreOps, root)
+		unpin, err := PinRoot(pinCtx, s.StoreOps, root)
 		switch {
 		case errors.Is(err, ErrNotFound):
 			absent = append(absent, root)

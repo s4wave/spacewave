@@ -70,8 +70,10 @@ const peerMissReport = time.Minute
 // peerReadWait to serve it. A read racing a paused backend, as racingBackend
 // reports, reaches it before the backend answered: it reports nothing, and
 // asks no peer while none is connected, since the chain asks the peers again
-// once the backend missed. It serves reads only and never asks peers about
-// existence.
+// once the backend missed. A read under block.WithoutPeerWait, such as a
+// PendingStore.Flush pin, asks the peer store once, which answers at once with
+// no session to ask, and asks again only while a session stays open. It serves
+// reads only and never asks peers about existence.
 type peerMissLog struct {
 	// StoreOps is the peer store.
 	block.StoreOps
@@ -133,19 +135,28 @@ func (p *returningPeers) BeginReadOperation(context.Context) (block.StoreOps, fu
 	return p, func() {}, nil
 }
 
-// GetBlock waits for the peers, then reads the block from them. A wait that
-// ends with no peers fails with dex_solicit.ErrNoPeerSession.
+// GetBlock reads the block and its data as GetStoredBlock does.
 func (p *returningPeers) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
-	store := p.wait(ctx)
-	if store == nil {
-		return nil, false, noPeersErr(ctx)
+	blk, err := p.GetStoredBlock(ctx, ref)
+	if blk == nil || err != nil {
+		return nil, false, err
 	}
-	return store.GetBlock(ctx, ref)
+	return blk.Data, true, nil
 }
 
 // GetStoredBlock waits for the peers, then reads the block and its refs. A
-// wait that ends with no peers fails with dex_solicit.ErrNoPeerSession.
+// wait that ends with no peers fails with dex_solicit.ErrNoPeerSession. A read
+// under block.WithoutPeerWait waits for no lifecycle: it records ref as
+// skipped and fails with block.ErrUnavailable at once, as the solicit store
+// does with no session.
 func (p *returningPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	// Skip a read that may not wait for the peers to return.
+	if wait := block.GetPeerWait(ctx); wait != nil {
+		wait.Skip(ref)
+		return nil, fmt.Errorf("%w: %w to ask for block %s", block.ErrUnavailable, dex_solicit.ErrNoPeerSession, ref.MarshalString())
+	}
+
+	// Wait for the next lifecycle's store and read from it.
 	store := p.wait(ctx)
 	if store == nil {
 		return nil, noPeersErr(ctx)
@@ -283,6 +294,13 @@ func readPeers(
 		// A corrupt answer is deterministic: asking again returns the same bytes.
 		if err == nil || readCtx.Err() != nil || errors.Is(err, block.ErrBlockCorrupt) {
 			return blk, peerReadErr(ctx, readCtx, ref, err)
+		}
+
+		// A read under block.WithoutPeerWait ends once no session is open,
+		// since the next attempt would wait the bound for one. The peer
+		// store itself waited for a session that just ended to recover.
+		if block.GetPeerWait(ctx) != nil && !peersConnected(store) {
+			return nil, peerReadErr(ctx, readCtx, ref, err)
 		}
 
 		// A failed read asks again after a pause.
