@@ -388,7 +388,7 @@ export class DevelopmentEnvironment {
           if (this.environment?.name === 'backend') return null
           const bound = bindDevelopmentImports(
             code,
-            this.session.routePrefix!,
+            sessionRoutePrefix,
             external,
             refreshPath,
             webPkgIDs,
