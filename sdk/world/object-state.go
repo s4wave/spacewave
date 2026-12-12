@@ -86,6 +86,7 @@ func (os *ObjectState) GetModSeqno(ctx context.Context) (uint64, error) {
 // Increments the revision of the object if changed.
 // Returns revision just after the change was applied.
 func (os *ObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootRef *bucket.ObjectRef) (uint64, error) {
+	// Update the remote object's root ref and decode any in-band error codes.
 	req := &SetRootRefRequest{RootRef: rootRef, KnownErrorCode: KnownErrorCode}
 	if expectedRootRef != nil {
 		req.ExpectedRootRefPresence = &SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: expectedRootRef}
@@ -94,7 +95,7 @@ func (os *ObjectState) SetRootRef(ctx context.Context, rootRef, expectedRootRef 
 	if err != nil {
 		return 0, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return 0, err
 	}
 	return resp.Rev, nil
@@ -149,7 +150,7 @@ func (os *ObjectState) IncrementRev(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return 0, err
 	}
 	return resp.Rev, nil

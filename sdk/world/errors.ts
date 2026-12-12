@@ -1,3 +1,4 @@
+import { ErrorCode as RpcErrorCode } from '../../net/rpc/errcode/errcode.pb.js'
 import { WorldErrorCode } from './world.pb.js'
 
 // rejectionBrand brands WorldOperationRejection, which carries an operation's
@@ -157,8 +158,8 @@ export class DurabilityUnknownError extends Error {
   }
 }
 
-// typedError returns the typed error for a plugin's built-in code, a replay
-// wait or an unknown outcome, or undefined for any other code.
+// typedError returns the typed error for a plugin's built-in code, or
+// undefined for any other code.
 export function typedError(
   code: WorldErrorCode | undefined,
 ): Error | undefined {
@@ -169,12 +170,36 @@ export function typedError(
       return new PluginUnavailableError()
     case WorldErrorCode.PLUGIN_EXECUTABLE_MISSING:
       return new PluginExecutableMissingError()
-    case WorldErrorCode.REPLAY_WAITS:
-      return new ReplayWaitError()
-    case WorldErrorCode.DURABILITY_UNKNOWN:
-      return new DurabilityUnknownError()
   }
   return undefined
+}
+
+// typedErrorFromCodes restores a typed error from starpc error_codes carried
+// on a World RPC response, matching an unknown durability outcome first.
+export function typedErrorFromCodes(
+  errorCodes?: readonly number[],
+  errorMessage?: string,
+): Error | undefined {
+  if (!errorCodes?.length) return undefined
+  if (errorCodes.includes(RpcErrorCode.WORLD_DURABILITY_UNKNOWN))
+    return new DurabilityUnknownError(errorMessage)
+  if (errorCodes.includes(RpcErrorCode.SOBJECT_REPLAY_WAITS))
+    return new ReplayWaitError()
+  if (errorCodes.includes(RpcErrorCode.COORD_STALE_GENERATION))
+    return new WorldCommitError(
+      WorldErrorCode.STALE_GENERATION,
+      errorMessage ?? '',
+    )
+  if (errorCodes.includes(RpcErrorCode.WORLD_SUPERSEDED))
+    return new WorldCommitError(
+      WorldErrorCode.UNSPECIFIED,
+      errorMessage || 'world write superseded',
+      true,
+    )
+  return new Error(
+    errorMessage ||
+      `world request failed with error codes: ${errorCodes.join(', ')}`,
+  )
 }
 
 // worldCommitBrand brands WorldCommitError, which reports a commit the World
@@ -198,19 +223,20 @@ export class WorldCommitError extends Error {
     )
   }
 
+  private readonly isSuperseded: boolean
+
   constructor(
     readonly code: WorldErrorCode,
     message: string,
+    superseded = false,
   ) {
     super(message || `world commit refused: ${WorldErrorCode[code]}`)
+    this.isSuperseded = superseded || code === WorldErrorCode.STALE_GENERATION
   }
 
   // superseded reports whether another writer advanced the World first.
   get superseded(): boolean {
-    return (
-      this.code === WorldErrorCode.SUPERSEDED ||
-      this.code === WorldErrorCode.STALE_GENERATION
-    )
+    return this.isSuperseded
   }
 }
 
@@ -219,13 +245,17 @@ export class WorldCommitError extends Error {
 export interface CommitErrorResponse {
   errorCode?: WorldErrorCode
   errorMessage?: string
+  errorCodes?: readonly number[]
 }
 
 // throwCommitError throws the typed refusal a CommitTx response carries as
 // WorldCommitError, and returns when the commit published.
 export function throwCommitError(response: CommitErrorResponse): void {
-  if (response.errorCode === WorldErrorCode.DURABILITY_UNKNOWN)
-    throw new DurabilityUnknownError(response.errorMessage)
+  const fromCodes = typedErrorFromCodes(
+    response.errorCodes,
+    response.errorMessage,
+  )
+  if (fromCodes) throw fromCodes
   if (response.errorCode)
     throw new WorldCommitError(response.errorCode, response.errorMessage ?? '')
 }
@@ -233,20 +263,27 @@ export function throwCommitError(response: CommitErrorResponse): void {
 // OperationResponse is the error part of a World or object operation response.
 export interface OperationResponse {
   errorCode?: WorldErrorCode
+  errorMessage?: string
+  errorCodes?: readonly number[]
   rejectionCode?: string
   rejectionMessage?: string
 }
 
 // throwOperationError restores the typed rejection or error an operation
 // response carries across the Resource RPC boundary. It returns only when the
-// response carries no rejection and no error code, so a refused or failed
-// operation never reads as success.
+// response carries no rejection, no error_codes, and no error code, so a
+// refused or failed operation never reads as success.
 export function throwOperationError(response: OperationResponse): void {
   if (response.rejectionCode)
     throw new WorldOperationRejection(
       response.rejectionCode,
       response.rejectionMessage ?? '',
     )
+  const fromCodes = typedErrorFromCodes(
+    response.errorCodes,
+    response.errorMessage,
+  )
+  if (fromCodes) throw fromCodes
   const code = response.errorCode
   if (!code) return
   if (code === WorldErrorCode.UNHANDLED_OP)
@@ -254,7 +291,6 @@ export function throwOperationError(response: OperationResponse): void {
   const err = typedError(code)
   if (err) throw err
   switch (code) {
-    case WorldErrorCode.SUPERSEDED:
     case WorldErrorCode.STALE_GENERATION:
     case WorldErrorCode.ROOT_NOT_HELD:
       throw new WorldCommitError(code, '')
@@ -308,10 +344,15 @@ export interface BatchResponse extends OperationResponse {
 }
 
 // throwBatchError throws the refusal a batch response carries: an op's
-// rejection as WorldOperationRejection, a plugin's code or a replay wait as
+// rejection as WorldOperationRejection, a starpc error code or plugin code as
 // its typed error, and another built-in code as WorldBatchRefusal.
 export function throwBatchError(response: BatchResponse): void {
   if (response.rejectionCode) throwOperationError(response)
+  const fromCodes = typedErrorFromCodes(
+    response.errorCodes,
+    response.errorMessage,
+  )
+  if (fromCodes) throw fromCodes
   const err = typedError(response.errorCode)
   if (err) throw err
   if (response.errorCode)

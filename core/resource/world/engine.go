@@ -308,12 +308,12 @@ func (r *EngineResource) NewTransaction(ctx context.Context, req *s4wave_world.N
 		ctx = world.WithWriterLease(ctx)
 	}
 	wtx, err := r.engine.NewTransaction(ctx, req.GetWrite())
-	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 	if err != nil {
 		return nil, err
 	}
-	if code != 0 {
-		return &s4wave_world.NewTransactionResponse{ErrorCode: code}, nil
+	if len(codes) > 0 {
+		return &s4wave_world.NewTransactionResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 
 	// Register the transaction resource with its release hook.
@@ -607,8 +607,7 @@ func (r *EngineResource) ExecuteWorldBatch(ctx context.Context, req *s4wave_worl
 
 	// Return an unknown outcome to a client that cannot decode its code as
 	// the bare durability unknown error.
-	unknown := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN
-	if resp.GetErrorCode() == unknown && !s4wave_world.Decodes(req.GetKnownErrorCode(), unknown) {
+	if hasDurabilityUnknown(resp.GetErrorCodes()) && !decodesErrorCodes(req.GetKnownErrorCode()) {
 		return nil, world.ErrDurabilityUnknown
 	}
 	return resp, nil
@@ -778,16 +777,21 @@ func batchOpRefusal(err error) (*s4wave_world.ExecuteWorldBatchResponse, error) 
 	// durability outcome takes precedence even when it wraps supersession.
 	if world.IsSuperseded(err) {
 		return &s4wave_world.ExecuteWorldBatchResponse{
-			ErrorCode: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED,
+			ErrorMessage: err.Error(),
+			ErrorCodes:   srpc.ErrorCodesOf(err),
 		}, nil
 	}
-	code, rejection, ok := opErrorRefusal(err, true)
+	ref, ok := opErrorRefusal(err, true)
 	if !ok {
 		return nil, err
 	}
-	refusal := &s4wave_world.ExecuteWorldBatchResponse{ErrorCode: code}
-	if rejection != nil {
-		refusal.RejectionCode, refusal.RejectionMessage = rejection.Code, rejection.Message
+	refusal := &s4wave_world.ExecuteWorldBatchResponse{
+		ErrorCode:    ref.code,
+		ErrorMessage: ref.errorMessage,
+		ErrorCodes:   ref.errorCodes,
+	}
+	if ref.rejection != nil {
+		refusal.RejectionCode, refusal.RejectionMessage = ref.rejection.Code, ref.rejection.Message
 	}
 	return refusal, nil
 }

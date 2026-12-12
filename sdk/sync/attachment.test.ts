@@ -36,7 +36,7 @@ function create(engine: Engine) {
 describe('createAppInstance acceptance', () => {
   it.each([
     WorldErrorCode.TYPED_OBJECT_GRANT_RETIRED,
-    WorldErrorCode.SUPERSEDED,
+    WorldErrorCode.STALE_GENERATION,
     (Math.max(
       ...Object.values(WorldErrorCode).filter(
         (v): v is number => typeof v === 'number',

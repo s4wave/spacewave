@@ -76,12 +76,12 @@ func (r *ObjectStateResource) SetRootRef(ctx context.Context, req *s4wave_world.
 
 	// Carry the client's base into the same transaction as the replacement.
 	rev, err := r.obj.SetRootRef(ctx, req.GetRootRef(), world.ObjectSetExpectation(req.GetExpectedRootRef()))
-	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 	if err != nil {
 		return nil, err
 	}
-	if code != 0 {
-		return &s4wave_world.SetRootRefResponse{ErrorCode: code}, nil
+	if len(codes) > 0 {
+		return &s4wave_world.SetRootRefResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 	return &s4wave_world.SetRootRefResponse{Rev: rev}, nil
 }
@@ -117,7 +117,7 @@ func (r *ObjectStateResource) ApplyObjectOp(ctx context.Context, req *s4wave_wor
 	if err != nil {
 		return nil, err
 	}
-	if err := undecodedRefusal(req.GetKnownErrorCode(), resp.GetErrorCode()); err != nil {
+	if err := undecodedRefusal(req.GetKnownErrorCode(), resp.GetErrorCode(), resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -166,13 +166,17 @@ func (r *ObjectStateResource) applyObjectOp(ctx context.Context, req *s4wave_wor
 	// plugin, which was never sent the operation.
 	rev, sysErr, err := r.obj.ApplyObjectOp(ctx, op, opSender)
 	if err != nil {
-		code, rejection, ok := opErrorRefusal(err, world.AppliesAtomically(r.obj))
+		ref, ok := opErrorRefusal(err, world.AppliesAtomically(r.obj))
 		if !ok {
 			return nil, err
 		}
-		resp := &s4wave_world.ApplyObjectOpResponse{ErrorCode: code}
-		if rejection != nil {
-			resp.RejectionCode, resp.RejectionMessage = rejection.Code, rejection.Message
+		resp := &s4wave_world.ApplyObjectOpResponse{
+			ErrorCode:    ref.code,
+			ErrorMessage: ref.errorMessage,
+			ErrorCodes:   ref.errorCodes,
+		}
+		if ref.rejection != nil {
+			resp.RejectionCode, resp.RejectionMessage = ref.rejection.Code, ref.rejection.Message
 		}
 		return resp, nil
 	}
@@ -182,14 +186,14 @@ func (r *ObjectStateResource) applyObjectOp(ctx context.Context, req *s4wave_wor
 
 // IncrementRev increments the revision of the object.
 func (r *ObjectStateResource) IncrementRev(ctx context.Context, req *s4wave_world.IncrementRevRequest) (*s4wave_world.IncrementRevResponse, error) {
-	// Increment the revision and report a replay wait as its code.
+	// Increment the revision and carry any write error identities in band.
 	rev, err := r.obj.IncrementRev(ctx)
-	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 	if err != nil {
 		return nil, err
 	}
-	if code != 0 {
-		return &s4wave_world.IncrementRevResponse{ErrorCode: code}, nil
+	if len(codes) > 0 {
+		return &s4wave_world.IncrementRevResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 
 	// Return the revision after the increment.

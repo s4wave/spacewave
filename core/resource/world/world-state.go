@@ -270,11 +270,11 @@ func (r *WorldStateResource) CreateObject(ctx context.Context, req *s4wave_world
 	obj, err := r.ws.CreateObject(ctx, req.GetObjectKey(), req.GetRootRef())
 	if err != nil {
 		world.ReleaseObjectState(obj)
-		code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+		msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 		if err != nil {
 			return nil, err
 		}
-		return &s4wave_world.CreateObjectResponse{ErrorCode: code}, nil
+		return &s4wave_world.CreateObjectResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 
 	// Transfer the created object state to the Resource client.
@@ -481,11 +481,11 @@ func (r *WorldStateResource) RenameObject(ctx context.Context, req *s4wave_world
 	obj, err := r.ws.RenameObject(ctx, req.GetOldObjectKey(), req.GetNewObjectKey(), req.GetDescendants())
 	if err != nil {
 		world.ReleaseObjectState(obj)
-		code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+		msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 		if err != nil {
 			return nil, err
 		}
-		return &s4wave_world.RenameObjectResponse{ErrorCode: code}, nil
+		return &s4wave_world.RenameObjectResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 	}
 
 	// Transfer the renamed object state to the Resource client.
@@ -502,12 +502,13 @@ func (r *WorldStateResource) RenameObject(ctx context.Context, req *s4wave_world
 
 // DeleteObject deletes an object and associated graph quads by ID.
 func (r *WorldStateResource) DeleteObject(ctx context.Context, req *s4wave_world.DeleteObjectRequest) (*s4wave_world.DeleteObjectResponse, error) {
+	// Delete the object and carry any write error identities in band.
 	deleted, err := r.ws.DeleteObject(ctx, req.GetObjectKey())
-	code, err := writeErrorCode(req.GetKnownErrorCode(), err)
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
 	if err != nil {
 		return nil, err
 	}
-	return &s4wave_world.DeleteObjectResponse{Deleted: deleted && code == 0, ErrorCode: code}, nil
+	return &s4wave_world.DeleteObjectResponse{Deleted: deleted && len(codes) == 0, ErrorMessage: msg, ErrorCodes: codes}, nil
 }
 
 // SetGraphQuad sets a quad in the graph store.
@@ -515,11 +516,11 @@ func (r *WorldStateResource) SetGraphQuad(ctx context.Context, req *s4wave_world
 	// Apply the requested quad to the mounted World graph.
 	q := req.GetQuad()
 	gq := world.NewGraphQuad(q.GetSubject(), q.GetPredicate(), q.GetObj(), q.GetLabel())
-	code, err := writeErrorCode(req.GetKnownErrorCode(), r.ws.SetGraphQuad(ctx, gq))
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), r.ws.SetGraphQuad(ctx, gq))
 	if err != nil {
 		return nil, err
 	}
-	return &s4wave_world.SetGraphQuadResponse{ErrorCode: code}, nil
+	return &s4wave_world.SetGraphQuadResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 }
 
 // DeleteGraphQuad deletes a quad from the graph store.
@@ -527,11 +528,11 @@ func (r *WorldStateResource) DeleteGraphQuad(ctx context.Context, req *s4wave_wo
 	// Remove the requested quad from the mounted World graph.
 	q := req.GetQuad()
 	gq := world.NewGraphQuad(q.GetSubject(), q.GetPredicate(), q.GetObj(), q.GetLabel())
-	code, err := writeErrorCode(req.GetKnownErrorCode(), r.ws.DeleteGraphQuad(ctx, gq))
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), r.ws.DeleteGraphQuad(ctx, gq))
 	if err != nil {
 		return nil, err
 	}
-	return &s4wave_world.DeleteGraphQuadResponse{ErrorCode: code}, nil
+	return &s4wave_world.DeleteGraphQuadResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 }
 
 // LookupGraphQuads searches for graph quads in the store.
@@ -1064,11 +1065,12 @@ func (r *WorldStateResource) QueryGraphPath(ctx context.Context, req *s4wave_wor
 
 // DeleteGraphObject deletes all quads with Subject or Object set to value.
 func (r *WorldStateResource) DeleteGraphObject(ctx context.Context, req *s4wave_world.DeleteGraphObjectRequest) (*s4wave_world.DeleteGraphObjectResponse, error) {
-	code, err := writeErrorCode(req.GetKnownErrorCode(), r.ws.DeleteGraphObject(ctx, req.GetObjectKey()))
+	// Delete graph quads for the object and carry any write error identities in band.
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), r.ws.DeleteGraphObject(ctx, req.GetObjectKey()))
 	if err != nil {
 		return nil, err
 	}
-	return &s4wave_world.DeleteGraphObjectResponse{ErrorCode: code}, nil
+	return &s4wave_world.DeleteGraphObjectResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
 }
 
 // ApplyWorldOp applies a batch operation at the world level.
@@ -1078,7 +1080,7 @@ func (r *WorldStateResource) ApplyWorldOp(ctx context.Context, req *s4wave_world
 	if err != nil {
 		return nil, err
 	}
-	if err := undecodedRefusal(req.GetKnownErrorCode(), resp.GetErrorCode()); err != nil {
+	if err := undecodedRefusal(req.GetKnownErrorCode(), resp.GetErrorCode(), resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 	return resp, nil
@@ -1107,13 +1109,17 @@ func applyResolvedWorldOp(
 ) (*s4wave_world.ApplyWorldOpResponse, error) {
 	seqno, sysErr, err := ws.ApplyWorldOp(ctx, op, opSender)
 	if err != nil {
-		code, rejection, ok := opErrorRefusal(err, atomic)
+		ref, ok := opErrorRefusal(err, atomic)
 		if !ok {
 			return nil, err
 		}
-		resp := &s4wave_world.ApplyWorldOpResponse{ErrorCode: code}
-		if rejection != nil {
-			resp.RejectionCode, resp.RejectionMessage = rejection.Code, rejection.Message
+		resp := &s4wave_world.ApplyWorldOpResponse{
+			ErrorCode:    ref.code,
+			ErrorMessage: ref.errorMessage,
+			ErrorCodes:   ref.errorCodes,
+		}
+		if ref.rejection != nil {
+			resp.RejectionCode, resp.RejectionMessage = ref.rejection.Code, ref.rejection.Message
 		}
 		return resp, nil
 	}
@@ -1131,48 +1137,67 @@ func applyResolvedWorldOp(
 // nothing was written, or a spent write budget, which ends a write only after
 // discarding its last attempt and reads as a plugin timeout. ok is false for
 // any other error.
-func opErrorRefusal(err error, atomic bool) (code s4wave_world.WorldErrorCode, rejection *world.OperationRejection, ok bool) {
+// opRefusal holds the classified response fields for an operation failure.
+type opRefusal struct {
+	// code is the WorldErrorCode for domain or plugin refusals.
+	code s4wave_world.WorldErrorCode
+	// errorMessage is the server error text when errorCodes is non-empty.
+	errorMessage string
+	// errorCodes are the starpc error identities for sentinel failures.
+	errorCodes []srpc.ErrorCode
+	// rejection is the application-defined operation rejection, if any.
+	rejection *world.OperationRejection
+}
+
+func opErrorRefusal(err error, atomic bool) (opRefusal, bool) {
 	// Match a write whose outcome is unknown before any refusal it wraps.
 	if errors.Is(err, world.ErrDurabilityUnknown) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN, nil, true
+		return opRefusal{
+			errorMessage: err.Error(),
+			errorCodes:   srpc.ErrorCodesOf(world.ErrDurabilityUnknown),
+		}, true
 	}
 
 	// Match the operation's own rejection.
+	var rejection *world.OperationRejection
 	if errors.As(err, &rejection) {
-		return 0, rejection, true
+		return opRefusal{rejection: rejection}, true
 	}
 
 	// Match a plugin whose failure kept nothing: one never sent the operation,
 	// or one that failed it in an atomic transaction.
 	var unavailable *world.PluginUnavailableError
 	if errors.As(err, &unavailable) && (!unavailable.Sent || atomic) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE, nil, true
+		return opRefusal{code: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE}, true
 	}
 	var missing *world.PluginExecutableMissingError
 	if errors.As(err, &missing) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING, nil, true
+		return opRefusal{code: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING}, true
 	}
 
 	// Match a timeout that kept nothing: an atomic one, or a spent budget.
 	var timeout *world.PluginOpTimeoutError
 	if errors.As(err, &timeout) && atomic {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, nil, true
+		return opRefusal{code: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT}, true
 	}
 	var spent *world.WriteBudgetSpentError
 	if errors.As(err, &spent) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, nil, true
+		return opRefusal{code: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT}, true
 	}
 
 	// Match an operation no handler resolved.
 	if errors.Is(err, world.ErrUnhandledOp) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_UNHANDLED_OP, nil, true
+		return opRefusal{code: s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_UNHANDLED_OP}, true
 	}
 
 	// Match a write the World refused before its turn opened.
 	if errors.Is(err, sobject.ErrReplayWaits) {
-		return s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS, nil, true
+		return opRefusal{
+			errorMessage: err.Error(),
+			errorCodes:   srpc.ErrorCodesOf(err),
+		}, true
 	}
-	return 0, nil, false
+	return opRefusal{}, false
 }
 
 // graphQuadsToProto converts graph quads to protobuf quads.

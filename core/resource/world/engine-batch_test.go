@@ -558,13 +558,12 @@ func TestReplayWaitRefusal(t *testing.T) {
 	engineResource := resource_world.NewMount(logrus.NewEntry(logrus.New()), tb.Bus, lookupOp).NewEngineResource(eng, nil)
 	defer engineResource.Close()
 	ctx = resource_server.WithResourceClientContext(ctx, &worldStateOperationResourceContext{ctx: ctx})
-	waits := s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS
 	known := s4wave_world.KnownErrorCode
 
 	// Check NewTransaction.
 	txResp, err := engineResource.NewTransaction(ctx, &s4wave_world.NewTransactionRequest{Write: true, KnownErrorCode: known})
-	if err != nil || txResp.GetErrorCode() != waits || txResp.GetResourceId() != 0 {
-		t.Fatalf("write transaction while replay waits: %v %v, want REPLAY_WAITS", txResp, err)
+	if err != nil || !errors.Is(s4wave_world.ErrorFromCodes(txResp.GetErrorMessage(), txResp.GetErrorCodes()), sobject.ErrReplayWaits) || txResp.GetResourceId() != 0 {
+		t.Fatalf("write transaction while replay waits: %v %v, want ErrReplayWaits", txResp, err)
 	}
 	if txResp, err := engineResource.NewTransaction(ctx, &s4wave_world.NewTransactionRequest{Write: true}); !errors.Is(err, sobject.ErrReplayWaits) || txResp != nil {
 		t.Fatalf("old client's write transaction while replay waits: %v %v, want a failed call", txResp, err)
@@ -573,8 +572,8 @@ func TestReplayWaitRefusal(t *testing.T) {
 	// Check ApplyWorldOp through ExecuteWorldOp.
 	opReq := &s4wave_world.ApplyWorldOpRequest{OpTypeId: batchTestOpID, OpData: []byte("create:op-waits"), KnownErrorCode: known}
 	opResp, err := engineResource.ExecuteWorldOp(ctx, opReq)
-	if err != nil || opResp.GetErrorCode() != waits {
-		t.Fatalf("op while replay waits: %v %v, want REPLAY_WAITS", opResp, err)
+	if err != nil || !errors.Is(opResp.GetError(), sobject.ErrReplayWaits) {
+		t.Fatalf("op while replay waits: %v %v, want ErrReplayWaits", opResp, err)
 	}
 	opReq.KnownErrorCode = 0
 	if opResp, err := engineResource.ExecuteWorldOp(ctx, opReq); !errors.Is(err, sobject.ErrReplayWaits) || opResp != nil {
@@ -585,8 +584,8 @@ func TestReplayWaitRefusal(t *testing.T) {
 	batchResp, err := engineResource.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{Mutations: []*s4wave_world.WorldMutation{{
 		Mutation: &s4wave_world.WorldMutation_CreateObject{CreateObject: &s4wave_world.CreateObjectRequest{ObjectKey: "batch-waits", RootRef: &bucket.ObjectRef{}}},
 	}}})
-	if err != nil || batchResp.GetErrorCode() != waits || len(batchResp.GetResults()) != 0 {
-		t.Fatalf("batch while replay waits: %v %v, want REPLAY_WAITS", batchResp, err)
+	if err != nil || !errors.Is(batchResp.GetError(), sobject.ErrReplayWaits) || len(batchResp.GetResults()) != 0 {
+		t.Fatalf("batch while replay waits: %v %v, want ErrReplayWaits", batchResp, err)
 	}
 
 	// Check SetRootRef on an object of the waiting World.
@@ -597,8 +596,8 @@ func TestReplayWaitRefusal(t *testing.T) {
 	defer world.ReleaseObjectState(wobj)
 	objResource := resource_world.NewObjectStateResource(logrus.NewEntry(logrus.New()), tb.Bus, wobj, lookupOp)
 	setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}, KnownErrorCode: known})
-	if err != nil || setResp.GetErrorCode() != waits || setResp.GetRev() != 0 {
-		t.Fatalf("root set while replay waits: %v %v, want REPLAY_WAITS", setResp, err)
+	if err != nil || !errors.Is(s4wave_world.ErrorFromCodes(setResp.GetErrorMessage(), setResp.GetErrorCodes()), sobject.ErrReplayWaits) || setResp.GetRev() != 0 {
+		t.Fatalf("root set while replay waits: %v %v, want ErrReplayWaits", setResp, err)
 	}
 	if setResp, err := objResource.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: &bucket.ObjectRef{}, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: &bucket.ObjectRef{}}}); !errors.Is(err, sobject.ErrReplayWaits) || setResp != nil {
 		t.Fatalf("old client's root set while replay waits: %v %v, want a failed call", setResp, err)
@@ -606,8 +605,8 @@ func TestReplayWaitRefusal(t *testing.T) {
 
 	// Check IncrementRev on the same object.
 	revResp, err := objResource.IncrementRev(ctx, &s4wave_world.IncrementRevRequest{KnownErrorCode: known})
-	if err != nil || revResp.GetErrorCode() != waits || revResp.GetRev() != 0 {
-		t.Fatalf("rev increment while replay waits: %v %v, want REPLAY_WAITS", revResp, err)
+	if err != nil || !errors.Is(s4wave_world.ErrorFromCodes(revResp.GetErrorMessage(), revResp.GetErrorCodes()), sobject.ErrReplayWaits) || revResp.GetRev() != 0 {
+		t.Fatalf("rev increment while replay waits: %v %v, want ErrReplayWaits", revResp, err)
 	}
 	if revResp, err := objResource.IncrementRev(ctx, &s4wave_world.IncrementRevRequest{}); !errors.Is(err, sobject.ErrReplayWaits) || revResp != nil {
 		t.Fatalf("old client's rev increment while replay waits: %v %v, want a failed call", revResp, err)
@@ -658,8 +657,8 @@ func TestReplayWaitRefusal(t *testing.T) {
 	}
 	for _, w := range writes {
 		resp, err := w.write(known)
-		if err != nil || resp == nil || resp.GetErrorCode() != waits {
-			t.Fatalf("%s while replay waits: %v %v, want REPLAY_WAITS", w.name, resp, err)
+		if err != nil || resp == nil || !errors.Is(s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()), sobject.ErrReplayWaits) {
+			t.Fatalf("%s while replay waits: %v %v, want ErrReplayWaits", w.name, resp, err)
 		}
 		if resp, err := w.write(0); !errors.Is(err, sobject.ErrReplayWaits) || resp != nil {
 			t.Fatalf("old client's %s while replay waits: %v %v, want a failed call", w.name, resp, err)
@@ -693,9 +692,10 @@ func TestReplayWaitRefusal(t *testing.T) {
 	}
 }
 
-// codeResponse is a World RPC response that carries an error code.
+// codeResponse is a World RPC response that carries starpc error codes.
 type codeResponse interface {
-	GetErrorCode() s4wave_world.WorldErrorCode
+	GetErrorMessage() string
+	GetErrorCodes() []srpc.ErrorCode
 }
 
 // nilIfErr returns a nil response with err, so a failed call compares as nil
@@ -861,14 +861,11 @@ func TestPreparedRootRPCExpectedRoot(t *testing.T) {
 		Mutations:      []*s4wave_world.WorldMutation{create("stale-marker"), set("prepared-root", prepared, initial)},
 		KnownErrorCode: s4wave_world.KnownErrorCode,
 	})
-	if err != nil || resp.GetErrorCode() != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED || resp.GetFailedIndex() != 1 || len(resp.GetResults()) != 0 {
+	if err != nil || !world.IsSuperseded(resp.GetError()) || resp.GetFailedIndex() != 1 || len(resp.GetResults()) != 0 {
 		t.Fatalf("stale prepared batch = %v, %v", resp, err)
 	}
 	if n := counted.writes.Load() - opened; n != 1 {
 		t.Fatalf("immutable stale batch ran %d attempts, want one", n)
-	}
-	if !world.IsSuperseded(s4wave_world.ErrorFromCode(resp.GetErrorCode())) {
-		t.Fatal("SRPC batch response lost typed supersession")
 	}
 	assertAbsent("stale-marker")
 	assertWinner()
@@ -877,11 +874,8 @@ func TestPreparedRootRPCExpectedRoot(t *testing.T) {
 	setResp, err := unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{
 		RootRef: winner, ExpectedRootRefPresence: &s4wave_world.SetRootRefRequest_ExpectedRootRef{ExpectedRootRef: initial}, KnownErrorCode: s4wave_world.KnownErrorCode,
 	})
-	if err != nil || setResp.GetErrorCode() != s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED {
+	if err != nil || !world.IsSuperseded(s4wave_world.ErrorFromCodes(setResp.GetErrorMessage(), setResp.GetErrorCodes())) {
 		t.Fatalf("stale unary no-op = %v, %v", setResp, err)
-	}
-	if !world.IsSuperseded(s4wave_world.ErrorFromCode(setResp.GetErrorCode())) {
-		t.Fatal("SRPC unary response lost typed supersession")
 	}
 	assertWinner()
 
@@ -945,7 +939,7 @@ func TestPreparedRootRPCExpectedRoot(t *testing.T) {
 	// The runtime switch restores omission and stale overwrite on both APIs.
 	t.Setenv(world.ObjectSetExpectEnv, "off")
 	setResp, err = unary.SetRootRef(ctx, &s4wave_world.SetRootRefRequest{RootRef: prepared})
-	if err != nil || setResp.GetErrorCode() != 0 {
+	if err != nil || len(setResp.GetErrorCodes()) != 0 {
 		t.Fatalf("guard-off unary omission = %v, %v", setResp, err)
 	}
 	resp, err = batch.ExecuteWorldBatch(ctx, &s4wave_world.ExecuteWorldBatchRequest{

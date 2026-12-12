@@ -1,8 +1,8 @@
 package s4wave_world
 
 import (
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/world"
 )
 
@@ -17,20 +17,44 @@ var (
 
 // GetError restores the typed rejection or sentinel from a World operation response.
 func (r *ApplyWorldOpResponse) GetError() error {
-	return operationError(r.GetErrorCode(), r.GetRejectionCode(), r.GetRejectionMessage())
+	return operationError(r.GetErrorCode(), r.GetErrorMessage(), r.GetErrorCodes(), r.GetRejectionCode(), r.GetRejectionMessage())
 }
 
 // GetError restores the typed rejection or sentinel from an object operation response.
 func (r *ApplyObjectOpResponse) GetError() error {
-	return operationError(r.GetErrorCode(), r.GetRejectionCode(), r.GetRejectionMessage())
+	return operationError(r.GetErrorCode(), r.GetErrorMessage(), r.GetErrorCodes(), r.GetRejectionCode(), r.GetRejectionMessage())
 }
 
-// operationError preserves application codes across the Resource RPC boundary.
-func operationError(code WorldErrorCode, rejectionCode, message string) error {
+// GetError restores the typed rejection or sentinel from a World batch response.
+func (r *ExecuteWorldBatchResponse) GetError() error {
+	return operationError(r.GetErrorCode(), r.GetErrorMessage(), r.GetErrorCodes(), r.GetRejectionCode(), r.GetRejectionMessage())
+}
+
+// operationError preserves application codes and starpc error identities across
+// the Resource RPC boundary.
+func operationError(
+	code WorldErrorCode,
+	errorMessage string,
+	errorCodes []srpc.ErrorCode,
+	rejectionCode string,
+	message string,
+) error {
 	if rejectionCode != "" {
 		return &world.OperationRejection{Code: rejectionCode, Message: message}
 	}
+	if err := ErrorFromCodes(errorMessage, errorCodes); err != nil {
+		return err
+	}
 	return ErrorFromCode(code)
+}
+
+// ErrorFromCodes restores a remote error carrying starpc error codes and its
+// server message, or returns nil when codes is empty.
+func ErrorFromCodes(message string, codes []srpc.ErrorCode) error {
+	if len(codes) == 0 {
+		return nil
+	}
+	return srpc.NewRemoteError(message, codes...)
 }
 
 // ErrorFromCode restores the typed error a World RPC code stands for. It
@@ -60,10 +84,6 @@ func ErrorFromCode(code WorldErrorCode) error {
 		return &world.PluginUnavailableError{Sent: true, Err: ErrRemotePluginUnavailable}
 	case WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING:
 		return &world.PluginExecutableMissingError{}
-	case WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS:
-		return sobject.ErrReplayWaits
-	case WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN:
-		return world.ErrDurabilityUnknown
 	}
 	for _, c := range commitRefusals {
 		if c.code == code {

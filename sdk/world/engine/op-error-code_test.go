@@ -2,8 +2,10 @@ package sdk_world_engine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
@@ -16,11 +18,18 @@ import (
 // code, decoded from its wire form as a client receives it.
 type worldOpReplyService struct {
 	s4wave_world.SRPCWorldStateResourceServiceClient
-	code s4wave_world.WorldErrorCode
+	code         s4wave_world.WorldErrorCode
+	errorMessage string
+	errorCodes   []srpc.ErrorCode
 }
 
 func (s *worldOpReplyService) ApplyWorldOp(context.Context, *s4wave_world.ApplyWorldOpRequest) (*s4wave_world.ApplyWorldOpResponse, error) {
-	data, err := (&s4wave_world.ApplyWorldOpResponse{Seqno: 7, ErrorCode: s.code}).MarshalVT()
+	data, err := (&s4wave_world.ApplyWorldOpResponse{
+		Seqno:        7,
+		ErrorCode:    s.code,
+		ErrorMessage: s.errorMessage,
+		ErrorCodes:   s.errorCodes,
+	}).MarshalVT()
 	if err != nil {
 		return nil, err
 	}
@@ -31,11 +40,18 @@ func (s *worldOpReplyService) ApplyWorldOp(context.Context, *s4wave_world.ApplyW
 // objectOpReplyService answers ApplyObjectOp as worldOpReplyService does.
 type objectOpReplyService struct {
 	s4wave_world.SRPCObjectStateResourceServiceClient
-	code s4wave_world.WorldErrorCode
+	code         s4wave_world.WorldErrorCode
+	errorMessage string
+	errorCodes   []srpc.ErrorCode
 }
 
 func (s *objectOpReplyService) ApplyObjectOp(context.Context, *s4wave_world.ApplyObjectOpRequest) (*s4wave_world.ApplyObjectOpResponse, error) {
-	data, err := (&s4wave_world.ApplyObjectOpResponse{Rev: 7, ErrorCode: s.code}).MarshalVT()
+	data, err := (&s4wave_world.ApplyObjectOpResponse{
+		Rev:          7,
+		ErrorCode:    s.code,
+		ErrorMessage: s.errorMessage,
+		ErrorCodes:   s.errorCodes,
+	}).MarshalVT()
 	if err != nil {
 		return nil, err
 	}
@@ -85,29 +101,25 @@ func TestApplyOpErrorCodes(t *testing.T) {
 			var e *world.PluginExecutableMissingError
 			return errors.As(err, &e)
 		},
-		s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED: func(err error) bool {
-			return errors.Is(err, world.ErrSuperseded)
-		},
 		s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_STALE_GENERATION: func(err error) bool {
 			return errors.Is(err, coord.ErrStaleGeneration)
 		},
 		s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_ROOT_NOT_HELD: func(err error) bool {
 			return errors.Is(err, block.ErrRootNotHeld)
 		},
-		s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS: func(err error) bool {
-			return errors.Is(err, sobject.ErrReplayWaits)
-		},
-		s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN: func(err error) bool {
-			return errors.Is(err, world.ErrDurabilityUnknown)
-		},
 	}
 
 	// A code past the enum stands for one a newer server defines.
-	unknown := s4wave_world.WorldErrorCode(len(s4wave_world.WorldErrorCode_name))
-	codes := []s4wave_world.WorldErrorCode{unknown}
+	var maxCode int32
+	codes := make([]s4wave_world.WorldErrorCode, 0, len(s4wave_world.WorldErrorCode_name)+1)
 	for value := range s4wave_world.WorldErrorCode_name {
+		if value > maxCode {
+			maxCode = value
+		}
 		codes = append(codes, s4wave_world.WorldErrorCode(value))
 	}
+	unknown := s4wave_world.WorldErrorCode(maxCode + 1)
+	codes = append(codes, unknown)
 	want[unknown] = func(err error) bool {
 		var e *s4wave_world.UnknownErrorCodeError
 		return errors.As(err, &e) && e.Code == unknown
@@ -135,5 +147,42 @@ func TestApplyOpErrorCodes(t *testing.T) {
 		if code == s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED && (seqno != 7 || rev != 7) {
 			t.Fatalf("success seqno, rev = %d, %d, want 7, 7", seqno, rev)
 		}
+	}
+}
+
+// TestApplyOpErrorCodesSentinelIdentity verifies that starpc error_codes on
+// operation replies preserve errors.Is identity and wrapped custom text.
+func TestApplyOpErrorCodesSentinelIdentity(t *testing.T) {
+	// Check each folded World sentinel with custom wrapped text.
+	cases := []struct {
+		name     string
+		sentinel error
+		wrapped  error
+	}{
+		{"replay waits", sobject.ErrReplayWaits, fmt.Errorf("replay blocked at seqno 9: %w", sobject.ErrReplayWaits)},
+		{"durability unknown", world.ErrDurabilityUnknown, fmt.Errorf("sync dropped mid-flush: %w", world.ErrDurabilityUnknown)},
+		{"superseded", world.ErrSuperseded, fmt.Errorf("head moved to seqno 42: %w", world.ErrSuperseded)},
+	}
+	ctx := context.Background()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			codes := srpc.ErrorCodesOf(tc.wrapped)
+			if len(codes) == 0 {
+				t.Fatalf("no starpc error codes for %v", tc.wrapped)
+			}
+			ws := &SDKWorldState{service: &worldOpReplyService{errorMessage: tc.wrapped.Error(), errorCodes: codes}}
+			obj := &SDKObjectState{service: &objectOpReplyService{errorMessage: tc.wrapped.Error(), errorCodes: codes}}
+
+			_, _, wsErr := ws.ApplyWorldOp(ctx, emptyOp{}, "")
+			_, _, objErr := obj.ApplyObjectOp(ctx, emptyOp{}, "")
+			for _, err := range []error{wsErr, objErr} {
+				if !errors.Is(err, tc.sentinel) {
+					t.Fatalf("error = %v, want errors.Is(%v)", err, tc.sentinel)
+				}
+				if err.Error() != tc.wrapped.Error() {
+					t.Fatalf("error text = %q, want %q", err.Error(), tc.wrapped.Error())
+				}
+			}
+		})
 	}
 }

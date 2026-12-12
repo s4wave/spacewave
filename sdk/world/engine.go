@@ -73,7 +73,7 @@ func (e *Engine) NewTransaction(ctx context.Context, write bool) (*Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := ErrorFromCode(resp.GetErrorCode()); err != nil {
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
 		return nil, err
 	}
 

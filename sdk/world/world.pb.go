@@ -14,6 +14,7 @@ import (
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	timestamppb "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
+	srpc "github.com/aperturerobotics/starpc/srpc"
 	sobject "github.com/s4wave/spacewave/core/sobject"
 	block "github.com/s4wave/spacewave/db/block"
 	quad "github.com/s4wave/spacewave/db/block/quad"
@@ -139,10 +140,6 @@ const (
 	// runs. It is final on this device: sending the operation again here meets
 	// it again. The operation was never sent to apply, so nothing was written.
 	WorldErrorCode_WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING WorldErrorCode = 6
-	// WORLD_ERROR_CODE_SUPERSEDED indicates that another writer advanced the
-	// World before the transaction published, so nothing was committed. The
-	// caller may retry from a new transaction.
-	WorldErrorCode_WORLD_ERROR_CODE_SUPERSEDED WorldErrorCode = 7
 	// WORLD_ERROR_CODE_STALE_GENERATION indicates that the transaction would
 	// have published from an older coordinator generation than the current one,
 	// so nothing was committed. It is a superseded commit: the caller may retry
@@ -152,36 +149,20 @@ const (
 	// references a block the Volume does not hold, so the Volume refused the
 	// root and nothing was committed.
 	WorldErrorCode_WORLD_ERROR_CODE_ROOT_NOT_HELD WorldErrorCode = 9
-	// WORLD_ERROR_CODE_REPLAY_WAITS indicates that the World takes no writes
-	// because its replay is not caught up: it is opening, or waits at an
-	// operation, such as for a handler this device lacks or the approval of a
-	// plugin. Nothing was written. Reads go on. The Space's health shows the
-	// replay state in SharedObjectHealth.replay. The caller may write again
-	// once it is caught_up.
-	WorldErrorCode_WORLD_ERROR_CODE_REPLAY_WAITS WorldErrorCode = 10
-	// WORLD_ERROR_CODE_DURABILITY_UNKNOWN indicates that the World may or may
-	// not hold the write: its outcome is unknown, so it is not a refusal. The
-	// caller must not send the same write again as if nothing was written. The
-	// caller reads the World to learn the outcome. A client that does not
-	// decode this code gets the bare durability unknown text as the call's error.
-	WorldErrorCode_WORLD_ERROR_CODE_DURABILITY_UNKNOWN WorldErrorCode = 11
 )
 
 // Enum value maps for WorldErrorCode.
 var (
 	WorldErrorCode_name = map[int32]string{
-		0:  "WORLD_ERROR_CODE_UNSPECIFIED",
-		1:  "WORLD_ERROR_CODE_UNHANDLED_OP",
-		2:  "WORLD_ERROR_CODE_TYPED_OBJECT_GRANT_RETIRED",
-		3:  "WORLD_ERROR_CODE_OBJECT_NOT_FOUND",
-		4:  "WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT",
-		5:  "WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE",
-		6:  "WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING",
-		7:  "WORLD_ERROR_CODE_SUPERSEDED",
-		8:  "WORLD_ERROR_CODE_STALE_GENERATION",
-		9:  "WORLD_ERROR_CODE_ROOT_NOT_HELD",
-		10: "WORLD_ERROR_CODE_REPLAY_WAITS",
-		11: "WORLD_ERROR_CODE_DURABILITY_UNKNOWN",
+		0: "WORLD_ERROR_CODE_UNSPECIFIED",
+		1: "WORLD_ERROR_CODE_UNHANDLED_OP",
+		2: "WORLD_ERROR_CODE_TYPED_OBJECT_GRANT_RETIRED",
+		3: "WORLD_ERROR_CODE_OBJECT_NOT_FOUND",
+		4: "WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT",
+		5: "WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE",
+		6: "WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING",
+		8: "WORLD_ERROR_CODE_STALE_GENERATION",
+		9: "WORLD_ERROR_CODE_ROOT_NOT_HELD",
 	}
 	WorldErrorCode_value = map[string]int32{
 		"WORLD_ERROR_CODE_UNSPECIFIED":                0,
@@ -191,11 +172,8 @@ var (
 		"WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT":          4,
 		"WORLD_ERROR_CODE_PLUGIN_UNAVAILABLE":         5,
 		"WORLD_ERROR_CODE_PLUGIN_EXECUTABLE_MISSING":  6,
-		"WORLD_ERROR_CODE_SUPERSEDED":                 7,
 		"WORLD_ERROR_CODE_STALE_GENERATION":           8,
 		"WORLD_ERROR_CODE_ROOT_NOT_HELD":              9,
-		"WORLD_ERROR_CODE_REPLAY_WAITS":               10,
-		"WORLD_ERROR_CODE_DURABILITY_UNKNOWN":         11,
 	}
 )
 
@@ -649,9 +627,11 @@ type NewTransactionResponse struct {
 	ResourceId uint32 `protobuf:"varint,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
 	// ReadOnly indicates whether the transaction is read-only.
 	ReadOnly bool `protobuf:"varint,2,opt,name=read_only,json=readOnly,proto3" json:"readOnly,omitempty"`
-	// ErrorCode identifies a built-in World refusal to open a write
-	// transaction, such as REPLAY_WAITS. No transaction was opened.
-	ErrorCode WorldErrorCode `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. No transaction was opened.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *NewTransactionResponse) Reset() {
@@ -674,11 +654,18 @@ func (x *NewTransactionResponse) GetReadOnly() bool {
 	return false
 }
 
-func (x *NewTransactionResponse) GetErrorCode() WorldErrorCode {
+func (x *NewTransactionResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *NewTransactionResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // GetSeqnoRequest is the request type for GetSeqno.
@@ -1204,11 +1191,16 @@ func (x *CommitRequest) GetKnownErrorCode() WorldErrorCode {
 // response.
 type CommitResponse struct {
 	unknownFields []byte
-	// ErrorCode is the typed refusal or DURABILITY_UNKNOWN, or UNSPECIFIED when
+	// ErrorCode is a typed refusal without a starpc error code (STALE_GENERATION
+	// or ROOT_NOT_HELD), or UNSPECIFIED when error_codes carries the identity or
 	// the commit published.
 	ErrorCode WorldErrorCode `protobuf:"varint,1,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
-	// ErrorMessage is the server's full error text for a non-zero error_code.
+	// ErrorMessage is the server's full error text for a non-zero error_code or
+	// non-empty error_codes.
 	ErrorMessage string `protobuf:"bytes,2,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *CommitResponse) Reset() {
@@ -1229,6 +1221,13 @@ func (x *CommitResponse) GetErrorMessage() string {
 		return x.ErrorMessage
 	}
 	return ""
+}
+
+func (x *CommitResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // DiscardRequest is the request type for Discard.
@@ -1363,9 +1362,11 @@ type CreateObjectResponse struct {
 	ResourceId uint32 `protobuf:"varint,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
 	// ObjectKey is the unique identifier of the created object.
 	ObjectKey string `protobuf:"bytes,2,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *CreateObjectResponse) Reset() {
@@ -1388,11 +1389,18 @@ func (x *CreateObjectResponse) GetObjectKey() string {
 	return ""
 }
 
-func (x *CreateObjectResponse) GetErrorCode() WorldErrorCode {
+func (x *CreateObjectResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *CreateObjectResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // GetObjectRequest is the request type for GetObject.
@@ -1510,9 +1518,11 @@ type RenameObjectResponse struct {
 	ResourceId uint32 `protobuf:"varint,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
 	// ObjectKey is the unique identifier of the renamed object.
 	ObjectKey string `protobuf:"bytes,2,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,5,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *RenameObjectResponse) Reset() {
@@ -1535,11 +1545,18 @@ func (x *RenameObjectResponse) GetObjectKey() string {
 	return ""
 }
 
-func (x *RenameObjectResponse) GetErrorCode() WorldErrorCode {
+func (x *RenameObjectResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *RenameObjectResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // DeleteObjectRequest is the request type for DeleteObject.
@@ -1579,9 +1596,11 @@ type DeleteObjectResponse struct {
 	unknownFields []byte
 	// Deleted indicates whether the object was found and successfully deleted.
 	Deleted bool `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *DeleteObjectResponse) Reset() {
@@ -1597,11 +1616,18 @@ func (x *DeleteObjectResponse) GetDeleted() bool {
 	return false
 }
 
-func (x *DeleteObjectResponse) GetErrorCode() WorldErrorCode {
+func (x *DeleteObjectResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *DeleteObjectResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // IterateObjectsRequest is the request type for IterateObjects.
@@ -1784,9 +1810,11 @@ func (x *SetGraphQuadRequest) GetKnownErrorCode() WorldErrorCode {
 // SetGraphQuadResponse is the response type for SetGraphQuad.
 type SetGraphQuadResponse struct {
 	unknownFields []byte
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,1,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,2,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *SetGraphQuadResponse) Reset() {
@@ -1795,11 +1823,18 @@ func (x *SetGraphQuadResponse) Reset() {
 
 func (*SetGraphQuadResponse) ProtoMessage() {}
 
-func (x *SetGraphQuadResponse) GetErrorCode() WorldErrorCode {
+func (x *SetGraphQuadResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *SetGraphQuadResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // DeleteGraphQuadRequest is the request type for DeleteGraphQuad.
@@ -1837,9 +1872,11 @@ func (x *DeleteGraphQuadRequest) GetKnownErrorCode() WorldErrorCode {
 // DeleteGraphQuadResponse is the response type for DeleteGraphQuad.
 type DeleteGraphQuadResponse struct {
 	unknownFields []byte
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,1,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,2,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *DeleteGraphQuadResponse) Reset() {
@@ -1848,11 +1885,18 @@ func (x *DeleteGraphQuadResponse) Reset() {
 
 func (*DeleteGraphQuadResponse) ProtoMessage() {}
 
-func (x *DeleteGraphQuadResponse) GetErrorCode() WorldErrorCode {
+func (x *DeleteGraphQuadResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *DeleteGraphQuadResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // LookupGraphQuadsRequest is the request type for LookupGraphQuads.
@@ -3046,9 +3090,11 @@ func (x *DeleteGraphObjectRequest) GetKnownErrorCode() WorldErrorCode {
 // DeleteGraphObjectResponse is the response type for DeleteGraphObject.
 type DeleteGraphObjectResponse struct {
 	unknownFields []byte
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,1,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,2,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *DeleteGraphObjectResponse) Reset() {
@@ -3057,11 +3103,18 @@ func (x *DeleteGraphObjectResponse) Reset() {
 
 func (*DeleteGraphObjectResponse) ProtoMessage() {}
 
-func (x *DeleteGraphObjectResponse) GetErrorCode() WorldErrorCode {
+func (x *DeleteGraphObjectResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *DeleteGraphObjectResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // ApplyWorldOpRequest is the request type for ApplyWorldOp.
@@ -3127,6 +3180,11 @@ type ApplyWorldOpResponse struct {
 	RejectionCode string `protobuf:"bytes,4,opt,name=rejection_code,json=rejectionCode,proto3" json:"rejectionCode,omitempty"`
 	// RejectionMessage is the safe explanation of a rejected operation.
 	RejectionMessage string `protobuf:"bytes,5,opt,name=rejection_message,json=rejectionMessage,proto3" json:"rejectionMessage,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,7,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *ApplyWorldOpResponse) Reset() {
@@ -3168,6 +3226,20 @@ func (x *ApplyWorldOpResponse) GetRejectionMessage() string {
 		return x.RejectionMessage
 	}
 	return ""
+}
+
+func (x *ApplyWorldOpResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *ApplyWorldOpResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // WorldMutation is one write in an ExecuteWorldBatch list.
@@ -3597,6 +3669,11 @@ type ExecuteWorldBatchResponse struct {
 	// order: set_root_ref, apply_object_op and increment_rev fill rev, and the
 	// other kinds leave it zero. A refused batch carries no results.
 	Results []*WorldMutationResult `protobuf:"bytes,6,rep,name=results,proto3" json:"results,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,8,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *ExecuteWorldBatchResponse) Reset() {
@@ -3643,6 +3720,20 @@ func (x *ExecuteWorldBatchResponse) GetRejectionMessage() string {
 func (x *ExecuteWorldBatchResponse) GetResults() []*WorldMutationResult {
 	if x != nil {
 		return x.Results
+	}
+	return nil
+}
+
+func (x *ExecuteWorldBatchResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *ExecuteWorldBatchResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
 	}
 	return nil
 }
@@ -4103,9 +4194,11 @@ type SetRootRefResponse struct {
 	unknownFields []byte
 	// Rev is the revision number after the update.
 	Rev uint64 `protobuf:"varint,1,opt,name=rev,proto3" json:"rev,omitempty"`
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *SetRootRefResponse) Reset() {
@@ -4121,11 +4214,18 @@ func (x *SetRootRefResponse) GetRev() uint64 {
 	return 0
 }
 
-func (x *SetRootRefResponse) GetErrorCode() WorldErrorCode {
+func (x *SetRootRefResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *SetRootRefResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // ApplyObjectOpRequest is the request type for ApplyObjectOp.
@@ -4191,6 +4291,11 @@ type ApplyObjectOpResponse struct {
 	RejectionCode string `protobuf:"bytes,4,opt,name=rejection_code,json=rejectionCode,proto3" json:"rejectionCode,omitempty"`
 	// RejectionMessage is the safe explanation of a rejected operation.
 	RejectionMessage string `protobuf:"bytes,5,opt,name=rejection_message,json=rejectionMessage,proto3" json:"rejectionMessage,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,7,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *ApplyObjectOpResponse) Reset() {
@@ -4234,6 +4339,20 @@ func (x *ApplyObjectOpResponse) GetRejectionMessage() string {
 	return ""
 }
 
+func (x *ApplyObjectOpResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *ApplyObjectOpResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
+}
+
 // IncrementRevRequest is the request type for IncrementRev.
 type IncrementRevRequest struct {
 	unknownFields []byte
@@ -4262,9 +4381,11 @@ type IncrementRevResponse struct {
 	unknownFields []byte
 	// Rev is the revision number after the increment.
 	Rev uint64 `protobuf:"varint,1,opt,name=rev,proto3" json:"rev,omitempty"`
-	// ErrorCode identifies a built-in World refusal, such as REPLAY_WAITS.
-	// Nothing was written.
-	ErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,3,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,4,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
 }
 
 func (x *IncrementRevResponse) Reset() {
@@ -4280,11 +4401,18 @@ func (x *IncrementRevResponse) GetRev() uint64 {
 	return 0
 }
 
-func (x *IncrementRevResponse) GetErrorCode() WorldErrorCode {
+func (x *IncrementRevResponse) GetErrorMessage() string {
 	if x != nil {
-		return x.ErrorCode
+		return x.ErrorMessage
 	}
-	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+	return ""
+}
+
+func (x *IncrementRevResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
 }
 
 // WaitRevRequest is the request type for WaitRev.
@@ -5126,7 +5254,8 @@ func (m *NewTransactionResponse) CloneVT() *NewTransactionResponse {
 	r := new(NewTransactionResponse)
 	r.ResourceId = m.ResourceId
 	r.ReadOnly = m.ReadOnly
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5472,6 +5601,7 @@ func (m *CommitResponse) CloneVT() *CommitResponse {
 	r := new(CommitResponse)
 	r.ErrorCode = m.ErrorCode
 	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5599,7 +5729,8 @@ func (m *CreateObjectResponse) CloneVT() *CreateObjectResponse {
 	r := new(CreateObjectResponse)
 	r.ResourceId = m.ResourceId
 	r.ObjectKey = m.ObjectKey
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5670,7 +5801,8 @@ func (m *RenameObjectResponse) CloneVT() *RenameObjectResponse {
 	r := new(RenameObjectResponse)
 	r.ResourceId = m.ResourceId
 	r.ObjectKey = m.ObjectKey
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5704,7 +5836,8 @@ func (m *DeleteObjectResponse) CloneVT() *DeleteObjectResponse {
 	}
 	r := new(DeleteObjectResponse)
 	r.Deleted = m.Deleted
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5807,7 +5940,8 @@ func (m *SetGraphQuadResponse) CloneVT() *SetGraphQuadResponse {
 		return (*SetGraphQuadResponse)(nil)
 	}
 	r := new(SetGraphQuadResponse)
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -5840,7 +5974,8 @@ func (m *DeleteGraphQuadResponse) CloneVT() *DeleteGraphQuadResponse {
 		return (*DeleteGraphQuadResponse)(nil)
 	}
 	r := new(DeleteGraphQuadResponse)
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -6421,7 +6556,8 @@ func (m *DeleteGraphObjectResponse) CloneVT() *DeleteGraphObjectResponse {
 		return (*DeleteGraphObjectResponse)(nil)
 	}
 	r := new(DeleteGraphObjectResponse)
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -6461,6 +6597,8 @@ func (m *ApplyWorldOpResponse) CloneVT() *ApplyWorldOpResponse {
 	r.ErrorCode = m.ErrorCode
 	r.RejectionCode = m.RejectionCode
 	r.RejectionMessage = m.RejectionMessage
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -6764,7 +6902,9 @@ func (m *ExecuteWorldBatchResponse) CloneVT() *ExecuteWorldBatchResponse {
 	r.ErrorCode = m.ErrorCode
 	r.RejectionCode = m.RejectionCode
 	r.RejectionMessage = m.RejectionMessage
+	r.ErrorMessage = m.ErrorMessage
 	r.Results = protobuf_go_lite.CloneVTSlice(m.Results)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7189,7 +7329,8 @@ func (m *SetRootRefResponse) CloneVT() *SetRootRefResponse {
 	}
 	r := new(SetRootRefResponse)
 	r.Rev = m.Rev
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7229,6 +7370,8 @@ func (m *ApplyObjectOpResponse) CloneVT() *ApplyObjectOpResponse {
 	r.ErrorCode = m.ErrorCode
 	r.RejectionCode = m.RejectionCode
 	r.RejectionMessage = m.RejectionMessage
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7261,7 +7404,8 @@ func (m *IncrementRevResponse) CloneVT() *IncrementRevResponse {
 	}
 	r := new(IncrementRevResponse)
 	r.Rev = m.Rev
-	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7900,7 +8044,10 @@ func (this *NewTransactionResponse) EqualVT(that *NewTransactionResponse) bool {
 	if this.ReadOnly != that.ReadOnly {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -8359,6 +8506,9 @@ func (this *CommitResponse) EqualVT(that *CommitResponse) bool {
 	if this.ErrorMessage != that.ErrorMessage {
 		return false
 	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -8516,7 +8666,10 @@ func (this *CreateObjectResponse) EqualVT(that *CreateObjectResponse) bool {
 	if this.ObjectKey != that.ObjectKey {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -8617,7 +8770,10 @@ func (this *RenameObjectResponse) EqualVT(that *RenameObjectResponse) bool {
 	if this.ObjectKey != that.ObjectKey {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -8663,7 +8819,10 @@ func (this *DeleteObjectResponse) EqualVT(that *DeleteObjectResponse) bool {
 	if this.Deleted != that.Deleted {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -8804,7 +8963,10 @@ func (this *SetGraphQuadResponse) EqualVT(that *SetGraphQuadResponse) bool {
 	} else if this == nil || that == nil {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -8847,7 +9009,10 @@ func (this *DeleteGraphQuadResponse) EqualVT(that *DeleteGraphQuadResponse) bool
 	} else if this == nil || that == nil {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9666,7 +9831,10 @@ func (this *DeleteGraphObjectResponse) EqualVT(that *DeleteGraphObjectResponse) 
 	} else if this == nil || that == nil {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9728,6 +9896,12 @@ func (this *ApplyWorldOpResponse) EqualVT(that *ApplyWorldOpResponse) bool {
 		return false
 	}
 	if this.RejectionMessage != that.RejectionMessage {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -10146,6 +10320,12 @@ func (this *ExecuteWorldBatchResponse) EqualVT(that *ExecuteWorldBatchResponse) 
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Results, that.Results, func() *WorldMutationResult { return &WorldMutationResult{} }) {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -10667,7 +10847,10 @@ func (this *SetRootRefResponse) EqualVT(that *SetRootRefResponse) bool {
 	if this.Rev != that.Rev {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -10731,6 +10914,12 @@ func (this *ApplyObjectOpResponse) EqualVT(that *ApplyObjectOpResponse) bool {
 	if this.RejectionMessage != that.RejectionMessage {
 		return false
 	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -10771,7 +10960,10 @@ func (this *IncrementRevResponse) EqualVT(that *IncrementRevResponse) bool {
 	if this.Rev != that.Rev {
 		return false
 	}
-	if this.ErrorCode != that.ErrorCode {
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -12095,10 +12287,21 @@ func (x *NewTransactionResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("readOnly")
 		s.WriteBool(x.ReadOnly)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -12123,9 +12326,20 @@ func (x *NewTransactionResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "read_only", "readOnly":
 			s.AddField("read_only")
 			x.ReadOnly = s.ReadBool()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -13086,6 +13300,17 @@ func (x *CommitResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("errorMessage")
 		s.WriteString(x.ErrorMessage)
 	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -13109,6 +13334,17 @@ func (x *CommitResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "error_message", "errorMessage":
 			s.AddField("error_message")
 			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -13402,10 +13638,21 @@ func (x *CreateObjectResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("objectKey")
 		s.WriteString(x.ObjectKey)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -13430,9 +13677,20 @@ func (x *CreateObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "object_key", "objectKey":
 			s.AddField("object_key")
 			x.ObjectKey = s.ReadString()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -13626,10 +13884,21 @@ func (x *RenameObjectResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("objectKey")
 		s.WriteString(x.ObjectKey)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -13654,9 +13923,20 @@ func (x *RenameObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "object_key", "objectKey":
 			s.AddField("object_key")
 			x.ObjectKey = s.ReadString()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -13729,10 +14009,21 @@ func (x *DeleteObjectResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("deleted")
 		s.WriteBool(x.Deleted)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -13754,9 +14045,20 @@ func (x *DeleteObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "deleted":
 			s.AddField("deleted")
 			x.Deleted = s.ReadBool()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -14069,10 +14371,21 @@ func (x *SetGraphQuadResponse) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -14091,9 +14404,20 @@ func (x *SetGraphQuadResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		switch key {
 		default:
 			s.Skip() // ignore unknown field
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -14165,10 +14489,21 @@ func (x *DeleteGraphQuadResponse) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -14187,9 +14522,20 @@ func (x *DeleteGraphQuadResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		switch key {
 		default:
 			s.Skip() // ignore unknown field
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -16325,10 +16671,21 @@ func (x *DeleteGraphObjectResponse) MarshalProtoJSON(s *json.MarshalState) {
 	}
 	s.WriteObjectStart()
 	var wroteField bool
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -16347,9 +16704,20 @@ func (x *DeleteGraphObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		switch key {
 		default:
 			s.Skip() // ignore unknown field
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -16458,6 +16826,22 @@ func (x *ApplyWorldOpResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rejectionMessage")
 		s.WriteString(x.RejectionMessage)
 	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -16490,6 +16874,20 @@ func (x *ApplyWorldOpResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "rejection_message", "rejectionMessage":
 			s.AddField("rejection_message")
 			x.RejectionMessage = s.ReadString()
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -17066,6 +17464,22 @@ func (x *ExecuteWorldBatchResponse) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -17115,6 +17529,20 @@ func (x *ExecuteWorldBatchResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 					return
 				}
 				x.Results = append(x.Results, v)
+			})
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
 			})
 		}
 	})
@@ -18102,10 +18530,21 @@ func (x *SetRootRefResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rev")
 		s.WriteUint64(x.Rev)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -18127,9 +18566,20 @@ func (x *SetRootRefResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "rev":
 			s.AddField("rev")
 			x.Rev = s.ReadUint64()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -18238,6 +18688,22 @@ func (x *ApplyObjectOpResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rejectionMessage")
 		s.WriteString(x.RejectionMessage)
 	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -18270,6 +18736,20 @@ func (x *ApplyObjectOpResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "rejection_message", "rejectionMessage":
 			s.AddField("rejection_message")
 			x.RejectionMessage = s.ReadString()
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -18334,10 +18814,21 @@ func (x *IncrementRevResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rev")
 		s.WriteUint64(x.Rev)
 	}
-	if x.ErrorCode != 0 || s.HasField("errorCode") {
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
 		s.WriteMoreIf(&wroteField)
-		s.WriteObjectField("errorCode")
-		x.ErrorCode.MarshalProtoJSON(s)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -18359,9 +18850,20 @@ func (x *IncrementRevResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "rev":
 			s.AddField("rev")
 			x.Rev = s.ReadUint64()
-		case "error_code", "errorCode":
-			s.AddField("error_code")
-			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
 		}
 	})
 }
@@ -19997,10 +20499,15 @@ func (m *NewTransactionResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x2a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
 	}
 	if m.ReadOnly {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReadOnly)
@@ -20849,6 +21356,11 @@ func (m *CommitResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x1a
+	}
 	if len(m.ErrorMessage) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
 		i--
@@ -21145,10 +21657,15 @@ func (m *CreateObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x2a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
 	}
 	if len(m.ObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
@@ -21328,10 +21845,15 @@ func (m *RenameObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x18
+		dAtA[i] = 0x2a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
 	}
 	if len(m.ObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
@@ -21417,10 +21939,15 @@ func (m *DeleteObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x22
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x1a
 	}
 	if m.Deleted {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Deleted)
@@ -21693,10 +22220,15 @@ func (m *SetGraphQuadResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x8
+		dAtA[i] = 0x1a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x12
 	}
 	return len(dAtA) - i, nil
 }
@@ -21777,10 +22309,15 @@ func (m *DeleteGraphQuadResponse) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x8
+		dAtA[i] = 0x1a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x12
 	}
 	return len(dAtA) - i, nil
 }
@@ -23408,10 +23945,15 @@ func (m *DeleteGraphObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x8
+		dAtA[i] = 0x1a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x12
 	}
 	return len(dAtA) - i, nil
 }
@@ -23496,6 +24038,16 @@ func (m *ApplyWorldOpResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x32
 	}
 	if len(m.RejectionMessage) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.RejectionMessage)
@@ -24155,6 +24707,16 @@ func (m *ExecuteWorldBatchResponse) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x3a
 	}
 	if len(m.Results) > 0 {
 		for iNdEx := len(m.Results) - 1; iNdEx >= 0; iNdEx-- {
@@ -25152,10 +25714,15 @@ func (m *SetRootRefResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x22
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x1a
 	}
 	if m.Rev != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Rev))
@@ -25245,6 +25812,16 @@ func (m *ApplyObjectOpResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x32
 	}
 	if len(m.RejectionMessage) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.RejectionMessage)
@@ -25340,10 +25917,15 @@ func (m *IncrementRevResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
-	if m.ErrorCode != 0 {
-		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
 		i--
-		dAtA[i] = 0x10
+		dAtA[i] = 0x22
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x1a
 	}
 	if m.Rev != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Rev))
@@ -26289,7 +26871,8 @@ func (m *NewTransactionResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.ReadOnly)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26557,6 +27140,7 @@ func (m *CommitResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26647,7 +27231,8 @@ func (m *CreateObjectResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26698,7 +27283,8 @@ func (m *RenameObjectResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26722,7 +27308,8 @@ func (m *DeleteObjectResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Deleted)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26801,7 +27388,8 @@ func (m *SetGraphQuadResponse) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -26827,7 +27415,8 @@ func (m *DeleteGraphQuadResponse) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27300,7 +27889,8 @@ func (m *DeleteGraphObjectResponse) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27330,6 +27920,8 @@ func (m *ApplyWorldOpResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RejectionCode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RejectionMessage)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27623,6 +28215,8 @@ func (m *ExecuteWorldBatchResponse) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27926,7 +28520,8 @@ func (m *SetRootRefResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Rev)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27956,6 +28551,8 @@ func (m *ApplyObjectOpResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RejectionCode)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RejectionMessage)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -27978,7 +28575,8 @@ func (m *IncrementRevResponse) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Rev)
-	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -28526,9 +29124,17 @@ func (x *NewTransactionResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "read_only")
 		protobuf_go_lite.TextWriteBool(&sb, x.ReadOnly)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -28945,6 +29551,14 @@ func (x *CommitResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
 		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
 	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -29077,9 +29691,17 @@ func (x *CreateObjectResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -29173,9 +29795,17 @@ func (x *RenameObjectResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -29215,9 +29845,17 @@ func (x *DeleteObjectResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "deleted")
 		protobuf_go_lite.TextWriteBool(&sb, x.Deleted)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -29357,9 +29995,17 @@ func (x *SetGraphQuadResponse) MarshalProtoText() string {
 	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SetGraphQuadResponse")
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -29395,9 +30041,17 @@ func (x *DeleteGraphQuadResponse) MarshalProtoText() string {
 	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeleteGraphQuadResponse")
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -30324,9 +30978,17 @@ func (x *DeleteGraphObjectResponse) MarshalProtoText() string {
 	}
 	var sb protobuf_go_lite.TextBuilder
 	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeleteGraphObjectResponse")
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -30389,6 +31051,18 @@ func (x *ApplyWorldOpResponse) MarshalProtoText() string {
 	if x.RejectionMessage != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rejection_message")
 		protobuf_go_lite.TextWriteString(&sb, x.RejectionMessage)
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -30667,6 +31341,18 @@ func (x *ExecuteWorldBatchResponse) MarshalProtoText() string {
 			} else {
 				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
 			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
@@ -31093,9 +31779,17 @@ func (x *SetRootRefResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rev")
 		protobuf_go_lite.TextWriteUint(&sb, x.Rev)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -31159,6 +31853,18 @@ func (x *ApplyObjectOpResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rejection_message")
 		protobuf_go_lite.TextWriteString(&sb, x.RejectionMessage)
 	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -31193,9 +31899,17 @@ func (x *IncrementRevResponse) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rev")
 		protobuf_go_lite.TextWriteUint(&sb, x.Rev)
 	}
-	if x.ErrorCode != 0 {
-		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
-		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.ErrorCode))
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -32594,16 +33308,49 @@ func (m *NewTransactionResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ReadOnly = bool(v)
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -33761,6 +34508,40 @@ func (m *CommitResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ErrorMessage = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -34179,16 +34960,49 @@ func (m *CreateObjectResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ObjectKey = v
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -34461,16 +35275,49 @@ func (m *RenameObjectResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ObjectKey = v
-		case 3:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 5:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -34589,16 +35436,49 @@ func (m *DeleteObjectResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Deleted = bool(v)
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -34985,16 +35865,49 @@ func (m *SetGraphQuadResponse) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: SetGraphQuadResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -35108,16 +36021,49 @@ func (m *DeleteGraphQuadResponse) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: DeleteGraphQuadResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -37441,16 +38387,49 @@ func (m *DeleteGraphObjectResponse) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: DeleteGraphObjectResponse: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
-		case 1:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 3:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -37627,6 +38606,50 @@ func (m *ApplyWorldOpResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RejectionMessage = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		case 7:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -38399,6 +39422,50 @@ func (m *ExecuteWorldBatchResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		case 8:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -39707,16 +40774,49 @@ func (m *SetRootRefResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex
@@ -39893,6 +40993,50 @@ func (m *ApplyObjectOpResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RejectionMessage = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		case 7:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -39999,16 +41143,49 @@ func (m *IncrementRevResponse) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
-		case 2:
-			if wireType != 0 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
 			}
-			m.ErrorCode = 0
-			var _v uint64
-			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
-			m.ErrorCode = WorldErrorCode(_v)
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+			m.ErrorMessage = v
+		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
 			}
 		default:
 			iNdEx = preIndex

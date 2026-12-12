@@ -15,6 +15,7 @@ import {
 } from './errors.js'
 import { ObjectState } from './object-state.js'
 import { WorldStateResource } from './world-state.js'
+import { ErrorCode as RpcErrorCode } from '../../net/rpc/errcode/errcode.pb.js'
 import { WorldErrorCode } from './world.pb.js'
 
 // errorFor is the error each code an operation reply carries throws. The
@@ -30,11 +31,8 @@ const errorFor: Record<
   [WorldErrorCode.PLUGIN_OP_TIMEOUT]: PluginOpTimeoutError,
   [WorldErrorCode.PLUGIN_UNAVAILABLE]: PluginUnavailableError,
   [WorldErrorCode.PLUGIN_EXECUTABLE_MISSING]: PluginExecutableMissingError,
-  [WorldErrorCode.SUPERSEDED]: WorldCommitError,
   [WorldErrorCode.STALE_GENERATION]: WorldCommitError,
   [WorldErrorCode.ROOT_NOT_HELD]: WorldCommitError,
-  [WorldErrorCode.REPLAY_WAITS]: ReplayWaitError,
-  [WorldErrorCode.DURABILITY_UNKNOWN]: DurabilityUnknownError,
 }
 
 // replyWith returns a World state and an object state whose services answer
@@ -186,7 +184,7 @@ describe('throwCommitError', () => {
     let caught: unknown
     try {
       throwCommitError({
-        errorCode: WorldErrorCode.DURABILITY_UNKNOWN,
+        errorCodes: [RpcErrorCode.WORLD_DURABILITY_UNKNOWN],
         errorMessage:
           'world candidate superseded: world commit durability unknown',
       })
@@ -204,7 +202,7 @@ describe('throwCommitError', () => {
     let caught: unknown
     try {
       throwCommitError({
-        errorCode: WorldErrorCode.SUPERSEDED,
+        errorCodes: [RpcErrorCode.WORLD_SUPERSEDED],
         errorMessage: 'head moved to seqno 3: world candidate superseded',
       })
     } catch (err) {
@@ -212,7 +210,6 @@ describe('throwCommitError', () => {
     }
     expect(caught).toBeInstanceOf(WorldCommitError)
     expect(caught).toMatchObject({
-      code: WorldErrorCode.SUPERSEDED,
       superseded: true,
       message: 'head moved to seqno 3: world candidate superseded',
     })
@@ -234,6 +231,15 @@ describe('throwCommitError', () => {
       superseded: true,
       message: 'base root is stale: coord: stale generation',
     })
+  })
+
+  it('restores a replay wait from error_codes', () => {
+    expect(() =>
+      throwOperationError({
+        errorCodes: [RpcErrorCode.SOBJECT_REPLAY_WAITS],
+        errorMessage: 'replay waiting: sobject replay waits',
+      }),
+    ).toThrow(ReplayWaitError)
   })
 
   it('restores a not-held refusal as not superseded', () => {

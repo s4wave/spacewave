@@ -1,6 +1,7 @@
 import { Engine } from '../world/engine.js'
 import type { WorldStateResource } from '../world/world-state.js'
 import { throwOperationError } from '../world/errors.js'
+import { ErrorCode as RpcErrorCode } from '../../net/rpc/errcode/errcode.pb.js'
 import { WorldErrorCode } from '../world/world.pb.js'
 
 import { createAccess, type DatabaseAccess } from './access.js'
@@ -346,7 +347,7 @@ async function acceptAppOperation(
     // The Space is catching up to the order it held when it opened, so it
     // took no write. Reads go on and the sync status shows what the Space
     // waits for.
-    if (response.errorCode === WorldErrorCode.REPLAY_WAITS) {
+    if (response.errorCodes?.includes(RpcErrorCode.SOBJECT_REPLAY_WAITS)) {
       throw new SyncError(
         'UNAVAILABLE',
         'The Space is catching up and is read only until it does; nothing was changed',
