@@ -25,6 +25,7 @@ func newProviderCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		Subcommands: []*cli.Command{
 			newProviderListCommand(),
 			newProviderInfoCommand(),
+			newProviderGraphCommand(),
 		},
 	}
 }
