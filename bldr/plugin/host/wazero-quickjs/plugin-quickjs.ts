@@ -11,7 +11,7 @@ import { applyPolyfills } from './quickjs/polyfill.js'
 import { BackendApiImpl } from '../../../sdk/impl/backend-api.js'
 import { PluginHostRoot } from '../../../sdk/plugin/host/plugin-host-root.js'
 import { PluginStartInfo } from '../../../plugin/plugin.pb.js'
-import { startWorkerPluginEntrypoint } from '../../../web/bldr/plugin-entrypoint.js'
+import { startWorkerPluginEntrypoint } from '../../../web/bldr/worker-entrypoint.js'
 
 // logError logs err's stack, then message and err's message on one line.
 // Every caller exits right after, and the host reports the last stderr line
