@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import {
   LuBox,
   LuCamera,
+  LuFolderOpen,
   LuMousePointerClick,
   LuPlay,
   LuRefreshCw,
@@ -29,6 +30,8 @@ import type { FrameSource } from '../frame/play-frames.js'
 import {
   phaseLabel,
   shownActions,
+  workspaceViews,
+  type SandboxCheckpointInfo,
   type SandboxFixtureMetadata,
   type SandboxViewerActionId,
   type SandboxViewerPhase,
@@ -45,7 +48,11 @@ export interface SandboxViewerBodyProps {
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
   actionError?: string
-  onAction: (action: SandboxViewerActionId) => void
+  // onAction runs a press; Restore on a checkpoint row passes its key.
+  onAction: (action: SandboxViewerActionId, checkpointKey?: string) => void
+  // onOpenMount opens a UnixFS mount's source in the Space's file viewer.
+  // Unset where no Space is open, such as a fixture page.
+  onOpenMount?: (source: string) => void
   onSelectTab: (tab: SandboxWorkspaceTab) => void
   onDismissChangedElsewhere: () => void
   // onDismissActionError clears actionError.
@@ -64,6 +71,29 @@ function formatCpu(milliCpu: number): string {
   if (milliCpu <= 0) return 'Default'
   const cores = milliCpu / 1000
   return `${cores.toFixed(cores % 1 === 0 ? 0 : 1)} vCPU`
+}
+
+const savedAt = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+// unnamedDevice is the Device fact of a placed sandbox whose Device has no
+// label.
+const unnamedDevice = 'Unnamed Device'
+
+// checkpointName names a checkpoint the way its owner does: its label, else
+// when it was saved, else its place in the list until its object is read.
+// A Checkpoints row already says Saved in its label, so dated drops the word
+// there. The key itself shows only in Details.
+function checkpointName(
+  info: SandboxCheckpointInfo | undefined,
+  index: number,
+  dated = 'Saved ',
+): string {
+  if (info?.label) return info.label
+  if (info?.createdAt) return dated + savedAt.format(info.createdAt)
+  return `Checkpoint ${index + 1}`
 }
 
 // phaseBadge is the chip treatment of each phase: a phase that is changing
@@ -103,14 +133,13 @@ function SandboxPhaseBadge({ phase }: { phase: SandboxViewerPhase }) {
   )
 }
 
-// views are the Screen, Terminal, Files and Checkpoints views of a running
-// sandbox, in the bar's choice.
-const views: { id: SandboxWorkspaceTab; label: string }[] = [
-  { id: 'screen', label: 'Screen' },
-  { id: 'terminal', label: 'Terminal' },
-  { id: 'files', label: 'Files' },
-  { id: 'checkpoints', label: 'Checkpoints' },
-]
+// viewLabels names the views of a running sandbox in the bar's choice.
+const viewLabels: Record<SandboxWorkspaceTab, string> = {
+  screen: 'Screen',
+  terminal: 'Terminal',
+  files: 'Files',
+  checkpoints: 'Checkpoints',
+}
 
 // isRunning reports whether the phase shows the running workspace and its
 // views.
@@ -125,7 +154,7 @@ function isRunning(phase: SandboxViewerPhase): boolean {
 // barActions lists the presses shownActions allows, in the bar's order: the
 // phase's primary press first, Stop or Cancel last. The fold points keep the
 // title's floor beside the state chip, the views and Details: a running
-// sandbox folds Snapshot and Stop at md and Restore into More.
+// sandbox folds Save checkpoint and Stop at md and Restore into More.
 function barActions(
   state: SandboxViewerState,
   onAction: (action: SandboxViewerActionId) => void,
@@ -167,7 +196,7 @@ function barActions(
     {
       action: 'snapshot',
       id: 'snapshot',
-      label: 'Snapshot',
+      label: 'Save checkpoint',
       icon: <LuCamera />,
       fold: 'md',
       onClick: () => onAction('snapshot'),
@@ -217,6 +246,7 @@ export function SandboxViewerBody({
   terminalSlot,
   actionError,
   onAction,
+  onOpenMount,
   onSelectTab,
   onDismissChangedElsewhere,
   onDismissActionError,
@@ -253,26 +283,38 @@ export function SandboxViewerBody({
   }
 
   const backendLabel = state.backendId || metadata.backendId || 'auto'
-  const deviceLabel = state.deviceName || metadata.deviceName
-  const checkpointList =
-    state.checkpointKeys.length > 0
-      ? state.checkpointKeys
-      : metadata.checkpointKeys
-  const activeCheckpoint =
-    state.activeCheckpointKey || metadata.activeCheckpointKey
+  // A placed sandbox whose Device has no label reads as an unnamed Device.
+  const deviceLabel =
+    metadata.deviceLabel || (state.deviceKey ? unnamedDevice : '')
+  const checkpointList = state.checkpointKeys
+  const activeCheckpoint = state.activeCheckpointKey
+  const activeIndex = checkpointList.indexOf(activeCheckpoint)
+  const activeName = activeCheckpoint
+    ? checkpointName(metadata.checkpoints[activeCheckpoint], activeIndex)
+    : ''
 
-  const facts = (
+  const factProps = {
+    metadata,
+    backendLabel,
+    deviceLabel,
+    activeName,
+  }
+  const facts = <SandboxFacts {...factProps} />
+  // Details alone carries the Device and checkpoint keys, for copy.
+  const detailFacts = (
     <SandboxFacts
-      metadata={metadata}
-      backendLabel={backendLabel}
-      deviceLabel={deviceLabel}
-      activeCheckpoint={activeCheckpoint}
+      {...factProps}
+      deviceKey={state.deviceKey}
+      checkpointKey={activeCheckpoint}
     />
   )
   const choice: ViewerBarChoice | undefined = isRunning(state.phase)
     ? {
         label: 'View',
-        options: views,
+        options: workspaceViews(state).map((id) => ({
+          id,
+          label: viewLabels[id],
+        })),
         value: state.activeTab,
         unfold: '4xl',
         onChange: (id) => onSelectTab(id as SandboxWorkspaceTab),
@@ -298,7 +340,7 @@ export function SandboxViewerBody({
         }
         choice={choice}
         actions={barActions(state, onAction)}
-        details={{ label: 'Sandbox', facts }}
+        details={{ label: 'Sandbox', facts: detailFacts }}
       />
 
       <SandboxNotices
@@ -317,10 +359,12 @@ export function SandboxViewerBody({
           deviceLabel={deviceLabel}
           checkpointList={checkpointList}
           activeCheckpoint={activeCheckpoint}
+          activeName={activeName}
           frameSource={frameSource}
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
           onAction={onAction}
+          onOpenMount={onOpenMount}
         />
       </div>
     </div>
@@ -410,17 +454,22 @@ const noticeRow =
 const noticeMark = 'flex shrink-0 [&_svg]:size-3.5'
 
 // SandboxFacts lists the sandbox's facts as FactRows, for Details and the
-// stopped sandbox's body.
+// stopped sandbox's body. The Device and checkpoint read by name; Details
+// passes their keys, which follow as copyable rows.
 function SandboxFacts({
   metadata,
   backendLabel,
   deviceLabel,
-  activeCheckpoint,
+  activeName,
+  deviceKey,
+  checkpointKey,
 }: {
   metadata: SandboxFixtureMetadata
   backendLabel: string
   deviceLabel: string
-  activeCheckpoint: string
+  activeName: string
+  deviceKey?: string
+  checkpointKey?: string
 }) {
   const resources = [
     formatCpu(metadata.milliCpu),
@@ -443,13 +492,23 @@ function SandboxFacts({
         kind="text"
         control={null}
       />
-      {deviceLabel ? (
-        <FactRow label="Device" value={deviceLabel} />
-      ) : (
-        <FactRow label="Device" value="None yet" kind="text" control={null} />
-      )}
-      {activeCheckpoint ? (
-        <FactRow label="Checkpoint" value={activeCheckpoint} />
+      <FactRow
+        label="Device"
+        value={deviceLabel || 'None yet'}
+        kind="text"
+        control={null}
+      />
+      {activeName ? (
+        <FactRow
+          label="Checkpoint"
+          value={activeName}
+          kind="text"
+          control={null}
+        />
+      ) : null}
+      {deviceKey ? <FactRow label="Device key" value={deviceKey} /> : null}
+      {checkpointKey ? (
+        <FactRow label="Checkpoint key" value={checkpointKey} />
       ) : null}
     </>
   )
@@ -463,10 +522,12 @@ function SandboxPhaseContent({
   deviceLabel,
   checkpointList,
   activeCheckpoint,
+  activeName,
   frameSource,
   stageSlot,
   terminalSlot,
   onAction,
+  onOpenMount,
 }: {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
@@ -475,10 +536,12 @@ function SandboxPhaseContent({
   deviceLabel: string
   checkpointList: string[]
   activeCheckpoint: string
+  activeName: string
   frameSource?: FrameSource
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
-  onAction: (action: SandboxViewerActionId) => void
+  onAction: SandboxViewerBodyProps['onAction']
+  onOpenMount?: (source: string) => void
 }) {
   switch (state.phase) {
     case 'dormant':
@@ -495,7 +558,7 @@ function SandboxPhaseContent({
           <div className="viewer-inset-x">
             <FactList>{facts}</FactList>
           </div>
-          <MountList mounts={metadata.mounts} />
+          <MountList mounts={metadata.mounts} onOpen={onOpenMount} />
         </div>
       )
     case 'waiting_device':
@@ -520,8 +583,13 @@ function SandboxPhaseContent({
           />
           <div className="viewer-inset-x">
             <FactList>
-              {activeCheckpoint ? (
-                <FactRow label="Checkpoint" value={activeCheckpoint} />
+              {activeName ? (
+                <FactRow
+                  label="Checkpoint"
+                  value={activeName}
+                  kind="text"
+                  control={null}
+                />
               ) : null}
             </FactList>
           </div>
@@ -550,6 +618,7 @@ function SandboxPhaseContent({
           stageSlot={stageSlot}
           terminalSlot={terminalSlot}
           onAction={onAction}
+          onOpenMount={onOpenMount}
         />
       )
   }
@@ -586,7 +655,7 @@ function SandboxProgressView({
             : {
                 state: 'active',
                 title: deviceLabel
-                  ? `Booting on ${deviceLabel}`
+                  ? `Booting on ${deviceLabel === unnamedDevice ? 'an unnamed Device' : deviceLabel}`
                   : `Booting the ${backendLabel} sandbox`,
                 detail: 'Preparing the root filesystem and the display.',
               }
@@ -662,6 +731,7 @@ function SandboxWorkspaceTabPanel({
   stageSlot,
   terminalSlot,
   onAction,
+  onOpenMount,
 }: {
   state: SandboxViewerState
   metadata: SandboxFixtureMetadata
@@ -671,7 +741,8 @@ function SandboxWorkspaceTabPanel({
   frameSource?: FrameSource
   stageSlot?: ReactNode
   terminalSlot?: ReactNode
-  onAction: (action: SandboxViewerActionId) => void
+  onAction: SandboxViewerBodyProps['onAction']
+  onOpenMount?: (source: string) => void
 }) {
   switch (state.activeTab) {
     case 'screen':
@@ -694,22 +765,11 @@ function SandboxWorkspaceTabPanel({
       )
     case 'terminal':
       return (
-        <div
-          data-testid="sandbox-terminal-panel"
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          {terminalSlot ??
-            (metadata.terminalLines.length > 0 ? (
-              <pre className="viewer-inset text-foreground min-h-0 flex-1 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
-                {metadata.terminalLines.join('\n')}
-              </pre>
-            ) : (
-              <ViewerStatus
-                state="empty"
-                message="This sandbox has no terminal attached. Use the Screen view to work in it."
-              />
-            ))}
-        </div>
+        <TerminalPanel
+          lines={metadata.terminalLines}
+          hasDisplay={state.hasDisplay}
+          slot={terminalSlot}
+        />
       )
     case 'files':
       return (
@@ -720,62 +780,137 @@ function SandboxWorkspaceTabPanel({
               message="No Space folders are mounted in this sandbox."
             />
           ) : (
-            <MountList mounts={metadata.mounts} />
+            <MountList mounts={metadata.mounts} onOpen={onOpenMount} />
           )}
         </div>
       )
     case 'checkpoints':
       return (
-        <div data-testid="sandbox-checkpoints-panel" className="flex flex-col">
-          {checkpointList.length === 0 ? (
-            <ViewerStatus
-              state="empty"
-              message="No checkpoints yet. Press Snapshot to save the sandbox's files and memory."
-            />
-          ) : (
-            <div className="viewer-inset-x">
-              <FactList>
-                {checkpointList.map((cp) => (
-                  <CheckpointRow
-                    key={cp}
-                    checkpoint={cp}
-                    active={cp === activeCheckpoint}
-                    canRestore={shownActions(state).has('restore')}
-                    onRestore={() => onAction('restore')}
-                  />
-                ))}
-              </FactList>
-            </div>
-          )}
-        </div>
+        <CheckpointsPanel
+          keys={checkpointList}
+          active={activeCheckpoint}
+          info={metadata.checkpoints}
+          canRestore={shownActions(state).has('restore')}
+          onRestore={(key) => onAction('restore', key)}
+        />
       )
   }
 }
 
-// CheckpointRow is one checkpoint as a fact. Restore resumes the active
-// checkpoint only, so only its row offers Restore; the others offer copy.
+// TerminalPanel is the Terminal view: the attached terminal, the fixture's
+// lines, or why there is none and which view to use instead.
+function TerminalPanel({
+  lines,
+  hasDisplay,
+  slot,
+}: {
+  lines: string[]
+  hasDisplay: boolean
+  slot?: ReactNode
+}) {
+  return (
+    <div
+      data-testid="sandbox-terminal-panel"
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      {slot ??
+        (lines.length > 0 ? (
+          <pre className="viewer-inset text-foreground min-h-0 flex-1 overflow-auto font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+            {lines.join('\n')}
+          </pre>
+        ) : (
+          <ViewerStatus
+            state="empty"
+            message={
+              hasDisplay
+                ? 'This sandbox has no terminal attached. Use the Screen view to work in it.'
+                : 'This sandbox has no terminal attached. Use the Files view to see its files.'
+            }
+          />
+        ))}
+    </div>
+  )
+}
+
+// CheckpointsPanel is the Checkpoints view: each checkpoint by name, oldest
+// first, each with Restore while the bar offers it.
+function CheckpointsPanel({
+  keys,
+  active,
+  info,
+  canRestore,
+  onRestore,
+}: {
+  keys: string[]
+  active: string
+  info: Record<string, SandboxCheckpointInfo>
+  canRestore: boolean
+  onRestore: (key: string) => void
+}) {
+  if (keys.length === 0) {
+    return (
+      <div data-testid="sandbox-checkpoints-panel" className="flex flex-col">
+        <ViewerStatus
+          state="empty"
+          message="No checkpoints yet. Press Save checkpoint to save the sandbox's files and memory."
+        />
+      </div>
+    )
+  }
+  return (
+    <div data-testid="sandbox-checkpoints-panel" className="flex flex-col">
+      <div className="viewer-inset-x">
+        <FactList>
+          {keys.map((cp, i) => (
+            <CheckpointRow
+              key={cp}
+              name={checkpointName(info[cp], i, '')}
+              info={info[cp]}
+              active={cp === active}
+              canRestore={canRestore}
+              onRestore={() => onRestore(cp)}
+            />
+          ))}
+        </FactList>
+      </div>
+    </div>
+  )
+}
+
+// CheckpointRow is one checkpoint as a fact: Current for the one the sandbox
+// resumes from, Crash for one saved when it failed, by its name, with the
+// time under a labelled one. Every row offers Restore, which resumes that
+// checkpoint.
 function CheckpointRow({
-  checkpoint,
+  name,
+  info,
   active,
   canRestore,
   onRestore,
 }: {
-  checkpoint: string
+  name: string
+  info?: SandboxCheckpointInfo
   active: boolean
   canRestore: boolean
   onRestore: () => void
 }) {
   return (
     <FactRow
-      label={active ? 'Latest' : 'Saved'}
-      value={checkpoint}
+      label={active ? 'Current' : info?.crash ? 'Crash' : 'Saved'}
+      value={name}
+      kind="text"
+      sub={
+        info?.label && info.createdAt
+          ? savedAt.format(info.createdAt)
+          : undefined
+      }
       control={
-        active && canRestore ? (
+        canRestore ? (
           <Button size="xs" variant="ghost" onClick={onRestore}>
             <LuRotateCcw aria-hidden className="size-3 shrink-0" />
             Restore
           </Button>
-        ) : undefined
+        ) : null
       }
     />
   )
@@ -783,8 +918,15 @@ function CheckpointRow({
 
 // MountList lists the Space folders mounted in the sandbox as facts: the
 // access as the label, the path inside the sandbox as the value and the
-// Space source under it.
-function MountList({ mounts }: { mounts: SandboxFixtureMetadata['mounts'] }) {
+// Space source under it. With onOpen, a UnixFS mount offers Open, which shows
+// its files in the Space's file viewer.
+function MountList({
+  mounts,
+  onOpen,
+}: {
+  mounts: SandboxFixtureMetadata['mounts']
+  onOpen?: (source: string) => void
+}) {
   if (mounts.length === 0) return null
   return (
     <section className="flex flex-col">
@@ -799,6 +941,18 @@ function MountList({ mounts }: { mounts: SandboxFixtureMetadata['mounts'] }) {
               label={mount.readOnly ? 'Read-only' : 'Writable'}
               value={mount.target}
               sub={`${mount.source} (${mount.kind})`}
+              control={
+                onOpen && mount.kind === 'unixfs' ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => onOpen(mount.source)}
+                  >
+                    <LuFolderOpen aria-hidden className="size-3 shrink-0" />
+                    Open
+                  </Button>
+                ) : undefined
+              }
             />
           ))}
         </FactList>

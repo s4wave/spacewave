@@ -73,6 +73,7 @@ describe('sandboxViewerReducer', () => {
     // Restore with ABI mismatch -> prompt with cold_boot_disk and cancel.
     state = sandboxViewerReducer(state, {
       type: 'click_restore',
+      checkpointKey: 'sandbox-checkpoint/cp-1',
       abiMismatch: true,
     })
     expect(state.phase).toBe('abi_mismatch')
@@ -118,13 +119,14 @@ describe('sandboxViewerReducer', () => {
       externalWriter: true,
       payload: {
         phase: 'dormant',
+        hasDisplay: true,
         hasCheckpoint: true,
         hasCrashArtifacts: false,
         activeCheckpointKey: 'sandbox-checkpoint/cp-ext',
         checkpointKeys: ['sandbox-checkpoint/cp-ext'],
         errorMessage: '',
         backendId: 'kvm-qemu',
-        deviceName: 'thumper',
+        deviceKey: 'devices/thumper',
       },
     })
     expect(state.changedElsewhere).toBe(true)
@@ -137,5 +139,68 @@ describe('sandboxViewerReducer', () => {
     expect(state.deleted).toBe(true)
     expect(state.humanInput).toBe(false)
     expect(Array.from(shownActions(state))).toEqual([])
+  })
+
+  it('offers no Screen view or Take control without a display', () => {
+    let state = createInitialSandboxViewerState({
+      phase: 'running_watch',
+      hasDisplay: false,
+    })
+    expect(state.activeTab).toBe('terminal')
+    expect(Array.from(shownActions(state))).toEqual(['snapshot', 'stop'])
+    expect(checkSandboxViewerInvariants(state)).toEqual([])
+
+    state = sandboxViewerReducer(state, { type: 'select_tab', tab: 'screen' })
+    expect(state.activeTab).toBe('terminal')
+    state = sandboxViewerReducer(state, { type: 'click_take_control' })
+    expect(state.humanInput).toBe(false)
+    expect(checkSandboxViewerInvariants(state)).toEqual([])
+  })
+
+  it('ends control when a sync drops the display', () => {
+    let state = createInitialSandboxViewerState({ phase: 'running_control' })
+    expect(state.humanInput).toBe(true)
+    state = sandboxViewerReducer(state, {
+      type: 'world_sync',
+      revision: 2n,
+      payload: {
+        phase: 'running_watch',
+        hasDisplay: false,
+        hasCheckpoint: false,
+        hasCrashArtifacts: false,
+        activeCheckpointKey: '',
+        checkpointKeys: [],
+        errorMessage: '',
+        backendId: 's4fs-ns',
+        deviceKey: '',
+      },
+    })
+    expect(state.phase).toBe('running_watch')
+    expect(state.humanInput).toBe(false)
+    expect(state.activeTab).toBe('terminal')
+    expect(checkSandboxViewerInvariants(state)).toEqual([])
+  })
+
+  it('restores the checkpoint named, and only a listed one', () => {
+    const keys = ['sandbox-checkpoint/cp-1', 'sandbox-checkpoint/cp-2']
+    let state = createInitialSandboxViewerState({
+      phase: 'dormant',
+      checkpointKeys: keys,
+    })
+    expect(state.activeCheckpointKey).toBe(keys[1])
+
+    const refused = sandboxViewerReducer(state, {
+      type: 'click_restore',
+      checkpointKey: 'sandbox-checkpoint/elsewhere',
+    })
+    expect(refused).toBe(state)
+
+    state = sandboxViewerReducer(state, {
+      type: 'click_restore',
+      checkpointKey: keys[0],
+    })
+    expect(state.phase).toBe('booting')
+    expect(state.activeCheckpointKey).toBe(keys[0])
+    expect(checkSandboxViewerInvariants(state)).toEqual([])
   })
 })

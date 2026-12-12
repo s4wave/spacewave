@@ -38,7 +38,7 @@ const FIXTURES: Array<{ label: string; metadata: SandboxFixtureMetadata }> = [
       backendId: 'kvm-qemu',
       isolationFloor: 'Hardware KVM VM',
       networkMode: 'Space only',
-      deviceName: 'thumper',
+      deviceLabel: 'Studio workstation',
       milliCpu: 6000,
       memoryBytes: 8 * 1024 * 1024 * 1024,
       gpuCards: 1,
@@ -50,8 +50,13 @@ const FIXTURES: Array<{ label: string; metadata: SandboxFixtureMetadata }> = [
           readOnly: false,
         },
       ],
-      checkpointKeys: ['sandbox-checkpoint/cp-login'],
-      activeCheckpointKey: 'sandbox-checkpoint/cp-login',
+      checkpoints: {
+        'sandbox-checkpoint/cp-login': {
+          label: 'Logged in',
+          createdAt: new Date('2026-12-11T16:05:00Z'),
+          crash: false,
+        },
+      },
       errorMessage: 'guest kernel panic',
       crashLogText: '[   12.401] Kernel panic - not syncing: VFS root',
       lastFrameLabel: 'Last Wayland desktop frame (1280x800)',
@@ -66,7 +71,7 @@ const FIXTURES: Array<{ label: string; metadata: SandboxFixtureMetadata }> = [
       engine: 'wasivm',
       isolationFloor: 'WebAssembly VM',
       networkMode: 'None (offline)',
-      deviceName: 'browser-local',
+      deviceLabel: 'This browser',
       milliCpu: 1000,
       memoryBytes: 512 * 1024 * 1024,
       gpuCards: 0,
@@ -78,8 +83,13 @@ const FIXTURES: Array<{ label: string; metadata: SandboxFixtureMetadata }> = [
           readOnly: true,
         },
       ],
-      checkpointKeys: ['sandbox-checkpoint/cp-wasm-1'],
-      activeCheckpointKey: 'sandbox-checkpoint/cp-wasm-1',
+      checkpoints: {
+        'sandbox-checkpoint/cp-wasm-1': {
+          label: '',
+          createdAt: new Date('2026-12-10T09:30:00Z'),
+          crash: false,
+        },
+      },
       errorMessage: 'wasm trap: unreachable',
       crashLogText: 'wasm trap: unreachable in /bin/sh',
       lastFrameLabel: 'Last WasiVM compositor frame (640x480)',
@@ -94,7 +104,7 @@ const ACTION_NAMES: Record<SandboxViewerActionId, string> = {
   cold_boot_disk: 'Boot from disk',
   take_control: 'Take control',
   release_control: 'Release control',
-  snapshot: 'Snapshot',
+  snapshot: 'Save checkpoint',
   restore: 'Restore',
   cancel: 'Cancel',
   stop: 'Stop',
@@ -165,14 +175,13 @@ for (const fixture of FIXTURES) {
           phase,
           hasCheckpoint: true,
           hasCrashArtifacts: phase === 'failed',
-          activeCheckpointKey: fixture.metadata.activeCheckpointKey,
-          checkpointKeys: fixture.metadata.checkpointKeys,
+          checkpointKeys: Object.keys(fixture.metadata.checkpoints),
           errorMessage:
             phase === 'failed' || phase === 'abi_mismatch'
               ? fixture.metadata.errorMessage
               : '',
           backendId: fixture.metadata.backendId,
-          deviceName: fixture.metadata.deviceName,
+          deviceKey: 'devices/c4e5291db90568404a89b5b1ebf921cd',
         })
         expect(checkSandboxViewerInvariants(state)).toEqual([])
 

@@ -34,19 +34,31 @@ interface SandboxMountSummary {
   readOnly: boolean
 }
 
+// SandboxCheckpointInfo is what a person reads for one checkpoint, from its
+// SandboxCheckpoint object: its label, when it was saved, and whether the
+// sandbox saved it on a crash.
+export interface SandboxCheckpointInfo {
+  label: string
+  createdAt?: Date
+  crash: boolean
+}
+
 export interface SandboxFixtureMetadata {
   name: string
   backendId: string
   engine?: string
   isolationFloor: string
   networkMode: string
-  deviceName: string
+  // deviceLabel is the hosting Device's own label, empty until it is read or
+  // when the Device has none. The Device key lives in the viewer state.
+  deviceLabel: string
   milliCpu: number
   memoryBytes: number
   gpuCards: number
   mounts: SandboxMountSummary[]
-  checkpointKeys: string[]
-  activeCheckpointKey: string
+  // checkpoints holds each read checkpoint's info by its key; a key not yet
+  // read is missing.
+  checkpoints: Record<string, SandboxCheckpointInfo>
   errorMessage: string
   crashLogText: string
   lastFrameLabel: string
@@ -55,6 +67,10 @@ export interface SandboxFixtureMetadata {
 
 export interface SandboxViewerState {
   phase: SandboxViewerPhase
+  // hasDisplay is whether the sandbox has a screen: its spec asks for a
+  // graphical display or a display object is linked. Without one the viewer
+  // offers no Screen view and no Take control.
+  hasDisplay: boolean
   hasCheckpoint: boolean
   humanInput: boolean
   hasCrashArtifacts: boolean
@@ -66,18 +82,19 @@ export interface SandboxViewerState {
   checkpointKeys: string[]
   lastRevision: bigint
   backendId: string
-  deviceName: string
+  deviceKey: string
 }
 
 interface SandboxWorldSyncPayload {
   phase: SandboxViewerPhase
+  hasDisplay: boolean
   hasCheckpoint: boolean
   hasCrashArtifacts: boolean
   activeCheckpointKey: string
   checkpointKeys: string[]
   errorMessage: string
   backendId: string
-  deviceName: string
+  deviceKey: string
 }
 
 export type SandboxViewerEvent =
@@ -91,7 +108,13 @@ export type SandboxViewerEvent =
   | { type: 'click_snapshot' }
   | { type: 'snapshot_done'; checkpointKey?: string }
   | { type: 'click_stop' }
-  | { type: 'click_restore'; abiMismatch?: boolean; errorMessage?: string }
+  | {
+      type: 'click_restore'
+      // checkpointKey names the checkpoint to resume, one of checkpointKeys.
+      checkpointKey: string
+      abiMismatch?: boolean
+      errorMessage?: string
+    }
   | { type: 'click_cold_boot_disk' }
   | { type: 'select_tab'; tab: SandboxWorkspaceTab }
   | {
@@ -117,13 +140,15 @@ export function createInitialSandboxViewerState(
   const humanInput = phase === 'running_control'
   const hasCrashArtifacts =
     phase === 'failed' ? true : (init?.hasCrashArtifacts ?? false)
+  const hasDisplay = init?.hasDisplay ?? true
 
   return {
     phase,
+    hasDisplay,
     hasCheckpoint,
     humanInput,
     hasCrashArtifacts,
-    activeTab: init?.activeTab ?? 'screen',
+    activeTab: viewFor(hasDisplay, init?.activeTab ?? 'screen'),
     changedElsewhere: init?.changedElsewhere ?? false,
     deleted: init?.deleted ?? false,
     errorMessage: init?.errorMessage ?? '',
@@ -131,8 +156,33 @@ export function createInitialSandboxViewerState(
     checkpointKeys,
     lastRevision: init?.lastRevision ?? 0n,
     backendId: init?.backendId ?? '',
-    deviceName: init?.deviceName ?? '',
+    deviceKey: init?.deviceKey ?? '',
   }
+}
+
+// viewFor returns the view to show: the Screen view needs a display, so a
+// sandbox without one shows Terminal in its place.
+function viewFor(
+  hasDisplay: boolean,
+  tab: SandboxWorkspaceTab,
+): SandboxWorkspaceTab {
+  return tab === 'screen' && !hasDisplay ? 'terminal' : tab
+}
+
+/**
+ * workspaceViews returns the views a running sandbox offers: Screen only with
+ * a display.
+ */
+export function workspaceViews(
+  state: SandboxViewerState,
+): SandboxWorkspaceTab[] {
+  const all: SandboxWorkspaceTab[] = [
+    'screen',
+    'terminal',
+    'files',
+    'checkpoints',
+  ]
+  return state.hasDisplay ? all : all.filter((v) => v !== 'screen')
 }
 
 /**
@@ -155,13 +205,9 @@ export function shownActions(
     case 'booting':
       return new Set(['stop'])
     case 'running_watch':
-      return state.hasCheckpoint
-        ? new Set(['take_control', 'snapshot', 'restore', 'stop'])
-        : new Set(['take_control', 'snapshot', 'stop'])
+      return running(state, state.hasDisplay ? ['take_control'] : [])
     case 'running_control':
-      return state.hasCheckpoint
-        ? new Set(['release_control', 'snapshot', 'restore', 'stop'])
-        : new Set(['release_control', 'snapshot', 'stop'])
+      return running(state, ['release_control'])
     case 'snapshotting':
       return new Set(['stop'])
     case 'abi_mismatch':
@@ -171,6 +217,20 @@ export function shownActions(
         ? new Set(['boot', 'restore'])
         : new Set(['boot'])
   }
+}
+
+// running is a running sandbox's presses: extra, then Save checkpoint, Restore
+// when a checkpoint exists, and Stop, as Running in the spec.
+function running(
+  state: SandboxViewerState,
+  extra: SandboxViewerActionId[],
+): ReadonlySet<SandboxViewerActionId> {
+  return new Set<SandboxViewerActionId>([
+    ...extra,
+    'snapshot',
+    ...(state.hasCheckpoint ? (['restore'] as const) : []),
+    'stop',
+  ])
 }
 
 /**
@@ -184,7 +244,7 @@ function allowedActions(
 }
 
 /**
- * checkSandboxViewerInvariants checks all four TLA+ invariants from
+ * checkSandboxViewerInvariants checks the TLA+ invariants of
  * SandboxViewerScreen.tla and returns any violation messages.
  */
 export function checkSandboxViewerInvariants(
@@ -202,6 +262,21 @@ export function checkSandboxViewerInvariants(
   if (state.humanInput && state.phase !== 'running_control') {
     violations.push(
       `ControlOnlyWhenRunning violated: humanInput=true in phase=${state.phase}`,
+    )
+  }
+  const onScreen = state.activeTab === 'screen'
+  if (state.humanInput && !(onScreen && state.hasDisplay)) {
+    violations.push('ControlOnlyOnScreen violated')
+  }
+  if (onScreen && !state.hasDisplay) {
+    violations.push('NoScreenWithoutDisplay violated')
+  }
+  if (
+    state.activeCheckpointKey &&
+    !state.checkpointKeys.includes(state.activeCheckpointKey)
+  ) {
+    violations.push(
+      `RestoreNamesAKnownCheckpoint violated: ${state.activeCheckpointKey}`,
     )
   }
   if (
@@ -354,12 +429,19 @@ export function sandboxViewerReducer(
     }
 
     case 'click_restore': {
-      if (!actions.has('restore') || !state.hasCheckpoint) return state
+      if (
+        !actions.has('restore') ||
+        !state.checkpointKeys.includes(event.checkpointKey)
+      ) {
+        return state
+      }
+      const activeCheckpointKey = event.checkpointKey
       if (event.abiMismatch) {
         return {
           ...state,
           phase: 'abi_mismatch',
           humanInput: false,
+          activeCheckpointKey,
           errorMessage:
             event.errorMessage ??
             'Checkpoint backend ABI differs from this Device. Cold-boot from the disk overlay or cancel.',
@@ -370,6 +452,7 @@ export function sandboxViewerReducer(
         phase: 'booting',
         humanInput: false,
         errorMessage: '',
+        activeCheckpointKey,
       }
     }
 
@@ -385,6 +468,7 @@ export function sandboxViewerReducer(
 
     case 'select_tab': {
       if (state.activeTab === event.tab) return state
+      if (event.tab === 'screen' && !state.hasDisplay) return state
       return {
         ...state,
         activeTab: event.tab,
@@ -403,14 +487,22 @@ export function sandboxViewerReducer(
         !event.externalWriter
           ? 'running_control'
           : event.payload.phase
+      // Control needs the screen, so a sync that drops the display ends it.
+      const nextControl =
+        nextPhase === 'running_control' && event.payload.hasDisplay
       const isExternal =
         Boolean(event.externalWriter) &&
         state.lastRevision > 0n &&
         event.revision > state.lastRevision
       return {
         ...state,
-        phase: nextPhase,
-        humanInput: nextPhase === 'running_control',
+        phase:
+          nextPhase === 'running_control' && !nextControl
+            ? 'running_watch'
+            : nextPhase,
+        humanInput: nextControl,
+        hasDisplay: event.payload.hasDisplay,
+        activeTab: viewFor(event.payload.hasDisplay, state.activeTab),
         hasCheckpoint: event.payload.hasCheckpoint,
         hasCrashArtifacts:
           nextPhase === 'failed'
@@ -420,7 +512,7 @@ export function sandboxViewerReducer(
         checkpointKeys: event.payload.checkpointKeys,
         errorMessage: event.payload.errorMessage,
         backendId: event.payload.backendId,
-        deviceName: event.payload.deviceName,
+        deviceKey: event.payload.deviceKey,
         lastRevision: event.revision,
         changedElsewhere: isExternal ? true : state.changedElsewhere,
       }
