@@ -34,9 +34,7 @@ func TestLinuxInstallerLifecycle(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := installer.InstallHelper([]byte("helper-v1")); err != nil {
 				errs <- err
 				return
@@ -44,7 +42,7 @@ func TestLinuxInstallerLifecycle(t *testing.T) {
 			if err := installer.InstallLauncher(srcV1, "0.57.34"); err != nil {
 				errs <- err
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
