@@ -65,10 +65,12 @@ writer slot.
 _, _, err := world.ApplyRehearsed(ctx, ws, op, sender)
 ```
 
-If the rehearsal fails because an object is missing, for example, you get the
-error without taking the writer slot. A successful rehearsal doesn't guarantee
-a successful write. The World may change before you acquire the slot, so the
-second run checks the current head and determines the final result.
+If the rehearsal finds a problem, such as a missing object, you get the
+error before you take the writer slot.
+
+The World can change between rehearsal and the actual write. Once you have
+the slot, the operation runs again against the current head. That second run
+determines whether the write succeeds.
 
 Use `ApplyRehearsed` only for operations with no side effects outside the
 World. Otherwise, running the operation twice could repeat an external action.

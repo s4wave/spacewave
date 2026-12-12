@@ -78,8 +78,10 @@ It requests a new one on the next read.
 
 ## Publish with a grant
 
-Pass the same `GrantSource` as `Grants` to `cdn_mirror.Mirror`. The mirror
-fetches a grant before its first request and renews it before each pack upload
-and before the checkpoint, which keeps the holder's admission current. A grant
-without `mayWrite` fails the mirror with "the grant does not allow publishing
-to the Space".
+To publish, pass the same `GrantSource` as `Grants` to `cdn_mirror.Mirror`.
+If you see “the grant does not allow publishing to the Space”, check that
+the grant includes `mayWrite`.
+
+The mirror fetches a grant before its first request. It renews the grant
+before each pack upload and again before the checkpoint so it can check that
+the publisher still has access.

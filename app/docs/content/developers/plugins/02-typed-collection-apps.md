@@ -90,10 +90,10 @@ upgradeAppInstance(nextApp, engine, nextRevision, objectKey, from, {
 })
 ```
 
-`from` is the object's current version record. If another client updated the
-object first, the call fails instead of overwriting that update. Keep `from`
-and `requestId` so you can retry the same update safely. The call returns a new
-attachment at the new version.
+Pass the object's current version record as `from`. If someone else updates
+the object first, your update fails and their changes stay intact. Keep
+`from` and `requestId` in case you need to retry the same update. On
+success, you get an attachment to the new version.
 
 When the schema version is unchanged, the update validates every existing
 record before switching versions. Viewers attached to the old version then
@@ -120,11 +120,13 @@ const votes = defineApp(nextSchema, handlers, {
 `previous` returns the old records as unvalidated JSON, so parse them with the
 old validators. Writes through `collection` use the new validators.
 
-The migration commits as one transaction. The new records, the new version, and
-the retry record are saved together or not at all. Collections that the new
-schema drops are removed only after the migration succeeds. If it fails, the
-object stays usable at the old version. Installing older plugin code does not
-undo a migration, and moving an object to a lower schema version fails.
+If migration fails, you can keep using the old version of the object.
+Spacewave saves the new records, version and retry record in one
+transaction. It removes collections omitted from the new schema only after
+the migration succeeds.
+
+You can't move an object back to an earlier schema version. Installing older
+plugin code won't undo a migration.
 
 ## Add collections to an existing plugin
 

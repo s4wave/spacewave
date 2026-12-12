@@ -66,10 +66,12 @@ session.
 When you see **Account connected**, you can use your account on the new
 device. For a local account, Spacewave still needs to copy the files in each Space.
 
-Keep a device that has the files online until the transfer finishes. You can
-check the status for progress or interruptions. If that device goes offline,
-the transfer resumes when it reconnects. Once the copy finishes, you can
-open the files on the new device even when the other one is offline.
+Keep the device you're copying from online until the transfer finishes. The
+status shows your progress and any interruptions. If that device goes
+offline, copying resumes when it reconnects.
+
+Once the transfer finishes, you can open the files on the new device even
+when the original device is offline.
 
 From then on, changes and new Spaces sync through the account. Removing a
 session stops its future access and syncing. It does not erase data that the

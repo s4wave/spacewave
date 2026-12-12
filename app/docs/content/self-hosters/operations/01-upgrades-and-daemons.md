@@ -72,11 +72,12 @@ Use `--takeover` after installing a new version if the previous version is
 still running. The new process asks the process using the socket to shut down,
 then takes its place.
 
-If the desktop app is using the socket, it shows a prompt and asks you to
-approve the handover. If you deny it, `serve --takeover` fails and asks you to
-quit the desktop app or approve the prompt. While another process has control,
-the app's own local actions are unavailable. Use the app's banner to take
-control back.
+If the desktop app is using the socket, it asks you to approve the handover.
+If you decline, `serve --takeover` exits with an error. To try again, quit
+the desktop app first or approve the prompt next time.
+
+While another process has control, you can't run local actions in the
+desktop app. Use the banner in the app to take control back.
 
 ## Browser access
 
