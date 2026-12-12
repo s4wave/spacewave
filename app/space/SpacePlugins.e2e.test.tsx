@@ -45,15 +45,18 @@ vi.mock('@aptre/bldr-sdk/hooks/useResource.js', async (importOriginal) => ({
   useResourceValue: mocks.useResourceValue,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@s4wave/web/contexts/contexts.js')
-  >()),
-  SpaceContext: { useContext: () => spaceResource },
-  SpaceContentsContext: { useContext: () => contentsResource },
-}))
+vi.mock(
+  '@s4wave/web/contexts/resource-contexts.js',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@s4wave/web/contexts/resource-contexts.js')
+    >()),
+    SpaceContext: { useContext: () => spaceResource },
+    SpaceContentsContext: { useContext: () => contentsResource },
+  }),
+)
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({ spaceId: 'space-1' }),
     useContextSafe: () => null,
@@ -68,7 +71,7 @@ vi.mock('@s4wave/app/session/useBackgroundPlugins.js', () => ({
   useBackgroundPlugins: () => backgroundPlugins,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn() },
 }))
 

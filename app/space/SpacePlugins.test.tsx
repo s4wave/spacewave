@@ -63,13 +63,13 @@ vi.mock('@s4wave/app/hooks/useSharedMounts.js', () => ({
   useSpaceContentsMount: () => sourceContentsResource,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: () => ({ kind: 'session' }) },
   SpaceContext: { useContext: () => spaceResource },
   SpaceContentsContext: { useContext: () => contentsResource },
 }))
 
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: {
     useContext: () => ({ spaceId: 'space-1' }),
     useContextSafe: () => null,
@@ -80,7 +80,7 @@ vi.mock('@s4wave/app/session/useBackgroundPlugins.js', () => ({
   useBackgroundPlugins: () => backgroundPlugins,
 }))
 
-vi.mock('@s4wave/web/ui/toaster.js', () => ({
+vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: mocks.toastError },
 }))
 

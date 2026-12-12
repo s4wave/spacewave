@@ -16,11 +16,11 @@ const mockBillingState = vi.hoisted(() => ({
   selfServiceAllowed: true,
 }))
 
-vi.mock('@s4wave/web/contexts/contexts.js', () => ({
+vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionNavigate: () => mockNavigateSession,
 }))
 
-vi.mock('./BillingStateProvider.js', () => ({
+vi.mock('./billing-state-context.js', () => ({
   useBillingStateContext: () => mockBillingState,
   useBillingStateContextSafe: () => mockBillingState,
 }))
