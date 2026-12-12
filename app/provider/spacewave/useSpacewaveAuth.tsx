@@ -9,7 +9,11 @@ import { RootContext } from '@s4wave/web/contexts/contexts.js'
 import { SpacewaveProvider } from '@s4wave/sdk/provider/spacewave/spacewave.js'
 import { useNavigate, usePath } from '@s4wave/web/router/router.js'
 import { CloudProviderConfig } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import type { LoginResult } from '@s4wave/web/ui/login-form.js'
+import type {
+  LoginResult,
+  SignInProgressReporter,
+} from '@s4wave/web/ui/login-form.js'
+import { reportLoginAccountPhase } from './login-progress.js'
 import { setSSOStartIntent } from './sso-start-intent.js'
 
 // useCloudProviderConfig fetches the pre-auth cloud provider configuration.
@@ -52,15 +56,19 @@ export function useSpacewaveAuth(
       username: string,
       password: string,
       turnstileToken: string,
+      reportProgress: SignInProgressReporter,
     ): Promise<LoginResult> => {
       if (!root) throw new Error('Not connected')
       using provider = await root.lookupProvider('spacewave')
       const sw = new SpacewaveProvider(provider.resourceRef)
-      const resp = await sw.loginAccount({
-        entityId: username,
-        turnstileToken,
-        credential: { value: { password }, case: 'password' as const },
-      })
+      const resp = await sw.loginAccountWithProgress(
+        {
+          entityId: username,
+          turnstileToken,
+          credential: { value: { password }, case: 'password' as const },
+        },
+        (phase) => reportLoginAccountPhase(reportProgress, phase),
+      )
       switch (resp.result?.case) {
         case 'session':
           return {

@@ -70,7 +70,8 @@ func (p *PasswordMethod) Authenticate(paramsi auth_method.Parameters, authSecret
 		return nil, errors.New("auth secret data must be set")
 	}
 
-	return deriveKey(params, authSecretData)
+	// Derive the key to completion: the auth method API carries no context.
+	return deriveKey(context.Background(), params, authSecretData)
 }
 
 // Execute executes the auth method.

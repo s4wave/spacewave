@@ -15,6 +15,8 @@ export default mergeConfig(
       setupFiles: ['./web/test/setup.ts'],
       include: [
         '{app,web,core,sdk,plugin,cmd,forge,net}/**/*.test.{ts,tsx}',
+        // GoScript package overrides owned by this repository.
+        'gs/github.com/s4wave/spacewave/**/*.test.ts',
         // Bldr's broader unit and browser suites use bldr/vitest.config.ts.
         'bldr/web/bldr/storage-durability-owner.test.ts',
       ],

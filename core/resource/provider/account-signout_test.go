@@ -181,6 +181,19 @@ func newTestAccountSignOutEnv(
 	ctx context.Context,
 	t *testing.T,
 ) (session.SessionController, *provider_spacewave.Provider, s4wave_provider.SRPCProviderResourceServiceClient, *resource_client.Client) {
+	t.Helper()
+	ctrl, swProv, rootClient, resClient := newTestSpacewaveResourceEnv(ctx, t, "")
+	return ctrl, swProv, s4wave_provider.NewSRPCProviderResourceServiceClient(rootClient), resClient
+}
+
+// newTestSpacewaveResourceEnv starts a testbed-backed Session controller and
+// Spacewave provider whose cloud is endpoint, and serves the provider's
+// Resource services to the returned root client over a Resource client pipe.
+func newTestSpacewaveResourceEnv(
+	ctx context.Context,
+	t *testing.T,
+	endpoint string,
+) (session.SessionController, *provider_spacewave.Provider, srpc.Client, *resource_client.Client) {
 	// Start the in-memory testbed and register the Session and Spacewave factories.
 	t.Helper()
 	tb, err := testbed.Default(ctx)
@@ -201,6 +214,7 @@ func newTestAccountSignOutEnv(
 	t.Cleanup(sessLoadRef.Release)
 	_, provLoadRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&provider_spacewave.Config{
 		ProviderId: "spacewave",
+		Endpoint:   endpoint,
 	}), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -236,11 +250,13 @@ func newTestAccountSignOutEnv(
 		t.Fatal(err)
 	}
 	t.Cleanup(resClient.Release)
+
+	// Open the root Resource, which carries the provider's services.
 	rootRef := resClient.AccessRootResource()
 	t.Cleanup(rootRef.Release)
 	rootClient, err := rootRef.GetClient()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctrl, swProv, s4wave_provider.NewSRPCProviderResourceServiceClient(rootClient), resClient
+	return ctrl, swProv, rootClient, resClient
 }

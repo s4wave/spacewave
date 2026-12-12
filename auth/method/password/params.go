@@ -4,6 +4,7 @@ package auth_method_password
 
 import (
 	"bytes"
+	"context"
 	"iter"
 
 	"github.com/aperturerobotics/util/scrub"
@@ -12,7 +13,6 @@ import (
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/util/blake3legacy"
 	"github.com/zeebo/blake3"
-	"golang.org/x/crypto/scrypt"
 )
 
 // saltContext is the blake3 context for deterministic salt derivation.
@@ -50,10 +50,19 @@ const passphraseContext = "aperture/auth 2026-03-16 password-kdf passphrase v2" 
 // The salt is derived deterministically: blake3.DeriveKey(context, username).
 // No server-stored salt is needed.
 func BuildParametersWithUsernamePassword(username string, password []byte) (*Parameters, crypto.PrivKey, error) {
+	return BuildParametersWithUsernamePasswordContext(context.Background(), username, password)
+}
+
+// BuildParametersWithUsernamePasswordContext is
+// BuildParametersWithUsernamePassword under a context. The key derivation,
+// which takes seconds and 1GiB at the default cost, stops waiting when ctx is
+// canceled and returns ctx's error. In a browser it also stops computing.
+func BuildParametersWithUsernamePasswordContext(ctx context.Context, username string, password []byte) (*Parameters, crypto.PrivKey, error) {
 	return buildParametersWithUsernamePassword(
+		ctx,
 		username,
 		password,
-		DefaultScryptN,
+		scryptCostN(),
 		DefaultScryptR,
 		DefaultScryptP,
 	)
@@ -61,7 +70,7 @@ func BuildParametersWithUsernamePassword(username string, password []byte) (*Par
 
 // buildParametersWithUsernamePassword builds Parameters with explicit scrypt
 // settings and derives an Ed25519 private key from a username and password.
-func buildParametersWithUsernamePassword(username string, password []byte, n, r, p uint32) (*Parameters, crypto.PrivKey, error) {
+func buildParametersWithUsernamePassword(ctx context.Context, username string, password []byte, n, r, p uint32) (*Parameters, crypto.PrivKey, error) {
 	// Derive the deterministic salt from the username.
 	var salt [saltLen]byte
 	blake3.DeriveKey(saltContext, []byte(username), salt[:])
@@ -75,7 +84,7 @@ func buildParametersWithUsernamePassword(username string, password []byte, n, r,
 	}
 
 	// Derive the private key from the assembled parameters.
-	privKey, err := deriveKey(params, password)
+	privKey, err := deriveKey(ctx, params, password)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -101,7 +110,7 @@ func HasLegacyKey(username string, password []byte) bool {
 // stores or by the cloud accepting it, and never to create an account or
 // add a keypair.
 func KeysWithUsernamePassword(username string, password []byte) iter.Seq2[crypto.PrivKey, error] {
-	return keysWithUsernamePassword(username, password, DefaultScryptN, DefaultScryptR, DefaultScryptP)
+	return keysWithUsernamePassword(username, password, scryptCostN(), DefaultScryptR, DefaultScryptP)
 }
 
 // keysWithUsernamePassword is KeysWithUsernamePassword with explicit scrypt
@@ -109,11 +118,12 @@ func KeysWithUsernamePassword(username string, password []byte) iter.Seq2[crypto
 func keysWithUsernamePassword(username string, password []byte, n, r, p uint32) iter.Seq2[crypto.PrivKey, error] {
 	return func(yield func(crypto.PrivKey, error) bool) {
 		// Yield the current key, then the legacy key if there is one.
-		_, privKey, err := buildParametersWithUsernamePassword(username, password, n, r, p)
+		ctx := context.Background()
+		_, privKey, err := buildParametersWithUsernamePassword(ctx, username, password, n, r, p)
 		if !yield(privKey, err) || err != nil {
 			return
 		}
-		privKey, ok, err := legacyKeyWithUsernamePassword(username, password, n, r, p)
+		privKey, ok, err := legacyKeyWithUsernamePassword(ctx, username, password, n, r, p)
 		if ok || err != nil {
 			yield(privKey, err)
 		}
@@ -125,12 +135,19 @@ func keysWithUsernamePassword(username string, password []byte, n, r, p uint32) 
 // false when HasLegacyKey does. The rules of KeysWithUsernamePassword for the
 // legacy key apply.
 func LegacyKeyWithUsernamePassword(username string, password []byte) (crypto.PrivKey, bool, error) {
-	return legacyKeyWithUsernamePassword(username, password, DefaultScryptN, DefaultScryptR, DefaultScryptP)
+	return LegacyKeyWithUsernamePasswordContext(context.Background(), username, password)
+}
+
+// LegacyKeyWithUsernamePasswordContext is LegacyKeyWithUsernamePassword under
+// a context, which cancels the key derivation as it does for
+// BuildParametersWithUsernamePasswordContext.
+func LegacyKeyWithUsernamePasswordContext(ctx context.Context, username string, password []byte) (crypto.PrivKey, bool, error) {
+	return legacyKeyWithUsernamePassword(ctx, username, password, scryptCostN(), DefaultScryptR, DefaultScryptP)
 }
 
 // legacyKeyWithUsernamePassword is LegacyKeyWithUsernamePassword with explicit
 // scrypt settings.
-func legacyKeyWithUsernamePassword(username string, password []byte, n, r, p uint32) (crypto.PrivKey, bool, error) {
+func legacyKeyWithUsernamePassword(ctx context.Context, username string, password []byte, n, r, p uint32) (crypto.PrivKey, bool, error) {
 	// Only credentials the legacy builds hashed wrong have a legacy key.
 	if !HasLegacyKey(username, password) {
 		return nil, false, nil
@@ -142,7 +159,7 @@ func legacyKeyWithUsernamePassword(username string, password []byte, n, r, p uin
 	defer scrub.Scrub(passKey[:])
 	blake3legacy.DeriveKey(saltContext, []byte(username), salt[:])
 	blake3legacy.DeriveKey(passphraseContext, password, passKey[:])
-	privKey, err := deriveKeyFromPassKey(&Parameters{
+	privKey, err := deriveKeyFromPassKey(ctx, &Parameters{
 		Salt:    salt[:],
 		ScryptN: n,
 		ScryptR: r,
@@ -155,17 +172,17 @@ func legacyKeyWithUsernamePassword(username string, password []byte, n, r, p uin
 }
 
 // deriveKey derives an Ed25519 private key from parameters and password.
-func deriveKey(params *Parameters, password []byte) (crypto.PrivKey, error) {
+func deriveKey(ctx context.Context, params *Parameters, password []byte) (crypto.PrivKey, error) {
 	// Derive the password key before passing it to scrypt.
 	var passKey [32]byte
 	defer scrub.Scrub(passKey[:])
 	blake3.DeriveKey(passphraseContext, password, passKey[:])
-	return deriveKeyFromPassKey(params, passKey)
+	return deriveKeyFromPassKey(ctx, params, passKey)
 }
 
 // deriveKeyFromPassKey derives an Ed25519 private key from parameters and the
 // password key.
-func deriveKeyFromPassKey(params *Parameters, passKey [32]byte) (crypto.PrivKey, error) {
+func deriveKeyFromPassKey(ctx context.Context, params *Parameters, passKey [32]byte) (crypto.PrivKey, error) {
 	// Reject parameters outside the accepted KDF bounds.
 	if err := params.Validate(); err != nil {
 		return nil, err
@@ -186,8 +203,11 @@ func deriveKeyFromPassKey(params *Parameters, passKey [32]byte) (crypto.PrivKey,
 	}
 
 	// Run scrypt with the persisted salt and resolved parameters.
-	seed, err := scrypt.Key(passKey[:], params.GetSalt(), 1<<n, r, p, 32)
+	seed, err := scryptKey(ctx, passKey[:], params.GetSalt(), 1<<n, r, p, 32)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, errors.Wrap(err, "scrypt key derivation")
 	}
 	defer scrub.Scrub(seed)

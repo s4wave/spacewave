@@ -17,6 +17,7 @@ import {
   GetCloudProviderConfigRequest,
   GetLinkedCloudSessionRequest,
   GetLinkedCloudSessionResponse,
+  LoginAccountProgress,
   LoginAccountRequest,
   LoginAccountResponse,
   LoginOrCreateAccountRequest,
@@ -66,7 +67,12 @@ import {
   WrapWithPasskeyPrfResponse,
 } from './spacewave.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
-import { ProtoRpc, ServerContext } from 'starpc'
+import {
+  buildDecodeMessageTransform,
+  MessageStream,
+  ProtoRpc,
+  ServerContext,
+} from 'starpc'
 
 /**
  * @generated from service s4wave.provider.spacewave.SpacewaveProviderResourceService
@@ -183,6 +189,18 @@ export const SpacewaveProviderResourceServiceDefinition = {
       I: LoginAccountRequest,
       O: LoginAccountResponse,
       kind: MethodKind.Unary,
+    },
+    /**
+     * LoginAccountWithProgress is LoginAccount reporting each phase of the login
+     * as it starts. The stream ends with the message that carries the response.
+     *
+     * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginAccountWithProgress
+     */
+    LoginAccountWithProgress: {
+      name: 'LoginAccountWithProgress',
+      I: LoginAccountRequest,
+      O: LoginAccountProgress,
+      kind: MethodKind.ServerStreaming,
     },
     /**
      * LoginOrCreateAccount logs in or creates an account with username and password.
@@ -523,6 +541,17 @@ export interface SpacewaveProviderResourceService {
   ): Promise<LoginAccountResponse>
 
   /**
+   * LoginAccountWithProgress is LoginAccount reporting each phase of the login
+   * as it starts. The stream ends with the message that carries the response.
+   *
+   * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginAccountWithProgress
+   */
+  LoginAccountWithProgress(
+    request: LoginAccountRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<LoginAccountProgress>
+
+  /**
    * LoginOrCreateAccount logs in or creates an account with username and password.
    *
    * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginOrCreateAccount
@@ -848,6 +877,18 @@ export interface SpacewaveProviderResourceServiceHandler {
   ): Promise<LoginAccountResponse>
 
   /**
+   * LoginAccountWithProgress is LoginAccount reporting each phase of the login
+   * as it starts. The stream ends with the message that carries the response.
+   *
+   * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginAccountWithProgress
+   */
+  LoginAccountWithProgress(
+    request: LoginAccountRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<LoginAccountProgress>
+
+  /**
    * LoginOrCreateAccount logs in or creates an account with username and password.
    *
    * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginOrCreateAccount
@@ -1098,6 +1139,7 @@ export class SpacewaveProviderResourceServiceClient implements SpacewaveProvider
     this.UnwrapWithPasskeyPrf = this.UnwrapWithPasskeyPrf.bind(this)
     this.CreateAccount = this.CreateAccount.bind(this)
     this.LoginAccount = this.LoginAccount.bind(this)
+    this.LoginAccountWithProgress = this.LoginAccountWithProgress.bind(this)
     this.LoginOrCreateAccount = this.LoginOrCreateAccount.bind(this)
     this.LoginWithEntityKey = this.LoginWithEntityKey.bind(this)
     this.ReauthenticateSession = this.ReauthenticateSession.bind(this)
@@ -1314,6 +1356,27 @@ export class SpacewaveProviderResourceServiceClient implements SpacewaveProvider
       abortSignal || undefined,
     )
     return LoginAccountResponse.fromBinary(result)
+  }
+
+  /**
+   * LoginAccountWithProgress is LoginAccount reporting each phase of the login
+   * as it starts. The stream ends with the message that carries the response.
+   *
+   * @generated from rpc s4wave.provider.spacewave.SpacewaveProviderResourceService.LoginAccountWithProgress
+   */
+  LoginAccountWithProgress(
+    request: LoginAccountRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<LoginAccountProgress> {
+    const requestMsg = LoginAccountRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SpacewaveProviderResourceServiceDefinition.methods
+        .LoginAccountWithProgress.name,
+      LoginAccountRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(LoginAccountProgress)(result)
   }
 
   /**

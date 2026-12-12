@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Protocol
 
 from sdk.provider.spacewave import (
@@ -51,6 +52,12 @@ class SpacewaveProviderResourceServiceClient:
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
     ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountResponse: ...
+    def login_account_with_progress(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress
+    ]: ...
     async def login_or_create_account(
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginOrCreateAccountRequest,
@@ -177,6 +184,12 @@ class SpacewaveProviderResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
     ) -> _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountResponse: ...
+    def login_account_with_progress(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginAccountProgress
+    ]: ...
     async def login_or_create_account(
         self,
         request: _github_com_s4wave_spacewave_sdk_provider_spacewave_spacewave_pb2.LoginOrCreateAccountRequest,

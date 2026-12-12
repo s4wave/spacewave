@@ -1,6 +1,7 @@
 package auth_method_password
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ const testScryptN uint32 = 14
 
 func buildTestParametersWithUsernamePassword(username string, password []byte) (*Parameters, crypto.PrivKey, error) {
 	return buildParametersWithUsernamePassword(
+		context.Background(),
 		username,
 		password,
 		testScryptN,
@@ -216,11 +218,13 @@ func TestKeysWithUsernamePasswordLegacy(t *testing.T) {
 	if keys[1].Equals(current) {
 		t.Fatal("legacy key equals the current key")
 	}
+
+	// The second key comes from the legacy password key and the current salt.
 	var passKey [32]byte
 	blake3legacy.DeriveKey(passphraseContext, password, passKey[:])
 	var salt [saltLen]byte
 	blake3.DeriveKey(saltContext, []byte("grace"), salt[:])
-	legacy, err := deriveKeyFromPassKey(&Parameters{Salt: salt[:], ScryptN: testScryptN}, passKey)
+	legacy, err := deriveKeyFromPassKey(context.Background(), &Parameters{Salt: salt[:], ScryptN: testScryptN}, passKey)
 	if err != nil {
 		t.Fatal(err)
 	}

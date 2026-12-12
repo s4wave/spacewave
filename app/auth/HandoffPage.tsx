@@ -5,13 +5,18 @@ import { LuMonitor, LuTerminal } from 'react-icons/lu'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import AnimatedLogo from '@s4wave/app/landing/AnimatedLogo.js'
 import { useNavigate, useParams } from '@s4wave/web/router/router.js'
-import { LoginForm, type LoginResult } from '@s4wave/web/ui/login-form.js'
+import {
+  LoginForm,
+  type LoginResult,
+  type SignInProgressReporter,
+} from '@s4wave/web/ui/login-form.js'
 import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SpacewaveProvider } from '@s4wave/sdk/provider/spacewave/spacewave.js'
 import { AuthScreenLayout } from '@s4wave/app/auth/AuthScreenLayout.js'
 import { useCloudProviderConfig } from '@s4wave/app/provider/spacewave/useSpacewaveAuth.js'
 import { setSSOStartIntent } from '@s4wave/app/provider/spacewave/sso-start-intent.js'
+import { reportLoginAccountPhase } from '@s4wave/app/provider/spacewave/login-progress.js'
 import { HandoffComplete, HandoffDetails } from './HandoffComplete.js'
 import {
   clearStoredHandoffPayload,
@@ -80,6 +85,7 @@ export function HandoffPage() {
       username: string,
       password: string,
       turnstileToken: string,
+      reportProgress: SignInProgressReporter,
     ): Promise<LoginResult> => {
       if (!root) {
         throw new Error('Not connected')
@@ -89,14 +95,17 @@ export function HandoffPage() {
       }
       using provider = await root.lookupProvider('spacewave')
       const sw = new SpacewaveProvider(provider.resourceRef)
-      const resp = await sw.loginAccount({
-        entityId: username,
-        turnstileToken,
-        credential: {
-          value: { password },
-          case: 'password' as const,
+      const resp = await sw.loginAccountWithProgress(
+        {
+          entityId: username,
+          turnstileToken,
+          credential: {
+            value: { password },
+            case: 'password' as const,
+          },
         },
-      })
+        (phase) => reportLoginAccountPhase(reportProgress, phase),
+      )
       switch (resp.result?.case) {
         case 'session': {
           const idx = resp.result.value?.sessionIndex ?? 0
