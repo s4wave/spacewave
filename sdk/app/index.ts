@@ -122,7 +122,7 @@ export interface MutationEntry {
     db: Record<string, Table<V>>,
     args: unknown,
     info: Info,
-  ) => Promise<unknown> | unknown
+  ) => unknown
 }
 
 /** QueryEntry stores the runtime input validator and handler for one declared query. */
@@ -133,7 +133,7 @@ export interface QueryEntry {
     db: Record<string, ReadTable<V>>,
     args: unknown,
     info: Info,
-  ) => Promise<unknown> | unknown
+  ) => unknown
 }
 
 /** CreateSpec records the Quickstart object key and optional seed mutation name. */

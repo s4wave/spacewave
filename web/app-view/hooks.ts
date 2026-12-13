@@ -1,4 +1,5 @@
 import {
+  use,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -81,13 +82,21 @@ function useLiveRead<R>(
   }, [readStore, slot, key])
 
   // Suspend on first load, propagate errors to the frame boundary, or return rows.
-  if (snapshot.status === 'pending') {
-    throw snapshot.promise
+  // The pending promise is the entry's stable first-load promise. use()
+  // suspends until it resolves, and the entry stores its first snapshot before
+  // resolving it, so a read after use() returns sees a settled snapshot.
+  let settled = snapshot
+  if (settled.status === 'pending') {
+    use(settled.promise)
+    settled = readStore.read(slot, key, definition, parsedArgs)
   }
-  if (snapshot.status === 'error') {
-    throw snapshot.error
+  if (settled.status === 'pending') {
+    throw new Error(`query "${queryKeyPrefix}" resolved without a snapshot`)
   }
-  return snapshot.value as R
+  if (settled.status === 'error') {
+    throw settled.error
+  }
+  return settled.value as R
 }
 
 /**
