@@ -6,6 +6,7 @@ import {
   CaptureRegionRequest,
   CaptureRegionResponse,
   CDPFrame,
+  DisplayFrame,
   ExecEvent,
   ExecRequest,
   InjectInputRequest,
@@ -18,6 +19,7 @@ import {
   ReleaseAllInputResponse,
   SpaceRPCRequest,
   SpaceRPCResponse,
+  StreamDisplayRequest,
   TerminalFrame,
 } from './guestbridge.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
@@ -353,6 +355,18 @@ export const GuestUIInspectionServiceDefinition = {
       O: ReleaseAllInputResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
+     * guest compositor over the persistent GuestBridge mux.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamDisplay
+     */
+    StreamDisplay: {
+      name: 'StreamDisplay',
+      I: StreamDisplayRequest,
+      O: DisplayFrame,
+      kind: MethodKind.ServerStreaming,
+    },
   },
 } as const
 
@@ -415,6 +429,17 @@ export interface GuestUIInspectionService {
     request: ReleaseAllInputRequest,
     abortSignal?: AbortSignal,
   ): Promise<ReleaseAllInputResponse>
+
+  /**
+   * StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
+   * guest compositor over the persistent GuestBridge mux.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamDisplay
+   */
+  StreamDisplay(
+    request: StreamDisplayRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<DisplayFrame>
 }
 
 /**
@@ -481,6 +506,18 @@ export interface GuestUIInspectionServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ReleaseAllInputResponse>
+
+  /**
+   * StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
+   * guest compositor over the persistent GuestBridge mux.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamDisplay
+   */
+  StreamDisplay(
+    request: StreamDisplayRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<DisplayFrame>
 }
 
 export const GuestUIInspectionServiceServiceName =
@@ -497,6 +534,7 @@ export class GuestUIInspectionServiceClient implements GuestUIInspectionService 
     this.TunnelCDP = this.TunnelCDP.bind(this)
     this.InjectInput = this.InjectInput.bind(this)
     this.ReleaseAllInput = this.ReleaseAllInput.bind(this)
+    this.StreamDisplay = this.StreamDisplay.bind(this)
   }
   /**
    * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
@@ -592,5 +630,25 @@ export class GuestUIInspectionServiceClient implements GuestUIInspectionService 
       abortSignal || undefined,
     )
     return ReleaseAllInputResponse.fromBinary(result)
+  }
+
+  /**
+   * StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
+   * guest compositor over the persistent GuestBridge mux.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamDisplay
+   */
+  StreamDisplay(
+    request: StreamDisplayRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<DisplayFrame> {
+    const requestMsg = StreamDisplayRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.StreamDisplay.name,
+      StreamDisplayRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(DisplayFrame)(result)
   }
 }

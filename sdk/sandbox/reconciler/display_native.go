@@ -42,7 +42,7 @@ func startVirtualDisplayController(
 		return "", nil, err
 	}
 	conf := &display.Config{
-		Codec:        frametrack.Codec_CODEC_JPEG,
+		Codec:        frametrack.Codec_CODEC_H264_AVC,
 		CapabilityId: capabilityID,
 		Source:       display.Source_SOURCE_SANDBOX_VIRTUAL,
 		SpaceId:      spaceID,

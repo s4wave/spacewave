@@ -850,3 +850,89 @@ export const ReleaseAllInputResponse: MessageType<ReleaseAllInputResponse> =
       [2, 'released_buttons', 13],
     ],
   )
+
+/**
+ * StreamDisplayRequest requests a continuous encoded display frame stream.
+ *
+ * @generated from message os.guestbridge.StreamDisplayRequest
+ */
+export interface StreamDisplayRequest {
+  /**
+   * DisplayId selects a specific display output when multiple exist.
+   */
+  displayId?: string
+  /**
+   * Width is the preferred display width in physical pixels (0 uses guest default).
+   */
+  width?: number
+  /**
+   * Height is the preferred display height in physical pixels (0 uses guest default).
+   */
+  height?: number
+  /**
+   * ScaleMilli is the preferred display scale factor in thousandths (e.g. 2000 for 2x).
+   */
+  scaleMilli?: number
+}
+
+export const StreamDisplayRequest: MessageType<StreamDisplayRequest> =
+  /* @__PURE__ */ createMessageType<StreamDisplayRequest>(
+    'os.guestbridge.StreamDisplayRequest',
+    () => [
+      [1, 'display_id', 9],
+      [2, 'width', 13],
+      [3, 'height', 13],
+      [4, 'scale_milli', 13],
+    ],
+  )
+
+/**
+ * DisplayFrame carries one encoded H.264/AVC (AVCC length-prefixed NALs) or
+ * JPEG picture frame from the guest compositor.
+ *
+ * @generated from message os.guestbridge.DisplayFrame
+ */
+export interface DisplayFrame {
+  /**
+   * Codec identifies the payload encoding ("h264" or "jpeg").
+   */
+  codec?: string
+  /**
+   * Width is the frame width in physical pixels.
+   */
+  width?: number
+  /**
+   * Height is the frame height in physical pixels.
+   */
+  height?: number
+  /**
+   * Keyframe is true for an independently decodable frame (IDR for H.264, always true for JPEG).
+   */
+  keyframe?: boolean
+  /**
+   * DecoderDescription carries the ISO 14496-15 avcC record on H.264 keyframes.
+   */
+  decoderDescription?: Uint8Array
+  /**
+   * Data holds the encoded frame bytes (4-byte big-endian AVCC NALs for H.264, or JPEG bytes).
+   */
+  data?: Uint8Array
+  /**
+   * CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
+   */
+  capturedAtUnixMs?: bigint
+}
+
+export const DisplayFrame: MessageType<DisplayFrame> =
+  /* @__PURE__ */ createMessageType<DisplayFrame>(
+    'os.guestbridge.DisplayFrame',
+    () => [
+      [1, 'codec', 9],
+      [2, 'width', 13],
+      [3, 'height', 13],
+      [4, 'keyframe', 8],
+      [5, 'decoder_description', 12],
+      [6, 'data', 12],
+      [7, 'captured_at_unix_ms', 3],
+    ],
+  )
