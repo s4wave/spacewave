@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
   useReducer,
   useRef,
@@ -30,15 +29,10 @@ import {
   type Wiring,
 } from './flowgraphCanvasState.js'
 import type { FlowgraphGraph } from './flowgraphGraph.js'
-import { graphBounds, layoutGraph, type Point } from './flowgraphLayout.js'
+import { layoutGraph, type Point } from './flowgraphLayout.js'
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
+import { useFitView } from './useFitView.js'
 import { WIRE_SLOP, useFlowgraphWiring } from './useFlowgraphWiring.js'
-
-// FIT_PADDING is the screen margin Fit view leaves around the graph.
-const FIT_PADDING = 64
-
-// FIT_MAX_SCALE keeps Fit view from blowing a small graph up past life size.
-const FIT_MAX_SCALE = 1.25
 
 // FlowgraphCanvasProps configures FlowgraphCanvas.
 export interface FlowgraphCanvasProps {
@@ -99,48 +93,13 @@ export function FlowgraphCanvas({
     gridLayerRef,
   } = useCanvasViewport({ containerRef })
 
-  // fitTo frames the given node positions in the container.
-  const fitTo = useCallback(
-    (at: Map<string, Point>) => {
-      const el = containerRef.current
-      const bounds = graphBounds(graph, at)
-      if (!el || !bounds) return
-      const { width, height } = el.getBoundingClientRect()
-      if (width <= 0 || height <= 0) return
-      const scale = Math.max(
-        MIN_SCALE,
-        Math.min(
-          FIT_MAX_SCALE,
-          (width - 2 * FIT_PADDING) / bounds.width,
-          (height - 2 * FIT_PADDING) / bounds.height,
-        ),
-      )
-      setViewport({
-        x: width / 2 - (bounds.x + bounds.width / 2) * scale,
-        y: height / 2 - (bounds.y + bounds.height / 2) * scale,
-        scale,
-      })
-    },
-    [graph, setViewport],
-  )
-
-  // Frame the graph once, as soon as the canvas has a size and a node.
-  const [sized, setSized] = useState(false)
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width > 0) setSized(true)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  const fitted = useRef(false)
-  useEffect(() => {
-    if (fitted.current || !sized || graph.nodes.length === 0) return
-    fitted.current = true
-    fitTo(positions)
-  }, [sized, graph, positions, fitTo])
+  const fitTo = useFitView({
+    containerRef,
+    graph,
+    positions,
+    viewport,
+    setViewport,
+  })
 
   // zoomTo sets the zoom about the canvas center.
   const zoomTo = useCallback(

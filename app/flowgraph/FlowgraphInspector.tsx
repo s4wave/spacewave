@@ -183,7 +183,10 @@ function NodeDetails({
           <KeyLink objectKey={objectKey} onNavigate={onNavigate} />
           <span
             className={cn(
-              'flex w-fit items-center gap-1 rounded px-1.5 py-0.5 font-medium',
+              'flex w-fit items-center gap-1 rounded py-0.5 font-medium',
+              // Only a filled status pads its fill; a bare label keeps the
+              // key's left edge.
+              (status.tone === 'error' || status.tone === 'warn') && 'px-1.5',
               BINDING_TONE_CLASS[status.tone],
             )}
           >

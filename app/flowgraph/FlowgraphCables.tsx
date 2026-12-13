@@ -145,5 +145,8 @@ function looseCable(
   if (wiring.kind !== 'wiring' || !wiring.pointer) return null
   const from = socketPoint(graph, positions, wiring.from, 'out')
   if (!from) return null
-  return { d: cablePath(from, wiring.pointer), color: portColor(wiring.typeId) }
+  return {
+    d: cablePath(from, wiring.pointer),
+    color: portColor(wiring.typeId),
+  }
 }

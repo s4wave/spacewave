@@ -33,7 +33,7 @@ const sampleSnapshot: FlowgraphSnapshot = {
     },
     nodes: {
       ops: {
-        typeId: 'event-source',
+        typeId: 'flowgraph/event-source',
         objectKey: 'glados/matrix-rooms/ops',
         reads: false,
         parameters: {},

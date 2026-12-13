@@ -229,14 +229,47 @@ function ensurePort(ports: GraphPort[], name: string): GraphPort {
   return port
 }
 
+// EVENT_SOURCE_NODE and OBJECT_SINK_NODE are Flowgraph node types, the
+// FlowgraphNode.type_id values sdk/flowgraph/flowgraph.go owns as
+// EventSourceNodeTypeID and ObjectSinkNodeTypeID. They select a node's
+// behavior inside a Flowgraph and name no World object or operation, so no
+// .proto declares them and protoc-gen-es-typeid generates no constant.
+export const EVENT_SOURCE_NODE = 'flowgraph/event-source'
+export const OBJECT_SINK_NODE = 'flowgraph/object-sink'
+
 // nodeKind classifies a node by its Step and node type.
 function nodeKind(node: FlowgraphNode): GraphNodeKind {
   const step = nodeStep(node)
   if (step?.compositeFlowgraphKey) return 'composite'
   if (step) return 'step'
-  if (node.typeId === 'event-source') return 'source'
-  if (node.typeId === 'object-sink') return 'sink'
+  if (node.typeId === EVENT_SOURCE_NODE) return 'source'
+  if (node.typeId === OBJECT_SINK_NODE) return 'sink'
   return 'standing'
+}
+
+// NODE_TYPE_LABEL names the built-in standing node types of
+// sdk/flowgraph/flowgraph.go for people.
+const NODE_TYPE_LABEL: Record<string, string> = {
+  'tcp-port': 'TCP port',
+  'local-port': 'Local port',
+  'checkout-root': 'Checkout root',
+  camera: 'Camera',
+  'track-relay': 'Track relay',
+  display: 'Display',
+  'remote-shell': 'Remote shell',
+  'ssh-client': 'SSH client',
+  'forge-worker': 'Forge worker',
+}
+
+// nodeTypeLabel names a standing node's type: a built-in type by its
+// label, and a plugin type by the last segment of its ID in sentence case,
+// such as "Splat trainer" for "scene/splat-trainer".
+export function nodeTypeLabel(typeId: string): string {
+  if (!typeId) return 'Standing node'
+  const known = NODE_TYPE_LABEL[typeId]
+  if (known) return known
+  const tail = (typeId.split('/').pop() ?? typeId).replace(/[-_]+/g, ' ')
+  return tail.charAt(0).toUpperCase() + tail.slice(1)
 }
 
 // kindLabel is the header's short description of the node.
@@ -251,7 +284,7 @@ function kindLabel(kind: GraphNodeKind, node: FlowgraphNode): string {
     case 'sink':
       return 'Object sink'
     case 'standing':
-      return node.typeId || 'Standing'
+      return nodeTypeLabel(node.typeId ?? '')
   }
 }
 

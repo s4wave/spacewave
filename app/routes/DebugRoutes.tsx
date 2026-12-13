@@ -24,6 +24,10 @@ const KitDebug = debugPage(
   () => import('@s4wave/web/debug/KitDebug.js'),
   'KitDebug',
 )
+const FlowgraphStatesDebug = debugPage(
+  () => import('@s4wave/app/debug/flowgraph/FlowgraphStatesDebug.js'),
+  'FlowgraphStatesDebug',
+)
 const ForgeViewerStatesDebug = debugPage(
   () => import('@s4wave/app/debug/forge/ForgeViewerStatesDebug.js'),
   'ForgeViewerStatesDebug',
@@ -305,6 +309,13 @@ const debugRouteEntries = [
     element: <GitSideDebug />,
   },
   {
+    path: '/debug/ui/flowgraph',
+    title: 'Flowgraph viewer states',
+    description:
+      'Open the Flowgraph viewer in one state; add /trial, /empty...',
+    element: <FlowgraphStatesDebug />,
+  },
+  {
     path: '/debug/ui/forge-states',
     title: 'Forge viewer states',
     description: 'Open a Forge viewer in one state; add /log, /waiting...',
@@ -432,6 +443,9 @@ export const DebugRoutes = (
     </Route>
     <Route path="/debug/ui/git-side/:state">
       <GitSideDebug />
+    </Route>
+    <Route path="/debug/ui/flowgraph/:state">
+      <FlowgraphStatesDebug />
     </Route>
     <Route path="/debug/ui/forge-states/:state">
       <ForgeViewerStatesDebug />

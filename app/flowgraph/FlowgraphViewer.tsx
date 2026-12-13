@@ -9,7 +9,10 @@ import { getObjectKey } from '@s4wave/web/object/object.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { ViewerSide } from '@s4wave/web/object/ViewerSide.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
-import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
+import {
+  resourceStatus,
+  type ViewerStatusProps,
+} from '@s4wave/web/object/viewer-status.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import type {
   FlowgraphNode,
@@ -20,8 +23,11 @@ import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 
 import { FlowgraphCanvas } from './FlowgraphCanvas.js'
-import { buildGraph, nodeStep } from './flowgraphGraph.js'
-import { useFlowgraphEditor } from './useFlowgraphEditor.js'
+import { buildGraph, nodeStep, type FlowgraphGraph } from './flowgraphGraph.js'
+import {
+  useFlowgraphEditor,
+  type FlowgraphEditor,
+} from './useFlowgraphEditor.js'
 
 /**
  * FlowgraphViewer renders a live Spacewave Flowgraph as a node graph: the
@@ -55,6 +61,41 @@ export function FlowgraphViewer({
   const editor = useFlowgraphEditor(handle.value)
 
   const status = flowgraphStatus(snapshot, snapshotResource)
+  return (
+    <FlowgraphViewerBody
+      flowgraphKey={flowgraphKey}
+      snapshot={snapshot ?? null}
+      graph={graph}
+      status={status}
+      editor={editor}
+      onNavigate={navigateToObjects}
+    />
+  )
+}
+
+// FlowgraphViewerBodyProps configures FlowgraphViewerBody.
+export interface FlowgraphViewerBodyProps {
+  flowgraphKey: string
+  snapshot: FlowgraphSnapshot | null
+  graph: FlowgraphGraph | null
+  // status is the loading or failure state shown before a snapshot.
+  status: ViewerStatusProps | null
+  editor: FlowgraphEditor
+  onNavigate: (keys: string[]) => void
+}
+
+/**
+ * FlowgraphViewerBody renders the viewer from a snapshot and an editor, so
+ * fixture pages can show every state without a Flowgraph resource.
+ */
+export function FlowgraphViewerBody({
+  flowgraphKey,
+  snapshot,
+  graph,
+  status,
+  editor,
+  onNavigate,
+}: FlowgraphViewerBodyProps) {
   const pendingTrial = activePendingTrial(snapshot)
   const facts: ReactNode = snapshot ? (
     <FlowgraphFacts snapshot={snapshot} />
@@ -97,7 +138,7 @@ export function FlowgraphViewer({
           <FlowgraphCanvas
             graph={graph}
             editor={editor}
-            onNavigate={navigateToObjects}
+            onNavigate={onNavigate}
           />
         </ViewerSide>
       ) : null}
@@ -109,7 +150,7 @@ export function FlowgraphViewer({
 function flowgraphStatus(
   snapshot: FlowgraphSnapshot | null | undefined,
   snapshotResource: Parameters<typeof resourceStatus>[1],
-) {
+): ViewerStatusProps | null {
   if (snapshot) return null
   return (
     resourceStatus('the Flowgraph', snapshotResource) ?? {
