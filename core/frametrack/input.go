@@ -36,7 +36,7 @@ func WriteInput(control io.ReadWriteCloser, input *Input) error {
 	return stream_packet.NewSession(control, track.MaxControlMessageSize).SendMsg(input)
 }
 
-// Validate checks that the event addresses a point in the picture or a key.
+// Validate checks that the event carries a valid pointer, key, frame ack, or resize.
 func (i *Input) Validate() error {
 	switch event := i.GetEvent().(type) {
 	case *Input_Pointer:
@@ -49,6 +49,16 @@ func (i *Input) Validate() error {
 			return nil
 		}
 		return errors.New("display input is missing its key")
+	case *Input_Ack:
+		if event.Ack != nil {
+			return nil
+		}
+		return errors.New("display input is missing its frame ack")
+	case *Input_Resize:
+		if r := event.Resize; r != nil && r.Width > 0 && r.Height > 0 {
+			return nil
+		}
+		return errors.New("display resize requires positive dimensions")
 	default:
 		return errors.New("display input is missing its event")
 	}
