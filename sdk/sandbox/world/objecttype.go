@@ -16,19 +16,19 @@ import (
 // SandboxType is the ObjectType for spacewave/sandbox World objects.
 var SandboxType = objecttype.NewObjectType(s4wave_sandbox.SandboxTypeID, sandboxObjectFactory)
 
-// sandboxObjectFactory validates WorldState presence for spacewave/sandbox
-// objects whose metadata and lifecycle state are read and mutated through
-// World blocks and registered World operations.
+// sandboxObjectFactory exposes SandboxResourceService for spacewave/sandbox
+// objects so viewers can open on-demand terminal attachments.
 func sandboxObjectFactory(
-	_ context.Context,
+	ctx context.Context,
 	_ *logrus.Entry,
-	_ bus.Bus,
+	b bus.Bus,
 	_ world.Engine,
 	ws world.WorldState,
-	_ string,
+	objectKey string,
 ) (srpc.Invoker, func(), error) {
 	if ws == nil {
 		return nil, nil, objecttype.ErrWorldStateRequired
 	}
-	return nil, func() {}, nil
+	resource := s4wave_sandbox.NewSandboxResource(b, ws, objecttype.SessionPeerIDFromContext(ctx), objectKey)
+	return resource.GetMux(), func() {}, nil
 }
