@@ -57,10 +57,8 @@ func SetupResourceClientWrapped(
 	tb *world_testbed.Testbed,
 	wrap func(resource.SRPCResourceServiceClient) resource.SRPCResourceServiceClient,
 ) (*resource_client.Client, func()) {
-	// Configure the resource client logger for RPC diagnostics.
-	logger := logrus.New()
-	logger.SetLevel(logrus.DebugLevel)
-	le := logrus.NewEntry(logger)
+	// Reuse the testbed logger when present, falling back to the quiet default.
+	le := resolveTestbedLogger(tb)
 
 	// Serve the testbed resource server as the root.
 	testbedResource := NewTestbedResourceServer(ctx, le, tb.Bus, tb.Volume.GetID(), tb.BucketId)
@@ -136,12 +134,21 @@ func SetupResourceClientWithService(
 	return resClient, cleanup
 }
 
+// resolveTestbedLogger returns tb's logger when present or constructs the
+// quiet default testbed logger.
+func resolveTestbedLogger(tb *world_testbed.Testbed) *logrus.Entry {
+	if tb != nil && tb.Logger != nil {
+		return tb.Logger
+	}
+	return world_testbed.NewDefaultLogger()
+}
+
 // SetupTestbedWithClient creates a hydra testbed and a resource client for
 // testing.
 // Returns the testbed, resource client, and a cleanup function.
-func SetupTestbedWithClient(ctx context.Context, t testing.TB) (*world_testbed.Testbed, *resource_client.Client, func()) {
-	// Create a hydra world testbed
-	tb, err := world_testbed.Default(ctx)
+func SetupTestbedWithClient(ctx context.Context, t testing.TB, opts ...world_testbed.Option) (*world_testbed.Testbed, *resource_client.Client, func()) {
+	// Create a hydra world testbed.
+	tb, err := world_testbed.Default(ctx, opts...)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
@@ -203,7 +210,12 @@ func (t *TestbedWithQuickJS) Release() {
 //
 // Returns the configured testbed and an error if setup fails.
 func SetupTestbedWithQuickJS(ctx context.Context, le *logrus.Entry) (*TestbedWithQuickJS, error) {
-	// Create a testbed
+	// Fall back to the quiet default logger when the caller omitted one.
+	if le == nil {
+		le = world_testbed.NewDefaultLogger()
+	}
+
+	// Create a testbed.
 	tb, err := testbed.BuildTestbed(ctx, le)
 	if err != nil {
 		return nil, err

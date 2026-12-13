@@ -12,7 +12,6 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_block_engine "github.com/s4wave/spacewave/db/world/block/engine"
-	"github.com/sirupsen/logrus"
 )
 
 // Testbed is a constructed testbed.
@@ -58,6 +57,8 @@ func NewTestbed(tb *testbed.Testbed, opts ...Option) (t *Testbed, tbErr error) {
 			worldVerbose = o.verbose
 		case *withChangelog:
 			enableChangelog = true
+		case *withLogger:
+			// Handled when constructing the underlying Hydra testbed.
 		default:
 			return nil, errors.Errorf("unrecognized testbed option: %#v", o)
 		}
@@ -111,10 +112,8 @@ func NewTestbed(tb *testbed.Testbed, opts ...Option) (t *Testbed, tbErr error) {
 
 // Default constructs the default testbed arrangement.
 func Default(ctx context.Context, opts ...Option) (*Testbed, error) {
-	// Configure debug logging for the Hydra testbed.
-	log := logrus.New()
-	log.SetLevel(logrus.DebugLevel)
-	le := logrus.NewEntry(log)
+	// Resolve the caller logger or fall back to the quiet default logger.
+	le := loggerFromOptions(opts)
 
 	// Construct the Hydra storage testbed for the World engine.
 	tb, err := testbed.NewTestbed(ctx, le)
@@ -147,10 +146,8 @@ func MustDefault(t testing.TB, ctx context.Context, opts ...Option) *Testbed {
 
 // WithTestbedOptions constructs the testbed with the given testbed options.
 func WithTestbedOptions(ctx context.Context, testbedOptions []testbed.Option, worldOpts []Option) (*Testbed, error) {
-	// Configure debug logging for the Hydra testbed.
-	log := logrus.New()
-	log.SetLevel(logrus.DebugLevel)
-	le := logrus.NewEntry(log)
+	// Resolve the caller logger or fall back to the quiet default logger.
+	le := loggerFromOptions(worldOpts)
 
 	// Construct the Hydra storage testbed for the World engine.
 	tb, err := testbed.NewTestbed(ctx, le, testbedOptions...)

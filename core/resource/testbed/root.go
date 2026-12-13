@@ -55,6 +55,12 @@ type TestbedResourceServer struct {
 // NewTestbedResourceServer creates a new TestbedResourceServer.
 // ctx is used for long-lived resources like BusEngine instances.
 func NewTestbedResourceServer(ctx context.Context, le *logrus.Entry, bus bus.Bus, volumeID string, bucketID string) *TestbedResourceServer {
+	// Fall back to the quiet default logger when the caller omitted one.
+	if le == nil {
+		le = world_testbed.NewDefaultLogger()
+	}
+
+	// Assemble the resource server and its state atom manager.
 	return &TestbedResourceServer{
 		le:           le,
 		bus:          bus,

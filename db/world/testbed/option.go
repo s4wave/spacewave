@@ -1,5 +1,7 @@
 package testbed
 
+import "github.com/sirupsen/logrus"
+
 // Option is an option passed to NewTestbed.
 type Option any
 
@@ -16,4 +18,29 @@ type withChangelog struct{}
 // each revision changed.
 func WithChangelog() Option {
 	return &withChangelog{}
+}
+
+type withLogger struct{ le *logrus.Entry }
+
+// WithLogger passes an explicit logger entry to Default or WithTestbedOptions
+// without modifying its configured level.
+func WithLogger(le *logrus.Entry) Option {
+	return &withLogger{le: le}
+}
+
+// loggerFromOptions returns the last non-nil WithLogger entry in opts, or a
+// fresh default logger when no explicit logger was supplied.
+func loggerFromOptions(opts []Option) *logrus.Entry {
+	// Scan options so an explicit caller logger always wins over the default.
+	var explicit *logrus.Entry
+	for _, opt := range opts {
+		if o, ok := opt.(*withLogger); ok && o.le != nil {
+			explicit = o.le
+		}
+	}
+	if explicit != nil {
+		return explicit
+	}
+
+	return NewDefaultLogger()
 }
