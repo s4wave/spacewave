@@ -5,7 +5,8 @@ package os_container
 type ExecCleanup struct {
 	// RuntimeStopped records that the container process exited or never started.
 	RuntimeStopped bool
-	// MountsUnmounted counts the bind mounts unmounted in reverse order.
+	// MountsUnmounted counts the inner mounts (/dev, bind, UnixFS) unmounted in
+	// reverse order.
 	MountsUnmounted int
 	// UnmountedRoot records that the root s4fs mountpoint was unmounted before
 	// closing the /dev/s4fs device file descriptor.

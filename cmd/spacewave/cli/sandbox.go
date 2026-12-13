@@ -5,6 +5,7 @@ package spacewave_cli
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
+	sandbox_s4fsns "github.com/s4wave/spacewave/forge/sandbox/s4fsns"
 	s4wave_sandbox "github.com/s4wave/spacewave/sdk/sandbox"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 )
@@ -115,6 +117,8 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 		memoryMB   uint64
 		guiWayland bool
 		bootNow    bool
+		rootKey    string
+		entrypoint string
 	)
 	return &cli.Command{
 		Name:      "create",
@@ -131,6 +135,16 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 			&cli.Uint64Flag{Name: "memory-mb", Usage: "memory allocation in MiB", Value: 1024, Destination: &memoryMB},
 			&cli.BoolFlag{Name: "gui", Usage: "enable headless Wayland virtual display", Value: true, Destination: &guiWayland},
 			&cli.BoolFlag{Name: "boot", Usage: "immediately set desired_state=BOOTING after creation", Destination: &bootNow},
+			&cli.StringFlag{Name: "root", Usage: "Space UnixFS object key to use as the root filesystem (s4fs-ns)", Destination: &rootKey},
+			&cli.StringFlag{
+				Name:        "entrypoint",
+				Usage:       "workload command, split on spaces (s4fs-ns default serves GuestBridge for Terminal)",
+				Destination: &entrypoint,
+			},
+			&cli.StringSliceFlag{
+				Name:  "mount",
+				Usage: "mount as KIND:SOURCE:TARGET[:ro] with KIND unixfs (Space object key), host (host path), or tmpfs (empty source); repeatable",
+			},
 		},
 		Action: func(c *cli.Context) error {
 			// Build the SandboxSpec for the requested backend.
@@ -140,6 +154,9 @@ func newSandboxCreateCommand(statePath *string, sessionIdx *uint, spaceID *strin
 			}
 			spec, err := buildSandboxSpecFromFlags(backend, kernelPath, initramfs, diskPath, accel, milliCPU, memoryMB, guiWayland)
 			if err != nil {
+				return err
+			}
+			if err := applySandboxWorkloadFlags(spec, rootKey, entrypoint, c.StringSlice("mount")); err != nil {
 				return err
 			}
 
@@ -260,4 +277,68 @@ func buildSandboxSpecFromFlags(
 		return nil, errors.Errorf("unsupported sandbox backend %q", backend)
 	}
 	return spec, spec.Validate()
+}
+
+// s4fsNsDefaultEntrypoint serves GuestBridge on the socket the s4fs-ns runtime
+// binds, so the sandbox viewer's Terminal can attach. The root must ship
+// spacewave-guestbridge and /bin/sh.
+var s4fsNsDefaultEntrypoint = []string{
+	"/usr/bin/spacewave-guestbridge",
+	"--unix-socket", sandbox_s4fsns.GuestBridgeRunDir + "/" + sandbox_s4fsns.GuestBridgeSocketName,
+}
+
+// applySandboxWorkloadFlags sets the root, entrypoint, and mounts from the
+// create flags and validates the result.
+func applySandboxWorkloadFlags(spec *forge_sandbox.SandboxSpec, rootKey, entrypoint string, mounts []string) error {
+	// Set the Space UnixFS root.
+	if key := strings.TrimSpace(rootKey); key != "" {
+		spec.Root = &forge_sandbox.SandboxRoot{
+			Source: &forge_sandbox.SandboxRoot_Unixfs{Unixfs: &forge_sandbox.UnixfsRoot{ObjectKey: key}},
+		}
+	}
+
+	// Pick the entrypoint: the flag, else the s4fs-ns GuestBridge default.
+	switch {
+	case strings.TrimSpace(entrypoint) != "":
+		spec.Entrypoint = strings.Fields(entrypoint)
+	case spec.GetS4FsNs() != nil:
+		spec.Entrypoint = slices.Clone(s4fsNsDefaultEntrypoint)
+	}
+
+	// Parse each mount.
+	for _, raw := range mounts {
+		m, err := parseSandboxMount(raw)
+		if err != nil {
+			return err
+		}
+		spec.Mounts = append(spec.Mounts, m)
+	}
+	return spec.Validate()
+}
+
+// parseSandboxMount parses KIND:SOURCE:TARGET[:ro].
+func parseSandboxMount(raw string) (*forge_sandbox.Mount, error) {
+	// Split the fields and read the optional ro flag.
+	parts := strings.Split(raw, ":")
+	if len(parts) < 3 || len(parts) > 4 {
+		return nil, errors.Errorf("mount %q: want KIND:SOURCE:TARGET[:ro]", raw)
+	}
+	m := &forge_sandbox.Mount{Source: parts[1], Target: parts[2]}
+	if len(parts) == 4 {
+		if parts[3] != "ro" {
+			return nil, errors.Errorf("mount %q: unknown option %q, want ro", raw, parts[3])
+		}
+		m.ReadOnly = true
+	}
+	switch parts[0] {
+	case "unixfs":
+		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_UNIXFS
+	case "host":
+		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_HOST_BIND
+	case "tmpfs":
+		m.Kind = forge_sandbox.MountKind_MOUNT_KIND_TMPFS
+	default:
+		return nil, errors.Errorf("mount %q: unknown kind %q, want unixfs, host, or tmpfs", raw, parts[0])
+	}
+	return m, nil
 }

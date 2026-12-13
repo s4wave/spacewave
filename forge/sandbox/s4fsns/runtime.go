@@ -33,6 +33,16 @@ import (
 // abiVersion identifies the checkpoint ABI version of the s4fs-ns adapter.
 const abiVersion = "s4fs-ns-v1"
 
+const (
+	// GuestBridgeRunDir is where the runtime binds its host run directory
+	// inside the container unless the spec names its own guest_bridge_socket.
+	GuestBridgeRunDir = "/run/spacewave"
+	// GuestBridgeSocketName is the GuestBridge socket file in GuestBridgeRunDir.
+	// The workload serves it, for example with
+	// spacewave-guestbridge --unix-socket /run/spacewave/guestbridge.sock.
+	GuestBridgeSocketName = "guestbridge.sock"
+)
+
 // execFunc is the injectable Linux namespace runner seam used for tests.
 type execFunc func(
 	ctx context.Context,
@@ -48,6 +58,8 @@ type instance struct {
 	cancel context.CancelFunc
 	// mountDir is the per-runtime s4fs mountpoint directory removed after stop.
 	mountDir string
+	// runDir is the host directory bound at GuestBridgeRunDir, removed after stop.
+	runDir string
 	// bridgeSocket is the private Unix domain socket for GuestBridge Attach.
 	bridgeSocket string
 	// gpuCardReserved records whether a GPU card was reserved for VAAPI encode.
@@ -212,6 +224,23 @@ func (r *Runtime) startInstance(
 		return nil, errors.Wrap(err, "create s4fs-ns mountpoint")
 	}
 
+	// Own a host directory for the GuestBridge socket outside the s4fs root and
+	// bind it at GuestBridgeRunDir, so the host dials a host inode.
+	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
+	var runDir string
+	if bridgeSocket == "" {
+		runDir = mountDir + ".run"
+		if err := os.MkdirAll(runDir, 0o755); err != nil {
+			return nil, errors.Wrap(err, "create s4fs-ns run directory")
+		}
+		bridgeSocket = filepath.Join(runDir, GuestBridgeSocketName)
+		containerSpec.Mounts = append(containerSpec.Mounts, os_container.MountSpec{
+			Source: runDir,
+			Target: GuestBridgeRunDir,
+			Mode:   boot.DataMountDirect,
+		})
+	}
+
 	// Attach a Hydra CoW OverlayCheckpoint when configured and writable.
 	store := r.getCheckpointStore()
 	overlay := restoredOverlay
@@ -232,13 +261,10 @@ func (r *Runtime) startInstance(
 	// Launch the namespace runner under a cancelable lifecycle context and track
 	// the instance for fenced Stop, Snapshot, and Reconcile.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	bridgeSocket := strings.TrimSpace(req.Spec.GetS4FsNs().GetGuestBridgeSocket())
-	if bridgeSocket == "" {
-		bridgeSocket = filepath.Join(mountDir, "guestbridge.sock")
-	}
 	inst := &instance{
 		cancel:              cancel,
 		mountDir:            mountDir,
+		runDir:              runDir,
 		bridgeSocket:        bridgeSocket,
 		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
 		reservationKey:      req.ReservationObjectKey,
@@ -357,6 +383,9 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		inst.overlay.Release()
 	}
 	_ = os.Remove(inst.mountDir)
+	if inst.runDir != "" {
+		_ = os.RemoveAll(inst.runDir)
+	}
 	r.mtx.Lock()
 	delete(r.instances, runtimeID)
 	r.mtx.Unlock()
@@ -640,7 +669,21 @@ func BuildContainerSpec(req *forge_sandbox.StartRequest) (*os_container.Containe
 	// Translate mounts and enforce network isolation mode.
 	mounts := make([]os_container.MountSpec, 0, len(spec.GetMounts())+1)
 	for _, m := range spec.GetMounts() {
-		if m.GetKind() == forge_sandbox.MountKind_MOUNT_KIND_TMPFS {
+		switch m.GetKind() {
+		case forge_sandbox.MountKind_MOUNT_KIND_TMPFS:
+			continue
+		case forge_sandbox.MountKind_MOUNT_KIND_UNIXFS:
+			cursor := req.MountCursors[m.GetTarget()]
+			if cursor == nil {
+				return nil, errors.Errorf("s4fs-ns: unixfs mount %s was not resolved", m.GetTarget())
+			}
+			mounts = append(mounts, os_container.MountSpec{
+				Source:   m.GetSource(),
+				Target:   m.GetTarget(),
+				Mode:     boot.DataMountVolume,
+				ReadOnly: m.GetReadOnly(),
+				Cursor:   cursor,
+			})
 			continue
 		}
 		mounts = append(mounts, os_container.MountSpec{

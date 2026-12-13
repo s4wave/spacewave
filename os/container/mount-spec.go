@@ -1,6 +1,9 @@
 package os_container
 
-import "github.com/s4wave/spacewave/os/boot"
+import (
+	"github.com/s4wave/spacewave/db/unixfs"
+	"github.com/s4wave/spacewave/os/boot"
+)
 
 // MountSpec describes one bind or runtime storage mount inside a container.
 type MountSpec struct {
@@ -13,4 +16,8 @@ type MountSpec struct {
 	Mode boot.DataMountMode
 	// ReadOnly mounts the target read-only when true.
 	ReadOnly bool
+	// Cursor is the UnixFS cursor served, when set, over its own /dev/s4fs channel at
+	// Target instead of bind-mounting Source. The caller owns and releases it after
+	// the container exits.
+	Cursor unixfs.FSCursor
 }

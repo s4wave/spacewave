@@ -63,6 +63,9 @@ type managedSandbox struct {
 	releaseTerminal func()
 	// stopWatch cancels the background Wait goroutine on intentional stop.
 	stopWatch context.CancelFunc
+	// cursors holds the Space UnixFS cursors the run reads, released after
+	// the runtime stops.
+	cursors *sandboxCursors
 }
 
 // Reconciler watches spacewave/sandbox World objects for one linked Forge
@@ -335,12 +338,8 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		backendID, "", "", "",
 	)
 
-	// Launch the sandbox runtime instance.
-	res, err := rt.Start(ctx, &forge_sandbox.StartRequest{
-		RuntimeID:  runtimeID,
-		Generation: gen,
-		Spec:       sb.GetSpec(),
-	})
+	// Resolve the Space UnixFS root and mounts, then launch the runtime.
+	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
 	if err != nil {
 		r.recordFailedGeneration(objKey, gen)
 		r.commitObservation(
@@ -350,8 +349,25 @@ func (r *Reconciler) startSandbox(ctx context.Context, objKey string, sb *s4wave
 		)
 		return
 	}
+	startReq := &forge_sandbox.StartRequest{
+		RuntimeID:  runtimeID,
+		Generation: gen,
+		Spec:       sb.GetSpec(),
+	}
+	cursors.apply(startReq)
+	res, err := rt.Start(ctx, startReq)
+	if err != nil {
+		cursors.release()
+		r.recordFailedGeneration(objKey, gen)
+		r.commitObservation(
+			ctx, objKey, gen,
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+			backendID, "", "", err.Error(),
+		)
+		return
+	}
 	r.clearFailedGeneration(objKey)
-	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res)
+	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
 }
 
 // isFailedGeneration reports whether objKey already failed to start at gen
@@ -441,15 +457,29 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 	gen := sb.GetRunGeneration() + 1
 	backendID := caps.GetBackendId()
 	runtimeID := sanitizeSandboxRuntimeID(objKey, gen)
+
+	// Open the root and UnixFS mount cursors this run reads.
+	cursors, err := r.resolveCursors(ctx, sb.GetSpec())
+	if err != nil {
+		r.commitObservation(
+			ctx, objKey, gen,
+			s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+			backendID, sb.GetActiveCheckpointKey(), "", err.Error(),
+		)
+		return
+	}
+	startReq := &forge_sandbox.StartRequest{
+		RuntimeID:  runtimeID,
+		Generation: gen,
+		Spec:       sb.GetSpec(),
+	}
+	cursors.apply(startReq)
 	res, err := rt.Restore(ctx, &forge_sandbox.RestoreRequest{
-		Start: &forge_sandbox.StartRequest{
-			RuntimeID:  runtimeID,
-			Generation: gen,
-			Spec:       sb.GetSpec(),
-		},
+		Start:         startReq,
 		CheckpointKey: sb.GetActiveCheckpointKey(),
 	})
 	if err != nil {
+		cursors.release()
 		state := s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 		if errors.Is(err, forge_sandbox.ErrAbiMismatch) {
 			state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH
@@ -457,7 +487,7 @@ func (r *Reconciler) restoreSandbox(ctx context.Context, objKey string, sb *s4wa
 		r.commitObservation(ctx, objKey, gen, state, backendID, sb.GetActiveCheckpointKey(), "", err.Error())
 		return
 	}
-	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res)
+	r.registerRunningInstance(ctx, objKey, sb, rt, backendID, runtimeID, gen, sb.GetActiveCheckpointKey(), res, cursors)
 }
 
 // registerRunningInstance attaches any GUI virtual display, tracks the live
@@ -471,6 +501,7 @@ func (r *Reconciler) registerRunningInstance(
 	gen uint64,
 	checkpointKey string,
 	res *forge_sandbox.StartResult,
+	cursors *sandboxCursors,
 ) {
 	// Attach a virtual display when the SandboxSpec requests headless Wayland GUI.
 	var (
@@ -498,6 +529,7 @@ func (r *Reconciler) registerRunningInstance(
 		closeAttach:     closeAttach,
 		releaseTerminal: releaseTerminal,
 		stopWatch:       stopWatch,
+		cursors:         cursors,
 	}
 	r.mtx.Lock()
 	r.active[objKey] = inst
@@ -797,6 +829,11 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	if inst.closeAttach != nil {
 		_ = inst.closeAttach()
 	}
+
+	// Let the runtime clean up the exited instance before releasing the cursors
+	// it read.
+	stopCtx := context.WithoutCancel(ctx)
+	r.stopRuntime(stopCtx, inst)
 	msg := ""
 	if err != nil {
 		msg = err.Error()
@@ -807,7 +844,7 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	if msg != "" {
 		state = s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED
 	}
-	r.commitObservation(context.WithoutCancel(ctx), inst.objectKey, inst.generation, state, inst.backendID, "", "", msg)
+	r.commitObservation(stopCtx, inst.objectKey, inst.generation, state, inst.backendID, "", "", msg)
 }
 
 // teardownInstance cancels exit watching, unregisters any display, and stops
@@ -829,9 +866,21 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	if inst.closeAttach != nil {
 		_ = inst.closeAttach()
 	}
+	r.stopRuntime(ctx, inst)
+}
+
+// stopRuntime stops inst's runtime and releases its cursors once the runtime
+// confirms it stopped. A failed stop may leave mounts serving the cursors, so
+// they stay open rather than being released underneath a live mount.
+func (r *Reconciler) stopRuntime(ctx context.Context, inst *managedSandbox) {
 	if inst.runtime != nil {
-		_, _ = inst.runtime.Stop(ctx, inst.runtimeID)
+		receipt, err := inst.runtime.Stop(ctx, inst.runtimeID)
+		if err != nil || !receipt.GetRuntimeStopped() {
+			r.le.WithError(err).WithField("sandbox", inst.objectKey).Warn("sandbox runtime stop incomplete; keeping its cursors open")
+			return
+		}
 	}
+	inst.cursors.release()
 }
 
 // commitObservation applies RecordSandboxObservationOp for objKey.

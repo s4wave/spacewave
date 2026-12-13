@@ -24,6 +24,9 @@ type StartRequest struct {
 	// RootCursor optionally supplies a pre-resolved UnixFS or OCI root cursor
 	// for backends that stream roots lazily (such as s4fs-ns).
 	RootCursor unixfs.FSCursor
+	// MountCursors maps each MOUNT_KIND_UNIXFS mount's target to its resolved
+	// cursor. The caller owns the cursors and releases them after Stop.
+	MountCursors map[string]unixfs.FSCursor
 	// UpperCursor optionally supplies a writable copy-on-write upper cursor for
 	// backends that support OverlayFSCursor.
 	UpperCursor unixfs.FSCursor

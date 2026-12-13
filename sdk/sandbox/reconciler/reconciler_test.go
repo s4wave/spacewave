@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/core/frametrack"
 	"github.com/s4wave/spacewave/db/block"
 	hydra_testbed "github.com/s4wave/spacewave/db/testbed"
+	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	forge_runtime "github.com/s4wave/spacewave/forge/runtime"
@@ -43,6 +44,8 @@ type fakeSandboxRuntime struct {
 	attachFail int
 	// attaches counts Attach calls.
 	attaches int
+	// lastStart is the most recent StartRequest.
+	lastStart *forge_sandbox.StartRequest
 }
 
 // Capabilities advertises kvm-qemu with GUI and snapshot/restore support.
@@ -61,6 +64,7 @@ func (f *fakeSandboxRuntime) Capabilities(_ context.Context) (*forge_sandbox.Bac
 func (f *fakeSandboxRuntime) Start(_ context.Context, req *forge_sandbox.StartRequest) (*forge_sandbox.StartResult, error) {
 	f.mtx.Lock()
 	f.starts++
+	f.lastStart = req
 	f.mtx.Unlock()
 	return &forge_sandbox.StartResult{
 		Identity: &forge_runtime.BackendRuntimeIdentity{
@@ -389,4 +393,118 @@ type denyAllConsent struct{}
 // CheckConsent always returns ErrPolicyDenied.
 func (denyAllConsent) CheckConsent(_ context.Context, _, backendID string, _ *forge_sandbox.SandboxSpec) error {
 	return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "backend %q denied", backendID)
+}
+
+// TestReconcilerResolvesUnixfsCursors verifies the reconciler opens a Space
+// UnixFS root and mount for Start, releases them on stop, and fails the run
+// when the root object is missing.
+func TestReconcilerResolvesUnixfsCursors(t *testing.T) {
+	// Set up an in-memory World with one UnixFS object and a fake backend.
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.StandardLogger())
+	btb, err := hydra_testbed.NewTestbed(ctx, le, hydra_testbed.WithVerbose(false))
+	if err != nil {
+		t.Fatalf("hydra testbed: %v", err)
+	}
+	t.Cleanup(btb.Release)
+	tb, err := world_testbed.NewTestbed(btb, world_testbed.WithWorldVerbose(false))
+	if err != nil {
+		t.Fatalf("world testbed: %v", err)
+	}
+	t.Cleanup(tb.Release)
+	now := time.Now().UTC()
+	if _, _, err := unixfs_world.FsInit(ctx, tb.WorldState, "", "fs/root", unixfs_world.FSType_FSType_FS_NODE, nil, false, now); err != nil {
+		t.Fatalf("FsInit: %v", err)
+	}
+	fakeRT := &fakeSandboxRuntime{}
+	reg, err := forge_sandbox.NewRegistry(ctx, fakeRT)
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	reconciler := New(le, nil, tb.Engine, tb.WorldState, peer.ID("worker-peer"), "forge/worker/1", "device/thumper", reg, nil)
+	t.Cleanup(func() { reconciler.Close(context.Background()) })
+
+	// Boot a sandbox whose root and one mount are the UnixFS object.
+	spec := &forge_sandbox.SandboxSpec{
+		Root: &forge_sandbox.SandboxRoot{
+			Source: &forge_sandbox.SandboxRoot_Unixfs{Unixfs: &forge_sandbox.UnixfsRoot{ObjectKey: "fs/root"}},
+		},
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_NATIVE_KVM,
+		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
+		Entrypoint:     []string{"/init"},
+		MilliCpu:       1000,
+		MemoryBytes:    256 << 20,
+		Mounts: []*forge_sandbox.Mount{
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_UNIXFS, Source: "fs/root", Target: "/data", ReadOnly: true},
+		},
+		Backend: &forge_sandbox.SandboxSpec_KvmQemu{KvmQemu: &forge_sandbox.KvmQemuBackendConfig{Accel: "kvm"}},
+	}
+	boot := func(objKey string, spec *forge_sandbox.SandboxSpec) {
+		t.Helper()
+		for _, op := range []world.Operation{
+			s4wave_sandbox.NewCreateSandboxOp(objKey, objKey, spec, "", now),
+			s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_BOOTING, "", false, now),
+		} {
+			if _, _, err := tb.WorldState.ApplyWorldOp(ctx, op, ""); err != nil {
+				t.Fatalf("ApplyWorldOp(%s): %v", op.TypeID(), err)
+			}
+		}
+		if _, err := reconciler.ReconcilePass(ctx); err != nil {
+			t.Fatalf("ReconcilePass: %v", err)
+		}
+	}
+	boot("sandbox/fs-1", spec)
+	fakeRT.mtx.Lock()
+	req := fakeRT.lastStart
+	fakeRT.mtx.Unlock()
+	if req == nil || req.RootCursor == nil || req.MountCursors["/data"] == nil {
+		t.Fatalf("start request cursors not resolved: %+v", req)
+	}
+	root, ok := req.RootCursor.(*unixfs_world.FSCursor)
+	if !ok || root.CheckReleased() {
+		t.Fatalf("root cursor = %T released=%v, want a live *FSCursor", req.RootCursor, ok && root.CheckReleased())
+	}
+
+	// Stopping the sandbox releases the cursors after the runtime stops.
+	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, s4wave_sandbox.NewSetSandboxStateOp(
+		"sandbox/fs-1", s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT, "", false, now,
+	), ""); err != nil {
+		t.Fatalf("stop op: %v", err)
+	}
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(stop): %v", err)
+	}
+	if !root.CheckReleased() {
+		t.Fatal("root cursor still open after stop")
+	}
+
+	// A missing root object fails the run without calling Start.
+	missing := spec.CloneVT()
+	missing.Root.GetUnixfs().ObjectKey = "fs/missing"
+	fakeRT.mtx.Lock()
+	startsBefore := fakeRT.starts
+	fakeRT.mtx.Unlock()
+	boot("sandbox/fs-2", missing)
+	fakeRT.mtx.Lock()
+	startsAfter := fakeRT.starts
+	fakeRT.mtx.Unlock()
+	if startsAfter != startsBefore {
+		t.Fatalf("Start called for a missing root")
+	}
+	obj, found, err := tb.WorldState.GetObject(ctx, "sandbox/fs-2")
+	if err != nil || !found {
+		t.Fatalf("GetObject: found=%v err=%v", found, err)
+	}
+	defer world.ReleaseObjectState(obj)
+	var sb *s4wave_sandbox.Sandbox
+	if _, _, err := world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+		var decErr error
+		sb, decErr = block.UnmarshalBlock[s4wave_sandbox.Sandbox](ctx, bcs)
+		return decErr
+	}); err != nil {
+		t.Fatalf("UnmarshalBlock: %v", err)
+	}
+	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED {
+		t.Fatalf("observed = %s, want FAILED", sb.GetObservedState())
+	}
 }
