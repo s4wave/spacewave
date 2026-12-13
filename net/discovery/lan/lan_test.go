@@ -16,6 +16,7 @@ import (
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/transport/common/dialrace"
 	"github.com/sirupsen/logrus"
 )
 
@@ -87,7 +88,7 @@ func newTestController(
 	}
 	log := logrus.New()
 	log.SetLevel(logrus.DebugLevel)
-	c := NewController(logrus.NewEntry(log), set, local, 40000, dialer, linked)
+	c := NewController(logrus.NewEntry(log), set, local, 40000, dialer, linked, dialrace.NewGroup[peer.ID](dialrace.DefaultStagger))
 	return c, discoveryKey, token, hint
 }
 
@@ -333,7 +334,7 @@ func TestDialPeerSkipsAddressOnceRaceLinks(t *testing.T) {
 }
 
 // TestDialPeerStaggersUnansweredAddress checks that a dial still in flight
-// after dialStagger lets the peer's next address start, so an unreachable
+// after the stagger lets the peer's next address start, so an unreachable
 // first address cannot hold back a reachable one for dialTimeout.
 func TestDialPeerStaggersUnansweredAddress(t *testing.T) {
 	dialer := &gatedDialer{dials: make(chan testDial, 4), release: make(chan struct{})}
@@ -349,7 +350,7 @@ func TestDialPeerStaggersUnansweredAddress(t *testing.T) {
 		}()
 	}
 
-	// Both dials start, the second after the first has run dialStagger.
+	// Both dials start, the second after the first has run the stagger.
 	_ = recvDialGated(t, dialer)
 	_ = recvDialGated(t, dialer)
 	close(dialer.release)

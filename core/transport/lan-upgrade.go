@@ -21,7 +21,7 @@ import (
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
 	"github.com/s4wave/spacewave/net/transport"
-	"github.com/s4wave/spacewave/net/transport/common/dialer"
+	"github.com/s4wave/spacewave/net/transport/common/dialrace"
 	transport_controller "github.com/s4wave/spacewave/net/transport/controller"
 	transport_udp "github.com/s4wave/spacewave/net/transport/udp"
 	"github.com/sirupsen/logrus"
@@ -37,7 +37,7 @@ const (
 	lanUpgradeMaxCandidates = 16
 	// lanUpgradeExchangeTimeout bounds the candidate exchange stream.
 	lanUpgradeExchangeTimeout = 3 * time.Second
-	// lanUpgradeDialTimeout bounds the concurrent LAN UDP/QUIC dial attempt.
+	// lanUpgradeDialTimeout bounds the staggered LAN UDP/QUIC dial attempt.
 	lanUpgradeDialTimeout = 3 * time.Second
 )
 
@@ -89,6 +89,10 @@ func (t *SessionTransport) startLANUpgrade(
 		return nil, err
 	}
 
+	// Stagger every dial to one peer on this UDP socket, whether discovery or
+	// the upgrade started it, so the two never link the same peer twice.
+	races := dialrace.NewGroup[peer.ID](dialrace.DefaultStagger)
+
 	// Register the candidate exchange handler and base-link watcher when a base
 	// transport is present to upgrade from.
 	var releaseHandler func()
@@ -111,13 +115,14 @@ func (t *SessionTransport) startLANUpgrade(
 			cancel()
 			return nil, err
 		}
-		go t.watchLANUpgradePeers(runCtx, le, b, baseCtrl, udpCtrl, port)
+		go t.watchLANUpgradePeers(runCtx, le, b, baseCtrl, udpCtrl, races, port)
 	}
 
 	// Run rotating-HMAC mDNS discovery over the same long-lived UDP controller
 	// in the background so missing multicast never blocks transport readiness.
 	if enableDiscovery && t.rendezvousSet != nil {
-		lanCtrl := lan.NewController(le, t.rendezvousSet, t.peerID, uint16(port), udpPeerDialer{ctrl: udpCtrl}, t) //nolint:gosec // UDP listen port fits in uint16.
+		lanPort := uint16(port) //nolint:gosec // UDP listen port fits in uint16.
+		lanCtrl := lan.NewController(le, t.rendezvousSet, t.peerID, lanPort, udpPeerDialer{ctrl: udpCtrl}, t, races)
 		go func() {
 			if err := lanCtrl.Execute(runCtx); err != nil && runCtx.Err() == nil {
 				le.WithError(err).Warn("lan mdns discovery stopped")
@@ -178,6 +183,7 @@ func (t *SessionTransport) watchLANUpgradePeers(
 	b bus.Bus,
 	baseCtrl *transport_controller.Controller,
 	udpCtrl *transport_controller.Controller,
+	races *dialrace.Group[peer.ID],
 	udpPort int,
 ) {
 	// Track active per-peer upgrade lifetimes so each base connection attempts once.
@@ -210,7 +216,7 @@ func (t *SessionTransport) watchLANUpgradePeers(
 			}
 			peerCtx, peerCancel := context.WithCancel(ctx)
 			active[id] = peerCancel
-			go t.upgradePeerToLAN(peerCtx, le, b, udpCtrl, id, udpPort)
+			go t.upgradePeerToLAN(peerCtx, le, b, udpCtrl, races, id, udpPort)
 		}
 
 		// Wait for the base link set to change or ctx cancellation.
@@ -229,6 +235,7 @@ func (t *SessionTransport) upgradePeerToLAN(
 	le *logrus.Entry,
 	b bus.Bus,
 	udpCtrl *transport_controller.Controller,
+	races *dialrace.Group[peer.ID],
 	remotePeer peer.ID,
 	udpPort int,
 ) {
@@ -246,8 +253,8 @@ func (t *SessionTransport) upgradePeerToLAN(
 		return
 	}
 
-	// Dial the remote candidates concurrently and keep the first that succeeds.
-	addr, ok := dialFirstLANCandidate(ctx, udpCtrl, remotePeer, remoteAddrs)
+	// Dial the remote candidates staggered and keep the first that succeeds.
+	addr, ok := dialFirstLANCandidate(ctx, udpPeerDialer{ctrl: udpCtrl}, races, remotePeer, remoteAddrs)
 	if !ok {
 		le.WithField("remote-peer", remotePeer.String()).Debug("lan quic upgrade unreachable, keeping base link")
 		return
@@ -303,33 +310,52 @@ func (t *SessionTransport) exchangeLANCandidates(
 	return filterRemoteLANCandidates(remoteAddrs, t.lanUpgradeLoopback), nil
 }
 
-// dialFirstLANCandidate dials remoteAddrs concurrently on udpCtrl and returns
-// the first address that establishes a QUIC link, canceling all other dials.
+// dialFirstLANCandidate dials remoteAddrs through races, which starts them
+// dialrace.DefaultStagger apart and cancels the rest once one links, and
+// returns the address that linked remotePeer. It returns "" and true when a
+// dial outside this call, such as LAN discovery, linked the peer first.
+//
+// Dialing every candidate at once could link the peer twice: the remote sees
+// both sessions arrive from this host's one UDP socket and closes the older.
 func dialFirstLANCandidate(
 	ctx context.Context,
-	udpCtrl *transport_controller.Controller,
+	d lan.PeerDialer,
+	races *dialrace.Group[peer.ID],
 	remotePeer peer.ID,
 	remoteAddrs []string,
 ) (string, bool) {
-	// Scope all candidate dials to a shared timeout canceled on first success.
+	// Scope all candidate dials to one shared timeout.
 	dialCtx, cancel := context.WithTimeout(ctx, lanUpgradeDialTimeout)
 	defer cancel()
 	winner := make(chan string, 1)
+	report := func(addr string) {
+		select {
+		case winner <- addr:
+		default:
+		}
+	}
 	var wg sync.WaitGroup
 
-	// Launch one bounded dial goroutine per validated candidate address.
+	// Launch one dial goroutine per validated candidate; each waits its turn.
 	for _, addr := range remoteAddrs {
 		wg.Add(1)
 		go func(cand string) {
+			// Wait for this candidate's turn in the peer's dial race.
 			defer wg.Done()
-			lnk, err := udpCtrl.DialPeerAddr(dialCtx, remotePeer, &dialer.DialerOpts{Address: cand})
-			if err != nil || lnk == nil {
+			tk, linked := races.Join(dialCtx, remotePeer)
+			if tk == nil {
+				if linked {
+					report("")
+				}
 				return
 			}
-			select {
-			case winner <- cand:
-				cancel()
-			default:
+
+			// Dial this candidate and report the outcome to the race.
+			lnk, err := d.DialPeerAddr(tk.Context(), remotePeer, cand)
+			ok := err == nil && lnk != nil
+			tk.Done(ok)
+			if ok {
+				report(cand)
 			}
 		}(addr)
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/net/transport/common/dialrace"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
@@ -52,12 +53,6 @@ const dialCooldownDur = 30 * time.Second
 
 // cooldownEntries bounds the per-address dial cooldown table.
 const cooldownEntries = 64
-
-// dialStagger is how long a dial to one address of a peer runs before a dial
-// to another of its addresses may start, as in Happy Eyeballs (RFC 8305).
-// Racing every address at once can link the peer twice; the remote sees both
-// sessions arrive from one local socket and closes the older one.
-const dialStagger = 250 * time.Millisecond
 
 // dialWorkers bounds how many discovered-peer dials run at once, so a burst
 // of beacons never opens an unbounded number of handshakes.
@@ -104,16 +99,16 @@ type Controller struct {
 	// linked reports each peer's best live path class.
 	linked LinkedPeers
 
-	// mtx guards the cooldown table and the dialing set.
+	// mtx guards the cooldown table.
 	mtx sync.Mutex
 	// cooldown records when each address was last dialed, bounded to
 	// cooldownEntries entries.
 	cooldown map[string]time.Time
 	// advertised tracks the live instance labels, guarded by mtx.
 	advertised map[string]struct{}
-	// dialing maps each peer with a dial in flight to its dial race, guarded
-	// by mtx. The entry is removed when the race's last dial ends.
-	dialing map[peer.ID]*peerDials
+	// races staggers dials to each peer's addresses, shared with every other
+	// dialer on the same UDP transport.
+	races *dialrace.Group[peer.ID]
 	// dials carries matched beacons to the bounded dial workers.
 	dials chan dialRequest
 }
@@ -126,25 +121,10 @@ type dialRequest struct {
 	address string
 }
 
-// peerDials is the staggered dial race to one peer's addresses. Fields are
-// guarded by the controller's mtx.
-type peerDials struct {
-	// ctx scopes every dial in the race; cancel ends them once one links.
-	ctx    context.Context
-	cancel context.CancelFunc
-	// linked reports a dial in the race linked the peer.
-	linked bool
-	// active counts the dials in flight.
-	active int
-	// lastStart is when the newest dial started.
-	lastStart time.Time
-	// ended closes when a dial ends, then is replaced.
-	ended chan struct{}
-}
-
 // NewController constructs a LAN discovery controller. set supplies the
 // tokens to advertise and match; dialer and linked come from the session's
-// long-lived UDP transport; listenPort is the port advertised for dial-back.
+// long-lived UDP transport; races is shared with every other dialer on that
+// transport; listenPort is the port advertised for dial-back.
 func NewController(
 	le *logrus.Entry,
 	set *rendezvous.Set,
@@ -152,6 +132,7 @@ func NewController(
 	listenPort uint16,
 	dialer PeerDialer,
 	linked LinkedPeers,
+	races *dialrace.Group[peer.ID],
 ) *Controller {
 	return &Controller{
 		le:         le.WithField("discovery", "lan"),
@@ -162,7 +143,7 @@ func NewController(
 		linked:     linked,
 		cooldown:   make(map[string]time.Time),
 		advertised: make(map[string]struct{}),
-		dialing:    make(map[peer.ID]*peerDials),
+		races:      races,
 		dials:      make(chan dialRequest, dialQueueSize),
 	}
 }
@@ -460,18 +441,16 @@ func (c *Controller) dialPeerLoop(ctx context.Context) error {
 // dialTimeout so an unreachable address never pins a worker.
 //
 // mDNS reports a peer once per interface address, so several beacons for one
-// peer can queue before any link exists. Dials to one peer's addresses start
-// dialStagger apart, and the first to link cancels the rest, so a reachable
-// address behind an unreachable one waits dialStagger instead of dialTimeout
-// while two reachable addresses rarely both link.
+// peer can queue before any link exists. The dial races stagger them and stop
+// once one links; see dialrace.
 func (c *Controller) dialPeer(ctx context.Context, req dialRequest) {
 	// Join the peer's dial race once it is this dial's turn.
-	pd, ok := c.joinPeerDials(ctx, req.remote)
-	if !ok {
+	tk, _ := c.races.Join(ctx, req.remote)
+	if tk == nil {
 		return
 	}
 	linked := false
-	defer func() { c.leavePeerDials(req.remote, pd, linked) }()
+	defer func() { tk.Done(linked) }()
 
 	// Skip the dial when an inbound link or an earlier dial already reaches
 	// the peer at an equal or better path.
@@ -480,7 +459,7 @@ func (c *Controller) dialPeer(ctx context.Context, req dialRequest) {
 	}
 
 	// Bound the handshake attempt and log the outcome.
-	dialCtx, cancel := context.WithTimeout(pd.ctx, dialTimeout)
+	dialCtx, cancel := context.WithTimeout(tk.Context(), dialTimeout)
 	defer cancel()
 	c.le.WithField("remote-peer", req.remote.String()).WithField("addr", req.address).Debug("dialing discovered peer")
 	if _, err := c.dialer.DialPeerAddr(dialCtx, req.remote, req.address); err != nil {
@@ -488,75 +467,6 @@ func (c *Controller) dialPeer(ctx context.Context, req dialRequest) {
 		return
 	}
 	linked = true
-}
-
-// joinPeerDials waits until remote has no dial in flight, its newest dial
-// has run dialStagger, or a dial ends unlinked, then counts this dial in the
-// race. It returns false if ctx ends or a dial in the race links the peer.
-func (c *Controller) joinPeerDials(ctx context.Context, remote peer.ID) (*peerDials, bool) {
-	for {
-		c.mtx.Lock()
-		pd := c.dialing[remote]
-		if pd == nil {
-			pdCtx, cancel := context.WithCancel(ctx)
-			pd = &peerDials{ctx: pdCtx, cancel: cancel, ended: make(chan struct{})}
-			c.dialing[remote] = pd
-		}
-		if pd.linked {
-			c.mtx.Unlock()
-			return nil, false
-		}
-		wait := dialStagger - time.Since(pd.lastStart)
-		if pd.active == 0 || wait <= 0 {
-			pd.active++
-			pd.lastStart = time.Now()
-			c.mtx.Unlock()
-			return pd, true
-		}
-		ended := pd.ended
-		c.mtx.Unlock()
-
-		//gostyle:timer deadline
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, false
-		case <-ended:
-		case <-timer.C:
-		}
-		timer.Stop()
-
-		// A race that linked the peer may already be dropped from the map, and
-		// its link may not be indexed yet, so check the race waited on.
-		c.mtx.Lock()
-		raceLinked := pd.linked
-		c.mtx.Unlock()
-		if raceLinked {
-			return nil, false
-		}
-	}
-}
-
-// leavePeerDials ends one dial in remote's race, canceling the rest when it
-// linked the peer, and drops the race after its last dial.
-func (c *Controller) leavePeerDials(remote peer.ID, pd *peerDials, linked bool) {
-	// Count the dial out and record a link under the controller lock.
-	c.mtx.Lock()
-	defer c.mtx.Unlock()
-	pd.active--
-	if linked && !pd.linked {
-		pd.linked = true
-		pd.cancel()
-	}
-
-	// Wake joiners waiting on the stagger, and drop the finished race.
-	close(pd.ended)
-	pd.ended = make(chan struct{})
-	if pd.active == 0 {
-		pd.cancel()
-		delete(c.dialing, remote)
-	}
 }
 
 // cooldownAllow reports whether address may be dialed now, recording the
