@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/pkg/errors"
 	devtool_status "github.com/s4wave/spacewave/bldr/devtool/status"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
@@ -20,7 +19,6 @@ import (
 	plugin_host_default "github.com/s4wave/spacewave/bldr/plugin/host/default"
 	plugin_host_scheduler "github.com/s4wave/spacewave/bldr/plugin/host/scheduler"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
-	bldr_project_watcher "github.com/s4wave/spacewave/bldr/project/watcher"
 	bldr_web_plugin "github.com/s4wave/spacewave/bldr/web/plugin"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
 	"github.com/s4wave/spacewave/core/daemon"
@@ -88,39 +86,24 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	defer pluginStorageCtrlRef.Release()
 
 	// Check whether desktop attaches to an existing daemon before starting the
-	// project controller. Attached desktop loads snapshot assets; standalone
-	// desktop uses the devtool's live frontend graph over plugin-host/.
+	// project controller. Both standalone and daemon-attached desktop serve
+	// local frontend sources from the devtool's live frontend graph over
+	// plugin-host/bldr.frontend.Frontend.
 	attachDaemon, daemonSockPath := shouldAttachDesktopToDaemon(ctx, le, repoRoot)
 
-	// execute the project controller
-	// the web plugin will start the appropriate runtime based on BLDR_WEB_RENDERER
-	var (
-		projWatcher *bldr_project_watcher.Controller
-		projCtrlRef directive.Reference
+	// Start the project controller with the live native frontend graph.
+	nativeFrontendPrefix := frontend.ServiceRoutePrefix(
+		bldr_plugin.HostServiceIDPrefix + frontend.SRPCFrontendServiceID,
 	)
-	if attachDaemon {
-		projWatcher, projCtrlRef, err = b.StartProjectControllerWithStartup(
-			ctx,
-			repoRoot,
-			a.ConfigPath,
-			a.Remote,
-			a.StartPlugins.Value(),
-			false,
-		)
-	} else {
-		nativeFrontendPrefix := frontend.ServiceRoutePrefix(
-			bldr_plugin.HostServiceIDPrefix + frontend.SRPCFrontendServiceID,
-		)
-		projWatcher, projCtrlRef, err = b.StartNativeFrontendProjectController(
-			ctx,
-			repoRoot,
-			a.ConfigPath,
-			a.Remote,
-			a.StartPlugins.Value(),
-			false,
-			nativeFrontendPrefix,
-		)
-	}
+	projWatcher, projCtrlRef, err := b.StartNativeFrontendProjectController(
+		ctx,
+		repoRoot,
+		a.ConfigPath,
+		a.Remote,
+		a.StartPlugins.Value(),
+		false,
+		nativeFrontendPrefix,
+	)
 	if err != nil {
 		return err
 	}
@@ -134,13 +117,11 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 
 	// Expose the live Frontend service on the devtool bus so the web plugin
 	// reaches it through plugin-host/bldr.frontend.Frontend.
-	if !attachDaemon {
-		relFrontendBus, err := b.RegisterFrontendServiceOnBus(ctx, projCtrl.GetFrontendService())
-		if err != nil {
-			return err
-		}
-		defer relFrontendBus()
+	relFrontendBus, err := b.RegisterFrontendServiceOnBus(ctx, projCtrl.GetFrontendService())
+	if err != nil {
+		return err
 	}
+	defer relFrontendBus()
 
 	// Preflight the project-owned startup plugin manifests before the scheduler
 	// starts, so startup keeps validated cached manifests.
@@ -185,12 +166,10 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	// (such as glados-web) from the running daemon.
 	schedConf.HostExportPluginIds = startPlugins
 	schedConf.AdmissionPluginId = admissionPluginID
-	if !attachDaemon {
-		schedConf.AllowedHostServiceIds = append(
-			schedConf.AllowedHostServiceIds,
-			frontend.SRPCFrontendServiceID,
-		)
-	}
+	schedConf.AllowedHostServiceIds = append(
+		schedConf.AllowedHostServiceIds,
+		frontend.SRPCFrontendServiceID,
+	)
 	if attachDaemon {
 		schedConf.PluginIds = localPluginIDs
 		assetsCtrl, err := resource_proxy.NewPluginAssetsController(le, daemonSockPath, localPluginIDs)

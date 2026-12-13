@@ -27,7 +27,6 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
 	bldr_project_controller "github.com/s4wave/spacewave/bldr/project/controller"
-	bldr_project_watcher "github.com/s4wave/spacewave/bldr/project/watcher"
 	bldr_resource "github.com/s4wave/spacewave/bldr/resource"
 	web_entrypoint_index "github.com/s4wave/spacewave/bldr/web/entrypoint/index"
 	web_fetch "github.com/s4wave/spacewave/bldr/web/fetch"
@@ -122,33 +121,17 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 	}
 	defer pluginStorageCtrlRef.Release()
 
-	// Start the project controller and wait for the evaluated configuration.
-	// Standalone native web uses the devtool's live frontend graph; attached
-	// mode keeps snapshot assets.
-	var (
-		projWatcher *bldr_project_watcher.Controller
-		projCtrlRef directive.Reference
+	// Start the project controller with the live native frontend graph in both
+	// standalone and daemon-attached modes so local frontend edits hot-reload.
+	projWatcher, projCtrlRef, err := b.StartNativeFrontendProjectController(
+		ctx,
+		repoRoot,
+		a.ConfigPath,
+		a.Remote,
+		a.StartPlugins.Value(),
+		false,
+		"",
 	)
-	if daemonProxy == nil {
-		projWatcher, projCtrlRef, err = b.StartNativeFrontendProjectController(
-			ctx,
-			repoRoot,
-			a.ConfigPath,
-			a.Remote,
-			a.StartPlugins.Value(),
-			false,
-			"",
-		)
-	} else {
-		projWatcher, projCtrlRef, err = b.StartProjectControllerWithStartup(
-			ctx,
-			repoRoot,
-			a.ConfigPath,
-			a.Remote,
-			a.StartPlugins.Value(),
-			false,
-		)
-	}
 	if err != nil {
 		return err
 	}
@@ -158,16 +141,13 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 		return err
 	}
 
-	// Expose the live Frontend service on the devtool bus in standalone mode.
-	var frontendService *bldr_project_controller.FrontendService
-	if daemonProxy == nil {
-		frontendService = projCtrl.GetFrontendService()
-		relFrontendBus, err := b.RegisterFrontendServiceOnBus(ctx, frontendService)
-		if err != nil {
-			return err
-		}
-		defer relFrontendBus()
+	// Expose the live Frontend service on the devtool bus.
+	frontendService := projCtrl.GetFrontendService()
+	relFrontendBus, err := b.RegisterFrontendServiceOnBus(ctx, frontendService)
+	if err != nil {
+		return err
 	}
+	defer relFrontendBus()
 
 	// Select and preflight either the frontend-only manifests (attached) or all
 	// startup plugins (standalone native mode).
@@ -198,11 +178,11 @@ func (a *DevtoolArgs) ExecuteWebNativeProject(ctx context.Context) (err error) {
 	schedConf := b.newNativeSchedulerConfig(projConf, pluginVolumeID)
 	schedConf.HostExportPluginIds = preflightPlugins
 	schedConf.AdmissionPluginId = projConf.GetStart().GetAdmissionPluginId()
+	schedConf.AllowedHostServiceIds = append(
+		schedConf.AllowedHostServiceIds,
+		frontend.SRPCFrontendServiceID,
+	)
 	if daemonProxy == nil {
-		schedConf.AllowedHostServiceIds = append(
-			schedConf.AllowedHostServiceIds,
-			frontend.SRPCFrontendServiceID,
-		)
 		if owner := projConf.GetStart().GetAdmissionPluginId(); owner != "" {
 			relAdmit, err := b.mountPluginAdmission(ctx, le, owner)
 			if err != nil {
