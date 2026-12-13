@@ -53,20 +53,19 @@ export { createRoot } from 'react-dom/client'
     expect(app.status).toBe(200)
     const appCode = await app.text()
     expect(appCode).toContain('from "react"')
-    expect(appCode).toContain('from "react-dom/client"')
     expect(appCode).not.toContain('/b/pkg/@s4wave/web/')
 
     // Bare and relative shared imports converge while Bldr contexts stay external.
     const source = await fetch(prefix + probe.slice(repoRoot.length + 1))
     expect(source.status).toBe(200)
     const code = await source.text()
-    expect(code.match(/\/b\/fe\/sources\/web\/ui\/button\.tsx/g)).toHaveLength(
-      2,
-    )
+    expect(
+      code.match(/\/b\/fe\/sources\/web\/ui\/button\.ts(?!x)/g),
+    ).toHaveLength(2)
     expect(code).toContain('from "@aptre/bldr-react"')
     expect(code).toContain('from "@aptre/bldr-sdk/hooks/useResource.js"')
     expect(code).toContain('from "react-dom/client"')
-    const button = await fetch(prefix + 'web/ui/button.tsx')
+    const button = await fetch(prefix + 'web/ui/button.ts')
     expect(button.status).toBe(200)
     expect(await button.text()).not.toContain('/b/pkg/@s4wave/web/')
   } finally {

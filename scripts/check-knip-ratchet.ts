@@ -95,7 +95,7 @@ if (added.length > 0) {
     console.error(`  ... and ${added.length - 50} more`)
   }
   console.error(
-    'Remove the dead code, or add a real dynamic entrypoint to knip.json.',
+    'Remove the dead code, or add a real dynamic entrypoint to knip.config.ts.',
   )
   process.exit(1)
 }

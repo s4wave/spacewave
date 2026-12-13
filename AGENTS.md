@@ -100,7 +100,7 @@ Load async UI data through the existing resource hooks: `useResource`, `useStrea
 
 - Inside a session, use `useSessionIndex`, `usePath`, the router context, `useSessionNavigate` and relative navigation. `AppSession` provides the session contexts; session indexes start at 1.
 - Crypto and cloud HTTP and WebSocket operations run in Go services that the Resource SDK exposes.
-- Persist UI state with `@s4wave/web/state/persist.tsx`. A viewer uses its `['objectViewer', objectKey]` namespace plus one domain prefix.
+- Persist UI state with `@s4wave/web/state/persist.ts`. A viewer uses its `['objectViewer', objectKey]` namespace plus one domain prefix.
 - Keep `BottomBarLevel` callbacks and overlay elements stable with `useCallback` and `useMemo`; set a key when rendered content should update.
 - Use `using` for an SDK resource with a fixed lexical lifetime. A dynamic set of resources may use a cleanup stack.
 

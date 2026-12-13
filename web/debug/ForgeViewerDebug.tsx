@@ -594,7 +594,7 @@ function TabBarSection() {
     >
       <Variant
         label="A. Current (foreground underline, h-8 row)"
-        note="From web/forge/ForgeViewerShell.tsx"
+        note="From web/forge/ForgeViewerShell.component.tsx"
       >
         <CurrentTabs active={activeA} onSelect={setActiveA} />
       </Variant>

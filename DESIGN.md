@@ -759,7 +759,7 @@ emits them in this order, so where two match, the lower row wins:
 A viewer whose content is the object, such as an image, a video or a PDF
 page, gives the pane to the content and floats its presses over it in
 `ViewerFloat` toolbars inside a `ViewerStage`, both in
-`web/object/ViewerFloat.tsx`. A float is a nearly opaque card at a corner or
+`web/object/ViewerFloat.component.tsx`. A float is a nearly opaque card at a corner or
 the bottom center, so its text keeps contrast over any media, and holds
 `viewer-press` presses that grow to 44px under a coarse pointer. Over still or
 failed content the floats always show. A video that starts to play keeps them
@@ -808,7 +808,7 @@ for a missing value, such as `Unknown` or `None`, is a plain text fact with no
 copy press, never a mono identifier.
 
 Before and instead of its object, a viewer draws `ViewerStatus` from
-`web/object/ViewerStatus.tsx` under its bar, in one of three states. Waiting
+`web/object/ViewerStatus.component.tsx` under its bar, in one of three states. Waiting
 names what it reads, as in "Loading the notebook", over skeleton rows in a
 `FactList`, so their label column is the one the viewer's facts take at the
 same width. A skeleton bar keeps a fact's length in a pane of any width, the
