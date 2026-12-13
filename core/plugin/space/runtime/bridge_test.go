@@ -21,6 +21,7 @@ import (
 	plugin_space "github.com/s4wave/spacewave/core/plugin/space"
 	resource_registry "github.com/s4wave/spacewave/core/resource/objecttype/registry"
 	"github.com/s4wave/spacewave/core/resource/registration"
+	"github.com/s4wave/spacewave/core/transport"
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
@@ -77,6 +78,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		volume.NewLookupVolume(bldr_plugin.PluginVolumeID, ""),
 		plugin_host_root.NewLookupRoot([]string{"desktop/darwin/arm64"}),
 		peer.NewSignWithPeer(session, "test context", []byte("data")),
+		transport.NewLookupSessionTransport(session),
 	}
 	for _, id := range plugins {
 		forwarded = append(forwarded, bldr_plugin.NewLoadPlugin(id), bldr_plugin.NewLoadPluginInstanced(id, "space-a"))
@@ -97,6 +99,7 @@ func testAppBridge(t *testing.T, plugins []string) {
 		volume.NewLookupVolume("", ""),
 		volume.NewBuildObjectStoreAPI("store", "other-volume"),
 		peer.NewSignWithPeer(other, "test context", []byte("data")),
+		transport.NewLookupSessionTransport(other),
 		plugin_host.NewLookupPluginHost(nil),
 		bldr_plugin.NewLoadPluginInstanced("plugin", "space-a"),
 		bldr_manifest.NewFetchManifest("plugin", nil, nil, 0),

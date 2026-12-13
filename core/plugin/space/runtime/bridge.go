@@ -8,6 +8,7 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	plugin_host_root "github.com/s4wave/spacewave/bldr/plugin/host/root"
 	plugin_space "github.com/s4wave/spacewave/core/plugin/space"
+	"github.com/s4wave/spacewave/core/transport"
 	unixfs_access "github.com/s4wave/spacewave/db/unixfs/access"
 	"github.com/s4wave/spacewave/db/volume"
 	"github.com/s4wave/spacewave/db/world"
@@ -38,12 +39,12 @@ func bridgeFilter(conf *plugin_space.Config, appPluginIDs []string) func(directi
 // bridgeDirective reports whether dir resolves on the parent bus. World engine
 // and operation lookups forward only for engineID, so a Space plugin cannot
 // reach another Space's World. An empty engine ID would match any engine and
-// stays inside. Volume lookups forward only for volumeIDs. Signing forwards
-// only for the session's peer, whose running Session holds the key on the
-// parent. The host controllers that ask each fix their own signing context.
-// Plugin root admission forwards, since the device's approvals are on the
-// parent. Space plugin loads, manifests, and RPC services stay inside the
-// generation.
+// stays inside. Volume lookups forward only for volumeIDs. Signing and session
+// transport lookups forward only for the session's peer, whose running Session
+// holds the key and Bifrost bus on the parent. The host controllers that ask
+// each fix their own signing context. Plugin root admission forwards, since
+// the device's approvals are on the parent. Space plugin loads, manifests, and
+// RPC services stay inside the generation.
 func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, volumeIDs, appPluginIDs []string) bool {
 	switch d := dir.(type) {
 	case bldr_plugin.LoadPlugin:
@@ -58,6 +59,8 @@ func bridgeDirective(dir directive.Directive, engineID, sessionPeerID string, vo
 		return slices.Contains(volumeIDs, d.BuildObjectStoreAPIVolumeID())
 	case peer.SignWithPeer:
 		return sessionPeerID != "" && d.SignWithPeerID().String() == sessionPeerID
+	case transport.LookupSessionTransport:
+		return sessionPeerID != "" && d.SessionPeerID().String() == sessionPeerID
 	case objecttype.LookupObjectType, s4wave_objecttype_registry.LookupObjectTypeMetadata, plugin_host_root.LookupRoot:
 		// A process binding derives a bound node's state and ports from the
 		// metadata, so it resolves where the type does.

@@ -56,7 +56,11 @@ func startVirtualDisplayController(
 		releaseTransport()
 		return "", nil, err
 	}
-	ctrlRelease, err := transportBus.AddController(ctx, ctrl, nil)
+	ctrlRelease, err := transportBus.AddController(ctx, ctrl, func(exitErr error) {
+		if exitErr != nil && ctx.Err() == nil {
+			le.WithError(exitErr).WithField("capability-id", capabilityID).Warn("sandbox virtual display controller exited")
+		}
+	})
 	if err != nil {
 		releaseTransport()
 		return "", nil, err
