@@ -25,7 +25,7 @@ import {
   HandleWebPkgsViaPluginAssetsRequest,
   HandleWebViewViaHandlersRequest,
 } from '../../../web/plugin/plugin.pb.js'
-import { ErrorCode as RpcErrorCode } from '../../../../net/rpc/errcode/errcode.pb.js'
+import { ErrorCode as RpcErrorCode } from '@go/github.com/s4wave/spacewave/net/rpc/errcode/errcode.pb.js'
 import { startLiveBackendEntrypoint } from './live-backend.js'
 
 // __BLDR_BACKEND_ENTRYPOINTS__ defines the list of backend entrypoints to load.

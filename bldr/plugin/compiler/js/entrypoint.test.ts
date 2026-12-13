@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { RemoteRPCError, type ErrorCode } from 'starpc'
 import { retryWithAbort } from '@aptre/bldr'
-import { ErrorCode as RpcErrorCode } from '../../../../net/rpc/errcode/errcode.pb.js'
+import { ErrorCode as RpcErrorCode } from '@go/github.com/s4wave/spacewave/net/rpc/errcode/errcode.pb.js'
 
 import {
   entrypointRetryOpts,
