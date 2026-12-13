@@ -73,13 +73,29 @@ type Cache struct {
 	// changes: seqno advances, or a finished value replaces a previous one.
 	// nil until a waiter asks for it (changed).
 	moved chan struct{}
+
+	// budget bounds the bytes charged to kept values, or is 0 for none
+	// (WithByteBudget). It is set at construction.
+	budget int64
+	// charged is the bytes charged to the kept finished values and the
+	// previous values, and chargedValues the number of kept values charged.
+	charged       int64
+	chargedValues int
+	// plain and protected list the charged values eviction may remove,
+	// most recently read first; protected holds the ones views wait on by
+	// retirement, evicted only once plain is empty.
+	plain, protected evictionList
 }
 
 // New constructs a cache over an untracked World engine. The caller owns
 // authorization and must encode every non-World input, including the principal,
 // in each value's key. Only immutable read results may enter the cache.
-func New(engine world.Engine, observer Observer) *Cache {
-	return &Cache{engine: engine, observer: observer}
+func New(engine world.Engine, observer Observer, opts ...Option) *Cache {
+	c := &Cache{engine: engine, observer: observer}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 // Engine returns the immutable engine supplying the cached revisions.

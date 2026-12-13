@@ -44,6 +44,7 @@ func (c *Cache) Get(ctx context.Context, tx world.WorldState, name string, compu
 		c.mtx.Lock()
 		entry := c.entries[name]
 		if entry != nil && entry.at <= seqno && seqno <= c.seqno.Load() {
+			c.touchLocked(entry)
 			c.mtx.Unlock()
 			// A reader that leaves stops waiting, so streams a client
 			// abandoned during a slow build do not pile up behind it.
@@ -121,6 +122,7 @@ func (c *Cache) Get(ctx context.Context, tx world.WorldState, name string, compu
 			}
 			return nil, err
 		}
+		c.measure(entry)
 
 		// The entry's parts are set under mtx, since a catch-up reads
 		// every entry's parts.
@@ -144,6 +146,7 @@ func (c *Cache) Get(ctx context.Context, tx world.WorldState, name string, compu
 		entry.finishComputation()
 		if c.entries[name] == entry {
 			c.indexLocked(entry)
+			c.evictLocked()
 		}
 		entry.signalDone()
 		c.mtx.Unlock()
@@ -229,6 +232,7 @@ func (c *Cache) computeBehind(
 			})
 		})
 		release()
+		c.measure(entry)
 		if err == nil {
 			entry.collectParts(parts.collected)
 			entry.finishComputation()
@@ -242,6 +246,7 @@ func (c *Cache) computeBehind(
 		}
 		if entry.err == nil && c.entries[name] == nil && c.heldSinceLocked(entry, seqno) {
 			c.keepLocked(entry)
+			c.evictLocked()
 		}
 		entry.signalDone()
 		c.mtx.Unlock()

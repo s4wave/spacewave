@@ -220,10 +220,11 @@ const ownSpecJobs: SpecEntry[] = [
   },
   {
     // The other models over a minute: FallbackFillQueue takes 108 s,
-    // ReplayWriteGate-Skip 73 s and CloudConfigPublication 67 s.
+    // CacheBound 93 s, CacheBound-unbounded 78 s, ReplayWriteGate-Skip 73 s
+    // and CloudConfigPublication 67 s.
     name: 'models-minutes',
     configs:
-      'core/provider/local/FallbackFillQueue.cfg core/space/world/ReplayWriteGate-Skip.cfg core/provider/spacewave/spec/CloudConfigPublication.cfg',
+      'core/provider/local/FallbackFillQueue.cfg db/world/viewcache/CacheBound.cfg db/world/viewcache/CacheBound-unbounded.cfg core/space/world/ReplayWriteGate-Skip.cfg core/provider/spacewave/spec/CloudConfigPublication.cfg',
     workers: 1,
     timeout: 25,
   },

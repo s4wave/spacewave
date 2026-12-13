@@ -176,6 +176,9 @@ func (c *Cache) Peek(ctx context.Context, seqno uint64, name string) (any, bool)
 	c.mtx.Lock()
 	entry := c.entries[name]
 	held := entry != nil && entry.at <= seqno && seqno <= c.seqno.Load()
+	if held {
+		c.touchLocked(entry)
+	}
 	c.mtx.Unlock()
 	if !held {
 		return nil, false
@@ -217,6 +220,7 @@ func (c *Cache) Recent(ctx context.Context, seqno, floor uint64, name string, co
 		if value, ok := c.finishedValue(ctx, entry, seqno); ok {
 			c.mtx.Lock()
 			entry.markRecentLocked()
+			c.touchLocked(entry)
 			c.mtx.Unlock()
 			return value, seqno, true
 		}
@@ -228,10 +232,7 @@ func (c *Cache) Recent(ctx context.Context, seqno, floor uint64, name string, co
 	if !dropped {
 		c.mtx.Lock()
 		if _, ok := c.previous[name]; !ok {
-			if c.previous == nil {
-				c.previous = make(map[string]previousValue)
-			}
-			c.previous[name] = previousValue{through: seqno}
+			c.setPreviousLocked(name, previousValue{through: seqno})
 		}
 		c.mtx.Unlock()
 		return nil, 0, false

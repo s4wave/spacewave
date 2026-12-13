@@ -1,0 +1,55 @@
+[
+  {
+    "name": "finishing keeps a value a change passed while it computed",
+    "replace": [["IF kept[n] = e /\\ ~touched", "IF kept[n] = e"]],
+    "expect": "Safety"
+  },
+  {
+    "name": "a value keeps its parts on the eviction list",
+    "replace": [
+      [
+        "/\\ onList' = (onList \\ P) \\cup {e}",
+        "/\\ onList' = onList \\cup {e}"
+      ]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "eviction ends no retirement",
+    "replace": [
+      [
+        "             /\\ woken' = Woken(D)\n             /\\ evicted'",
+        "             /\\ woken' = woken\n             /\\ evicted'"
+      ]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "the eviction loop stops while over the budget",
+    "replace": [
+      [
+        "/\\ lock = \"evict\" /\\ (charged <= Budget \\/ onList = {})",
+        "/\\ lock = \"evict\""
+      ]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "a repointed facet part gains no holders",
+    "replace": [
+      ["ELSE IF x = q THEN Cardinality(Rep)", "ELSE IF x = q THEN 0"]
+    ],
+    "expect": "Safety"
+  },
+  {
+    "name": "an insertion into the unbounded cache evicts",
+    "replace": [
+      [
+        "AfterInsert(c) == IF Bounded /\\ c > Budget",
+        "AfterInsert(c) == IF c > Budget"
+      ]
+    ],
+    "expect": "Safety",
+    "config": "CacheBound-unbounded.cfg"
+  }
+]

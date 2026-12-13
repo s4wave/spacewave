@@ -65,6 +65,41 @@ func NewReadSet() *ReadSet {
 	}
 }
 
+// readSetSlotBytes approximates the memory of one map slot or slice element
+// of a ReadSet beyond its string bytes: the string header and the map's
+// bucket share.
+const readSetSlotBytes = 48
+
+// ApproxBytes approximates the memory r's own reads hold: its keys, prefixes,
+// patterns and endpoints. The sets r joins by reference are their owners'.
+// It costs time in proportion to r's own reads.
+func (r *ReadSet) ApproxBytes() int64 {
+	// A nil set holds nothing; read the others under their lock.
+	if r == nil {
+		return 0
+	}
+	r.mtx.Lock()
+	defer r.mtx.Unlock()
+
+	// Count each key and endpoint with its slot.
+	var n int64
+	for key := range r.keys {
+		n += readSetSlotBytes + int64(len(key))
+	}
+	for key := range r.endpoints {
+		n += readSetSlotBytes + int64(len(key))
+	}
+
+	// Count each prefix, and each pattern's four terms.
+	for _, prefix := range r.prefixes {
+		n += readSetSlotBytes + int64(len(prefix))
+	}
+	for _, p := range r.patterns {
+		n += 4*readSetSlotBytes + int64(len(p.subject)+len(p.predicate)+len(p.obj)+len(p.label))
+	}
+	return n
+}
+
 // Track returns a WorldState that records the reads made through it.
 // The seqno of ws identifies the state the reads observed.
 func (r *ReadSet) Track(ws WorldState) WorldState {

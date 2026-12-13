@@ -91,6 +91,7 @@ func (c *Cache) Advance(ctx context.Context, seqno uint64) error {
 		close(advancing)
 		if err == nil {
 			c.dropTouchedLocked(changes, next, from)
+			c.evictLocked()
 			if through > c.seqno.Load() {
 				c.history = append(c.history, cacheAdvance{from: from, through: through, changes: changes})
 				if len(c.history) > cacheHistoryLimit {
@@ -198,6 +199,7 @@ func (c *Cache) recompute(ctx context.Context, name string, through uint64, comp
 	}); err != nil {
 		return nil, err
 	}
+	c.measure(entry)
 
 	// Finish the entry before exposing its value to dependent projections.
 	entry.collectParts(parts.collected)
@@ -257,7 +259,10 @@ func (c *Cache) dropTouchedLocked(changes *world.ChangeSet, next map[*revisionEn
 	// finished values: one still computing sets its facets without the mtx.
 	repointed := make(map[*revisionEntry]bool)
 	for entry := range c.faceted {
-		if entry.replaceFacetsLocked(next) {
+		repoint := func(old, replaced *revisionEntry) {
+			c.repointLocked(entry, old, replaced)
+		}
+		if entry.replaceFacetsLocked(next, repoint) {
 			repointed[entry] = true
 		}
 	}
@@ -281,10 +286,7 @@ func (c *Cache) dropChangedLocked(entry *revisionEntry, changes *world.ChangeSet
 	// Retain a previously observed result until its replacement is ready.
 	c.removeLocked(entry.name)
 	if entry.recent && entry.err == nil && !entry.stale {
-		if c.previous == nil {
-			c.previous = make(map[string]previousValue)
-		}
-		c.previous[entry.name] = previousValue{entry: entry.detached(), through: from}
+		c.setPreviousLocked(entry.name, previousValue{entry: entry.detached(), through: from})
 	}
 	cause := "changed"
 	if changes.Unknown {
@@ -303,7 +305,7 @@ func (c *Cache) keepBuiltLocked(entry *revisionEntry) {
 	if !wanted || (previous.entry != nil && previous.through >= entry.at) {
 		return
 	}
-	c.previous[entry.name] = previousValue{entry: entry.detached(), through: entry.at}
+	c.setPreviousLocked(entry.name, previousValue{entry: entry.detached(), through: entry.at})
 	c.movedLocked()
 }
 
@@ -313,7 +315,7 @@ func (c *Cache) keepBuiltLocked(entry *revisionEntry) {
 func (c *Cache) prunePreviousLocked(oldest uint64) {
 	for name, previous := range c.previous {
 		if previous.through < oldest {
-			delete(c.previous, name)
+			c.deletePreviousLocked(name)
 		}
 	}
 }
@@ -375,13 +377,14 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 	// Index the value, and note one reading a part by facet. It replaces
 	// any previous value of its name.
 	c.index.Add(entry, world.NewReadSetsInterest(entry.checkedSets()...))
+	c.chargeLocked(entry)
 	if len(entry.facets) != 0 {
 		c.faceted[entry] = struct{}{}
 	}
 	if previous, ok := c.previous[entry.name]; ok {
 		// The new value replaces the kept one, which watchers saw, or the
 		// mark that readers want the name, which they did not.
-		delete(c.previous, entry.name)
+		c.deletePreviousLocked(entry.name)
 		if previous.entry != nil {
 			c.movedLocked()
 		}
@@ -394,6 +397,7 @@ func (c *Cache) unindexLocked(entry *revisionEntry) {
 		c.index.Remove(entry)
 		delete(c.faceted, entry)
 	}
+	c.unchargeLocked(entry)
 }
 
 // changeMergeLimit bounds the keys and quads merged across revisions before
@@ -426,7 +430,7 @@ func (c *Cache) changesThrough(ctx context.Context, from, to uint64) (uint64, *w
 func (c *Cache) Forget(name string) {
 	c.mtx.Lock()
 	c.removeLocked(name)
-	delete(c.previous, name)
+	c.deletePreviousLocked(name)
 	c.mtx.Unlock()
 }
 

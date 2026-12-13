@@ -80,6 +80,9 @@ type revisionEntry struct {
 	// with retire, under the cache's mtx when the first such view reads it.
 	retired context.Context
 	retire  context.CancelFunc
+	// budget is the value's state under the cache's byte budget, guarded
+	// by the cache's mtx.
+	budget budgetEntry
 }
 
 // newRevisionEntry creates an unpublished computation at one revision.
@@ -245,11 +248,13 @@ func (e *revisionEntry) facetComputations() iter.Seq2[*revisionEntry, func(conte
 
 // replaceFacetsLocked repoints each refreshed dependency and reports whether
 // the entry needs reindexing. The caller holds the cache's mtx.
-func (e *revisionEntry) replaceFacetsLocked(next map[*revisionEntry]*revisionEntry) bool {
+// repoint is called with each part replaced and its replacement.
+func (e *revisionEntry) replaceFacetsLocked(next map[*revisionEntry]*revisionEntry, repoint func(old, replaced *revisionEntry)) bool {
 	// Retain the facet comparisons while advancing their current parts.
 	replaced := false
 	for i := range e.facets {
 		if part := next[e.facets[i].part]; part != nil {
+			repoint(e.facets[i].part, part)
 			e.facets[i].part = part
 			replaced = true
 		}
@@ -284,6 +289,7 @@ func (e *revisionEntry) detached() *revisionEntry {
 		wake:     e.wake,
 		finished: true,
 		recent:   true,
+		budget:   budgetEntry{bytes: e.budget.bytes},
 	}
 }
 

@@ -90,8 +90,11 @@ func (c *Cache) retirement(ctx context.Context, entry *revisionEntry) (retired, 
 		return nil, nil, false
 	}
 
-	// The first such view creates the context the cache ends on removal.
-	return entry.retirementLocked(), c.following, true
+	// The first such view creates the context the cache ends on removal,
+	// which protects the value from eviction ahead of the others.
+	retired = entry.retirementLocked()
+	c.protectLocked(entry)
+	return retired, c.following, true
 }
 
 // withParts returns a context that collects the cached values computed or
