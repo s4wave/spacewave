@@ -1,0 +1,28 @@
+---
+title: "Flowgraph runs: list, shown run and its presses"
+---
+stateDiagram-v2
+  s0: Loading runs
+  s1: No runs yet
+  s2: Loading the run
+  s3: Running
+  s4: Runs listed, canvas shows the graph
+  s5: Write in flight
+  s6: Settled run, no presses
+  s7: Paused, Resume and Cancel shown
+  [*] --> s0
+  s0 --> s1: list loads
+  s0 --> s2: list loads
+  s1 --> s2: a run starts
+  s2 --> s3: run loads
+  s2 --> s6: run loads
+  s2 --> s7: run loads
+  s3 --> s5: presses Cancel run
+  s3 --> s6: the run moves on
+  s3 --> s7: the run moves on
+  s4 --> s2: presses a run
+  s5 --> s6: write lands or refused, toast says why
+  s6 --> s4: presses Hide run
+  s7 --> s5: presses Resume or Cancel run
+  s5 --> s3: write lands or refused, toast says why
+  s5 --> s7: write lands or refused, toast says why

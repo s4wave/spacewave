@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Resume is offered on a running run",
+    "replace": [["state[ShownRun] = \"paused\"\n          THEN {\"resume\"}", "state[ShownRun] \\in {\"running\", \"paused\"}\n          THEN {\"resume\"}"]],
+    "expect": "EveryShownActionWorks",
+    "config": "FlowgraphWorkbench-one-run.cfg"
+  },
+  {
+    "name": "Cancel stays on screen while a write is in flight",
+    "replace": [["(IF Live /\\ pending = \"none\" /\\ state[ShownRun] \\in {\"running\", \"paused\"}", "(IF Live /\\ state[ShownRun] \\in {\"running\", \"paused\"}"]],
+    "expect": "OneWrite",
+    "config": "FlowgraphWorkbench-one-run.cfg"
+  },
+  {
+    "name": "An empty list has no hint",
+    "replace": [["\"No runs yet. Start one from a terminal\"", "\"\""]],
+    "expect": "NobodyIsStuck",
+    "config": "FlowgraphWorkbench-one-run.cfg"
+  }
+]

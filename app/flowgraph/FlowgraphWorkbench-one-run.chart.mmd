@@ -1,0 +1,39 @@
+---
+title: "Flowgraph runs: list, shown run and its presses"
+---
+stateDiagram-v2
+  s0: Loading runs
+  s1: Could not read runs, Retry shown
+  s2: No runs yet
+  s3: Loading the run
+  s4: Could not read the run, Retry shown
+  s5: Running
+  s6: Runs listed, canvas shows the graph
+  s7: Write in flight
+  s8: Settled run, no presses
+  s9: Paused, Resume and Cancel shown
+  [*] --> s0
+  s0 --> s1: list fails
+  s0 --> s2: list loads
+  s1 --> s0: presses Retry
+  s0 --> s3: list loads
+  s2 --> s1: list fails
+  s2 --> s3: a run starts
+  s3 --> s4: run fails to load
+  s3 --> s5: run loads
+  s4 --> s3: presses Retry
+  s3 --> s8: run loads
+  s3 --> s9: run loads
+  s5 --> s4: run fails to load
+  s5 --> s7: presses Cancel run
+  s5 --> s8: the run moves on
+  s5 --> s9: the run moves on
+  s6 --> s3: presses a run
+  s6 --> s1: list fails
+  s7 --> s8: write lands or refused, toast says why
+  s8 --> s6: presses Hide run
+  s9 --> s5: the run moves on
+  s9 --> s8: the run moves on
+  s9 --> s7: presses Resume or Cancel run
+  s0 --> s6: list loads
+  s7 --> s5: write lands or refused, toast says why
