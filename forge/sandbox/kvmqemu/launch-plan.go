@@ -122,11 +122,21 @@ func BuildLaunchPlan(
 	}
 
 	// Assemble base QEMU machine, QMP, pidfile, and serial console arguments.
+	displayArg := "none"
+	gpuDevice := ""
+	if req.Spec.GetCapabilities().GetGuiWayland() {
+		if renderNode := detectVirglRenderNode(); renderNode != "" {
+			displayArg = "egl-headless,rendernode=" + renderNode
+			gpuDevice = "virtio-gpu-gl-pci"
+		} else {
+			gpuDevice = "virtio-gpu-pci"
+		}
+	}
 	args := []string{
 		"-no-user-config",
 		"-nodefaults",
 		"-no-reboot",
-		"-display", "none",
+		"-display", displayArg,
 		"-machine", "accel=" + accel,
 		"-cpu", cpuModel,
 		"-smp", strconv.FormatUint(vcpus, 10),
@@ -136,11 +146,11 @@ func BuildLaunchPlan(
 		"-serial", "file:" + serialLog,
 	}
 
-	// Attach virtio-gpu-pci when headless Wayland GUI is enabled so guests such
-	// as kwin_wayland have a DRM/KMS node (/dev/dri/card0) for OpenGL/llvmpipe
-	// compositing and PipeWire H.264 screencasting.
-	if req.Spec.GetCapabilities().GetGuiWayland() {
-		args = append(args, "-device", "virtio-gpu-pci")
+	// Attach virtio-gpu-gl-pci (hardware virgl when available) or virtio-gpu-pci
+	// when headless Wayland GUI is enabled so guests such as kwin_wayland have a
+	// DRM/KMS node for OpenGL compositing and PipeWire H.264 screencasting.
+	if gpuDevice != "" {
+		args = append(args, "-device", gpuDevice)
 	}
 
 	// Attach kernel, initramfs, and virtio disks when configured.
@@ -267,6 +277,35 @@ func BuildLaunchPlan(
 		GuestBridgeAddr: bridgeAddr,
 		AllowedSpaceID:  allowedSpaceID,
 	}, nil
+}
+
+// detectVirglRenderNode returns /dev/dri/renderD128 when both the host render
+// node and QEMU's OpenGL/virgl modules are accessible, enabling hardware-
+// accelerated virtio-gpu-gl-pci compositing without falling back to llvmpipe.
+func detectVirglRenderNode() string {
+	// Require both QEMU's virtio-gpu-gl and egl-headless modules.
+	glModDirs := []string{"/usr/lib/x86_64-linux-gnu/qemu", "/usr/lib/aarch64-linux-gnu/qemu", "/usr/lib/qemu"}
+	hasModules := false
+	for _, dir := range glModDirs {
+		_, errGL := os.Stat(filepath.Join(dir, "hw-display-virtio-gpu-gl.so"))
+		_, errEGL := os.Stat(filepath.Join(dir, "ui-egl-headless.so"))
+		if errGL == nil && errEGL == nil {
+			hasModules = true
+			break
+		}
+	}
+	if !hasModules {
+		return ""
+	}
+
+	// Verify the host DRM render node can be opened read-write by this user.
+	const renderNode = "/dev/dri/renderD128"
+	f, err := os.OpenFile(renderNode, os.O_RDWR, 0)
+	if err != nil {
+		return ""
+	}
+	_ = f.Close()
+	return renderNode
 }
 
 // buildKernelCmdline constructs the Spacewave OS or stock Linux kernel command

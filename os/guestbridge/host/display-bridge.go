@@ -42,13 +42,15 @@ func (c *Client) OpenDisplayAttachment(
 		preferredCodec = frametrack.Codec_CODEC_JPEG
 	}
 	encoder := display_virtual.SelectEncoder(gpuCardReserved, preferredCodec, gpuCardReserved)
+	attachCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	dispatcher := &bridgeInputDispatcher{
 		client:    c,
 		sessionID: sessionID,
 		width:     n.Width,
 		height:    n.Height,
+		moveCh:    make(chan struct{}, 1),
 	}
-	attachCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go dispatcher.runPointerPump(attachCtx)
 	sess := display_virtual.NewSession(attachCtx, n, encoder, dispatcher, nil)
 
 	// Pump live H.264/JPEG frames via StreamDisplay when supported, falling back
@@ -201,39 +203,82 @@ type bridgeInputDispatcher struct {
 	width uint32
 	// height is the logical display height in pixels.
 	height uint32
-	// mtx guards lastX and lastY.
+	// mtx guards lastX, lastY, and movePending.
 	mtx sync.Mutex
 	// lastX is the last normalized X pointer coordinate.
 	lastX float32
 	// lastY is the last normalized Y pointer coordinate.
 	lastY float32
+	// movePending reports whether lastX/lastY have not yet been sent.
+	movePending bool
+	// moveCh wakes the coalescing pointer pump goroutine without blocking callers.
+	moveCh chan struct{}
 }
 
-// MovePointer sends a normalized pointer move over GuestBridge.
-func (d *bridgeInputDispatcher) MovePointer(ctx context.Context, x, y float64) error {
-	// Normalize coordinates and cache the latest position for button events.
+// runPointerPump drains coalesced pointer moves over GuestBridge until ctx ends.
+func (d *bridgeInputDispatcher) runPointerPump(ctx context.Context) {
+	// Wake on each signal and send only the latest pointer coordinates.
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-d.moveCh:
+			d.mtx.Lock()
+			if !d.movePending {
+				d.mtx.Unlock()
+				continue
+			}
+			nx, ny := d.lastX, d.lastY
+			d.movePending = false
+			d.mtx.Unlock()
+
+			_, _ = d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
+				SessionId: d.sessionID,
+				Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_MOVE,
+				X:         nx,
+				Y:         ny,
+			})
+		}
+	}
+}
+
+// MovePointer coalesces normalized pointer moves onto the background pump so
+// rapid sweeps never block VirtualInputSink or queue stale vsock RPCs.
+func (d *bridgeInputDispatcher) MovePointer(_ context.Context, x, y float64) error {
+	// Record the latest normalized coordinates and wake the pump non-blockingly.
 	nx := clampNormalized(x, d.width)
 	ny := clampNormalized(y, d.height)
 	d.mtx.Lock()
 	d.lastX, d.lastY = nx, ny
+	d.movePending = true
 	d.mtx.Unlock()
 
-	// Forward the pointer motion event over GuestBridge.
-	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
-		SessionId: d.sessionID,
-		Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_MOVE,
-		X:         nx,
-		Y:         ny,
-	})
-	return err
+	// Wake the coalescing pointer pump without blocking the input sink.
+	select {
+	case d.moveCh <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // SetPointerButton sends a refcounted pointer button transition over GuestBridge.
 func (d *bridgeInputDispatcher) SetPointerButton(ctx context.Context, buttonCode int32, pressed bool) error {
-	// Snapshot the latest pointer position under the lock.
+	// Snapshot the latest pointer position and flush any pending move before clicking.
 	d.mtx.Lock()
 	nx, ny := d.lastX, d.lastY
+	flushMove := d.movePending
+	d.movePending = false
 	d.mtx.Unlock()
+
+	// Flush the latest pointer coordinates before dispatching the button event.
+	if flushMove {
+		_, _ = d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
+			SessionId: d.sessionID,
+			Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_MOVE,
+			X:         nx,
+			Y:         ny,
+		})
+	}
 
 	// Dispatch the button press or release over GuestBridge.
 	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
