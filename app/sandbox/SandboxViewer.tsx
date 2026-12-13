@@ -356,6 +356,66 @@ function screenStatus(
   )
 }
 
+// readStatus is the bar's stage until the sandbox arrives: why the read
+// failed, or what is being read; null once a snapshot is available.
+function readStatus(watched: {
+  value: WatchedSandboxSnapshot | null
+  loading: boolean
+  error: Error | null
+  retry: () => void
+}): ViewerStatusProps | null {
+  if (watched.error) {
+    return {
+      state: 'failed',
+      message: `Could not read the sandbox: ${watched.error.message}`,
+      retry: watched.retry,
+    }
+  }
+  if (!watched.value && watched.loading) {
+    return { state: 'waiting', what: 'the sandbox' }
+  }
+  return null
+}
+
+// SandboxTerminal is the Terminal tab's console. It is mounted only while the
+// tab is active on a running sandbox, so the sandbox resource handle it opens
+// lives exactly as long as the terminal is shown.
+function SandboxTerminal({
+  worldState,
+  objectKey,
+}: {
+  worldState: ObjectViewerComponentProps['worldState']
+  objectKey: string
+}) {
+  const sandboxHandle = useAccessTypedHandle(
+    worldState,
+    objectKey,
+    SandboxHandle,
+    SandboxTypeID,
+  )
+  const connectTerminal = useMemo<TerminalPaneConnector | undefined>(() => {
+    const handle = sandboxHandle.value
+    if (!handle) return undefined
+    return (frames, signal) => handle.connectTerminal(frames, signal)
+  }, [sandboxHandle.value])
+  if (sandboxHandle.error) {
+    return (
+      <ViewerStatus
+        state="failed"
+        message={`Could not open the terminal: ${sandboxHandle.error.message}`}
+        retry={sandboxHandle.retry}
+      />
+    )
+  }
+  return (
+    <TerminalPane
+      session="console"
+      connectTerminal={connectTerminal}
+      onRetry={sandboxHandle.retry}
+    />
+  )
+}
+
 /**
  * SandboxViewer is the Spacewave ObjectViewer for spacewave/sandbox World
  * objects across bwrap, s4fs-ns, docker, kvm-qemu, and wasm-vm backends.
@@ -433,21 +493,11 @@ export function SandboxViewer({
     DisplayHandle,
     DisplayTypeID,
   )
-  // Open the sandbox resource handle on demand only while the Terminal tab is active on a running sandbox.
+  // The terminal, and its sandbox resource handle, exist only while the
+  // Terminal tab is active on a running sandbox.
   const terminalActive =
     state.activeTab === 'terminal' &&
     (state.phase === 'running_watch' || state.phase === 'running_control')
-  const sandboxHandle = useAccessTypedHandle(
-    worldState,
-    terminalActive ? objectKey : null,
-    SandboxHandle,
-    SandboxTypeID,
-  )
-  const connectTerminal = useMemo<TerminalPaneConnector | undefined>(() => {
-    const handle = sandboxHandle.value
-    if (!handle) return undefined
-    return (frames, signal) => handle.connectTerminal(frames, signal)
-  }, [sandboxHandle.value])
   const frameSource = useMemo<FrameSource | undefined>(() => {
     const handle = displayHandle.value
     if (!handle) return undefined
@@ -596,20 +646,12 @@ export function SandboxViewer({
 
   // Until the sandbox arrives, keep the bar over what is read or why the read
   // failed.
-  const readStatus: ViewerStatusProps | null = watched.error
-    ? {
-        state: 'failed',
-        message: `Could not read the sandbox: ${watched.error.message}`,
-        retry: watched.retry,
-      }
-    : !snapshot && watched.loading
-      ? { state: 'waiting', what: 'the sandbox' }
-      : null
-  if (readStatus) {
+  const status = readStatus(watched)
+  if (status) {
     return (
       <div className="bg-background-primary flex h-full w-full flex-col">
         <ViewerBar icon={<LuBox />} title="Sandbox" />
-        <ViewerStatus {...readStatus} />
+        <ViewerStatus {...status} />
       </div>
     )
   }
@@ -619,19 +661,7 @@ export function SandboxViewer({
     : screenStatus(sandbox?.displayObjectKey ?? '', displayHandle)
 
   const terminalSlot = terminalActive ? (
-    sandboxHandle.error ? (
-      <ViewerStatus
-        state="failed"
-        message={`Could not open the terminal: ${sandboxHandle.error.message}`}
-        retry={sandboxHandle.retry}
-      />
-    ) : (
-      <TerminalPane
-        session="console"
-        connectTerminal={connectTerminal}
-        onRetry={sandboxHandle.retry}
-      />
-    )
+    <SandboxTerminal worldState={worldState} objectKey={objectKey} />
   ) : undefined
 
   return (
