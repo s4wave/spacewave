@@ -369,3 +369,36 @@ func TestVirtualDisplayPacerAndHiDPIResize(t *testing.T) {
 		t.Fatalf("expected pointer at (1280, 800) after 2560x1600 resize, got %+v", events)
 	}
 }
+
+// TestVirtualDisplayFixedResolutionIgnoresResizeForPointer verifies that when
+// no resize hook is bound, a viewer DisplayResize does not skew pointer
+// coordinates away from the fixed compositor dimensions.
+func TestVirtualDisplayFixedResolutionIgnoresResizeForPointer(t *testing.T) {
+	ctx := t.Context()
+	disp := &recordingDispatcher{}
+	inputSess := virtual.NewInputSession(ctx, 1280, 720, disp)
+	sink := inputSess.NewInput()
+	defer sink.Close()
+
+	// Send a 2x Retina DisplayResize without an onResize hook.
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Resize{Resize: &frametrack.DisplayResize{
+			Width:      2560,
+			Height:     1440,
+			ScaleMilli: 2000,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(DisplayResize): %v", err)
+	}
+
+	// Confirm (0.5, 0.5) still maps to the center of 1280x720, not 2560x1440.
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Pointer{Pointer: &frametrack.PointerInput{X: 0.5, Y: 0.5}},
+	}); err != nil {
+		t.Fatalf("Send(Pointer): %v", err)
+	}
+	events := disp.snapshot()
+	if len(events) == 0 || events[len(events)-1].x != 640 || events[len(events)-1].y != 360 {
+		t.Fatalf("expected pointer at (640, 360) for fixed 1280x720 display, got %+v", events)
+	}
+}
