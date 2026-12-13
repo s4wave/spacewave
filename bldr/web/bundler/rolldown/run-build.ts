@@ -584,7 +584,10 @@ export async function runBuild(
     return null
   }
   // Resolve @go imports from local source, a vendor directory that matches its
-  // go.mod, or the module cache.
+  // go.mod, or the module cache. A source without a go.mod may be a Spacewave
+  // checkout or a project built against the shipped SDK closure, which
+  // prepareSDK writes under the dist root's vendor tree, so a Spacewave import
+  // missing from the source falls through to the vendor search.
   const resolveGoImport = (source: string): string | null => {
     if (!source.startsWith('@go/') || !source.endsWith('.js')) return null
     const importPath = source.slice('@go/'.length)
@@ -594,9 +597,10 @@ export async function runBuild(
       )
     }
     if (!localModule && importPath.startsWith(LOCAL_MODULE_PREFIX)) {
-      return existingSourcePath(
+      const local = existingSourcePath(
         join(sourceRoot, importPath.slice(LOCAL_MODULE_PREFIX.length)),
       )
+      if (local) return local
     }
     for (const root of [localModule?.root, workingModule?.root, bldrDistRoot]) {
       if (!root || !vendorMatchesGoMod(root)) continue

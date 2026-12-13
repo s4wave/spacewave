@@ -153,6 +153,43 @@ describe('direct Rolldown/Oxc owner', () => {
     ).toContain('vendored-binding')
   })
 
+  it('resolves Spacewave imports from the SDK closure when the project has no go.mod', async () => {
+    // A Space plugin project has no go.mod and no Spacewave sources; the
+    // shipped SDK closure lives under the dist root's vendor tree.
+    const project = await makeProject()
+    const sourceRoot = join(project.root, 'source')
+    const distRoot = join(project.root, 'sdk')
+    const closureFile = join(
+      distRoot,
+      'vendor',
+      'github.com',
+      's4wave',
+      'spacewave',
+      'db',
+      'volume',
+      'volume.pb.ts',
+    )
+    await fs.mkdir(sourceRoot, { recursive: true })
+    await fs.mkdir(join(closureFile, '..'), { recursive: true })
+    await fs.writeFile(closureFile, "export const volume = 'sdk-closure'\n")
+    await fs.writeFile(
+      join(sourceRoot, 'main.ts'),
+      "import { volume } from '@go/github.com/s4wave/spacewave/db/volume/volume.pb.js'\nconsole.log(volume)\n",
+    )
+    const result = await runBuild(
+      project.request({
+        sourceRoot,
+        bldrDistRoot: distRoot,
+        entrypoints: [{ name: 'main', inputPath: join(sourceRoot, 'main.ts') }],
+      }),
+      dependencyRoot,
+    )
+    expect(result.diagnostics ?? []).toEqual([])
+    expect(
+      await fs.readFile(join(project.output, 'main.js'), 'utf8'),
+    ).toContain('sdk-closure')
+  })
+
   it('keeps the default export of an injected entry', async () => {
     const project = await makeProject()
     await fs.writeFile(

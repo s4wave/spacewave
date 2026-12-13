@@ -492,7 +492,9 @@ async function runBuild(request, dependencyRoot) {
       return existingSourcePath(join2(localModule.root, importPath.slice(localModule.name.length + 1)));
     }
     if (!localModule && importPath.startsWith(LOCAL_MODULE_PREFIX)) {
-      return existingSourcePath(join2(sourceRoot, importPath.slice(LOCAL_MODULE_PREFIX.length)));
+      const local = existingSourcePath(join2(sourceRoot, importPath.slice(LOCAL_MODULE_PREFIX.length)));
+      if (local)
+        return local;
     }
     for (const root of [localModule?.root, workingModule?.root, bldrDistRoot]) {
       if (!root || !vendorMatchesGoMod(root))
