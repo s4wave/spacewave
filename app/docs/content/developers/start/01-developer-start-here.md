@@ -19,12 +19,13 @@ Choose the setup that fits where your code will run.
 
 ## The model
 
-Suppose two people open the same canvas on different devices. Spacewave
-syncs their Space as a shared object. Inside it, Hydra, Spacewave's storage
-layer, keeps the drawing in a database of typed objects called the World.
+Spacewave syncs each Space as a shared object across devices. Within the
+Space, individual items such as canvases are stored in a database of typed
+objects called the World. Hydra is the storage layer that manages the World.
 
-Each canvas has its own key. Both devices use the same key to open the same
-drawing. The canvas type determines which editor can display it.
+If two people open the same canvas on different devices, both devices will
+use the same object key to load the drawing. The object's type determines
+which editor can display it.
 
 When you add a type, register an ObjectType that takes an object key and
 exposes a typed RPC interface. The viewer uses that resource to read and

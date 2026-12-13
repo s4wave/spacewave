@@ -30,8 +30,9 @@ Spacewave opens the new Space as soon as it is ready.
 - **Create an Empty Space** gives you a Space with nothing in it, ready for
   whatever you add next.
 
-Your version of Spacewave may omit experimental Quickstarts such as notebooks
-and chat. A missing Quickstart doesn't affect your existing Spaces.
+Some experimental Quickstarts, including notebooks and chat, may be
+unavailable in your version of Spacewave. Your existing Spaces won't be
+affected.
 
 ## Check that it worked
 

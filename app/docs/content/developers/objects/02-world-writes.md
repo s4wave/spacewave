@@ -12,13 +12,13 @@ delaying other writers. Each rule has a helper or a lint check.
 
 ## An operation carries its inputs
 
-Suppose `ApplyWorldOp` reads the clock to timestamp a title change. A second
-device might replay that operation an hour later and record a different time
-for the same edit.
+Set the timestamp and generate any IDs when you create the operation. If
+`ApplyWorldOp` reads the clock to timestamp a title change, a device that
+replays the operation an hour later will record a different time for the
+same edit.
 
-Set the timestamp and any generated IDs when you build the operation. During
-replay, read only the operation and the World. The clock, random values and
-network responses can all differ between machines.
+During replay, read only from the operation and the World. Random values and
+network responses can vary between devices just as the time can.
 
 ```go
 // NewSetTitleOp builds the operation, taking the time from the caller.

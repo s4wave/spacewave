@@ -48,16 +48,16 @@ Collection records and plugin manifests are stored as separate World objects.
 
 ## Which plugin version runs
 
-Each app object records the exact plugin manifest it runs on. Accepted
-operations run that manifest's code, even after a newer version is installed.
-If that manifest is no longer available, the operation fails with an error.
-Keep old manifests installed while app data or accepted operations still use
-them.
+Each app object stores a reference to the exact plugin manifest it uses.
+Even after you install a newer version, previously accepted operations will
+run with the code from the original manifest. If you remove that manifest,
+those operations will fail. Keep it installed as long as any app data or
+accepted operations depend on it.
 
-Once the new plugin starts successfully, the scheduler switches the
-ObjectTypes, operations, viewer and Quickstart together. You can use the
-new registrations without reopening the Space. If startup fails, the
-previous version and its viewer stay available.
+Once the new plugin has started successfully, the scheduler switches the
+ObjectTypes, operations, viewer and Quickstart to the new version together.
+There's no need to reopen the Space. If startup fails, the previous version
+and its viewer will remain available.
 
 ## Build the viewer
 

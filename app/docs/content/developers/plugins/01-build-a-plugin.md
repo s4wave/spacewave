@@ -80,9 +80,9 @@ Your handler can decode that message directly. You can also use a message with
 matching field numbers and types, as the Scenes plugin does for
 `CreateSceneOp`.
 
-What if your operation already uses field 3 for something else? For example,
-`CreateTimelineOp` expects a timebase there. In that case, register a builder
-for the operation's `createOpId` in `app/space/create-op-builders.ts`.
+If your operation already uses field 3 for something else, register a
+builder for its `createOpId` in `app/space/create-op-builders.ts`. For
+example, `CreateTimelineOp` expects a timebase in field 3.
 
 If the plugin's Quickstart creates a Space, return the required plugin IDs and
 the index path from the Quickstart. Spacewave saves them in the Space settings,

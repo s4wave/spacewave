@@ -58,12 +58,14 @@ Your application still opens and closes the connection.
 
 ## Retry writes safely
 
-If you lose the connection before the server replies, the write may already
-be saved. You'll get `UNCERTAIN` and a request ID. Retry with that ID and
-the same input. The server returns the original result without applying the
-write twice.
+A successful reply confirms that the server has saved your changes. If the
+connection drops before you receive the reply, the changes may already have
+been saved.
 
-Once you get a successful reply, you know the server has stored the change.
+In that case, you'll receive `UNCERTAIN` along with the request ID. Retry
+the write with the same request ID and input. If the server has already
+applied the write, it will return the original result without applying it
+again.
 
 A named mutation can change several collections in one transaction. Effects
 outside Spacewave, such as sending an email, are up to your application.

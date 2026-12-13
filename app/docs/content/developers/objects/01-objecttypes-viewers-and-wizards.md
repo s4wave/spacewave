@@ -19,9 +19,9 @@ The Go registry resolves built-in ObjectTypes. To register a plugin type, call
 `ObjectTypeRegistryResource.RegisterObjectType` with the plugin ID and a
 unique type ID containing `/`. The registry rejects duplicate type IDs.
 
-If your type disappears from the registry, check the lifetime of the
-resource returned by the registration call. Releasing it unregisters the
-type.
+The type will remain registered for as long as you keep the resource
+returned by `ObjectTypeRegistryResource.RegisterObjectType`. Releasing the
+resource will unregister the type.
 
 The bridge controller forwards lookups for a plugin's types back to that
 plugin. Each registration can set a display name, a description, an icon, and

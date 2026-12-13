@@ -69,12 +69,12 @@ src := cdn_bstore.GrantSourceFunc(func(ctx context.Context, spaceID string) (*cd
 })
 ```
 
-The reader starts renewing a grant when three quarters of its lifetime have
-passed. Reads continue with the existing grant while it's valid. If renewal
-fails, the reader tries again a few seconds later.
+The reader begins renewing the grant after three quarters of its lifetime
+has elapsed. If renewal fails, the reader will try again a few seconds
+later. Reads can continue using the original grant as long as it's valid.
 
-A 401 or 403 response from the bucket means the reader must discard the grant.
-It requests a new one on the next read.
+If the bucket returns a 401 or 403, the reader must discard the grant and
+request a new one on the next read.
 
 ## Publish with a grant
 
@@ -82,6 +82,6 @@ To publish, pass the same `GrantSource` as `Grants` to `cdn_mirror.Mirror`.
 If you see “the grant does not allow publishing to the Space”, check that
 the grant includes `mayWrite`.
 
-The mirror fetches a grant before its first request. It renews the grant
-before each pack upload and again before the checkpoint so it can check that
-the publisher still has access.
+The mirror fetches a grant before its first request and renews it before
+each pack upload and again before the checkpoint. This ensures that the
+publisher still has access.

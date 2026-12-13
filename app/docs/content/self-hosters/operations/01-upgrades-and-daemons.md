@@ -20,11 +20,12 @@ directory. Commands then look for the socket inside it and start the service if
 none is running. [Storage Modes](/docs/self-hosters/storage/storage-modes)
 lists every way the directory is chosen.
 
-Pass `--socket-path`, or set `SPACEWAVE_SOCKET_PATH`, to reach one exact socket.
-In this form the command connects to what is there and never starts a service.
+To connect to a specific Unix socket, pass `--socket-path` or set
+`SPACEWAVE_SOCKET_PATH`. When you specify a socket, the command will only
+connect to an existing service. It will never start one.
 
-If a service crashed and left its socket behind, the next start removes the
-stale socket. A crash does not block the next run.
+If a crash leaves a stale socket behind, it will be removed automatically
+the next time the service starts.
 
 ## Start the service
 
