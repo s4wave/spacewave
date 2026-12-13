@@ -36,6 +36,9 @@ message WatchEventsRequest {
   // Cursor is the position after which the stream resumes: the cursor the run
   // stored for the node, or empty to start from the beginning.
   bytes cursor = 1;
+  // Parameters carries the event-source node's authored parameters, such as
+  // path or glob filters for a UnixFS event source.
+  map<string, string> parameters = 2;
 }
 
 // WatchEventsResponse is one batch of events.

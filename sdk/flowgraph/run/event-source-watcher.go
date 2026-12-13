@@ -136,11 +136,11 @@ func (w *eventSourceWatcher) stream(ctx context.Context, binding *s4wave_flowgra
 
 	// Resume from the stored cursor each time a delivery loses the race.
 	for {
-		cursor, err := w.readCursor(ctx)
+		cursor, params, err := w.readCursorAndParams(ctx)
 		if err != nil {
 			return err
 		}
-		if err := w.watchEvents(ctx, client, cursor, binding); err != nil {
+		if err := w.watchEvents(ctx, client, cursor, params, binding); err != nil {
 			return err
 		}
 	}
@@ -185,9 +185,12 @@ func (w *eventSourceWatcher) openClient(ctx context.Context, typeID string) (flo
 // watchEvents delivers the batches of one WatchEvents stream opened after
 // cursor. It returns nil when a delivery reports a stale cursor, so the caller
 // resumes from the stored cursor, and an error when the stream ends or fails.
-func (w *eventSourceWatcher) watchEvents(ctx context.Context, client flowgraph_eventsource.SRPCEventSourceServiceClient, cursor []byte, binding *s4wave_flowgraph.FlowgraphBinding) error {
-	// Open the stream after the cursor.
-	stream, err := client.WatchEvents(ctx, &flowgraph_eventsource.WatchEventsRequest{Cursor: cursor})
+func (w *eventSourceWatcher) watchEvents(ctx context.Context, client flowgraph_eventsource.SRPCEventSourceServiceClient, cursor []byte, params map[string]string, binding *s4wave_flowgraph.FlowgraphBinding) error {
+	// Open the stream after the cursor with the node's authored parameters.
+	stream, err := client.WatchEvents(ctx, &flowgraph_eventsource.WatchEventsRequest{
+		Cursor:     cursor,
+		Parameters: params,
+	})
 	if err != nil {
 		return err
 	}
@@ -214,22 +217,27 @@ func (w *eventSourceWatcher) watchEvents(ctx context.Context, client flowgraph_e
 	}
 }
 
-// readCursor reads the run's stored cursor for the node.
-func (w *eventSourceWatcher) readCursor(ctx context.Context) ([]byte, error) {
+// readCursorAndParams reads the run's stored cursor and the event-source node's
+// authored parameters from the pinned graph in one read transaction.
+func (w *eventSourceWatcher) readCursorAndParams(ctx context.Context) ([]byte, map[string]string, error) {
 	// Open the read transaction.
 	tx, err := w.c.engine.NewTransaction(ctx, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer tx.Discard()
 
-	// Read the run's cursor for the node.
-	obj, run, _, err := readRun(ctx, tx, w.c.conf.GetObjectKey())
+	// Read the run's cursor and the node's authored parameters.
+	obj, run, graph, err := readRun(ctx, tx, w.c.conf.GetObjectKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return run.GetCursor()[w.key.nodeID], nil
+	var params map[string]string
+	if node := graph.GetNodes()[w.key.nodeID]; node != nil && len(node.GetParameters()) > 0 {
+		params = maps.Clone(node.GetParameters())
+	}
+	return run.GetCursor()[w.key.nodeID], params, nil
 }
 
 // deliver hands one batch to the run in one World transaction. A batch whose

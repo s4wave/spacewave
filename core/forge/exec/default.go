@@ -20,9 +20,14 @@ func NewDefaultRegistryWithBus(b bus.Bus) *Registry {
 	r.Register(NoopConfigID, NewNoopHandler)
 	r.Register(KvtxConfigID, NewKvtxHandler)
 	r.Register(GitCloneConfigID, NewGitCloneHandler)
-	r.Register(UnixfsReadConfigID, NewUnixfsReadHandler)
 	r.Register(FileHashConfigID, NewFileHashHandler)
 	r.Register(ExportZipConfigID, NewExportZipHandler)
+
+	// Register the UnixFS read, extract, pack, and in-place write handlers.
+	r.Register(UnixfsReadConfigID, NewUnixfsReadHandler)
+	r.Register(UnixfsExtractFileConfigID, NewUnixfsExtractFileHandler)
+	r.Register(UnixfsPackConfigID, NewUnixfsPackHandler)
+	r.Register(UnixfsWriteFilesConfigID, NewUnixfsWriteFilesHandler)
 
 	// Register the VM and plugin handlers with their controller bus.
 	r.Register(V86ConfigID, NewV86Handler(b))

@@ -7,6 +7,7 @@ package flowgraph_eventsource
 import (
 	fmt "fmt"
 	io "io"
+	maps "maps"
 	slices "slices"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
@@ -70,6 +71,9 @@ type WatchEventsRequest struct {
 	// Cursor is the position after which the stream resumes: the cursor the run
 	// stored for the node, or empty to start from the beginning.
 	Cursor []byte `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// Parameters carries the event-source node's authored parameters, such as
+	// path or glob filters for a UnixFS event source.
+	Parameters map[string]string `protobuf:"bytes,2,rep,name=parameters,proto3" json:"parameters,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
 }
 
 func (x *WatchEventsRequest) Reset() {
@@ -81,6 +85,13 @@ func (*WatchEventsRequest) ProtoMessage() {}
 func (x *WatchEventsRequest) GetCursor() []byte {
 	if x != nil {
 		return x.Cursor
+	}
+	return nil
+}
+
+func (x *WatchEventsRequest) GetParameters() map[string]string {
+	if x != nil {
+		return x.Parameters
 	}
 	return nil
 }
@@ -115,6 +126,32 @@ func (x *WatchEventsResponse) GetNextCursor() []byte {
 	return nil
 }
 
+type WatchEventsRequest_ParametersEntry struct {
+	unknownFields []byte
+	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *WatchEventsRequest_ParametersEntry) Reset() {
+	*x = WatchEventsRequest_ParametersEntry{}
+}
+
+func (*WatchEventsRequest_ParametersEntry) ProtoMessage() {}
+
+func (x *WatchEventsRequest_ParametersEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *WatchEventsRequest_ParametersEntry) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 func (m *SourceEvent) CloneVT() *SourceEvent {
 	if m == nil {
 		return (*SourceEvent)(nil)
@@ -140,6 +177,7 @@ func (m *WatchEventsRequest) CloneVT() *WatchEventsRequest {
 	}
 	r := new(WatchEventsRequest)
 	r.Cursor = protobuf_go_lite.CloneBytes(m.Cursor)
+	r.Parameters = protobuf_go_lite.CloneMap(m.Parameters)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -203,6 +241,9 @@ func (this *WatchEventsRequest) EqualVT(that *WatchEventsRequest) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.Cursor, that.Cursor) {
+		return false
+	}
+	if !protobuf_go_lite.EqualMap(this.Parameters, that.Parameters) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -305,6 +346,56 @@ func (x *SourceEvent) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchEventsRequest_ParametersEntry message to JSON.
+func (x *WatchEventsRequest_ParametersEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != "" || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteString(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchEventsRequest_ParametersEntry to JSON.
+func (x *WatchEventsRequest_ParametersEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchEventsRequest_ParametersEntry message from JSON.
+func (x *WatchEventsRequest_ParametersEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchEventsRequest_ParametersEntry from JSON.
+func (x *WatchEventsRequest_ParametersEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the WatchEventsRequest message to JSON.
 func (x *WatchEventsRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -317,6 +408,19 @@ func (x *WatchEventsRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("cursor")
 		s.WriteBytes(x.Cursor)
+	}
+	if x.Parameters != nil || s.HasField("parameters") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("parameters")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Parameters)) {
+			v := x.Parameters[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			s.WriteString(v)
+		}
+		s.WriteObjectEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -338,6 +442,16 @@ func (x *WatchEventsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "cursor":
 			s.AddField("cursor")
 			x.Cursor = s.ReadBytes()
+		case "parameters":
+			s.AddField("parameters")
+			if s.ReadNil() {
+				x.Parameters = nil
+				return
+			}
+			x.Parameters = make(map[string]string)
+			s.ReadStringMap(func(key string) {
+				x.Parameters[key] = s.ReadString()
+			})
 		}
 	})
 }
@@ -499,6 +613,21 @@ func (m *WatchEventsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Parameters) > 0 {
+		for k := range m.Parameters {
+			v := m.Parameters[k]
+			baseI := i
+			i = protobuf_go_lite.EncodeString(dAtA, i, v)
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0x12
+		}
+	}
 	if len(m.Cursor) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Cursor)
 		i--
@@ -577,6 +706,12 @@ func (m *WatchEventsRequest) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Cursor)
+	for k, v := range m.Parameters {
+		_ = k
+		_ = v
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeStringValue(1, v)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -625,6 +760,27 @@ func (x *SourceEvent) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *WatchEventsRequest_ParametersEntry) MarshalProtoText() string {
+	if x == nil {
+		return "ParametersEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ParametersEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteString(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchEventsRequest_ParametersEntry) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *WatchEventsRequest) MarshalProtoText() string {
 	if x == nil {
 		return "WatchEventsRequest {}"
@@ -634,6 +790,17 @@ func (x *WatchEventsRequest) MarshalProtoText() string {
 	if len(x.Cursor) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cursor")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Cursor)
+	}
+	if len(x.Parameters) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "parameters")
+		for _, k := range slices.Sorted(maps.Keys(x.Parameters)) {
+			v := x.Parameters[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -782,6 +949,48 @@ func (m *WatchEventsRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Parameters", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Parameters == nil {
+				m.Parameters = make(map[string]string)
+			}
+			var mapkey string
+			var mapvalue string
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					mapvalue, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Parameters[mapkey] = mapvalue
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

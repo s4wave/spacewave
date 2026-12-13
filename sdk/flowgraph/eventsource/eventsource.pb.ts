@@ -55,12 +55,20 @@ export interface WatchEventsRequest {
    * stored for the node, or empty to start from the beginning.
    */
   cursor?: Uint8Array
+  /**
+   * Parameters carries the event-source node's authored parameters, such as
+   * path or glob filters for a UnixFS event source.
+   */
+  parameters?: { [key: string]: string }
 }
 
 export const WatchEventsRequest: MessageType<WatchEventsRequest> =
   /* @__PURE__ */ createMessageType<WatchEventsRequest>(
     's4wave.flowgraph.eventsource.WatchEventsRequest',
-    () => [[1, 'cursor', 12]],
+    () => [
+      [1, 'cursor', 12],
+      [2, 'parameters', 9, 584],
+    ],
   )
 
 /**

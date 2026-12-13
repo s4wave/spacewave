@@ -20,6 +20,7 @@ import (
 	unixfs_rpc_client "github.com/s4wave/spacewave/db/unixfs/rpc/client"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
+	flowgraph_eventsource "github.com/s4wave/spacewave/sdk/flowgraph/eventsource"
 	s4wave_unixfs "github.com/s4wave/spacewave/sdk/unixfs"
 	"github.com/sirupsen/logrus"
 )
@@ -142,7 +143,10 @@ func newFSHandleResource(
 		path:      slices.Clone(path),
 	}
 	r.mux = resource_server.NewResourceMux(func(mux srpc.Mux) error {
-		return s4wave_unixfs.SRPCRegisterFSHandleResourceService(mux, r)
+		if err := s4wave_unixfs.SRPCRegisterFSHandleResourceService(mux, r); err != nil {
+			return err
+		}
+		return flowgraph_eventsource.SRPCRegisterEventSourceService(mux, r)
 	})
 	return r
 }

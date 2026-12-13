@@ -1,0 +1,29 @@
+syntax = "proto3";
+package s4wave.flowgraph.llm;
+
+option go_package = "github.com/s4wave/spacewave/sdk/flowgraph/llm;flowgraph_llm";
+
+// LlmTransformConfig configures a stateless LLM completion Step executed by a
+// provider plugin. Because Forge's NewReuseKey hashes Target.Exec and input
+// values, editing prompt, model, or generation invalidates the cache without
+// adding a cache-bypass flag to Forge.
+message LlmTransformConfig {
+  // Prompt holds the system or task instructions for this transform Step.
+  string prompt = 1;
+  // Model selects the model identifier interpreted by the provider plugin.
+  string model = 2;
+  // InputNames lists the ordered Forge input port names whose blob contents
+  // are supplied to the model. When empty, defaults to ["in"].
+  repeated string input_names = 3;
+  // OutputPort names the Flowgraph Step output port receiving the generated
+  // text blob. Defaults to "out".
+  string output_port = 4;
+  // Generation is an explicit manual re-roll counter. Incrementing it changes
+  // Target.Exec so Forge computes a fresh reuse key even when inputs and prompt
+  // are unchanged.
+  uint64 generation = 5;
+  // Temperature optionally overrides the provider's sampling temperature.
+  optional double temperature = 6;
+  // MaxOutputTokens optionally caps the completion length.
+  uint32 max_output_tokens = 7;
+}

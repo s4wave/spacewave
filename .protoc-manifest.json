@@ -4765,7 +4765,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph/eventsource": {
-          "hash": "ab1db8c6c20e90e5376e796aec7f30969f944d6e485f9e19f8ceb63d85b4bbb3",
+          "hash": "ed8aa77b7ad7b46f9462a905e0aec7ab260ee652ac2e0dbb577a6b6e73242e86",
           "generatedFiles": [
             "sdk/flowgraph/eventsource/eventsource.pb.go",
             "sdk/flowgraph/eventsource/eventsource.pb.ts",
@@ -4774,6 +4774,16 @@
           ],
           "protoFiles": [
             "sdk/flowgraph/eventsource/eventsource.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/flowgraph/llm": {
+          "hash": "94cec92094b2444b6cb93274c6ade578b18a5516e70dfe603cc1dc22c7095482",
+          "generatedFiles": [
+            "sdk/flowgraph/llm/llm.pb.go",
+            "sdk/flowgraph/llm/llm.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/flowgraph/llm/llm.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/flowgraph/registry": {
