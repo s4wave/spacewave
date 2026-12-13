@@ -64,7 +64,7 @@ func newEventPathFilter(params map[string]string) eventPathFilter {
 
 	// Split optional comma-separated exclusion globs.
 	if raw := strings.TrimSpace(params[EventSourceExcludeParameter]); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
+		for part := range strings.SplitSeq(raw, ",") {
 			if cleaned := cleanRelativeFilter(part); cleaned != "" {
 				f.excludes = append(f.excludes, cleaned)
 			}
