@@ -416,18 +416,28 @@ func (r *Reconciler) isHostedByOtherDevice(
 }
 
 // isUnsupportedHostBackend reports whether err indicates this host cannot run
-// sb because the requested backend is unavailable, unregistered, or denied by
-// local Worker policy, and sb is not exclusively owned by this Device.
+// sb because the requested backend is unavailable, unregistered, short of the
+// spec's isolation, network, or hardware requirements, or denied by local
+// Worker policy, and this Device does not hold sb's current run.
+//
+// device_key names the last Device to record an observation, including a
+// FAILED one, and a boot request keeps it. Holding the run therefore requires
+// a non-FAILED observation from this Device: a Device whose run failed does
+// not keep the sandbox, so after the next boot request a capable Worker can
+// claim it instead of the failed host refusing it again.
 func (r *Reconciler) isUnsupportedHostBackend(sb *s4wave_sandbox.Sandbox, err error) bool {
-	// Report FAILED only if this Device already owns the sandbox; otherwise let
-	// a capable Worker in the Space claim it.
-	if owner := sb.GetDeviceKey(); owner != "" && owner == r.currentDeviceKey() {
+	// Report FAILED only for a run this Device holds; otherwise let a capable
+	// Worker in the Space claim the sandbox.
+	if owner := sb.GetDeviceKey(); owner != "" && owner == r.currentDeviceKey() &&
+		sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED {
 		return false
 	}
 	return errors.Is(err, forge_sandbox.ErrPolicyDenied) ||
 		errors.Is(err, forge_sandbox.ErrBackendUnavailable) ||
 		errors.Is(err, forge_sandbox.ErrBackendNotFound) ||
-		errors.Is(err, forge_sandbox.ErrIsolationFloorUnmet)
+		errors.Is(err, forge_sandbox.ErrIsolationFloorUnmet) ||
+		errors.Is(err, forge_sandbox.ErrNetworkModeUnsupported) ||
+		errors.Is(err, forge_sandbox.ErrCapabilitiesUnmet)
 }
 
 // restoreSandbox restores a sandbox from its active checkpoint, failing closed
