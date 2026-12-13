@@ -45,6 +45,7 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 
 import type { FrameSource } from '../frame/play-frames.js'
+import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
 import {
   TerminalPane,
   type TerminalPaneConnector,
@@ -53,6 +54,7 @@ import { SandboxViewerBody } from './SandboxViewerBody.js'
 import {
   createInitialSandboxViewerState,
   sandboxViewerReducer,
+  type SandboxActionError,
   type SandboxCheckpointInfo,
   type SandboxFixtureMetadata,
   type SandboxViewerActionId,
@@ -232,13 +234,13 @@ function lifecycleToPhase(
 function formatIsolationFloor(floor: IsolationFloor | undefined): string {
   switch (floor) {
     case IsolationFloor.PROCESS_BWRAP:
-      return 'Bubblewrap process'
+      return 'Process'
     case IsolationFloor.LINUX_NAMESPACE:
-      return 'Linux namespace (s4fs-ns)'
+      return 'Container'
     case IsolationFloor.NATIVE_KVM:
-      return 'Hardware KVM VM'
+      return 'Virtual machine'
     case IsolationFloor.WASM_VM:
-      return 'WebAssembly VM'
+      return 'WebAssembly'
     default:
       return 'Default'
   }
@@ -308,10 +310,10 @@ function sandboxToMetadata(sandbox: Sandbox): SandboxFixtureMetadata {
     checkpoints: {},
     errorMessage: sandbox.errorMessage ?? '',
     crashLogText: sandbox.lastCrashLogRef
-      ? 'Crash log block retained in Hydra.'
+      ? 'The sandbox saved its log when it stopped. This view cannot show it yet.'
       : '',
     lastFrameLabel: sandbox.lastDisplayThumbnailRef
-      ? 'Last display frame thumbnail retained in Hydra.'
+      ? 'Saved when it stopped'
       : '',
     terminalLines: [],
   }
@@ -363,7 +365,9 @@ export function SandboxViewer({
   worldState,
 }: ObjectViewerComponentProps) {
   const objectKey = getObjectKey(objectInfo)
-  const [actionError, setActionError] = useState('')
+  const [actionError, setActionError] = useState<
+    (SandboxActionError & { retry: () => void }) | null
+  >(null)
   const pendingLocalWritesRef = useRef(0)
   const [state, dispatch] = useReducer(
     sandboxViewerReducer,
@@ -473,15 +477,18 @@ export function SandboxViewer({
     [sandbox, deviceLabel, checkpoints],
   )
 
+  // applyDesiredState writes the press's desired state. A failed write keeps
+  // the press and a retry of the same write for its notice.
   const applyDesiredState = useCallback(
-    (
+    function apply(
+      action: SandboxViewerActionId,
       desiredState: SandboxLifecycleState,
       checkpointKey = '',
       diskOnlyColdBoot = false,
-    ) => {
+    ) {
       const world = worldState.value
       if (!world || !objectKey) return
-      setActionError('')
+      setActionError(null)
       pendingLocalWritesRef.current += 1
       const op = SetSandboxStateOp.create({
         objectKey,
@@ -501,7 +508,12 @@ export function SandboxViewer({
             0,
             pendingLocalWritesRef.current - 1,
           )
-          setActionError(err instanceof Error ? err.message : String(err))
+          setActionError({
+            action,
+            message: err instanceof Error ? err.message : String(err),
+            retry: () =>
+              apply(action, desiredState, checkpointKey, diskOnlyColdBoot),
+          })
         })
     },
     [worldState, objectKey],
@@ -514,22 +526,22 @@ export function SandboxViewer({
       switch (action) {
         case 'boot':
           dispatch({ type: 'click_boot' })
-          applyDesiredState(SandboxLifecycleState.BOOTING)
+          applyDesiredState(action, SandboxLifecycleState.BOOTING)
           break
         case 'restore': {
           const key = checkpointKey || state.activeCheckpointKey
           if (!state.checkpointKeys.includes(key)) break
           dispatch({ type: 'click_restore', checkpointKey: key })
-          applyDesiredState(SandboxLifecycleState.RESTORING, key)
+          applyDesiredState(action, SandboxLifecycleState.RESTORING, key)
           break
         }
         case 'cancel':
           dispatch({ type: 'click_cancel' })
-          applyDesiredState(SandboxLifecycleState.DORMANT)
+          applyDesiredState(action, SandboxLifecycleState.DORMANT)
           break
         case 'stop':
           dispatch({ type: 'click_stop' })
-          applyDesiredState(SandboxLifecycleState.DORMANT)
+          applyDesiredState(action, SandboxLifecycleState.DORMANT)
           break
         case 'take_control':
           dispatch({ type: 'click_take_control' })
@@ -539,11 +551,12 @@ export function SandboxViewer({
           break
         case 'snapshot':
           dispatch({ type: 'click_snapshot' })
-          applyDesiredState(SandboxLifecycleState.SNAPSHOTTING)
+          applyDesiredState(action, SandboxLifecycleState.SNAPSHOTTING)
           break
         case 'cold_boot_disk':
           dispatch({ type: 'click_cold_boot_disk' })
           applyDesiredState(
+            action,
             SandboxLifecycleState.BOOTING,
             state.activeCheckpointKey,
             true,
@@ -572,6 +585,14 @@ export function SandboxViewer({
   const handleDismissChangedElsewhere = useCallback(() => {
     dispatch({ type: 'dismiss_changed_elsewhere' })
   }, [])
+
+  // A deleted sandbox offers Close when the viewer is in a shell tab.
+  const tabId = useTabId()
+  const closeShellTab = useShellTabsIfPresent()?.closeShellTab
+  const handleClose = useMemo(
+    () => (tabId && closeShellTab ? () => closeShellTab(tabId) : undefined),
+    [tabId, closeShellTab],
+  )
 
   // Until the sandbox arrives, keep the bar over what is read or why the read
   // failed.
@@ -620,12 +641,14 @@ export function SandboxViewer({
       frameSource={frameSource}
       stageSlot={stageSlot}
       terminalSlot={terminalSlot}
-      actionError={actionError}
+      actionError={actionError ?? undefined}
       onAction={handleAction}
       onOpenMount={handleOpenMount}
       onSelectTab={handleSelectTab}
       onDismissChangedElsewhere={handleDismissChangedElsewhere}
-      onDismissActionError={() => setActionError('')}
+      onDismissActionError={() => setActionError(null)}
+      onRetryAction={actionError?.retry}
+      onClose={handleClose}
     />
   )
 }

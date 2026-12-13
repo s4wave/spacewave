@@ -25,7 +25,7 @@ function press(name: string): HTMLElement {
 const kvmDesktopFixture: SandboxFixtureMetadata = {
   name: 'Spacewave OS Desktop VM',
   backendId: 'kvm-qemu',
-  isolationFloor: 'Hardware KVM VM',
+  isolationFloor: 'Virtual machine',
   networkMode: 'Space only',
   deviceLabel: 'Studio workstation',
   milliCpu: 6000,
@@ -53,7 +53,7 @@ const kvmDesktopFixture: SandboxFixtureMetadata = {
   },
   errorMessage: '',
   crashLogText: '[   12.401] Kernel panic - not syncing: VFS root',
-  lastFrameLabel: 'Last Wayland desktop frame (1280x800)',
+  lastFrameLabel: 'Saved when it stopped (1280 × 800)',
   terminalLines: ['$ spacewave status', 'Space connected (NET_SPACE_ONLY)'],
 }
 
@@ -61,7 +61,7 @@ const wasiVmFixture: SandboxFixtureMetadata = {
   name: 'Browser WasiVM Sandbox',
   backendId: 'wasm-vm',
   engine: 'wasivm',
-  isolationFloor: 'WebAssembly VM',
+  isolationFloor: 'WebAssembly',
   networkMode: 'None (offline)',
   deviceLabel: 'This browser',
   milliCpu: 1000,
@@ -78,7 +78,7 @@ const wasiVmFixture: SandboxFixtureMetadata = {
   checkpoints: {},
   errorMessage: '',
   crashLogText: 'wasm trap: unreachable executed in /bin/sh',
-  lastFrameLabel: 'Last WasiVM compositor frame (640x480)',
+  lastFrameLabel: 'Saved when it stopped (640 × 480)',
   terminalLines: ['/bin/sh # ls /src'],
 }
 
@@ -273,8 +273,75 @@ describe('SandboxViewerBody', () => {
         onDismissChangedElsewhere={() => {}}
       />,
     )
-    expect(screen.getByText(/Someone else deleted this sandbox/)).toBeTruthy()
+    expect(
+      screen.getByText(/This sandbox was deleted\. Close this tab/),
+    ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Boot' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+
+    // With a close handler the deleted notice offers Close.
+    let closed = 0
+    rerender(
+      <SandboxViewerBody
+        state={createInitialSandboxViewerState({ deleted: true })}
+        metadata={wasiVmFixture}
+        onAction={() => {}}
+        onSelectTab={() => {}}
+        onDismissChangedElsewhere={() => {}}
+        onClose={() => closed++}
+      />,
+    )
+    expect(screen.getByText('This sandbox was deleted.')).toBeTruthy()
+    fireEvent.click(press('Close'))
+    expect(closed).toBe(1)
+  })
+
+  it('names the failed press and offers Retry and Dismiss', () => {
+    let retried = 0
+    let dismissed = 0
+    render(
+      <SandboxViewerBody
+        state={createInitialSandboxViewerState({ phase: 'running_watch' })}
+        metadata={kvmDesktopFixture}
+        actionError={{ action: 'snapshot', message: 'no free disk space' }}
+        onAction={() => {}}
+        onSelectTab={() => {}}
+        onDismissChangedElsewhere={() => {}}
+        onRetryAction={() => retried++}
+        onDismissActionError={() => dismissed++}
+      />,
+    )
+    expect(screen.getByTestId('sandbox-action-error').textContent).toContain(
+      'Could not save a checkpoint: no free disk space',
+    )
+    fireEvent.click(press('Retry'))
+    fireEvent.click(press('Dismiss'))
+    expect([retried, dismissed]).toEqual([1, 1])
+  })
+
+  it('speaks plainly about the backend, mounts and another Device', () => {
+    render(
+      <SandboxViewerBody
+        state={createInitialSandboxViewerState({
+          phase: 'dormant',
+          changedElsewhere: true,
+          backendId: 'kvm-qemu',
+        })}
+        metadata={kvmDesktopFixture}
+        onAction={() => {}}
+        onSelectTab={() => {}}
+        onDismissChangedElsewhere={() => {}}
+      />,
+    )
+    const root = screen.getByTestId('sandbox-viewer-root')
+    expect(root.textContent).toContain('Virtual machine')
+    expect(root.textContent).not.toContain('kvm-qemu')
+    expect(root.textContent).not.toContain('(unixfs)')
+    expect(root.textContent).toContain('unixfs/repo-worktree · Space folder')
+    expect(
+      screen.getByTestId('sandbox-changed-elsewhere').textContent,
+    ).toContain('Another Device changed this sandbox')
+    expect(screen.getByTestId('sandbox-dormant-notice')).toBeTruthy()
   })
 
   it('names checkpoints, restores the row pressed, and opens a mount', () => {
@@ -293,6 +360,15 @@ describe('SandboxViewerBody', () => {
       />,
     )
     const panel = screen.getByTestId('sandbox-checkpoints-panel')
+    expect(screen.getByTestId('sandbox-restore-note').textContent).toContain(
+      'replaces the running sandbox',
+    )
+    // The Current row, the last key, offers no Restore of itself.
+    expect(
+      [...panel.querySelectorAll('button')].filter(
+        (b) => b.textContent === 'Restore',
+      ),
+    ).toHaveLength(1)
     expect(panel.textContent).toContain('Fresh install')
     expect(panel.textContent).toContain('Logged in')
     expect(panel.textContent).not.toContain('sandbox-checkpoint/')
@@ -328,5 +404,11 @@ describe('SandboxViewerBody', () => {
     expect(screen.getByTestId('sandbox-terminal-panel')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Take control' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Screen' })).toBeNull()
+    expect(screen.getByTestId('sandbox-no-display').textContent).toContain(
+      'This sandbox has no screen',
+    )
+    expect(
+      screen.getByTestId('sandbox-terminal-input-cue').textContent,
+    ).toContain('output only')
   })
 })

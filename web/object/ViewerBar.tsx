@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { LuEllipsis, LuInfo } from 'react-icons/lu'
+import { LuChevronDown, LuEllipsis, LuInfo } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import {
@@ -455,7 +455,7 @@ function ViewerChoice({
   }, [open, barRef])
 
   // Draw the group from 28rem and the press below 28rem. Both name the current
-  // option.
+  // option; the press's chevron marks it as a menu.
   const current = options.find((o) => o.id === value)
   return (
     <>
@@ -498,6 +498,7 @@ function ViewerChoice({
             )}
           >
             {current?.label}
+            <LuChevronDown aria-hidden />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

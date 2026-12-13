@@ -3,6 +3,7 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { SandboxViewerBody } from '@s4wave/app/sandbox/SandboxViewerBody.js'
 import {
   createInitialSandboxViewerState,
+  type SandboxActionError,
   type SandboxFixtureMetadata,
   type SandboxViewerState,
 } from '@s4wave/app/sandbox/state.js'
@@ -12,7 +13,7 @@ const noop = () => {}
 const metadata: SandboxFixtureMetadata = {
   name: 'Spacewave OS Desktop VM',
   backendId: 'kvm-qemu',
-  isolationFloor: 'Hardware KVM VM',
+  isolationFloor: 'Virtual machine',
   networkMode: 'Space only',
   deviceLabel: 'Studio workstation',
   milliCpu: 6000,
@@ -52,7 +53,7 @@ const metadata: SandboxFixtureMetadata = {
   errorMessage: 'guest kernel panic',
   crashLogText:
     '[   12.401] Kernel panic - not syncing: VFS: Unable to mount root fs\n[   12.402] CPU: 0 PID: 1 Comm: swapper/0 Not tainted 6.8.0',
-  lastFrameLabel: 'Last Wayland desktop frame (1280x800)',
+  lastFrameLabel: 'Saved when it stopped (1280 × 800)',
   terminalLines: ['$ spacewave status', 'Space connected'],
 }
 
@@ -68,7 +69,7 @@ interface Fixture {
   screenWaiting?: boolean
   // deviceUnread leaves the Device's label unread.
   deviceUnread?: boolean
-  actionError?: string
+  actionError?: SandboxActionError
 }
 
 // fixtures are the viewer states the sweep opens, by the route's state
@@ -101,7 +102,10 @@ const fixtures: Record<string, Fixture> = {
   changed: { state: { ...running, changedElsewhere: true } },
   'action-error': {
     state: running,
-    actionError: 'the Device refused to save the checkpoint.',
+    actionError: {
+      action: 'snapshot',
+      message: 'the Device has no free disk space',
+    },
   },
   deleted: { state: { ...running, deleted: true } },
 }
@@ -137,6 +141,8 @@ export function SandboxViewerDebug() {
         onSelectTab={noop}
         onDismissChangedElsewhere={noop}
         onDismissActionError={noop}
+        onRetryAction={noop}
+        onClose={noop}
       />
     </div>
   )

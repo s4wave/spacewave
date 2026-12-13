@@ -21,6 +21,13 @@ export type SandboxViewerActionId =
   | 'snapshot'
   | 'cold_boot_disk'
 
+// SandboxActionError is a press whose change to the sandbox failed: which
+// press, and the error the write returned.
+export interface SandboxActionError {
+  action: SandboxViewerActionId
+  message: string
+}
+
 export type SandboxWorkspaceTab =
   | 'screen'
   | 'terminal'
@@ -547,7 +554,7 @@ export function phaseLabel(phase: SandboxViewerPhase): string {
     case 'running_control':
       return 'Running'
     case 'snapshotting':
-      return 'Saving'
+      return 'Saving checkpoint'
     case 'abi_mismatch':
       return "Can't resume"
     case 'failed':
