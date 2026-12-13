@@ -57,3 +57,41 @@ func TestStreamAnnexBAsAVCC(t *testing.T) {
 		t.Fatalf("delta AVCC NAL len = %d, want %d", gotLen, len(delta))
 	}
 }
+
+// TestStreamAnnexBAsAVCCMultiSlice verifies that multi-threaded sliced x264
+// output (multiple slice NALs per picture where continuation slices have
+// first_mb_in_slice > 0) is grouped into one AVCC Access Unit per picture.
+func TestStreamAnnexBAsAVCCMultiSlice(t *testing.T) {
+	// Assemble SPS/PPS + 2-slice IDR + 2-slice P-frame.
+	sps := []byte{0x67, 0x42, 0xe0, 0x1f, 0xda, 0x01}
+	pps := []byte{0x68, 0xce, 0x38, 0x80}
+	idrSlice0 := []byte{0x65, 0x88, 0x84, 0x00} // leading bit 1 -> first_mb_in_slice = 0
+	idrSlice1 := []byte{0x65, 0x02, 0x11, 0x22} // leading bit 0 -> continuation slice
+	pSlice0 := []byte{0x41, 0x9a, 0x24}         // leading bit 1 -> first_mb_in_slice = 0
+	pSlice1 := []byte{0x41, 0x04, 0x55}         // leading bit 0 -> continuation slice
+
+	var raw bytes.Buffer
+	for _, nal := range [][]byte{sps, pps, idrSlice0, idrSlice1, pSlice0, pSlice1} {
+		raw.Write([]byte{0x00, 0x00, 0x00, 0x01})
+		raw.Write(nal)
+	}
+
+	var frames []*guestbridge.DisplayFrame
+	if err := streamAnnexBAsAVCC(t.Context(), &raw, 2560, 1440, func(f *guestbridge.DisplayFrame) error {
+		frames = append(frames, f)
+		return nil
+	}); err != nil {
+		t.Fatalf("streamAnnexBAsAVCC: %v", err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("got %d frames, want 2 (1 multi-slice IDR + 1 multi-slice P)", len(frames))
+	}
+	wantIDRLen := 4 + len(idrSlice0) + 4 + len(idrSlice1)
+	if !frames[0].GetKeyframe() || len(frames[0].GetData()) != wantIDRLen {
+		t.Fatalf("unexpected multi-slice IDR: key=%v len=%d want=%d", frames[0].GetKeyframe(), len(frames[0].GetData()), wantIDRLen)
+	}
+	wantPLen := 4 + len(pSlice0) + 4 + len(pSlice1)
+	if frames[1].GetKeyframe() || len(frames[1].GetData()) != wantPLen {
+		t.Fatalf("unexpected multi-slice P: key=%v len=%d want=%d", frames[1].GetKeyframe(), len(frames[1].GetData()), wantPLen)
+	}
+}

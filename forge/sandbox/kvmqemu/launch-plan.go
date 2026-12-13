@@ -244,6 +244,12 @@ func BuildLaunchPlan(
 			"-netdev", "user,id=net0,restrict=on",
 			"-device", "virtio-net-pci,netdev=net0",
 		)
+	case forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET:
+		// User-mode SLIRP NAT for explicit outbound internet access without inbound ports.
+		args = append(args,
+			"-netdev", "user,id=net0",
+			"-device", "virtio-net-pci,netdev=net0",
+		)
 	default:
 		return nil, errors.Wrapf(forge_sandbox.ErrNetworkModeUnsupported, "kvm-qemu does not support %s", req.Spec.EffectiveNetworkMode().String())
 	}
