@@ -401,8 +401,17 @@ func (r *WorldStateResource) ListObjects(ctx context.Context, req *s4wave_world.
 	if err != nil {
 		return nil, err
 	}
+
+	// Read the declarations when asked, one batch per declaring type, so a
+	// listing names each object by its declared title.
+	objects := objectMetadataToProto(metadata)
+	if req.GetDeclared() {
+		if err := setObjectMetadataDeclarations(ctx, r.b, r.ws, objects); err != nil {
+			return nil, err
+		}
+	}
 	return &s4wave_world.ListObjectsResponse{
-		Objects:  objectMetadataToProto(metadata),
+		Objects:  objects,
 		Prefixes: prefixes,
 		More:     valid,
 	}, nil

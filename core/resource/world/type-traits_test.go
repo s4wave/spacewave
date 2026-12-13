@@ -28,6 +28,7 @@ import (
 // internal types and that typed listings return the titles, states and times
 // a type declares.
 func TestWorldStateResourceTypeTraits(t *testing.T) {
+	// Start a World testbed for the Resource to serve.
 	ctx := t.Context()
 	tb, cleanup := setupWorldTestbed(ctx, t)
 	t.Cleanup(cleanup)
@@ -76,6 +77,7 @@ func TestWorldStateResourceTypeTraits(t *testing.T) {
 	create("job/a", forge_job.JobTypeID, &forge_job.Job{JobState: forge_job.State_JobState_RUNNING, Timestamp: made})
 	create("job/b", forge_job.JobTypeID, &forge_job.Job{JobState: forge_job.State_JobState_COMPLETE, Result: &forge_value.Result{Success: true}})
 
+	// Serve the World through a Resource client over an in-memory pipe.
 	resource := resource_world.NewMount(nil, tb.Bus, nil).NewWorldStateResource(tb.WorldState)
 	client := s4wave_world.NewSRPCWorldStateResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux()))))
 
@@ -128,5 +130,27 @@ func TestWorldStateResourceTypeTraits(t *testing.T) {
 	job, worker := md.GetMetadata()[0], md.GetMetadata()[1]
 	if job.GetDeclaration().GetState() != "running" || !job.GetDeclaration().GetTime().AsTime().Equal(made.AsTime()) || worker.GetDeclaration().GetTitle() != "Alpha" || worker.GetDeclaration().GetState() != "" || worker.GetDeclaration().GetTime() != nil {
 		t.Fatalf("metadata %v", md.GetMetadata())
+	}
+
+	// A key listing names each object by its declared title when asked, so
+	// two workers listed under one prefix read apart, and an untitled one
+	// declares none.
+	page, err := client.ListObjects(ctx, &s4wave_world.ListObjectsRequest{Prefix: "worker/", Limit: 10, Declared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, o := range page.GetObjects() {
+		titles = append(titles, o.GetDeclaration().GetTitle())
+	}
+	if !slices.Equal(titles, []string{"Alpha", ""}) {
+		t.Fatalf("listed worker titles %q", titles)
+	}
+	page, err = client.ListObjects(ctx, &s4wave_world.ListObjectsRequest{Prefix: "worker/", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.GetObjects()[0].GetDeclaration().GetTitle() != "" {
+		t.Fatalf("declaration without asking: %v", page.GetObjects()[0])
 	}
 }

@@ -5506,7 +5506,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/world": {
-          "hash": "9a501af67849a865e2b9a421c0951da8d1fe5ca0474d742f9e662a9398af830a",
+          "hash": "cbd06d133c80e1f3504a27cf2276f33a24b818e84cf2f49c62defffb69e7269f",
           "generatedFiles": [
             "sdk/world/world.pb.go",
             "sdk/world/world.pb.ts",

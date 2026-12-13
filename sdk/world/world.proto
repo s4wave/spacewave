@@ -629,6 +629,10 @@ message ListObjectsRequest {
   // up to and including the first delimiter, instead of as an object. An empty
   // delimiter lists every key under prefix.
   string delimiter = 4;
+  // Declared requests what each listed object's body declares, such as its
+  // title, when its type declares anything. It reads one body per declaring
+  // object on the page.
+  bool declared = 5;
 }
 
 // ListObjectsResponse is the response type for ListObjects.

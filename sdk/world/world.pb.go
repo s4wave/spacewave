@@ -1698,6 +1698,10 @@ type ListObjectsRequest struct {
 	// up to and including the first delimiter, instead of as an object. An empty
 	// delimiter lists every key under prefix.
 	Delimiter string `protobuf:"bytes,4,opt,name=delimiter,proto3" json:"delimiter,omitempty"`
+	// Declared requests what each listed object's body declares, such as its
+	// title, when its type declares anything. It reads one body per declaring
+	// object on the page.
+	Declared bool `protobuf:"varint,5,opt,name=declared,proto3" json:"declared,omitempty"`
 }
 
 func (x *ListObjectsRequest) Reset() {
@@ -1732,6 +1736,13 @@ func (x *ListObjectsRequest) GetDelimiter() string {
 		return x.Delimiter
 	}
 	return ""
+}
+
+func (x *ListObjectsRequest) GetDeclared() bool {
+	if x != nil {
+		return x.Declared
+	}
+	return false
 }
 
 // ListObjectsResponse is the response type for ListObjects.
@@ -5890,6 +5901,7 @@ func (m *ListObjectsRequest) CloneVT() *ListObjectsRequest {
 	r.StartAfter = m.StartAfter
 	r.Limit = m.Limit
 	r.Delimiter = m.Delimiter
+	r.Declared = m.Declared
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -8895,6 +8907,9 @@ func (this *ListObjectsRequest) EqualVT(that *ListObjectsRequest) bool {
 		return false
 	}
 	if this.Delimiter != that.Delimiter {
+		return false
+	}
+	if this.Declared != that.Declared {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -14188,6 +14203,11 @@ func (x *ListObjectsRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("delimiter")
 		s.WriteString(x.Delimiter)
 	}
+	if x.Declared || s.HasField("declared") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("declared")
+		s.WriteBool(x.Declared)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -14217,6 +14237,9 @@ func (x *ListObjectsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "delimiter":
 			s.AddField("delimiter")
 			x.Delimiter = s.ReadString()
+		case "declared":
+			s.AddField("declared")
+			x.Declared = s.ReadBool()
 		}
 	})
 }
@@ -22065,6 +22088,11 @@ func (m *ListObjectsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Declared {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Declared)
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.Delimiter) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Delimiter)
 		i--
@@ -27347,6 +27375,7 @@ func (m *ListObjectsRequest) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.StartAfter)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.Limit)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Delimiter)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Declared)
 	n += len(m.unknownFields)
 	return n
 }
@@ -29923,6 +29952,10 @@ func (x *ListObjectsRequest) MarshalProtoText() string {
 	if x.Delimiter != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delimiter")
 		protobuf_go_lite.TextWriteString(&sb, x.Delimiter)
+	}
+	if x.Declared != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "declared")
+		protobuf_go_lite.TextWriteBool(&sb, x.Declared)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -35677,6 +35710,16 @@ func (m *ListObjectsRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Delimiter = v
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Declared", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Declared = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

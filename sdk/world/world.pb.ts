@@ -1472,6 +1472,12 @@ export interface ListObjectsRequest {
    * delimiter lists every key under prefix.
    */
   delimiter?: string
+  /**
+   * Declared requests what each listed object's body declares, such as its
+   * title, when its type declares anything. It reads one body per declaring
+   * object on the page.
+   */
+  declared?: boolean
 }
 
 export const ListObjectsRequest: MessageType<ListObjectsRequest> =
@@ -1482,6 +1488,7 @@ export const ListObjectsRequest: MessageType<ListObjectsRequest> =
       [2, 'start_after', 9],
       [3, 'limit', 13],
       [4, 'delimiter', 9],
+      [5, 'declared', 8],
     ],
   )
 
