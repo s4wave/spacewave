@@ -48,13 +48,18 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   },
 }))
 
+const mockMembersRetry = vi.fn()
+let mockMembersError: Error | null = null
+const membersSet = { seqno: 1n, keys: [], rows: new Map(), complete: true }
+
 vi.mock('./useForgeDashboardActivity.js', () => ({
   useForgeDashboardWork: () => ({
     members: resourceOf({
-      value: { seqno: 1n, keys: [], rows: new Map(), complete: true },
+      value: mockMembersError ? null : membersSet,
+      last: membersSet,
       loading: false,
-      error: null,
-      retry: vi.fn(),
+      error: mockMembersError,
+      retry: mockMembersRetry,
     }),
     entities: [
       { objectKey: 'forge/cluster/main', typeId: 'forge/cluster' },
@@ -65,9 +70,19 @@ vi.mock('./useForgeDashboardActivity.js', () => ({
         id: 'activity-1',
         objectKey: 'forge/execution/run-1',
         typeId: 'forge/execution',
-        title: 'Execution COMPLETE',
+        title: 'Execution finished',
         detail: 'noop execution complete',
         timestamp: new Date('2026-04-17T12:00:00Z'),
+        active: false,
+      },
+      {
+        id: 'activity-2',
+        objectKey: 'forge/task/build',
+        typeId: 'forge/task',
+        title: 'Task running',
+        detail: 'forge/task/build',
+        timestamp: new Date('2026-04-17T11:00:00Z'),
+        active: true,
       },
     ],
   }),
@@ -163,6 +178,7 @@ describe('ForgeDashboardViewer', () => {
     mockVisibleWizardTypeSet.clear()
     mockVisibleWizardTypeSet.add('forge/cluster')
     mockVisibleWizardTypeSet.add('forge/job')
+    mockMembersError = null
     vi.clearAllMocks()
   })
 
@@ -263,35 +279,75 @@ describe('ForgeDashboardViewer', () => {
     }
     await user.click(createJobButton)
 
-    expect(
-      await screen.findByText('Job creation is unavailable. Try again.'),
-    ).toBeTruthy()
+    const notice = await screen.findByTestId('forge-dashboard-creation-error')
+    expect(notice.getAttribute('role')).toBe('alert')
+    expect(notice.getAttribute('data-tone')).toBe('alert')
+    expect(notice.textContent).toContain('Could not open a new Job. Try again.')
     expect(screen.queryByText('sql: internal backend failure')).toBeNull()
   })
 
   it('renders recent activity entries on the dashboard', () => {
     renderViewer()
 
-    expect(screen.getAllByText('Execution COMPLETE').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Execution finished').length).toBeGreaterThan(0)
     expect(
       screen.getAllByText('noop execution complete').length,
     ).toBeGreaterThan(0)
+    // The time reads locally, the exact ISO time on hover.
+    const times = screen.getAllByTitle('2026-04-17T12:00:00.000Z')
+    expect(times.length).toBeGreaterThan(0)
+    expect(times[0]?.getAttribute('dateTime')).toBe('2026-04-17T12:00:00.000Z')
+    expect(times[0]?.textContent).toBe(
+      new Date('2026-04-17T12:00:00Z').toLocaleString(),
+    )
+  })
+
+  it('counts in-progress work and linked kinds in plain words', () => {
+    renderViewer()
+
+    const inProgress = screen.getByText('In progress').parentElement
+    expect(inProgress?.textContent).toBe('In progress1')
+    expect(screen.getAllByText('Linked work').length).toBeGreaterThan(0)
+    expect(screen.queryByText('CLUSTER')).toBeNull()
+    expect(screen.queryByText(/linked$/)).toBeNull()
+    expect(screen.getAllByText('Cluster').length).toBeGreaterThan(0)
     expect(
-      screen.getAllByText('2026-04-17T12:00:00.000Z').length,
-    ).toBeGreaterThan(0)
+      screen.getByText(
+        'A Worker in this Space is not running yet. Start it to run Forge tasks on this device.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('draws a refresh failure after the first read as a notice with Retry', async () => {
+    const user = userEvent.setup()
+    mockMembersError = new Error('watch reset')
+    renderViewer()
+
+    const notices = screen.getAllByTestId('forge-dashboard-kept-failure')
+    expect(notices.length).toBeGreaterThan(0)
+    expect(notices[0]?.getAttribute('role')).toBe('alert')
+    expect(notices[0]?.textContent).toContain(
+      'Could not refresh this dashboard',
+    )
+    expect(notices[0]?.textContent).toContain('watch reset')
+
+    const [retry] = screen.getAllByRole('button', { name: 'Retry' })
+    if (!retry) throw new Error('expected Retry on the notice')
+    await user.click(retry)
+    expect(mockMembersRetry).toHaveBeenCalledTimes(1)
   })
 
   it('keeps world failures persistent with safe Forge copy', () => {
     renderViewer(new Error('listGraphEdgeBuckets: backend unavailable'))
 
     expect(
-      screen.getAllByText('Forge entities unavailable').length,
+      screen.getAllByText('Forge work unavailable').length,
     ).toBeGreaterThan(0)
     expect(
       screen.queryByText('listGraphEdgeBuckets: backend unavailable'),
     ).toBeNull()
     expect(
-      screen.getAllByText('Try again to reload Forge entities.').length,
+      screen.getAllByText('Try again to reload this dashboard.').length,
     ).toBeGreaterThan(0)
   })
 

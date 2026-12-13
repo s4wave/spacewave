@@ -65,16 +65,18 @@ vi.mock('@s4wave/web/forge/useForgeLinkedEntities.js', () => ({
 
 const mockRetrySnapshot = vi.fn()
 let mockSnapshotError: Error | null = null
+const emptySnapshot = {
+  jobs: [] as unknown[],
+  tasks: [] as unknown[],
+  passes: [] as unknown[],
+  executions: [] as unknown[],
+  workers: [] as unknown[],
+}
+let mockSnapshot = emptySnapshot
 
 vi.mock('./useForgeClusterSnapshot.js', () => ({
   useForgeClusterSnapshot: () => ({
-    snapshot: {
-      jobs: [],
-      tasks: [],
-      passes: [],
-      executions: [],
-      workers: [],
-    },
+    snapshot: mockSnapshot,
     loading: false,
     error: mockSnapshotError,
     retry: mockRetrySnapshot,
@@ -134,6 +136,7 @@ describe('ForgeClusterViewer', () => {
   afterEach(() => {
     cleanup()
     mockSnapshotError = null
+    mockSnapshot = emptySnapshot
     mockVisibleWizardTypeSet.clear()
     mockVisibleWizardTypeSet.add('forge/job')
     vi.clearAllMocks()
@@ -168,16 +171,20 @@ describe('ForgeClusterViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    expect(screen.queryByText(/Loading task breakdown/i)).toBeNull()
-    expect(screen.getByText('No tasks assigned yet')).toBeTruthy()
+    expect(screen.queryByText(/Loading task progress/i)).toBeNull()
+    expect(
+      screen.getByText(
+        'No tasks yet. Tasks show here once a Job in this Cluster has them.',
+      ),
+    ).toBeTruthy()
 
     await user.click(screen.getByRole('tab', { name: 'Workers' }))
     expect(screen.queryByText(/Loading workers/i)).toBeNull()
-    expect(screen.getByText('No workers assigned')).toBeTruthy()
+    expect(screen.getByText('No Workers in this Cluster yet')).toBeTruthy()
 
     await user.click(screen.getByRole('tab', { name: 'Jobs' }))
     expect(screen.queryByText(/Loading jobs/i)).toBeNull()
-    expect(screen.getByText('No jobs in cluster')).toBeTruthy()
+    expect(screen.getByText('No Jobs in this Cluster yet')).toBeTruthy()
 
     // The identity the Settings tab held is now in Details.
     expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
@@ -190,7 +197,7 @@ describe('ForgeClusterViewer', () => {
     mockSnapshotError = new Error('graph unavailable')
     renderViewer()
 
-    expect(screen.getByText('Task states unavailable')).toBeTruthy()
+    expect(screen.getByText('Task progress unavailable')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /retry/i }))
 
     await user.click(screen.getByRole('tab', { name: 'Workers' }))
@@ -202,6 +209,63 @@ describe('ForgeClusterViewer', () => {
     await user.click(screen.getByRole('button', { name: /retry/i }))
 
     expect(mockRetrySnapshot).toHaveBeenCalledTimes(3)
+  })
+
+  it('words task states, workers and jobs plainly in a busy cluster', async () => {
+    const user = userEvent.setup()
+    mockSnapshot = {
+      ...emptySnapshot,
+      jobs: [
+        {
+          objectKey: 'forge/job/build',
+          clusterKey: 'forge/cluster/main',
+          data: { jobState: 1 },
+        },
+      ],
+      tasks: [
+        {
+          objectKey: 'forge/task/a',
+          jobKey: 'forge/job/build',
+          data: { taskState: 5 },
+        },
+        {
+          objectKey: 'forge/task/b',
+          jobKey: 'forge/job/build',
+          data: { taskState: 4 },
+        },
+      ],
+      workers: [
+        {
+          objectKey: 'forge/worker/one',
+          clusterKeys: ['forge/cluster/main'],
+          keypairKeys: [],
+          peerIds: ['12D3KooWOne'],
+          data: { name: 'Laptop worker' },
+        },
+      ],
+    }
+    renderViewer()
+
+    // Task counts read as plain states, never the proto enum names.
+    expect(screen.getByText('Tasks by state')).toBeTruthy()
+    expect(screen.getByText('Retrying')).toBeTruthy()
+    expect(screen.queryByText('RETRY')).toBeNull()
+
+    // A worker row counts its runs, identities and Clusters in words.
+    await user.click(screen.getByRole('tab', { name: 'Workers' }))
+    expect(screen.getByRole('heading', { name: /Workers/ })).toBeTruthy()
+    expect(screen.getByText('Laptop worker')).toBeTruthy()
+    expect(screen.getByText('0 runs')).toBeTruthy()
+    expect(screen.getByText('1 identity')).toBeTruthy()
+    expect(screen.getByText('In 1 Cluster')).toBeTruthy()
+    expect(screen.queryByText(/peer IDs/)).toBeNull()
+
+    // A waiting job shows its progress, a plain badge and Start Job.
+    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
+    expect(screen.getByText('1 of 2 tasks complete')).toBeTruthy()
+    expect(screen.getByText('Waiting')).toBeTruthy()
+    expect(screen.queryByText('PENDING')).toBeNull()
+    expect(screen.getByRole('button', { name: /start job/i })).toBeTruthy()
   })
 
   it('hides the create-job affordance when forge jobs are experimental', async () => {

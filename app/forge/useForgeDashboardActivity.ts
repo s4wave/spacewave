@@ -38,35 +38,59 @@ const entityTypeLabels: Record<string, string> = {
   'forge/execution': 'Execution',
 }
 
-const jobStateLabels: Record<number, string> = {
-  0: 'UNKNOWN',
-  1: 'PENDING',
-  2: 'RUNNING',
-  3: 'COMPLETE',
+// ForgeActivityState is a linked object's state as the activity list words
+// it: the phrase after the object's kind, and whether work is still under way.
+interface ForgeActivityState {
+  phrase: string
+  active: boolean
 }
 
-const taskStateLabels: Record<number, string> = {
-  0: 'UNKNOWN',
-  1: 'PENDING',
-  2: 'RUNNING',
-  3: 'CHECKING',
-  4: 'COMPLETE',
-  5: 'RETRY',
+const updatedState: ForgeActivityState = { phrase: 'updated', active: false }
+const waitingState: ForgeActivityState = { phrase: 'waiting', active: true }
+const runningState: ForgeActivityState = { phrase: 'running', active: true }
+const checkingState: ForgeActivityState = {
+  phrase: 'checking results',
+  active: true,
+}
+const finishedState: ForgeActivityState = { phrase: 'finished', active: false }
+const retryingState: ForgeActivityState = { phrase: 'retrying', active: true }
+
+const jobStates: Record<number, ForgeActivityState> = {
+  0: updatedState,
+  1: waitingState,
+  2: runningState,
+  3: finishedState,
 }
 
-const passStateLabels: Record<number, string> = {
-  0: 'UNKNOWN',
-  1: 'PENDING',
-  2: 'RUNNING',
-  3: 'CHECKING',
-  4: 'COMPLETE',
+const taskStates: Record<number, ForgeActivityState> = {
+  0: updatedState,
+  1: waitingState,
+  2: runningState,
+  3: checkingState,
+  4: finishedState,
+  5: retryingState,
 }
 
-const executionStateLabels: Record<number, string> = {
-  0: 'UNKNOWN',
-  1: 'PENDING',
-  2: 'RUNNING',
-  3: 'COMPLETE',
+const passStates: Record<number, ForgeActivityState> = {
+  0: updatedState,
+  1: waitingState,
+  2: runningState,
+  3: checkingState,
+  4: finishedState,
+}
+
+const executionStates: Record<number, ForgeActivityState> = {
+  0: updatedState,
+  1: waitingState,
+  2: runningState,
+  3: finishedState,
+}
+
+// logLevelTitles words an execution log entry's level for the activity list.
+const logLevelTitles: Record<string, string> = {
+  error: 'Execution reported an error',
+  warn: 'Execution reported a warning',
+  warning: 'Execution reported a warning',
 }
 
 const activitySourceTypeIds = new Set(Object.keys(entityTypeLabels))
@@ -75,7 +99,7 @@ interface ForgeDashboardActivitySource {
   objectKey: string
   typeId: string
   timestamp?: Date
-  state?: string
+  state?: ForgeActivityState
   logs?: Array<{
     timestamp: Date
     level: string
@@ -90,6 +114,9 @@ export interface ForgeDashboardActivityEntry {
   timestamp: Date
   title: string
   detail: string
+  // active is set while the entry's object is waiting, running, checking
+  // results or retrying.
+  active?: boolean
 }
 
 export function describeActivitySource(
@@ -103,7 +130,7 @@ export function describeActivitySource(
         objectKey: entity.objectKey,
         typeId: entity.typeId,
         timestamp: job.timestamp ?? undefined,
-        state: jobStateLabels[job.jobState ?? 0] ?? 'UNKNOWN',
+        state: jobStates[job.jobState ?? 0] ?? updatedState,
       }
     }
     case 'forge/task': {
@@ -112,7 +139,7 @@ export function describeActivitySource(
         objectKey: entity.objectKey,
         typeId: entity.typeId,
         timestamp: task.timestamp ?? undefined,
-        state: taskStateLabels[task.taskState ?? 0] ?? 'UNKNOWN',
+        state: taskStates[task.taskState ?? 0] ?? updatedState,
       }
     }
     case 'forge/pass': {
@@ -121,7 +148,7 @@ export function describeActivitySource(
         objectKey: entity.objectKey,
         typeId: entity.typeId,
         timestamp: pass.timestamp ?? undefined,
-        state: passStateLabels[pass.passState ?? 0] ?? 'UNKNOWN',
+        state: passStates[pass.passState ?? 0] ?? updatedState,
       }
     }
     case 'forge/execution': {
@@ -130,7 +157,7 @@ export function describeActivitySource(
         objectKey: entity.objectKey,
         typeId: entity.typeId,
         timestamp: execution.timestamp ?? undefined,
-        state: executionStateLabels[execution.executionState ?? 0] ?? 'UNKNOWN',
+        state: executionStates[execution.executionState ?? 0] ?? updatedState,
         logs: (execution.logEntries ?? []).flatMap((entry) =>
           entry.timestamp
             ? [
@@ -257,24 +284,28 @@ export function buildForgeDashboardActivityEntries(
   for (const source of sources) {
     if (source.timestamp) {
       const label = entityTypeLabels[source.typeId] ?? source.typeId
+      const state = source.state ?? updatedState
       entries.push({
         id: `${source.objectKey}:snapshot`,
         objectKey: source.objectKey,
         typeId: source.typeId,
         timestamp: source.timestamp,
-        title: `${label} ${source.state ?? 'UPDATED'}`,
+        title: `${label} ${state.phrase}`,
         detail: source.objectKey,
+        active: state.active,
       })
     }
 
     for (const logEntry of source.logs ?? []) {
-      const level = logEntry.level.toUpperCase()
+      const title =
+        logLevelTitles[logEntry.level.toLowerCase()] ??
+        'Execution logged a message'
       entries.push({
         id: `${source.objectKey}:log:${logEntry.timestamp.toISOString()}:${logEntry.message}`,
         objectKey: source.objectKey,
         typeId: source.typeId,
         timestamp: logEntry.timestamp,
-        title: `Execution log ${level}`,
+        title,
         detail: logEntry.message,
       })
     }

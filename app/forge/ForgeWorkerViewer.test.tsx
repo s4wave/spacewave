@@ -169,6 +169,28 @@ describe('ForgeWorkerViewer', () => {
     expect(screen.getByText('forge/execution/active')).toBeTruthy()
     expect(screen.getByText('forge/execution/history')).toBeTruthy()
 
+    // The approval reads as what the Worker may do on this device.
+    expect(screen.getByTestId('forge-worker-approval').textContent).toContain(
+      'This Worker is stopped on this device.',
+    )
+    expect(screen.queryByText(/Process binding/)).toBeNull()
+
+    // Runs read plain states and local times; exact keys and ISO stay on hover.
+    expect(screen.getByText('Running')).toBeTruthy()
+    expect(screen.getByText('Complete')).toBeTruthy()
+    expect(screen.queryByText('RUNNING')).toBeNull()
+    expect(screen.getByText('Succeeded')).toBeTruthy()
+    expect(screen.getAllByTitle('2026-04-17T12:05:00.000Z').length).toBe(1)
+    expect(
+      screen.getAllByTitle('forge/job/main / forge/task/main').length,
+    ).toBe(2)
+    expect(screen.queryByText('forge/pass/main')).toBeNull()
+
+    // Each list is headed with its count.
+    expect(screen.getByRole('heading', { name: /Identities/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /Running now/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /Finished runs/ })).toBeTruthy()
+
     await user.click(screen.getByRole('button', { name: /start worker/i }))
 
     expect(mockContents.setProcessBinding).toHaveBeenCalledWith(

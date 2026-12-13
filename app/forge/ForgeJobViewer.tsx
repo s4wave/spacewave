@@ -1,6 +1,7 @@
 /* eslint-disable react-doctor/no-giant-component */
 import { memo, useCallback, useMemo, useState } from 'react'
 import {
+  LuArrowRight,
   LuBriefcase,
   LuGitBranch,
   LuList,
@@ -42,20 +43,30 @@ import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTy
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { JobTypeID } from '../../forge/job/job_typeid.pb.js'
 
+// jobStateLabels words a Job's state for its badge. StateBadge takes its
+// tone from these words, so Complete keeps that stem.
 const jobStateLabels: Record<number, string> = {
-  [State.JobState_UNKNOWN]: 'UNKNOWN',
-  [State.JobState_PENDING]: 'PENDING',
-  [State.JobState_RUNNING]: 'RUNNING',
-  [State.JobState_COMPLETE]: 'COMPLETE',
+  [State.JobState_UNKNOWN]: 'Not started',
+  [State.JobState_PENDING]: 'Waiting',
+  [State.JobState_RUNNING]: 'Running',
+  [State.JobState_COMPLETE]: 'Complete',
 }
 
+// taskStateLabels words a Task's state for its badge, Retrying keeping the
+// stem StateBadge marks as needing attention.
 const taskStateLabels: Record<number, string> = {
-  [TaskState.TaskState_UNKNOWN]: 'UNKNOWN',
-  [TaskState.TaskState_PENDING]: 'PENDING',
-  [TaskState.TaskState_RUNNING]: 'RUNNING',
-  [TaskState.TaskState_CHECKING]: 'CHECKING',
-  [TaskState.TaskState_COMPLETE]: 'COMPLETE',
-  [TaskState.TaskState_RETRY]: 'RETRY',
+  [TaskState.TaskState_UNKNOWN]: 'Not started',
+  [TaskState.TaskState_PENDING]: 'Waiting',
+  [TaskState.TaskState_RUNNING]: 'Running',
+  [TaskState.TaskState_CHECKING]: 'Checking',
+  [TaskState.TaskState_COMPLETE]: 'Complete',
+  [TaskState.TaskState_RETRY]: 'Retrying',
+}
+
+// dependencyKindLabels words how one task leads to another.
+const dependencyKindLabels: Record<string, string> = {
+  subtask: 'Subtask',
+  cached: 'Reuses cached result',
 }
 
 const taskDecoder = messageDecoder(Task)
@@ -65,12 +76,15 @@ const taskIcon = <LuListTodo className="size-3 shrink-0" />
 // TaskRow draws one task. It draws again only when that task's body changes.
 const TaskRow = memo(function TaskRow({ objectKey, value }: ForgeSetRow<Task>) {
   return (
-    <div className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition duration-150">
-      <div className="min-w-0">
+    <div className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3.5 py-2.5 transition duration-150">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="text-foreground truncate text-sm font-medium">
           {value.name || objectKey}
         </div>
-        <div className="text-foreground-alt/50 truncate text-xs">
+        <div
+          title={objectKey}
+          className="text-foreground-alt/50 truncate text-xs"
+        >
           {objectKey}
         </div>
       </div>
@@ -151,7 +165,9 @@ export function ForgeJobViewer({
       navigateToObjects([wizardKey])
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Failed to open task wizard',
+        err instanceof Error
+          ? `Could not open a new Task: ${err.message}`
+          : 'Could not open a new Task. Try again.',
       )
     } finally {
       setCreatingTask(false)
@@ -165,8 +181,8 @@ export function ForgeJobViewer({
           set={tasks}
           what="the tasks"
           icon={taskIcon}
-          loadingLabel="Loading tasks..."
-          emptyLabel="No tasks in job"
+          loadingLabel="Loading tasks…"
+          emptyLabel="No tasks in this Job yet"
           renderRow={renderTaskRow}
         />
       )
@@ -177,7 +193,7 @@ export function ForgeJobViewer({
         <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
           <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
             <LuGitBranch className="size-3.5 shrink-0" />
-            <span>Loading dependency graph…</span>
+            <span>Loading task order…</span>
           </div>
         </div>
       )
@@ -187,7 +203,7 @@ export function ForgeJobViewer({
         <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
           <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
             <LuListTodo className="size-3.5 shrink-0" />
-            <span>No tasks in job</span>
+            <span>No tasks in this Job yet</span>
           </div>
         </div>
       )
@@ -197,7 +213,7 @@ export function ForgeJobViewer({
         <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
           <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
             <LuGitBranch className="size-3.5 shrink-0" />
-            <span>No task dependency edges defined yet</span>
+            <span>No task waits on another yet.</span>
           </div>
         </div>
       )
@@ -213,14 +229,21 @@ export function ForgeJobViewer({
               key={`${edge.kind}:${edge.from}:${edge.to}`}
               className="border-foreground/6 bg-background-card/30 rounded-lg border px-3.5 py-2.5"
             >
-              <div className="text-foreground flex items-center gap-2 text-sm font-medium">
-                <LuGitBranch className="size-3.5" />
-                <span>{fromTask?.name || edge.from}</span>
-                <span className="text-foreground-alt/50 text-xs">-&gt;</span>
-                <span>{toTask?.name || edge.to}</span>
+              <div className="text-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
+                <LuGitBranch aria-hidden className="size-3.5 shrink-0" />
+                <span className="min-w-0 break-all">
+                  {fromTask?.name || edge.from}
+                </span>
+                <LuArrowRight
+                  aria-label="leads to"
+                  className="text-foreground-alt/50 size-3 shrink-0"
+                />
+                <span className="min-w-0 break-all">
+                  {toTask?.name || edge.to}
+                </span>
               </div>
-              <div className="text-foreground-alt/50 micro-text mt-1 tracking-widest uppercase">
-                {edge.kind}
+              <div className="text-foreground-alt/50 mt-1 text-xs">
+                {dependencyKindLabels[edge.kind] ?? edge.kind}
               </div>
             </div>
           )
@@ -243,13 +266,17 @@ export function ForgeJobViewer({
                   className="text-foreground-alt/60 size-3.5"
                 />
               }
-              title="Tasks"
+              title="Tasks complete"
             >
-              <div className="text-foreground text-2xl font-semibold">
-                {taskSet ? `${completeTaskCount}/${taskCount}` : '-'}
+              <div className="text-foreground text-2xl font-semibold tabular-nums">
+                {taskSet ? `${completeTaskCount} of ${taskCount}` : '-'}
               </div>
               <div className="text-foreground-alt/50 mt-1 text-xs">
-                {progressPercent}% complete
+                {!taskSet
+                  ? 'Loading tasks…'
+                  : taskCount === 0
+                    ? 'No tasks yet'
+                    : `${progressPercent}% complete`}
               </div>
               <div className="bg-foreground/8 mt-3 h-1.5 w-full overflow-hidden rounded-full">
                 <div
@@ -266,10 +293,15 @@ export function ForgeJobViewer({
         label: 'Tasks',
         content: (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="bg-foreground/5 inline-flex gap-1 rounded-md p-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Task view"
+                className="bg-foreground/5 inline-flex gap-1 rounded-md p-1"
+              >
                 <button
                   type="button"
+                  aria-pressed={tasksView === 'list'}
                   onClick={() => setTasksView('list')}
                   className={cn(
                     'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
@@ -283,6 +315,7 @@ export function ForgeJobViewer({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={tasksView === 'dag'}
                   onClick={() => setTasksView('dag')}
                   className={cn(
                     'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
@@ -292,7 +325,7 @@ export function ForgeJobViewer({
                   )}
                 >
                   <LuGitBranch className="size-3.5" />
-                  DAG
+                  Order
                 </button>
               </div>
               {canCreateTask && (
@@ -303,7 +336,7 @@ export function ForgeJobViewer({
                   }}
                   disabled={creatingTask}
                 >
-                  {creatingTask ? 'Adding…' : 'Add Task'}
+                  {creatingTask ? 'Opening Task…' : 'Add Task'}
                 </DashboardButton>
               )}
             </div>
@@ -333,7 +366,7 @@ export function ForgeJobViewer({
         <FactRow
           kind="text"
           label="Created"
-          value={job.timestamp.toISOString()}
+          value={job.timestamp.toLocaleString()}
         />
       )}
     </>

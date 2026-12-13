@@ -38,6 +38,7 @@ import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
@@ -48,20 +49,28 @@ import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTy
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { ClusterTypeID } from '../../forge/cluster/cluster_typeid.pb.js'
 
+// jobStateLabels words a Job's state for its badge. StateBadge takes its
+// tone from these words, so Complete and Retrying keep those stems.
 const jobStateLabels: Record<number, string> = {
-  [JobState.JobState_UNKNOWN]: 'UNKNOWN',
-  [JobState.JobState_PENDING]: 'PENDING',
-  [JobState.JobState_RUNNING]: 'RUNNING',
-  [JobState.JobState_COMPLETE]: 'COMPLETE',
+  [JobState.JobState_UNKNOWN]: 'Not started',
+  [JobState.JobState_PENDING]: 'Waiting',
+  [JobState.JobState_RUNNING]: 'Running',
+  [JobState.JobState_COMPLETE]: 'Complete',
 }
 
+// taskStateLabels words a Task's state for its count and badge.
 const taskStateLabels: Record<number, string> = {
-  [TaskState.TaskState_UNKNOWN]: 'UNKNOWN',
-  [TaskState.TaskState_PENDING]: 'PENDING',
-  [TaskState.TaskState_RUNNING]: 'RUNNING',
-  [TaskState.TaskState_CHECKING]: 'CHECKING',
-  [TaskState.TaskState_COMPLETE]: 'COMPLETE',
-  [TaskState.TaskState_RETRY]: 'RETRY',
+  [TaskState.TaskState_UNKNOWN]: 'Not started',
+  [TaskState.TaskState_PENDING]: 'Waiting',
+  [TaskState.TaskState_RUNNING]: 'Running',
+  [TaskState.TaskState_CHECKING]: 'Checking',
+  [TaskState.TaskState_COMPLETE]: 'Complete',
+  [TaskState.TaskState_RETRY]: 'Retrying',
+}
+
+// countLabel words a count with its singular or plural noun.
+function countLabel(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
 }
 
 // ForgeClusterViewer displays a Forge Cluster entity with tabbed layout.
@@ -149,7 +158,9 @@ export function ForgeClusterViewer({
       navigateToObjects([wizardKey])
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Failed to open job wizard',
+        err instanceof Error
+          ? `Could not open a new Job: ${err.message}`
+          : 'Could not open a new Job. Try again.',
       )
     } finally {
       setCreatingJob(false)
@@ -164,7 +175,11 @@ export function ForgeClusterViewer({
         })
         await spaceWorld.applyWorldOp('forge/cluster/start-job', opData, '')
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Failed to start job')
+        toast.error(
+          err instanceof Error
+            ? `Could not start the Job: ${err.message}`
+            : 'Could not start the Job. Try again.',
+        )
       }
     },
     [objectKey, spaceWorld],
@@ -193,37 +208,38 @@ export function ForgeClusterViewer({
                   className="text-foreground-alt/60 size-3.5"
                 />
               }
-              title="Task States"
+              title="Tasks by state"
             >
               {snapshotError ? (
                 <LoadingCard
                   view={{
                     state: 'error',
-                    title: 'Task states unavailable',
-                    detail: 'Forge could not read this Cluster snapshot.',
+                    title: 'Task progress unavailable',
+                    detail: "Forge could not read this Cluster's work.",
                     error: snapshotError.message,
                     onRetry: retrySnapshot,
                   }}
                 />
               ) : snapshotLoading ? (
                 <div className="text-foreground-alt/50 text-xs">
-                  Loading task breakdown…
+                  Loading task progress…
                 </div>
               ) : snapshot.tasks.length === 0 ? (
                 <div className="text-foreground-alt/50 text-xs">
-                  No tasks assigned yet
+                  No tasks yet. Tasks show here once a Job in this Cluster has
+                  them.
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {Object.entries(taskStateLabels).map(([state, label]) => (
                     <div
                       key={state}
                       className="border-foreground/6 bg-background-card/30 rounded-lg border px-3 py-2"
                     >
-                      <div className="text-foreground-alt/60 micro-text tracking-widest uppercase">
+                      <div className="text-foreground-alt/60 text-xs">
                         {label}
                       </div>
-                      <div className="text-foreground mt-1 text-lg font-semibold">
+                      <div className="text-foreground mt-1 text-lg font-semibold tabular-nums">
                         {taskStateCounts[Number(state)] ?? 0}
                       </div>
                     </div>
@@ -242,7 +258,7 @@ export function ForgeClusterViewer({
             view={{
               state: 'error',
               title: 'Workers unavailable',
-              detail: 'Forge could not read this Cluster snapshot.',
+              detail: "Forge could not read this Cluster's Workers.",
               error: snapshotError.message,
               onRetry: retrySnapshot,
             }}
@@ -252,30 +268,52 @@ export function ForgeClusterViewer({
             entities={workers}
             loading={workersLoading || snapshotLoading}
             icon={<LuCpu className="size-3 shrink-0" />}
-            loadingLabel="Loading workers..."
-            emptyLabel="No workers assigned"
+            loadingLabel="Loading Workers…"
+            emptyLabel="No Workers in this Cluster yet"
           />
         ) : (
           <div className="space-y-2">
+            <ViewerSectionHeading
+              icon={<LuCpu />}
+              count={snapshot.workers.length}
+              ruled={false}
+              inset="none"
+            >
+              Workers
+            </ViewerSectionHeading>
             {snapshot.workers.map((worker) => (
               <div
                 key={worker.objectKey}
                 className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 space-y-2 rounded-lg border px-3.5 py-2.5 transition duration-150"
               >
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <ForgeEntityLink
                     objectKey={worker.objectKey}
-                    className="text-foreground min-w-0 text-sm font-medium"
+                    className="text-foreground min-w-0 text-sm font-medium break-all"
                   >
                     {worker.data.name || worker.objectKey}
                   </ForgeEntityLink>
                   <div className="text-foreground-alt/50 text-xs">
-                    {workerExecutionCounts.get(worker.objectKey) ?? 0} active
+                    {countLabel(
+                      workerExecutionCounts.get(worker.objectKey) ?? 0,
+                      'run',
+                      'runs',
+                    )}
                   </div>
                 </div>
-                <div className="text-foreground-alt/50 flex flex-wrap gap-3 text-xs">
-                  <span>{worker.peerIds.length} peer IDs</span>
-                  <span>{worker.clusterKeys.length} cluster links</span>
+                <div className="text-foreground-alt/50 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                  <span>
+                    {countLabel(
+                      worker.peerIds.length,
+                      'identity',
+                      'identities',
+                    )}
+                  </span>
+                  <span>
+                    {worker.clusterKeys.length === 1
+                      ? 'In 1 Cluster'
+                      : `In ${worker.clusterKeys.length} Clusters`}
+                  </span>
                 </div>
               </div>
             ))}
@@ -288,7 +326,7 @@ export function ForgeClusterViewer({
         content: (
           <div className="space-y-3">
             {canCreateJob && (
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
                 <DashboardButton
                   icon={<LuPlus className="size-3.5" />}
                   onClick={() => {
@@ -296,7 +334,7 @@ export function ForgeClusterViewer({
                   }}
                   disabled={creatingJob}
                 >
-                  {creatingJob ? 'Creating…' : 'Create Job'}
+                  {creatingJob ? 'Opening Job…' : 'Create Job'}
                 </DashboardButton>
               </div>
             )}
@@ -305,7 +343,7 @@ export function ForgeClusterViewer({
                 view={{
                   state: 'error',
                   title: 'Jobs unavailable',
-                  detail: 'Forge could not read this Cluster snapshot.',
+                  detail: "Forge could not read this Cluster's Jobs.",
                   error: snapshotError.message,
                   onRetry: retrySnapshot,
                 }}
@@ -315,8 +353,8 @@ export function ForgeClusterViewer({
                 entities={jobs}
                 loading={jobsLoading || snapshotLoading}
                 icon={<LuBriefcase className="size-3 shrink-0" />}
-                loadingLabel="Loading jobs..."
-                emptyLabel="No jobs in cluster"
+                loadingLabel="Loading Jobs…"
+                emptyLabel="No Jobs in this Cluster yet"
               />
             ) : (
               <div className="space-y-2">
@@ -339,14 +377,16 @@ export function ForgeClusterViewer({
                       key={job.objectKey}
                       className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 space-y-3 rounded-lg border px-3.5 py-2.5 transition duration-150"
                     >
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <div className="min-w-0">
                           <ForgeEntityLink
                             objectKey={job.objectKey}
                             className="text-foreground truncate text-sm font-medium"
                           />
                           <div className="text-foreground-alt/50 mt-1 text-xs">
-                            {completeTasks}/{jobTasks.length} tasks complete
+                            {jobTasks.length === 0
+                              ? 'No tasks yet'
+                              : `${completeTasks} of ${jobTasks.length} tasks complete`}
                           </div>
                         </div>
                         <StateBadge
@@ -363,7 +403,7 @@ export function ForgeClusterViewer({
                         />
                       </div>
                       {startable && (
-                        <div className="flex justify-end">
+                        <div className="flex flex-wrap justify-end gap-2">
                           <DashboardButton
                             icon={<LuPlay className="size-3.5" />}
                             onClick={() => {
@@ -415,7 +455,7 @@ export function ForgeClusterViewer({
       {cluster?.peerId ? (
         <FactRow label="Peer ID" value={cluster.peerId} />
       ) : (
-        <FactRow kind="text" label="Peer ID" value="None assigned" />
+        <FactRow kind="text" label="Peer ID" value="None" />
       )}
     </>
   )

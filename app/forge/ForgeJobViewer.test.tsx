@@ -195,22 +195,32 @@ describe('ForgeJobViewer', () => {
     expect(mockNavigateToObjects).toHaveBeenCalledWith([decoded.objectKey])
   })
 
-  it('renders task progress and the dependency graph view', async () => {
+  it('renders task progress and the task order view', async () => {
     const user = userEvent.setup()
     renderViewer()
 
-    expect(screen.getAllByText('1/2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1 of 2').length).toBeGreaterThan(0)
     expect(screen.getAllByText('50% complete').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Build input').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Ship output').length).toBeGreaterThan(0)
 
-    const [dagButton] = screen.getAllByRole('button', { name: /^dag$/i })
-    if (!dagButton) {
-      throw new Error('expected dag toggle')
-    }
-    await user.click(dagButton)
+    // Task states read as plain words, never the proto enum names.
+    expect(screen.getAllByText('Complete').length).toBeGreaterThan(0)
+    expect(screen.queryByText('COMPLETE')).toBeNull()
+    expect(screen.queryByText('PENDING')).toBeNull()
 
-    expect(screen.getAllByText('subtask').length).toBeGreaterThan(0)
+    // The view toggle names its choice and marks the pressed one.
+    const listButton = screen.getByRole('button', { name: /^list$/i })
+    const orderButton = screen.getByRole('button', { name: /^order$/i })
+    expect(listButton.getAttribute('aria-pressed')).toBe('true')
+    expect(orderButton.getAttribute('aria-pressed')).toBe('false')
+    await user.click(orderButton)
+    expect(orderButton.getAttribute('aria-pressed')).toBe('true')
+
+    // A dependency names its kind in words, not the raw edge kind.
+    expect(screen.getAllByText('Subtask').length).toBeGreaterThan(0)
+    expect(screen.queryByText('subtask')).toBeNull()
+    expect(screen.getAllByLabelText('leads to').length).toBeGreaterThan(0)
   })
 
   it('hides the add-task affordance when forge tasks are experimental', () => {
@@ -235,9 +245,9 @@ describe('ForgeJobViewer', () => {
       }),
     )
     view.update()
-    expect(screen.queryByText('Loading tasks...')).toBeNull()
+    expect(screen.queryByText('Loading tasks…')).toBeNull()
     expect(screen.getAllByText('Build input').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('2/3').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2 of 3').length).toBeGreaterThan(0)
     expect(screen.getAllByText('67% complete').length).toBeGreaterThan(0)
 
     // A removed task leaves its row and the count.
@@ -249,7 +259,7 @@ describe('ForgeJobViewer', () => {
     )
     view.update()
     expect(screen.queryByText('Ship output')).toBeNull()
-    expect(screen.getAllByText('2/2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('2 of 2').length).toBeGreaterThan(0)
   })
 
   it('shows the first pages of a large job as they arrive', () => {
@@ -265,7 +275,7 @@ describe('ForgeJobViewer', () => {
     renderViewer()
     expect(screen.getAllByText('Build input').length).toBeGreaterThan(0)
     expect(screen.getByText('Loading 2 more')).toBeTruthy()
-    expect(screen.queryByText('No tasks in job')).toBeNull()
+    expect(screen.queryByText('No tasks in this Job yet')).toBeNull()
   })
 
   it('reports a failure before the first read, never an empty job', () => {
@@ -276,7 +286,7 @@ describe('ForgeJobViewer', () => {
       retry: vi.fn(),
     })
     renderViewer()
-    expect(screen.queryByText('No tasks in job')).toBeNull()
+    expect(screen.queryByText('No tasks in this Job yet')).toBeNull()
     expect(screen.getAllByText(/Could not read the tasks/).length).toBe(1)
     expect(screen.getAllByRole('button', { name: /retry/i }).length).toBe(1)
   })

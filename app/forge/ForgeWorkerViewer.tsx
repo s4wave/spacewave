@@ -1,5 +1,12 @@
 import { useCallback, useMemo } from 'react'
-import { LuActivity, LuCpu } from 'react-icons/lu'
+import {
+  LuActivity,
+  LuCpu,
+  LuFingerprint,
+  LuHistory,
+  LuPlay,
+  LuSquare,
+} from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -24,14 +31,41 @@ import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { useForgeClusterSnapshot } from './useForgeClusterSnapshot.js'
 import { WorkerTypeID } from '../../forge/worker/worker_typeid.pb.js'
 
+// executionStateLabels words a run's state for its badge. StateBadge takes
+// its tone from these words, so Complete keeps that stem.
 const executionStateLabels: Record<number, string> = {
-  [ExecutionState.ExecutionState_UNKNOWN]: 'UNKNOWN',
-  [ExecutionState.ExecutionState_PENDING]: 'PENDING',
-  [ExecutionState.ExecutionState_RUNNING]: 'RUNNING',
-  [ExecutionState.ExecutionState_COMPLETE]: 'COMPLETE',
+  [ExecutionState.ExecutionState_UNKNOWN]: 'Not started',
+  [ExecutionState.ExecutionState_PENDING]: 'Waiting',
+  [ExecutionState.ExecutionState_RUNNING]: 'Running',
+  [ExecutionState.ExecutionState_COMPLETE]: 'Complete',
+}
+
+// RunTime is a run's local time, its exact ISO time on hover.
+function RunTime({ at }: { at?: Date | null }) {
+  if (!at) return <span>No time recorded</span>
+  const iso = at.toISOString()
+  return (
+    <time dateTime={iso} title={iso}>
+      {at.toLocaleString()}
+    </time>
+  )
+}
+
+// RunTarget names the Job and Task a run belongs to, its keys whole on hover.
+function RunTarget({ jobKey, taskKey }: { jobKey: string; taskKey: string }) {
+  const target = `${jobKey} / ${taskKey}`
+  return (
+    <div title={target} className="text-foreground-alt/50 truncate text-xs">
+      {target}
+    </div>
+  )
 }
 
 // ForgeWorkerViewer displays a Forge Worker entity with tabbed layout.
@@ -110,18 +144,23 @@ export function ForgeWorkerViewer({
       !(binding?.approved ?? false),
     )
   }, [binding?.approved, binding?.typeId, contents, objectKey])
+  const approved = binding?.approved ?? false
   const actions = useMemo(() => {
     if (!binding && !contents) return []
     return [
       {
-        label: (binding?.approved ?? false) ? 'Stop Worker' : 'Start Worker',
-        icon: <LuActivity className="size-3.5" />,
+        label: approved ? 'Stop Worker' : 'Start Worker',
+        icon: approved ? (
+          <LuSquare className="size-3.5" />
+        ) : (
+          <LuPlay className="size-3.5" />
+        ),
         onClick: () => {
           void handleToggleWorker()
         },
       },
     ]
-  }, [binding, contents, handleToggleWorker])
+  }, [approved, binding, contents, handleToggleWorker])
 
   const tabs: ForgeViewerTab[] = useMemo(
     () => [
@@ -130,6 +169,18 @@ export function ForgeWorkerViewer({
         label: 'Overview',
         content: (
           <div className="space-y-3">
+            {binding && (
+              <ViewerNotice
+                testId="forge-worker-approval"
+                role="status"
+                tone={approved ? 'neutral' : 'warning'}
+                icon={approved ? <LuPlay /> : undefined}
+              >
+                {approved
+                  ? 'This Worker may run Forge tasks on this device.'
+                  : 'This Worker is stopped on this device. Start Worker lets it run Forge tasks here.'}
+              </ViewerNotice>
+            )}
             <FigureStrip
               figures={[
                 {
@@ -137,22 +188,30 @@ export function ForgeWorkerViewer({
                   value: clustersLoading ? '-' : clusters.length,
                 },
                 {
-                  label: 'Active executions',
+                  label: 'Running now',
                   value: activeExecutions.length,
                   unit: `of ${Math.max(peerIds.length, 1)}`,
-                  detail: 'one per peer',
+                  detail: 'one per identity',
                 },
               ]}
             />
-            <InfoCard title="Peer IDs">
+            <InfoCard>
+              <ViewerSectionHeading
+                icon={<LuFingerprint />}
+                count={snapshotLoading ? undefined : peerIds.length}
+                ruled={false}
+                inset="none"
+              >
+                Identities
+              </ViewerSectionHeading>
               {snapshotLoading && (
                 <div className="text-foreground-alt/50 text-xs">
-                  Loading worker identities…
+                  Loading this Worker's identities…
                 </div>
               )}
               {!snapshotLoading && peerIds.length === 0 && (
                 <div className="text-foreground-alt/50 text-xs">
-                  No keypairs linked to this worker
+                  No identity linked to this Worker yet.
                 </div>
               )}
               {!snapshotLoading && peerIds.length > 0 && (
@@ -162,26 +221,28 @@ export function ForgeWorkerViewer({
                   ))}
                 </FactList>
               )}
-              {binding && (
-                <div className="text-foreground-alt/50 mt-3 text-xs">
-                  Process binding:{' '}
-                  {(binding.approved ?? false) ? 'approved' : 'unapproved'}
-                </div>
-              )}
             </InfoCard>
           </div>
         ),
       },
       {
         id: 'assignments',
-        label: 'Assignments',
+        label: 'Running',
         content: (
           <div className="space-y-2">
+            <ViewerSectionHeading
+              icon={<LuActivity />}
+              count={activeExecutions.length}
+              ruled={false}
+              inset="none"
+            >
+              Running now
+            </ViewerSectionHeading>
             {activeExecutions.length === 0 && (
               <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
                 <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
                   <LuActivity className="size-3.5 shrink-0" />
-                  <span>No active executions assigned to this worker</span>
+                  <span>Nothing is running on this Worker right now.</span>
                 </div>
               </div>
             )}
@@ -190,25 +251,25 @@ export function ForgeWorkerViewer({
                 key={execution.objectKey}
                 className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 space-y-2 rounded-lg border px-3.5 py-2.5 transition duration-150"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <ForgeEntityLink
                       objectKey={execution.objectKey}
                       className="text-foreground truncate text-sm font-medium"
                     />
-                    <div className="text-foreground-alt/50 truncate text-xs">
-                      {execution.jobKey} / {execution.taskKey}
-                    </div>
+                    <RunTarget
+                      jobKey={execution.jobKey}
+                      taskKey={execution.taskKey}
+                    />
                   </div>
                   <StateBadge
                     state={execution.data.executionState ?? 0}
                     labels={executionStateLabels}
                   />
                 </div>
-                <div className="text-foreground-alt/50 flex flex-wrap gap-3 text-xs">
-                  <span>{execution.passKey}</span>
+                <div className="text-foreground-alt/50 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                   <span>
-                    {execution.data.timestamp?.toISOString() ?? 'No timestamp'}
+                    Created <RunTime at={execution.data.timestamp} />
                   </span>
                 </div>
               </div>
@@ -221,11 +282,19 @@ export function ForgeWorkerViewer({
         label: 'History',
         content: (
           <div className="space-y-2">
+            <ViewerSectionHeading
+              icon={<LuHistory />}
+              count={completeExecutions.length}
+              ruled={false}
+              inset="none"
+            >
+              Finished runs
+            </ViewerSectionHeading>
             {completeExecutions.length === 0 && (
               <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
                 <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
-                  <LuActivity className="size-3.5 shrink-0" />
-                  <span>No completed executions recorded yet</span>
+                  <LuHistory className="size-3.5 shrink-0" />
+                  <span>No finished runs yet.</span>
                 </div>
               </div>
             )}
@@ -234,29 +303,30 @@ export function ForgeWorkerViewer({
                 key={execution.objectKey}
                 className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 space-y-2 rounded-lg border px-3.5 py-2.5 transition duration-150"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <ForgeEntityLink
                       objectKey={execution.objectKey}
                       className="text-foreground truncate text-sm font-medium"
                     />
-                    <div className="text-foreground-alt/50 truncate text-xs">
-                      {execution.jobKey} / {execution.taskKey}
-                    </div>
+                    <RunTarget
+                      jobKey={execution.jobKey}
+                      taskKey={execution.taskKey}
+                    />
                   </div>
                   <StateBadge
                     state={execution.data.executionState ?? 0}
                     labels={executionStateLabels}
                   />
                 </div>
-                <div className="text-foreground-alt/50 flex flex-wrap gap-3 text-xs">
+                <div className="text-foreground-alt/50 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                   <span>
                     {(execution.data.result?.success ?? false)
-                      ? 'Success'
-                      : 'Complete'}
+                      ? 'Succeeded'
+                      : 'Did not succeed'}
                   </span>
                   <span>
-                    {execution.data.timestamp?.toISOString() ?? 'No timestamp'}
+                    Created <RunTime at={execution.data.timestamp} />
                   </span>
                 </div>
               </div>
@@ -267,6 +337,7 @@ export function ForgeWorkerViewer({
     ],
     [
       activeExecutions,
+      approved,
       binding,
       clusters,
       clustersLoading,

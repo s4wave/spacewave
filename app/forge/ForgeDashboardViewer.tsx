@@ -21,7 +21,7 @@ import { SpaceContentsContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
-import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import type { ViewerBarAction } from '@s4wave/web/object/ViewerBar.js'
 import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
 import { useForgeBlockData } from '@s4wave/web/forge/useForgeBlockData.js'
@@ -32,6 +32,7 @@ import {
 import { ForgeEntityLink } from '@s4wave/web/forge/ForgeEntityLink.js'
 import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import { toast } from '@s4wave/web/ui/toast.js'
@@ -41,14 +42,34 @@ import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTy
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { ForgeDashboardTypeID } from '../../core/forge/dashboard/dashboard_typeid.pb.js'
 
-// entityTypeLabels maps forge type IDs to display labels.
+// entityTypeLabels names each Forge object kind once.
 const entityTypeLabels: Record<string, string> = {
-  'forge/task': 'TASK',
-  'forge/job': 'JOB',
-  'forge/cluster': 'CLUSTER',
-  'forge/worker': 'WORKER',
-  'forge/pass': 'PASS',
-  'forge/execution': 'EXECUTION',
+  'forge/task': 'Task',
+  'forge/job': 'Job',
+  'forge/cluster': 'Cluster',
+  'forge/worker': 'Worker',
+  'forge/pass': 'Pass',
+  'forge/execution': 'Execution',
+}
+
+// entityTypePlurals names each Forge object kind in a count.
+const entityTypePlurals: Record<string, string> = {
+  'forge/task': 'Tasks',
+  'forge/job': 'Jobs',
+  'forge/cluster': 'Clusters',
+  'forge/worker': 'Workers',
+  'forge/pass': 'Passes',
+  'forge/execution': 'Executions',
+}
+
+// ActivityTime is an activity entry's local time, its exact ISO time on hover.
+function ActivityTime({ at }: { at: Date }) {
+  const iso = at.toISOString()
+  return (
+    <time dateTime={iso} title={iso}>
+      {at.toLocaleString()}
+    </time>
+  )
 }
 
 // ForgeDashboardViewer displays a Forge Dashboard unified control panel.
@@ -87,13 +108,21 @@ export function ForgeDashboardViewer({
   const membersRetry = members.retry
   const keptFailure = useMemo(
     () =>
-      !entitiesLoading && membersError
-        ? ({
-            state: 'failed',
-            message: `Could not read the Forge entities: ${membersError.message}`,
-            retry: membersRetry,
-          } as const)
-        : null,
+      !entitiesLoading && membersError ? (
+        <ViewerNotice
+          testId="forge-dashboard-kept-failure"
+          role="alert"
+          tone="alert"
+          actions={
+            <Button variant="outline" size="xs" onClick={membersRetry}>
+              Retry
+            </Button>
+          }
+        >
+          Could not refresh this dashboard, so the work below may be out of
+          date: {membersError.message}
+        </ViewerNotice>
+      ) : null,
     [entitiesLoading, membersError, membersRetry],
   )
 
@@ -101,14 +130,14 @@ export function ForgeDashboardViewer({
   const typeCounts = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const e of entities) {
-      const label = entityTypeLabels[e.typeId] ?? e.typeId
+      const label = entityTypePlurals[e.typeId] ?? e.typeId
       counts[label] = (counts[label] ?? 0) + 1
     }
     return counts
   }, [entities])
   const summaryMetrics = useMemo(() => {
-    const activeWorkCount = activityEntries.filter((entry) =>
-      /\b(PENDING|RUNNING|CHECKING|RETRY)\b/.test(entry.title),
+    const activeWorkCount = activityEntries.filter(
+      (entry) => entry.active ?? false,
     ).length
 
     return [
@@ -127,7 +156,7 @@ export function ForgeDashboardViewer({
         count: entities.filter((entity) => entity.typeId === 'forge/cluster')
           .length,
       },
-      { label: 'Active work', count: activeWorkCount },
+      { label: 'In progress', count: activeWorkCount },
     ]
   }, [activityEntries, entities])
 
@@ -228,7 +257,7 @@ export function ForgeDashboardViewer({
         'cluster',
       )
     } catch {
-      const message = 'Cluster creation is unavailable. Try again.'
+      const message = 'Could not open a new Cluster. Try again.'
       setCreationError(message)
       toast.error(message)
     } finally {
@@ -254,7 +283,7 @@ export function ForgeDashboardViewer({
         initialConfigData: configData,
       })
     } catch {
-      const message = 'Job creation is unavailable. Try again.'
+      const message = 'Could not open a new Job. Try again.'
       setCreationError(message)
       toast.error(message)
     } finally {
@@ -304,23 +333,26 @@ export function ForgeDashboardViewer({
         content: (
           <div className="space-y-3">
             {openingAction && (
-              <div
+              <ViewerNotice
+                testId="forge-dashboard-opening"
                 role="status"
-                className="border-brand/20 bg-brand/5 text-foreground-alt/70 rounded-lg border px-3.5 py-2.5 text-xs"
+                tone="brand"
               >
-                Opening Forge {openingAction}…
-              </div>
+                {openingAction === 'job'
+                  ? 'Opening a new Job…'
+                  : 'Opening a new Cluster…'}
+              </ViewerNotice>
             )}
 
-            {keptFailure && <ViewerStatus {...keptFailure} />}
+            {keptFailure}
             {worldError ? (
               <LoadingCard
                 view={{
                   state: 'error',
-                  title: 'Forge entities unavailable',
+                  title: 'Forge work unavailable',
                   detail:
-                    'This dashboard could not read its linked Forge work.',
-                  error: 'Try again to reload Forge entities.',
+                    'This dashboard could not read the work linked to it.',
+                  error: 'Try again to reload this dashboard.',
                   onRetry: retryWorld,
                 }}
               />
@@ -330,8 +362,9 @@ export function ForgeDashboardViewer({
                 <LoadingCard
                   view={{
                     state: 'loading',
-                    title: 'Loading Forge entities…',
-                    detail: 'Reading Jobs, Workers, Clusters, and active work.',
+                    title: 'Loading Forge work…',
+                    detail:
+                      'Reading Jobs, Workers, Clusters and their progress.',
                     progressIndeterminate: true,
                   }}
                 />
@@ -344,8 +377,8 @@ export function ForgeDashboardViewer({
                 title="No Forge work yet"
               >
                 <p className="text-foreground-alt/70 text-xs leading-relaxed">
-                  Create a Job to define work, or create a Cluster to attach
-                  execution capacity.
+                  Create a Job to describe the work to do, or create a Cluster
+                  to group the Workers that run it.
                 </p>
               </InfoCard>
             )}
@@ -378,8 +411,9 @@ export function ForgeDashboardViewer({
                 }
               >
                 <p className="text-foreground-alt/70 text-xs leading-relaxed">
-                  Approve the quickstart worker process binding to start task
-                  execution in this session.
+                  {pendingWorkers.length === 1
+                    ? 'A Worker in this Space is not running yet. Start it to run Forge tasks on this device.'
+                    : `${pendingWorkers.length} Workers in this Space are not running yet. Start them to run Forge tasks on this device.`}
                 </p>
                 <button
                   type="button"
@@ -400,7 +434,7 @@ export function ForgeDashboardViewer({
               <div className="grid gap-3 lg:grid-cols-2">
                 <InfoCard
                   icon={<LuBox className="text-foreground-alt/70 size-3.5" />}
-                  title="Entity health"
+                  title="Linked work"
                 >
                   <div className="space-y-1.5">
                     {Object.entries(typeCounts).map(([label, count]) => (
@@ -408,9 +442,9 @@ export function ForgeDashboardViewer({
                         key={label}
                         className="text-foreground-alt/70 flex items-center justify-between gap-3 text-xs"
                       >
-                        <span>{label}</span>
+                        <span className="min-w-0 break-words">{label}</span>
                         <span className="text-foreground font-medium tabular-nums">
-                          {count} linked
+                          {count}
                         </span>
                       </div>
                     ))}
@@ -426,13 +460,13 @@ export function ForgeDashboardViewer({
                   {activityLoading && activityEntries.length === 0 && (
                     <div className="text-foreground-alt/60 flex items-center gap-2 text-xs">
                       <LuActivity className="size-3.5 shrink-0" />
-                      <span>Loading Forge activity…</span>
+                      <span>Loading recent activity…</span>
                     </div>
                   )}
                   {!activityLoading && activityEntries.length === 0 && (
                     <p className="text-foreground-alt/60 text-xs leading-relaxed">
-                      No recent activity yet. Activity will appear as Forge work
-                      changes; no action is required.
+                      Nothing has happened yet. Changes to Jobs, Tasks and runs
+                      show here as they happen.
                     </p>
                   )}
                   {activityEntries.slice(0, 3).map((entry) => (
@@ -462,14 +496,14 @@ export function ForgeDashboardViewer({
         label: 'Activity',
         content: (
           <div className="space-y-2">
-            {keptFailure && <ViewerStatus {...keptFailure} />}
+            {keptFailure}
             {worldError ? (
               <LoadingCard
                 view={{
                   state: 'error',
-                  title: 'Forge activity unavailable',
-                  detail: 'This dashboard could not read recent Forge work.',
-                  error: 'Try again to reload Forge activity.',
+                  title: 'Recent activity unavailable',
+                  detail: 'This dashboard could not read its recent work.',
+                  error: 'Try again to reload recent activity.',
                   onRetry: retryWorld,
                 }}
               />
@@ -477,8 +511,8 @@ export function ForgeDashboardViewer({
               <LoadingCard
                 view={{
                   state: 'loading',
-                  title: 'Loading Forge activity…',
-                  detail: 'Reading recent jobs, tasks, and executions.',
+                  title: 'Loading recent activity…',
+                  detail: 'Reading recent Jobs, Tasks and runs.',
                   progressIndeterminate: true,
                 }}
               />
@@ -490,8 +524,7 @@ export function ForgeDashboardViewer({
                 title="No recent activity yet"
               >
                 <p className="text-foreground-alt/60 text-xs leading-relaxed">
-                  Activity will appear as Forge work changes; no action is
-                  required.
+                  Changes to Jobs, Tasks and runs show here as they happen.
                 </p>
               </InfoCard>
             ) : null}
@@ -505,7 +538,7 @@ export function ForgeDashboardViewer({
                     {entry.detail}
                   </div>
                   <div className="text-foreground-alt/50 text-xs">
-                    {entry.timestamp.toISOString()}
+                    <ActivityTime at={entry.timestamp} />
                   </div>
                 </div>
               )
@@ -539,18 +572,18 @@ export function ForgeDashboardViewer({
       },
       {
         id: 'entities',
-        label: 'Entities',
+        label: 'Linked work',
         content: (
           <div className="space-y-2">
-            {keptFailure && <ViewerStatus {...keptFailure} />}
+            {keptFailure}
             {worldError ? (
               <LoadingCard
                 view={{
                   state: 'error',
-                  title: 'Forge entities unavailable',
+                  title: 'Forge work unavailable',
                   detail:
-                    'This dashboard could not read its linked Forge work.',
-                  error: 'Try again to reload Forge entities.',
+                    'This dashboard could not read the work linked to it.',
+                  error: 'Try again to reload this dashboard.',
                   onRetry: retryWorld,
                 }}
               />
@@ -558,19 +591,18 @@ export function ForgeDashboardViewer({
               <LoadingCard
                 view={{
                   state: 'loading',
-                  title: 'Loading Forge entities…',
-                  detail: 'Reading linked Jobs, Workers, and Clusters.',
+                  title: 'Loading Forge work…',
+                  detail: 'Reading linked Jobs, Workers and Clusters.',
                   progressIndeterminate: true,
                 }}
               />
             ) : !entitiesLoading && entities.length === 0 ? (
               <InfoCard
                 icon={<LuBox className="text-foreground-alt/70 size-3.5" />}
-                title="No linked Forge entities"
+                title="Nothing linked yet"
               >
                 <p className="text-foreground-alt/60 text-xs leading-relaxed">
-                  Create a Job or Cluster to add Forge entities to this
-                  dashboard.
+                  Create a Job or a Cluster to see it here.
                 </p>
               </InfoCard>
             ) : null}
@@ -591,7 +623,9 @@ export function ForgeDashboardViewer({
                     variant="dot"
                   />
                 )}
-                <span className="text-sm font-medium">{entity.objectKey}</span>
+                <span className="min-w-0 text-sm font-medium break-all">
+                  {entity.objectKey}
+                </span>
               </ForgeEntityLink>
             ))}
           </div>
@@ -599,16 +633,16 @@ export function ForgeDashboardViewer({
       },
       {
         id: 'bindings',
-        label: 'Bindings',
+        label: 'Approvals',
         content: (
           <div className="space-y-2">
             {bindingsError ? (
               <LoadingCard
                 view={{
                   state: 'error',
-                  title: 'Process bindings unavailable',
-                  detail: 'Forge could not read worker approval state.',
-                  error: 'Try again to refresh process bindings.',
+                  title: 'Approvals unavailable',
+                  detail: 'Forge could not read which Workers may run here.',
+                  error: 'Try again to reload approvals.',
                   onRetry: contentsState.retry,
                 }}
               />
@@ -616,8 +650,8 @@ export function ForgeDashboardViewer({
               <LoadingCard
                 view={{
                   state: 'loading',
-                  title: 'Loading process bindings…',
-                  detail: 'Reading worker approval state for this Space.',
+                  title: 'Loading approvals…',
+                  detail: 'Reading which Workers may run in this Space.',
                   progressIndeterminate: true,
                 }}
               />
@@ -631,11 +665,11 @@ export function ForgeDashboardViewer({
             ) : (
               <InfoCard
                 icon={<LuBox className="text-foreground-alt/70 size-3.5" />}
-                title="No process bindings"
+                title="No Workers to approve"
               >
                 <p className="text-foreground-alt/60 text-xs leading-relaxed">
-                  Bindings appear when Forge workers are linked; no action is
-                  required yet.
+                  Workers show here once they are linked, so you can choose
+                  which ones run on this device.
                 </p>
               </InfoCard>
             )}
@@ -672,12 +706,13 @@ export function ForgeDashboardViewer({
       headerActions={headerActions}
       headerStatus={
         creationError ? (
-          <div
-            className="border-destructive/15 bg-destructive/5 text-destructive shrink-0 border-b px-4 py-2 text-xs leading-relaxed"
+          <ViewerNotice
+            testId="forge-dashboard-creation-error"
             role="alert"
+            tone="alert"
           >
             {creationError}
-          </div>
+          </ViewerNotice>
         ) : undefined
       }
       stateKey={objectKey}

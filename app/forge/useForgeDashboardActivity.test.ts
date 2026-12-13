@@ -19,6 +19,46 @@ import {
   forgeDashboardSource,
 } from './useForgeDashboardActivity.js'
 
+describe('buildForgeDashboardActivityEntries', () => {
+  it('words states and log levels plainly and marks work in progress', () => {
+    const entries = buildForgeDashboardActivityEntries(undefined, [
+      {
+        objectKey: 'forge/task/a',
+        typeId: 'forge/task',
+        timestamp: new Date('2026-05-11T12:03:00Z'),
+        state: { phrase: 'retrying', active: true },
+      },
+      {
+        objectKey: 'forge/execution/b',
+        typeId: 'forge/execution',
+        timestamp: new Date('2026-05-11T12:02:00Z'),
+        state: { phrase: 'finished', active: false },
+        logs: [
+          {
+            timestamp: new Date('2026-05-11T12:01:00Z'),
+            level: 'WARN',
+            message: 'disk nearly full',
+          },
+          {
+            timestamp: new Date('2026-05-11T12:00:00Z'),
+            level: 'debug',
+            message: 'started',
+          },
+        ],
+      },
+    ])
+
+    expect(
+      entries.map((entry) => [entry.title, entry.active ?? false]),
+    ).toEqual([
+      ['Task retrying', true],
+      ['Execution finished', false],
+      ['Execution reported a warning', false],
+      ['Execution logged a message', false],
+    ])
+  })
+})
+
 describe('forgeDashboardSource', () => {
   it('routes a type quad to its subject only when that is an IRI', () => {
     const source = forgeDashboardSource('forge/dashboard')
@@ -116,6 +156,8 @@ describe('forgeDashboardSource', () => {
       'forge/job/active:snapshot',
       'dashboard-created',
     ])
+    expect(entries[0]?.title).toBe('Job running')
+    expect(entries[0]?.active).toBe(true)
     expect(
       set.rows.get('gizmo/dogfood/worklist/evidence/old-history')?.typeId,
     ).toBe('gizmo/evidence')
