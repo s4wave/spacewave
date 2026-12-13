@@ -66,7 +66,7 @@ func (t *WorldState) queueWorldChange(ctx context.Context, w *WorldChange) (*blo
 // once the distinct keys and quads exceed changeDiffLimit.
 func (t *WorldState) noteChange(w *WorldChange) {
 	// Stop recording once the transaction already exceeded changeDiffLimit.
-	if t.changeUnknown {
+	if t.changeUnknown != "" {
 		return
 	}
 
@@ -88,7 +88,7 @@ func (t *WorldState) noteChange(w *WorldChange) {
 	if q := w.GetQuad(); q.SizeVT() != 0 {
 		cq, err := world.GraphQuadToCayleyQuad(world.QuadToGraphQuad(q), false)
 		if err != nil {
-			t.changeUnknown = true
+			t.changeUnknown = world.UnknownUnspellableQuad
 			t.changeKeys, t.changeQuads = nil, nil
 			return
 		}
@@ -106,7 +106,7 @@ func (t *WorldState) noteChange(w *WorldChange) {
 
 	// Collapse to unknown once the change exceeds the diff bound.
 	if len(t.changeKeys)+len(t.changeQuads) > changeDiffLimit {
-		t.changeUnknown = true
+		t.changeUnknown = world.UnknownBulkChange
 		t.changeKeys, t.changeQuads = nil, nil
 	}
 }
@@ -115,7 +115,7 @@ func (t *WorldState) noteChange(w *WorldChange) {
 // Discard, or SetBlockTransaction and clears the accumulator.
 func (t *WorldState) takeChanges() *changeSummary {
 	// Transfer the accumulator without walking its names under the writer.
-	changes := &changeSummary{keys: t.changeKeys, quads: t.changeQuads, unknown: t.changeUnknown}
+	changes := &changeSummary{keys: t.changeKeys, quads: t.changeQuads, cause: t.changeUnknown}
 	t.resetChanges()
 	return changes
 }
@@ -124,7 +124,7 @@ func (t *WorldState) takeChanges() *changeSummary {
 func (t *WorldState) resetChanges() {
 	t.changeKeys = nil
 	t.changeQuads = nil
-	t.changeUnknown = false
+	t.changeUnknown = ""
 }
 
 // updateSeqno computes the latest sequence number, updates t.seqno and wakes

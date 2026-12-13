@@ -91,7 +91,7 @@ func WatchSeqnoChanges(
 		}
 
 		// Report it as an unknown change.
-		if err := cb(seqno, NewUnknownChangeSet()); err != nil {
+		if err := cb(seqno, NewUnknownChangeSet(UnknownNoFeed)); err != nil {
 			return err
 		}
 		afterSeqno = seqno

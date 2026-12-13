@@ -114,7 +114,7 @@ func TestReadSetTouched(t *testing.T) {
 		{"pattern object", &ChangeSet{Keys: []string{"o2"}}, true},
 		{"literal object", &ChangeSet{Keys: []string{"literal"}}, false},
 		{"bare predicate", &ChangeSet{Quads: []GraphQuad{NewGraphQuad("<s3>", `"bare"`, "<o3>", "")}}, true},
-		{"unknown", NewUnknownChangeSet(), true},
+		{"unknown", NewUnknownChangeSet(UnknownNoFeed), true},
 	}
 	for _, c := range cases {
 		if got := reads.Touched(c.changes); got != c.touched {

@@ -145,6 +145,9 @@ func TestWatchChangesImportedRoot(t *testing.T) {
 			if !changes.Unknown {
 				t.Fatal("import without a summary was certified")
 			}
+			if changes.Cause != world.UnknownNoSummary {
+				t.Fatalf("import cause %q, want %q", changes.Cause, world.UnknownNoSummary)
+			}
 		})
 	}
 }
@@ -409,8 +412,41 @@ func TestWatchChangesEvicted(t *testing.T) {
 	}
 
 	// Expect unknown changes since the evicted head.
-	if _, changes := readChangeWindow(t, ctx, e, after); !changes.Unknown {
-		t.Fatalf("changes since an evicted head = %+v, want unknown", changes)
+	_, changes := readChangeWindow(t, ctx, e, after)
+	if !changes.Unknown || changes.Cause != world.UnknownCatchUpGap {
+		t.Fatalf("changes since an evicted head = %+v, want unknown from a catch-up gap", changes)
+	}
+}
+
+// TestWatchChangesBulkCause checks that one commit touching more keys than
+// the change log records reports unknown changes with the bulk cause.
+func TestWatchChangesBulkCause(t *testing.T) {
+	// Watch from the current head.
+	ctx := t.Context()
+	e := newRetirementTestEngine(t, ctx, nil)
+	after := headSeqno(t, ctx, e)
+
+	// Create more objects than the change log lists in one commit.
+	tx, err := e.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for i := range changeDiffLimit + 1 {
+		obj, err := tx.CreateObject(ctx, "bulk/"+strconv.Itoa(i), nil)
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Expect unknown changes that name the bulk commit.
+	_, changes := readChangeWindow(t, ctx, e, after)
+	if !changes.Unknown || changes.Cause != world.UnknownBulkChange {
+		t.Fatalf("changes after a bulk commit = %+v, want unknown from a bulk change", changes)
 	}
 }
 

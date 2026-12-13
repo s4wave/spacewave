@@ -1448,7 +1448,7 @@ func TestWatchChangesFailedDurabilityAbandonsSummary(t *testing.T) {
 	}
 	a.observe(world.Head{Root: c.Root, Seqno: c.Seqno, Durable: true})
 	_, cs := readChangeWindow(t, ctx, e, after)
-	if !cs.Unknown || len(cs.Keys) != 0 {
+	if !cs.Unknown || cs.Cause != world.UnknownNoSummary || len(cs.Keys) != 0 {
 		t.Fatalf("failed candidate's evidence was reused: %+v", cs)
 	}
 }

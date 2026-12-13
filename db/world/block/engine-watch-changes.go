@@ -34,8 +34,9 @@ type watchedHead struct {
 type watchSpanPlan struct {
 	// recorded holds detached summaries in publication order.
 	recorded []*changeSummary
-	// unknown reports missing or overwritten transition evidence.
-	unknown bool
+	// unknown names the missing or overwritten transition evidence, empty
+	// when every transition's summary is recorded.
+	unknown world.UnknownCause
 }
 
 // changeSubscriber is one WatchChanges call on the change watch. Its pending
@@ -335,7 +336,7 @@ func (e *Engine) pendingSummary(before, after *block.BlockRef) *changeSummary {
 func (e *Engine) watchSpanPlanLocked(first uint64, firstRef *bucket.ObjectRef, last uint64) watchSpanPlan {
 	// Reject spans that cannot fit in the bounded notice ring.
 	if last <= first || last-first >= changeWatchHeads {
-		return watchSpanPlan{unknown: true}
+		return watchSpanPlan{unknown: world.UnknownWatchBehind}
 	}
 
 	// Match immutable notice identities and exact predecessor roots in order.
@@ -344,14 +345,14 @@ func (e *Engine) watchSpanPlanLocked(first uint64, firstRef *bucket.ObjectRef, l
 	for pub := first + 1; pub <= last; pub++ {
 		h := e.watchedHeads[pub%changeWatchHeads].Load()
 		if h == nil || h.publication != pub || !h.before.EqualsRef(prev) {
-			return watchSpanPlan{unknown: true}
+			return watchSpanPlan{unknown: world.UnknownNoticeGap}
 		}
 		summary := h.changes
 		if summary == nil {
 			summary = e.pendingSummary(h.before, h.ref.GetRootRef())
 		}
 		if summary == nil {
-			return watchSpanPlan{unknown: true}
+			return watchSpanPlan{unknown: world.UnknownNoSummary}
 		}
 		plan.recorded = append(plan.recorded, summary)
 		prev = h.ref.GetRootRef()
@@ -369,7 +370,7 @@ func (s *changeSubscriber) add(seqno uint64, changes *world.ChangeSet) {
 		return
 	}
 	s.seqno = max(s.seqno, seqno)
-	s.changes = world.MergeChangeSets(s.changes, changes, changeDiffLimit)
+	s.changes = world.MergeChangeSets(s.changes, changes, changeDiffLimit, world.UnknownWatcherLag)
 	s.mtx.Unlock()
 	s.signal()
 }

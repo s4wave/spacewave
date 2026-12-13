@@ -58,7 +58,7 @@ func NewChangeInterestDelta(version uint64, keys []string, patterns []world.Grap
 func (c *WorldChange) ToChangeSet() *world.ChangeSet {
 	// Decode an unknown change without its lists.
 	if c.GetUnknown() {
-		return world.NewUnknownChangeSet()
+		return world.NewUnknownChangeSet(world.UnknownRemote)
 	}
 
 	// Expose the quads through the World graph interface.

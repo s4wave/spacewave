@@ -377,7 +377,7 @@ func (e *RefCountEngine) WatchIndexedChanges(
 				return err
 			}
 			if seqno < afterSeqno {
-				if err := cb(seqno, NewUnknownChangeSet()); err != nil {
+				if err := cb(seqno, NewUnknownChangeSet(UnknownReplacedWorld)); err != nil {
 					return err
 				}
 				afterSeqno = seqno

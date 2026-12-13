@@ -410,7 +410,7 @@ func (c *Cache) changesThrough(ctx context.Context, from, to uint64) (uint64, *w
 	var through uint64
 	var changes *world.ChangeSet
 	err := world.WatchChanges(ctx, c.engine, from, func(seqno uint64, next *world.ChangeSet) error {
-		through, changes = seqno, world.MergeChangeSets(changes, next, changeMergeLimit)
+		through, changes = seqno, world.MergeChangeSets(changes, next, changeMergeLimit, world.UnknownMergeLimit)
 		if seqno >= to {
 			return errChangesThrough
 		}

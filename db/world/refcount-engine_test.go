@@ -217,7 +217,7 @@ func (e *replacedEngine) WatchIndexedChanges(ctx context.Context, afterSeqno uin
 	if e.retire == nil {
 		return errReplacedWatchEnded
 	}
-	if err := cb(e.seqno, world.NewUnknownChangeSet()); err != nil {
+	if err := cb(e.seqno, world.NewUnknownChangeSet(world.UnknownReplacedWorld)); err != nil {
 		return err
 	}
 	return e.park(ctx)

@@ -35,7 +35,7 @@ func WorldChanges(ctx context.Context, before, after *block.Cursor, maxKeys int)
 	// List the changed objects.
 	keys, complete, err := ChangedObjectKeys(ctx, before, after, maxKeys)
 	if err != nil || !complete {
-		return world.NewUnknownChangeSet(), err
+		return world.NewUnknownChangeSet(world.UnknownTreeCompare), err
 	}
 	return worldChangesWithKeys(ctx, before, after, keys, maxKeys)
 }
@@ -47,7 +47,7 @@ func worldChangesWithKeys(ctx context.Context, before, after *block.Cursor, keys
 	// List the quads set or deleted between the graphs.
 	quads, complete, err := changedGraphQuads(ctx, before, after, maxKeys)
 	if err != nil || !complete {
-		return world.NewUnknownChangeSet(), err
+		return world.NewUnknownChangeSet(world.UnknownTreeCompare), err
 	}
 	return &world.ChangeSet{Keys: keys, Quads: quads}, nil
 }

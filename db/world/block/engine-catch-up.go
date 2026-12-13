@@ -16,7 +16,7 @@ func (e *Engine) catchUpSubscriber(ctx context.Context, w *engineChangeWatch, su
 		return e.closedErr()
 	}
 	seqno := w.baseSeqno
-	plan := watchSpanPlan{unknown: true}
+	plan := watchSpanPlan{unknown: world.UnknownCatchUpGap}
 	if after := e.watchedHeadLocked(afterSeqno); after != nil {
 		plan = e.watchSpanPlanLocked(after.publication, after.ref, w.basePublication)
 	}
@@ -33,8 +33,8 @@ func (e *Engine) catchUpSubscriber(ctx context.Context, w *engineChangeWatch, su
 // resolveWatchSpan materializes and merges only proven transition summaries.
 func resolveWatchSpan(plan watchSpanPlan) *world.ChangeSet {
 	// Missing evidence is Unknown, never empty, including after restart.
-	if plan.unknown {
-		return world.NewUnknownChangeSet()
+	if plan.unknown != "" {
+		return world.NewUnknownChangeSet(plan.unknown)
 	}
 
 	// Reuse an adjacent transition's immutable summary without copying its names.
@@ -45,7 +45,7 @@ func resolveWatchSpan(plan watchSpanPlan) *world.ChangeSet {
 	// A union preserves intermediate changes even when endpoint trees agree.
 	var changes *world.ChangeSet
 	for _, summary := range plan.recorded {
-		changes = world.MergeChangeSets(changes, summary.materialize(), changeDiffLimit)
+		changes = world.MergeChangeSets(changes, summary.materialize(), changeDiffLimit, world.UnknownWatcherLag)
 		if changes.Unknown {
 			return changes
 		}

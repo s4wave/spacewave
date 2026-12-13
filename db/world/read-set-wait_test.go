@@ -264,7 +264,7 @@ func TestWaitChangeUnknown(t *testing.T) {
 	f.waitSubscribers(t, ctx, views)
 
 	// An unknown change could touch any of them.
-	seqno := f.publish(NewUnknownChangeSet())
+	seqno := f.publish(NewUnknownChangeSet(UnknownNoFeed))
 	for v := range views {
 		expectResult(t, ctx, results[v], seqno)
 	}

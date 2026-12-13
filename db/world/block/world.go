@@ -129,8 +129,10 @@ type WorldState struct {
 	// last take, Commit, Discard, or SetBlockTransaction, spelled as the graph
 	// stores them.
 	changeQuads map[quadKey]struct{}
-	// changeUnknown reports that the pending changes exceeded changeDiffLimit.
-	changeUnknown bool
+	// changeUnknown names why the pending changes cannot be listed, empty
+	// while they can: they exceeded changeDiffLimit or held an unspellable
+	// quad.
+	changeUnknown world.UnknownCause
 
 	// seqnoBcast guards the fields below.
 	seqnoBcast broadcast.Broadcast

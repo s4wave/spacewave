@@ -15,8 +15,9 @@ type changeSummary struct {
 	keys map[string]struct{}
 	// quads holds the distinct touched relationships.
 	quads map[quadKey]struct{}
-	// unknown reports an overflow or unrepresentable relationship.
-	unknown bool
+	// cause names why the transition's changes cannot be listed, empty when
+	// they can: an overflow or an unrepresentable relationship.
+	cause world.UnknownCause
 	// once serializes materialization among feed and catch-up consumers.
 	once sync.Once
 	// changes is the immutable materialized summary.
@@ -28,14 +29,14 @@ func (s *changeSummary) materialize() *world.ChangeSet {
 	// Missing evidence is Unknown, never empty: subscribers must refresh when
 	// the feed cannot prove the summary of an actual transition.
 	if s == nil {
-		return world.NewUnknownChangeSet()
+		return world.NewUnknownChangeSet(world.UnknownNoSummary)
 	}
 
 	// Share one materialization among consumers of the exact transition.
 	s.once.Do(func() {
 		// Preserve overflow as Unknown rather than constructing a partial summary.
-		if s.unknown {
-			s.changes = world.NewUnknownChangeSet()
+		if s.cause != "" {
+			s.changes = world.NewUnknownChangeSet(s.cause)
 			return
 		}
 

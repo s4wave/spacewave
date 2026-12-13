@@ -30,7 +30,7 @@ func TestChangeIndexCandidates(t *testing.T) {
 		{&ChangeSet{Keys: []string{"obj/b"}}, []string{"filter", "linked", "prefixed"}},
 		{&ChangeSet{Quads: []GraphQuad{NewGraphQuad("<obj/b>", "<p>", "<obj/c>", "")}}, []string{"filter", "linked", "prefixed"}},
 		{&ChangeSet{Keys: []string{"other"}}, []string{"filter", "prefixed"}},
-		{NewUnknownChangeSet(), []string{"filter", "keyed", "linked", "prefixed"}},
+		{NewUnknownChangeSet(UnknownNoFeed), []string{"filter", "keyed", "linked", "prefixed"}},
 	}
 	for i, c := range cases {
 		if got := slices.Sorted(slices.Values(candidates(x, c.changes))); !slices.Equal(got, c.want) {
@@ -141,7 +141,7 @@ func TestNamedInterestSelect(t *testing.T) {
 	if interest.Select(whole) != whole {
 		t.Fatal("a fully selected change was copied")
 	}
-	if unknown := NewUnknownChangeSet(); interest.Select(unknown) != unknown {
+	if unknown := NewUnknownChangeSet(UnknownNoFeed); interest.Select(unknown) != unknown {
 		t.Fatal("an unknown change was not passed through")
 	}
 }

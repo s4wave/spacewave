@@ -111,7 +111,7 @@ func (c *Cache) changesSince(at uint64) (*world.ChangeSet, uint64, bool) {
 	var changes *world.ChangeSet
 	for _, step := range c.history {
 		if step.through > at {
-			changes = world.MergeChangeSets(changes, step.changes, changeMergeLimit)
+			changes = world.MergeChangeSets(changes, step.changes, changeMergeLimit, world.UnknownMergeLimit)
 		}
 	}
 	if changes == nil {

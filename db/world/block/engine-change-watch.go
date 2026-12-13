@@ -625,7 +625,7 @@ func (w *engineChangeWatch) spansSinceLocked(after uint64, afterRef *bucket.Obje
 func mergeSpans(spans []changeSpan) *world.ChangeSet {
 	var changes *world.ChangeSet
 	for _, span := range spans {
-		changes = world.MergeChangeSets(changes, span.changes, changeDiffLimit)
+		changes = world.MergeChangeSets(changes, span.changes, changeDiffLimit, world.UnknownWatcherLag)
 	}
 	return changes
 }
