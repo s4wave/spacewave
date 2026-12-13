@@ -2,6 +2,7 @@ package volume
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 
 	"github.com/aperturerobotics/controllerbus/directive"
@@ -124,7 +125,7 @@ func (t *busObjectStoreTx) do(f func() error) error {
 		return tx.ErrDiscarded
 	}
 	err := f()
-	if err == tx.ErrDiscarded {
+	if errors.Is(err, tx.ErrDiscarded) {
 		t.Discard()
 	} else if err != nil {
 		select {

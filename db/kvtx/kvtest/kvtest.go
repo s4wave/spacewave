@@ -300,7 +300,7 @@ func TestAll(ctx context.Context, ktx kvtx.Store) error {
 	// GetBatch must reject an empty key in the batch with ErrEmptyKey, matching
 	// Get's single-key contract.
 	err = withTx(ctx, ktx, false, func(tx kvtx.Tx) error {
-		if _, _, err := kvtx.GetBatch(ctx, tx, [][]byte{[]byte("a/1"), {}}); err != kvtx.ErrEmptyKey {
+		if _, _, err := kvtx.GetBatch(ctx, tx, [][]byte{[]byte("a/1"), {}}); !errors.Is(err, kvtx.ErrEmptyKey) {
 			return errors.Errorf("expected empty key error from GetBatch but got %v", err)
 		}
 		return nil
@@ -454,13 +454,13 @@ func TestAll(ctx context.Context, ktx kvtx.Store) error {
 		expectedEmpty := func(err error) error {
 			return errors.Errorf("expected empty key error but got %v", err)
 		}
-		if _, _, err := tx.Get(ctx, []byte{}); err != kvtx.ErrEmptyKey {
+		if _, _, err := tx.Get(ctx, []byte{}); !errors.Is(err, kvtx.ErrEmptyKey) {
 			return expectedEmpty(err)
 		}
-		if err := tx.Set(ctx, []byte{}, []byte("testing")); err != kvtx.ErrEmptyKey {
+		if err := tx.Set(ctx, []byte{}, []byte("testing")); !errors.Is(err, kvtx.ErrEmptyKey) {
 			return expectedEmpty(err)
 		}
-		if err := tx.Delete(ctx, []byte{}); err != kvtx.ErrEmptyKey {
+		if err := tx.Delete(ctx, []byte{}); !errors.Is(err, kvtx.ErrEmptyKey) {
 			return expectedEmpty(err)
 		}
 		return nil
