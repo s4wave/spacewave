@@ -135,3 +135,8 @@ import '@s4wave/web/ui/trace.js'
 import '@s4wave/web/ui/tree/TreeNode.js'
 import '@s4wave/web/ui/tree/index.js'
 import '@s4wave/web/ui/turnstile.js'
+
+// shared UI kit and space app SDK packages provided by spacewave-web
+import '@s4wave/ui'
+import 'spacewave/app'
+import 'spacewave/view'
