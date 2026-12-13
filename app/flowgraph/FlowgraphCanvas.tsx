@@ -30,6 +30,7 @@ import {
 } from './flowgraphCanvasState.js'
 import type { FlowgraphGraph } from './flowgraphGraph.js'
 import { layoutGraph, type Point } from './flowgraphLayout.js'
+import type { NodeRun } from './flowgraphRuns.js'
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
 import { useFitView } from './useFitView.js'
 import { WIRE_SLOP, useFlowgraphWiring } from './useFlowgraphWiring.js'
@@ -38,6 +39,9 @@ import { WIRE_SLOP, useFlowgraphWiring } from './useFlowgraphWiring.js'
 export interface FlowgraphCanvasProps {
   graph: FlowgraphGraph
   editor: FlowgraphEditor
+  // nodeRuns is each node's part in the shown run, or null when the canvas
+  // shows no run.
+  nodeRuns: ReadonlyMap<string, NodeRun> | null
   onNavigate: (keys: string[]) => void
 }
 
@@ -52,6 +56,7 @@ export interface FlowgraphCanvasProps {
 export function FlowgraphCanvas({
   graph,
   editor,
+  nodeRuns,
   onNavigate,
 }: FlowgraphCanvasProps) {
   const [state, dispatch] = useReducer(reduceCanvas, initialCanvasState)
@@ -266,6 +271,7 @@ export function FlowgraphCanvas({
             position={positions.get(node.id)!}
             scale={viewport.scale}
             selected={node.id === selectedNodeId}
+            run={nodeRuns?.get(node.id) ?? null}
             connected={connected.get(node.id) ?? EMPTY}
             wiringFrom={
               wiring.kind === 'wiring' && wiring.from.nodeId === node.id
@@ -304,6 +310,7 @@ export function FlowgraphCanvas({
           graph={graph}
           selection={selection}
           editor={editor}
+          nodeRuns={nodeRuns}
           onNavigate={onNavigate}
           onSelect={select}
         />

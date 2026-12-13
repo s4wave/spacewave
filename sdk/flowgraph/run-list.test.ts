@@ -11,7 +11,7 @@ import { applyRunsChange } from './run-list.js'
 const run = (
   key: string,
   s: number,
-  state = FlowgraphRunState.FLOWGRAPH_RUN_STATE_RUNNING,
+  state = FlowgraphRunState.RUNNING,
 ): FlowgraphRunSummary => ({
   runKey: key,
   state,
@@ -33,7 +33,7 @@ describe('applyRunsChange', () => {
       {
         body: {
           case: 'upsert',
-          value: run('b', 2, FlowgraphRunState.FLOWGRAPH_RUN_STATE_COMPLETE),
+          value: run('b', 2, FlowgraphRunState.COMPLETE),
         },
         total: 3,
       },
@@ -42,9 +42,7 @@ describe('applyRunsChange', () => {
     let list = null
     for (const change of changes) list = applyRunsChange(list, change)
     expect(keys(list?.runs)).toEqual(['c', 'b'])
-    expect(list?.runs?.[1].state).toBe(
-      FlowgraphRunState.FLOWGRAPH_RUN_STATE_COMPLETE,
-    )
+    expect(list?.runs?.[1].state).toBe(FlowgraphRunState.COMPLETE)
     expect(list?.total).toBe(3)
   })
 

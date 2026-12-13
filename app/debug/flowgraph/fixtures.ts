@@ -7,6 +7,12 @@ import {
   type FlowgraphSnapshot,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
 
+import {
+  RUN_FIXTURES,
+  noRuns,
+  type FlowgraphRunsFixture,
+} from './run-fixtures.js'
+
 // port declares one authored port.
 function port(
   name: string,
@@ -160,17 +166,23 @@ export const noop = () => {}
 export interface FlowgraphFixture {
   snapshot: FlowgraphSnapshot | null
   status: ViewerStatusProps | null
+  runs: FlowgraphRunsFixture
 }
 
-// FLOWGRAPH_STATES are the viewer states the fixture page renders, by name.
-export const FLOWGRAPH_STATES: Record<string, () => FlowgraphFixture> = {
-  loaded: () => ({ snapshot: docPipeline(), status: null }),
-  trial: () => ({ snapshot: withTrial(), status: null }),
-  unavailable: () => ({ snapshot: withUnavailableSink(), status: null }),
-  empty: () => ({ snapshot: emptyGraph(), status: null }),
+// graphStates are the graph's own states, each before its first run.
+const graphStates: Record<string, () => FlowgraphFixture> = {
+  loaded: () => ({ snapshot: docPipeline(), status: null, runs: noRuns() }),
+  trial: () => ({ snapshot: withTrial(), status: null, runs: noRuns() }),
+  unavailable: () => ({
+    snapshot: withUnavailableSink(),
+    status: null,
+    runs: noRuns(),
+  }),
+  empty: () => ({ snapshot: emptyGraph(), status: null, runs: noRuns() }),
   waiting: () => ({
     snapshot: null,
     status: { state: 'waiting', what: 'the Flowgraph' },
+    runs: noRuns(),
   }),
   failed: () => ({
     snapshot: null,
@@ -179,5 +191,18 @@ export const FLOWGRAPH_STATES: Record<string, () => FlowgraphFixture> = {
       message: 'The Flowgraph could not be read: block not found.',
       retry: noop,
     },
+    runs: noRuns(),
   }),
+}
+
+// FLOWGRAPH_STATES are the viewer states the fixture page renders, by name:
+// the graph's states, then docPipeline in each run state.
+export const FLOWGRAPH_STATES: Record<string, () => FlowgraphFixture> = {
+  ...graphStates,
+  ...Object.fromEntries(
+    Object.entries(RUN_FIXTURES).map(([name, runs]) => [
+      name,
+      () => ({ snapshot: docPipeline(), status: null, runs: runs() }),
+    ]),
+  ),
 }

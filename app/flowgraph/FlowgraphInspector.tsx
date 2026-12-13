@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import {
   LuArrowRight,
   LuTrash2,
@@ -10,6 +9,9 @@ import {
 import { cn } from '@s4wave/web/style/utils.js'
 
 import type { FlowgraphEditor } from './useFlowgraphEditor.js'
+import { NodeRunSection } from './FlowgraphNodeRun.js'
+import { Section } from './FlowgraphSection.js'
+import type { NodeRun } from './flowgraphRuns.js'
 import type { Selection } from './flowgraphCanvasState.js'
 import {
   nodeRequirements,
@@ -33,6 +35,8 @@ export interface FlowgraphInspectorProps {
   graph: FlowgraphGraph
   selection: Exclude<Selection, { kind: 'none' }>
   editor: FlowgraphEditor
+  // nodeRuns is each node's part in the shown run, or null without one.
+  nodeRuns: ReadonlyMap<string, NodeRun> | null
   onNavigate: (keys: string[]) => void
   onSelect: (selection: Selection) => void
 }
@@ -46,6 +50,7 @@ export function FlowgraphInspector({
   graph,
   selection,
   editor,
+  nodeRuns,
   onNavigate,
   onSelect,
 }: FlowgraphInspectorProps) {
@@ -95,6 +100,9 @@ export function FlowgraphInspector({
           </button>
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-3 py-3 text-xs">
+          {node && nodeRuns ? (
+            <NodeRunSection run={nodeRuns.get(node.id) ?? null} />
+          ) : null}
           {node ? (
             <NodeDetails
               graph={graph}
@@ -110,16 +118,6 @@ export function FlowgraphInspector({
         </div>
       </aside>
     </div>
-  )
-}
-
-// Section is one titled group of inspector facts.
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1.5">
-      <h3 className="text-muted-foreground font-medium">{title}</h3>
-      {children}
-    </section>
   )
 }
 
@@ -259,10 +257,7 @@ function NodeDetails({
         disabled={editor.busy}
         aria-label={`Remove node ${node.id}`}
         onClick={() => void editor.removeNode(node.id)}
-        className={cn(
-          actionClass,
-          'border-destructive/40 text-error-text hover:bg-destructive/12',
-        )}
+        className="focus-ring text-error-text hover:bg-destructive/12 -ms-2 flex h-7 w-fit items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-50"
       >
         <LuTrash2 aria-hidden className="size-3.5" />
         Remove node

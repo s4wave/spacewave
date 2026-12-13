@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo } from 'react'
 import { LuCheck, LuGitBranch, LuTriangleAlert } from 'react-icons/lu'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
@@ -13,9 +13,9 @@ import {
   resourceStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/viewer-status.js'
-import { FactRow } from '@s4wave/web/ui/FactList.js'
 import type {
-  FlowgraphNode,
+  FlowgraphRun,
+  FlowgraphRunList,
   FlowgraphSnapshot,
   FlowgraphTrial,
 } from '@s4wave/sdk/flowgraph/flowgraph.pb.js'
@@ -23,16 +23,30 @@ import { FlowgraphTypeID } from '@s4wave/sdk/flowgraph/flowgraph_typeid.pb.js'
 import { FlowgraphHandle } from '@s4wave/sdk/flowgraph/flowgraph.js'
 
 import { FlowgraphCanvas } from './FlowgraphCanvas.js'
-import { buildGraph, nodeStep, type FlowgraphGraph } from './flowgraphGraph.js'
+import {
+  FlowgraphRunRows as RunList,
+  FlowgraphRunRail,
+  FlowgraphRunStrip,
+} from './FlowgraphRunViews.js'
+import { buildGraph, type FlowgraphGraph } from './flowgraphGraph.js'
+import {
+  nodeRuns,
+  pickedRunKey,
+  summarizeRun,
+  togglePick,
+  type RunPick,
+} from './flowgraphRuns.js'
 import {
   useFlowgraphEditor,
   type FlowgraphEditor,
 } from './useFlowgraphEditor.js'
+import { useFlowgraphRuns } from './useFlowgraphRuns.js'
 
 /**
- * FlowgraphViewer renders a live Spacewave Flowgraph as a node graph: the
- * canvas fills the viewer, the side column summarizes the revision, and a
- * pending trial shows a banner with Confirm trial.
+ * FlowgraphViewer is the Flowgraph workbench: the canvas fills the viewer,
+ * the side column lists the graph's runs, the shown run heads the canvas and
+ * marks each node's part in it, and a pending trial shows a banner with
+ * Confirm trial.
  */
 export function FlowgraphViewer({
   objectInfo,
@@ -59,6 +73,7 @@ export function FlowgraphViewer({
     [snapshot],
   )
   const editor = useFlowgraphEditor(handle.value)
+  const runs = useFlowgraphRuns(handle)
 
   const status = flowgraphStatus(snapshot, snapshotResource)
   return (
@@ -68,9 +83,26 @@ export function FlowgraphViewer({
       graph={graph}
       status={status}
       editor={editor}
+      runs={runs}
       onNavigate={navigateToObjects}
     />
   )
+}
+
+// FlowgraphRunsView is the graph's run list and the run the canvas shows.
+export interface FlowgraphRunsView {
+  // list is the newest runs, or null before the first read.
+  list: FlowgraphRunList | null
+  // error is the list watch's failure.
+  error: string | null
+  retry: () => void
+  pick: RunPick
+  onPick: (pick: RunPick) => void
+  // run is the shown run's stored state, or null while it loads.
+  run: FlowgraphRun | null
+  // runError is the shown run watch's failure.
+  runError: string | null
+  runRetry: () => void
 }
 
 // FlowgraphViewerBodyProps configures FlowgraphViewerBody.
@@ -81,6 +113,7 @@ export interface FlowgraphViewerBodyProps {
   // status is the loading or failure state shown before a snapshot.
   status: ViewerStatusProps | null
   editor: FlowgraphEditor
+  runs: FlowgraphRunsView
   onNavigate: (keys: string[]) => void
 }
 
@@ -94,24 +127,41 @@ export function FlowgraphViewerBody({
   graph,
   status,
   editor,
+  runs,
   onNavigate,
 }: FlowgraphViewerBodyProps) {
   const pendingTrial = activePendingTrial(snapshot)
-  const facts: ReactNode = snapshot ? (
-    <FlowgraphFacts snapshot={snapshot} />
-  ) : null
+
+  // Resolve the shown run and each node's part in it.
+  const shownKey = pickedRunKey(runs.pick, runs.list?.runs)
+  const shownRun = shownKey ? runs.run : null
+  const shownNodes = useMemo(
+    () => (shownRun ? nodeRuns(shownRun) : null),
+    [shownRun],
+  )
+  const summary =
+    shownKey && shownRun
+      ? summarizeRun(shownKey, shownRun)
+      : (runs.list?.runs?.find((r) => r.runKey === shownKey) ?? null)
+  const runList = (
+    <RunList
+      list={runs.list}
+      error={runs.error}
+      retry={runs.retry}
+      shownKey={shownKey}
+      onPress={(key) =>
+        runs.onPick(togglePick(runs.pick, runs.list?.runs, key))
+      }
+    />
+  )
 
   return (
     <div className="bg-background-primary flex h-full w-full flex-col">
       <ViewerBar
         icon={<LuGitBranch />}
         title={snapshot?.state?.name || flowgraphKey || 'Flowgraph'}
-        description={
-          snapshot ? `rev ${(snapshot.revision ?? 0n).toString()}` : undefined
-        }
-        details={
-          facts ? { label: 'Flowgraph', facts, narrow: true } : undefined
-        }
+        description={snapshot ? graphSummary(snapshot) : undefined}
+        details={{ label: 'Runs', facts: runList, narrow: true }}
         actions={
           pendingTrial
             ? [
@@ -134,10 +184,28 @@ export function FlowgraphViewerBody({
       ) : null}
       {status ? <ViewerStatus {...status} /> : null}
       {graph ? (
-        <ViewerSide label="Flowgraph" facts={facts}>
+        <ViewerSide
+          label="Runs"
+          facts={runList}
+          rail={<FlowgraphRunRail list={runs.list} />}
+        >
+          {shownKey ? (
+            <FlowgraphRunStrip
+              runKey={shownKey}
+              summary={summary}
+              error={runs.runError}
+              retry={runs.runRetry}
+              revision={snapshot?.revision ?? 0n}
+              busy={editor.busy}
+              onCancel={(key) => void editor.cancelRun(key)}
+              onResume={(key) => void editor.resumeRun(key)}
+              onHide={() => runs.onPick({ kind: 'none' })}
+            />
+          ) : null}
           <FlowgraphCanvas
             graph={graph}
             editor={editor}
+            nodeRuns={shownNodes}
             onNavigate={onNavigate}
           />
         </ViewerSide>
@@ -203,37 +271,15 @@ function TrialBanner({
   )
 }
 
-// FlowgraphFacts summarizes the revision, node counts, cables and trial.
-function FlowgraphFacts({ snapshot }: { snapshot: FlowgraphSnapshot }) {
-  const nodes = snapshot.state?.nodes ?? {}
-  const cableCount = Object.keys(snapshot.state?.connections ?? {}).length
-  const { standingCount, stepCount } = countNodes(nodes)
-  const trial = snapshot.state?.trial
-  const trialLabel =
-    trial && trial.trialId
-      ? `${trial.trialId} (${trial.confirmed ? 'confirmed' : 'pending'})`
-      : 'None'
-  const row = (label: string, value: string) => (
-    <FactRow label={label} value={value} kind="text" control={null} />
-  )
-  return (
-    <>
-      {row('Revision', (snapshot.revision ?? 0n).toString())}
-      {row('Standing', String(standingCount))}
-      {row('Steps', String(stepCount))}
-      {row('Cables', String(cableCount))}
-      {row('Trial', trialLabel)}
-    </>
-  )
-}
-
-// countNodes splits the nodes into Steps and standing nodes.
-function countNodes(nodes: Record<string, FlowgraphNode>) {
-  let standingCount = 0
-  let stepCount = 0
-  for (const node of Object.values(nodes)) {
-    if (nodeStep(node)) stepCount++
-    else standingCount++
-  }
-  return { standingCount, stepCount }
+// graphSummary is the bar's line under the title, such as "rev 2, 6 nodes,
+// 5 cables".
+function graphSummary(snapshot: FlowgraphSnapshot): string {
+  const nodes = Object.keys(snapshot.state?.nodes ?? {}).length
+  const cables = Object.keys(snapshot.state?.connections ?? {}).length
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+  return [
+    `rev ${(snapshot.revision ?? 0n).toString()}`,
+    plural(nodes, 'node'),
+    plural(cables, 'cable'),
+  ].join(', ')
 }

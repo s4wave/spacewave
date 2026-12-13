@@ -14,6 +14,8 @@ export interface FlowgraphEditor {
   disconnect: (connectionId: string) => Promise<void>
   removeNode: (nodeId: string) => Promise<void>
   confirmTrial: (trial: FlowgraphTrial) => Promise<void>
+  cancelRun: (runKey: string) => Promise<void>
+  resumeRun: (runKey: string) => Promise<void>
 }
 
 // useFlowgraphEditor returns the editor for a Flowgraph handle. A failed
@@ -23,16 +25,16 @@ export function useFlowgraphEditor(
 ): FlowgraphEditor {
   const [busy, setBusy] = useState(false)
 
-  // commit applies one update unless another is in flight.
-  const commit = useCallback(
+  // write runs one write unless another is in flight.
+  const write = useCallback(
     async (
-      update: Parameters<FlowgraphHandle['update']>[0],
+      apply: (h: FlowgraphHandle) => Promise<unknown>,
       errMessage: string,
     ) => {
       if (!handle || busy) return
       setBusy(true)
       try {
-        await handle.update(update)
+        await apply(handle)
       } catch (err) {
         toast.error(err instanceof Error ? err.message : errMessage)
       } finally {
@@ -40,6 +42,13 @@ export function useFlowgraphEditor(
       }
     },
     [busy, handle],
+  )
+
+  // commit applies one authored update.
+  const commit = useCallback(
+    (update: Parameters<FlowgraphHandle['update']>[0], errMessage: string) =>
+      write((h) => h.update(update), errMessage),
+    [write],
   )
 
   const connect = useCallback(
@@ -81,8 +90,28 @@ export function useFlowgraphEditor(
     [commit],
   )
 
+  const cancelRun = useCallback(
+    (runKey: string) =>
+      write((h) => h.cancelRun(runKey), 'Failed to cancel the run'),
+    [write],
+  )
+
+  const resumeRun = useCallback(
+    (runKey: string) =>
+      write((h) => h.resumeRun(runKey), 'Failed to resume the run'),
+    [write],
+  )
+
   return useMemo(
-    () => ({ busy, connect, disconnect, removeNode, confirmTrial }),
-    [busy, connect, disconnect, removeNode, confirmTrial],
+    () => ({
+      busy,
+      connect,
+      disconnect,
+      removeNode,
+      confirmTrial,
+      cancelRun,
+      resumeRun,
+    }),
+    [busy, connect, disconnect, removeNode, confirmTrial, cancelRun, resumeRun],
   )
 }

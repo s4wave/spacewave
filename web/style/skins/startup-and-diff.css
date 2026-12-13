@@ -660,6 +660,30 @@
     outline: 2px solid var(--flowgraph-kind);
   }
 
+  /* A node in the shown run: the badge's dot and border take the phase's
+   * tone, and a paused node's card border too, since it needs its owner. */
+  .flowgraph-node[data-run-phase] {
+    --flowgraph-run: var(--color-muted-foreground);
+  }
+  .flowgraph-node[data-run-phase='running'] {
+    --flowgraph-run: var(--color-brand);
+  }
+  .flowgraph-node[data-run-phase='done'] {
+    --flowgraph-run: var(--color-success);
+  }
+  .flowgraph-node[data-run-phase='paused'] {
+    --flowgraph-run: var(--color-warning);
+  }
+  .flowgraph-node[data-run-phase='paused']:not([data-selected]) {
+    border-color: var(--flowgraph-run);
+  }
+  .flowgraph-run-badge {
+    border-color: color-mix(in oklch, var(--flowgraph-run) 50%, transparent);
+  }
+  .flowgraph-run-dot {
+    background: var(--flowgraph-run);
+  }
+
   .flowgraph-node-header {
     height: var(--flowgraph-header-height);
     background: color-mix(

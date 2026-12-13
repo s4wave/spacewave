@@ -31,6 +31,7 @@ import {
   nodeHeight,
   type Point,
 } from './flowgraphLayout.js'
+import { nodePhaseText, type NodeRun } from './flowgraphRuns.js'
 import {
   BINDING_TONE_CLASS,
   KIND_COLOR,
@@ -54,6 +55,9 @@ export interface FlowgraphNodeCardProps {
   // scale is the viewport zoom, to turn pointer travel into graph travel.
   scale: number
   selected: boolean
+  // run is the node's part in the shown run, or null when the run did not
+  // reach it or no run is shown.
+  run: NodeRun | null
   // connected holds "in:<port>" and "out:<port>" for each socket with a cable.
   connected: ReadonlySet<string>
   // wiringFrom is the output port this node is drawing a cable from.
@@ -80,6 +84,7 @@ export function FlowgraphNodeCard({
   position,
   scale,
   selected,
+  run,
   connected,
   wiringFrom,
   inputState,
@@ -141,6 +146,7 @@ export function FlowgraphNodeCard({
         selected ? 'border-transparent' : 'border-foreground/10',
       )}
       data-selected={selected || undefined}
+      data-run-phase={run?.phase}
       style={{
         '--flowgraph-kind': KIND_COLOR[node.kind],
         '--flowgraph-node-x': `${position.x}px`,
@@ -154,6 +160,7 @@ export function FlowgraphNodeCard({
         '--flowgraph-pad': `${SECTION_PAD}px`,
       }}
     >
+      {run ? <NodeRunBadge run={run} /> : null}
       <NodeHeader node={node} onSelect={onSelect} />
       {node.rows.length > 0 ? (
         <div className="flowgraph-node-body border-foreground/6 flex flex-col border-b px-3">
@@ -193,6 +200,17 @@ export function FlowgraphNodeCard({
         ))}
       </div>
     </div>
+  )
+}
+
+// NodeRunBadge names the node's phase in the shown run. It sits on the
+// card's top edge, outside the laid-out rows, so cables still meet the pins.
+function NodeRunBadge({ run }: { run: NodeRun }) {
+  return (
+    <span className="flowgraph-run-badge bg-background-secondary text-foreground-alt pointer-events-none absolute -top-3 right-3 flex h-5 items-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap">
+      <span aria-hidden className="flowgraph-run-dot size-1.5 rounded-full" />
+      {nodePhaseText(run)}
+    </span>
   )
 }
 
@@ -255,10 +273,10 @@ function NodeRow({ row }: { row: GraphRow }) {
       )
     case 'object': {
       const status = bindingStatus(row.state)
-      const Icon = row.reads ? LuEye : LuBox
+      const Glyph = row.reads ? LuEye : LuBox
       return (
         <div className="flowgraph-node-row flex min-w-0 items-center gap-1.5 text-xs">
-          <Icon
+          <Glyph
             aria-hidden
             className="text-muted-foreground size-3.5 shrink-0"
           />
