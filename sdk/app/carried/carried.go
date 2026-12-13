@@ -10,7 +10,7 @@ import (
 	"maps"
 )
 
-//go:embed zod.mjs app.mjs plugin.mjs
+//go:embed zod.mjs app.mjs plugin.mjs plugin-entrypoint.mjs
 var bundleFS embed.FS
 
 // carriedPaths maps each carried bare import specifier to its embedded file.
@@ -18,6 +18,7 @@ var carriedPaths = []struct {
 	specifier string
 	file      string
 }{
+	{specifier: "@aptre/bldr/plugin-entrypoint", file: "plugin-entrypoint.mjs"},
 	{specifier: "spacewave/app", file: "app.mjs"},
 	{specifier: "spacewave/app/plugin", file: "plugin.mjs"},
 	{specifier: "zod", file: "zod.mjs"},

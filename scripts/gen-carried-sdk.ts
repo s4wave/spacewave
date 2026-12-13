@@ -45,15 +45,10 @@ async function buildOne(
 async function main() {
   // Ensure the carried output directory exists before writing bundles.
   await mkdir(outDir, { recursive: true })
-  const sharedExternals = [
-    '@aptre/bldr',
-    '@aptre/bldr-sdk',
-    '@aptre/bldr-sdk/*',
-    '@aptre/protobuf-es-lite',
-    '@aptre/protobuf-es-lite/*',
-  ]
 
-  // Bundle zod, spacewave/app, and spacewave/app/plugin as self-contained ESM files.
+  // Bundle zod, spacewave/app, spacewave/app/plugin, and @aptre/bldr/plugin-entrypoint
+  // as self-contained ESM files with no bare host-SDK imports so QuickJS can execute
+  // /dist/plugin.mjs and /assets/modules/0.mjs without an import map.
   const zodBytes = await buildOne(
     resolve(root, 'node_modules/zod/index.js'),
     'zod.mjs',
@@ -62,16 +57,21 @@ async function main() {
   const appBytes = await buildOne(
     resolve(root, 'sdk/app/index.ts'),
     'app.mjs',
-    ['zod', ...sharedExternals],
+    ['zod'],
   )
   const pluginBytes = await buildOne(
     resolve(root, 'sdk/app/plugin.ts'),
     'plugin.mjs',
-    ['zod', 'spacewave/app', ...sharedExternals],
+    ['zod', 'spacewave/app'],
     true,
   )
+  const entrypointBytes = await buildOne(
+    resolve(root, 'bldr/web/bldr/plugin-entrypoint.ts'),
+    'plugin-entrypoint.mjs',
+    [],
+  )
   console.log(
-    `generated carried SDK: zod=${zodBytes}B app=${appBytes}B plugin=${pluginBytes}B total=${zodBytes + appBytes + pluginBytes}B`,
+    `generated carried SDK: zod=${zodBytes}B app=${appBytes}B plugin=${pluginBytes}B entrypoint=${entrypointBytes}B total=${zodBytes + appBytes + pluginBytes + entrypointBytes}B`,
   )
 }
 

@@ -138,8 +138,15 @@ func TestBuildSpaceAppTwoFiles(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if !strings.Contains(string(entry), "createPluginEntrypoint") {
-				return errors.New("missing createPluginEntrypoint in dist entrypoint")
+			entryText := string(entry)
+			if !strings.Contains(entryText, "/assets/modules/0.mjs") {
+				return errors.New("dist entrypoint missing backend module path")
+			}
+			if strings.Contains(entryText, `from "@aptre/`) || strings.Contains(entryText, `from"@aptre/`) {
+				return errors.New("dist entrypoint left @aptre/ import external for QuickJS")
+			}
+			if strings.Contains(string(backendMod), `from "@aptre/`) || strings.Contains(string(backendMod), `from"@aptre/`) {
+				return errors.New("backend module left @aptre/ import external for QuickJS")
 			}
 			// Check that colors/votes is compiled into the assets (either inline or shared chunk).
 			assetsFS := unixfs_iofs.NewFS(ctx, assets)

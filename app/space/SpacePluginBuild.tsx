@@ -10,6 +10,7 @@ import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-cont
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { Input } from '@s4wave/web/ui/input.js'
+import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import {
   Dialog,
@@ -97,6 +98,7 @@ function useSpacePluginBuild(
   space: Space,
   spaceWorldResource: SpaceContainerContextValue['spaceWorldResource'],
   { sourceKey, deviceKey, manifestId }: BuildSelections,
+  deviceLabel: string,
   onSubmitted: (jobKey: string) => void,
 ) {
   const [submitted, setSubmitted] = useState<SubmittedBuild | null>(null)
@@ -165,7 +167,13 @@ function useSpacePluginBuild(
     building,
     canBuild,
     build,
-    message: buildMessage(result, building),
+    message: buildMessage(
+      result,
+      building,
+      task?.taskState,
+      request.manifestId,
+      deviceLabel,
+    ),
   }
 }
 
@@ -175,14 +183,25 @@ function buildMessage(
     | { success?: boolean; canceled?: boolean; failError?: string }
     | undefined,
   building: boolean,
+  taskState: State | undefined,
+  manifestId: string,
+  deviceLabel: string,
 ): string {
   if (result?.success === true) {
-    return 'Plugin installed. Its status appears in the installed list.'
+    return `${manifestId || 'Plugin'} installed. Its status appears in the installed list.`
   }
   if (result?.canceled) return 'Build canceled. You can build again.'
   if (result?.failError) return result.failError
   if (building) {
-    return 'The build continues on your device and installs when it completes.'
+    const target = manifestId || 'plugin'
+    const host = deviceLabel || 'selected device'
+    if (taskState === State.TaskState_CHECKING) {
+      return `Installing ${target}…`
+    }
+    if (taskState === State.TaskState_RUNNING) {
+      return `Building ${target} on ${host}…`
+    }
+    return `Queued ${target} on ${host}…`
   }
   return ''
 }
@@ -242,6 +261,8 @@ function BuildPanel({
       setManifestId(folderName)
     }
   }
+  const selectedDeviceLabel =
+    devices.find((device) => device.key === deviceKey)?.label || deviceKey
   const {
     request,
     submitted,
@@ -260,6 +281,7 @@ function BuildPanel({
       deviceKey,
       manifestId,
     },
+    selectedDeviceLabel,
     (jobKey) => navigateToObjects([jobKey]),
   )
   const locked = pending || building
@@ -365,7 +387,7 @@ function BuildPanel({
           )}
         </div>
         <div role="status" className="text-foreground-alt/70 text-xs">
-          {message}
+          {building ? <LoadingInline label={message} /> : message}
         </div>
         <SpacePluginObjects
           space={space}

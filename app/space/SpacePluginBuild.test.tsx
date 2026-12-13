@@ -147,7 +147,7 @@ it('reports the installation of a successful build and releases observation', as
   })
   expect(
     await screen.findByText(
-      'Plugin installed. Its status appears in the installed list.',
+      'space-colors installed. Its status appears in the installed list.',
     ),
   ).toBeDefined()
   rendered.unmount()
