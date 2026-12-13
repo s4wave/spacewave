@@ -272,6 +272,14 @@
       "copyrightNotice": "Copyright (c) 2022 WorkOS"
     },
     {
+      "name": "@radix-ui/react-label",
+      "version": "2.1.15",
+      "spdx": "MIT",
+      "source": "js",
+      "repo": "https://github.com/radix-ui/primitives",
+      "copyrightNotice": "Copyright (c) 2022 WorkOS"
+    },
+    {
       "name": "@radix-ui/react-menu",
       "version": "2.1.24",
       "spdx": "MIT",
@@ -965,7 +973,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.5",
+      "version": "v0.52.6-0.20261212050633-7d0b40c75e1a",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
