@@ -59,6 +59,8 @@ type managedSandbox struct {
 	releaseDisplay func()
 	// closeAttach tears down the GuestBridge DisplayAttachment on stop.
 	closeAttach func() error
+	// releaseTerminal unregisters the on-demand terminal stream handler on stop.
+	releaseTerminal func()
 	// stopWatch cancels the background Wait goroutine on intentional stop.
 	stopWatch context.CancelFunc
 }
@@ -480,20 +482,22 @@ func (r *Reconciler) registerRunningInstance(
 	if sb.GetSpec().GetCapabilities().GetGuiWayland() {
 		displayCapID, displayObjKey, releaseDisplay, closeAttach = r.attachDisplay(ctx, objKey, sb.GetName(), rt, runtimeID)
 	}
+	releaseTerminal := startSandboxTerminalHandler(ctx, r.le, r.b, r.peerID, r.currentSpaceID(), objKey, rt, runtimeID)
 
 	// Track the running instance and publish RUNNING to the Space World.
 	watchCtx, stopWatch := context.WithCancel(context.WithoutCancel(ctx))
 	inst := &managedSandbox{
-		objectKey:      objKey,
-		runtimeID:      runtimeID,
-		backendID:      backendID,
-		runtime:        rt,
-		generation:     gen,
-		displayCapID:   displayCapID,
-		displayObjKey:  displayObjKey,
-		releaseDisplay: releaseDisplay,
-		closeAttach:    closeAttach,
-		stopWatch:      stopWatch,
+		objectKey:       objKey,
+		runtimeID:       runtimeID,
+		backendID:       backendID,
+		runtime:         rt,
+		generation:      gen,
+		displayCapID:    displayCapID,
+		displayObjKey:   displayObjKey,
+		releaseDisplay:  releaseDisplay,
+		closeAttach:     closeAttach,
+		releaseTerminal: releaseTerminal,
+		stopWatch:       stopWatch,
 	}
 	r.mtx.Lock()
 	r.active[objKey] = inst
@@ -783,7 +787,10 @@ func (r *Reconciler) watchExit(ctx context.Context, inst *managedSandbox, wait f
 	delete(r.active, inst.objectKey)
 	r.mtx.Unlock()
 
-	// Tear down any attached virtual display and record the exit state.
+	// Tear down any attached virtual display and terminal handler and record the exit state.
+	if inst.releaseTerminal != nil {
+		inst.releaseTerminal()
+	}
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()
 	}
@@ -812,6 +819,9 @@ func (r *Reconciler) teardownInstance(ctx context.Context, inst *managedSandbox)
 	}
 	if inst.stopWatch != nil {
 		inst.stopWatch()
+	}
+	if inst.releaseTerminal != nil {
+		inst.releaseTerminal()
 	}
 	if inst.releaseDisplay != nil {
 		inst.releaseDisplay()

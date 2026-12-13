@@ -24,7 +24,11 @@ import {
   SandboxLifecycleState,
   SetSandboxStateOp,
 } from '@s4wave/sdk/sandbox/sandbox.pb.js'
-import { SetSandboxStateOpTypeID } from '@s4wave/sdk/sandbox/sandbox_typeid.pb.js'
+import {
+  SandboxHandle,
+  SandboxTypeID,
+  SetSandboxStateOpTypeID,
+} from '@s4wave/sdk/sandbox/sandbox.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
@@ -41,6 +45,10 @@ import {
 } from '@s4wave/web/object/ViewerStatus.js'
 
 import type { FrameSource } from '../frame/play-frames.js'
+import {
+  TerminalPane,
+  type TerminalPaneConnector,
+} from '../terminal/TerminalPane.js'
 import { SandboxViewerBody } from './SandboxViewerBody.js'
 import {
   createInitialSandboxViewerState,
@@ -421,6 +429,21 @@ export function SandboxViewer({
     DisplayHandle,
     DisplayTypeID,
   )
+  // Open the sandbox resource handle on demand only while the Terminal tab is active on a running sandbox.
+  const terminalActive =
+    state.activeTab === 'terminal' &&
+    (state.phase === 'running_watch' || state.phase === 'running_control')
+  const sandboxHandle = useAccessTypedHandle(
+    worldState,
+    terminalActive ? objectKey : null,
+    SandboxHandle,
+    SandboxTypeID,
+  )
+  const connectTerminal = useMemo<TerminalPaneConnector | undefined>(() => {
+    const handle = sandboxHandle.value
+    if (!handle) return undefined
+    return (frames, signal) => handle.connectTerminal(frames, signal)
+  }, [sandboxHandle.value])
   const frameSource = useMemo<FrameSource | undefined>(() => {
     const handle = displayHandle.value
     if (!handle) return undefined
@@ -574,12 +597,29 @@ export function SandboxViewer({
     ? undefined
     : screenStatus(sandbox?.displayObjectKey ?? '', displayHandle)
 
+  const terminalSlot = terminalActive ? (
+    sandboxHandle.error ? (
+      <ViewerStatus
+        state="failed"
+        message={`Could not open the terminal: ${sandboxHandle.error.message}`}
+        retry={sandboxHandle.retry}
+      />
+    ) : (
+      <TerminalPane
+        session="console"
+        connectTerminal={connectTerminal}
+        onRetry={sandboxHandle.retry}
+      />
+    )
+  ) : undefined
+
   return (
     <SandboxViewerBody
       state={state}
       metadata={metadata}
       frameSource={frameSource}
       stageSlot={stageSlot}
+      terminalSlot={terminalSlot}
       actionError={actionError}
       onAction={handleAction}
       onOpenMount={handleOpenMount}
