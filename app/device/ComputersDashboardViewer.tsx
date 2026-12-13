@@ -18,6 +18,7 @@ import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
@@ -39,7 +40,9 @@ import {
   AddDeviceWizardTypeID,
 } from './add-device-wizard.js'
 import { DeviceLinkPathBadge } from './DeviceLinkPathBadge.js'
+import { DeviceNotice } from './DeviceNotice.js'
 import { describeDeviceLinkPath } from './device-link-path.js'
+import { formatDevicePlatform } from './device-platform.js'
 import { projectSshConnectionStatus } from './ssh-connection-status.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
@@ -126,7 +129,7 @@ export function ComputersDashboardViewer({
       await spaceWorld.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
       navigateToObjects([wizardKey])
     } catch {
-      const message = 'Add Device could not be opened. Try again.'
+      const message = 'Could not open Add Device. Try again.'
       setOpeningError(message)
       toast.error(message)
     } finally {
@@ -157,7 +160,7 @@ export function ComputersDashboardViewer({
   ).length
 
   return (
-    <div className="bg-background-primary flex h-full w-full flex-col">
+    <div className="bg-background-primary flex h-full w-full min-w-0 flex-col overflow-hidden">
       <ViewerBar
         icon={<LuMonitor />}
         title="Computers"
@@ -182,21 +185,31 @@ export function ComputersDashboardViewer({
           retry={computersResource.retry}
         />
       )}
+      {openingError && (
+        <DeviceNotice
+          testId="computers-opening-error"
+          role="alert"
+          tone="alert"
+          actions={
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setOpeningError('')}
+            >
+              Dismiss
+            </Button>
+          }
+        >
+          {openingError}
+        </DeviceNotice>
+      )}
       {(computers || !computersResource.error) && (
         <div className="viewer-inset min-h-0 flex-1 overflow-auto">
           <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-            {openingError && (
-              <div
-                className="border-destructive/15 bg-destructive/5 text-destructive rounded-lg border p-3 text-xs leading-relaxed"
-                role="alert"
-              >
-                {openingError}
-              </div>
-            )}
             <FigureStrip
               figures={[
                 { label: 'Devices', value: devices.length },
-                { label: 'SSH hosts', value: hosts.length },
+                { label: 'SSH Hosts', value: hosts.length },
                 { label: 'Online', value: online, unit: `of ${total}` },
               ]}
             />
@@ -208,14 +221,15 @@ export function ComputersDashboardViewer({
               >
                 <div className="flex flex-col items-start gap-3">
                   <p className="text-foreground-alt/70 text-xs leading-relaxed">
-                    Add a managed Device for persistent capabilities, or add an
-                    SSH Host for on-demand terminal access.
+                    Add a Device to use its files, terminal and screen from this
+                    Space. A computer you reach over SSH appears here as an SSH
+                    Host.
                   </p>
                 </div>
               </InfoCard>
             ) : (
               <section className="space-y-2">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <h3 className="text-foreground text-xs font-medium select-none">
                     Inventory
                   </h3>
@@ -403,13 +417,10 @@ function DeviceRow({ objectKey, worldState, onOnline, onOpen }: RowProps) {
   // Render reachability separately from the daemon's last status report.
   const view: RowView = {
     name: device?.label || 'Device',
-    platform:
-      [device?.platform?.os, device?.platform?.arch]
-        .filter(Boolean)
-        .join(' / ') || '',
+    platform: formatDevicePlatform(device?.platform),
     ...(availability
       ? livenessChip(liveness)
-      : { state: 'Loading', tone: 'idle' as const }),
+      : { state: 'Checking', tone: 'idle' as const }),
     capabilities: device ? (device.capabilities?.length ?? 0) : undefined,
     meters: device ? capabilityMeters(device.capabilities ?? []) : undefined,
     linkPath: availability?.linkPathClass,
@@ -440,7 +451,7 @@ function HostRow({ objectKey, worldState, onOnline, onOpen }: RowProps) {
   const status = projectSshConnectionStatus(host?.lastStatus)
   const endpoint = host?.endpoint
   const view: RowView = {
-    name: host?.label || 'SSH host',
+    name: host?.label || 'SSH Host',
     platform: endpoint?.host
       ? `${endpoint.username ? endpoint.username + '@' : ''}${endpoint.host}`
       : '',
@@ -456,7 +467,7 @@ function HostRow({ objectKey, worldState, onOnline, onOpen }: RowProps) {
   return (
     <InventoryRow
       objectKey={objectKey}
-      kind="SSH host"
+      kind="SSH Host"
       view={view}
       onOnline={onOnline}
       onOpen={onOpen}
@@ -472,16 +483,16 @@ function livenessChip(liveness: DeviceAvailabilityState): {
     case DeviceAvailabilityState.ONLINE:
       return { state: 'Online', tone: 'success' }
     case DeviceAvailabilityState.OFFLINE:
-      return { state: 'Offline', tone: 'error' }
+      return { state: 'Offline', tone: 'idle' }
     default:
-      return { state: 'Unknown', tone: 'idle' }
+      return { state: 'Not known yet', tone: 'idle' }
   }
 }
 
 function capabilityMeters(capabilities: DeviceCapability[]): NodeMeter[] {
   return capabilities.map((cap, idx) => ({
     id: cap.id || `${cap.kind || 'node'}-${idx}`,
-    label: cap.label || cap.kind || cap.id || 'node',
+    label: cap.label || cap.kind || cap.id || 'Capability',
     tone: capabilityMeterTone(cap.state),
   }))
 }
@@ -522,9 +533,15 @@ function InventoryRow({
   }, [objectKey, online, onOnline])
   useEffect(() => () => onOnline(objectKey, false), [objectKey, onOnline])
 
+  // Below the wide grid the Kind and Platform columns fold into the line under
+  // the name; the object key stays on the row's title for a reader who needs
+  // it.
+  const subline = [kind, view.platform].filter(Boolean).join(' · ')
   return (
     <button
       type="button"
+      title={objectKey}
+      data-object-key={objectKey}
       onClick={() => onOpen(objectKey)}
       className={cn(
         rowGrid,
@@ -535,12 +552,12 @@ function InventoryRow({
         <span className="text-foreground block truncate text-sm font-medium">
           {view.name}
         </span>
-        <span className="text-foreground-alt/50 block truncate font-mono text-xs">
-          {objectKey}
+        <span className="text-foreground-alt block truncate text-xs @2xl:hidden">
+          {subline}
         </span>
         {view.meters && view.meters.length > 0 ? (
           <span
-            aria-label="Node meters"
+            aria-label="Capabilities"
             className="mt-1 flex flex-wrap items-center gap-1"
           >
             {view.meters.map((meter) => (
@@ -569,7 +586,7 @@ function InventoryRow({
         ) : (
           <span
             className={cn(
-              'micro-ten inline-flex items-center rounded-full border px-2 py-0.5 font-medium tracking-widest uppercase select-none',
+              'micro-ten inline-flex items-center rounded-full border px-2 py-0.5 font-medium tracking-widest whitespace-nowrap uppercase select-none',
               chipTone[view.tone],
             )}
           >

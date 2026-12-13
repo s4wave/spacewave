@@ -118,7 +118,7 @@ describe('SshHostViewer', () => {
     currentState = undefined
   })
 
-  it('renders SSH-only endpoint, trust, credential health, and probe status', () => {
+  it('renders the endpoint, host identity, sign-in, and connection status', () => {
     render(
       <SshHostViewer
         objectInfo={{
@@ -140,12 +140,19 @@ describe('SshHostViewer', () => {
     )
 
     expect(screen.getByText('Prod SSH')).toBeTruthy()
-    expect(screen.getByText('SSH-only')).toBeTruthy()
-    expect(screen.getAllByText('Ready')).toHaveLength(2)
+    expect(screen.getByText('Reached over SSH')).toBeTruthy()
+    expect(screen.getAllByText('Connected')).toHaveLength(2)
+    expect(screen.getByText('Trusted')).toBeTruthy()
     expect(screen.getByText('prod.example.com:2222')).toBeTruthy()
     expect(screen.getByText('deploy')).toBeTruthy()
-    expect(screen.getByText('Connected and host key verified.')).toBeTruthy()
-    expect(screen.getAllByText('Private key linked')).toHaveLength(2)
+    expect(
+      screen.getByText(
+        "Connected, and the host's identity matches the one you trusted.",
+      ),
+    ).toBeTruthy()
+    expect(screen.getAllByText('Saved private key')).toHaveLength(2)
+    // The raw Secret keys stay under Details for a reader who needs them.
+    expect(screen.getByText('Details')).toBeTruthy()
     expect(screen.getByText(/secrets\/ssh\/prod-key/)).toBeTruthy()
     expect(screen.getByText(/secrets\/ssh\/prod-passphrase/)).toBeTruthy()
     expect(screen.getByText('SHA256:example')).toBeTruthy()
@@ -158,7 +165,7 @@ describe('SshHostViewer', () => {
     expect(screen.queryByText(/Forge/)).toBeNull()
   })
 
-  it('projects a timeout as Failed even when the probe state says Ready', () => {
+  it('projects a timeout as a failed connection even when the probe state says Ready', () => {
     currentState = {
       ...defaultState(),
       lastStatus: {
@@ -187,8 +194,8 @@ describe('SshHostViewer', () => {
       />,
     )
 
-    expect(screen.getAllByText('Failed')).toHaveLength(2)
-    expect(screen.queryByText('Ready')).toBeNull()
+    expect(screen.getAllByText('Connection failed')).toHaveLength(2)
+    expect(screen.queryByText('Connected')).toBeNull()
     expect(
       screen.getByText(
         'The last connection attempt timed out. Check the host and network, then try again.',
@@ -346,9 +353,10 @@ describe('SshHostViewer', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: /remove/i }))
-    fireEvent.click(
-      screen.getByLabelText(/Also delete 2 linked credential Secrets/i),
+    expect(screen.getByTestId('ssh-host-remove-confirm').textContent).toContain(
+      'Remove this SSH Host from the Space?',
     )
+    fireEvent.click(screen.getByLabelText(/Also delete its 2 saved Secrets/i))
     fireEvent.click(screen.getByRole('button', { name: /confirm remove/i }))
 
     await waitFor(() =>
@@ -358,7 +366,7 @@ describe('SshHostViewer', () => {
     expect(h.deleteObject).toHaveBeenCalledWith('secrets/ssh/prod-passphrase')
   })
 
-  it('gates Promote to Managed Device on host-key pins and previews the command', async () => {
+  it('gates making a managed Device on a trusted host identity and previews the command', async () => {
     currentState = { ...defaultState(), hostKeyPins: [] }
     const { rerender } = render(
       <SshHostViewer
@@ -380,10 +388,12 @@ describe('SshHostViewer', () => {
       />,
     )
     expect(
-      screen.getByText(/verify the SSH host key before promoting/i),
+      screen.getByText(
+        /confirm the host's identity before making it a managed Device/i,
+      ),
     ).toBeTruthy()
     expect(
-      screen.queryByRole('button', { name: /run promotion in terminal/i }),
+      screen.queryByRole('button', { name: /run setup in terminal/i }),
     ).toBeNull()
 
     currentState = defaultState()
@@ -410,7 +420,7 @@ describe('SshHostViewer', () => {
       screen.getByText(/spacewave device setup --label "Prod SSH"/),
     ).toBeTruthy()
     fireEvent.click(
-      screen.getByRole('button', { name: /run promotion in terminal/i }),
+      screen.getByRole('button', { name: /run setup in terminal/i }),
     )
     await waitFor(() => expect(h.applyWorldOp).toHaveBeenCalled())
   })

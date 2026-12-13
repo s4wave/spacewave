@@ -5,7 +5,7 @@ import {
 
 export interface CanonicalSshConnectionStatus {
   state: 'connecting' | 'ready' | 'failed' | 'unknown'
-  label: 'Connecting' | 'Ready' | 'Failed' | 'Unknown'
+  label: 'Checking' | 'Connected' | 'Connection failed' | 'Not checked yet'
   detail: string
   observedAt?: Date
 }
@@ -20,19 +20,19 @@ export function projectSshConnectionStatus(
   if (loading && !lastStatus) {
     return {
       state: 'connecting',
-      label: 'Connecting',
-      detail: 'Checking the SSH endpoint and host-key trust.',
+      label: 'Checking',
+      detail: 'Checking that the host answers and is the one you trusted.',
     }
   }
   if (error || hasTimeout || lastStatus?.state === SshHostProbeState.FAILED) {
     const detail = hasTimeout
       ? 'The last connection attempt timed out. Check the host and network, then try again.'
       : /auth|credential|permission|denied/i.test(`${error} ${message}`)
-        ? 'The last connection attempt was not accepted. Check the username and credential.'
+        ? 'The host did not accept the sign-in. Check the username and the saved key or password.'
         : 'The last connection attempt failed. Check the connection details and try again.'
     return {
       state: 'failed',
-      label: 'Failed',
+      label: 'Connection failed',
       detail,
       observedAt: lastStatus?.observedAt,
     }
@@ -40,15 +40,15 @@ export function projectSshConnectionStatus(
   if (lastStatus?.state === SshHostProbeState.READY) {
     return {
       state: 'ready',
-      label: 'Ready',
-      detail: 'Connected and host key verified.',
+      label: 'Connected',
+      detail: "Connected, and the host's identity matches the one you trusted.",
       observedAt: lastStatus.observedAt,
     }
   }
   return {
     state: 'unknown',
-    label: 'Unknown',
-    detail: 'No connection check has completed yet.',
+    label: 'Not checked yet',
+    detail: 'Spacewave has not finished a connection check yet.',
     observedAt: lastStatus?.observedAt,
   }
 }

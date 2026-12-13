@@ -4,8 +4,10 @@ import {
   LuArrowUpRight,
   LuCircleAlert,
   LuCircleCheck,
+  LuFingerprint,
+  LuKeyRound,
+  LuPlug,
   LuServer,
-  LuShield,
   LuTerminal,
   LuTrash2,
   LuCircleX,
@@ -38,6 +40,7 @@ import {
   resolveSshRoute,
   type SshRoute,
 } from './ssh-route.js'
+import { DeviceNotice } from './DeviceNotice.js'
 import { useSshDelegates } from './useSshDelegates.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
@@ -137,12 +140,12 @@ export function SshHostViewer({
       )
       navigateToObjects([terminalOp.objectKey])
     } catch {
-      toast.error('Terminal could not be opened. Try again.')
+      toast.error('Could not open the Terminal. Try again.')
     }
   }
 
   return (
-    <div className="bg-background-primary flex h-full w-full flex-col">
+    <div className="bg-background-primary flex h-full w-full min-w-0 flex-col overflow-hidden">
       <ViewerBar
         icon={<LuServer />}
         title={state?.label || 'SSH Host'}
@@ -153,53 +156,39 @@ export function SshHostViewer({
           onToggleRemove: () => setConfirmRemove((prev) => !prev),
         })}
       />
-      <div className={cn('min-h-0 flex-1 overflow-auto', state && 'px-4 py-3')}>
+      {state && confirmRemove && (
+        <SshHostRemoveNotice
+          linkedSecretCount={linkedSecretCount}
+          deleteSecrets={deleteSecrets}
+          removing={removing}
+          onDeleteSecretsChange={setDeleteSecrets}
+          onConfirm={() => void handleRemove()}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
+      <div
+        className={cn(
+          '@container min-h-0 flex-1 overflow-auto',
+          state && 'viewer-inset',
+        )}
+      >
         {readStatus ? <ViewerStatus {...readStatus} /> : null}
         {state && (
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
-            <InfoCard>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="text-foreground text-sm font-semibold">
-                    {formatEndpoint(state)}
-                  </div>
-                  <div className="text-foreground-alt/70 mt-1 text-xs">
-                    SSH-only connection
-                  </div>
-                </div>
-                <CanonicalStatus status={status} />
-              </div>
-              <div className="border-foreground/8 mt-3 grid gap-2 border-t pt-3 text-xs sm:grid-cols-4">
-                <HostMeta label="Mode" value="SSH-only" />
-                <HostMeta
-                  label="User"
-                  value={state.endpoint?.username || 'Unknown'}
-                />
-                <HostMeta
-                  label="Credential"
-                  value={credentialSummary(state.credentials)}
-                />
-                <HostMeta
-                  label="Trust"
-                  value={
-                    pins.length ? 'Pinned host key' : 'Ask on first connection'
-                  }
-                />
-              </div>
-              <p className="text-foreground-alt/60 mt-3 text-xs leading-relaxed">
-                {formatSshRouteHint(sshRoute)}
-              </p>
-            </InfoCard>
+            <SshHostSummaryCard
+              host={state}
+              status={status}
+              trusted={pins.length > 0}
+              routeHint={formatSshRouteHint(sshRoute)}
+            />
 
             <InfoCard
-              icon={
-                <LuCircleAlert className="text-foreground-alt/60 size-3.5" />
-              }
-              title="Connection status"
+              icon={<LuPlug className="text-foreground-alt/60 size-3.5" />}
+              title="Connection"
             >
               <div className="flex items-start gap-2">
                 <CanonicalStatusIcon state={status.state} />
-                <div>
+                <div className="min-w-0">
                   <div className="text-foreground text-sm font-medium">
                     {status.label}
                   </div>
@@ -216,19 +205,22 @@ export function SshHostViewer({
             </InfoCard>
 
             <InfoCard
-              icon={<LuShield className="text-foreground-alt/60 size-3.5" />}
-              title="Credentials"
+              icon={<LuKeyRound className="text-foreground-alt/60 size-3.5" />}
+              title="Sign-in"
             >
               <CredentialRows refs={state.credentials} />
             </InfoCard>
 
             <InfoCard
-              icon={<LuShield className="text-foreground-alt/60 size-3.5" />}
-              title="Host-key trust"
+              icon={
+                <LuFingerprint className="text-foreground-alt/60 size-3.5" />
+              }
+              title="Host identity"
             >
               {pins.length === 0 ? (
-                <div className="text-foreground-alt/70 text-xs">
-                  Ask on first connection
+                <div className="text-foreground-alt/70 text-xs leading-relaxed">
+                  The first connection asks you to confirm this host&apos;s
+                  identity. Later connections check it matches.
                 </div>
               ) : (
                 <div className="divide-foreground/8 divide-y">
@@ -242,17 +234,6 @@ export function SshHostViewer({
               )}
             </InfoCard>
 
-            {confirmRemove && (
-              <SshHostRemoveCard
-                linkedSecretCount={linkedSecretCount}
-                deleteSecrets={deleteSecrets}
-                removing={removing}
-                onDeleteSecretsChange={setDeleteSecrets}
-                onConfirm={() => void handleRemove()}
-                onCancel={() => setConfirmRemove(false)}
-              />
-            )}
-
             <SshHostPromoteCard
               canPromote={canPromote}
               hasPins={pins.length > 0}
@@ -263,6 +244,48 @@ export function SshHostViewer({
         )}
       </div>
     </div>
+  )
+}
+
+// SshHostSummaryCard heads the SSH Host's body: its address and connection
+// status, who it signs in as, how, whether its identity is trusted, and how a
+// Terminal reaches it.
+function SshHostSummaryCard({
+  host,
+  status,
+  trusted,
+  routeHint,
+}: {
+  host: SshHost
+  status: CanonicalSshConnectionStatus
+  trusted: boolean
+  routeHint: string
+}) {
+  return (
+    <InfoCard>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <div className="text-foreground text-sm font-semibold break-all">
+            {formatEndpoint(host)}
+          </div>
+          <div className="text-foreground-alt/70 mt-1 text-xs">
+            Reached over SSH
+          </div>
+        </div>
+        <CanonicalStatus status={status} />
+      </div>
+      <div className="border-foreground/8 mt-3 grid grid-cols-1 gap-2 border-t pt-3 text-xs @md:grid-cols-3">
+        <HostMeta label="User" value={host.endpoint?.username || 'Not set'} />
+        <HostMeta label="Sign-in" value={credentialSummary(host.credentials)} />
+        <HostMeta
+          label="Host identity"
+          value={trusted ? 'Trusted' : 'Confirmed on first connection'}
+        />
+      </div>
+      <p className="text-foreground-alt/60 mt-3 text-xs leading-relaxed">
+        {routeHint}
+      </p>
+    </InfoCard>
   )
 }
 
@@ -325,7 +348,7 @@ function useSshHostRemove(
       toast.success('SSH Host removed')
       setConfirmRemove(false)
     } catch {
-      toast.error('SSH Host could not be removed. Try again.')
+      toast.error('Could not remove the SSH Host. Try again.')
     } finally {
       setRemoving(false)
     }
@@ -341,7 +364,9 @@ function useSshHostRemove(
   }
 }
 
-function SshHostRemoveCard({
+// SshHostRemoveNotice asks under the bar before Remove deletes the SSH Host,
+// and offers to delete the Secrets its sign-in uses too.
+function SshHostRemoveNotice({
   linkedSecretCount,
   deleteSecrets,
   removing,
@@ -357,44 +382,48 @@ function SshHostRemoveCard({
   onCancel: () => void
 }) {
   return (
-    <InfoCard
-      icon={<LuTrash2 className="text-destructive size-3.5" />}
-      title="Remove SSH Host"
+    <DeviceNotice
+      testId="ssh-host-remove-confirm"
+      tone="alert"
+      icon={<LuTrash2 />}
+      actions={
+        <>
+          <Button
+            variant="destructive"
+            size="xs"
+            disabled={removing}
+            onClick={onConfirm}
+          >
+            {removing ? 'Removing…' : 'Confirm remove'}
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={removing}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+        </>
+      }
     >
-      <p className="text-foreground-alt/80 text-xs leading-relaxed">
-        Removing this SSH Host deletes its Space entry. Referenced credential
-        Secrets are kept by default unless you choose to delete them too.
-      </p>
+      <span className="block">
+        Remove this SSH Host from the Space? Its saved sign-in Secrets stay
+        unless you delete them too.
+      </span>
       {linkedSecretCount > 0 && (
-        <label className="text-foreground mt-2 flex items-center gap-2 text-xs">
+        <label className="mt-1 flex items-center gap-2 pointer-coarse:min-h-11">
           <input
             type="checkbox"
             checked={deleteSecrets}
+            disabled={removing}
             onChange={(e) => onDeleteSecretsChange(e.target.checked)}
           />
-          Also delete {linkedSecretCount} linked credential Secret
+          Also delete its {linkedSecretCount} saved Secret
           {linkedSecretCount === 1 ? '' : 's'}
         </label>
       )}
-      <div className="mt-3 flex items-center gap-2">
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={removing}
-          onClick={onConfirm}
-        >
-          {removing ? 'Removing…' : 'Confirm remove'}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={removing}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-      </div>
-    </InfoCard>
+    </DeviceNotice>
   )
 }
 
@@ -412,27 +441,26 @@ function SshHostPromoteCard({
   return (
     <InfoCard
       icon={<LuArrowUpRight className="text-foreground-alt/60 size-3.5" />}
-      title="Promote to Managed Device"
+      title="Make it a managed Device"
     >
       {!canPromote ? (
         <div className="text-foreground-alt/70 text-xs leading-relaxed">
           {!hasPins
-            ? 'Connect once and verify the SSH host key before promoting this host to a managed Device.'
+            ? "Connect once and confirm the host's identity before making it a managed Device."
             : NO_SSH_ROUTE_REASON}
         </div>
       ) : (
         <div className="space-y-2">
           <p className="text-foreground-alt/80 text-xs leading-relaxed">
-            Host key is pinned. Preview the exact command that will run over SSH
-            to start SpaceLink enrollment. This SSH Host stays linked as an
-            optional fallback.
+            This command runs on the host over SSH and sets it up as a managed
+            Device. The SSH Host stays here as a fallback.
           </p>
           <pre className="border-foreground/8 bg-background/40 text-foreground text-metadata overflow-x-auto rounded border p-2 font-mono">
             {promotionCommand}
           </pre>
           <Button variant="outline" size="sm" onClick={onRunPromotion}>
-            <LuArrowUpRight className="size-3.5" />
-            Run promotion in Terminal
+            <LuTerminal className="size-3.5" />
+            Run setup in Terminal
           </Button>
         </div>
       )}
@@ -444,7 +472,10 @@ function HostMeta({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
       <div className="text-foreground-alt/60 text-xs">{label}</div>
-      <div className="text-foreground mt-0.5 truncate text-xs font-medium">
+      <div
+        className="text-foreground mt-0.5 truncate text-xs font-medium"
+        title={value}
+      >
         {value}
       </div>
     </div>
@@ -467,24 +498,13 @@ function CanonicalStatusIcon({
 }: {
   state: CanonicalSshConnectionStatus['state']
 }) {
-  const Icon =
-    state === 'ready'
-      ? LuCircleCheck
-      : state === 'failed'
-        ? LuCircleX
-        : LuCircleAlert
-  return (
-    <Icon
-      className={cn(
-        'size-3.5',
-        state === 'ready'
-          ? 'text-success'
-          : state === 'failed'
-            ? 'text-destructive'
-            : 'text-warning',
-      )}
-    />
-  )
+  if (state === 'ready') {
+    return <LuCircleCheck aria-hidden className="text-success size-3.5" />
+  }
+  if (state === 'failed') {
+    return <LuCircleX aria-hidden className="text-destructive size-3.5" />
+  }
+  return <LuCircleAlert aria-hidden className="text-warning size-3.5" />
 }
 
 function CredentialRows({ refs }: { refs?: SshHostCredentialRefs }) {
@@ -494,16 +514,12 @@ function CredentialRows({ refs }: { refs?: SshHostCredentialRefs }) {
       <div className="text-foreground text-sm font-medium">{summary}</div>
       <details className="text-xs">
         <summary className="text-foreground-alt/70 cursor-pointer [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:py-3.5">
-          Technical credential details
+          Details
         </summary>
-        <div className="text-foreground-alt/60 mt-2 space-y-1 font-mono text-xs">
-          <div>
-            Private key: {refs?.privateKeySecretObjectKey || 'not linked'}
-          </div>
-          <div>Password: {refs?.passwordSecretObjectKey || 'not linked'}</div>
-          <div>
-            Passphrase: {refs?.passphraseSecretObjectKey || 'not linked'}
-          </div>
+        <div className="text-foreground-alt/60 mt-2 space-y-1 font-mono text-xs break-all">
+          <div>Private key: {refs?.privateKeySecretObjectKey || 'none'}</div>
+          <div>Password: {refs?.passwordSecretObjectKey || 'none'}</div>
+          <div>Passphrase: {refs?.passphraseSecretObjectKey || 'none'}</div>
         </div>
       </details>
     </div>
@@ -511,19 +527,19 @@ function CredentialRows({ refs }: { refs?: SshHostCredentialRefs }) {
 }
 
 function credentialSummary(refs?: SshHostCredentialRefs): string {
-  if (refs?.privateKeySecretObjectKey) return 'Private key linked'
-  if (refs?.passwordSecretObjectKey) return 'Password linked'
-  return 'No credential linked'
+  if (refs?.privateKeySecretObjectKey) return 'Saved private key'
+  if (refs?.passwordSecretObjectKey) return 'Saved password'
+  return 'Nothing saved'
 }
 
 function TrustPinRow({ pin }: { pin: SshHostKeyPin }) {
   return (
     <div className="sm:grid-cols-form grid gap-1 py-2 first:pt-0 last:pb-0">
       <div className="text-foreground-alt/70 text-xs">
-        {pin.algorithm || 'unknown'}
+        {pin.algorithm || 'Key'}
       </div>
       <div className="text-foreground min-w-0 font-mono text-xs break-all">
-        {pin.sha256Fingerprint || pin.publicKey || 'unfingerprinted'}
+        {pin.sha256Fingerprint || pin.publicKey || 'No fingerprint recorded'}
       </div>
     </div>
   )
@@ -531,7 +547,7 @@ function TrustPinRow({ pin }: { pin: SshHostKeyPin }) {
 
 function formatEndpoint(state: SshHost): string {
   const endpoint = state.endpoint
-  if (!endpoint?.host) return 'Unknown endpoint'
+  if (!endpoint?.host) return 'No address set'
   return `${endpoint.host}:${endpoint.port || 22}`
 }
 

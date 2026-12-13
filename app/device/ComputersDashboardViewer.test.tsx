@@ -123,8 +123,11 @@ describe('ComputersDashboardViewer', () => {
     )
 
     expect(screen.getByText('Computers')).toBeTruthy()
-    expect(await screen.findByText('devices/build-host')).toBeTruthy()
-    expect(screen.getByText('hosts/prod')).toBeTruthy()
+    // Rows name their kind, and keep the raw object key on the row's title.
+    expect(await screen.findByTitle('devices/build-host')).toBeTruthy()
+    expect(screen.getByTitle('hosts/prod')).toBeTruthy()
+    expect(screen.queryByText('devices/build-host')).toBeNull()
+    expect(screen.getAllByText(/^SSH Host/).length).toBeGreaterThan(0)
     expect(screen.getAllByText('1')).toHaveLength(2)
   })
 
@@ -145,7 +148,7 @@ describe('ComputersDashboardViewer', () => {
     expect(screen.getByRole('alert').textContent).toContain(
       'Could not read the computers: world closed',
     )
-    expect(screen.queryByText('SSH hosts')).toBeNull()
+    expect(screen.queryByText('SSH Hosts')).toBeNull()
     expect(screen.queryByText('No computers added')).toBeNull()
     expect(screen.queryByRole('button', { name: /add device/i })).toBeNull()
   })
@@ -220,6 +223,33 @@ describe('ComputersDashboardViewer', () => {
     )
   })
 
+  it('says Add Device could not open in a notice under the bar until dismissed', async () => {
+    h.objects = []
+    h.applyWorldOp.mockRejectedValueOnce(new Error('writer busy'))
+    render(
+      <ComputersDashboardViewer
+        objectInfo={{}}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    expect(await screen.findByText('No computers added')).toBeTruthy()
+    fireEvent.click(getHeaderAddDeviceButton())
+
+    const notice = await screen.findByTestId('computers-opening-error')
+    expect(notice.getAttribute('role')).toBe('alert')
+    expect(notice.textContent).toContain(
+      'Could not open Add Device. Try again.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByTestId('computers-opening-error')).toBeNull()
+  })
+
   it('opens the Device row so DeviceViewer owns terminal capability actions', async () => {
     render(
       <ComputersDashboardViewer
@@ -233,9 +263,7 @@ describe('ComputersDashboardViewer', () => {
       />,
     )
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: /devices\/build-host/i }),
-    )
+    fireEvent.click(await screen.findByTitle('devices/build-host'))
 
     expect(h.navigateToObjects).toHaveBeenCalledWith(['devices/build-host'])
   })

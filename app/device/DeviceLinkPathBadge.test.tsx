@@ -19,7 +19,7 @@ describe('DeviceLinkPathBadge', () => {
     cleanup()
   })
 
-  it('follows a Device from Offline through LAN and Direct nearby to Cloud', () => {
+  it('follows a Device from Offline through Local network and Direct nearby to Cloud', () => {
     // Offline: no live link, changes stay queued locally.
     const { container, rerender } = render(
       <DeviceLinkPathBadge linkPath={DeviceLinkPathClass.OFFLINE} />,
@@ -27,9 +27,9 @@ describe('DeviceLinkPathBadge', () => {
     expect(screen.getByText('Offline')).toBeDefined()
     expect(badgeTone(container)).toBe('idle')
 
-    // LAN: the Device joins over shared Wi-Fi.
+    // Local network: the Device joins over shared Wi-Fi.
     rerender(<DeviceLinkPathBadge linkPath={DeviceLinkPathClass.LAN} />)
-    expect(screen.getByText('LAN')).toBeDefined()
+    expect(screen.getByText('Local network')).toBeDefined()
     expect(badgeTone(container)).toBe('lan')
 
     // Direct nearby: in radio range, the direct link wins.

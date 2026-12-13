@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { LuFolderOpen } from 'react-icons/lu'
+import { LuBlocks, LuFolderOpen } from 'react-icons/lu'
 
 import {
   type DeviceCapability,
@@ -74,16 +74,18 @@ export function DeviceCapabilityTable({
     [onOpenCapability],
   )
 
-  // The section row takes the table header's 14px inset, so its label
-  // starts on the same edge as the Capability header below it.
+  // The section heading takes the table header's 14px inset, so its label
+  // starts on the same edge as the Capability header below it, and draws as
+  // the sandbox viewer's section headings: an icon, then the label.
   return (
     <>
-      <div className="h-viewer-row text-foreground-alt flex shrink-0 items-center gap-2 px-3.5 text-xs font-medium select-none">
+      <h3 className="h-viewer-row text-foreground flex shrink-0 items-center gap-1.5 px-3.5 text-xs font-medium select-none [&_svg]:size-3.5 [&_svg]:shrink-0">
+        <LuBlocks aria-hidden className="text-foreground-alt" />
         Capabilities
-        <span className="text-foreground-alt/70 font-normal">
+        <span className="text-foreground-alt/70 font-normal tabular-nums">
           {capabilities.length}
         </span>
-      </div>
+      </h3>
       <Table
         rows={rows}
         columns={columns}
@@ -91,7 +93,11 @@ export function DeviceCapabilityTable({
         onOpen={handleOpen}
         label="Capabilities"
         className="min-h-0 max-w-120 flex-1"
-        placeholder={<span className="text-xs">No capabilities declared</span>}
+        placeholder={
+          <span className="text-xs">
+            This Device has not offered any capabilities yet.
+          </span>
+        }
       />
     </>
   )
@@ -137,22 +143,25 @@ function browseColumns(
   ]
 }
 
-// formatCapabilityState formats a capability state as the table shows it.
+// formatCapabilityState names a capability state in the owner's words: an
+// offered capability is not yet usable, Off is the Device's own setting,
+// Blocked by Space is this Space's access, and Failed carries its reason in
+// the Detail column.
 function formatCapabilityState(state?: DeviceCapabilityState): string {
   switch (state) {
     case DeviceCapabilityState.DECLARED:
-      return 'Declared'
+      return 'Offered'
     case DeviceCapabilityState.DISABLED:
-      return 'Disabled'
+      return 'Off'
     case DeviceCapabilityState.GRANT_BLOCKED:
-      return 'Grant blocked'
+      return 'Blocked by Space'
     case DeviceCapabilityState.AVAILABLE:
       return 'Available'
     case DeviceCapabilityState.ACTIVE:
-      return 'Active'
+      return 'In use'
     case DeviceCapabilityState.REJECTED:
-      return 'Rejected'
+      return 'Failed'
     default:
-      return 'Unknown'
+      return 'Not reported'
   }
 }

@@ -204,8 +204,12 @@ describe('DeviceViewer', () => {
 
     expect(screen.getByText('Build Host')).toBeTruthy()
     expect(screen.getByText('Offline')).toBeTruthy()
-    expect(screen.getAllByText('Ready')).toHaveLength(2)
+    expect(screen.getByText('Set up')).toBeTruthy()
+    expect(screen.getByText('Update ready')).toBeTruthy()
+    expect(screen.getByText('Last report')).toBeTruthy()
     expect(screen.getByText('network limited')).toBeTruthy()
+    // The bar names the platform in plain words rather than raw ids.
+    expect(screen.getAllByText('Linux · arm64').length).toBeGreaterThan(0)
     expect(screen.getByTitle('12D3KooWDevice').textContent).toBe(
       '12D3KooWDevice',
     )
@@ -213,11 +217,12 @@ describe('DeviceViewer', () => {
     expect(screen.getByText('Files')).toBeTruthy()
     expect(screen.getByText('Available')).toBeTruthy()
     expect(screen.getByText('Terminal')).toBeTruthy()
-    expect(screen.getByText('Disabled')).toBeTruthy()
+    expect(screen.getByText('Off')).toBeTruthy()
     expect(screen.getByText('blocked by Space grant')).toBeTruthy()
-    expect(screen.getByText('Grant blocked')).toBeTruthy()
+    expect(screen.getByText('Blocked by Space')).toBeTruthy()
     expect(screen.getByText('Shell Session')).toBeTruthy()
-    expect(screen.getByText('Active')).toBeTruthy()
+    expect(screen.getByText('In use')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /Capabilities/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /open terminal/i })).toBeTruthy()
   })
 
@@ -231,7 +236,7 @@ describe('DeviceViewer', () => {
     availability = DeviceAvailabilityState.ONLINE
     linkPathClass = DeviceLinkPathClass.DIRECT_NEARBY
     const { refresh } = renderDevice()
-    expect(screen.getByText('Link')).toBeTruthy()
+    expect(screen.getByText('Connected via')).toBeTruthy()
     expect(screen.getByText('Direct nearby')).toBeTruthy()
 
     // Leaving range while online falls back to the cloud path.
@@ -240,10 +245,10 @@ describe('DeviceViewer', () => {
     expect(screen.getByText('Cloud')).toBeTruthy()
     expect(screen.queryByText('Direct nearby')).toBeNull()
 
-    // An unknown path hides the Link fact instead of guessing.
+    // An unknown path hides the Connected via fact instead of guessing.
     linkPathClass = DeviceLinkPathClass.UNKNOWN
     refresh()
-    expect(screen.queryByText('Link')).toBeNull()
+    expect(screen.queryByText('Connected via')).toBeNull()
   })
 
   it('opens the selected checkout root and waits for its Device while offline', () => {
@@ -539,6 +544,9 @@ describe('DeviceViewer', () => {
     renderDevice()
 
     fireEvent.click(screen.getByRole('button', { name: /^retire$/i }))
+    expect(screen.getByTestId('device-retire-confirm').textContent).toContain(
+      'can no longer reach this Space',
+    )
     fireEvent.click(screen.getByRole('button', { name: /confirm retire/i }))
 
     await waitFor(() =>
@@ -561,7 +569,7 @@ describe('DeviceViewer', () => {
     expect(op.objectKey).toBe('devices/build-host')
   })
 
-  it('hides capability actions on a revoked Device and purges on confirmation', async () => {
+  it('hides capability actions on a retired Device and removes it on confirmation', async () => {
     currentState = {
       peerId: '12D3KooWDevice',
       label: 'Build Host',
@@ -581,15 +589,49 @@ describe('DeviceViewer', () => {
     expect(
       screen
         .getAllByRole('status')
-        .some((el) => /revoked/i.test(el.textContent ?? '')),
+        .some((el) => /This Device is retired/.test(el.textContent ?? '')),
     ).toBe(true)
+    expect(screen.getByText('Retired')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /^purge$/i }))
-    fireEvent.click(screen.getByRole('button', { name: /confirm purge/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^remove$/i }))
+    expect(screen.getByTestId('device-remove-confirm').textContent).toContain(
+      'cannot be undone',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /confirm remove/i }))
 
     await waitFor(() =>
       expect(h.deleteObject).toHaveBeenCalledWith('devices/build-host'),
     )
+  })
+
+  it("leads the Device's reported error with plain words", () => {
+    currentState = {
+      peerId: '12D3KooWDevice',
+      label: 'Build Host',
+      setupState: DeviceSetupState.DEVICE_SESSION_READY,
+      lastStatus: { error: 'disk full' },
+      capabilities: [],
+    }
+    renderDevice()
+
+    const notice = screen.getByTestId('device-status-error')
+    expect(notice.getAttribute('role')).toBe('alert')
+    expect(notice.textContent).toBe('This Device reported a problem: disk full')
+  })
+
+  it('names an unreported Device in plain placeholders', () => {
+    currentState = { label: 'Bare', capabilities: [] }
+    availability = DeviceAvailabilityState.UNKNOWN
+    renderDevice()
+
+    expect(screen.getAllByText('Not reported').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Not known yet')).toHaveLength(2)
+    expect(screen.getAllByText('Nothing reported yet').length).toBeGreaterThan(
+      0,
+    )
+    expect(
+      screen.getByText('This Device has not offered any capabilities yet.'),
+    ).toBeTruthy()
   })
 
   it('offers Retry when the stream ends without a device', () => {

@@ -43,8 +43,10 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
+import { DeviceNotice } from './DeviceNotice.js'
 import { isBrowsableCheckoutRoot } from './checkout-root.js'
 import { describeDeviceLinkPath } from './device-link-path.js'
+import { formatDevicePlatform } from './device-platform.js'
 import { buildCreateFrameOpData, getFrameAction } from './frame-action.js'
 import {
   buildCreateTerminalOpData,
@@ -132,9 +134,7 @@ export function DeviceViewer({
       )
       navigateToObjects([terminalOp.objectKey])
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to open terminal',
-      )
+      toast.error(failureMessage('Could not open the Terminal', err))
     }
   }
 
@@ -152,9 +152,9 @@ export function DeviceViewer({
       await spaceWorld.applyWorldOp(frameOp.typename, frameOp.opData, '')
       navigateToObjects([frameOp.objectKey])
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to open the viewer',
-      )
+      const action = getFrameAction(capability)
+      const name = capability.label || action?.label || 'viewer'
+      toast.error(failureMessage(`Could not open ${name}`, err))
     }
   }
 
@@ -172,9 +172,7 @@ export function DeviceViewer({
   }
 
   // List the device's facts in the side column and the Details popover.
-  const platform = [state?.platform?.os, state?.platform?.arch]
-    .filter(Boolean)
-    .join(', ')
+  const platform = formatDevicePlatform(state?.platform)
   const updateFailed = state?.updateState === DeviceUpdateState.FAILED
   const statusError = state?.lastStatus?.error
   const facts = state ? (
@@ -219,7 +217,7 @@ export function DeviceViewer({
   })
 
   return (
-    <div className="bg-background-primary flex h-full w-full flex-col">
+    <div className="bg-background-primary flex h-full w-full min-w-0 flex-col overflow-hidden">
       <ViewerBar
         icon={<LuServer />}
         title={state?.label || 'Device'}
@@ -308,7 +306,7 @@ function buildDeviceViewerActions({
       ? [
           {
             id: 'purge',
-            label: 'Purge',
+            label: 'Remove',
             icon: <LuTrash2 />,
             onClick: onTogglePurge,
           },
@@ -369,7 +367,7 @@ function useDeviceLifecycle({
       toast.success('Device retired')
       setConfirmRetire(false)
     } catch {
-      toast.error('Device could not be retired. Try again.')
+      toast.error('Could not retire the Device. Try again.')
     } finally {
       setRetiring(false)
     }
@@ -380,10 +378,10 @@ function useDeviceLifecycle({
     setPurging(true)
     try {
       await spaceWorld.deleteObject(deviceObjectKey)
-      toast.success('Revoked Device purged')
+      toast.success('Retired Device removed')
       setConfirmPurge(false)
     } catch {
-      toast.error('Revoked Device could not be purged. Try again.')
+      toast.error('Could not remove the retired Device. Try again.')
     } finally {
       setPurging(false)
     }
@@ -401,19 +399,31 @@ function useDeviceLifecycle({
   }
 }
 
+// failureMessage names a failed press, then the error's own words when it
+// carries any.
+function failureMessage(failure: string, err: unknown): string {
+  const reason = err instanceof Error ? err.message.trim() : ''
+  return reason ? `${failure}: ${reason}` : `${failure}. Try again.`
+}
+
+// DeviceStatusErrorBanner shows the error the Device last reported, in its
+// own words after a plain lead.
 function DeviceStatusErrorBanner({ error }: { error?: string }) {
   if (!error) return null
   return (
-    <div
+    <DeviceNotice
+      testId="device-status-error"
       role="alert"
-      className="border-foreground/8 text-destructive viewer-inset-x flex shrink-0 items-center gap-2 border-b py-1 text-xs [&_svg]:size-3.5"
+      tone="alert"
+      icon={<LuTriangleAlert />}
     >
-      <LuTriangleAlert aria-hidden className="shrink-0" />
-      <span className="min-w-0">{error}</span>
-    </div>
+      {`This Device reported a problem: ${error}`}
+    </DeviceNotice>
   )
 }
 
+// DeviceLifecycleBanner asks before Retire, and once the Device is retired
+// says so and asks before Remove deletes its record.
 function DeviceLifecycleBanner({
   isRevoked,
   confirmRetire,
@@ -438,75 +448,88 @@ function DeviceLifecycleBanner({
   if (!isRevoked) {
     if (!confirmRetire) return null
     return (
-      <div className="border-foreground/8 bg-background-card/30 viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-2 text-xs">
-        <span className="text-foreground-alt">
-          Retire this Device? Its session and Space access will be revoked while
-          its history remains readable.
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={retiring}
-            onClick={onConfirmRetire}
-          >
-            {retiring ? 'Retiring…' : 'Confirm retire'}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={retiring}
-            onClick={onCancelRetire}
-          >
-            Cancel
-          </Button>
-        </div>
-      </div>
+      <DeviceNotice
+        testId="device-retire-confirm"
+        tone="alert"
+        icon={<LuShieldOff />}
+        actions={
+          <ConfirmPresses
+            confirm={retiring ? 'Retiring…' : 'Confirm retire'}
+            busy={retiring}
+            onConfirm={onConfirmRetire}
+            onCancel={onCancelRetire}
+          />
+        }
+      >
+        Retire this Device? It is signed out and can no longer reach this Space.
+        Its history stays readable.
+      </DeviceNotice>
     )
   }
   return (
     <>
-      <div
+      <DeviceNotice
+        testId="device-revoked-notice"
         role="status"
-        className="border-foreground/8 bg-background-card/30 text-foreground-alt viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-1.5 text-xs"
+        icon={<LuShieldOff />}
       >
-        <span className="flex items-center gap-2">
-          <LuShieldOff aria-hidden className="shrink-0" />
-          This Device is revoked. Its access is removed and its history stays
-          readable.
-        </span>
-      </div>
+        This Device is retired. It can no longer reach this Space, and its
+        history stays readable.
+      </DeviceNotice>
       {confirmPurge ? (
-        <div className="border-foreground/8 bg-background-card/30 viewer-inset-x flex shrink-0 items-center justify-between gap-2 border-b py-2 text-xs">
-          <span className="text-foreground-alt">
-            Delete this revoked Device record from the Space?
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={purging}
-              onClick={onConfirmPurge}
-            >
-              {purging ? 'Purging…' : 'Confirm purge'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={purging}
-              onClick={onCancelPurge}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
+        <DeviceNotice
+          testId="device-remove-confirm"
+          tone="alert"
+          icon={<LuTrash2 />}
+          actions={
+            <ConfirmPresses
+              confirm={purging ? 'Removing…' : 'Confirm remove'}
+              busy={purging}
+              onConfirm={onConfirmPurge}
+              onCancel={onCancelPurge}
+            />
+          }
+        >
+          Remove this retired Device from the Space? This cannot be undone.
+        </DeviceNotice>
       ) : null}
     </>
   )
 }
 
+// ConfirmPresses are a confirmation notice's destructive press and Cancel,
+// both held while the change runs.
+function ConfirmPresses({
+  confirm,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  confirm: string
+  busy: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <>
+      <Button
+        variant="destructive"
+        size="xs"
+        disabled={busy}
+        onClick={onConfirm}
+      >
+        {confirm}
+      </Button>
+      <Button variant="outline" size="xs" disabled={busy} onClick={onCancel}>
+        Cancel
+      </Button>
+    </>
+  )
+}
+
 // DeviceFacts lists a device's facts as FactRows, for the side column and
-// the Details popover. A missing value shows as a text placeholder.
+// the Details popover: plain states first, then the raw Peer ID to copy. A
+// missing value shows as a text placeholder.
 function DeviceFacts({
   device,
   liveness,
@@ -522,13 +545,18 @@ function DeviceFacts({
   return (
     <>
       <FactRow
-        label="Liveness"
+        label="Connection"
         value={formatLiveness(liveness)}
         kind="text"
         control={null}
       />
       {link ? (
-        <FactRow label="Link" value={link.label} kind="text" control={null} />
+        <FactRow
+          label="Connected via"
+          value={link.label}
+          kind="text"
+          control={null}
+        />
       ) : null}
       <FactRow
         label="Setup"
@@ -537,19 +565,14 @@ function DeviceFacts({
         control={null}
       />
       <FactRow
-        label="Update"
+        label="Updates"
         value={formatUpdateState(device.updateState)}
         kind="text"
         control={null}
       />
-      {device.peerId ? (
-        <FactRow label="Peer ID" value={device.peerId} />
-      ) : (
-        <FactRow label="Peer ID" value="Unknown" kind="text" control={null} />
-      )}
       <FactRow
         label="Platform"
-        value={platform || 'Unknown'}
+        value={platform || 'Not reported'}
         kind="text"
         control={null}
       />
@@ -557,51 +580,64 @@ function DeviceFacts({
         <FactRow label="Version" value={device.daemonVersion} kind="text" />
       ) : null}
       <FactRow
-        label="Status"
-        value={device.lastStatus?.message || 'No status reported'}
+        label="Last report"
+        value={device.lastStatus?.message || 'Nothing reported yet'}
         kind="text"
         control={null}
       />
+      {device.peerId ? (
+        <FactRow label="Peer ID" value={device.peerId} />
+      ) : (
+        <FactRow
+          label="Peer ID"
+          value="Not known yet"
+          kind="text"
+          control={null}
+        />
+      )}
     </>
   )
 }
 
+// formatSetupState names a Device's setup state in the owner's words.
 function formatSetupState(state?: DeviceSetupState): string {
   switch (state) {
     case DeviceSetupState.WAITING_FOR_COMPLETION:
-      return 'Waiting'
+      return 'Waiting for approval'
     case DeviceSetupState.COMPLETION_IMPORTED:
-      return 'Imported'
+      return 'Finishing setup'
     case DeviceSetupState.DEVICE_SESSION_READY:
-      return 'Ready'
+      return 'Set up'
     case DeviceSetupState.FAILED:
-      return 'Failed'
+      return 'Setup failed'
     case DeviceSetupState.REVOKED:
-      return 'Revoked'
+      return 'Retired'
     default:
-      return 'Unknown'
+      return 'Not reported'
   }
 }
 
+// formatUpdateState names a Device's update state in the owner's words.
 function formatUpdateState(state?: DeviceUpdateState): string {
   switch (state) {
     case DeviceUpdateState.IDLE:
-      return 'Idle'
+      return 'No update pending'
     case DeviceUpdateState.READY:
-      return 'Ready'
+      return 'Update ready'
     case DeviceUpdateState.STAGING:
-      return 'Staging'
+      return 'Preparing update'
     case DeviceUpdateState.APPLYING:
-      return 'Applying'
+      return 'Installing update'
     case DeviceUpdateState.UPDATED:
       return 'Updated'
     case DeviceUpdateState.FAILED:
-      return 'Failed'
+      return 'Update failed'
     default:
-      return 'Unknown'
+      return 'Not reported'
   }
 }
 
+// formatLiveness names whether this Session reaches the Device right now.
 function formatLiveness(state?: DeviceAvailabilityState): string {
   switch (state) {
     case DeviceAvailabilityState.ONLINE:
@@ -609,6 +645,6 @@ function formatLiveness(state?: DeviceAvailabilityState): string {
     case DeviceAvailabilityState.OFFLINE:
       return 'Offline'
     default:
-      return 'Unknown'
+      return 'Not known yet'
   }
 }

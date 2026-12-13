@@ -32,7 +32,7 @@ export function describeDeviceLinkPath(
       }
     case DeviceLinkPathClass.LAN:
       return {
-        label: 'LAN',
+        label: 'Local network',
         detail: 'Linked directly over the shared local network.',
         tone: 'lan',
       }
