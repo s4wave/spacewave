@@ -96,6 +96,11 @@ import {
   DocumentationTypeID,
 } from './proto/docs_typeid.pb.js'
 import { notebookViews } from './saved-views.js'
+import {
+  NotesBlogWizardTypeID,
+  NotesDocsWizardTypeID,
+  NotesNotebookWizardTypeID,
+} from './notes-wizard-types.js'
 
 type SavedViewOperations = ReturnType<
   typeof createAppPluginOperations<typeof notebookViews.schema>
@@ -708,7 +713,7 @@ export function startNotesBackend(
           defaultNamePattern: 'Notebook',
           keyPrefix: 'notebook/',
           persistent: true,
-          wizardTypeId: 'wizard/notes/notebook',
+          wizardTypeId: NotesNotebookWizardTypeID,
         },
       },
       signal,
@@ -727,7 +732,7 @@ export function startNotesBackend(
           defaultNamePattern: 'Documentation',
           keyPrefix: 'docs/',
           persistent: true,
-          wizardTypeId: 'wizard/notes/docs',
+          wizardTypeId: NotesDocsWizardTypeID,
         },
       },
       signal,
@@ -746,7 +751,7 @@ export function startNotesBackend(
           defaultNamePattern: 'Blog',
           keyPrefix: 'blog/',
           persistent: true,
-          wizardTypeId: 'wizard/notes/blog',
+          wizardTypeId: NotesBlogWizardTypeID,
         },
       },
       signal,
@@ -812,7 +817,7 @@ export function startNotesBackend(
     const notebookWizardViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'wizard/notes/notebook',
+          typeId: NotesNotebookWizardTypeID,
           viewerName: 'Notebook Wizard',
           componentId: 'notes.notebook-wizard.viewer',
           scriptPath: notesWizardViewerScript,
@@ -830,7 +835,7 @@ export function startNotesBackend(
     const docsWizardViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'wizard/notes/docs',
+          typeId: NotesDocsWizardTypeID,
           viewerName: 'Documentation Wizard',
           componentId: 'notes.docs-wizard.viewer',
           scriptPath: notesWizardViewerScript,
@@ -845,7 +850,7 @@ export function startNotesBackend(
     const blogWizardViewer = await vrSvc.RegisterViewer(
       {
         registration: {
-          typeId: 'wizard/notes/blog',
+          typeId: NotesBlogWizardTypeID,
           viewerName: 'Blog Wizard',
           componentId: 'notes.blog-wizard.viewer',
           scriptPath: notesWizardViewerScript,

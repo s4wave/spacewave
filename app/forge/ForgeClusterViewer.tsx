@@ -48,6 +48,7 @@ import { useForgeClusterSnapshot } from './useForgeClusterSnapshot.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { ClusterTypeID } from '../../forge/cluster/cluster_typeid.pb.js'
+import { ForgeJobWizardTypeID } from '../wizard/wizard-types.js'
 
 // jobStateLabels words a Job's state for its badge. StateBadge takes its
 // tone from these words, so Complete and Retrying keep those stems.
@@ -146,7 +147,7 @@ export function ForgeClusterViewer({
       })
       const opData = CreateWizardObjectOp.toBinary({
         objectKey: wizardKey,
-        wizardTypeId: 'wizard/forge/job',
+        wizardTypeId: ForgeJobWizardTypeID,
         targetTypeId: 'forge/job',
         targetKeyPrefix: 'forge/job/',
         name: 'Job',

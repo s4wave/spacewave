@@ -18,13 +18,13 @@ type DisplayNameEditEvent =
   | { type: 'watched'; current: string }
 
 // normalizeDisplayName collapses whitespace as SetDisplayName stores it.
-export function normalizeDisplayName(name: string): string {
+function normalizeDisplayName(name: string): string {
   return name.trim().split(/\s+/).filter(Boolean).join(' ')
 }
 
 // displayNameEditReducer applies one event. A save stays pending until the
 // watched name shows the written value.
-export function displayNameEditReducer(
+function displayNameEditReducer(
   state: DisplayNameEditState,
   event: DisplayNameEditEvent,
 ): DisplayNameEditState {

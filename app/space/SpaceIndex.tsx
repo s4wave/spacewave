@@ -14,8 +14,6 @@ import { ObjectBrowser } from './browser/ObjectBrowser.js'
 import { resolveSpaceIndex } from './resolve-space-index.js'
 import { applySpaceIndexPath } from './space-settings.js'
 
-export type { SpaceIndexResolution } from './resolve-space-index.js'
-
 // SpaceIndex handles the root route of a space.
 export function SpaceIndex() {
   const { spaceState, spaceWorld, spaceWorldResource, navigateToSubPath } =

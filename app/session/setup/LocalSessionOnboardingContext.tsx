@@ -6,10 +6,7 @@ import {
   useSessionOnboardingState,
 } from './local-session-onboarding-context.js'
 
-export type {
-  LocalSessionOnboardingContextValue,
-  LocalSessionOnboardingUpdate,
-} from './local-session-onboarding-context.js'
+export type { LocalSessionOnboardingContextValue } from './local-session-onboarding-context.js'
 
 export function LocalSessionOnboardingProvider({
   metadata,

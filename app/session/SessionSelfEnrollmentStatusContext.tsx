@@ -12,10 +12,7 @@ import {
   buildSessionSelfEnrollmentStatusView,
 } from './session-self-enrollment-status-context.js'
 
-export type {
-  SessionSelfEnrollmentStatusView,
-  SessionSelfEnrollmentVisualState,
-} from './session-self-enrollment-status-context.js'
+export type { SessionSelfEnrollmentStatusView } from './session-self-enrollment-status-context.js'
 
 // SessionSelfEnrollmentStatusProvider owns the session self-enrollment watch.
 export function SessionSelfEnrollmentStatusProvider({

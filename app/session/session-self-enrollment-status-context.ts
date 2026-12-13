@@ -6,7 +6,7 @@ import type {
   WatchSharedObjectSelfEnrollmentStateResponse,
 } from '@s4wave/sdk/session/shared-object-self-enrollment.pb.js'
 
-export type SessionSelfEnrollmentVisualState =
+type SessionSelfEnrollmentVisualState =
   | 'loading'
   | 'ready'
   | 'pending'

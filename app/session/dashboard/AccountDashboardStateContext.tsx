@@ -6,8 +6,6 @@ import type { Account } from '@s4wave/sdk/account/account.js'
 
 import { AccountDashboardStateContext } from './account-dashboard-state-context.js'
 
-export type { AccountDashboardState } from './account-dashboard-state-context.js'
-
 export interface AccountDashboardStateProviderProps {
   account: Resource<Account>
   children: React.ReactNode

@@ -5,6 +5,12 @@ import { getBaseObjectViewers } from '@s4wave/web/sdk/app/base-viewers.js'
 import { createViewerCatalog } from '@s4wave/web/sdk/app/viewer-catalog.js'
 import { getViewersForType } from '@s4wave/web/hooks/viewer-registry.js'
 
+import {
+  ForgeJobWizardTypeID,
+  ForgeTaskWizardTypeID,
+  GitRepoWizardTypeID,
+} from './wizard/wizard-types.js'
+
 const loadDriveViewer = () => import('@s4wave/app/unixfs/DriveViewer.js')
 const loadGitRepoViewer = () => import('@s4wave/app/git/GitRepoViewer.js')
 const loadCanvasViewer = () =>
@@ -434,7 +440,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
   },
   {
     componentID: 'spacewave.wizard.forge-job',
-    typeID: 'wizard/forge/job',
+    typeID: ForgeJobWizardTypeID,
     name: 'Job Wizard',
     category: 'Forge',
     requiresObjectState: false,
@@ -446,7 +452,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
   },
   {
     componentID: 'spacewave.wizard.forge-task',
-    typeID: 'wizard/forge/task',
+    typeID: ForgeTaskWizardTypeID,
     name: 'Task Wizard',
     category: 'Forge',
     requiresObjectState: false,
@@ -458,7 +464,7 @@ const productObjectViewers: ObjectViewerComponent[] = [
   },
   {
     componentID: 'spacewave.wizard.git-repo',
-    typeID: 'wizard/git/repo',
+    typeID: GitRepoWizardTypeID,
     name: 'Git Repo Wizard',
     category: 'Code',
     requiresObjectState: false,

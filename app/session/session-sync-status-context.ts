@@ -12,7 +12,7 @@ import {
 } from '@s4wave/sdk/session/session.pb.js'
 import { isStorageQuotaError } from '@s4wave/app/session/storage/storage-error.js'
 
-export type SessionSyncVisualState = 'loading' | 'synced' | 'active' | 'error'
+type SessionSyncVisualState = 'loading' | 'synced' | 'active' | 'error'
 
 // SessionSyncSummary is the part of the sync status that changes with the
 // sync state, not with each transfer rate sample.

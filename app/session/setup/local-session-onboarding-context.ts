@@ -26,7 +26,7 @@ import {
   type LocalSessionOnboardingState,
 } from './local-session-onboarding-state.js'
 
-export type LocalSessionOnboardingUpdate =
+type LocalSessionOnboardingUpdate =
   | LocalSessionOnboardingState
   | ((prev: LocalSessionOnboardingState) => LocalSessionOnboardingState)
 

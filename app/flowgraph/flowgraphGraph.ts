@@ -234,8 +234,8 @@ function ensurePort(ports: GraphPort[], name: string): GraphPort {
 // EventSourceNodeTypeID and ObjectSinkNodeTypeID. They select a node's
 // behavior inside a Flowgraph and name no World object or operation, so no
 // .proto declares them and protoc-gen-es-typeid generates no constant.
-export const EVENT_SOURCE_NODE = 'flowgraph/event-source'
-export const OBJECT_SINK_NODE = 'flowgraph/object-sink'
+const EVENT_SOURCE_NODE = 'flowgraph/event-source'
+const OBJECT_SINK_NODE = 'flowgraph/object-sink'
 
 // nodeKind classifies a node by its Step and node type.
 function nodeKind(node: FlowgraphNode): GraphNodeKind {
@@ -264,7 +264,7 @@ const NODE_TYPE_LABEL: Record<string, string> = {
 // nodeTypeLabel names a standing node's type: a built-in type by its
 // label, and a plugin type by the last segment of its ID in sentence case,
 // such as "Splat trainer" for "scene/splat-trainer".
-export function nodeTypeLabel(typeId: string): string {
+function nodeTypeLabel(typeId: string): string {
   if (!typeId) return 'Standing node'
   const known = NODE_TYPE_LABEL[typeId]
   if (known) return known

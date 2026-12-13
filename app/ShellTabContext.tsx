@@ -65,7 +65,6 @@ export type {
   OpenShellTabOptions,
   ShellTabContextValue,
   ShellTabsContextValue,
-  ShellTabsState,
 } from './shell-tab-context.js'
 
 const sessionStorageBackend: StateStorage = {

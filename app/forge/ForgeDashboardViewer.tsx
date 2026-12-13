@@ -41,6 +41,7 @@ import { useForgeDashboardWork } from './useForgeDashboardActivity.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { ForgeDashboardTypeID } from '../../core/forge/dashboard/dashboard_typeid.pb.js'
+import { ForgeJobWizardTypeID } from '../wizard/wizard-types.js'
 
 // entityTypeLabels names each Forge object kind once.
 const entityTypeLabels: Record<string, string> = {
@@ -278,7 +279,7 @@ export function ForgeDashboardViewer({
         taskDefs: [],
         timestamp: new Date(),
       })
-      await openWizard('wizard/forge/job', 'forge/job', 'forge/job/', 'Job', {
+      await openWizard(ForgeJobWizardTypeID, 'forge/job', 'forge/job/', 'Job', {
         initialStep: selectedClusterKey ? 1 : 0,
         initialConfigData: configData,
       })

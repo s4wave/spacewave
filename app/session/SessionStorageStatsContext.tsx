@@ -8,8 +8,6 @@ import {
   buildSessionStorageStatsView,
 } from './session-storage-stats-context.js'
 
-export type { SessionStorageStatsView } from './session-storage-stats-context.js'
-
 // SessionStorageStatsProvider owns the session storage-stats watch for a session UI tree.
 export function SessionStorageStatsProvider({
   children,

@@ -13,8 +13,6 @@ import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 
 import { loadForgeClusterOptions } from './forge-cluster-options.js'
 
-export type { ForgeClusterOption } from './forge-cluster-options.js'
-
 let nextTaskKey = 0
 
 // newTaskKey returns a row key no other task row has used.

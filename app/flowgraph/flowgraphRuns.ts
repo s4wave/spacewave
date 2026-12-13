@@ -91,7 +91,7 @@ export function nodeRuns(run: FlowgraphRun): Map<string, NodeRun> {
 }
 
 // NODE_PHASE_LABEL names a node's phase on its card and in the inspector.
-export const NODE_PHASE_LABEL: Record<NodeRunPhase, string> = {
+const NODE_PHASE_LABEL: Record<NodeRunPhase, string> = {
   paused: 'Paused',
   running: 'Running',
   done: 'Done',
@@ -229,7 +229,7 @@ function formatWhen(d: Date): string {
 }
 
 /** formatDuration is a span in milliseconds as "820 ms", "4.1 s", "48 s" or "3 min 2 s". */
-export function formatDuration(ms: number): string {
+function formatDuration(ms: number): string {
   if (ms < 0) ms = 0
   if (ms < 1000) return `${Math.round(ms)} ms`
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`

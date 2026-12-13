@@ -8,8 +8,6 @@ import { useShellTabsIfPresent, useTabId } from '../shell-tab-context.js'
 
 import { wizardEnding, wizardEndingView } from './wizard-ending.js'
 
-export type { WizardEnding } from './wizard-ending.js'
-
 // WizardGone shows how the wizard at wizardKey ended once it is removed, such
 // as by a Finish or Cancel in another tab, or by this tab's own Finish whose
 // reply was lost before a reload. It watches the World's record of the

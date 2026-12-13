@@ -6,6 +6,9 @@
 // scripts/web-public-modules.ts, the same resolver the export-surface check
 // uses.
 
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+
 import type { KnipConfig } from 'knip'
 
 import {
@@ -18,11 +21,35 @@ const webPublicEntries = resolvePublicFiles(
   readEntrypoints(import.meta.dirname),
 ).map((file) => `web/${file}`)
 
+// goBundleEntries lists the files Go plugins bundle through //bldr:esbuild
+// and //bldr:vite directives. bldr loads them by path from the Go package, so
+// no TypeScript import reaches them. Each non-flag directive argument names a
+// file relative to the directive's Go package directory.
+function goBundleEntries(root: string, dirs: string[]): string[] {
+  const entries: string[] = []
+  for (const dir of dirs) {
+    const files = readdirSync(join(root, dir), { recursive: true })
+    for (const file of files) {
+      const rel = join(dir, String(file))
+      if (!rel.endsWith('.go') || rel.includes('/testdata/')) continue
+      const src = readFileSync(join(root, rel), 'utf8')
+      for (const m of src.matchAll(/^\/\/bldr:(?:esbuild|vite) (.+)$/gm)) {
+        for (const arg of m[1].trim().split(/\s+/)) {
+          if (!arg.startsWith('-')) entries.push(join(dirname(rel), arg))
+        }
+      }
+    }
+  }
+  return entries.sort()
+}
+
 const config: KnipConfig = {
   entry: [
     'app/App.tsx',
     'app/prerender/startup.tsx',
     'app/prerender/entry-server.tsx',
+    // vite.ssr.config.ts builds the post-bldr prerender step from it.
+    'app/prerender/build.ts',
     'web/entry.ts',
     'plugin/code/entry.ts',
     'plugin/notes/{backend.ts,NotebookViewer.tsx,BlogViewer.tsx,DocsViewer.tsx,NotesWizardViewer.tsx}',
@@ -30,6 +57,13 @@ const config: KnipConfig = {
     'plugin/v86/{backend.ts,VmV86Viewer.tsx}',
     'plugin/scene/{backend.ts,SceneViewer.tsx}',
     'plugin/timeline/{backend.ts,TimelineViewer.tsx}',
+    ...goBundleEntries(import.meta.dirname, [
+      'app',
+      'web',
+      'core',
+      'sdk',
+      'plugin',
+    ]),
     'sdk/index.ts',
     // Published outside this repository: the carried Space app SDK
     // (scripts/gen-carried-sdk.ts), spacewave/view, and @s4wave/ui.

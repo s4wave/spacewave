@@ -5,8 +5,6 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
 import { readOnlyMessage, type CanvasViewState } from './canvas-view-state.js'
 
-export type { CanvasViewState } from './canvas-view-state.js'
-
 export interface CanvasViewProps {
   // view is the derived state to draw.
   view: CanvasViewState

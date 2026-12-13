@@ -27,7 +27,7 @@ export type MenuEvent =
 
 // menuReducer moves the menu on an event. Saving finishes by closing the
 // menu, or by failed, which keeps the step.
-export function menuReducer(state: MenuState, event: MenuEvent): MenuState {
+function menuReducer(state: MenuState, event: MenuEvent): MenuState {
   switch (event.type) {
     case 'open':
       return {

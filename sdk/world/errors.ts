@@ -160,9 +160,7 @@ export class DurabilityUnknownError extends Error {
 
 // typedError returns the typed error for a plugin's built-in code, or
 // undefined for any other code.
-export function typedError(
-  code: WorldErrorCode | undefined,
-): Error | undefined {
+function typedError(code: WorldErrorCode | undefined): Error | undefined {
   switch (code) {
     case WorldErrorCode.PLUGIN_OP_TIMEOUT:
       return new PluginOpTimeoutError()

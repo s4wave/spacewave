@@ -6,8 +6,6 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { BillingStateContext } from './billing-state-context.js'
 
-export type { BillingStateContextValue } from './billing-state-context.js'
-
 // BillingStateProvider watches a billing snapshot and exposes it via context.
 export function BillingStateProvider(props: {
   billingAccountId?: string

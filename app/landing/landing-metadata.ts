@@ -1,8 +1,3 @@
-export const changelogMetadata = {
-  title: 'Changelog - Spacewave',
-  description: 'See what is new in Spacewave.',
-}
-
 export const communityMetadata = {
   title: 'Community - Spacewave',
   description:

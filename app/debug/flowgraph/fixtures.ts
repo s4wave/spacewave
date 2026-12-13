@@ -60,7 +60,7 @@ function cable(from: string, to: string) {
  * event source feeds four Steps that extract, title, summarize and render a
  * document, and an object sink stores the HTML. Demonstration data.
  */
-export function docPipeline(): FlowgraphSnapshot {
+function docPipeline(): FlowgraphSnapshot {
   return {
     revision: 2n,
     state: {
@@ -125,7 +125,7 @@ export function docPipeline(): FlowgraphSnapshot {
 }
 
 // withTrial is docPipeline at a pending trial revision.
-export function withTrial(): FlowgraphSnapshot {
+function withTrial(): FlowgraphSnapshot {
   const s = docPipeline()
   s.revision = 3n
   s.state!.trial = {
@@ -138,7 +138,7 @@ export function withTrial(): FlowgraphSnapshot {
 }
 
 // withUnavailableSink is docPipeline after the sink's object was deleted.
-export function withUnavailableSink(): FlowgraphSnapshot {
+function withUnavailableSink(): FlowgraphSnapshot {
   const s = docPipeline()
   s.bindings!.sink = {
     objectKey: 'doc-pipeline-test-out',
@@ -150,7 +150,7 @@ export function withUnavailableSink(): FlowgraphSnapshot {
 }
 
 // emptyGraph is a new Flowgraph with no nodes.
-export function emptyGraph(): FlowgraphSnapshot {
+function emptyGraph(): FlowgraphSnapshot {
   return {
     revision: 1n,
     state: { name: 'New Flowgraph', nodes: {}, connections: {} },

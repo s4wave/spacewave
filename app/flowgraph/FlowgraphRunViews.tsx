@@ -35,7 +35,7 @@ const TONE_CLASS: Record<RunTone, string> = {
 
 // RunGlyph is a run state's glyph. Each tone has its own shape, so the state
 // reads without color.
-export function RunGlyph({
+function RunGlyph({
   tone,
   label,
   className,

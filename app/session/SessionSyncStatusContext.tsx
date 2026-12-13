@@ -11,7 +11,6 @@ import {
 export type {
   SessionSyncStatusView,
   SessionSyncSummary,
-  SessionSyncVisualState,
 } from './session-sync-status-context.js'
 
 // only when a summary field does, so summary consumers skip the rate samples.

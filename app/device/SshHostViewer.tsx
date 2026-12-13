@@ -51,8 +51,6 @@ import {
   type CanonicalSshConnectionStatus,
 } from './ssh-connection-status.js'
 
-export type { CanonicalSshConnectionStatus } from './ssh-connection-status.js'
-
 function formatSshRouteHint(route: SshRoute): string {
   if (route.kind === 'delegated') {
     return `SSH connects through ${route.deviceLabel}.`

@@ -87,6 +87,7 @@ import { QueryResultTypeID } from '@s4wave/sdk/sql/query-result/query-result_typ
 import { SchemaTypeID } from '@s4wave/sdk/sql/schema/schema_typeid.pb.js'
 import { TableViewTypeID } from '@s4wave/sdk/sql/table-view/table-view_typeid.pb.js'
 import { WorkbenchTypeID } from '@s4wave/sdk/sql/workbench/workbench_typeid.pb.js'
+import { GitRepoWizardTypeID } from '../wizard/wizard-types.js'
 
 const NOTES_PLUGIN_ID = 'spacewave-notes'
 const V86_PLUGIN_ID = 'spacewave-v86'
@@ -1564,7 +1565,7 @@ async function initGitQuickstart(
         opTypeId: CreateWizardObjectOpTypeID,
         opData: CreateWizardObjectOp.toBinary({
           objectKey: wizardKey,
-          wizardTypeId: 'wizard/git/repo',
+          wizardTypeId: GitRepoWizardTypeID,
           targetTypeId: 'git/repo',
           targetKeyPrefix: 'git/repo/',
           name: 'Repository',

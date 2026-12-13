@@ -5,12 +5,7 @@ import type { MessageStream } from 'starpc'
 
 import { SandboxResourceServiceClient } from './sandbox_srpc.pb.js'
 
-export {
-  CreateSandboxOpTypeID,
-  RecordSandboxObservationOpTypeID,
-  SandboxTypeID,
-  SetSandboxStateOpTypeID,
-} from './sandbox_typeid.pb.js'
+export { SandboxTypeID, SetSandboxStateOpTypeID } from './sandbox_typeid.pb.js'
 
 /** SandboxHandle opens on-demand interactive attachments for one Sandbox. */
 export class SandboxHandle extends Resource {

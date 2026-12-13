@@ -28,10 +28,7 @@ import {
   type LightboxSource,
 } from './gallery-preview-items.js'
 
-export type {
-  GalleryPreviewItem,
-  LightboxSource,
-} from './gallery-preview-items.js'
+export type { LightboxSource } from './gallery-preview-items.js'
 import {
   type UnixFSGalleryCandidate,
   type UnixFSGalleryDiscoveryState,

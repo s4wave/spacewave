@@ -1,6 +1,3 @@
-// WizardTypePrefix is the type ID prefix for wizard objects.
-export const WizardTypePrefix = 'wizard/'
-
 // ForgeJobWizardTypeID is the wizard type ID for creating a Forge Job.
 export const ForgeJobWizardTypeID = 'wizard/forge/job'
 

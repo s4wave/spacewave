@@ -45,7 +45,7 @@ import {
   type CheckoutState,
 } from './checkout-reducer.js'
 
-export type { CheckoutAction, CheckoutState } from './checkout-reducer.js'
+export type { CheckoutState } from './checkout-reducer.js'
 
 const CLOUD_FEATURES = [
   { icon: LuGlobe, text: 'Cloud sync and backup' },

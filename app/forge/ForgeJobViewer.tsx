@@ -42,6 +42,7 @@ import { useForgeTaskDependencyGraph } from './useForgeTaskDependencyGraph.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { JobTypeID } from '../../forge/job/job_typeid.pb.js'
+import { ForgeTaskWizardTypeID } from '../wizard/wizard-types.js'
 
 // jobStateLabels words a Job's state for its badge. StateBadge takes its
 // tone from these words, so Complete keeps that stem.
@@ -153,7 +154,7 @@ export function ForgeJobViewer({
       })
       const opData = CreateWizardObjectOp.toBinary({
         objectKey: wizardKey,
-        wizardTypeId: 'wizard/forge/task',
+        wizardTypeId: ForgeTaskWizardTypeID,
         targetTypeId: 'forge/task',
         targetKeyPrefix: 'forge/task/',
         name: 'Task',

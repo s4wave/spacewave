@@ -10,7 +10,7 @@ const SYSTEM_SOURCE_PREFIXES = [
 ] as const
 
 /** isSystemSourceFolder reports whether a UnixFS key belongs to an internal namespace. */
-export function isSystemSourceFolder(key: string): boolean {
+function isSystemSourceFolder(key: string): boolean {
   const trimmed = key.trim()
   if (trimmed === '') return true
   for (const prefix of SYSTEM_SOURCE_PREFIXES) {
