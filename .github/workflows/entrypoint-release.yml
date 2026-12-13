@@ -1084,17 +1084,6 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ needs.prep.outputs.tag }}"
-          if ! gh release view "${tag}" >/dev/null 2>&1; then
-            gh release create "${tag}" \
-              --title "${tag}" \
-              --notes-file .tmp/release-notes.md \
-              --draft
-          else
-            gh release edit "${tag}" \
-              --title "${tag}" \
-              --notes-file .tmp/release-notes.md \
-              --draft
-          fi
           upload_args=(
             .tmp/entrypoint-public-assets/checksums.txt
             .tmp/entrypoint-public-assets/installers/*
@@ -1102,9 +1091,8 @@ jobs:
           if compgen -G ".tmp/entrypoint-public-assets/cli/*" > /dev/null; then
             upload_args+=(.tmp/entrypoint-public-assets/cli/*)
           fi
-          gh release upload "${tag}" "${upload_args[@]}" --clobber
-          # Remove assets earlier attempts uploaded that this run did not make.
-          bash scripts/release/prune-draft-release-assets.sh "${tag}" "${upload_args[@]}"
+          # Refuses a published release; uploads and prunes the draft to this run's output.
+          bash scripts/release/upload-draft-release.sh "${tag}" .tmp/release-notes.md "${upload_args[@]}"
 
       - name: Attest entrypoint release assets
         uses: actions/attest@v4
