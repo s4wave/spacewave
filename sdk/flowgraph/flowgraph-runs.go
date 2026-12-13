@@ -11,6 +11,9 @@ import (
 // defaultRunListLimit is the run list length when a request sets no limit.
 const defaultRunListLimit = 50
 
+// maxRunListLimit bounds the rows one watch reads and holds per pass.
+const maxRunListLimit = 500
+
 // RunControl changes a run's lifecycle in a write transaction. The run
 // package implements it and the Flowgraph object type sets it, since this
 // package cannot import the run package.
@@ -26,12 +29,13 @@ type RunControl interface {
 // reads the run index edges and the bodies of the listed runs only, and
 // waits for a change to any of them.
 func (r *FlowgraphResource) WatchFlowgraphRuns(request *WatchFlowgraphRunsRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphRunsStream) error {
-	// Default the list length.
+	// Default and bound the list length.
 	ctx := stream.Context()
 	limit := int(request.GetLimit())
 	if limit == 0 {
 		limit = defaultRunListLimit
 	}
+	limit = min(limit, maxRunListLimit)
 
 	// Each pass reads the list, sends what changed since the last pass, and
 	// waits for a change to anything it read.
