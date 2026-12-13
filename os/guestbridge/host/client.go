@@ -23,6 +23,8 @@ type Client struct {
 	rpc guestbridge.SRPCGuestBridgeServiceClient
 	// uiRPC is the generated GuestUIInspectionService starpc client sharing mc.
 	uiRPC guestbridge.SRPCGuestUIInspectionServiceClient
+	// cancel stops the persistent MuxedConn context on Close.
+	cancel context.CancelFunc
 	// closeOnce ensures Close is idempotent.
 	closeOnce sync.Once
 }
@@ -64,22 +66,26 @@ func DialVsock(ctx context.Context, cid, port uint32) (*Client, error) {
 }
 
 // NewClient wraps an already-connected ReadWriteCloser in one persistent muxed
-// GuestBridge starpc client.
+// GuestBridge starpc client. The client owns its MuxedConn lifetime until Close
+// so canceling the caller's dial or attach context does not tear down the link.
 func NewClient(ctx context.Context, rwc io.ReadWriteCloser) (*Client, error) {
 	// Validate the stream and open one persistent starpc MuxedConn over it.
 	if rwc == nil {
 		return nil, errors.New("guestbridge: connection is required")
 	}
-	mc, err := srpc.NewMuxedConnWithRwc(ctx, rwc, true, nil)
+	connCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	mc, err := srpc.NewMuxedConnWithRwc(connCtx, rwc, true, nil)
 	if err != nil {
+		cancel()
 		return nil, errors.Wrap(err, "guestbridge: open muxed client connection")
 	}
 	srpcClient := srpc.NewClientWithMuxedConn(mc)
 	return &Client{
-		rwc:   rwc,
-		mc:    mc,
-		rpc:   guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
-		uiRPC: guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
+		rwc:    rwc,
+		mc:     mc,
+		rpc:    guestbridge.NewSRPCGuestBridgeServiceClient(srpcClient),
+		uiRPC:  guestbridge.NewSRPCGuestUIInspectionServiceClient(srpcClient),
+		cancel: cancel,
 	}, nil
 }
 
@@ -242,6 +248,9 @@ func (c *Client) ReleaseAllInput(ctx context.Context, sessionID string) (*guestb
 func (c *Client) Close() error {
 	var err error
 	c.closeOnce.Do(func() {
+		if c.cancel != nil {
+			c.cancel()
+		}
 		if c.mc != nil {
 			err = c.mc.Close()
 		}
