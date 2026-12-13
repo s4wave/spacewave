@@ -1,12 +1,20 @@
 import { useCallback } from 'react'
-import { LuExternalLink, LuRefreshCw, LuX } from 'react-icons/lu'
+import { LuCreditCard, LuExternalLink, LuRefreshCw, LuX } from 'react-icons/lu'
 
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
 import type { useBillingAccountCheckout } from '../provider/spacewave/useBillingAccountCheckout.js'
-import { isStatusActive } from './billing-utils.js'
+import {
+  formatBillingDate,
+  isStatusActive,
+  pressFailureText,
+} from './billing-utils.js'
 import { useBillingPortal } from './useBillingPortal.js'
 import { usePlanReactivation } from './usePlanReactivation.js'
 
@@ -23,9 +31,7 @@ export function PlanControls(props: {
   const isActive = isStatusActive(props.status)
   const isCanceled = props.status === BillingStatus.BillingStatus_CANCELED
   const isCancelScheduled = isActive && !!props.cancelAt
-  const cancelLabel = props.cancelAt
-    ? new Date(Number(props.cancelAt)).toLocaleDateString()
-    : null
+  const cancelLabel = props.cancelAt ? formatBillingDate(props.cancelAt) : null
   const reactivation = usePlanReactivation(
     !!props.showSelfService && isCanceled,
   )
@@ -36,18 +42,18 @@ export function PlanControls(props: {
   }, [navigate])
 
   return (
-    <div className="space-y-3">
+    <section className="space-y-3">
       {checkout.consentDialog}
-      <div className="text-foreground-alt/60 text-xs font-medium tracking-wider uppercase select-none">
+      <ViewerSectionHeading icon={<LuCreditCard />} inset="none">
         Plan
-      </div>
+      </ViewerSectionHeading>
       <div className="flex flex-wrap items-center gap-2">
         <DashboardButton
           icon={<LuExternalLink className="size-3" />}
           onClick={() => void portal.open()}
           disabled={!portal.ready || portal.opening}
         >
-          {portal.opening ? 'Opening…' : 'Manage on Stripe'}
+          {portal.opening ? 'Opening Stripe…' : 'Manage on Stripe'}
         </DashboardButton>
         {props.showSelfService && (
           <SubscriptionActions
@@ -61,19 +67,44 @@ export function PlanControls(props: {
           />
         )}
       </div>
-      <div className="text-foreground-alt/50 text-xs">
-        Payment methods, invoices, and billing history are on Stripe.
+      <p className="text-foreground-alt/60 text-xs leading-relaxed">
+        Payment methods, invoices and billing history are on Stripe.
         {isCancelScheduled &&
           cancelLabel &&
-          ` Cancellation is scheduled for ${cancelLabel}. You keep full access until then.`}
-      </div>
+          ` Your subscription ends on ${cancelLabel}. You keep full access until then.`}
+      </p>
       <ReactivationProgress checkout={checkout} />
-      {(portal.error || reactivation.error || checkout.error) && (
-        <div className="text-destructive text-xs">
-          {portal.error || reactivation.error || checkout.error}
-        </div>
-      )}
-    </div>
+      <PlanFailure
+        testId="plan-portal-error"
+        tried="Couldn't open Stripe."
+        detail={portal.error}
+      />
+      <PlanFailure
+        testId="plan-reactivate-error"
+        tried="Couldn't reactivate the subscription."
+        detail={reactivation.error}
+      />
+      <PlanFailure
+        testId="plan-checkout-error"
+        tried="Couldn't start Stripe checkout."
+        detail={checkout.error}
+      />
+    </section>
+  )
+}
+
+// PlanFailure names a failed Plan press before the error's own words, or
+// renders nothing while the press has not failed.
+function PlanFailure(props: {
+  testId: string
+  tried: string
+  detail: string | null | undefined
+}) {
+  if (!props.detail) return null
+  return (
+    <ViewerNotice testId={props.testId} role="alert" tone="alert">
+      {pressFailureText(props.tried, props.detail)}
+    </ViewerNotice>
   )
 }
 
@@ -132,17 +163,23 @@ function ReactivationProgress(props: {
   const { checkout } = props
   if (!checkout.polling) return null
   return (
-    <div className="text-foreground-alt/70 text-xs">
-      Reactivation in progress. This page will update when Stripe confirms.
-      {checkout.showRetry && (
-        <button
-          type="button"
-          onClick={checkout.continueCheckout}
-          className="text-brand hover:text-brand/80 ml-2 cursor-pointer transition-colors"
-        >
-          Continue with Stripe
-        </button>
-      )}
-    </div>
+    <ViewerNotice
+      testId="plan-reactivation-progress"
+      role="status"
+      tone="brand"
+      icon={<LuRefreshCw className="animate-spin" />}
+      actions={
+        checkout.showRetry ? (
+          <DashboardButton
+            icon={<LuExternalLink className="size-3" />}
+            onClick={checkout.continueCheckout}
+          >
+            Continue with Stripe
+          </DashboardButton>
+        ) : null
+      }
+    >
+      Waiting for Stripe to confirm your payment. This page updates on its own.
+    </ViewerNotice>
   )
 }

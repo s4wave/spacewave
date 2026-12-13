@@ -31,12 +31,6 @@ vi.mock('@s4wave/web/ui/DashboardButton.js', () => ({
   ),
 }))
 
-vi.mock('@s4wave/web/ui/tooltip.js', () => ({
-  Tooltip: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  TooltipTrigger: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children?: ReactNode }) => <>{children}</>,
-}))
-
 vi.mock('@s4wave/web/ui/dialog.js', () => ({
   Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
     open ? <>{children}</> : null,
@@ -97,10 +91,8 @@ describe('DeleteBillingAccountSection', () => {
       screen.getByRole('button', { name: 'Delete billing account' }),
     ).toHaveProperty('disabled', true)
     expect(
-      screen.getByText(
-        'Only canceled billing accounts or billing accounts with no subscription can be deleted.',
-      ),
-    ).toBeTruthy()
+      screen.getByTestId('delete-billing-account-reason').textContent,
+    ).toBe('Cancel the subscription before deleting this billing account.')
   })
 
   it('allows delete when the billing account has no subscription', () => {
@@ -117,9 +109,10 @@ describe('DeleteBillingAccountSection', () => {
     expect(
       screen.getByRole('button', { name: 'Delete billing account' }),
     ).toHaveProperty('disabled', false)
+    expect(screen.queryByTestId('delete-billing-account-reason')).toBeNull()
   })
 
-  it('shows the past-due tooltip reason when balance remains', () => {
+  it('shows the unpaid balance reason when a balance remains', () => {
     render(
       <DeleteBillingAccountSection
         billingAccountId="ba_test"
@@ -132,12 +125,12 @@ describe('DeleteBillingAccountSection', () => {
 
     expect(
       screen.getByText(
-        'This billing account still has a past-due balance. Resolve the balance before deleting it.',
+        'This billing account has an unpaid balance. Pay it on Stripe before deleting the account.',
       ),
     ).toBeTruthy()
   })
 
-  it('shows the detach tooltip reason while principals still point at the BA', () => {
+  it('shows the detach reason while accounts still use the billing account', () => {
     render(
       <DeleteBillingAccountSection
         billingAccountId="ba_test"
@@ -150,9 +143,58 @@ describe('DeleteBillingAccountSection', () => {
 
     expect(
       screen.getByText(
-        'Detach this billing account from every personal account and organization before deleting it.',
+        'Detach this billing account from every account and organization that uses it before deleting it.',
       ),
     ).toBeTruthy()
+  })
+
+  it('reads the disabled reason from the delete press itself', () => {
+    render(
+      <DeleteBillingAccountSection
+        billingAccountId="ba_test"
+        displayName="Personal"
+        status={2}
+        assigneeCount={0}
+        onDeleted={mockOnDeleted}
+      />,
+    )
+
+    const button = screen.getByRole('button', {
+      name: 'Delete billing account',
+    })
+    const reason = screen.getByTestId('delete-billing-account-reason')
+    expect(button.getAttribute('aria-describedby')).toBe(reason.id)
+  })
+
+  it('names the failed delete before the error and keeps the dialog open', async () => {
+    mockDeleteBillingAccount.mockRejectedValue(new Error('network down'))
+
+    render(
+      <DeleteBillingAccountSection
+        billingAccountId="ba_test"
+        displayName="Personal"
+        status={5}
+        assigneeCount={0}
+        onDeleted={mockOnDeleted}
+      />,
+    )
+
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Delete billing account' })[0],
+    )
+    fireEvent.change(screen.getByPlaceholderText('DELETE'), {
+      target: { value: 'DELETE' },
+    })
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Delete billing account' })[1],
+    )
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(
+      "Couldn't delete the billing account. network down.",
+    )
+    expect(mockOnDeleted).not.toHaveBeenCalled()
+    expect(screen.getByText('Delete billing account?')).toBeTruthy()
   })
 
   it('deletes the billing account after confirmation', async () => {

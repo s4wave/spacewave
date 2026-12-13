@@ -23,7 +23,7 @@ export function statusLabel(status?: BillingStatus): string {
     case BillingStatus.BillingStatus_NONE:
       return 'No subscription'
     default:
-      return 'Unknown'
+      return 'Status unavailable'
   }
 }
 
@@ -57,18 +57,53 @@ export function deleteBillingAccountDisabledReason(
   assigneeCount: number,
 ): string | null {
   if (isStatusPastDue(status)) {
-    return 'This billing account still has a past-due balance. Resolve the balance before deleting it.'
+    return 'This billing account has an unpaid balance. Pay it on Stripe before deleting the account.'
   }
   if (
     status !== BillingStatus.BillingStatus_CANCELED &&
     status !== BillingStatus.BillingStatus_NONE
   ) {
-    return 'Only canceled billing accounts or billing accounts with no subscription can be deleted.'
+    return 'Cancel the subscription before deleting this billing account.'
   }
   if (assigneeCount > 0) {
-    return 'Detach this billing account from every personal account and organization before deleting it.'
+    return 'Detach this billing account from every account and organization that uses it before deleting it.'
   }
   return null
+}
+
+// formatBillingDate formats a billing timestamp in milliseconds as a local
+// date.
+export function formatBillingDate(
+  timestampMs: number | string | bigint,
+): string {
+  return new Date(Number(timestampMs)).toLocaleDateString()
+}
+
+// billingRenewalText says when a billing account's subscription renews or
+// ends: Renews on an active plan, Ends once a cancellation is scheduled, and
+// Period ends while a balance is due. A plan that has ended says nothing
+// beyond its status.
+export function billingRenewalText(billing: {
+  status?: BillingStatus
+  cancelAt?: bigint | number
+  currentPeriodEnd?: bigint | number
+}): string {
+  const at = billing.cancelAt || billing.currentPeriodEnd
+  if (!at) return ''
+  const date = formatBillingDate(at)
+  if (isStatusActive(billing.status)) {
+    return billing.cancelAt ? `Ends ${date}` : `Renews ${date}`
+  }
+  if (isStatusPastDue(billing.status)) return `Period ends ${date}`
+  return ''
+}
+
+// pressFailureText names what a failed press tried before the error's own
+// words, so the owner reads which action failed and why.
+export function pressFailureText(tried: string, detail: string): string {
+  const reason = detail.trim()
+  if (!reason) return tried
+  return `${tried} ${/[.!?]$/.test(reason) ? reason : reason + '.'}`
 }
 
 // lifecycleStateLabel returns a human-readable label for a billing account
@@ -80,21 +115,21 @@ export function lifecycleStateLabel(state?: AccountLifecycleState): string {
     case AccountLifecycleState.AccountLifecycleState_ACTIVE_WITH_CANCEL_AT_PERIOD_END:
       return 'Cancels at period end'
     case AccountLifecycleState.AccountLifecycleState_CANCELED_GRACE_READONLY:
-      return 'Grace period (read-only)'
+      return 'Read-only grace period'
     case AccountLifecycleState.AccountLifecycleState_PENDING_DELETE_READONLY:
       return 'Pending deletion'
     case AccountLifecycleState.AccountLifecycleState_LAPSED_READONLY:
       return 'Lapsed'
     case AccountLifecycleState.AccountLifecycleState_DELETED_PENDING_PURGE:
-      return 'Deleted (pending purge)'
+      return 'Deleted'
     case AccountLifecycleState.AccountLifecycleState_DELETED:
       return 'Deleted'
     case AccountLifecycleState.AccountLifecycleState_DISPUTED_HARD_SUSPEND:
-      return 'Suspended (dispute)'
+      return 'Suspended: payment disputed'
     case undefined:
       return ''
     default:
-      return 'Unknown'
+      return 'Status unavailable'
   }
 }
 

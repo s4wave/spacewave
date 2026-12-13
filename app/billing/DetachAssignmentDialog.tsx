@@ -45,9 +45,8 @@ export function DetachAssignmentDialog({
           <DialogDescription>
             The billing account assigned to{' '}
             <span className="text-foreground font-medium">{target?.label}</span>{' '}
-            will be cleared. Resources owned by this principal will lose billing
-            coverage and may move to the free tier or be blocked until a billing
-            account is re-assigned.
+            will be cleared. Anything it owns loses billing coverage and may be
+            limited until you assign a billing account again.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -97,4 +97,29 @@ describe('BillingSummary', () => {
 
     expect(mockNavigateSession).toHaveBeenCalledWith({ path: 'billing' })
   })
+
+  it('says when an active plan renews instead of a bare Next date', () => {
+    mockBillingState.response = {
+      billingAccount: {
+        status: 2,
+        billingInterval: 1,
+        currentPeriodEnd: 1735776000000n,
+      },
+    }
+
+    render(<BillingSummary />)
+
+    const date = new Date(1735776000000).toLocaleDateString()
+    expect(screen.getByText(`Monthly · Renews ${date}`)).toBeDefined()
+    expect(screen.queryByText(/Next:/)).toBeNull()
+  })
+
+  it('invites the owner to manage billing when it has no dates', () => {
+    mockBillingState.response = { billingAccount: { status: 0 } }
+
+    render(<BillingSummary />)
+
+    expect(screen.getByText('No subscription')).toBeDefined()
+    expect(screen.getByText('Manage your subscription')).toBeDefined()
+  })
 })

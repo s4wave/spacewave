@@ -1,7 +1,11 @@
 import { useCallback, useId, useState } from 'react'
-import { LuTrash2 } from 'react-icons/lu'
+import { LuTrash2, LuTriangleAlert } from 'react-icons/lu'
 
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import {
@@ -12,14 +16,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@s4wave/web/ui/tooltip.js'
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
-import { deleteBillingAccountDisabledReason } from './billing-utils.js'
+import {
+  deleteBillingAccountDisabledReason,
+  pressFailureText,
+} from './billing-utils.js'
 
+// DeleteBillingAccountSectionProps are the props of a
+// DeleteBillingAccountSection.
 export interface DeleteBillingAccountSectionProps {
   billingAccountId: string
   displayName: string
@@ -29,8 +33,9 @@ export interface DeleteBillingAccountSectionProps {
   onDeleted: () => void
 }
 
-// DeleteBillingAccountSection renders the billing-account delete action and its
-// confirmation dialog.
+// DeleteBillingAccountSection renders the billing account's delete action and
+// its confirmation dialog. While the account cannot be deleted yet, the reason
+// shows under the disabled press, where touch and narrow panes can read it.
 export function DeleteBillingAccountSection({
   billingAccountId,
   displayName,
@@ -45,6 +50,7 @@ export function DeleteBillingAccountSection({
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const confirmInputId = useId()
+  const reasonId = useId()
 
   const disabledReason =
     disabledReasonOverride ??
@@ -76,7 +82,7 @@ export function DeleteBillingAccountSection({
       handleOpenChange(false)
       onDeleted()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Delete failed')
+      setError(err instanceof Error ? err.message : String(err))
       setDeleting(false)
     }
   }, [
@@ -88,48 +94,46 @@ export function DeleteBillingAccountSection({
     onDeleted,
   ])
 
-  const button = (
-    <DashboardButton
-      icon={<LuTrash2 className="size-3" />}
-      onClick={() => handleOpenChange(true)}
-      disabled={deleteDisabled}
-      variant="destructive"
-    >
-      Delete billing account
-    </DashboardButton>
-  )
-
   return (
-    <div className="space-y-2">
-      <div className="text-foreground-alt/60 text-xs font-medium tracking-wider uppercase">
-        Danger Zone
+    <section className="space-y-2">
+      <ViewerSectionHeading icon={<LuTriangleAlert />} inset="none">
+        Danger zone
+      </ViewerSectionHeading>
+      <div className="flex flex-wrap items-center gap-2">
+        <DashboardButton
+          icon={<LuTrash2 className="size-3" />}
+          onClick={() => handleOpenChange(true)}
+          disabled={deleteDisabled}
+          variant="destructive"
+          aria-describedby={disabledReason ? reasonId : undefined}
+        >
+          Delete billing account
+        </DashboardButton>
       </div>
       {disabledReason ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">{button}</span>
-          </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-xs">
-            {disabledReason}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        button
-      )}
-      <div className="text-foreground-alt/40 text-xs">
-        Permanently removes this billing account record after cancellation and
-        detach are complete.
-      </div>
+        <p
+          id={reasonId}
+          data-testid="delete-billing-account-reason"
+          className="text-foreground-alt/70 text-xs leading-relaxed"
+        >
+          {disabledReason}
+        </p>
+      ) : null}
+      <p className="text-foreground-alt/60 text-xs leading-relaxed">
+        Deleting removes this billing account for good. You can delete it once
+        its subscription is canceled and no account or organization uses it.
+      </p>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Billing Account</DialogTitle>
+            <DialogTitle>Delete billing account?</DialogTitle>
             <DialogDescription>
               This permanently deletes{' '}
-              <span className="text-foreground font-medium">
+              <span className="text-foreground font-medium break-words">
                 {displayName || 'this billing account'}
               </span>
-              . It cannot be assigned or reused again.
+              . This can't be undone, and no account or organization can use it
+              again.
             </DialogDescription>
           </DialogHeader>
           <div>
@@ -159,7 +163,15 @@ export function DeleteBillingAccountSection({
               }}
             />
           </div>
-          {error && <div className="text-destructive text-xs">{error}</div>}
+          {error && (
+            <ViewerNotice
+              testId="delete-billing-account-error"
+              role="alert"
+              tone="alert"
+            >
+              {pressFailureText("Couldn't delete the billing account.", error)}
+            </ViewerNotice>
+          )}
           <DialogFooter>
             <button
               type="button"
@@ -184,6 +196,6 @@ export function DeleteBillingAccountSection({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </section>
   )
 }

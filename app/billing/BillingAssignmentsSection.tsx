@@ -1,7 +1,11 @@
 import { useCallback, useMemo, useState } from 'react'
-import { LuCheck, LuLink, LuX } from 'react-icons/lu'
+import { LuCheck, LuLink, LuUsers, LuX } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpacewaveOrgListContext } from '@s4wave/web/contexts/spacewave-org-list-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
@@ -22,6 +26,7 @@ import {
 import { DropdownTriggerButton } from '@s4wave/web/ui/DropdownTriggerButton.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { ORG_ROLE_OWNER } from '../org/org-constants.js'
+import { pressFailureText } from './billing-utils.js'
 import {
   DetachAssignmentDialog,
   type DetachAssignmentTarget,
@@ -139,16 +144,21 @@ export function BillingAssignmentsSection({
   const menuDisabled = !session || assigning || noTargets
 
   return (
-    <div className="space-y-3">
-      <div className="text-foreground-alt/60 text-xs font-medium tracking-wider uppercase select-none">
+    <section className="space-y-3">
+      <ViewerSectionHeading
+        icon={<LuUsers />}
+        inset="none"
+        count={assignees.length || undefined}
+      >
         Assigned to
-      </div>
+      </ViewerSectionHeading>
       {loading && !managedBillingAccount && (
         <LoadingInline label="Loading assignments" tone="muted" size="sm" />
       )}
       {!loading && assignees.length === 0 && (
         <div className="text-foreground-alt/60 text-xs">
-          Unassigned. Pick a principal below to link this billing account.
+          Nothing uses this billing account yet. Assign it to your account or an
+          organization you own.
         </div>
       )}
       {assignees.length > 0 && (
@@ -162,9 +172,11 @@ export function BillingAssignmentsSection({
             return (
               <span
                 key={`${a.ownerType}:${a.ownerId}`}
-                className="border-foreground/10 bg-foreground/5 text-foreground-alt flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
+                className="border-foreground/10 bg-foreground/5 text-foreground-alt flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
               >
-                <span>{label}</span>
+                <span className="min-w-0 truncate" title={label}>
+                  {label}
+                </span>
                 <button
                   type="button"
                   onClick={() =>
@@ -175,7 +187,7 @@ export function BillingAssignmentsSection({
                     })
                   }
                   aria-label={`Detach ${label}`}
-                  className="hover:text-destructive cursor-pointer transition-colors"
+                  className="hover:text-destructive shrink-0 cursor-pointer transition-colors"
                 >
                   <LuX className="size-3" />
                 </button>
@@ -184,7 +196,7 @@ export function BillingAssignmentsSection({
           })}
         </div>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger asChild disabled={menuDisabled}>
             <DropdownTriggerButton icon={<LuLink className="size-3" />}>
@@ -192,7 +204,9 @@ export function BillingAssignmentsSection({
             </DropdownTriggerButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuLabel>Assign this BA to</DropdownMenuLabel>
+            <DropdownMenuLabel>
+              Assign this billing account to
+            </DropdownMenuLabel>
             <DropdownMenuSeparator />
             {assignTargets.map((t) => {
               const isSelected = assignees.some(
@@ -217,19 +231,25 @@ export function BillingAssignmentsSection({
         </DropdownMenu>
         {noTargets && (
           <span className="text-foreground-alt/50 text-xs">
-            No owned organizations. Create one to assign.
+            You don't own an organization yet. Create one to assign it here.
           </span>
         )}
       </div>
       {assignError && (
-        <div className="border-destructive/20 bg-destructive/5 text-destructive rounded-md border px-3 py-2 text-xs">
-          {assignError}
-        </div>
+        <ViewerNotice role="alert" tone="alert">
+          {pressFailureText(
+            "Couldn't assign the billing account.",
+            assignError,
+          )}
+        </ViewerNotice>
       )}
       {detachError && (
-        <div className="border-destructive/20 bg-destructive/5 text-destructive rounded-md border px-3 py-2 text-xs">
-          {detachError}
-        </div>
+        <ViewerNotice role="alert" tone="alert">
+          {pressFailureText(
+            "Couldn't detach the billing account.",
+            detachError,
+          )}
+        </ViewerNotice>
       )}
       <DetachAssignmentDialog
         target={detachTarget}
@@ -237,6 +257,6 @@ export function BillingAssignmentsSection({
         onCancel={handleDetachCancel}
         onConfirm={() => void handleDetachConfirm()}
       />
-    </div>
+    </section>
   )
 }

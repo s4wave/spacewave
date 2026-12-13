@@ -19,21 +19,21 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { useBillingStateContext } from './billing-state-context.js'
 import { UsageBars } from './UsageBars.js'
 import { PlanControls } from './PlanControls.js'
 import { BillingAssignmentsSection } from './BillingAssignmentsSection.js'
 import { DeleteBillingAccountSection } from './DeleteBillingAccountSection.js'
 import {
+  billingRenewalText,
+  formatBillingDate,
   statusLabel,
   intervalLabel,
   isStatusActive,
+  pressFailureText,
   subscriptionStatusBadgeColor,
 } from './billing-utils.js'
-
-function formatBillingDate(timestampMs: number | string | bigint): string {
-  return new Date(Number(timestampMs)).toLocaleDateString()
-}
 
 interface ManagedBilling {
   account: ManagedBillingAccount | null
@@ -67,7 +67,7 @@ function useManagedBilling(
   const loading = !!session && managedData == null
   let deleteDisabledReason: string | null = null
   if (loading) {
-    deleteDisabledReason = 'Loading billing account assignments...'
+    deleteDisabledReason = 'Checking which accounts use this billing account…'
   } else if (!account) {
     deleteDisabledReason = 'Only the billing account creator can delete it.'
   }
@@ -217,17 +217,28 @@ function BillingTitle({
           </div>
         )}
       </div>
-      <InlineError message={renameError} />
+      <InlineError
+        tried="Couldn't rename the billing account."
+        message={renameError}
+      />
     </>
   )
 }
 
-/** InlineError renders a destructive notice, or nothing without a message. */
-function InlineError({ message }: { message: string | null }) {
+/** InlineError names a failed press before its error, or renders nothing without a message. */
+function InlineError({
+  tried,
+  message,
+}: {
+  tried: string
+  message: string | null
+}) {
   if (!message) return null
   return (
-    <div className="border-destructive/20 bg-destructive/5 text-destructive mb-3 rounded-md border px-3 py-2 text-xs">
-      {message}
+    <div className="mb-3">
+      <ViewerNotice role="alert" tone="alert">
+        {pressFailureText(tried, message)}
+      </ViewerNotice>
     </div>
   )
 }
@@ -237,11 +248,11 @@ function BillingStatusRow({ billing }: { billing: BillingAccountInfo }) {
   const status = billing.status
   const intLabel = intervalLabel(billing.billingInterval)
   const isCancelScheduled = isStatusActive(status) && !!billing.cancelAt
-  const renewalAt = billing.cancelAt || billing.currentPeriodEnd
+  const renewalText = billingRenewalText(billing)
 
   return (
     <>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span
           className={cn(
             'micro-ten rounded-full px-2 py-0.5 font-semibold tracking-wider uppercase',
@@ -253,28 +264,31 @@ function BillingStatusRow({ billing }: { billing: BillingAccountInfo }) {
         {intLabel && (
           <span className="text-foreground-alt/50 text-xs">{intLabel}</span>
         )}
-        {renewalAt && (
+        {renewalText && (
           <span
             suppressHydrationWarning
-            className="text-foreground-alt/40 text-xs"
+            className="text-foreground-alt/60 text-xs"
           >
-            {isCancelScheduled ? 'Ends' : 'Renews'}{' '}
-            {formatBillingDate(renewalAt)}
+            {renewalText}
           </span>
         )}
       </div>
-      {isCancelScheduled && renewalAt && (
-        <div className="border-destructive/20 bg-destructive/5 text-foreground-alt rounded-md border px-3 py-2 text-xs leading-relaxed">
-          Your subscription is set to end on{' '}
+      {isCancelScheduled && billing.cancelAt && (
+        <ViewerNotice
+          testId="billing-cancel-scheduled"
+          role="status"
+          tone="warning"
+        >
+          Your subscription ends on{' '}
           <span
             suppressHydrationWarning
             className="text-foreground font-medium"
           >
-            {formatBillingDate(renewalAt)}
+            {formatBillingDate(billing.cancelAt)}
           </span>
           . You keep full access until then, and your cloud data stays read-only
           for 30 days afterward so you can export it.
-        </div>
+        </ViewerNotice>
       )}
     </>
   )
@@ -312,7 +326,7 @@ export function BillingPage() {
           title={title}
           canRename={!!billing && !!baId}
         />
-        <InlineError message={usage.error} />
+        <InlineError tried="Couldn't refresh usage." message={usage.error} />
         {billingState.loading && !billing && (
           <div className="mx-auto w-full max-w-sm">
             <LoadingCard

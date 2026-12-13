@@ -81,6 +81,13 @@ function defaultNoticeIcon(tone: ViewerNoticeTone): ReactNode {
   return null
 }
 
+// sectionHeadingInsets pads a section heading's label for each inset.
+const sectionHeadingInsets = {
+  viewer: 'viewer-inset-x',
+  table: 'px-3.5',
+  none: '',
+} as const
+
 // ViewerSectionHeadingProps are the props of a ViewerSectionHeading.
 export interface ViewerSectionHeadingProps {
   // icon leads the heading.
@@ -91,8 +98,9 @@ export interface ViewerSectionHeadingProps {
   // rows before it; on by default.
   ruled?: boolean
   // inset aligns the label: viewer insets it as the bar, table as a Table's
-  // header cells, so the label starts on the column edge below it.
-  inset?: 'viewer' | 'table'
+  // header cells, so the label starts on the column edge below it, and none
+  // lines it up with a page column that has no inset of its own.
+  inset?: 'viewer' | 'table' | 'none'
   // children are the heading's label.
   children: ReactNode
 }
@@ -111,7 +119,7 @@ export function ViewerSectionHeading({
     <h3
       className={cn(
         'h-viewer-row text-foreground flex shrink-0 items-center gap-1.5 text-xs font-medium select-none [&_svg]:size-3.5 [&_svg]:shrink-0',
-        inset === 'viewer' ? 'viewer-inset-x' : 'px-3.5',
+        sectionHeadingInsets[inset],
         ruled && 'border-foreground/8 mt-1 border-t',
       )}
     >

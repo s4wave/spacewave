@@ -6,6 +6,7 @@ import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 import { useBillingStateContextSafe } from './billing-state-context.js'
 import { BillingAccountCard } from './BillingAccountCard.js'
 
+// BillingSectionProps are the props of a BillingSection.
 export interface BillingSectionProps {
   isLocal: boolean
   onNavigateToPath?: (path: string) => void
@@ -67,13 +68,13 @@ export function BillingSection({
             <span className="text-foreground text-xs font-medium">
               Upgrade to Cloud
             </span>
-            <p className="text-foreground-alt/50 mt-0.5 text-xs">
-              Subscribe to enable cloud sync and backup
+            <p className="text-foreground-alt/60 mt-0.5 text-xs">
+              Sync and back up your Spaces with Spacewave Cloud.
             </p>
           </button>
         )}
         {!billing && (
-          <LoadingInline label="Loading billing info" tone="muted" size="sm" />
+          <LoadingInline label="Loading billing" tone="muted" size="sm" />
         )}
         {orgs.flatMap((org) =>
           org.billingAccountId
@@ -86,11 +87,11 @@ export function BillingSection({
                   }}
                   className="border-foreground/6 bg-background-card/20 hover:border-foreground/12 w-full cursor-pointer rounded-md border p-2.5 text-left transition-colors"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-foreground text-xs font-medium">
+                  <div className="flex min-w-0 items-center justify-between gap-3">
+                    <span className="text-foreground min-w-0 text-xs font-medium break-words">
                       {org.displayName || org.id}
                     </span>
-                    <span className="text-brand/60 text-xs">Manage</span>
+                    <span className="text-brand shrink-0 text-xs">Manage</span>
                   </div>
                 </button>,
               ]

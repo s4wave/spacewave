@@ -371,7 +371,9 @@ export function BillingAccountsPage() {
                         </DropdownTriggerButton>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuLabel>Assign this BA to</DropdownMenuLabel>
+                        <DropdownMenuLabel>
+                          Assign this billing account to
+                        </DropdownMenuLabel>
                         <DropdownMenuSeparator />
                         {assignTargets.map((t) => {
                           const isSelected = assignees.some(

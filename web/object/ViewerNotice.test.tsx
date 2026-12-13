@@ -129,4 +129,15 @@ describe('ViewerSectionHeading', () => {
     expect(heading.className).toContain('px-3.5')
     expect(heading.querySelector('svg')).toBeNull()
   })
+
+  it('lines up with an uninset page column when asked', () => {
+    // A page section's heading starts on the page column's edge.
+    render(<ViewerSectionHeading inset="none">Usage</ViewerSectionHeading>)
+
+    // The heading keeps its rule but takes neither inset.
+    const heading = screen.getByRole('heading', { name: 'Usage' })
+    expect(heading.className).toContain('border-t')
+    expect(heading.className).not.toContain('viewer-inset-x')
+    expect(heading.className).not.toContain('px-3.5')
+  })
 })
