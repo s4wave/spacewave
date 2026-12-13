@@ -3,6 +3,7 @@ package plugin_host_scheduler
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -251,22 +252,18 @@ func (t *pluginInstance) execPlugin(ctx context.Context, args *executePluginArgs
 			// For entrypoint-less static web-package manifests, also register
 			// the packages with the web plugin from the host bus so no JS
 			// worker needs to spawn solely to call HandleWebPkgsViaPluginAssets.
+			// Supervise the registration controller with bounded backoff so a
+			// transient startup/reload error on the web plugin never leaves
+			// static web packages permanently unregistered.
 			if !args.serveAssets && manifest.GetEntrypoint() == "" {
-				webAssetsCtrl, err := web_plugin_handle_web_pkg_assets.NewController(t.le, t.c.bus, &web_plugin_handle_web_pkg_assets.Config{
+				webAssetsConf := &web_plugin_handle_web_pkg_assets.Config{
 					WebPluginId:    "web",
 					HandlePluginId: pluginID,
 					WebPkgsPath:    wp.GetPath(),
 					WebPkgIdList:   wp.GetPkgIds(),
-				})
-				if err != nil {
-					return err
 				}
-				defer webAssetsCtrl.Close()
-				webAssetsRel, err := t.c.bus.AddController(ctx, webAssetsCtrl, nil)
-				if err != nil {
-					return err
-				}
-				defer webAssetsRel()
+				stopWebAssets := t.startStaticWebPkgRegistration(ctx, webAssetsConf)
+				defer stopWebAssets()
 			}
 		}
 
@@ -483,4 +480,66 @@ func (t *pluginInstance) publishPluginLoadState(state bldr_plugin.PluginLoadStat
 		t.instanceKey,
 		bldr_plugin.PluginState_PluginState_RUNNING,
 	)
+}
+
+// startStaticWebPkgRegistration keeps a static web-package registration
+// controller attached to the web plugin, retrying with bounded backoff after
+// any transient startup or reload error until ctx cancels.
+func (t *pluginInstance) startStaticWebPkgRegistration(
+	ctx context.Context,
+	conf *web_plugin_handle_web_pkg_assets.Config,
+) func() {
+	// Supervise the registration controller in a dedicated goroutine tied to ctx.
+	regCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		backoff := 100 * time.Millisecond
+		const maxBackoff = time.Second
+		for {
+			// Construct and attach one registration controller attempt.
+			ctrl, err := web_plugin_handle_web_pkg_assets.NewController(t.le, t.c.bus, conf)
+			if err == nil {
+				exitCh := make(chan error, 1)
+				rel, addErr := t.c.bus.AddController(regCtx, ctrl, func(exitErr error) {
+					exitCh <- exitErr
+				})
+				if addErr != nil {
+					_ = ctrl.Close()
+					err = addErr
+				} else {
+					select {
+					case <-regCtx.Done():
+						rel()
+						_ = ctrl.Close()
+						return
+					case err = <-exitCh:
+						rel()
+						_ = ctrl.Close()
+					}
+				}
+			}
+			if regCtx.Err() != nil {
+				return
+			}
+
+			// Log transient failures and back off before retrying registration.
+			t.le.WithError(err).WithField("web-pkgs", conf.GetWebPkgIdList()).Warn("static web-package registration exited; retrying")
+			//gostyle:timer backoff
+			timer := time.NewTimer(backoff)
+			select {
+			case <-regCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			if backoff < maxBackoff {
+				backoff = min(backoff*2, maxBackoff)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
