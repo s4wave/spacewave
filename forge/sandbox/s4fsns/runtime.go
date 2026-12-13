@@ -10,7 +10,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -107,6 +106,9 @@ type Runtime struct {
 	consent forge_sandbox.PolicyConsent
 	// execFn executes the container; defaults to runNamespace.
 	execFn execFunc
+	// hostCheck reports ErrBackendUnavailable when this process cannot run
+	// s4fs-ns containers; defaults to checkHost. Nil skips the check.
+	hostCheck func() error
 
 	// mtx guards checkpointStore and instances.
 	mtx sync.Mutex
@@ -135,6 +137,7 @@ func NewRuntimeWithConfig(cfg Config) *Runtime {
 		mountBaseDir:    mountBaseDir,
 		consent:         cfg.Consent,
 		execFn:          runNamespace,
+		hostCheck:       checkHost,
 		checkpointStore: cfg.CheckpointStore,
 		instances:       make(map[string]*instance),
 	}
@@ -171,6 +174,16 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 		},
 		AbiVersion: abiVersion,
 	}, nil
+}
+
+// CheckHost returns ErrBackendUnavailable when this process cannot run s4fs-ns
+// containers (no /dev/s4fs, no CAP_SYS_ADMIN, or not Linux), so backend
+// selection skips this host and a capable Worker claims the sandbox.
+func (r *Runtime) CheckHost(_ context.Context, _ *forge_sandbox.SandboxSpec) error {
+	if r.hostCheck == nil {
+		return nil
+	}
+	return r.hostCheck()
 }
 
 // Start validates the spec, checks DevicePolicy consent, mounts req.RootCursor
@@ -210,8 +223,10 @@ func (r *Runtime) startInstance(
 			return nil, err
 		}
 	}
-	if r.execFn == nil && runtime.GOOS != "linux" {
-		return nil, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns requires Linux")
+
+	// Refuse when this host cannot run s4fs-ns containers.
+	if err := r.CheckHost(ctx, req.Spec); err != nil {
+		return nil, err
 	}
 
 	// Build the os/container spec and create the per-instance mountpoint.

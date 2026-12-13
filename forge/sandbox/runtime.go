@@ -61,6 +61,16 @@ const (
 	BackendWasmVm = "wasm-vm"
 )
 
+// HostChecker is implemented by backends whose host prerequisites, such as a
+// kernel module, device node, privilege, or executable, can be missing while
+// the backend stays registered. Registry.Select calls CheckHost after the
+// capability and consent checks; it returns ErrBackendUnavailable when this
+// host cannot run spec now, which lets another Worker in the Space claim it.
+type HostChecker interface {
+	// CheckHost reports whether this host can currently run spec.
+	CheckHost(ctx context.Context, spec *SandboxSpec) error
+}
+
 // SandboxRuntime is the 7-method pluggable execution boundary implemented by
 // each isolation backend (bwrap, s4fs-ns, docker, kvm-qemu, wasm-vm).
 type SandboxRuntime interface {

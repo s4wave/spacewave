@@ -89,6 +89,24 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 	}, nil
 }
 
+// CheckHost returns ErrBackendUnavailable when this host cannot run bwrap:
+// not Linux, or the bwrap executable spec selects is not on PATH. Selection
+// then skips this host so a capable Worker in the Space claims the sandbox.
+func (r *Runtime) CheckHost(_ context.Context, spec *forge_sandbox.SandboxSpec) error {
+	// Require Linux and the selected bwrap executable.
+	if runtime.GOOS != "linux" {
+		return errors.Wrap(forge_sandbox.ErrBackendUnavailable, "bwrap requires Linux")
+	}
+	binPath := r.bwrapPath
+	if p := strings.TrimSpace(spec.GetBwrap().GetBwrapPath()); p != "" {
+		binPath = p
+	}
+	if _, err := exec.LookPath(binPath); err != nil {
+		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "bwrap executable %q not found: %v", binPath, err)
+	}
+	return nil
+}
+
 // Start validates the spec, checks DevicePolicy consent, launches bwrap with
 // isolated namespaces and explicit mounts/environment, and returns its runtime
 // identity and completion waiter.

@@ -38,6 +38,7 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 
 	// Verify unconfigured Runtime enforces ABI fence before ErrUnsupportedOperation.
 	unconfigured := NewRuntime(t.TempDir(), nil)
+	unconfigured.hostCheck = nil
 	unconfCaps, err := unconfigured.Capabilities(ctx)
 	if err != nil || unconfCaps.GetSupportsSnapshotRestore() {
 		t.Fatalf("unconfigured Capabilities SupportsSnapshotRestore=%v err=%v, want false", unconfCaps.GetSupportsSnapshotRestore(), err)
@@ -65,6 +66,7 @@ func TestS4fsNsCheckpointSnapshotAndRestore(t *testing.T) {
 			BucketTemplate: bucketTemplate,
 		},
 	})
+	rt.hostCheck = nil
 	caps, err := rt.Capabilities(ctx)
 	if err != nil || !caps.GetSupportsSnapshotRestore() {
 		t.Fatalf("configured Capabilities SupportsSnapshotRestore=%v err=%v, want true", caps.GetSupportsSnapshotRestore(), err)

@@ -96,6 +96,9 @@ func (r *Registry) Select(
 				return nil, nil, err
 			}
 		}
+		if err := checkHost(ctx, rt, spec); err != nil {
+			return nil, nil, err
+		}
 		return rt, caps, nil
 	}
 
@@ -127,6 +130,12 @@ func (r *Registry) Select(
 				continue
 			}
 		}
+		if err := checkHost(ctx, rt, spec); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
 		if chosenCaps == nil || caps.GetIsolationFloor() < chosenCaps.GetIsolationFloor() {
 			chosenRT = rt
 			chosenCaps = caps
@@ -139,4 +148,13 @@ func (r *Registry) Select(
 		return nil, nil, firstErr
 	}
 	return nil, nil, errors.Wrapf(ErrIsolationFloorUnmet, "no backend satisfies %s", spec.GetIsolationFloor().String())
+}
+
+// checkHost runs rt's HostChecker when it implements one.
+func checkHost(ctx context.Context, rt SandboxRuntime, spec *SandboxSpec) error {
+	hc, ok := rt.(HostChecker)
+	if !ok {
+		return nil
+	}
+	return hc.CheckHost(ctx, spec)
 }

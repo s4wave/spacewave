@@ -44,6 +44,7 @@ func TestStopRetainsInstanceOnCleanupFailure(t *testing.T) {
 	}
 
 	rt := NewRuntime(t.TempDir(), nil)
+	rt.hostCheck = nil
 	rt.execFn = func(
 		runCtx context.Context,
 		_ *os_container.ContainerSpec,
@@ -155,6 +156,7 @@ func TestAttachOverGuestBridgeUnixSocket(t *testing.T) {
 	}
 
 	rt := NewRuntime(t.TempDir(), nil)
+	rt.hostCheck = nil
 	rt.execFn = func(
 		runCtx context.Context,
 		_ *os_container.ContainerSpec,

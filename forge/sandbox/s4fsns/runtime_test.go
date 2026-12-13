@@ -64,6 +64,7 @@ func TestS4fsNsBuildContainerSpec(t *testing.T) {
 
 	// Verify NATIVE_KVM is refused by s4fs-ns capabilities without downgrade.
 	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
+	sandbox_s4fsns.SetHostCheck(rt, nil)
 	caps, err := rt.Capabilities(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -119,5 +120,30 @@ func TestS4fsNsRealDeviceIfPresent(t *testing.T) {
 	receipt, err := rt.Stop(ctx, "s4fs-real-1")
 	if err != nil || !receipt.GetRuntimeStopped() {
 		t.Fatalf("s4fs-ns Stop receipt = %+v, err = %v", receipt, err)
+	}
+}
+
+// TestS4fsNsUnreadyHostIsUnavailable verifies a host without /dev/s4fs or
+// CAP_SYS_ADMIN reports ErrBackendUnavailable from backend selection, which the
+// sandbox reconciler treats as "let another Worker claim it" rather than
+// failing the sandbox for every Device in the Space.
+func TestS4fsNsUnreadyHostIsUnavailable(t *testing.T) {
+	rt := sandbox_s4fsns.NewRuntime(t.TempDir(), nil)
+	sandbox_s4fsns.SetHostCheck(rt, func() error {
+		return forge_sandbox.ErrBackendUnavailable
+	})
+	reg, err := forge_sandbox.NewRegistry(t.Context(), rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &forge_sandbox.SandboxSpec{
+		IsolationFloor: forge_sandbox.IsolationFloor_ISOLATION_FLOOR_LINUX_NAMESPACE,
+		Entrypoint:     []string{"/bin/true"},
+		MilliCpu:       250,
+		MemoryBytes:    64 << 20,
+		Backend:        &forge_sandbox.SandboxSpec_S4FsNs{S4FsNs: &forge_sandbox.S4FsNsBackendConfig{}},
+	}
+	if _, _, err := reg.Select(t.Context(), spec, nil, ""); !errors.Is(err, forge_sandbox.ErrBackendUnavailable) {
+		t.Fatalf("Select on an unready host = %v, want ErrBackendUnavailable", err)
 	}
 }

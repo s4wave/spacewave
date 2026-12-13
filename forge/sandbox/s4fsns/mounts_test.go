@@ -42,6 +42,7 @@ func TestS4fsNsRunDirAndUnixfsMounts(t *testing.T) {
 	ctx := t.Context()
 	base := t.TempDir()
 	rt := NewRuntime(base, nil)
+	rt.hostCheck = nil
 	specCh := make(chan *os_container.ContainerSpec, 1)
 	rt.execFn = func(
 		runCtx context.Context,

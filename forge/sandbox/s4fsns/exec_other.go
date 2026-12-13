@@ -22,3 +22,8 @@ func runNamespace(
 ) (*os_container.ExecResult, error) {
 	return &os_container.ExecResult{ExitCode: -1}, errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns requires Linux")
 }
+
+// checkHost reports ErrBackendUnavailable on non-Linux hosts.
+func checkHost() error {
+	return errors.Wrap(forge_sandbox.ErrBackendUnavailable, "s4fs-ns requires Linux")
+}

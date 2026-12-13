@@ -192,6 +192,27 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 	}, nil
 }
 
+// CheckHost returns ErrBackendUnavailable when spec needs KVM and /dev/kvm is
+// not read-write for this process or QEMU is missing, and ErrPolicyDenied while
+// a desktop host lock is active. Selection then skips this host so a capable
+// Worker in the Space claims the sandbox. Costs one host probe.
+func (r *Runtime) CheckHost(_ context.Context, spec *forge_sandbox.SandboxSpec) error {
+	// Refuse while locked, without QEMU, or without KVM when spec needs it.
+	hostCaps := r.probeHost()
+	if hostCaps.DesktopLocked {
+		return errors.Wrapf(forge_sandbox.ErrPolicyDenied, "desktop host lock active: %s", hostCaps.DesktopLockReason)
+	}
+	cfg := spec.GetKvmQemu()
+	if strings.TrimSpace(cfg.GetQemuPath()) == "" && hostCaps.QemuPath == "" {
+		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "kvm-qemu requires %s", defaultQemuBinary)
+	}
+	accel := strings.TrimSpace(cfg.GetAccel())
+	if (accel == "" || accel == "kvm") && !hostCaps.KVMAvailable {
+		return errors.Wrapf(forge_sandbox.ErrBackendUnavailable, "kvm-qemu requires accessible %s", defaultKVMDevicePath)
+	}
+	return nil
+}
+
 // Start validates the spec, checks DevicePolicy consent and desktop host lock,
 // starts any plan9fs bridge, launches QEMU in its own process group with QMP,
 // pidfile, and serial crash log capture, and returns its persisted
