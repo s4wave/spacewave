@@ -488,6 +488,10 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_flowgraph.SRPCFlowgraphResourceServiceServiceID: {
 		"OpenNodePort", "GetFlowgraph", "UpdateFlowgraph", "WatchFlowgraph",
 		"ListFlowgraphChanges", "WatchNodeTrack",
+		// Run control is scoped to this graph and grants no more than
+		// UpdateFlowgraph already does.
+		"WatchFlowgraphRuns", "WatchFlowgraphRun", "CancelFlowgraphRun",
+		"ResumeFlowgraphRun",
 	},
 	flowgraph_registry.SRPCNodeTypeRegistryResourceServiceServiceID: {
 		"RegisterNodeType",
