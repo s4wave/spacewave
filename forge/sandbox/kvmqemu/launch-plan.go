@@ -136,6 +136,13 @@ func BuildLaunchPlan(
 		"-serial", "file:" + serialLog,
 	}
 
+	// Attach virtio-gpu-pci when headless Wayland GUI is enabled so guests such
+	// as kwin_wayland have a DRM/KMS node (/dev/dri/card0) for OpenGL/llvmpipe
+	// compositing and PipeWire H.264 screencasting.
+	if req.Spec.GetCapabilities().GetGuiWayland() {
+		args = append(args, "-device", "virtio-gpu-pci")
+	}
+
 	// Attach kernel, initramfs, and virtio disks when configured.
 	if kernel := strings.TrimSpace(cfg.GetKernelPath()); kernel != "" {
 		args = append(args, "-kernel", kernel)
