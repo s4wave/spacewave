@@ -9,8 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"image"
-	"image/png"
 	"io"
 	"io/fs"
 	"os"
@@ -18,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -449,20 +446,18 @@ func splitPlatform(platform string) (string, string) {
 	return platform, ""
 }
 
+// prepareSupportFiles generates the packaging inputs the build does not.
+// Only the macOS bundle consumes a generated file (.tmp/icons/icon.icns, read
+// by build-macos.sh). The Linux and Windows launchers embed their icons and
+// write their own desktop entry or shortcut at install time, so they need none.
 func prepareSupportFiles(ctx context.Context, repoDir string, platforms []string) error {
-	// Generate icon assets for the platforms.
+	// Generate the macOS icon set when a darwin platform is built.
+	if !slices.ContainsFunc(platforms, func(platform string) bool {
+		return strings.HasPrefix(platform, "darwin-")
+	}) {
+		return nil
+	}
 	iconPath := filepath.Join(repoDir, "web", "images", "spacewave-icon.png")
-	needsDarwin := false
-	for _, platform := range platforms {
-		goos, _ := splitPlatform(platform)
-		if goos == "darwin" {
-			needsDarwin = true
-			break
-		}
-	}
-	if !needsDarwin {
-		return generateHostIcons(repoDir, iconPath)
-	}
 	if err := runScript(ctx, repoDir, filepath.Join("scripts", "release", "gen-icons.sh"), iconPath); err != nil {
 		return errors.Wrap(err, "gen-icons")
 	}
@@ -888,59 +883,6 @@ func buildBundles(repoDir string, platforms []string) error {
 	return nil
 }
 
-func generateHostIcons(repoDir, iconPath string) error {
-	// Open the source icon image.
-	f, err := os.Open(iconPath)
-	if err != nil {
-		return errors.Wrap(err, "open icon source")
-	}
-	defer f.Close()
-
-	// Decode the source icon.
-	src, _, err := image.Decode(f)
-	if err != nil {
-		return errors.Wrap(err, "decode icon source")
-	}
-
-	// Create the icons directory and write each resized PNG icon.
-	iconsDir := filepath.Join(repoDir, ".tmp", "icons")
-	if err := os.MkdirAll(iconsDir, 0o755); err != nil {
-		return errors.Wrap(err, "mkdir icons dir")
-	}
-	for _, size := range []int{16, 32, 48, 64, 128, 256, 512} {
-		dst := resizeImage(src, size)
-		outPath := filepath.Join(iconsDir, "icon-"+strconv.Itoa(size)+".png")
-		outFile, err := os.Create(outPath)
-		if err != nil {
-			return errors.Wrap(err, "create "+outPath)
-		}
-		if err := png.Encode(outFile, dst); err != nil {
-			_ = outFile.Close()
-			return errors.Wrap(err, "encode "+outPath)
-		}
-		if err := outFile.Close(); err != nil {
-			return errors.Wrap(err, "close "+outPath)
-		}
-	}
-	return nil
-}
-
-func resizeImage(src image.Image, size int) *image.RGBA {
-	// Allocate the destination and sample each source pixel.
-	dst := image.NewRGBA(image.Rect(0, 0, size, size))
-	bounds := src.Bounds()
-	sw := bounds.Dx()
-	sh := bounds.Dy()
-	for y := range size {
-		sy := bounds.Min.Y + ((2*y+1)*sh)/(2*size)
-		for x := range size {
-			sx := bounds.Min.X + ((2*x+1)*sw)/(2*size)
-			dst.Set(x, y, src.At(sx, sy))
-		}
-	}
-	return dst
-}
-
 func archiveName(goos, platform string) string {
 	if goos == "windows" {
 		return "spacewave-" + platform + ".zip"
@@ -1103,6 +1045,9 @@ func packageWindowsLauncher(repoDir, goarch string) error {
 	return errors.Wrap(copyFile(src, dst), "copy Windows launcher "+goarch)
 }
 
+// validatePlatformBundleInputs checks the files the build phases write and the
+// packaging phases read. Each entry must name a file that some phase of this
+// handoff produces; TestHandoffProducersSatisfyVerifiers runs the producers.
 func validatePlatformBundleInputs(repoDir string, platforms []string) error {
 	for _, platform := range platforms {
 		goos, goarch := splitPlatform(platform)
@@ -1137,14 +1082,7 @@ func validatePlatformBundleInputs(repoDir string, platforms []string) error {
 			if err := requireNonEmptyFile(filepath.Join(repoDir, ".tmp", "icons", "icon.icns"), "macOS app icon"); err != nil {
 				return err
 			}
-		case "linux":
-			if err := requireNonEmptyFile(filepath.Join(repoDir, ".tmp", "icons", "icon-256.png"), "Linux app icon"); err != nil {
-				return err
-			}
-			if err := requireNonEmptyFile(filepath.Join(repoDir, ".tmp", "spacewave.desktop"), "Linux desktop file"); err != nil {
-				return err
-			}
-		case "windows":
+		case "linux", "windows":
 		default:
 			return errors.New("unknown platform " + platform)
 		}
@@ -1326,6 +1264,12 @@ func stageBuildInputsTree(repoDir, outDir string, platforms []string) error {
 		); err != nil {
 			return errors.Wrap(err, "stage helper "+platform)
 		}
+	}
+	// Stage the icon set, which prepareSupportFiles generates only for macOS.
+	if !slices.ContainsFunc(platforms, func(platform string) bool {
+		return strings.HasPrefix(platform, "darwin-")
+	}) {
+		return nil
 	}
 	if err := copyTree(
 		filepath.Join(repoDir, ".tmp", "icons"),

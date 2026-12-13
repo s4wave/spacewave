@@ -295,14 +295,8 @@ func TestValidatePlatformBundleInputsAcceptsCompleteMatrix(t *testing.T) {
 		writeTestFile(t, filepath.Join(dir, "dist", "helper", platform, helperName))
 	}
 
-	// Supply the icons and desktop launcher used by the platform bundles.
-	for _, iconName := range []string{
-		"icon.icns",
-		"icon-256.png",
-	} {
-		writeTestFile(t, filepath.Join(dir, ".tmp", "icons", iconName))
-	}
-	writeTestFile(t, filepath.Join(dir, ".tmp", "spacewave.desktop"))
+	// Supply the macOS icon set read by build-macos.sh.
+	writeTestFile(t, filepath.Join(dir, ".tmp", "icons", "icon.icns"))
 
 	// Verify the complete platform input matrix passes validation.
 	if err := validatePlatformBundleInputs(dir, platforms); err != nil {
@@ -315,12 +309,66 @@ func TestValidatePlatformBundleInputsRejectsMissingHelper(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, ".tmp", "dist", "linux-amd64", "spacewave"))
 	writeTestFile(t, filepath.Join(dir, ".tmp", "dist-cli", "linux-amd64", "spacewave"))
-	writeTestFile(t, filepath.Join(dir, ".tmp", "icons", "icon-256.png"))
-	writeTestFile(t, filepath.Join(dir, ".tmp", "spacewave.desktop"))
 
 	// Verify platform validation rejects the missing helper binary.
 	if err := validatePlatformBundleInputs(dir, []string{"linux-amd64"}); err == nil {
 		t.Fatal("validatePlatformBundleInputs accepted missing helper")
+	}
+}
+
+// TestHandoffProducersSatisfyVerifiers runs the handoff's own file producers
+// for the Linux and Windows platforms and checks that both verify phases
+// accept what they wrote. Only the binaries the bldr build phases emit are
+// faked, so a verify entry with no producer fails here instead of in a
+// release. macOS packaging needs sips, iconutil and hdiutil and is not run.
+func TestHandoffProducersSatisfyVerifiers(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	platforms := []string{"linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"}
+
+	// Give the support file producers the source icon they read in the repo.
+	icon, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "images", "spacewave-icon.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFileBytes(t, filepath.Join(dir, "web", "images", "spacewave-icon.png"), icon)
+
+	// Write the outputs of build-helpers, build-entrypoints and
+	// build-cli-entrypoints, which run bldr and are not run here.
+	for _, platform := range platforms {
+		goos, _ := splitPlatform(platform)
+		binName := "spacewave"
+		helperName := "spacewave-helper"
+		if goos == "windows" {
+			binName += ".exe"
+			helperName += ".exe"
+		}
+		writeTestFile(t, filepath.Join(dir, ".tmp", "dist", platform, binName))
+		writeTestFile(t, filepath.Join(dir, ".tmp", "dist-cli", platform, binName))
+		writeTestFile(t, filepath.Join(dir, "dist", "helper", platform, helperName))
+	}
+
+	// Run the phases in handoff order.
+	if err := prepareSupportFiles(ctx, dir, platforms); err != nil {
+		t.Fatalf("prepareSupportFiles = %v", err)
+	}
+	if err := validatePlatformBundleInputs(dir, platforms); err != nil {
+		t.Fatalf("verify-build-artifacts = %v", err)
+	}
+	if err := stageBuildInputsTree(dir, filepath.Join(dir, "out"), platforms); err != nil {
+		t.Fatalf("stageBuildInputsTree = %v", err)
+	}
+	if err := buildBundles(dir, platforms); err != nil {
+		t.Fatalf("buildBundles = %v", err)
+	}
+	if err := packageInstallers(ctx, dir, "0.0.0", platforms, true); err != nil {
+		t.Fatalf("packageInstallers = %v", err)
+	}
+	if err := packageCliArtifacts(dir, platforms); err != nil {
+		t.Fatalf("packageCliArtifacts = %v", err)
+	}
+	if err := validatePackagedArtifacts(dir, platforms); err != nil {
+		t.Fatalf("verify-package-artifacts = %v", err)
 	}
 }
 
