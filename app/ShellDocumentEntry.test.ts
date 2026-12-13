@@ -143,6 +143,31 @@ describe('ShellDocumentEntry', () => {
     storage.clear()
     expect(resolveShellDocumentEntry(storage, classify).kind).toBe('fresh')
   })
+
+  it('continues the same incarnation across a fresh module reload in the same document', async () => {
+    const storage = memoryStorage()
+    const classify = () =>
+      classifyShellDocumentEntry({
+        hash: '#/u/1/so/space-1/-/forge',
+        navigationType: 'navigate',
+      })
+
+    const first = resolveShellDocumentEntry(storage, classify)
+    writeShellDocumentState(
+      { incarnation: first.incarnation, activeTabId: 'tab-1' },
+      storage,
+    )
+
+    // Simulate a manifest swap or Vite view remount loading a new module instance.
+    const reloaded = await import('./ShellDocumentEntry.js?reloaded=1')
+    const afterReload = reloaded.resolveShellDocumentEntry(storage, classify)
+    expect(afterReload).toEqual({
+      kind: 'continuation',
+      path: first.path,
+      params: first.params,
+      incarnation: first.incarnation,
+    })
+  })
 })
 
 function memoryStorage(): Storage {

@@ -103,21 +103,33 @@ export function isShellDocumentHandoff(entry: ShellDocumentEntry): boolean {
   return entry.kind === 'handoff' && entry.tabId !== undefined
 }
 
-// documentEntries holds the entry each document's first Shell mount
-// classified, keyed by the document storage that holds its state.
-const documentEntries = new WeakMap<Storage, ShellDocumentEntry>()
+declare global {
+  var __spacewaveShellDocumentEntries:
+    | WeakMap<Storage, ShellDocumentEntry>
+    | undefined
+}
+
+// getDocumentEntries holds the entry each document's first Shell mount
+// classified, keyed by the document storage that holds its state. Storing the
+// WeakMap on globalThis preserves the document's entry across module reloads
+// (such as a plugin manifest swap or Vite view remount) in the same document.
+function getDocumentEntries(): WeakMap<Storage, ShellDocumentEntry> {
+  return (globalThis.__spacewaveShellDocumentEntries ??= new WeakMap())
+}
 
 // resolveShellDocumentEntry returns the entry for the document that owns
 // storage. The first mount classifies it. A later mount in the same document,
-// such as after the runtime root reloads behind the loading screen, continues
-// that entry: classifying it again would read the unchanged URL as a fresh
-// navigation and create another Shell record. The entry is only continued
-// while storage still holds its incarnation's state.
+// such as after the runtime root reloads behind the loading screen or after
+// spacewave-app reloads as a new ES module instance, continues that entry:
+// classifying it again would read the unchanged URL as a fresh navigation and
+// create another Shell record. The entry is only continued while storage still
+// holds its incarnation's state.
 export function resolveShellDocumentEntry(
   storage: Storage | undefined,
   classify: () => ShellDocumentEntry,
 ): ShellDocumentEntry {
   if (!storage) return classify()
+  const documentEntries = getDocumentEntries()
   const first = documentEntries.get(storage)
   if (
     first &&
