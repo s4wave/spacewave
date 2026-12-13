@@ -233,10 +233,25 @@ func (c *Cache) deletePreviousLocked(name string) {
 // are listed, so no computation is evicted. Eviction leaves seqno and the
 // history alone. Call it, holding mtx, at the end of each critical section
 // that charged a value.
+//
+// Invariant: a listed value is c.entries[value.name]. keepLocked is the only
+// writer of entries and unindexes, so unlists, the value it replaces, and
+// removeLocked is the only delete. Should that break, removing by name would
+// take another entry, perhaps one still computing, and leave the victim
+// listed and charged, so the loop would spin holding mtx. A mismatched
+// victim is released alone instead and counted as evict-mismatch.
+//
+// Previous values are charged but never listed, since a reader of Recent
+// waits on them. If they alone exceed the budget, every plain and protected
+// value is evicted and the loop stops with the charge still over it.
 func (c *Cache) evictLocked() {
+	// Without a budget nothing is charged.
 	if c.budget == 0 {
 		return
 	}
+
+	// Take the tail of the plain list, then of the protected one, until the
+	// charge fits or nothing is listed.
 	for c.charged > c.budget {
 		victim := c.plain.tail
 		if victim == nil {
@@ -244,6 +259,11 @@ func (c *Cache) evictLocked() {
 		}
 		if victim == nil {
 			return
+		}
+		if c.entries[victim.name] != victim {
+			c.unchargeLocked(victim)
+			c.countDrop(victim.name, "evict-mismatch")
+			continue
 		}
 		c.removeLocked(victim.name)
 		c.countDrop(victim.name, "evicted")

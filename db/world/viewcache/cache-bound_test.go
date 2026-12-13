@@ -339,6 +339,29 @@ func TestByteBudgetProtectsRetired(t *testing.T) {
 	}
 }
 
+func TestByteBudgetEvictMismatch(t *testing.T) {
+	// A listed value no longer under its name in entries, which no cache path
+	// produces, is released alone: the entry under its name stays, and the
+	// eviction loop ends.
+	drops := &dropCounter{}
+	c := New(nil, drops, WithByteBudget(150))
+	stray := keepFinished(c, "a", 100)
+	c.mtx.Lock()
+	computing := newRevisionEntry("a", 0, nil)
+	c.entries["a"] = computing
+	c.mtx.Unlock()
+	keepFinished(c, "b", 100)
+	if c.entries["a"] != computing || stray.budget.charged || stray.budget.list != nil {
+		t.Fatal("a mismatched victim removed the entry under its name")
+	}
+	if drops.count("evict-mismatch") != 1 || drops.count("evicted") != 0 {
+		t.Fatal("mismatch drops", drops.count("evict-mismatch"), "evictions", drops.count("evicted"))
+	}
+	if bytes, values := c.Charged(); bytes != 100 || values != 1 {
+		t.Fatal("charged", bytes, "bytes to", values, "values after the mismatch")
+	}
+}
+
 func TestByteBudgetReleasesParts(t *testing.T) {
 	// A part is listed only once its last holder leaves.
 	c := New(nil, nil, WithByteBudget(math.MaxInt64))
