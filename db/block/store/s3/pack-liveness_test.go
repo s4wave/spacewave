@@ -701,7 +701,8 @@ func TestContinuousCleanerAdversarial(t *testing.T) {
 	if err != nil || len(packs) != 3 {
 		t.Fatalf("expected 3 packs, got %d, err=%v", len(packs), err)
 	}
-	packA, packB, packC := packs[0].GetId(), packs[1].GetId(), packs[2].GetId()
+	// Pack ids are random, so name each pack by a block it holds.
+	packA, packB, packC := packOf(t, s, a[0]), packOf(t, s, b[0]), packOf(t, s, c[0])
 
 	// Free 60% of packA, 100% of packB, and 30% of packC. Drop decrements for
 	// packC deliberately to verify recount + recheck never rely on l/ rows.
@@ -1000,8 +1001,8 @@ func TestContinuousCleanerCostBenefitVsLeastAlive(t *testing.T) {
 		}
 
 		// Age the cold pack's died timestamp to 10 days ago.
-		packs, _ := s.Packs(ctx)
-		coldID := packs[0].GetId()
+		// Pack ids are random, so find the cold pack by a block it holds.
+		coldID := packOf(t, s, cold[5])
 		err := kvtx.RunTransaction(ctx, true, func(ctx context.Context) (kvtx.Tx, error) {
 			return s.index.store.NewTransaction(ctx, true)
 		}, func(ctx context.Context, tx kvtx.Tx) error {
