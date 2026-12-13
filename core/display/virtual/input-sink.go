@@ -64,14 +64,17 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 		return nil
 	}
 
-	// Apply dynamic HiDPI DisplayResize and keep pointer coordinate mapping aligned.
+	// Apply dynamic HiDPI DisplayResize only when a resize hook updates the
+	// underlying compositor; fixed-resolution sessions keep s.width and s.height
+	// aligned with their dispatcher so normalized pointer coordinates stay 1:1.
 	if resize := event.GetResize(); resize != nil {
-		w, h, _ := NormalizeDisplayResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
 		if s.onResize != nil {
-			w, h, _ = s.onResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
+			w, h, _ := s.onResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
+			if w > 0 && h > 0 {
+				s.width = w
+				s.height = h
+			}
 		}
-		s.width = w
-		s.height = h
 		return nil
 	}
 	return nil
