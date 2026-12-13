@@ -1103,6 +1103,8 @@ jobs:
             upload_args+=(.tmp/entrypoint-public-assets/cli/*)
           fi
           gh release upload "${tag}" "${upload_args[@]}" --clobber
+          # Remove assets earlier attempts uploaded that this run did not make.
+          bash scripts/release/prune-draft-release-assets.sh "${tag}" "${upload_args[@]}"
 
       - name: Attest entrypoint release assets
         uses: actions/attest@v4
