@@ -122,8 +122,8 @@ export function AlarmViewer({
   let ackError: string | null = null
   if (ack.state === 'failed') {
     ackError = firing
-      ? `Could not acknowledge: ${ack.reason}.`
-      : 'This Alarm stopped firing before the acknowledgement.'
+      ? `Could not acknowledge this Alarm: ${ack.reason.replace(/\.$/, '')}.`
+      : 'This Alarm stopped firing before your acknowledgement was saved, so there is nothing to acknowledge.'
   }
   return (
     <AlarmView

@@ -5,8 +5,9 @@ import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
-import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
+import { Button } from '@s4wave/web/ui/button.js'
 
 import { loadDashboardAlarms, type KeyedAlarm } from './alarm-query.js'
 import { alarmStatus, chipText } from './alarm-view.js'
@@ -41,11 +42,19 @@ export function AlarmStrip({
   return (
     <>
       {alarmsResource.error && (
-        <ViewerStatus
-          state="failed"
-          message={`Could not read the Alarms: ${alarmsResource.error.message}`}
-          retry={alarmsResource.retry}
-        />
+        <ViewerNotice
+          testId="alarm-strip-failed"
+          role="alert"
+          tone="alert"
+          actions={
+            <Button variant="outline" size="xs" onClick={alarmsResource.retry}>
+              Retry
+            </Button>
+          }
+        >
+          Could not load this Dashboard's Alarms:{' '}
+          {alarmsResource.error.message.replace(/\.$/, '')}.
+        </ViewerNotice>
       )}
       {alarms?.length ? (
         <AlarmChips alarms={alarms} nowMs={nowMs} onOpen={onOpen} />
@@ -66,27 +75,34 @@ export function AlarmChips({
 }) {
   return (
     <ul
-      className="border-foreground/8 flex shrink-0 flex-wrap items-center gap-1.5 border-b px-4 py-1.5"
+      className="border-foreground/8 viewer-inset-x flex shrink-0 flex-wrap items-center gap-1.5 border-b py-1.5"
       aria-label="Alarms"
     >
       {alarms.map(({ key, alarm }) => {
         const tone = alarmStatus(alarm, nowMs, String).tone
         return (
-          <li key={key}>
+          <li key={key} className="max-w-full min-w-0">
             <button
               type="button"
               onClick={() => onOpen(key)}
               className={cn(
-                'flex items-center gap-1.5 rounded px-2 py-0.5 text-xs',
+                'flex max-w-full min-w-0 items-center gap-1.5 rounded px-2 py-0.5 text-xs',
                 tone === 'alert' &&
                   'bg-destructive text-destructive-foreground hover:bg-destructive/85',
                 tone !== 'alert' &&
                   'bg-warning/15 text-warning hover:bg-warning/25',
               )}
             >
-              <LuSiren className="size-3" aria-hidden />
-              <span className="font-medium">{alarm.title || 'Alarm'}</span>
-              <span className="tabular-nums">{chipText(alarm, nowMs)}</span>
+              <LuSiren className="size-3 shrink-0" aria-hidden />
+              <span
+                className="min-w-0 truncate font-medium"
+                title={alarm.title || 'Alarm'}
+              >
+                {alarm.title || 'Alarm'}
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {chipText(alarm, nowMs)}
+              </span>
             </button>
           </li>
         )

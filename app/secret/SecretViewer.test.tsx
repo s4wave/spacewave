@@ -80,30 +80,49 @@ describe('SecretViewer', () => {
   })
   afterEach(cleanup)
 
-  it('keeps access unknown while the nested SharedObject is loading', () => {
+  it('keeps access unknown while the value storage opens', () => {
     hookState.value = {
       health: { status: SharedObjectHealthStatus.LOADING },
       grantStatus: { participant: false, readable: false, grantCount: 0 },
     }
     renderViewer()
 
-    expect(screen.getByText('Nested SharedObject status')).toBeDefined()
-    expect(screen.getByText('Loading')).toBeDefined()
-    expect(screen.queryByText('Not readable')).toBeNull()
+    expect(screen.getByText('Value storage')).toBeDefined()
+    expect(screen.getByText('Opening…')).toBeDefined()
+    expect(screen.queryByText('You cannot read it')).toBeNull()
     expect(screen.queryByText('Not granted')).toBeNull()
-    expect(screen.queryByText('Active grants')).toBeNull()
+    expect(screen.queryByText('Access grants')).toBeNull()
+    // Opening storage is routine, so no notice draws.
+    expect(screen.queryByTestId('secret-storage-notice')).toBeNull()
   })
 
   it.each([
-    [false, 'Not readable', 'Not granted', '0'],
-    [true, 'Readable', 'Granted', '1'],
+    [SharedObjectHealthStatus.DEGRADED, 'Partly unavailable', /out of date/],
+    [SharedObjectHealthStatus.CLOSED, 'Closed', /cannot be checked/],
+  ] as const)(
+    'notes unavailable value storage in plain words (%s)',
+    (status, word, notice) => {
+      hookState.value = { ...readyState(true), health: { status } }
+      renderViewer()
+
+      expect(screen.getByText(word)).toBeDefined()
+      const row = screen.getByTestId('secret-storage-notice')
+      expect(row.getAttribute('data-tone')).toBe('warning')
+      expect(row.textContent).toMatch(notice)
+      expect(screen.queryByText(/SharedObject/)).toBeNull()
+    },
+  )
+
+  it.each([
+    [false, 'You cannot read it', 'Not granted', '0'],
+    [true, 'You can read it', 'Granted', '1'],
   ] as const)(
     'renders exact ready access state when readability is %s',
     (readable, readability, participant, grants) => {
       hookState.value = readyState(readable)
       renderViewer()
 
-      expect(screen.getByText('Nested SharedObject readability')).toBeDefined()
+      expect(screen.getByText('Value')).toBeDefined()
       expect(screen.getByText(readability)).toBeDefined()
       expect(screen.getByText(participant)).toBeDefined()
       expect(screen.getByText(grants)).toBeDefined()
@@ -111,16 +130,36 @@ describe('SecretViewer', () => {
       expect(screen.getByText('••••••••••••')).toBeDefined()
       expect(screen.queryByText(secretValue)).toBeNull()
       expect(screen.queryByRole('button', { name: /reveal/i })).toBeNull()
-      expect(screen.getByText('Nested SharedObject ID')).toBeDefined()
+
+      // Labels and the kind read as plain words, never internal names.
+      expect(screen.getByText('Storage ID')).toBeDefined()
+      expect(screen.getByText('Matrix access token')).toBeDefined()
+      expect(screen.queryByText('matrix_access_token')).toBeNull()
+      expect(screen.queryByText(/SharedObject/)).toBeNull()
+      expect(screen.queryByTestId('secret-storage-notice')).toBeNull()
     },
   )
 
   it('shows retryable unavailable state when the stream completes without state', () => {
     renderViewer()
 
-    expect(screen.getByText('The Secret returned no metadata.')).toBeDefined()
+    expect(
+      screen.getByText('This Secret has no details to show yet.'),
+    ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(hookState.retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('words a missing kind and missing storage plainly', () => {
+    const state = readyState(true)
+    hookState.value = {
+      ...state,
+      secret: { ...state.secret, kind: '', nestedSharedObjectId: '' },
+    }
+    renderViewer()
+
+    expect(screen.getByText('Not set')).toBeDefined()
+    expect(screen.getByText('Not set up yet')).toBeDefined()
   })
 
   it('hides stale metadata behind a retryable stream error', () => {
@@ -129,7 +168,7 @@ describe('SecretViewer', () => {
     renderViewer()
 
     expect(
-      screen.getByText('Could not read the secret metadata.'),
+      screen.getByText("Could not load this Secret's details. Try again."),
     ).toBeDefined()
     expect(screen.queryByText('Matrix bot token')).toBeNull()
     expect(screen.queryByText('stream failed')).toBeNull()

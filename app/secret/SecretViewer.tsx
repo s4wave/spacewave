@@ -10,6 +10,7 @@ import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
@@ -27,8 +28,18 @@ function grantLabel(
   yes: string,
   no: string,
 ): string {
-  if (!grant) return 'Unknown'
+  if (!grant) return 'Not known yet'
   return flag ? yes : no
+}
+
+/**
+ * kindLabel words a Secret's kind for its owner, such as matrix_access_token
+ * as Matrix access token.
+ */
+function kindLabel(kind: string): string {
+  const words = kind.replace(/[_-]+/g, ' ').trim()
+  if (!words) return 'Not set'
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 /** ProtectedValueCard explains why the secret value is never shown. */
@@ -38,12 +49,15 @@ function ProtectedValueCard() {
       icon={<LuLockKeyhole className="text-brand size-4" />}
       title="Protected value"
     >
-      <div className="border-foreground/8 bg-background-dark text-foreground tracking-brand-wide rounded-md border px-3 py-2 font-mono text-sm">
+      <div
+        aria-label="Hidden value"
+        className="border-foreground/8 bg-background-dark text-foreground tracking-brand-wide overflow-hidden rounded-md border px-3 py-2 font-mono text-sm"
+      >
         ••••••••••••
       </div>
       <p className="text-foreground-alt/60 mt-2 text-xs leading-relaxed">
-        Secret values stay hidden in the object viewer. Use the feature that
-        consumes this credential to verify or replace it.
+        The value always stays hidden here. To check or replace it, use the
+        feature that uses this secret.
       </p>
     </InfoCard>
   )
@@ -58,7 +72,7 @@ function SecretMetadataCard({
   objectKey: string
 }) {
   return (
-    <InfoCard title="Metadata">
+    <InfoCard title="Details">
       <FactList>
         <FactRow
           kind="text"
@@ -66,36 +80,24 @@ function SecretMetadataCard({
           value={secret?.displayName || 'Unnamed secret'}
           control={null}
         />
-        {secret?.kind ? (
-          <FactRow label="Kind" value={secret.kind} control={null} />
-        ) : (
-          <FactRow
-            kind="text"
-            label="Kind"
-            value="Unspecified"
-            control={null}
-          />
-        )}
+        <FactRow
+          kind="text"
+          label="Type"
+          value={kindLabel(secret?.kind ?? '')}
+          control={null}
+        />
         {objectKey ? (
-          <FactRow label="Object key" value={objectKey} />
+          <FactRow label="Key" value={objectKey} />
         ) : (
-          <FactRow
-            kind="text"
-            label="Object key"
-            value="Unknown"
-            control={null}
-          />
+          <FactRow kind="text" label="Key" value="Not known" control={null} />
         )}
         {secret?.nestedSharedObjectId ? (
-          <FactRow
-            label="Nested SharedObject ID"
-            value={secret.nestedSharedObjectId}
-          />
+          <FactRow label="Storage ID" value={secret.nestedSharedObjectId} />
         ) : (
           <FactRow
             kind="text"
-            label="Nested SharedObject ID"
-            value="Unavailable"
+            label="Storage ID"
+            value="Not set up yet"
             control={null}
           />
         )}
@@ -117,7 +119,7 @@ function SecretMetadataCard({
 }
 
 /**
- * SecretAccessCard reports nested SharedObject access once its health is ready.
+ * SecretAccessCard reports who can read the value once its storage is open.
  */
 function SecretAccessCard({
   grant,
@@ -129,21 +131,21 @@ function SecretAccessCard({
   return (
     <InfoCard
       icon={<LuShieldCheck className="text-foreground-alt size-4" />}
-      title="Access status"
+      title="Access"
     >
       {healthStatus === SharedObjectHealthStatus.READY ? (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="flex flex-wrap gap-x-4 gap-y-3">
           <Metadata
-            label="Nested SharedObject readability"
+            label="Value"
             value={grantLabel(
               grant,
               grant?.readable,
-              'Readable',
-              'Not readable',
+              'You can read it',
+              'You cannot read it',
             )}
           />
           <Metadata
-            label="Participant"
+            label="Your access"
             value={grantLabel(
               grant,
               grant?.participant,
@@ -152,19 +154,18 @@ function SecretAccessCard({
             )}
           />
           <Metadata
-            label="Active grants"
-            value={grant ? String(grant.grantCount ?? 0) : 'Unknown'}
+            label="Access grants"
+            value={grant ? String(grant.grantCount ?? 0) : 'Not known yet'}
           />
         </div>
       ) : (
         <Metadata
-          label="Nested SharedObject status"
+          label="Value storage"
           value={formatHealthStatus(healthStatus)}
         />
       )}
       <p className="text-foreground-alt/60 mt-3 text-xs leading-relaxed">
-        This status describes nested SharedObject access. It does not reveal or
-        copy the protected value.
+        Checking access never shows or copies the value.
       </p>
     </InfoCard>
   )
@@ -211,26 +212,29 @@ function SecretBody({
     return (
       <ViewerStatus
         state="failed"
-        message="Could not read the secret metadata."
+        message="Could not load this Secret's details. Try again."
         retry={retry}
       />
     )
   }
   if (!state) {
     return loading ? (
-      <ViewerStatus state="waiting" what="the secret metadata" />
+      <ViewerStatus state="waiting" what="this Secret's details" />
     ) : (
       <ViewerStatus
         state="failed"
-        message="The Secret returned no metadata."
+        message="This Secret has no details to show yet."
         retry={retry}
       />
     )
   }
   return (
-    <div className="px-4 py-3">
-      <SecretDetails state={state} objectKey={objectKey} />
-    </div>
+    <>
+      <StorageNotice status={state.health?.status} />
+      <div className="viewer-inset">
+        <SecretDetails state={state} objectKey={objectKey} />
+      </div>
+    </>
   )
 }
 
@@ -273,6 +277,34 @@ export function SecretViewer({
   )
 }
 
+/**
+ * StorageNotice says when the value's storage is unavailable, so the access
+ * shown may be out of date. Opening and ready storage need no notice.
+ */
+function StorageNotice({
+  status,
+}: {
+  status: SharedObjectHealthStatus | undefined
+}) {
+  if (status === SharedObjectHealthStatus.DEGRADED) {
+    return (
+      <ViewerNotice testId="secret-storage-notice" role="status" tone="warning">
+        Some of this Secret's storage is unavailable, so its access may be out
+        of date.
+      </ViewerNotice>
+    )
+  }
+  if (status === SharedObjectHealthStatus.CLOSED) {
+    return (
+      <ViewerNotice testId="secret-storage-notice" role="status" tone="warning">
+        This Secret's storage is closed, so its access cannot be checked.
+      </ViewerNotice>
+    )
+  }
+  return null
+}
+
+/** Metadata is one labelled access fact. */
 function Metadata({
   label,
   value,
@@ -283,11 +315,11 @@ function Metadata({
   mono?: boolean
 }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1 basis-36">
       <p className="text-foreground-alt/60 text-xs">{label}</p>
       <p
         className={cn(
-          'text-foreground mt-0.5 break-words text-xs',
+          'text-foreground mt-0.5 text-xs break-words',
           mono ? 'font-mono' : 'font-medium',
         )}
       >
@@ -297,20 +329,22 @@ function Metadata({
   )
 }
 
+/** formatHealthStatus words the value storage's state for its owner. */
 function formatHealthStatus(status: SharedObjectHealthStatus): string {
   switch (status) {
     case SharedObjectHealthStatus.LOADING:
-      return 'Loading'
+      return 'Opening…'
     case SharedObjectHealthStatus.DEGRADED:
-      return 'Degraded'
+      return 'Partly unavailable'
     case SharedObjectHealthStatus.CLOSED:
-      return 'Unavailable'
+      return 'Closed'
     default:
-      return 'Unknown'
+      return 'Not known yet'
   }
 }
 
+/** formatTimestamp words a time, or Not recorded when it is missing. */
 function formatTimestamp(value: Date | undefined): string {
-  if (!value) return 'Unavailable'
+  if (!value) return 'Not recorded'
   return value.toLocaleString()
 }

@@ -56,6 +56,37 @@ describe('alarmStatus', () => {
     expect(
       chipText({ state: AlarmState.FIRING, firedMs: BigInt(t0) }, t0 + 4 * min),
     ).toBe('Firing 4m')
+    expect(
+      chipText({ state: AlarmState.HOLDING, sinceMs: BigInt(t0) }, t0 + min),
+    ).toBe('Holding 60s')
+    expect(
+      chipText(
+        { state: AlarmState.ACKNOWLEDGED, firedMs: BigInt(t0) },
+        t0 + 4 * min,
+      ),
+    ).toBe('Acknowledged, firing 4m')
+    expect(chipText({}, t0)).toBe('Clear')
+  })
+
+  it('words every state in plain sentence case, never enum names', () => {
+    // Each state's word and line read as plain words a member would say.
+    const states: Alarm[] = [
+      {},
+      { state: AlarmState.HOLDING, sinceMs: BigInt(t0), holdMs: BigInt(min) },
+      { state: AlarmState.FIRING, firedMs: BigInt(t0) },
+      {
+        state: AlarmState.ACKNOWLEDGED,
+        firedMs: BigInt(t0),
+        acknowledgedBy: 'peer-a',
+        acknowledgedMs: BigInt(t0),
+      },
+    ]
+    for (const a of states) {
+      const s = alarmStatus(a, t0, who)
+      expect(s.word).toMatch(/^[A-Z][a-z]+$/)
+      expect(s.line).not.toMatch(/\b(CLEAR|HOLDING|FIRING|ACKNOWLEDGED)\b/)
+      expect(s.line).toMatch(/\.$/)
+    }
   })
 })
 
