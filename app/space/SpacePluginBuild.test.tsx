@@ -89,7 +89,9 @@ it('reports the installation of a successful build and releases observation', as
   const space = { buildSpacePlugin } as unknown as Space
   const rendered = render(<SpacePluginBuild space={space} />)
   fireEvent.click(screen.getByText('Build a TypeScript plugin'))
-  expect(await screen.findByText('devices/local')).toBeDefined()
+  expect(
+    await screen.findByRole('combobox', { name: 'Build device' }),
+  ).toBeDefined()
   expect(
     screen.getByRole('button', { name: 'Build' }).hasAttribute('disabled'),
   ).toBe(true)
@@ -114,9 +116,8 @@ it('reports the installation of a successful build and releases observation', as
   fireEvent.click(screen.getByRole('option', { name: 'projects/colors' }))
   fireEvent.click(screen.getByRole('button', { name: 'Edit source' }))
   expect(navigateToObjects).toHaveBeenCalledWith(['projects/colors'])
-  fireEvent.change(screen.getByLabelText('Build device'), {
-    target: { value: 'devices/local' },
-  })
+  fireEvent.click(screen.getByRole('combobox', { name: 'Build device' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'devices/local' }))
   fireEvent.change(screen.getByLabelText('Plugin manifest ID'), {
     target: { value: 'space-colors' },
   })
@@ -126,9 +127,13 @@ it('reports the installation of a successful build and releases observation', as
       sourceKey: 'projects/colors',
       deviceKey: 'devices/local',
       manifestId: 'space-colors',
+      platformId: 'js',
       milliCpu: 1000n,
       memoryBytes: 2n << 30n,
     }),
+  )
+  await waitFor(() =>
+    expect(navigateToObjects).toHaveBeenCalledWith(['builds/one']),
   )
   await waitFor(() => expect(complete).toBeDefined())
   expect(screen.queryByText(/Plugin installed/)).toBeNull()

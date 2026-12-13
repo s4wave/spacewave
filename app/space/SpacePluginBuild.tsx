@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 
@@ -23,6 +23,11 @@ import { isValidSpacePluginId } from '@s4wave/core/space/world/world.js'
 import { SpacePluginWorkbench } from './SpacePluginWorkbench.js'
 import { SpacePluginObjects } from './SpacePluginObjects.js'
 import { SpacePluginSourcePicker } from './SpacePluginSourcePicker.js'
+import { SpacePluginDevicePicker } from './SpacePluginDevicePicker.js'
+import {
+  readBuildDeviceChoice,
+  type BuildDeviceChoice,
+} from './space-plugin-devices.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 interface SubmittedBuild {
@@ -62,10 +67,13 @@ function useBuildChoices(
   const choicesResource = useWorldQuery(
     spaceWorldResource,
     async (world, signal) => {
-      const [sources, devices] = await Promise.all([
+      const [sources, deviceKeys] = await Promise.all([
         world.listObjectsWithType('unixfs/fs-node', signal),
         world.listObjectsWithType(DeviceTypeID, signal),
       ])
+      const devices: BuildDeviceChoice[] = await Promise.all(
+        deviceKeys.map((key) => readBuildDeviceChoice(world, key, signal)),
+      )
       return { sources, devices }
     },
     [],
@@ -89,6 +97,7 @@ function useSpacePluginBuild(
   space: Space,
   spaceWorldResource: SpaceContainerContextValue['spaceWorldResource'],
   { sourceKey, deviceKey, manifestId }: BuildSelections,
+  onSubmitted: (jobKey: string) => void,
 ) {
   const [submitted, setSubmitted] = useState<SubmittedBuild | null>(null)
   const [pending, setPending] = useState(false)
@@ -128,6 +137,7 @@ function useSpacePluginBuild(
     try {
       const response = await space.buildSpacePlugin({
         ...request,
+        platformId: 'js',
         milliCpu: BUILD_MILLI_CPU,
         memoryBytes: BUILD_MEMORY_BYTES,
       })
@@ -138,6 +148,7 @@ function useSpacePluginBuild(
         jobKey: response.jobKey,
         taskKey: response.taskKey,
       })
+      onSubmitted(response.jobKey)
     } catch (cause) {
       setError(String(cause))
     } finally {
@@ -176,55 +187,7 @@ function buildMessage(
   return ''
 }
 
-const selectClass =
-  'border-foreground/10 bg-background w-full rounded-md border p-2 text-xs [@media(pointer:coarse)]:h-11'
 const touchTargetClass = '[@media(pointer:coarse)]:min-h-11'
-
-interface BuildSelectProps {
-  label: string
-  value: string
-  options: string[]
-  placeholder: string
-  disabled: boolean
-  onChange: (value: string) => void
-  children?: ReactNode
-}
-
-/** BuildSelect is a labeled select over object keys, with optional trailing actions. */
-function BuildSelect({
-  label,
-  value,
-  options,
-  placeholder,
-  disabled,
-  onChange,
-  children,
-}: BuildSelectProps) {
-  const id = useId()
-
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-xs">
-        {label}
-      </label>
-      <select
-        id={id}
-        className={selectClass}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-      >
-        <option value="">{placeholder}</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-      {children}
-    </div>
-  )
-}
 
 /** BuildAuthoringDialog hosts the source-and-preview workbench for the manifest. */
 function BuildAuthoringDialog({
@@ -289,11 +252,16 @@ function BuildPanel({
     canBuild,
     build,
     message,
-  } = useSpacePluginBuild(space, spaceWorldResource, {
-    sourceKey,
-    deviceKey,
-    manifestId,
-  })
+  } = useSpacePluginBuild(
+    space,
+    spaceWorldResource,
+    {
+      sourceKey,
+      deviceKey,
+      manifestId,
+    },
+    (jobKey) => navigateToObjects([jobKey]),
+  )
   const locked = pending || building
 
   // Use the existing settings layout and a retained source-and-preview dialog.
@@ -337,10 +305,10 @@ function BuildPanel({
             </Button>
           )}
         </SpacePluginSourcePicker>
-        <BuildSelect
+        <SpacePluginDevicePicker
           label="Build device"
           value={deviceKey}
-          options={devices}
+          devices={devices}
           placeholder={
             devices.length || choicesError
               ? 'Choose a build device'
