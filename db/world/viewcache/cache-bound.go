@@ -17,13 +17,24 @@ func WithByteBudget(budget int64) Option {
 	}
 }
 
-// Charged returns the bytes charged to the values the cache keeps and to the
-// previous values it holds, and the number of values charged. Both are zero
-// without a byte budget.
-func (c *Cache) Charged() (bytes int64, values int) {
+// Charge is what the cache's kept values hold under its byte budget. Every
+// field is zero without a budget.
+type Charge struct {
+	// Bytes is the total charged to the kept values and the previous values,
+	// which the budget bounds.
+	Bytes int64
+	// Values is the number of kept values charged.
+	Values int
+	// PreviousBytes is the part of Bytes the previous values hold. They are
+	// never evicted, so the budget must exceed it.
+	PreviousBytes int64
+}
+
+// Charged returns the cache's current charge.
+func (c *Cache) Charged() Charge {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	return c.charged, c.chargedValues
+	return Charge{Bytes: c.charged, Values: c.chargedValues, PreviousBytes: c.chargedPrevious}
 }
 
 // budgetEntry is the state of a value under the byte budget. Every field
@@ -207,6 +218,7 @@ func (c *Cache) chargePreviousLocked(pv previousValue, sign int64) {
 		return
 	}
 	c.charged += sign * pv.entry.budget.bytes
+	c.chargedPrevious += sign * pv.entry.budget.bytes
 }
 
 // setPreviousLocked keeps pv as name's previous value in place of any other.

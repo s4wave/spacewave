@@ -59,11 +59,13 @@ func checkBudget(t *testing.T, c *Cache) {
 			}
 		}
 	}
+	var previous int64
 	for _, pv := range c.previous {
 		if pv.entry != nil {
-			bytes += pv.entry.budget.bytes
+			previous += pv.entry.budget.bytes
 		}
 	}
+	bytes += previous
 
 	// The lists, walked both ways.
 	listed := make(map[*revisionEntry]*evictionList)
@@ -86,6 +88,9 @@ func checkBudget(t *testing.T, c *Cache) {
 			t.Fatal("the unbounded cache charged", c.charged, "bytes")
 		}
 		return
+	}
+	if c.chargedPrevious != previous {
+		t.Fatal("charged", c.chargedPrevious, "bytes to previous values, want", previous)
 	}
 	if c.charged != bytes || c.chargedValues != len(kept) {
 		t.Fatal("charged", c.charged, "bytes and", c.chargedValues, "values, want", bytes, "and", len(kept))
@@ -167,8 +172,8 @@ func TestByteBudgetOff(t *testing.T) {
 		name := "v" + strconv.Itoa(i)
 		h.get(name, h.blob(name, "a", 1<<16))
 	}
-	if bytes, values := h.cache.Charged(); bytes != 0 || values != 0 {
-		t.Fatal("the unbounded cache charged", bytes, "bytes to", values, "values")
+	if charge := h.cache.Charged(); charge != (Charge{}) {
+		t.Fatal("the unbounded cache charged", charge)
 	}
 	if n := drops.count("evicted"); n != 0 {
 		t.Fatal("the unbounded cache evicted", n, "values")
@@ -185,7 +190,8 @@ func TestByteBudgetMeasureOnly(t *testing.T) {
 		name := "v" + strconv.Itoa(i)
 		h.get(name, h.blob(name, "a", 1<<16))
 	}
-	bytes, values := h.cache.Charged()
+	charge := h.cache.Charged()
+	bytes, values := charge.Bytes, charge.Values
 	if values != 8 || bytes < 8<<16 || bytes > 8<<17 {
 		t.Fatal("measured", bytes, "bytes over", values, "values of 64 KiB each")
 	}
@@ -357,8 +363,8 @@ func TestByteBudgetEvictMismatch(t *testing.T) {
 	if drops.count("evict-mismatch") != 1 || drops.count("evicted") != 0 {
 		t.Fatal("mismatch drops", drops.count("evict-mismatch"), "evictions", drops.count("evicted"))
 	}
-	if bytes, values := c.Charged(); bytes != 100 || values != 1 {
-		t.Fatal("charged", bytes, "bytes to", values, "values after the mismatch")
+	if charge := c.Charged(); charge.Bytes != 100 || charge.Values != 1 {
+		t.Fatal("charged", charge, "after the mismatch")
 	}
 }
 
@@ -467,5 +473,26 @@ func TestValueBytes(t *testing.T) {
 	}
 	if n := valueBytes(withContext{ctx: context.Background(), mtx: &sync.Mutex{}}); n > 64 {
 		t.Fatal("walked shared process state", n)
+	}
+}
+
+func TestByteBudgetPreviousBytes(t *testing.T) {
+	// A previous value counts in the charge and in its own part of it, and
+	// replacing or forgetting it releases both.
+	c := New(nil, nil, WithByteBudget(math.MaxInt64))
+	keepFinished(c, "a", 100)
+	old := newRevisionEntry("a", 0, nil)
+	old.budget.bytes = 40
+	c.mtx.Lock()
+	c.setPreviousLocked("a", previousValue{entry: old})
+	c.mtx.Unlock()
+	checkBudget(t, c)
+	if charge := c.Charged(); charge != (Charge{Bytes: 140, Values: 1, PreviousBytes: 40}) {
+		t.Fatal("charged", charge, "with a previous value")
+	}
+	c.Forget("a")
+	checkBudget(t, c)
+	if charge := c.Charged(); charge != (Charge{}) {
+		t.Fatal("charged", charge, "after forgetting the name")
 	}
 }

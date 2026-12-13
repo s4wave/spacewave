@@ -78,9 +78,11 @@ type Cache struct {
 	// (WithByteBudget). It is set at construction.
 	budget int64
 	// charged is the bytes charged to the kept finished values and the
-	// previous values, and chargedValues the number of kept values charged.
-	charged       int64
-	chargedValues int
+	// previous values, chargedValues the number of kept values charged, and
+	// chargedPrevious the part of charged the previous values hold.
+	charged         int64
+	chargedValues   int
+	chargedPrevious int64
 	// plain and protected list the charged values eviction may remove,
 	// most recently read first; protected holds the ones views wait on by
 	// retirement, evicted only once plain is empty.
