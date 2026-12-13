@@ -1008,7 +1008,9 @@ func TestTagDetector(t *testing.T) {
 	slices.Sort(ages)
 	p50, p95 := ages[len(ages)/2], ages[len(ages)*95/100]
 	t.Logf("capture to pose receipt over %d pictures: p50 %v, p95 %v, max %v", len(ages), p50, p95, ages[len(ages)-1])
-	if p95 > 200*time.Millisecond {
+	// The race detector slows every step several times over, so only an
+	// uninstrumented binary is held to the live target.
+	if p95 > 200*time.Millisecond && !raceEnabled {
 		t.Fatalf("capture to pose receipt p95 %v, want under 200ms", p95)
 	}
 	checkPoseRecording(t, ctx, ws, "poses/room", packets, ended, started.Add(recordFor))
