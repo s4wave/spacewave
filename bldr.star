@@ -297,7 +297,7 @@ EXCLUDED_GOSCRIPT_SHARED_WEB_PKG = web_pkg("@s4wave/goscript-shared", exclude=Tr
 EXCLUDED_WEB_PKGS = [
     web_pkg("@s4wave/web", exclude=True),
     web_pkg("@s4wave/ui", exclude=True),
-    web_pkg("spacewave/view", exclude=True),
+    web_pkg("spacewave", exclude=True),
     web_pkg("sonner", exclude=True),
 ]
 
@@ -533,7 +533,7 @@ manifest("spacewave-web",
                 "./ui/list", "./ui/loading", "./ui/table/Table", "./ui/tree", "./urls",
             ]),
             web_pkg("@s4wave/ui"),
-            web_pkg("spacewave/view"),
+            web_pkg("spacewave", entrypoints=["./app", "./view"]),
             web_pkg("sonner"),
         ],
     },

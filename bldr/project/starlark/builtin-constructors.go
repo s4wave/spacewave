@@ -5,6 +5,7 @@ package bldr_project_starlark
 import (
 	"github.com/pkg/errors"
 	bldr_project "github.com/s4wave/spacewave/bldr/project"
+	web_pkg "github.com/s4wave/spacewave/bldr/web/pkg"
 	"go.starlark.net/starlark"
 )
 
@@ -179,9 +180,12 @@ func webPkgBuiltin(thread *starlark.Thread, fn *starlark.Builtin, args starlark.
 		}
 	}
 
-	// Require a web package id and build the result dict.
+	// Require a valid npm-style web package id (subpaths belong in entrypoints).
 	if id == "" {
 		return nil, errors.New("web_pkg(): id is required")
+	}
+	if err := web_pkg.ValidateWebPkgId(id); err != nil {
+		return nil, errors.Wrapf(err, "web_pkg(%q)", id)
 	}
 
 	// Build the result dict from the id and exclude flag.
