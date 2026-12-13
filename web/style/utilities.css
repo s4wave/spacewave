@@ -317,6 +317,16 @@
   inset: -6px;
 }
 
+/* grid-cols-forge-row is a Forge list row: glyph, name, meta, badge. */
+@utility grid-cols-forge-row {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+}
+
+/* grid-cols-forge-edge is a Forge task order row: glyph, edge, kind. */
+@utility grid-cols-forge-edge {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+}
+
 @utility grid-cols-inventory-narrow {
   grid-template-columns: minmax(0, 1fr) auto;
 }

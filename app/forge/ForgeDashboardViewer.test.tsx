@@ -1,6 +1,5 @@
-import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
@@ -21,7 +20,8 @@ const mockSpaceWorld = {
 }
 const mockNavigateToObjects = vi.fn()
 
-vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
+vi.mock('@aptre/bldr-sdk/hooks/useResource.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useResourceValue: () => mockContents,
 }))
 
@@ -92,41 +92,6 @@ vi.mock('../space/useVisibleObjectWizardTypeSet.js', () => ({
   useVisibleObjectWizardTypeSet: () => mockVisibleWizardTypeSet,
 }))
 
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  ForgeViewerShell: ({
-    tabs,
-    actions,
-    headerActions,
-    headerStatus,
-  }: {
-    tabs?: Array<{ id: string; content: React.ReactNode }>
-    actions?: Array<{ label: string; onClick: () => void }>
-    headerActions?: Array<{ label: string; onClick: () => void }>
-    headerStatus?: React.ReactNode
-  }) => (
-    <div data-testid="forge-viewer-shell">
-      <div data-testid="forge-viewer-header-actions">
-        {headerActions?.map((action) => (
-          <button key={action.label} type="button" onClick={action.onClick}>
-            {action.label}
-          </button>
-        ))}
-      </div>
-      {headerStatus}
-      {tabs?.map((tab) => (
-        <div key={tab.id}>{tab.content}</div>
-      ))}
-      <div data-testid="forge-viewer-action-bar">
-        {actions?.map((action) => (
-          <button key={action.label} type="button" onClick={action.onClick}>
-            {action.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  ),
-}))
-
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
   useForgeBlockData: () => ({
     name: 'Forge Dashboard',
@@ -182,19 +147,17 @@ describe('ForgeDashboardViewer', () => {
     vi.clearAllMocks()
   })
 
-  it('starts the quickstart worker from the explicit affordance', async () => {
+  it('starts a stopped worker from its notice', async () => {
     const user = userEvent.setup()
 
     renderViewer()
 
-    const [startWorkerButton] = screen.getAllByRole('button', {
-      name: /start worker/i,
-    })
-    if (!startWorkerButton) {
-      throw new Error('expected start worker action')
-    }
-
-    await user.click(startWorkerButton)
+    // A stopped Worker is a notice with its Start press.
+    const notice = screen.getByTestId('forge-dashboard-pending-workers')
+    expect(notice.textContent).toContain(
+      'A Worker in this Space is stopped on this device, so its tasks wait.',
+    )
+    await user.click(within(notice).getByRole('button', { name: 'Start' }))
 
     expect(mockContents.setProcessBinding).toHaveBeenCalledWith(
       'forge/worker/session',
@@ -253,15 +216,13 @@ describe('ForgeDashboardViewer', () => {
     expect(mockNavigateToObjects).toHaveBeenNthCalledWith(2, [jobOp.objectKey])
   })
 
-  it('keeps global creation actions in the header, not the bottom bar', () => {
+  it('keeps creation actions in the one bar', () => {
     renderViewer()
 
-    const headerActions = screen.getByTestId('forge-viewer-header-actions')
-    expect(headerActions.textContent).toContain('Create Job')
-    expect(headerActions.textContent).toContain('Create Cluster')
-    expect(
-      screen.getByTestId('forge-viewer-action-bar').textContent,
-    ).not.toMatch(/create (job|cluster)/i)
+    const header = screen.getByRole('banner')
+    expect(header.textContent).toContain('Create Job')
+    expect(header.textContent).toContain('Create Cluster')
+    expect(screen.queryByTestId('forge-viewer-action-bar')).toBeNull()
   })
 
   it('keeps creation failures visible with safe retry copy', async () => {
@@ -286,36 +247,49 @@ describe('ForgeDashboardViewer', () => {
     expect(screen.queryByText('sql: internal backend failure')).toBeNull()
   })
 
-  it('renders recent activity entries on the dashboard', () => {
+  it('opens on recent activity, newest first, with ages', () => {
     renderViewer()
 
-    expect(screen.getAllByText('Execution finished').length).toBeGreaterThan(0)
-    expect(
-      screen.getAllByText('noop execution complete').length,
-    ).toBeGreaterThan(0)
-    // The time reads locally, the exact ISO time on hover.
-    const times = screen.getAllByTitle('2026-04-17T12:00:00.000Z')
-    expect(times.length).toBeGreaterThan(0)
-    expect(times[0]?.getAttribute('dateTime')).toBe('2026-04-17T12:00:00.000Z')
-    expect(times[0]?.textContent).toBe(
+    const rows = within(screen.getByRole('list', { name: 'Recent activity' }))
+      .getAllByRole('listitem')
+      .map((row) => row.textContent)
+    expect(rows).toEqual([
+      expect.stringContaining('Execution finished'),
+      expect.stringContaining('Task running'),
+    ])
+    expect(screen.getByText('noop execution complete')).toBeTruthy()
+
+    // A detail that only repeats the key reads as the object's name.
+    expect(screen.queryByText('forge/task/build')).toBeNull()
+
+    // The time reads as an age, the exact time on hover.
+    const time = document.querySelector(
+      'time[datetime="2026-04-17T12:00:00.000Z"]',
+    )
+    expect(time?.getAttribute('title')).toBe(
       new Date('2026-04-17T12:00:00Z').toLocaleString(),
     )
   })
 
-  it('counts in-progress work and linked kinds in plain words', () => {
+  it('counts in-progress work and linked kinds in plain words', async () => {
+    const user = userEvent.setup()
     renderViewer()
 
-    const inProgress = screen.getByText('In progress').parentElement
-    expect(inProgress?.textContent).toBe('In progress1')
-    expect(screen.getAllByText('Linked work').length).toBeGreaterThan(0)
+    // The bar sums the work; the facts count each kind.
+    expect(screen.getByRole('banner').textContent).toContain(
+      '0 Jobs, 1 in progress',
+    )
+    expect(screen.getAllByTitle('In progress').length).toBeGreaterThan(0)
+
+    // Linked work names each kind in words, never the type id.
+    const views = within(screen.getByRole('banner')).getByRole('group', {
+      name: 'View',
+    })
+    await user.click(within(views).getByRole('button', { name: 'Linked work' }))
+    const linked = within(screen.getByRole('list', { name: 'Linked work' }))
+    expect(linked.getAllByText('Cluster').length).toBeGreaterThan(0)
+    expect(linked.getAllByText('Worker').length).toBeGreaterThan(0)
     expect(screen.queryByText('CLUSTER')).toBeNull()
-    expect(screen.queryByText(/linked$/)).toBeNull()
-    expect(screen.getAllByText('Cluster').length).toBeGreaterThan(0)
-    expect(
-      screen.getByText(
-        'A Worker in this Space is not running yet. Start it to run Forge tasks on this device.',
-      ),
-    ).toBeTruthy()
   })
 
   it('draws a refresh failure after the first read as a notice with Retry', async () => {
@@ -341,14 +315,14 @@ describe('ForgeDashboardViewer', () => {
     renderViewer(new Error('listGraphEdgeBuckets: backend unavailable'))
 
     expect(
-      screen.getAllByText('Forge work unavailable').length,
-    ).toBeGreaterThan(0)
+      screen.getByText(
+        'Could not read the Forge work linked to this dashboard. Try again to reload it.',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText(/listGraphEdgeBuckets/)).toBeNull()
     expect(
-      screen.queryByText('listGraphEdgeBuckets: backend unavailable'),
-    ).toBeNull()
-    expect(
-      screen.getAllByText('Try again to reload this dashboard.').length,
-    ).toBeGreaterThan(0)
+      screen.getByRole('button', { name: /retry|try again/i }),
+    ).toBeTruthy()
   })
 
   it('hides create actions when forge creators are not visible', () => {

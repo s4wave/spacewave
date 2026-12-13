@@ -1,19 +1,15 @@
 import { memo, useMemo } from 'react'
-import { LuActivity, LuListTodo, LuPlay } from 'react-icons/lu'
+import { LuListTodo, LuPlay, LuTriangleAlert } from 'react-icons/lu'
 
 import {
   Task,
   State,
 } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
-import { State as ExecutionState } from '@go/github.com/s4wave/spacewave/forge/execution/execution.pb.js'
-import {
-  Pass,
-  State as PassState,
-} from '@go/github.com/s4wave/spacewave/forge/pass/pass.pb.js'
+import { Pass } from '@go/github.com/s4wave/spacewave/forge/pass/pass.pb.js'
 
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
 import { messageDecoder } from '@s4wave/sdk/world/entity-set.js'
-import { entitySetRows, useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
+import { useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
@@ -23,88 +19,83 @@ import {
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
 import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
-import { PRED_TASK_TO_PASS } from '@s4wave/web/forge/predicates.js'
-import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
-import { FigureStrip } from '@s4wave/web/ui/FigureStrip.js'
+import {
+  PRED_JOB_TO_TASK,
+  PRED_TASK_TO_PASS,
+} from '@s4wave/web/forge/predicates.js'
+import { useForgeLinkedEntities } from '@s4wave/web/forge/useForgeLinkedEntities.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { ViewerRailGlyph } from '@s4wave/web/object/ViewerSide.js'
+import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
-import { ForgeValueSetDisplay } from './ForgeValueSetDisplay.js'
+
+import { ForgeValueSetPanels } from './ForgeValueSetDisplay.js'
 import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
+import { ForgeLatestRun } from './ForgeLatestRun.js'
+import { comparePasses } from './forge-runs.js'
+import { ForgeRow, ForgeStatusBadge, ForgeTime, OpenPress } from './ForgeRow.js'
+import {
+  forgeKeyName,
+  formatWhen,
+  shortKey,
+  useForgeOpen,
+} from './forge-format.js'
+import {
+  describeResult,
+  forgeIsComplete,
+  forgeOutcome,
+  forgeStatusLabel,
+} from './forge-status.js'
 import { TaskTypeID } from '../../forge/task/task_typeid.pb.js'
 
-const taskStateLabels: Record<number, string> = {
-  [State.TaskState_UNKNOWN]: 'UNKNOWN',
-  [State.TaskState_PENDING]: 'PENDING',
-  [State.TaskState_RUNNING]: 'RUNNING',
-  [State.TaskState_CHECKING]: 'CHECKING',
-  [State.TaskState_COMPLETE]: 'COMPLETE',
-  [State.TaskState_RETRY]: 'RETRY',
-}
-
-const passStateLabels: Record<number, string> = {
-  [PassState.PassState_UNKNOWN]: 'UNKNOWN',
-  [PassState.PassState_PENDING]: 'PENDING',
-  [PassState.PassState_RUNNING]: 'RUNNING',
-  [PassState.PassState_CHECKING]: 'CHECKING',
-  [PassState.PassState_COMPLETE]: 'COMPLETE',
-}
-
-const executionStateLabels: Record<number, string> = {
-  [ExecutionState.ExecutionState_UNKNOWN]: 'UNKNOWN',
-  [ExecutionState.ExecutionState_PENDING]: 'PENDING',
-  [ExecutionState.ExecutionState_RUNNING]: 'RUNNING',
-  [ExecutionState.ExecutionState_COMPLETE]: 'COMPLETE',
-}
-
-function describeResult(result?: {
-  success?: boolean
-  canceled?: boolean
-  failError?: string
-}): string {
-  if (!result) return 'No result recorded yet'
-  if (result.canceled ?? false) return 'Canceled'
-  if (result.success ?? false) return 'Success'
-  if (result.failError) return result.failError
-  return 'Failed'
-}
-
 const passDecoder = messageDecoder(Pass)
-const passIcon = <LuPlay className="size-3 shrink-0" />
+const passIcon = <LuPlay />
 
-// comparePasses orders passes newest first: by nonce, then by time.
-function comparePasses(a: ForgeSetRow<Pass>, b: ForgeSetRow<Pass>): number {
-  const aNonce = a.value.passNonce ?? 0n
-  const bNonce = b.value.passNonce ?? 0n
-  if (aNonce !== bNonce) return bNonce > aNonce ? 1 : -1
-  const aTime = a.value.timestamp?.getTime() ?? 0
-  const bTime = b.value.timestamp?.getTime() ?? 0
-  return bTime - aTime
+// passLine is a pass row's second line: its failure, or how many
+// executions it ran.
+function passLine(pass: Pass): { text: string; alert: boolean } {
+  if (forgeIsComplete('pass', pass.passState) && pass.result) {
+    return {
+      text: describeResult(pass.result),
+      alert: forgeOutcome(pass.result) === 'failed',
+    }
+  }
+  const n = pass.execStates?.length ?? 0
+  const replicas = pass.replicas ?? 0
+  return {
+    text:
+      n === 0
+        ? 'No execution yet'
+        : `${n} execution${n === 1 ? '' : 's'}${replicas > 1 ? ` of ${replicas}` : ''}`,
+    alert: false,
+  }
 }
 
 // PassRow draws one pass. It draws again only when its body changed.
-const PassRow = memo(function PassRow({ objectKey, value }: ForgeSetRow<Pass>) {
-  const execCount = value.execStates?.length ?? 0
+export const PassRow = memo(function PassRow({
+  objectKey,
+  value,
+}: ForgeSetRow<Pass>) {
+  const open = useForgeOpen()
+  const line = passLine(value)
+  const name = `Pass ${value.passNonce?.toString() ?? '0'}`
   return (
-    <div className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 space-y-2 rounded-lg border px-3.5 py-2.5 transition duration-150">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-foreground truncate text-sm font-medium">
-            Pass #{value.passNonce?.toString() ?? '0'}
-          </div>
-          <div className="text-foreground-alt/50 truncate text-xs">
-            {value.timestamp?.toISOString() ?? objectKey}
-          </div>
-        </div>
-        <StateBadge state={value.passState ?? 0} labels={passStateLabels} />
-      </div>
-      <div className="text-foreground-alt/50 flex flex-wrap gap-3 text-xs">
-        <span>
-          {execCount} execution{execCount === 1 ? '' : 's'}
-        </span>
-        <span>Replicas {value.replicas ?? 0}</span>
-        <span>{describeResult(value.result)}</span>
-      </div>
-    </div>
+    <ForgeRow
+      icon={passIcon}
+      name={name}
+      secondary={line.text}
+      alert={line.alert}
+      meta={<ForgeTime date={value.timestamp} />}
+      badge={
+        <ForgeStatusBadge
+          kind="pass"
+          state={value.passState}
+          result={value.result}
+        />
+      }
+      onOpen={open ? () => open(objectKey) : undefined}
+      openLabel={`Open ${name}`}
+    />
   )
 })
 
@@ -112,7 +103,119 @@ function renderPassRow(row: ForgeSetRow<Pass>) {
   return <PassRow key={row.objectKey} {...row} />
 }
 
-// ForgeTaskViewer displays a Forge Task entity with tabbed layout.
+// TaskAlert is what the task's notice warns of, if anything.
+type TaskAlert = 'failed' | 'retrying' | 'canceled' | null
+
+// taskAlert reads what the task's notice should warn of.
+function taskAlert(task?: Task): TaskAlert {
+  if (task?.taskState === State.TaskState_RETRY) return 'retrying'
+  if (!forgeIsComplete('task', task?.taskState)) return null
+  const outcome = forgeOutcome(task?.result)
+  if (outcome === 'failed') return 'failed'
+  if (outcome === 'canceled') return 'canceled'
+  return null
+}
+
+// TaskNotice words the task's alert: why it failed, that it is retrying,
+// or that it was canceled.
+function TaskNotice({ task, alert }: { task?: Task; alert: TaskAlert }) {
+  switch (alert) {
+    case 'failed':
+      return (
+        <ViewerNotice tone="alert" role="alert">
+          This task failed: {describeResult(task?.result)}
+        </ViewerNotice>
+      )
+    case 'retrying':
+      return (
+        <ViewerNotice tone="warning" role="status">
+          The last run failed. Forge is running this task again.
+        </ViewerNotice>
+      )
+    case 'canceled':
+      return (
+        <ViewerNotice tone="warning" role="status">
+          This task was canceled before it finished.
+        </ViewerNotice>
+      )
+  }
+  return null
+}
+
+// TaskFacts are the task's facts: status, Job, creation, passes, replicas,
+// worker, device and key.
+function TaskFacts({
+  task,
+  jobKey,
+  passCount,
+  objectKey,
+}: {
+  task?: Task
+  jobKey?: string
+  passCount?: number
+  objectKey: string
+}) {
+  const workerKey = task?.placement?.workerObjectKey
+  const peer = task?.peerId || task?.placement?.peerId
+  return (
+    <>
+      <FactRow
+        kind="text"
+        label="Status"
+        value={forgeStatusLabel('task', task?.taskState, task?.result)}
+        control={null}
+      />
+      {jobKey && (
+        <FactRow
+          kind="text"
+          label="Job"
+          value={forgeKeyName(jobKey, 'Job')}
+          control={<OpenPress objectKey={jobKey} label="job" />}
+        />
+      )}
+      {task?.timestamp && (
+        <FactRow
+          kind="text"
+          label="Created"
+          value={formatWhen(task.timestamp)}
+          control={null}
+        />
+      )}
+      {passCount !== undefined && (
+        <FactRow
+          kind="text"
+          label="Passes"
+          value={String(passCount)}
+          control={null}
+        />
+      )}
+      {(task?.replicas ?? 0) > 1 && (
+        <FactRow
+          kind="text"
+          label="Replicas"
+          value={String(task?.replicas)}
+          control={null}
+        />
+      )}
+      {workerKey && (
+        <FactRow
+          kind="text"
+          label="Worker"
+          value={getObjectDisplayName(workerKey)}
+          control={<OpenPress objectKey={workerKey} label="worker" />}
+        />
+      )}
+      {peer && <FactRow label="Device" value={peer} />}
+      <FactRow label="Object key" value={objectKey} />
+    </>
+  )
+}
+
+/**
+ * ForgeTaskViewer shows a Forge Task: its latest run and log first, then
+ * its pass history and the values it reads and writes. The facts say which
+ * Job it belongs to and where it runs.
+ */
 export function ForgeTaskViewer({
   objectInfo,
   worldState,
@@ -133,133 +236,34 @@ export function ForgeTaskViewer({
     },
     passDecoder,
   )
-  const passSet = resourceContent(passes)
-  const sortedPasses = useMemo(
-    () => entitySetRows(passSet).toSorted(comparePasses),
-    [passSet],
+  const passCount = resourceContent(passes)?.keys.length
+  const { entities: jobs } = useForgeLinkedEntities(
+    worldState,
+    objectKey,
+    PRED_JOB_TO_TASK,
+    'in',
   )
-  const currentPass = useMemo(
-    () =>
-      sortedPasses.find(
-        (pass) =>
-          (pass.value.passState ?? PassState.PassState_UNKNOWN) !==
-          PassState.PassState_COMPLETE,
-      ) ??
-      sortedPasses[0] ??
-      null,
-    [sortedPasses],
-  )
-  const currentExecution = useMemo(() => {
-    const execStates = currentPass?.value.execStates ?? []
-    return (
-      execStates.find(
-        (execution) =>
-          (execution.executionState ??
-            ExecutionState.ExecutionState_UNKNOWN) !==
-          ExecutionState.ExecutionState_COMPLETE,
-      ) ??
-      execStates[0] ??
-      null
-    )
-  }, [currentPass])
+  const jobKey = jobs[0]?.objectKey
 
   const tabs: ForgeViewerTab[] = useMemo(
     () => [
       {
-        id: 'overview',
-        label: 'Overview',
+        id: 'run',
+        label: 'Latest run',
+        stream: true,
         content: (
-          <div className="space-y-3">
-            <FigureStrip
-              figures={[
-                {
-                  label: 'Passes',
-                  value: passSet?.keys.length ?? '-',
-                  detail: `Current nonce ${task?.passNonce?.toString() ?? '0'}`,
-                },
-                {
-                  label: 'Task outputs',
-                  value: task?.valueSet?.outputs?.length ?? 0,
-                  detail: describeResult(task?.result),
-                },
-              ]}
-            />
-            <InfoCard
-              icon={
-                <LuActivity
-                  aria-hidden
-                  className="text-foreground-alt/60 size-3.5"
-                />
-              }
-              title="Current Execution"
-            >
-              {!currentPass && (
-                <div className="text-foreground-alt/50 text-xs">
-                  No pass has started yet
-                </div>
-              )}
-              {currentPass && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-foreground text-sm font-medium">
-                        Pass #{currentPass.value.passNonce?.toString() ?? '0'}
-                      </div>
-                      <div className="text-foreground-alt/50 text-xs">
-                        {currentPass.value.execStates?.length ?? 0} execution
-                        {(currentPass.value.execStates?.length ?? 0) === 1
-                          ? ''
-                          : 's'}
-                      </div>
-                    </div>
-                    <StateBadge
-                      state={currentPass.value.passState ?? 0}
-                      labels={passStateLabels}
-                    />
-                  </div>
-                  {currentExecution && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-foreground truncate text-xs font-medium">
-                            {currentExecution.objectKey || 'Execution'}
-                          </div>
-                          <div className="text-foreground-alt/50 truncate text-xs">
-                            {currentExecution.peerId || 'Worker pending'}
-                          </div>
-                        </div>
-                        <StateBadge
-                          state={currentExecution.executionState ?? 0}
-                          labels={executionStateLabels}
-                        />
-                      </div>
-                      {currentExecution.timestamp && (
-                        <div className="text-foreground-alt/50 text-xs">
-                          Started {currentExecution.timestamp.toISOString()}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {!currentExecution && (
-                    <div className="text-foreground-alt/50 text-xs">
-                      No execution snapshot recorded yet
-                    </div>
-                  )}
-                </div>
-              )}
-            </InfoCard>
-          </div>
+          <ForgeLatestRun worldState={worldState} taskKey={objectKey} fill />
         ),
       },
       {
         id: 'passes',
-        label: 'Pass History',
+        label: 'Passes',
         content: (
           <ForgeSetList
             set={passes}
             what="the passes"
             icon={passIcon}
-            loadingLabel="Loading passes..."
+            loadingLabel="Loading passes"
             emptyLabel="No passes yet"
             renderRow={renderPassRow}
             compare={comparePasses}
@@ -267,51 +271,58 @@ export function ForgeTaskViewer({
         ),
       },
       {
-        id: 'outputs',
-        label: 'Outputs',
+        id: 'values',
+        label: 'Values',
         content: (
-          <div className="space-y-3">
-            <ForgeValueSetDisplay
-              title="Outputs"
-              values={task?.valueSet?.outputs}
-              emptyLabel="No outputs captured yet"
-            />
-            <InfoCard title="Result">
-              <div className="text-foreground text-sm font-medium">
-                {describeResult(task?.result)}
-              </div>
-            </InfoCard>
-          </div>
+          <ForgeValueSetPanels
+            valueSet={task?.valueSet}
+            emptyInputsLabel="This task reads no inputs"
+            emptyOutputsLabel="No outputs yet"
+          />
         ),
       },
     ],
-    [currentExecution, currentPass, passSet, passes, task],
+    [objectKey, passes, task?.valueSet, worldState],
   )
 
-  // Details lists the task's identity behind the bar.
-  const facts = (
-    <>
-      {task?.name && <FactRow kind="text" label="Name" value={task.name} />}
-      {task?.peerId && <FactRow label="Assigned To" value={task.peerId} />}
-      {task?.timestamp && (
-        <FactRow
-          kind="text"
-          label="Created"
-          value={task.timestamp.toISOString()}
-        />
-      )}
-      <FactRow label="Object Key" value={objectKey} />
-    </>
-  )
+  const alert = taskAlert(task)
 
   return (
     <ForgeViewerShell
       stateKey={objectKey}
       icon={<LuListTodo className="size-4" />}
-      title={task?.name || 'Task'}
-      state={task?.taskState}
-      stateLabels={taskStateLabels}
-      details={{ label: 'Task', facts }}
+      title={task?.name || shortKey(objectKey)}
+      badge={
+        task ? (
+          <ForgeStatusBadge
+            kind="task"
+            state={task.taskState}
+            result={task.result}
+          />
+        ) : undefined
+      }
+      description={
+        jobKey ? `Task in ${forgeKeyName(jobKey, 'a Job')}` : undefined
+      }
+      notices={<TaskNotice task={task} alert={alert} />}
+      side={{
+        label: 'Task',
+        facts: (
+          <TaskFacts
+            task={task}
+            jobKey={jobKey}
+            passCount={passCount}
+            objectKey={objectKey}
+          />
+        ),
+        rail:
+          alert === 'failed' || alert === 'retrying' ? (
+            <ViewerRailGlyph
+              label={alert === 'failed' ? 'Task failed' : 'Task retrying'}
+              icon={<LuTriangleAlert className="text-destructive" />}
+            />
+          ) : null,
+      }}
       status={forgeBlockStatus('the task', block)}
       tabs={tabs}
     />

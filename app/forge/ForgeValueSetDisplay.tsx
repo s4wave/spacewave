@@ -1,58 +1,85 @@
-import { useMemo } from 'react'
+import type { ReactNode } from 'react'
+import { LuBox, LuDatabase, LuFileBox } from 'react-icons/lu'
 
 import type { ValueSet } from '@go/github.com/s4wave/spacewave/forge/target/target.pb.js'
 import type { Value } from '@go/github.com/s4wave/spacewave/forge/value/value.pb.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 
-type ForgeValueLike = Value
+import { ForgeList, ForgeQuiet, ForgeRow } from './ForgeRow.js'
+import { useForgeOpen } from './forge-format.js'
+
 type ForgeValueSetLike = Pick<ValueSet, 'inputs' | 'outputs'>
 
 interface ForgeValueSetDisplayProps {
   title: string
-  values?: ForgeValueLike[]
+  values?: Value[]
   emptyLabel: string
 }
 
-function describeValue(value: ForgeValueLike): string {
-  if (value.worldObjectSnapshot?.key) {
-    const rev = value.worldObjectSnapshot.rev
-    return rev !== undefined ? `world object @ rev ${rev}` : 'world object'
+// valueRow words one value: what it points at, where, and its glyph.
+function valueRow(value: Value): {
+  kind: string
+  where: string
+  icon: ReactNode
+  objectKey?: string
+} {
+  const snap = value.worldObjectSnapshot
+  if (snap?.key) {
+    return {
+      kind: snap.rev !== undefined ? `rev ${snap.rev}` : 'object',
+      where: snap.key,
+      icon: <LuBox />,
+      objectKey: snap.key,
+    }
   }
-  if (value.bucketRef?.bucketId) return `bucket ${value.bucketRef.bucketId}`
-  if (value.blockRef?.hash) return 'block ref'
-  return 'value'
+  if (value.bucketRef?.bucketId) {
+    return {
+      kind: 'bucket',
+      where: value.bucketRef.bucketId,
+      icon: <LuDatabase />,
+    }
+  }
+  return { kind: 'block', where: 'Block reference', icon: <LuFileBox /> }
 }
 
+// ForgeValueSetDisplay lists a set of named values under a heading: each
+// value's name over the object, bucket or block it points at. A value that
+// points at a world object opens it.
 export function ForgeValueSetDisplay({
   title,
   values,
   emptyLabel,
 }: ForgeValueSetDisplayProps) {
-  const rows = useMemo(() => values ?? [], [values])
-
+  const open = useForgeOpen()
+  const rows = values ?? []
   return (
-    <InfoCard title={title}>
-      {rows.length === 0 && (
-        <div className="text-foreground-alt/40 text-xs">{emptyLabel}</div>
+    <section aria-label={title}>
+      <ViewerSectionHeading ruled={false} count={rows.length}>
+        {title}
+      </ViewerSectionHeading>
+      {rows.length === 0 ? (
+        <ForgeQuiet>{emptyLabel}</ForgeQuiet>
+      ) : (
+        <ForgeList label={title}>
+          {rows.map((value, index) => {
+            const row = valueRow(value)
+            const name = value.name || `Value ${index + 1}`
+            const key = row.objectKey
+            return (
+              <ForgeRow
+                key={`${value.name}:${row.where}`}
+                icon={row.icon}
+                name={name}
+                secondary={row.where}
+                meta={row.kind}
+                onOpen={key && open ? () => open(key) : undefined}
+                openLabel={key ? `Open ${name}` : undefined}
+              />
+            )
+          })}
+        </ForgeList>
       )}
-      {rows.length > 0 && (
-        <div className="space-y-2">
-          {rows.map((value, index) => (
-            <div
-              key={value.name || JSON.stringify(value)}
-              className="border-foreground/6 bg-background-card/20 flex items-center justify-between rounded border px-3 py-2"
-            >
-              <div className="text-foreground text-xs font-medium">
-                {value.name || `value-${index + 1}`}
-              </div>
-              <div className="text-foreground-alt/50 text-xs">
-                {describeValue(value)}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </InfoCard>
+    </section>
   )
 }
 
@@ -64,6 +91,7 @@ interface ForgeValueSetPanelsProps {
   emptyOutputsLabel?: string
 }
 
+// ForgeValueSetPanels lists a value set's inputs, then its outputs.
 export function ForgeValueSetPanels({
   valueSet,
   inputsTitle = 'Inputs',
@@ -72,7 +100,7 @@ export function ForgeValueSetPanels({
   emptyOutputsLabel = 'No outputs',
 }: ForgeValueSetPanelsProps) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-2 py-1">
       <ForgeValueSetDisplay
         title={inputsTitle}
         values={valueSet?.inputs}

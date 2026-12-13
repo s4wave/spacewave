@@ -1,32 +1,27 @@
-import { type ReactNode, useCallback, useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 
 import {
   ViewerBar,
   type ViewerBarAction,
+  type ViewerBarChoice,
   type ViewerBarDetails,
 } from '@s4wave/web/object/ViewerBar.js'
+import { ViewerSide } from '@s4wave/web/object/ViewerSide.js'
 import {
   ViewerStatus,
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
-import { cn } from '@s4wave/web/style/utils.js'
 import { useStateNamespace, useStateAtom } from '@s4wave/web/state/state.js'
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@s4wave/web/ui/tooltip.js'
 
 import { StateBadge } from './StateBadge.js'
 
-/** ForgeViewerTab provides a named content panel within a Forge viewer. */
+/** ForgeViewerTab provides a named view within a Forge viewer. */
 export interface ForgeViewerTab {
   id: string
   label: string
   content: ReactNode
-  // stream fills the pane under the tabs edge to edge, for a log opened at
-  // its tail, instead of the centred, padded column.
+  // stream fills the pane edge to edge, for a log opened at its tail,
+  // instead of the scrolling body.
   stream?: boolean
 }
 
@@ -39,187 +34,170 @@ export interface ForgeAction {
   disabled?: boolean
 }
 
+/** ForgeViewerSide is the facts column a Forge viewer shows from 42rem. */
+export interface ForgeViewerSide {
+  // label names the column and the Details popover, such as "Job".
+  label: string
+  // facts are the FactRows the column and the popover list.
+  facts: ReactNode
+  // rail is the state glyphs the collapsed column keeps.
+  rail?: ReactNode
+}
+
 interface ForgeViewerShellProps {
   icon: ReactNode
   title: string
+  // state and stateLabels draw a StateBadge after the title. badge replaces
+  // it with the viewer's own chip, such as an outcome.
   state?: number
   stateLabels?: Record<number, string>
+  badge?: ReactNode
+  // description is one muted line of what the object is.
+  description?: ReactNode
+  // tabs are the object's views. Two or more show as the bar's view choice.
   tabs?: ForgeViewerTab[]
-  /** actions apply to the current viewer object or selection. */
+  /** actions apply to the current viewer object; they join the bar. */
   actions?: ForgeAction[]
-  /**
-   * headerActions are global actions for the viewer bar (for example, object
-   * creation).
-   */
+  /** headerActions are the bar's presses, such as object creation. */
   headerActions?: ViewerBarAction[]
+  // notices sit under the bar: outcomes, waits and approvals.
+  notices?: ReactNode
+  // headerStatus is the older name for notices.
   headerStatus?: ReactNode
-  // details are the entity's facts behind the bar's Details press.
+  // side puts the facts in a column beside the body from 42rem, and behind
+  // the bar's Details press below it.
+  side?: ForgeViewerSide
+  // details are the facts behind the bar's Details press at every width,
+  // for a viewer without a side column, such as a log.
   details?: ViewerBarDetails
-  // status replaces the tabs and actions while the entity cannot show:
-  // waiting for its block, failed to read it, or empty.
+  // status replaces the body while the entity cannot show: waiting for its
+  // block, failed to read it, or empty.
   status?: ViewerStatusProps | null
   /**
-   * stateKey is a stable object/viewer identity used to persist tab selection.
+   * stateKey is a stable object/viewer identity used to persist the view.
    */
   stateKey?: string
   children?: ReactNode
 }
 
+// stateChip draws a numeric state with its labels, when the viewer gives
+// both.
+function stateChip(state?: number, labels?: Record<number, string>) {
+  if (!labels || state === undefined) return undefined
+  return <StateBadge state={state} labels={labels} />
+}
+
+// viewChoice is the bar's View choice over the tabs, or undefined when there
+// is only one view to show.
+function viewChoice(
+  tabs: ForgeViewerTab[] | undefined,
+  active: ForgeViewerTab | null,
+  onChange: (id: string) => void,
+): ViewerBarChoice | undefined {
+  if (!tabs || tabs.length < 2 || !active) return undefined
+  return {
+    label: 'View',
+    options: tabs.map((t) => ({ id: t.id, label: t.label })),
+    value: active.id,
+    onChange,
+    unfold: 'xl',
+  }
+}
+
 /**
- * ForgeViewerShell owns Forge navigation, action bars, and touch target sizing.
- * Its viewer bar carries the title, state and header actions. The bottom bar
- * carries the actions on the current object or selection.
+ * ForgeViewerShell lays out every Forge viewer as the house viewer pattern:
+ * one bar with the title, status, description, the view choice and the
+ * presses; notices under it; then the facts column beside the body. A view
+ * marked stream fills the body for a log.
  */
 export function ForgeViewerShell({
   icon,
   title,
   state,
   stateLabels,
+  badge,
+  description,
   tabs,
   actions,
   headerActions,
+  notices,
   headerStatus,
+  side,
   details,
   status,
   stateKey,
   children,
 }: ForgeViewerShellProps) {
-  // Keep tab selection in the viewer's existing personal state namespace.
+  // Keep the view selection in the viewer's personal state namespace.
   const ns = useStateNamespace(['forge-viewer', stateKey ?? title])
   const [activeTab, setActiveTab] = useStateAtom(ns, 'tab', '')
 
   const resolvedTab = useMemo(() => {
     if (!tabs?.length) return null
-    const found = tabs.find((t) => t.id === activeTab)
-    return found ?? tabs[0]
+    return tabs.find((t) => t.id === activeTab) ?? tabs[0]
   }, [tabs, activeTab])
 
-  const onTabClick = useCallback(
-    (id: string) => {
-      setActiveTab(id)
-    },
-    [setActiveTab],
+  // Join the viewer's object actions to the bar's presses.
+  const barActions = useMemo(() => {
+    const out: ViewerBarAction[] = [...(headerActions ?? [])]
+    for (const a of actions ?? []) {
+      out.push({
+        id: a.label,
+        label: a.label,
+        icon: a.icon,
+        onClick: a.onClick,
+        variant: a.variant,
+        disabled: a.disabled,
+      })
+    }
+    return out
+  }, [headerActions, actions])
+
+  const chip = badge ?? stateChip(state, stateLabels)
+
+  const barDetails: ViewerBarDetails | undefined = status
+    ? undefined
+    : side
+      ? { label: side.label, facts: side.facts, narrow: true }
+      : details
+
+  const content = resolvedTab ? resolvedTab.content : children
+  const body = resolvedTab?.stream ? (
+    <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+  ) : (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {content}
+    </div>
   )
 
   // Apply the touch floor to viewer-supplied controls as well as shared chrome.
   return (
     <div
       data-testid="forge-viewer"
-      className="bg-background-primary flex h-full w-full flex-col overflow-hidden pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
+      className="bg-background-primary flex h-full w-full min-w-0 flex-col overflow-hidden pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
     >
       <ViewerBar
         icon={icon}
         title={title}
-        state={
-          stateLabels && state !== undefined ? (
-            <StateBadge state={state} labels={stateLabels} />
-          ) : undefined
+        state={chip}
+        description={description}
+        choice={
+          status ? undefined : viewChoice(tabs, resolvedTab, setActiveTab)
         }
-        actions={headerActions}
-        details={status ? undefined : details}
+        actions={status ? undefined : barActions}
+        details={barDetails}
       />
+      {notices}
       {headerStatus}
       {status ? (
         <ViewerStatus {...status} />
+      ) : side ? (
+        <ViewerSide label={side.label} facts={side.facts} rail={side.rail}>
+          {body}
+        </ViewerSide>
       ) : (
-        <ForgeViewerBody
-          tabs={tabs}
-          resolvedTab={resolvedTab}
-          onTabClick={onTabClick}
-          actions={actions}
-        >
-          {children}
-        </ForgeViewerBody>
+        body
       )}
     </div>
-  )
-}
-
-// ForgeViewerBody is a readable entity's tab bar, the active tab or the
-// children, and the action bar for the current object or selection.
-function ForgeViewerBody({
-  tabs,
-  resolvedTab,
-  onTabClick,
-  actions,
-  children,
-}: {
-  tabs?: ForgeViewerTab[]
-  resolvedTab: ForgeViewerTab | null
-  onTabClick: (id: string) => void
-  actions?: ForgeAction[]
-  children?: ReactNode
-}) {
-  return (
-    <>
-      {/* Tab bar */}
-      {tabs && tabs.length > 1 && (
-        <div className="border-foreground/8 shrink-0 overflow-x-auto border-b px-3 py-1.5 sm:px-4">
-          <div className="mx-auto w-full max-w-5xl">
-            <div className="bg-foreground/5 inline-flex min-w-max gap-1 rounded-md p-1">
-              {tabs.map((tab) => (
-                <button
-                  type="button"
-                  key={tab.id}
-                  onClick={() => onTabClick(tab.id)}
-                  className={cn(
-                    'rounded border px-3 py-1 text-xs font-medium transition-colors duration-150 select-none sm:px-2.5',
-                    resolvedTab?.id === tab.id
-                      ? 'border-brand/30 bg-brand/10 text-foreground'
-                      : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Content: a stream fills the pane,
-          other tabs fill a centred column. */}
-      {resolvedTab?.stream ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          {resolvedTab.content}
-        </div>
-      ) : (
-        <div className="flex-1 overflow-auto px-4 py-3">
-          <div className="mx-auto w-full max-w-5xl">
-            {resolvedTab ? resolvedTab.content : children}
-          </div>
-        </div>
-      )}
-
-      {/* Action bar: reserved for actions on the current object/selection. */}
-      {actions && actions.length > 0 && (
-        <div
-          data-testid="forge-viewer-action-bar"
-          className="border-foreground/8 flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t px-3 py-2 sm:flex-nowrap sm:px-4 sm:pointer-fine:h-10 sm:pointer-fine:min-h-0 sm:pointer-fine:py-0"
-        >
-          {actions.map((action) => (
-            <Tooltip key={action.label}>
-              <TooltipTrigger asChild>
-                <DashboardButton
-                  icon={action.icon}
-                  onClick={action.onClick}
-                  disabled={action.disabled}
-                  variant={
-                    action.variant === 'primary'
-                      ? 'primary'
-                      : action.variant === 'destructive'
-                        ? 'destructive'
-                        : undefined
-                  }
-                >
-                  {action.label}
-                </DashboardButton>
-              </TooltipTrigger>
-              <TooltipContent side="top">{action.label}</TooltipContent>
-            </Tooltip>
-          ))}
-        </div>
-      )}
-    </>
   )
 }

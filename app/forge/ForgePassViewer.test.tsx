@@ -1,28 +1,10 @@
-import React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 
 import { ForgePassViewer } from './ForgePassViewer.js'
-
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  forgeBlockStatus: () => null,
-  ForgeViewerShell: ({
-    details,
-    tabs,
-  }: {
-    details?: { facts: React.ReactNode }
-    tabs?: Array<{ id: string; content: React.ReactNode }>
-  }) => (
-    <div data-testid="forge-viewer-shell">
-      {details?.facts}
-      {tabs?.map((tab) => (
-        <div key={tab.id}>{tab.content}</div>
-      ))}
-    </div>
-  ),
-}))
 
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
   useForgeBlock: () => ({
@@ -30,7 +12,7 @@ vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
       peerId: '12D3KooWPass',
       passNonce: 4n,
       replicas: 2,
-      passState: 3,
+      passState: 4,
       timestamp: new Date('2026-04-17T12:10:00Z'),
       valueSet: {
         inputs: [
@@ -72,6 +54,7 @@ vi.mock('@s4wave/web/hooks/useEntitySet.js', async (importOriginal) => ({
                   executionState: 2,
                   timestamp: new Date('2026-04-17T12:11:00Z'),
                   result: { success: true },
+                  logEntries: [{ level: 'info', message: 'checked artifact' }],
                 },
               ],
             ] as [string, object][]
@@ -86,7 +69,8 @@ vi.mock('@s4wave/web/hooks/useEntitySet.js', async (importOriginal) => ({
 }))
 
 describe('ForgePassViewer', () => {
-  it('renders pass details and decoded execution entries', () => {
+  it('says how the pass ended and opens on its executions', async () => {
+    const user = userEvent.setup()
     render(
       <ForgePassViewer
         objectInfo={{
@@ -108,10 +92,21 @@ describe('ForgePassViewer', () => {
       />,
     )
 
-    expect(screen.getByText('Pass Nonce')).toBeTruthy()
-    expect(screen.getAllByText('validation mismatch').length).toBeGreaterThan(0)
-    expect(screen.getByText('forge/execution/1')).toBeTruthy()
-    expect(screen.getByText('12D3KooWExec')).toBeTruthy()
+    // The bar names the attempt and its outcome, and the notice says why.
+    const header = screen.getByRole('banner')
+    expect(within(header).getByRole('heading', { name: 'Pass 4' })).toBeTruthy()
+    expect(within(header).getByText('Failed')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(
+      'This pass failed: validation mismatch',
+    )
+
+    // The executions show first, with where each ran and the log tail.
+    expect(screen.getByText('Run on 12D3KooWExec')).toBeTruthy()
+    expect(screen.getByRole('log').textContent).toContain('checked artifact')
+
+    // The values view lists what the pass read and wrote.
+    const views = within(header).getByRole('group', { name: 'View' })
+    await user.click(within(views).getByRole('button', { name: 'Values' }))
     expect(screen.getByText('source')).toBeTruthy()
     expect(screen.getByText('artifact')).toBeTruthy()
   })

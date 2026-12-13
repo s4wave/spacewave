@@ -1,6 +1,5 @@
-import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
@@ -11,38 +10,6 @@ import { ForgeClusterViewer } from './ForgeClusterViewer.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 
 const mockVisibleWizardTypeSet = new Set(['forge/job'])
-
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  forgeBlockStatus: () => null,
-  ForgeViewerShell: ({
-    details,
-    tabs,
-  }: {
-    details?: { facts: React.ReactNode }
-    tabs?: Array<{ id: string; label: string; content: React.ReactNode }>
-  }) => {
-    const [activeTab, setActiveTab] = React.useState(tabs?.[0]?.id)
-    return (
-      <div data-testid="forge-viewer-shell">
-        {details?.facts}
-        <div role="tablist">
-          {tabs?.map((tab) => (
-            <button
-              type="button"
-              key={tab.id}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        {tabs?.find((tab) => tab.id === activeTab)?.content}
-      </div>
-    )
-  },
-}))
 
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
   useForgeBlock: () => ({
@@ -86,6 +53,17 @@ vi.mock('./useForgeClusterSnapshot.js', () => ({
 vi.mock('../space/useVisibleObjectWizardTypeSet.js', () => ({
   useVisibleObjectWizardTypeSet: () => mockVisibleWizardTypeSet,
 }))
+
+// showView presses one of the bar's views.
+async function showView(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  const views = within(screen.getByRole('banner')).getByRole('group', {
+    name: 'View',
+  })
+  await user.click(within(views).getByRole('button', { name }))
+}
 
 describe('ForgeClusterViewer', () => {
   const mockSpaceWorld = {
@@ -146,7 +124,6 @@ describe('ForgeClusterViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
     await user.click(screen.getByRole('button', { name: /create job/i }))
 
     expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledTimes(1)
@@ -167,48 +144,39 @@ describe('ForgeClusterViewer', () => {
     expect(mockNavigateToObjects).toHaveBeenCalledWith([decoded.objectKey])
   })
 
-  it('settles a new empty cluster across each interactive tab', async () => {
+  it('settles a new empty cluster in each view', async () => {
     const user = userEvent.setup()
     renderViewer()
 
-    expect(screen.queryByText(/Loading task progress/i)).toBeNull()
-    expect(
-      screen.getByText(
-        'No tasks yet. Tasks show here once a Job in this Cluster has them.',
-      ),
-    ).toBeTruthy()
-
-    await user.click(screen.getByRole('tab', { name: 'Workers' }))
-    expect(screen.queryByText(/Loading workers/i)).toBeNull()
-    expect(screen.getByText('No Workers in this Cluster yet')).toBeTruthy()
-
-    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
-    expect(screen.queryByText(/Loading jobs/i)).toBeNull()
+    // The Jobs view comes first and says it is empty, not loading.
+    expect(screen.getByRole('banner').textContent).toContain(
+      '0 Jobs, 0 Workers',
+    )
+    expect(screen.queryByText(/Loading Jobs/)).toBeNull()
     expect(screen.getByText('No Jobs in this Cluster yet')).toBeTruthy()
 
-    // The identity the Settings tab held is now in Details.
-    expect(screen.queryByRole('tab', { name: 'Settings' })).toBeNull()
-    expect(screen.getByText('Object Key')).toBeTruthy()
-    expect(screen.getByTitle('forge/cluster/main')).toBeTruthy()
+    await showView(user, 'Workers')
+    expect(screen.queryByText(/Loading Workers/)).toBeNull()
+    expect(screen.getByText('No Workers in this Cluster yet')).toBeTruthy()
+
+    // The facts keep the Cluster's object key.
+    expect(screen.getAllByTitle('forge/cluster/main').length).toBeGreaterThan(0)
   })
 
-  it('shows snapshot failures before empty states and retries from each data tab', async () => {
+  it('shows a snapshot failure once with Retry, never an empty cluster', async () => {
     const user = userEvent.setup()
     mockSnapshotError = new Error('graph unavailable')
     renderViewer()
 
-    expect(screen.getByText('Task progress unavailable')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /retry/i }))
+    expect(screen.getByRole('alert').textContent).toContain('graph unavailable')
+    expect(screen.queryByText('No Jobs in this Cluster yet')).toBeNull()
+    expect(screen.getByText('Jobs could not be read')).toBeTruthy()
 
-    await user.click(screen.getByRole('tab', { name: 'Workers' }))
-    expect(screen.getByText('Workers unavailable')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /retry/i }))
-
-    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
-    expect(screen.getByText('Jobs unavailable')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /retry/i }))
-
-    expect(mockRetrySnapshot).toHaveBeenCalledTimes(3)
+    await showView(user, 'Workers')
+    expect(screen.queryByText('No Workers in this Cluster yet')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Retry' }).length).toBe(1)
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(mockRetrySnapshot).toHaveBeenCalledTimes(1)
   })
 
   it('words task states, workers and jobs plainly in a busy cluster', async () => {
@@ -246,34 +214,30 @@ describe('ForgeClusterViewer', () => {
     }
     renderViewer()
 
-    // Task counts read as plain states, never the proto enum names.
-    expect(screen.getByText('Tasks by state')).toBeTruthy()
-    expect(screen.getByText('Retrying')).toBeTruthy()
+    // Task counts read as plain states in the facts, never enum names.
+    expect(screen.getAllByText(/1 retrying/).length).toBeGreaterThan(0)
     expect(screen.queryByText('RETRY')).toBeNull()
 
-    // A worker row counts its runs, identities and Clusters in words.
-    await user.click(screen.getByRole('tab', { name: 'Workers' }))
-    expect(screen.getByRole('heading', { name: /Workers/ })).toBeTruthy()
-    expect(screen.getByText('Laptop worker')).toBeTruthy()
-    expect(screen.getByText('0 runs')).toBeTruthy()
-    expect(screen.getByText('1 identity')).toBeTruthy()
-    expect(screen.getByText('In 1 Cluster')).toBeTruthy()
-    expect(screen.queryByText(/peer IDs/)).toBeNull()
-
-    // A waiting job shows its progress, a plain badge and Start Job.
-    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
-    expect(screen.getByText('1 of 2 tasks complete')).toBeTruthy()
-    expect(screen.getByText('Waiting')).toBeTruthy()
+    // A waiting job shows its progress, a plain badge and Start.
+    const jobs = within(screen.getByRole('list', { name: 'Jobs' }))
+    expect(jobs.getByText('1 of 2 tasks done')).toBeTruthy()
+    expect(jobs.getByText('Waiting')).toBeTruthy()
     expect(screen.queryByText('PENDING')).toBeNull()
-    expect(screen.getByRole('button', { name: /start job/i })).toBeTruthy()
+    expect(jobs.getByRole('button', { name: 'Start' })).toBeTruthy()
+
+    // A worker row counts its runs, identities and Clusters in words.
+    await showView(user, 'Workers')
+    const workers = within(screen.getByRole('list', { name: 'Workers' }))
+    expect(workers.getByText('Laptop worker')).toBeTruthy()
+    expect(workers.getByText('0 runs')).toBeTruthy()
+    expect(workers.getByText('1 identity, in 1 Cluster')).toBeTruthy()
+    expect(screen.queryByText(/peer IDs/)).toBeNull()
   })
 
-  it('hides the create-job affordance when forge jobs are experimental', async () => {
+  it('hides the create-job affordance when forge jobs are experimental', () => {
     mockVisibleWizardTypeSet.clear()
 
-    const user = userEvent.setup()
     renderViewer()
-    await user.click(screen.getByRole('tab', { name: 'Jobs' }))
 
     expect(screen.queryByRole('button', { name: /create job/i })).toBeNull()
   })

@@ -1,6 +1,5 @@
-import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
@@ -16,30 +15,12 @@ import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_type
 
 const mockVisibleWizardTypeSet = new Set(['forge/task'])
 
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  forgeBlockStatus: () => null,
-  ForgeViewerShell: ({
-    details,
-    tabs,
-  }: {
-    details?: { facts: React.ReactNode }
-    tabs?: Array<{ id: string; content: React.ReactNode }>
-  }) => (
-    <div data-testid="forge-viewer-shell">
-      {details?.facts}
-      {tabs?.map((tab) => (
-        <div key={tab.id}>{tab.content}</div>
-      ))}
-    </div>
-  ),
-}))
+// job is the Job block the viewer reads. A test replaces it.
+const job = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
 
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
   useForgeBlock: () => ({
-    value: {
-      timestamp: new Date('2026-04-17T00:00:00Z'),
-      jobState: 1,
-    },
+    value: job.current,
     loading: false,
     error: null,
     retry: () => {},
@@ -74,7 +55,12 @@ function taskSet(
 function loaded(
   set: KeyedSet<EntityRow<Partial<Task>>>,
 ): Resource<KeyedSet<EntityRow<Partial<Task>>>> {
-  return resourceOf({ value: set, loading: false, error: null, retry: vi.fn() })
+  return resourceOf({
+    value: set,
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+  })
 }
 
 const buildInput = { name: 'Build input', taskState: 4 }
@@ -158,6 +144,7 @@ describe('ForgeJobViewer', () => {
   }
 
   beforeEach(() => {
+    job.current = { timestamp: new Date('2026-04-17T00:00:00Z'), jobState: 1 }
     tasks.current = loaded(
       taskSet({ 'forge/task/a': buildInput, 'forge/task/b': shipOutput }),
     )
@@ -195,32 +182,68 @@ describe('ForgeJobViewer', () => {
     expect(mockNavigateToObjects).toHaveBeenCalledWith([decoded.objectKey])
   })
 
-  it('renders task progress and the task order view', async () => {
+  it('says how far the job got and lists its tasks in plain words', async () => {
     const user = userEvent.setup()
     renderViewer()
 
-    expect(screen.getAllByText('1 of 2').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('50% complete').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Build input').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Ship output').length).toBeGreaterThan(0)
+    // The bar says how far the Job got.
+    const header = screen.getByRole('banner')
+    expect(header.textContent).toContain('1 of 2 tasks done')
 
-    // Task states read as plain words, never the proto enum names.
-    expect(screen.getAllByText('Complete').length).toBeGreaterThan(0)
+    // Each task is a row with its state in words, never the enum name.
+    const rows = screen.getAllByTestId('forge-task-row')
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Build input'),
+      expect.stringContaining('Ship output'),
+    ])
+    expect(within(rows[0]).getByText('Complete')).toBeTruthy()
     expect(screen.queryByText('COMPLETE')).toBeNull()
     expect(screen.queryByText('PENDING')).toBeNull()
 
-    // The view toggle names its choice and marks the pressed one.
-    const listButton = screen.getByRole('button', { name: /^list$/i })
-    const orderButton = screen.getByRole('button', { name: /^order$/i })
-    expect(listButton.getAttribute('aria-pressed')).toBe('true')
-    expect(orderButton.getAttribute('aria-pressed')).toBe('false')
-    await user.click(orderButton)
-    expect(orderButton.getAttribute('aria-pressed')).toBe('true')
+    // With two tasks, no row opens on its own; the chevron opens one.
+    const show = within(rows[0]).getByRole('button', {
+      name: 'Show Build input',
+    })
+    expect(show.getAttribute('aria-expanded')).toBe('false')
+
+    // The bar's View choice opens the task order.
+    const views = within(header).getByRole('group', { name: 'View' })
+    const order = within(views).getByRole('button', { name: 'Order' })
+    expect(order.getAttribute('aria-pressed')).toBe('false')
+    await user.click(order)
+    expect(order.getAttribute('aria-pressed')).toBe('true')
 
     // A dependency names its kind in words, not the raw edge kind.
     expect(screen.getAllByText('Subtask').length).toBeGreaterThan(0)
     expect(screen.queryByText('subtask')).toBeNull()
     expect(screen.getAllByLabelText('leads to').length).toBeGreaterThan(0)
+  })
+
+  it('words a failed job as Failed and names the failing task', () => {
+    // The Job ended with a failure, and one of its tasks holds the error.
+    job.current = { jobState: 3, result: { success: false } }
+    tasks.current = loaded(
+      taskSet({
+        'forge/task/a': buildInput,
+        'forge/task/b': {
+          name: 'Ship output',
+          taskState: 4,
+          result: { success: false, failError: 'exit status 2' },
+        },
+      }),
+    )
+    renderViewer()
+
+    // The badge reads the outcome, not Complete, and the notice says which
+    // task failed and why.
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Failed')).toBeTruthy()
+    expect(within(header).queryByText('Complete')).toBeNull()
+    expect(screen.getByTestId('forge-job-failed').textContent).toBe(
+      'Ship output failed: exit status 2',
+    )
+    const failedRow = screen.getAllByTestId('forge-task-row')[1]
+    expect(failedRow.textContent).toContain('exit status 2')
   })
 
   it('hides the add-task affordance when forge tasks are experimental', () => {
@@ -233,7 +256,8 @@ describe('ForgeJobViewer', () => {
 
   it('keeps the rows and never lowers progress while a task is linked', () => {
     const view = renderViewer()
-    expect(screen.getAllByText('50% complete').length).toBeGreaterThan(0)
+    const header = screen.getByRole('banner')
+    expect(header.textContent).toContain('1 of 2 tasks done')
 
     // A third task is linked and read in the same wake: no loading line,
     // the rows stay, and the count and its row arrive together.
@@ -245,10 +269,9 @@ describe('ForgeJobViewer', () => {
       }),
     )
     view.update()
-    expect(screen.queryByText('Loading tasks…')).toBeNull()
+    expect(screen.queryByText('Loading tasks')).toBeNull()
     expect(screen.getAllByText('Build input').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('2 of 3').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('67% complete').length).toBeGreaterThan(0)
+    expect(header.textContent).toContain('2 of 3 tasks done')
 
     // A removed task leaves its row and the count.
     tasks.current = loaded(
@@ -259,7 +282,7 @@ describe('ForgeJobViewer', () => {
     )
     view.update()
     expect(screen.queryByText('Ship output')).toBeNull()
-    expect(screen.getAllByText('2 of 2').length).toBeGreaterThan(0)
+    expect(header.textContent).toContain('2 of 2 tasks done')
   })
 
   it('shows the first pages of a large job as they arrive', () => {

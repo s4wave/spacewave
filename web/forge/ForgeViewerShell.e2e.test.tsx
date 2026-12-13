@@ -17,7 +17,6 @@ it('keeps Forge navigation and actions reachable through touch rotation', async 
         headerActions={[{ id: 'job', label: 'Create Job', onClick: vi.fn() }]}
         actions={[{ label: 'Start Worker', onClick: vi.fn() }]}
         tabs={[
-          { id: 'overview', label: 'Overview', content: 'Overview' },
           {
             id: 'tasks',
             label: 'Tasks',
@@ -31,12 +30,10 @@ it('keeps Forge navigation and actions reachable through touch rotation', async 
               </button>
             ),
           },
+          { id: 'overview', label: 'Overview', content: 'Overview' },
         ]}
       />
     </div>,
-  )
-  await userEvent.click(
-    page.getByRole('button', { name: 'Tasks', exact: true }),
   )
 
   // The shell supplies the touch floor while the mouse layout keeps its compact controls.
@@ -46,17 +43,24 @@ it('keeps Forge navigation and actions reachable through touch rotation', async 
     [844, 390],
   ]) {
     await page.viewport(width, height)
-    for (const name of [
-      'Create Job',
-      'Overview',
-      'Tasks',
-      'Open task',
-      'Start Worker',
-    ]) {
-      const rect = page
-        .getByRole('button', { name, exact: true })
-        .element()
-        .getBoundingClientRect()
+    // Check every press the bar draws at this width, whether the views
+    // show as presses or fold into the one View press, and the viewer's own
+    // compact control.
+    const header = page.getByRole('banner').element()
+    const presses = [
+      ...header.querySelectorAll<HTMLButtonElement>('button'),
+      page.getByRole('button', { name: 'Open task', exact: true }).element(),
+    ].filter((b) => b.getBoundingClientRect().width > 0)
+    const names = presses.map(
+      (b) => b.getAttribute('aria-label') ?? b.textContent ?? '',
+    )
+    expect(names).toContain('Create Job')
+    expect(names).toContain('Start Worker')
+    expect(names.some((n) => n === 'Overview' || n.startsWith('View:'))).toBe(
+      true,
+    )
+    for (const press of presses) {
+      const rect = press.getBoundingClientRect()
       if (coarse) {
         expect(rect.width).toBeGreaterThanOrEqual(44)
         expect(rect.height).toBeGreaterThanOrEqual(44)

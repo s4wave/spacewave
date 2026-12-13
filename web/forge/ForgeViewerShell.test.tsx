@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
@@ -51,13 +51,13 @@ describe('forgeBlockStatus', () => {
 describe('ForgeViewerShell', () => {
   afterEach(cleanup)
 
-  it('renders viewer bar actions separately from selection actions', async () => {
+  it('joins every action into the one bar and switches views there', async () => {
     // Count presses on each kind of action.
     const user = userEvent.setup()
     const createJob = vi.fn()
     const startWorker = vi.fn()
 
-    // A dashboard with two tabs, a bar action and a selection action.
+    // A dashboard with two views, a bar action and an object action.
     render(
       <ForgeViewerShell
         icon={<span aria-hidden="true">F</span>}
@@ -65,14 +65,14 @@ describe('ForgeViewerShell', () => {
         stateKey="forge/dashboard"
         tabs={[
           {
-            id: 'overview',
-            label: 'Overview',
-            content: <div>Overview content</div>,
-          },
-          {
             id: 'activity',
             label: 'Activity',
             content: <div>Activity content</div>,
+          },
+          {
+            id: 'work',
+            label: 'Linked work',
+            content: <div>Linked work content</div>,
           },
         ]}
         headerActions={[{ id: 'job', label: 'Create Job', onClick: createJob }]}
@@ -80,24 +80,27 @@ describe('ForgeViewerShell', () => {
       />,
     )
 
-    // Each action sits in its own bar.
+    // Both actions sit in the bar; there is no second action bar.
     const header = screen.getByRole('banner')
-    const actionBar = screen.getByTestId('forge-viewer-action-bar')
-    expect(header.textContent).toContain('Create Job')
     expect(
       screen.getByRole('heading', { level: 2, name: 'Forge Dashboard' }),
     ).toBeTruthy()
-    expect(actionBar.textContent).toContain('Start Worker')
-    expect(header.textContent).not.toContain('Start Worker')
-    expect(actionBar.textContent).not.toContain('Create Job')
+    expect(header.textContent).toContain('Create Job')
+    expect(header.textContent).toContain('Start Worker')
+    expect(screen.queryByTestId('forge-viewer-action-bar')).toBeNull()
 
-    // The first tab shows in the centred column.
-    expect(screen.getByText('Overview content')).toBeTruthy()
-    expect(document.querySelectorAll('[class~="max-w-5xl"]').length).toBe(2)
+    // The first view shows, and the bar's View choice switches it.
+    expect(screen.getByText('Activity content')).toBeTruthy()
+    const views = within(header).getByRole('group', { name: 'View' })
+    await user.click(within(views).getByRole('button', { name: 'Linked work' }))
+    expect(screen.getByText('Linked work content')).toBeTruthy()
+    expect(screen.queryByText('Activity content')).toBeNull()
 
     // Each press reaches its own handler once.
-    await user.click(screen.getByRole('button', { name: 'Create Job' }))
-    await user.click(screen.getByRole('button', { name: 'Start Worker' }))
+    await user.click(within(header).getByRole('button', { name: 'Create Job' }))
+    await user.click(
+      within(header).getByRole('button', { name: 'Start Worker' }),
+    )
     expect(createJob).toHaveBeenCalledTimes(1)
     expect(startWorker).toHaveBeenCalledTimes(1)
   })
@@ -129,8 +132,8 @@ describe('ForgeViewerShell', () => {
     // The status shows in place of everything the block would fill.
     expect(screen.getByText('Could not read the task: gone')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Details' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start Worker' })).toBeNull()
     expect(screen.queryByText('Overview content')).toBeNull()
-    expect(screen.queryByTestId('forge-viewer-action-bar')).toBeNull()
   })
 })

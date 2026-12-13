@@ -1,0 +1,51 @@
+---
+title: "Forge viewer: status, outcome, view and row detail"
+---
+stateDiagram-v2
+  state "Body loading" as s0 {
+    s1: Notice none
+  }
+  state "Body no data yet" as s2 {
+    s3: Notice none
+  }
+  state "Body could not read, Retry" as s4 {
+    s5: Notice none
+  }
+  state "Body list" as s6 {
+    s7: Notice why it failed
+    s8: Notice none
+  }
+  state "Body other view" as s9 {
+    s10: Notice why it failed
+    s11: Notice none
+  }
+  state "Body list, row open" as s12 {
+    s13: Notice why it failed
+    s14: Notice none
+  }
+  [*] --> s1
+  s1 --> s3: the record reads
+  s1 --> s5: the record reads
+  s1 --> s7: the record reads
+  s1 --> s8: the record reads
+  s3 --> s7: the run moves on
+  s3 --> s8: the run moves on
+  s5 --> s1: presses Retry
+  s7 --> s8: the run moves on
+  s7 --> s10: picks a view
+  s7 --> s13: presses the row chevron
+  s8 --> s7: the run moves on
+  s8 --> s11: picks a view
+  s8 --> s14: presses the row chevron
+  s10 --> s7: picks a view
+  s10 --> s11: the run moves on
+  s13 --> s7: presses the row chevron
+  s13 --> s14: the run moves on
+  s13 --> s10: picks a view
+  s11 --> s8: picks a view
+  s11 --> s10: the run moves on
+  s14 --> s8: presses the row chevron
+  s14 --> s13: the run moves on
+  s14 --> s11: picks a view
+  s10 --> s13: picks a view
+  s11 --> s14: picks a view

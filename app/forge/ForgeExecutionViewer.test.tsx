@@ -1,26 +1,7 @@
-import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { ForgeExecutionViewer } from './ForgeExecutionViewer.js'
-
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  forgeBlockStatus: () => null,
-  ForgeViewerShell: ({
-    details,
-    tabs,
-  }: {
-    details?: { facts: React.ReactNode }
-    tabs?: Array<{ id: string; content: React.ReactNode }>
-  }) => (
-    <div data-testid="forge-viewer-shell">
-      {details?.facts}
-      {tabs?.map((tab) => (
-        <div key={tab.id}>{tab.content}</div>
-      ))}
-    </div>
-  ),
-}))
 
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
   useForgeBlock: () => ({
@@ -58,7 +39,7 @@ describe('ForgeExecutionViewer', () => {
     vi.useRealTimers()
   })
 
-  it('renders inputs, outputs, logs, and runtime timestamp', () => {
+  it('opens on the log, then the inputs and outputs', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-04-17T12:01:05Z'))
 
@@ -83,13 +64,21 @@ describe('ForgeExecutionViewer', () => {
       />,
     )
 
-    expect(screen.getByText('started noop execution')).toBeTruthy()
+    // The bar says where and when the execution runs.
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Running')).toBeTruthy()
+    expect(header.textContent).toContain('Run on 12D3KooWExec, started 1m ago')
+
+    // The log is the first view.
+    expect(screen.getByRole('log').textContent).toContain(
+      'started noop execution',
+    )
+
+    // The inputs and outputs are their own views.
+    const views = within(header).getByRole('group', { name: 'View' })
+    fireEvent.click(within(views).getByRole('button', { name: 'Inputs' }))
     expect(screen.getByText('source')).toBeTruthy()
+    fireEvent.click(within(views).getByRole('button', { name: 'Outputs' }))
     expect(screen.getByText('artifact')).toBeTruthy()
-    expect(screen.getByText('Started')).toBeTruthy()
-    expect(
-      screen.getAllByText('2026-04-17T12:00:00.000Z').length,
-    ).toBeGreaterThan(0)
-    expect(screen.getByTitle('12D3KooWExec')).toBeTruthy()
   })
 })

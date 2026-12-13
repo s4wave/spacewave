@@ -13,14 +13,20 @@ interface StateBadgeProps {
   variant?: StateBadgeVariant
 }
 
-// stateTone maps a state label keyword to its tone. COMPLETE is settled and
-// not a success, because a completed Forge state holds failed results too; the
-// viewer states the result beside the badge.
+// stateTone maps a state label keyword to its tone. Complete is settled and
+// not a success, because a completed Forge state holds failed results too;
+// a viewer that knows the result words it as Succeeded, Failed or Canceled.
 function stateTone(label: string): StateBadgeTone {
   const l = label.toLowerCase()
-  if (l.includes('complete')) return 'settled'
-  if (l.includes('running') || l.includes('checking')) return 'active'
-  if (l.includes('retry')) return 'failed'
+  if (
+    l.includes('running') ||
+    l.includes('checking') ||
+    l.includes('canceling')
+  )
+    return 'active'
+  if (l.includes('retry') || l.includes('fail')) return 'failed'
+  if (l.includes('complete') || l.includes('succeed') || l.includes('cancel'))
+    return 'settled'
   return 'waiting'
 }
 

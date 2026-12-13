@@ -1,15 +1,15 @@
 /* eslint-disable react-doctor/no-giant-component */
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import {
   LuArrowRight,
   LuBriefcase,
   LuGitBranch,
-  LuList,
   LuListTodo,
   LuPlus,
+  LuTriangleAlert,
 } from 'react-icons/lu'
 
-import { Job, State } from '@go/github.com/s4wave/spacewave/forge/job/job.pb.js'
+import { Job } from '@go/github.com/s4wave/spacewave/forge/job/job.pb.js'
 import {
   Task,
   State as TaskState,
@@ -17,18 +17,21 @@ import {
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
+import type { ViewerBarAction } from '@s4wave/web/object/ViewerBar.js'
 import { useForgeBlock } from '@s4wave/web/forge/useForgeBlockData.js'
 import {
   ForgeViewerShell,
   type ForgeViewerTab,
 } from '@s4wave/web/forge/ForgeViewerShell.js'
 import { forgeBlockStatus } from '@s4wave/web/forge/forge-block-status.js'
-import { PRED_JOB_TO_TASK } from '@s4wave/web/forge/predicates.js'
-import { StateBadge } from '@s4wave/web/forge/StateBadge.js'
-import { cn } from '@s4wave/web/style/utils.js'
-import { InfoCard } from '@s4wave/web/ui/InfoCard.js'
+import {
+  PRED_CLUSTER_TO_JOB,
+  PRED_JOB_TO_TASK,
+} from '@s4wave/web/forge/predicates.js'
+import { useForgeLinkedEntities } from '@s4wave/web/forge/useForgeLinkedEntities.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { ViewerRailGlyph } from '@s4wave/web/object/ViewerSide.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
-import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
@@ -36,33 +39,38 @@ import { ForgeTaskCreateOp } from '@s4wave/core/forge/task/task.pb.js'
 import { buildWizardObjectKey } from '@s4wave/app/space/create-op-builders.js'
 import { messageDecoder } from '@s4wave/sdk/world/entity-set.js'
 import { resourceContent } from '@aptre/bldr-sdk/hooks/index.js'
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import { entitySetRows, useEntitySet } from '@s4wave/web/hooks/useEntitySet.js'
+import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
 import { ForgeSetList, type ForgeSetRow } from './ForgeSetList.js'
+import { ForgeLatestRun } from './ForgeLatestRun.js'
+import {
+  ForgeList,
+  ForgeQuiet,
+  ForgeRow,
+  ForgeStatusBadge,
+  ForgeTime,
+  OpenPress,
+} from './ForgeRow.js'
+import {
+  forgeKeyName,
+  formatWhen,
+  shortKey,
+  shortPeer,
+  useForgeOpen,
+} from './forge-format.js'
+import {
+  describeResult,
+  forgeIsComplete,
+  forgeOutcome,
+  forgeStatusLabel,
+} from './forge-status.js'
 import { useForgeTaskDependencyGraph } from './useForgeTaskDependencyGraph.js'
 import { useVisibleObjectWizardTypeSet } from '../space/useVisibleObjectWizardTypeSet.js'
 import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
 import { JobTypeID } from '../../forge/job/job_typeid.pb.js'
 import { ForgeTaskWizardTypeID } from '../wizard/wizard-types.js'
-
-// jobStateLabels words a Job's state for its badge. StateBadge takes its
-// tone from these words, so Complete keeps that stem.
-const jobStateLabels: Record<number, string> = {
-  [State.JobState_UNKNOWN]: 'Not started',
-  [State.JobState_PENDING]: 'Waiting',
-  [State.JobState_RUNNING]: 'Running',
-  [State.JobState_COMPLETE]: 'Complete',
-}
-
-// taskStateLabels words a Task's state for its badge, Retrying keeping the
-// stem StateBadge marks as needing attention.
-const taskStateLabels: Record<number, string> = {
-  [TaskState.TaskState_UNKNOWN]: 'Not started',
-  [TaskState.TaskState_PENDING]: 'Waiting',
-  [TaskState.TaskState_RUNNING]: 'Running',
-  [TaskState.TaskState_CHECKING]: 'Checking',
-  [TaskState.TaskState_COMPLETE]: 'Complete',
-  [TaskState.TaskState_RETRY]: 'Retrying',
-}
 
 // dependencyKindLabels words how one task leads to another.
 const dependencyKindLabels: Record<string, string> = {
@@ -72,76 +80,84 @@ const dependencyKindLabels: Record<string, string> = {
 
 const taskDecoder = messageDecoder(Task)
 
-const taskIcon = <LuListTodo className="size-3 shrink-0" />
+const taskIcon = <LuListTodo />
 
-// TaskRow draws one task. It draws again only when that task's body changes.
-const TaskRow = memo(function TaskRow({ objectKey, value }: ForgeSetRow<Task>) {
+// taskLine is a task row's second line: its failure, or what it is doing.
+function taskLine(task: Task): { text: string; alert: boolean } {
+  const state = task.taskState ?? TaskState.TaskState_UNKNOWN
+  const pass = task.passNonce ? ` pass ${task.passNonce.toString()}` : ''
+  if (forgeIsComplete('task', state)) {
+    const outcome = forgeOutcome(task.result)
+    return { text: describeResult(task.result), alert: outcome === 'failed' }
+  }
+  switch (state) {
+    case TaskState.TaskState_RUNNING:
+      return {
+        text: task.peerId
+          ? `Running${pass} on ${shortPeer(task.peerId)}`
+          : `Running${pass}`,
+        alert: false,
+      }
+    case TaskState.TaskState_CHECKING:
+      return {
+        text: `Checking the result of${pass || ' the run'}`,
+        alert: false,
+      }
+    case TaskState.TaskState_RETRY:
+      return { text: `Retrying after${pass || ' a failed run'}`, alert: true }
+    case TaskState.TaskState_PENDING:
+      return { text: 'Waiting for a worker', alert: false }
+  }
+  return { text: 'Not started', alert: false }
+}
+
+// TaskRow draws one task, which opens in place to its latest run. It draws
+// again only when that task's body or its disclosure changes.
+const TaskRow = memo(function TaskRow({
+  objectKey,
+  value,
+  worldState,
+  expanded,
+  onToggle,
+}: ForgeSetRow<Task> & {
+  worldState: Resource<IWorldState>
+  expanded: boolean
+  onToggle: (key: string) => void
+}) {
+  const open = useForgeOpen()
+  const line = taskLine(value)
+  const name = value.name || shortKey(objectKey)
   return (
-    <div className="border-foreground/6 bg-background-card/30 hover:border-foreground/12 hover:bg-background-card/50 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3.5 py-2.5 transition duration-150">
-      <div className="min-w-0 flex-1 basis-40">
-        <div className="text-foreground truncate text-sm font-medium">
-          {value.name || objectKey}
-        </div>
-        <div
-          title={objectKey}
-          className="text-foreground-alt/50 truncate text-xs"
-        >
-          {objectKey}
-        </div>
-      </div>
-      <StateBadge state={value.taskState ?? 0} labels={taskStateLabels} />
-    </div>
+    <ForgeRow
+      testId="forge-task-row"
+      icon={taskIcon}
+      name={name}
+      secondary={line.text}
+      alert={line.alert}
+      meta={<ForgeTime date={value.timestamp} />}
+      badge={
+        <ForgeStatusBadge
+          kind="task"
+          state={value.taskState}
+          result={value.result}
+        />
+      }
+      onOpen={open ? () => open(objectKey) : undefined}
+      openLabel={`Open task ${name}`}
+      expanded={expanded}
+      onToggle={() => onToggle(objectKey)}
+    >
+      <ForgeLatestRun worldState={worldState} taskKey={objectKey} />
+    </ForgeRow>
   )
 })
 
-// renderTaskRow draws a task row keyed by its object.
-function renderTaskRow(row: ForgeSetRow<Task>) {
-  return <TaskRow key={row.objectKey} {...row} />
-}
-
-/** ForgeJobViewer displays a Forge Job entity with tabbed layout. */
-export function ForgeJobViewer({
-  objectInfo,
-  worldState,
-  objectState,
-}: ObjectViewerComponentProps) {
-  const objectKey = getObjectKey(objectInfo)
-  const block = useForgeBlock(objectState, JobTypeID, Job)
-  const job = block.value ?? undefined
+// useAddTaskAction is the bar's Add Task press, which opens the task
+// wizard for this Job, or undefined where tasks cannot be created.
+function useAddTaskAction(objectKey: string): ViewerBarAction[] | undefined {
   const { spaceWorld, navigateToObjects } = SpaceContainerContext.useContext()
   const [creatingTask, setCreatingTask] = useState(false)
-  const [tasksView, setTasksView] = useState<'list' | 'dag'>('list')
-  const visibleWizardTypeSet = useVisibleObjectWizardTypeSet()
-  const canCreateTask = visibleWizardTypeSet.has('forge/task')
-
-  const tasks = useEntitySet(
-    worldState,
-    {
-      case: 'link',
-      origin: objectKey,
-      predicate: PRED_JOB_TO_TASK,
-      direction: 'out',
-    },
-    taskDecoder,
-  )
-  const taskSet = resourceContent(tasks)
-  const decodedTasks = useMemo(() => entitySetRows(taskSet), [taskSet])
-  const taskCount = taskSet?.keys.length ?? 0
-  const { edges: taskEdges, loading: taskEdgesLoading } =
-    useForgeTaskDependencyGraph(worldState, objectKey)
-
-  const completeTaskCount = useMemo(
-    () =>
-      decodedTasks.filter(
-        (task) =>
-          (task.value.taskState ?? TaskState.TaskState_UNKNOWN) ===
-          TaskState.TaskState_COMPLETE,
-      ).length,
-    [decodedTasks],
-  )
-  const progressPercent =
-    taskCount === 0 ? 0 : Math.round((completeTaskCount / taskCount) * 100)
-
+  const canCreateTask = useVisibleObjectWizardTypeSet().has('forge/task')
   const handleAddTask = useCallback(async () => {
     setCreatingTask(true)
     try {
@@ -174,215 +190,327 @@ export function ForgeJobViewer({
       setCreatingTask(false)
     }
   }, [spaceWorld, navigateToObjects, objectKey])
-
-  const tasksContent = useMemo(() => {
-    if (tasksView === 'list') {
-      return (
-        <ForgeSetList
-          set={tasks}
-          what="the tasks"
-          icon={taskIcon}
-          loadingLabel="Loading tasks…"
-          emptyLabel="No tasks in this Job yet"
-          renderRow={renderTaskRow}
-        />
-      )
-    }
-
-    if (taskEdgesLoading && taskEdges.length === 0) {
-      return (
-        <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-          <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
-            <LuGitBranch className="size-3.5 shrink-0" />
-            <span>Loading task order…</span>
-          </div>
-        </div>
-      )
-    }
-    if (taskSet?.complete && decodedTasks.length === 0) {
-      return (
-        <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-          <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
-            <LuListTodo className="size-3.5 shrink-0" />
-            <span>No tasks in this Job yet</span>
-          </div>
-        </div>
-      )
-    }
-    if (taskEdges.length === 0) {
-      return (
-        <div className="border-foreground/6 bg-background-card/30 rounded-lg border p-3.5">
-          <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
-            <LuGitBranch className="size-3.5 shrink-0" />
-            <span>No task waits on another yet.</span>
-          </div>
-        </div>
-      )
-    }
-
-    return (
-      <div className="space-y-2">
-        {taskEdges.map((edge) => {
-          const fromTask = taskSet?.rows.get(edge.from)?.value
-          const toTask = taskSet?.rows.get(edge.to)?.value
-          return (
-            <div
-              key={`${edge.kind}:${edge.from}:${edge.to}`}
-              className="border-foreground/6 bg-background-card/30 rounded-lg border px-3.5 py-2.5"
-            >
-              <div className="text-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
-                <LuGitBranch aria-hidden className="size-3.5 shrink-0" />
-                <span className="min-w-0 break-all">
-                  {fromTask?.name || edge.from}
-                </span>
-                <LuArrowRight
-                  aria-label="leads to"
-                  className="text-foreground-alt/50 size-3 shrink-0"
-                />
-                <span className="min-w-0 break-all">
-                  {toTask?.name || edge.to}
-                </span>
-              </div>
-              <div className="text-foreground-alt/50 mt-1 text-xs">
-                {dependencyKindLabels[edge.kind] ?? edge.kind}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    )
-  }, [decodedTasks, taskEdges, taskEdgesLoading, taskSet, tasks, tasksView])
-
-  const tabs: ForgeViewerTab[] = useMemo(
-    () => [
-      {
-        id: 'overview',
-        label: 'Overview',
-        content: (
-          <div className="space-y-3">
-            <InfoCard
-              icon={
-                <LuListTodo
-                  aria-hidden
-                  className="text-foreground-alt/60 size-3.5"
-                />
-              }
-              title="Tasks complete"
-            >
-              <div className="text-foreground text-2xl font-semibold tabular-nums">
-                {taskSet ? `${completeTaskCount} of ${taskCount}` : '-'}
-              </div>
-              <div className="text-foreground-alt/50 mt-1 text-xs">
-                {!taskSet
-                  ? 'Loading tasks…'
-                  : taskCount === 0
-                    ? 'No tasks yet'
-                    : `${progressPercent}% complete`}
-              </div>
-              <div className="bg-foreground/8 mt-3 h-1.5 w-full overflow-hidden rounded-full">
-                <div
-                  className="bg-brand progress-fill h-full"
-                  style={{ '--progress-width': `${progressPercent}%` }}
-                />
-              </div>
-            </InfoCard>
-          </div>
-        ),
-      },
-      {
-        id: 'tasks',
-        label: 'Tasks',
-        content: (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label="Task view"
-                className="bg-foreground/5 inline-flex gap-1 rounded-md p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={tasksView === 'list'}
-                  onClick={() => setTasksView('list')}
-                  className={cn(
-                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
-                    tasksView === 'list'
-                      ? 'border-brand/30 bg-brand/10 text-foreground'
-                      : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',
-                  )}
-                >
-                  <LuList className="size-3.5" />
-                  List
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={tasksView === 'dag'}
-                  onClick={() => setTasksView('dag')}
-                  className={cn(
-                    'flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium transition-colors duration-150 select-none',
-                    tasksView === 'dag'
-                      ? 'border-brand/30 bg-brand/10 text-foreground'
-                      : 'text-foreground-alt/60 hover:text-foreground hover:bg-foreground/5 border-transparent',
-                  )}
-                >
-                  <LuGitBranch className="size-3.5" />
-                  Order
-                </button>
-              </div>
-              {canCreateTask && (
-                <DashboardButton
-                  icon={<LuPlus className="size-3.5" />}
-                  onClick={() => {
-                    void handleAddTask()
-                  }}
-                  disabled={creatingTask}
-                >
-                  {creatingTask ? 'Opening Task…' : 'Add Task'}
-                </DashboardButton>
-              )}
-            </div>
-            {tasksContent}
-          </div>
-        ),
-      },
-    ],
-    [
-      canCreateTask,
-      completeTaskCount,
-      creatingTask,
-      handleAddTask,
-      progressPercent,
-      taskCount,
-      taskSet,
-      tasksContent,
-      tasksView,
-    ],
+  return useMemo(
+    () =>
+      canCreateTask
+        ? [
+            {
+              id: 'add-task',
+              label: creatingTask ? 'Opening Task' : 'Add Task',
+              icon: <LuPlus />,
+              onClick: () => void handleAddTask(),
+              disabled: creatingTask,
+              fold: 'md' as const,
+            },
+          ]
+        : undefined,
+    [canCreateTask, creatingTask, handleAddTask],
   )
+}
 
-  // Details lists the job's identity behind the bar.
-  const facts = (
+// useTaskRows draws the task rows with their disclosures. toggled holds
+// the person's disclosures; a key not in it takes the default, which opens
+// the only task of a one-task Job.
+function useTaskRows(
+  worldState: Resource<IWorldState>,
+  taskCount: number,
+): (row: ForgeSetRow<Task>) => ReactNode {
+  const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  const onToggle = useCallback(
+    (key: string) =>
+      setToggled((prev) => ({
+        ...prev,
+        [key]: !(prev[key] ?? taskCount === 1),
+      })),
+    [taskCount],
+  )
+  return useCallback(
+    (row: ForgeSetRow<Task>) => (
+      <TaskRow
+        key={row.objectKey}
+        {...row}
+        worldState={worldState}
+        expanded={toggled[row.objectKey] ?? taskCount === 1}
+        onToggle={onToggle}
+      />
+    ),
+    [onToggle, taskCount, toggled, worldState],
+  )
+}
+
+// jobProgress says how far the Job got, or how many tasks failed.
+function jobProgress(total: number, done: number, failed: number): string {
+  if (total === 0) return 'No tasks'
+  if (total === 1) {
+    if (failed) return '1 task, failed'
+    return done ? '1 task, done' : '1 task'
+  }
+  if (failed) return `${failed} of ${total} tasks failed`
+  return `${done} of ${total} tasks done`
+}
+
+// JobFacts say what the Job is, how it ended and where it ran. The Job's
+// own error can differ from its failing task's, so it shows here too.
+function JobFacts({
+  job,
+  clusterKey,
+  objectKey,
+}: {
+  job?: Job
+  clusterKey?: string
+  objectKey: string
+}) {
+  const workerKey = job?.placement?.workerObjectKey
+  const devicePeer = job?.placement?.peerId
+  const failed =
+    forgeIsComplete('job', job?.jobState) &&
+    forgeOutcome(job?.result) === 'failed'
+  return (
     <>
-      <FactRow label="Object Key" value={objectKey} />
+      <FactRow
+        kind="text"
+        label="Status"
+        value={forgeStatusLabel('job', job?.jobState, job?.result)}
+        control={null}
+      />
+      {failed && (
+        <FactRow
+          kind="text"
+          label="Error"
+          value={describeResult(job?.result)}
+        />
+      )}
       {job?.timestamp && (
         <FactRow
           kind="text"
           label="Created"
-          value={job.timestamp.toLocaleString()}
+          value={formatWhen(job.timestamp)}
+          control={null}
         />
       )}
+      {clusterKey && (
+        <FactRow
+          kind="text"
+          label="Cluster"
+          value={getObjectDisplayName(clusterKey)}
+          control={<OpenPress objectKey={clusterKey} label="cluster" />}
+        />
+      )}
+      {workerKey && (
+        <FactRow
+          kind="text"
+          label="Worker"
+          value={getObjectDisplayName(workerKey)}
+          control={<OpenPress objectKey={workerKey} label="worker" />}
+        />
+      )}
+      {devicePeer && <FactRow label="Device" value={devicePeer} />}
+      <FactRow label="Object key" value={objectKey} />
     </>
   )
+}
+
+// JobNotice says how an ended Job ended, above the tasks. A failed one
+// names the failing task, so the person knows which row to open.
+function JobNotice({
+  job,
+  firstFailed,
+}: {
+  job?: Job
+  firstFailed?: ForgeSetRow<Task>
+}) {
+  if (!job || !forgeIsComplete('job', job.jobState)) return null
+  const outcome = forgeOutcome(job.result)
+  if (outcome === 'canceled') {
+    return (
+      <ViewerNotice tone="warning" role="status">
+        This Job was canceled before it finished.
+      </ViewerNotice>
+    )
+  }
+  if (outcome !== 'failed') return null
+  return (
+    <ViewerNotice tone="alert" role="alert" testId="forge-job-failed">
+      {firstFailed
+        ? `${firstFailed.value.name || shortKey(firstFailed.objectKey)} failed: ${describeResult(firstFailed.value.result)}`
+        : `This Job failed: ${describeResult(job.result)}`}
+    </ViewerNotice>
+  )
+}
+
+/**
+ * ForgeJobViewer shows a Forge Job: what it is, how it ended and where it
+ * ran, then its tasks. Each task opens in place to its latest run and log,
+ * so a failed Job shows its failing step without leaving the viewer.
+ */
+export function ForgeJobViewer({
+  objectInfo,
+  worldState,
+  objectState,
+}: ObjectViewerComponentProps) {
+  const objectKey = getObjectKey(objectInfo)
+  const block = useForgeBlock(objectState, JobTypeID, Job)
+  const job = block.value ?? undefined
+  const headerActions = useAddTaskAction(objectKey)
+
+  const tasks = useEntitySet(
+    worldState,
+    {
+      case: 'link',
+      origin: objectKey,
+      predicate: PRED_JOB_TO_TASK,
+      direction: 'out',
+    },
+    taskDecoder,
+  )
+  const taskSet = resourceContent(tasks)
+  const taskCount = taskSet?.keys.length ?? 0
+  const { edges: taskEdges, loading: taskEdgesLoading } =
+    useForgeTaskDependencyGraph(worldState, objectKey)
+  const { entities: clusters } = useForgeLinkedEntities(
+    worldState,
+    objectKey,
+    PRED_CLUSTER_TO_JOB,
+    'in',
+  )
+  const renderTaskRow = useTaskRows(worldState, taskCount)
+
+  const { done, failedTasks } = useMemo(() => {
+    const rows = entitySetRows(taskSet)
+    const complete = rows.filter((t) =>
+      forgeIsComplete('task', t.value.taskState),
+    )
+    return {
+      done: complete.length,
+      failedTasks: complete.filter(
+        (t) => forgeOutcome(t.value.result) === 'failed',
+      ),
+    }
+  }, [taskSet])
+
+  const tabs: ForgeViewerTab[] = [
+    {
+      id: 'tasks',
+      label: 'Tasks',
+      content: (
+        <ForgeSetList
+          set={tasks}
+          what="the tasks"
+          icon={taskIcon}
+          loadingLabel="Loading tasks"
+          emptyLabel="No tasks in this Job yet"
+          renderRow={renderTaskRow}
+        />
+      ),
+    },
+  ]
+  if (taskCount > 1) {
+    tabs.push({
+      id: 'order',
+      label: 'Order',
+      content: (
+        <TaskOrder
+          edges={taskEdges}
+          loading={taskEdgesLoading}
+          names={(key) => taskSet?.rows.get(key)?.value?.name || shortKey(key)}
+        />
+      ),
+    })
+  }
+
+  // The description says how far the Job got and where it runs.
+  const workerKey = job?.placement?.workerObjectKey
+  const description = [
+    taskSet ? jobProgress(taskCount, done, failedTasks.length) : undefined,
+    workerKey ? `on ${getObjectDisplayName(workerKey)}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const failed =
+    forgeIsComplete('job', job?.jobState) &&
+    forgeOutcome(job?.result) === 'failed'
 
   return (
     <ForgeViewerShell
       stateKey={objectKey}
       icon={<LuBriefcase className="size-4" />}
-      title="Job"
-      state={job?.jobState}
-      details={{ label: 'Job', facts }}
+      title={forgeKeyName(objectKey, 'Job')}
+      badge={
+        job ? (
+          <ForgeStatusBadge
+            kind="job"
+            state={job.jobState}
+            result={job.result}
+          />
+        ) : undefined
+      }
+      description={description || undefined}
+      headerActions={headerActions}
+      notices={<JobNotice job={job} firstFailed={failedTasks[0]} />}
+      side={{
+        label: 'Job',
+        facts: (
+          <JobFacts
+            job={job}
+            clusterKey={clusters[0]?.objectKey}
+            objectKey={objectKey}
+          />
+        ),
+        rail: failed ? (
+          <ViewerRailGlyph
+            label="Job failed"
+            icon={<LuTriangleAlert className="text-destructive" />}
+          />
+        ) : null,
+      }}
       status={forgeBlockStatus('the job', block)}
-      stateLabels={jobStateLabels}
       tabs={tabs}
     />
+  )
+}
+
+// TaskOrder lists which task waits on which.
+function TaskOrder({
+  edges,
+  loading,
+  names,
+}: {
+  edges: { from: string; to: string; kind: string }[]
+  loading: boolean
+  names: (key: string) => string
+}) {
+  if (loading && edges.length === 0) {
+    return <ForgeQuiet icon={<LuGitBranch />}>Loading task order</ForgeQuiet>
+  }
+  if (edges.length === 0) {
+    return (
+      <ForgeQuiet icon={<LuGitBranch />}>No task waits on another.</ForgeQuiet>
+    )
+  }
+  return (
+    <ForgeList label="Task order">
+      {edges.map((edge) => (
+        <li
+          key={`${edge.kind}:${edge.from}:${edge.to}`}
+          className="border-foreground/6 viewer-inset-x min-h-viewer-fact-row grid-cols-forge-edge grid items-center gap-x-2 border-b py-1 text-xs last:border-b-0"
+        >
+          <LuGitBranch
+            aria-hidden
+            className="text-foreground-alt mx-auto size-3.5"
+          />
+          <span className="text-foreground flex min-w-0 items-center gap-1.5">
+            <span className="truncate">{names(edge.from)}</span>
+            <LuArrowRight
+              aria-label="leads to"
+              className="text-foreground-alt size-3 shrink-0"
+            />
+            <span className="truncate">{names(edge.to)}</span>
+          </span>
+          <span className="text-foreground-alt">
+            {dependencyKindLabels[edge.kind] ?? edge.kind}
+          </span>
+        </li>
+      ))}
+    </ForgeList>
   )
 }

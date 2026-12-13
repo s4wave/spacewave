@@ -1,6 +1,5 @@
-import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { ForgeWorkerViewer } from './ForgeWorkerViewer.js'
@@ -9,7 +8,8 @@ const mockContents = {
   setProcessBinding: vi.fn().mockResolvedValue(undefined),
 }
 
-vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
+vi.mock('@aptre/bldr-sdk/hooks/useResource.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useResourceValue: () => mockContents,
 }))
 
@@ -34,31 +34,6 @@ vi.mock('@s4wave/web/contexts/contexts.js', () => ({
   SpaceContentsContext: {
     useContext: () => mockContents,
   },
-}))
-
-vi.mock('@s4wave/web/forge/ForgeViewerShell.js', () => ({
-  forgeBlockStatus: () => null,
-  ForgeViewerShell: ({
-    details,
-    tabs,
-    actions,
-  }: {
-    details?: { facts: React.ReactNode }
-    tabs?: Array<{ id: string; content: React.ReactNode }>
-    actions?: Array<{ label: string; onClick: () => void }>
-  }) => (
-    <div data-testid="forge-viewer-shell">
-      {details?.facts}
-      {tabs?.map((tab) => (
-        <div key={tab.id}>{tab.content}</div>
-      ))}
-      {actions?.map((action) => (
-        <button key={action.label} type="button" onClick={action.onClick}>
-          {action.label}
-        </button>
-      ))}
-    </div>
-  ),
 }))
 
 vi.mock('@s4wave/web/forge/useForgeBlockData.js', () => ({
@@ -164,10 +139,13 @@ describe('ForgeWorkerViewer', () => {
       />,
     )
 
-    expect(screen.getByText('of 1').parentElement?.textContent).toBe('1of 1')
-    expect(screen.getAllByTitle('12D3KooWWorker').length).toBeGreaterThan(0)
-    expect(screen.getByText('forge/execution/active')).toBeTruthy()
-    expect(screen.getByText('forge/execution/history')).toBeTruthy()
+    // The bar says the Worker is stopped here and what it is doing.
+    const header = screen.getByRole('banner')
+    expect(
+      within(header).getByRole('heading', { name: 'session-worker' }),
+    ).toBeTruthy()
+    expect(within(header).getByText('Stopped')).toBeTruthy()
+    expect(header.textContent).toContain('1 running, 1 finished')
 
     // The approval reads as what the Worker may do on this device.
     expect(screen.getByTestId('forge-worker-approval').textContent).toContain(
@@ -175,23 +153,26 @@ describe('ForgeWorkerViewer', () => {
     )
     expect(screen.queryByText(/Process binding/)).toBeNull()
 
-    // Runs read plain states and local times; exact keys and ISO stay on hover.
-    expect(screen.getByText('Running')).toBeTruthy()
-    expect(screen.getByText('Complete')).toBeTruthy()
+    // Runs split into running and finished, with plain states and ages;
+    // the exact time stays on hover and pass keys stay out of the rows.
+    const running = within(screen.getByRole('list', { name: 'Running now' }))
+    expect(running.getAllByRole('listitem').length).toBe(1)
+    expect(running.getByText('Running')).toBeTruthy()
+    const finished = within(screen.getByRole('list', { name: 'Finished' }))
+    expect(finished.getAllByRole('listitem').length).toBe(1)
+    expect(finished.getByText('Succeeded')).toBeTruthy()
     expect(screen.queryByText('RUNNING')).toBeNull()
-    expect(screen.getByText('Succeeded')).toBeTruthy()
-    expect(screen.getAllByTitle('2026-04-17T12:05:00.000Z').length).toBe(1)
-    expect(
-      screen.getAllByTitle('forge/job/main / forge/task/main').length,
-    ).toBe(2)
     expect(screen.queryByText('forge/pass/main')).toBeNull()
+    expect(
+      document.querySelector('time[datetime="2026-04-17T12:05:00.000Z"]'),
+    ).toBeTruthy()
 
-    // Each list is headed with its count.
-    expect(screen.getByRole('heading', { name: /Identities/ })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: /Running now/ })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: /Finished runs/ })).toBeTruthy()
+    // The facts name the identity the Worker runs as.
+    expect(screen.getAllByTitle('12D3KooWWorker').length).toBeGreaterThan(0)
 
-    await user.click(screen.getByRole('button', { name: /start worker/i }))
+    await user.click(
+      within(header).getByRole('button', { name: /start worker/i }),
+    )
 
     expect(mockContents.setProcessBinding).toHaveBeenCalledWith(
       'forge/worker/main',

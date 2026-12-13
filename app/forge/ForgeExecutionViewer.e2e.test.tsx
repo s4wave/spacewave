@@ -38,7 +38,7 @@ const log = [{ level: 'info', message: 'pulling rocm/pytorch' }]
 // STATES are the CardAdmission spec's Execution states, plus the plugin wait
 // that shares the header line, each with the text the viewer must show.
 const STATES: [string, Partial<Execution>, string][] = [
-  ['starting', { executionState: State.ExecutionState_PENDING }, 'PENDING'],
+  ['starting', { executionState: State.ExecutionState_PENDING }, 'Waiting'],
   [
     'waiting-card',
     { executionState: State.ExecutionState_RUNNING, waiting: cardWait },
@@ -56,7 +56,7 @@ const STATES: [string, Partial<Execution>, string][] = [
       result: { success: true },
       logEntries: log,
     },
-    'COMPLETE',
+    'Succeeded',
   ],
   [
     'refused',
