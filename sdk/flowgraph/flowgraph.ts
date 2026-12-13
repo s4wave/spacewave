@@ -5,6 +5,8 @@ import { Client, openRpcStream } from 'starpc'
 import type { IWorldState } from '../world/world-state.js'
 import {
   CreateFlowgraphOp,
+  type FlowgraphRun,
+  type FlowgraphRunList,
   type FlowgraphSnapshot,
   type ListFlowgraphChangesResponse,
   type NodeTrackEvent,
@@ -12,6 +14,7 @@ import {
 } from './flowgraph.pb.js'
 import { FlowgraphResourceServiceClient } from './flowgraph_srpc.pb.js'
 import { CreateFlowgraphOpTypeID } from './flowgraph_typeid.pb.js'
+import { applyRunsChange } from './run-list.js'
 
 /** createFlowgraph creates the body and type edge in the supplied transaction. */
 export async function createFlowgraph(
@@ -98,5 +101,49 @@ export class FlowgraphHandle extends Resource {
     for await (const response of stream) {
       if (response.snapshot) yield response.snapshot
     }
+  }
+
+  /**
+   * watchRuns follows the graph's newest runs, at most limit of them (zero
+   * means 50), newest first. It yields the whole list after each change.
+   * Runs started before the run index existed are not listed.
+   */
+  async *watchRuns(
+    limit = 0,
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<FlowgraphRunList> {
+    const stream = this.service.WatchFlowgraphRuns({ limit }, abortSignal)
+    let list: FlowgraphRunList | null = null
+    for await (const change of stream) {
+      list = applyRunsChange(list, change)
+      yield list
+    }
+  }
+
+  /** watchRun follows one run of this graph after each committed change. */
+  async *watchRun(
+    runKey: string,
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<FlowgraphRun> {
+    const stream = this.service.WatchFlowgraphRun({ runKey }, abortSignal)
+    for await (const response of stream) {
+      if (response.run) yield response.run
+    }
+  }
+
+  /**
+   * cancelRun ends a running or paused run of this graph. A standing or
+   * complete run is refused.
+   */
+  async cancelRun(runKey: string, abortSignal?: AbortSignal): Promise<void> {
+    await this.service.CancelFlowgraphRun({ runKey }, abortSignal)
+  }
+
+  /**
+   * resumeRun continues a paused run, or a running one's paused branches, on
+   * the graph's current revision.
+   */
+  async resumeRun(runKey: string, abortSignal?: AbortSignal): Promise<void> {
+    await this.service.ResumeFlowgraphRun({ runKey }, abortSignal)
   }
 }

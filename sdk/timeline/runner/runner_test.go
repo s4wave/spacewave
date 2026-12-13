@@ -406,7 +406,7 @@ func TestTimelineRunnerNodeTypeAndControls(t *testing.T) {
 	}
 	serveGraph := func(graphKey string) s4wave_flowgraph.SRPCFlowgraphResourceServiceClient {
 		mux := srpc.NewMux()
-		res := s4wave_flowgraph.NewFlowgraphResource(ws, tb.Engine, tb.Bus, "", graphKey, "")
+		res := s4wave_flowgraph.NewFlowgraphResource(ws, tb.Engine, tb.Bus, "", graphKey, "", nil)
 		assert.NilError(t, s4wave_flowgraph.SRPCRegisterFlowgraphResourceService(mux, res))
 		return s4wave_flowgraph.NewSRPCFlowgraphResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux))))
 	}

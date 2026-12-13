@@ -294,6 +294,16 @@ service FlowgraphResourceService {
   rpc WatchFlowgraph(WatchFlowgraphRequest) returns (stream WatchFlowgraphResponse);
   // ListFlowgraphChanges reads the graph's revisions from the World changelog.
   rpc ListFlowgraphChanges(ListFlowgraphChangesRequest) returns (ListFlowgraphChangesResponse);
+  // WatchFlowgraphRuns streams the graph's newest runs: the full list first,
+  // then one upsert or removal per changed run.
+  rpc WatchFlowgraphRuns(WatchFlowgraphRunsRequest) returns (stream WatchFlowgraphRunsResponse);
+  // WatchFlowgraphRun streams one run of this graph each time it changes.
+  rpc WatchFlowgraphRun(WatchFlowgraphRunRequest) returns (stream WatchFlowgraphRunResponse);
+  // CancelFlowgraphRun ends a running or paused run of this graph.
+  rpc CancelFlowgraphRun(CancelFlowgraphRunRequest) returns (CancelFlowgraphRunResponse);
+  // ResumeFlowgraphRun continues a paused run of this graph on its current
+  // revision.
+  rpc ResumeFlowgraphRun(ResumeFlowgraphRunRequest) returns (ResumeFlowgraphRunResponse);
 }
 
 // GetFlowgraphRequest reads the mounted graph.
@@ -416,6 +426,92 @@ message ListFlowgraphChangesResponse {
   bool complete = 3;
 }
 
+// FlowgraphRunSummary is one row of a graph's run list, read from the run.
+message FlowgraphRunSummary {
+  // RunKey is the run's World object key.
+  string run_key = 1;
+  // State is the run's lifecycle state.
+  FlowgraphRunState state = 2;
+  // Standing marks the run the graph's event sources feed.
+  bool standing = 3;
+  // FlowgraphRevision is the graph revision the run executes.
+  uint64 flowgraph_revision = 4;
+  // StartedAt is when the run was created.
+  google.protobuf.Timestamp started_at = 5;
+  // SettledAt is when the run became COMPLETE or CANCELLED.
+  google.protobuf.Timestamp settled_at = 6;
+  // Activations counts the Step activations the run started.
+  uint32 activations = 7;
+  // Running counts the activations whose outcome is not routed yet.
+  uint32 running = 8;
+  // PausedBranches counts the Steps and keys the run holds paused.
+  uint32 paused_branches = 9;
+  // PauseReason says why the first paused branch paused.
+  string pause_reason = 10;
+  // ParentRunKey is the run whose composite Step started this run, if any.
+  string parent_run_key = 11;
+}
+
+// FlowgraphRunList is a graph's newest runs, newest first.
+message FlowgraphRunList {
+  // Runs are the newest runs, at most the request's limit.
+  repeated FlowgraphRunSummary runs = 1;
+  // Total counts every run the graph indexes, listed or not.
+  uint32 total = 2;
+}
+
+// WatchFlowgraphRunsRequest watches the mounted graph's runs.
+message WatchFlowgraphRunsRequest {
+  // Limit bounds the runs listed. Zero lists 50.
+  uint32 limit = 1;
+}
+
+// WatchFlowgraphRunsResponse is one change to the watched run list.
+message WatchFlowgraphRunsResponse {
+  oneof body {
+    // Reset replaces the whole list. It is the first message.
+    FlowgraphRunList reset = 1;
+    // Upsert adds a run to the list or replaces its row.
+    FlowgraphRunSummary upsert = 2;
+    // Removed is the key of a run that left the list.
+    string removed = 3;
+  }
+  // Total counts every run the graph indexes after this change.
+  uint32 total = 4;
+}
+
+// WatchFlowgraphRunRequest watches one run of the mounted graph.
+message WatchFlowgraphRunRequest {
+  // RunKey is the run to watch. It must run the mounted graph.
+  string run_key = 1;
+}
+
+// WatchFlowgraphRunResponse is the watched run after one committed change.
+message WatchFlowgraphRunResponse {
+  // Run is the run's stored state.
+  FlowgraphRun run = 1;
+}
+
+// CancelFlowgraphRunRequest cancels one run of the mounted graph.
+message CancelFlowgraphRunRequest {
+  // RunKey is the run to cancel. It must run the mounted graph.
+  string run_key = 1;
+}
+
+// CancelFlowgraphRunResponse confirms the cancel committed.
+message CancelFlowgraphRunResponse {
+}
+
+// ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
+message ResumeFlowgraphRunRequest {
+  // RunKey is the run to resume. It must run the mounted graph.
+  string run_key = 1;
+}
+
+// ResumeFlowgraphRunResponse confirms the resume committed.
+message ResumeFlowgraphRunResponse {
+}
+
 // FlowgraphRunState is the lifecycle state of a run.
 enum FlowgraphRunState {
   // FLOWGRAPH_RUN_STATE_UNKNOWN is unset.
@@ -480,6 +576,12 @@ message FlowgraphRun {
   // ParentDelivered records that ParentCallback has already been delivered in
   // the same transaction that settled this run, preventing duplicate delivery.
   bool parent_delivered = 17;
+  // StartedAt is when StartRun created the run. It also labels the run's
+  // <flowgraph/run-of> edge, which orders a graph's runs.
+  google.protobuf.Timestamp started_at = 18;
+  // SettledAt is when the run became COMPLETE or CANCELLED. It is unset
+  // while the run is running or paused, and a standing run never settles.
+  google.protobuf.Timestamp settled_at = 19;
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to

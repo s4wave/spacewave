@@ -8,8 +8,8 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { DeviceAvailability, GraphicsCardRequest } from '../device/device.pb.js'
 import { Target } from '../../forge/target/target.pb.js'
 import { Frame, Opened } from '../../core/track/track.pb.js'
-import { BlockRef } from '../../db/block/block.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
+import { BlockRef } from '../../db/block/block.pb.js'
 
 /**
  * FlowgraphPortDirection selects the end of a directed connection.
@@ -1052,6 +1052,248 @@ export const ListFlowgraphChangesResponse: MessageType<ListFlowgraphChangesRespo
   )
 
 /**
+ * FlowgraphRunSummary is one row of a graph's run list, read from the run.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRunSummary
+ */
+export interface FlowgraphRunSummary {
+  /**
+   * RunKey is the run's World object key.
+   */
+  runKey?: string
+  /**
+   * State is the run's lifecycle state.
+   */
+  state?: FlowgraphRunState
+  /**
+   * Standing marks the run the graph's event sources feed.
+   */
+  standing?: boolean
+  /**
+   * FlowgraphRevision is the graph revision the run executes.
+   */
+  flowgraphRevision?: bigint
+  /**
+   * StartedAt is when the run was created.
+   */
+  startedAt?: Date
+  /**
+   * SettledAt is when the run became COMPLETE or CANCELLED.
+   */
+  settledAt?: Date
+  /**
+   * Activations counts the Step activations the run started.
+   */
+  activations?: number
+  /**
+   * Running counts the activations whose outcome is not routed yet.
+   */
+  running?: number
+  /**
+   * PausedBranches counts the Steps and keys the run holds paused.
+   */
+  pausedBranches?: number
+  /**
+   * PauseReason says why the first paused branch paused.
+   */
+  pauseReason?: string
+  /**
+   * ParentRunKey is the run whose composite Step started this run, if any.
+   */
+  parentRunKey?: string
+}
+
+export const FlowgraphRunSummary: MessageType<FlowgraphRunSummary> =
+  /* @__PURE__ */ createMessageType<FlowgraphRunSummary>(
+    's4wave.flowgraph.FlowgraphRunSummary',
+    () => [
+      [1, 'run_key', 9],
+      [2, 'state', 14, 0, FlowgraphRunState_Enum],
+      [3, 'standing', 8],
+      [4, 'flowgraph_revision', 4],
+      [5, 'started_at', 11, 0, Timestamp.codec],
+      [6, 'settled_at', 11, 0, Timestamp.codec],
+      [7, 'activations', 13],
+      [8, 'running', 13],
+      [9, 'paused_branches', 13],
+      [10, 'pause_reason', 9],
+      [11, 'parent_run_key', 9],
+    ],
+  )
+
+/**
+ * FlowgraphRunList is a graph's newest runs, newest first.
+ *
+ * @generated from message s4wave.flowgraph.FlowgraphRunList
+ */
+export interface FlowgraphRunList {
+  /**
+   * Runs are the newest runs, at most the request's limit.
+   */
+  runs?: FlowgraphRunSummary[]
+  /**
+   * Total counts every run the graph indexes, listed or not.
+   */
+  total?: number
+}
+
+export const FlowgraphRunList: MessageType<FlowgraphRunList> =
+  /* @__PURE__ */ createMessageType<FlowgraphRunList>(
+    's4wave.flowgraph.FlowgraphRunList',
+    () => [
+      [1, 'runs', 11, 1, FlowgraphRunSummary.codec],
+      [2, 'total', 13],
+    ],
+  )
+
+/**
+ * WatchFlowgraphRunsRequest watches the mounted graph's runs.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphRunsRequest
+ */
+export interface WatchFlowgraphRunsRequest {
+  /**
+   * Limit bounds the runs listed. Zero lists 50.
+   */
+  limit?: number
+}
+
+export const WatchFlowgraphRunsRequest: MessageType<WatchFlowgraphRunsRequest> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphRunsRequest>(
+    's4wave.flowgraph.WatchFlowgraphRunsRequest',
+    () => [[1, 'limit', 13]],
+  )
+
+/**
+ * WatchFlowgraphRunsResponse is one change to the watched run list.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphRunsResponse
+ */
+export interface WatchFlowgraphRunsResponse {
+  /**
+   * Total counts every run the graph indexes after this change.
+   */
+  total?: number
+  /**
+   * @generated from oneof s4wave.flowgraph.WatchFlowgraphRunsResponse.body
+   */
+  body?:
+    | { value?: undefined; case: undefined }
+    | { value: FlowgraphRunList; case: 'reset' }
+    | { value: FlowgraphRunSummary; case: 'upsert' }
+    | { value: string; case: 'removed' }
+}
+
+export const WatchFlowgraphRunsResponse: MessageType<WatchFlowgraphRunsResponse> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphRunsResponse>(
+    's4wave.flowgraph.WatchFlowgraphRunsResponse',
+    () => [
+      [1, 'reset', 11, 0, FlowgraphRunList.codec, 'body'],
+      [2, 'upsert', 11, 0, FlowgraphRunSummary.codec, 'body'],
+      [3, 'removed', 9, 0, 0, 'body'],
+      [4, 'total', 13],
+    ],
+  )
+
+/**
+ * WatchFlowgraphRunRequest watches one run of the mounted graph.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphRunRequest
+ */
+export interface WatchFlowgraphRunRequest {
+  /**
+   * RunKey is the run to watch. It must run the mounted graph.
+   */
+  runKey?: string
+}
+
+export const WatchFlowgraphRunRequest: MessageType<WatchFlowgraphRunRequest> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphRunRequest>(
+    's4wave.flowgraph.WatchFlowgraphRunRequest',
+    () => [[1, 'run_key', 9]],
+  )
+
+/**
+ * WatchFlowgraphRunResponse is the watched run after one committed change.
+ *
+ * @generated from message s4wave.flowgraph.WatchFlowgraphRunResponse
+ */
+export interface WatchFlowgraphRunResponse {
+  /**
+   * Run is the run's stored state.
+   */
+  run?: FlowgraphRun
+}
+
+export const WatchFlowgraphRunResponse: MessageType<WatchFlowgraphRunResponse> =
+  /* @__PURE__ */ createMessageType<WatchFlowgraphRunResponse>(
+    's4wave.flowgraph.WatchFlowgraphRunResponse',
+    () => [[1, 'run', 11, 0, FlowgraphRun.codec]],
+  )
+
+/**
+ * CancelFlowgraphRunRequest cancels one run of the mounted graph.
+ *
+ * @generated from message s4wave.flowgraph.CancelFlowgraphRunRequest
+ */
+export interface CancelFlowgraphRunRequest {
+  /**
+   * RunKey is the run to cancel. It must run the mounted graph.
+   */
+  runKey?: string
+}
+
+export const CancelFlowgraphRunRequest: MessageType<CancelFlowgraphRunRequest> =
+  /* @__PURE__ */ createMessageType<CancelFlowgraphRunRequest>(
+    's4wave.flowgraph.CancelFlowgraphRunRequest',
+    () => [[1, 'run_key', 9]],
+  )
+
+/**
+ * CancelFlowgraphRunResponse confirms the cancel committed.
+ *
+ * @generated from message s4wave.flowgraph.CancelFlowgraphRunResponse
+ */
+export interface CancelFlowgraphRunResponse {}
+
+export const CancelFlowgraphRunResponse: MessageType<CancelFlowgraphRunResponse> =
+  /* @__PURE__ */ createMessageType<CancelFlowgraphRunResponse>(
+    's4wave.flowgraph.CancelFlowgraphRunResponse',
+    () => [],
+  )
+
+/**
+ * ResumeFlowgraphRunRequest resumes one paused run of the mounted graph.
+ *
+ * @generated from message s4wave.flowgraph.ResumeFlowgraphRunRequest
+ */
+export interface ResumeFlowgraphRunRequest {
+  /**
+   * RunKey is the run to resume. It must run the mounted graph.
+   */
+  runKey?: string
+}
+
+export const ResumeFlowgraphRunRequest: MessageType<ResumeFlowgraphRunRequest> =
+  /* @__PURE__ */ createMessageType<ResumeFlowgraphRunRequest>(
+    's4wave.flowgraph.ResumeFlowgraphRunRequest',
+    () => [[1, 'run_key', 9]],
+  )
+
+/**
+ * ResumeFlowgraphRunResponse confirms the resume committed.
+ *
+ * @generated from message s4wave.flowgraph.ResumeFlowgraphRunResponse
+ */
+export interface ResumeFlowgraphRunResponse {}
+
+export const ResumeFlowgraphRunResponse: MessageType<ResumeFlowgraphRunResponse> =
+  /* @__PURE__ */ createMessageType<ResumeFlowgraphRunResponse>(
+    's4wave.flowgraph.ResumeFlowgraphRunResponse',
+    () => [],
+  )
+
+/**
  * FlowgraphRun is the state of one run of a Flowgraph's Steps on a Forge Job.
  * The run, not the Job, says whether the run is done: the Job reads COMPLETE
  * whenever no activation is running.
@@ -1135,6 +1377,16 @@ export interface FlowgraphRun {
    * the same transaction that settled this run, preventing duplicate delivery.
    */
   parentDelivered?: boolean
+  /**
+   * StartedAt is when StartRun created the run. It also labels the run's
+   * <flowgraph/run-of> edge, which orders a graph's runs.
+   */
+  startedAt?: Date
+  /**
+   * SettledAt is when the run became COMPLETE or CANCELLED. It is unset
+   * while the run is running or paused, and a standing run never settles.
+   */
+  settledAt?: Date
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1158,6 +1410,8 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [15, 'cluster_key', 9],
       [16, 'parent_callback', 11, 0, FlowgraphParentCallback.codec],
       [17, 'parent_delivered', 8],
+      [18, 'started_at', 11, 0, Timestamp.codec],
+      [19, 'settled_at', 11, 0, Timestamp.codec],
     ],
   )
 

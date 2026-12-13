@@ -775,6 +775,9 @@ func (r *runner) settle() {
 		return
 	}
 	r.run.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE
+	if r.run.GetSettledAt() == nil {
+		r.run.SettledAt = timestamp.Now()
+	}
 }
 
 // stranded reports whether a Step, whose waiting arrivals fill the ports in

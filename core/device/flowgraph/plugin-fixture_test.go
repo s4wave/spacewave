@@ -308,7 +308,7 @@ func TestPluginNodeFixture(t *testing.T) {
 	// An admitted second peer reaches the plugin service over the node's port.
 	openPort := func(session *transport.SessionTransport, nodeID, portName string) srpc.Client {
 		// Mount this graph on the peer's host, then lend only its Resource RPCs.
-		graph := s4wave_flowgraph.NewFlowgraphResource(tb.WorldState, tb.Engine, session.GetChildBus(), tb.EngineID, testFlowgraphKey, session.GetPeerID())
+		graph := s4wave_flowgraph.NewFlowgraphResource(tb.WorldState, tb.Engine, session.GetChildBus(), tb.EngineID, testFlowgraphKey, session.GetPeerID(), nil)
 		client := s4wave_flowgraph.NewSRPCFlowgraphResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(graph.GetMux()))))
 		caller, err := s4wave_flowgraph.OpenNodePort(client, nodeID, portName)
 		if err != nil {

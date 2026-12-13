@@ -7,6 +7,7 @@ import (
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
+	flowgraph_run "github.com/s4wave/spacewave/sdk/flowgraph/run"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
@@ -28,6 +29,7 @@ func FlowgraphFactory(ctx context.Context, _ *logrus.Entry, b bus.Bus, engine wo
 	}
 
 	// Expose the stateless Resource without a separate background lifetime.
-	resource := s4wave_flowgraph.NewFlowgraphResource(ws, engine, b, objecttype.EngineIDFromContext(ctx), key, objecttype.SessionPeerIDFromContext(ctx))
+	engineID, sessionPeerID := objecttype.EngineIDFromContext(ctx), objecttype.SessionPeerIDFromContext(ctx)
+	resource := s4wave_flowgraph.NewFlowgraphResource(ws, engine, b, engineID, key, sessionPeerID, flowgraph_run.Control{})
 	return resource.GetMux(), func() {}, nil
 }

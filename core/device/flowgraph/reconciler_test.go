@@ -937,7 +937,7 @@ func TestTagDetector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resource := s4wave_flowgraph.NewFlowgraphResource(ws, tb.Engine, tb.Bus, tb.EngineID, testFlowgraphKey, sessionPeer)
+	resource := s4wave_flowgraph.NewFlowgraphResource(ws, tb.Engine, tb.Bus, tb.EngineID, testFlowgraphKey, sessionPeer, nil)
 	client := s4wave_flowgraph.NewSRPCFlowgraphResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(resource.GetMux()))))
 	strm, err := client.WatchNodeTrack(ctx, &s4wave_flowgraph.WatchNodeTrackRequest{NodeId: "detector", Port: s4wave_tagdetector.PosesPort})
 	if err != nil {

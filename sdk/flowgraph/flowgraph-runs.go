@@ -1,0 +1,279 @@
+package s4wave_flowgraph
+
+import (
+	"context"
+
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/tx"
+	"github.com/s4wave/spacewave/db/world"
+)
+
+// defaultRunListLimit is the run list length when a request sets no limit.
+const defaultRunListLimit = 50
+
+// RunControl changes a run's lifecycle in a write transaction. The run
+// package implements it and the Flowgraph object type sets it, since this
+// package cannot import the run package.
+type RunControl interface {
+	// CancelRun ends a running or paused run.
+	CancelRun(ctx context.Context, ws world.WorldState, runKey string) error
+	// ResumeRun continues a paused run on the graph's current revision.
+	ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error
+}
+
+// WatchFlowgraphRuns streams the graph's newest runs. The first message
+// resets the list; each later one upserts or removes one run. Each pass
+// reads the run index edges and the bodies of the listed runs only, and
+// waits for a change to any of them.
+func (r *FlowgraphResource) WatchFlowgraphRuns(request *WatchFlowgraphRunsRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphRunsStream) error {
+	// Default the list length.
+	ctx := stream.Context()
+	limit := int(request.GetLimit())
+	if limit == 0 {
+		limit = defaultRunListLimit
+	}
+
+	// Each pass reads the list, sends what changed since the last pass, and
+	// waits for a change to anything it read.
+	var sent map[string]*FlowgraphRunSummary
+	var order []string
+	for {
+		list, reads, seqno, err := r.readRunsWatched(ctx, limit)
+		if err != nil {
+			return err
+		}
+		if err := sendRunDiff(stream, sent, order, list); err != nil {
+			return err
+		}
+
+		// Remember the rows sent, in list order.
+		sent = make(map[string]*FlowgraphRunSummary, len(list.GetRuns()))
+		order = order[:0]
+		for _, run := range list.GetRuns() {
+			sent[run.GetRunKey()] = run
+			order = append(order, run.GetRunKey())
+		}
+
+		// Wait for a change to an index edge or a listed run.
+		if err := waitGraphChange(ctx, r.ws, nil, reads, seqno); err != nil {
+			return err
+		}
+	}
+}
+
+// sendRunDiff sends list as a reset when nothing was sent yet or the order
+// of the listed runs changed, and otherwise one message per changed row.
+func sendRunDiff(stream SRPCFlowgraphResourceService_WatchFlowgraphRunsStream, sent map[string]*FlowgraphRunSummary, order []string, list *FlowgraphRunList) error {
+	// Reset when nothing was sent yet or the order moved.
+	total := list.GetTotal()
+	if sent == nil || !sameRunOrder(order, sent, list) {
+		return stream.Send(&WatchFlowgraphRunsResponse{
+			Body:  &WatchFlowgraphRunsResponse_Reset_{Reset_: list},
+			Total: total,
+		})
+	}
+
+	// Upsert each changed row.
+	listed := make(map[string]bool, len(list.GetRuns()))
+	for _, run := range list.GetRuns() {
+		listed[run.GetRunKey()] = true
+		if run.EqualVT(sent[run.GetRunKey()]) {
+			continue
+		}
+		if err := stream.Send(&WatchFlowgraphRunsResponse{
+			Body:  &WatchFlowgraphRunsResponse_Upsert{Upsert: run},
+			Total: total,
+		}); err != nil {
+			return err
+		}
+	}
+
+	// Remove each sent row the list no longer has.
+	for _, key := range order {
+		if listed[key] {
+			continue
+		}
+		if err := stream.Send(&WatchFlowgraphRunsResponse{
+			Body:  &WatchFlowgraphRunsResponse_Removed{Removed: key},
+			Total: total,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sameRunOrder reports whether the runs list keeps the sent order once
+// removed runs are dropped and new ones, which sort first, are skipped. A
+// new run starts later than every listed run, so it only ever prepends.
+func sameRunOrder(order []string, sent map[string]*FlowgraphRunSummary, list *FlowgraphRunList) bool {
+	// Keep the listed runs that were sent before.
+	var kept []string
+	for _, run := range list.GetRuns() {
+		if sent[run.GetRunKey()] != nil {
+			kept = append(kept, run.GetRunKey())
+		}
+	}
+
+	// The kept runs must appear in the sent order.
+	i := 0
+	for _, key := range order {
+		if i < len(kept) && kept[i] == key {
+			i++
+		}
+	}
+	return i == len(kept)
+}
+
+// readRunsWatched reads the newest runs and records the index edges and run
+// bodies it read.
+func (r *FlowgraphResource) readRunsWatched(ctx context.Context, limit int) (*FlowgraphRunList, *world.ReadSet, uint64, error) {
+	// Open the read and note the seqno it observes.
+	ws, release, err := r.readState(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer release()
+	seqno, err := ws.GetSeqno(ctx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	// Read the list through the recorded state.
+	reads := world.NewReadSet()
+	list, err := ReadRunList(ctx, reads.Track(ws), r.key, limit)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return list, reads, seqno, nil
+}
+
+// ReadRunList reads the newest limit runs of flowgraphKey, newest first. It
+// reads every index edge and the bodies of the listed runs in one batch. A
+// listed run whose object is gone is skipped.
+func ReadRunList(ctx context.Context, ws world.WorldState, flowgraphKey string, limit int) (*FlowgraphRunList, error) {
+	// Select the newest runs from the index edges.
+	index, err := ReadRunIndex(ctx, ws, flowgraphKey)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, min(limit, len(index)))
+	for _, run := range index[:min(limit, len(index))] {
+		keys = append(keys, run.RunKey)
+	}
+
+	// Read their bodies in one batch and summarize each.
+	bodies, err := world.LookupObjectBodies[FlowgraphRun](ctx, ws, keys)
+	if err != nil {
+		return nil, err
+	}
+	list := &FlowgraphRunList{Total: countOf(len(index))}
+	for _, body := range bodies {
+		if !body.Exists || body.Body == nil {
+			continue
+		}
+		list.Runs = append(list.Runs, SummarizeRun(body.ObjectKey, body.Body))
+	}
+	return list, nil
+}
+
+// WatchFlowgraphRun streams one run of this graph after each change to it.
+func (r *FlowgraphResource) WatchFlowgraphRun(request *WatchFlowgraphRunRequest, stream SRPCFlowgraphResourceService_WatchFlowgraphRunStream) error {
+	ctx := stream.Context()
+	var sent *FlowgraphRun
+	for {
+		// Read the run and note the seqno the read observes.
+		ws, release, err := r.readState(ctx)
+		if err != nil {
+			return err
+		}
+		seqno, err := ws.GetSeqno(ctx)
+		if err != nil {
+			release()
+			return err
+		}
+		reads := world.NewReadSet()
+		run, err := r.readOwnRun(ctx, reads.Track(ws), request.GetRunKey())
+		release()
+		if err != nil {
+			return err
+		}
+
+		// Send the run when it changed, then wait for its next change.
+		if !run.EqualVT(sent) {
+			if err := stream.Send(&WatchFlowgraphRunResponse{Run: run}); err != nil {
+				return err
+			}
+			sent = run
+		}
+		if err := waitGraphChange(ctx, r.ws, nil, reads, seqno); err != nil {
+			return err
+		}
+	}
+}
+
+// readOwnRun reads a run and requires that it runs this graph, so the
+// Resource exposes no run of another graph.
+func (r *FlowgraphResource) readOwnRun(ctx context.Context, ws world.WorldState, runKey string) (*FlowgraphRun, error) {
+	// Read the run.
+	if runKey == "" {
+		return nil, errors.New("run key is required")
+	}
+	run, err := world.LookupObjectBody[FlowgraphRun](ctx, ws, runKey)
+	if err != nil {
+		return nil, err
+	}
+	if run == nil {
+		return nil, world.ErrObjectNotFound
+	}
+
+	// Refuse a run of another graph.
+	if run.GetFlowgraphKey() != r.key {
+		return nil, errors.Errorf("run %q does not run flowgraph %q", runKey, r.key)
+	}
+	return run, nil
+}
+
+// CancelFlowgraphRun ends a running or paused run of this graph.
+func (r *FlowgraphResource) CancelFlowgraphRun(ctx context.Context, request *CancelFlowgraphRunRequest) (*CancelFlowgraphRunResponse, error) {
+	err := r.changeRun(ctx, request.GetRunKey(), RunControl.CancelRun)
+	if err != nil {
+		return nil, err
+	}
+	return &CancelFlowgraphRunResponse{}, nil
+}
+
+// ResumeFlowgraphRun continues a paused run of this graph.
+func (r *FlowgraphResource) ResumeFlowgraphRun(ctx context.Context, request *ResumeFlowgraphRunRequest) (*ResumeFlowgraphRunResponse, error) {
+	err := r.changeRun(ctx, request.GetRunKey(), RunControl.ResumeRun)
+	if err != nil {
+		return nil, err
+	}
+	return &ResumeFlowgraphRunResponse{}, nil
+}
+
+// changeRun applies one lifecycle change to a run of this graph in a write
+// transaction and waits for the commit.
+func (r *FlowgraphResource) changeRun(ctx context.Context, runKey string, change func(RunControl, context.Context, world.WorldState, string) error) error {
+	// Require write authority and a run lifecycle.
+	if r.ws.GetReadOnly() || r.engine == nil {
+		return tx.ErrNotWrite
+	}
+	if r.runControl == nil {
+		return errors.New("run control is not available")
+	}
+
+	// Change a run of this graph and wait for the commit.
+	write, err := r.engine.NewTransaction(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer write.Discard()
+	if _, err := r.readOwnRun(ctx, write, runKey); err != nil {
+		return err
+	}
+	if err := change(r.runControl, ctx, write, runKey); err != nil {
+		return err
+	}
+	return write.Commit(ctx)
+}

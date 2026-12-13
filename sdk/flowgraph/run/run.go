@@ -103,7 +103,8 @@ func FindStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey stri
 
 // StartRun creates a run of a Flowgraph's current revision. The run gets a new
 // Job assigned to the Cluster, and each Step without connected inputs gets a
-// start arrival. Call it in a write transaction. The run controller for runKey
+// start arrival. The run records its start time and is listed under the
+// Flowgraph by a RunOfPredicate edge. Call it in a write transaction. The run controller for runKey
 // starts the Steps.
 func StartRun(
 	ctx context.Context,
@@ -131,7 +132,8 @@ func StartRun(
 
 	// Create the empty Job and assign it to the Cluster.
 	jobKey := JobKey(runKey)
-	obj, _, err := forge_job.CreateJobWithTasks(ctx, ws, sender, jobKey, nil, "", placement, timestamp.Now())
+	startedAt := timestamp.Now()
+	obj, _, err := forge_job.CreateJobWithTasks(ctx, ws, sender, jobKey, nil, "", placement, startedAt)
 	world.ReleaseObjectState(obj)
 	if err != nil {
 		return err
@@ -150,6 +152,7 @@ func StartRun(
 		Placements:     snapshot.GetPlacements(),
 		Arrivals:       options.initialArrivals,
 		ParentCallback: options.parentCallback,
+		StartedAt:      startedAt,
 	}
 	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
 		node := graph.GetNodes()[id]
@@ -172,7 +175,12 @@ func StartRun(
 	if err != nil {
 		return err
 	}
-	return world_types.SetObjectType(ctx, ws, runKey, s4wave_flowgraph.FlowgraphRunTypeID)
+	if err := world_types.SetObjectType(ctx, ws, runKey, s4wave_flowgraph.FlowgraphRunTypeID); err != nil {
+		return err
+	}
+
+	// List the run under its Flowgraph, ordered by start.
+	return ws.SetGraphQuad(ctx, s4wave_flowgraph.RunIndexQuad(runKey, flowgraphKey, startedAt))
 }
 
 // ResumeRun continues a paused run on the Flowgraph's current revision: the
@@ -271,6 +279,7 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 
 	// Write the cancelled run with no waiting inputs and notify any parent callback.
 	next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_CANCELLED
+	next.SettledAt = timestamp.Now()
 	next.Arrivals = nil
 	if err := deliverParentCallback(ctx, ws, runKey, next); err != nil {
 		return err
@@ -320,3 +329,19 @@ func accepts(graph *s4wave_flowgraph.Flowgraph, arrival *s4wave_flowgraph.Flowgr
 	}
 	return slices.Contains(ports, arrival.GetPort())
 }
+
+// Control applies CancelRun and ResumeRun for a Flowgraph Resource.
+type Control struct{}
+
+// CancelRun ends a running or paused run.
+func (Control) CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
+	return CancelRun(ctx, ws, runKey)
+}
+
+// ResumeRun continues a paused run.
+func (Control) ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
+	return ResumeRun(ctx, ws, runKey)
+}
+
+// _ is a type assertion.
+var _ s4wave_flowgraph.RunControl = Control{}

@@ -107,7 +107,7 @@ func TestRequirementPlacement(t *testing.T) {
 	}})
 
 	// Observe the unplaced snapshot through the same RPC watch a graph client uses.
-	graphResource := s4wave_flowgraph.NewFlowgraphResource(tb.WorldState, engine, b, tb.EngineID, testFlowgraphKey, "")
+	graphResource := s4wave_flowgraph.NewFlowgraphResource(tb.WorldState, engine, b, tb.EngineID, testFlowgraphKey, "", nil)
 	graphClient := s4wave_flowgraph.NewSRPCFlowgraphResourceServiceClient(srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(graphResource.GetMux()))))
 	watch, err := graphClient.WatchFlowgraph(ctx, &s4wave_flowgraph.WatchFlowgraphRequest{})
 	if err != nil {

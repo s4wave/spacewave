@@ -5,15 +5,23 @@
 import { RpcStreamPacket } from '@go/github.com/aperturerobotics/starpc/rpcstream/rpcstream.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
+  CancelFlowgraphRunRequest,
+  CancelFlowgraphRunResponse,
   GetFlowgraphRequest,
   GetFlowgraphResponse,
   ListFlowgraphChangesRequest,
   ListFlowgraphChangesResponse,
   NodeTrackEvent,
+  ResumeFlowgraphRunRequest,
+  ResumeFlowgraphRunResponse,
   UpdateFlowgraphRequest,
   UpdateFlowgraphResponse,
   WatchFlowgraphRequest,
   WatchFlowgraphResponse,
+  WatchFlowgraphRunRequest,
+  WatchFlowgraphRunResponse,
+  WatchFlowgraphRunsRequest,
+  WatchFlowgraphRunsResponse,
   WatchNodeTrackRequest,
 } from './flowgraph.pb.js'
 import {
@@ -101,6 +109,52 @@ export const FlowgraphResourceServiceDefinition = {
       O: ListFlowgraphChangesResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * WatchFlowgraphRuns streams the graph's newest runs: the full list first,
+     * then one upsert or removal per changed run.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRuns
+     */
+    WatchFlowgraphRuns: {
+      name: 'WatchFlowgraphRuns',
+      I: WatchFlowgraphRunsRequest,
+      O: WatchFlowgraphRunsResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * WatchFlowgraphRun streams one run of this graph each time it changes.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRun
+     */
+    WatchFlowgraphRun: {
+      name: 'WatchFlowgraphRun',
+      I: WatchFlowgraphRunRequest,
+      O: WatchFlowgraphRunResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * CancelFlowgraphRun ends a running or paused run of this graph.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
+     */
+    CancelFlowgraphRun: {
+      name: 'CancelFlowgraphRun',
+      I: CancelFlowgraphRunRequest,
+      O: CancelFlowgraphRunResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * ResumeFlowgraphRun continues a paused run of this graph on its current
+     * revision.
+     *
+     * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
+     */
+    ResumeFlowgraphRun: {
+      name: 'ResumeFlowgraphRun',
+      I: ResumeFlowgraphRunRequest,
+      O: ResumeFlowgraphRunResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -172,6 +226,48 @@ export interface FlowgraphResourceService {
     request: ListFlowgraphChangesRequest,
     abortSignal?: AbortSignal,
   ): Promise<ListFlowgraphChangesResponse>
+
+  /**
+   * WatchFlowgraphRuns streams the graph's newest runs: the full list first,
+   * then one upsert or removal per changed run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRuns
+   */
+  WatchFlowgraphRuns(
+    request: WatchFlowgraphRunsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphRunsResponse>
+
+  /**
+   * WatchFlowgraphRun streams one run of this graph each time it changes.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRun
+   */
+  WatchFlowgraphRun(
+    request: WatchFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphRunResponse>
+
+  /**
+   * CancelFlowgraphRun ends a running or paused run of this graph.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
+   */
+  CancelFlowgraphRun(
+    request: CancelFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelFlowgraphRunResponse>
+
+  /**
+   * ResumeFlowgraphRun continues a paused run of this graph on its current
+   * revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
+   */
+  ResumeFlowgraphRun(
+    request: ResumeFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ResumeFlowgraphRunResponse>
 }
 
 /**
@@ -248,6 +344,52 @@ export interface FlowgraphResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<ListFlowgraphChangesResponse>
+
+  /**
+   * WatchFlowgraphRuns streams the graph's newest runs: the full list first,
+   * then one upsert or removal per changed run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRuns
+   */
+  WatchFlowgraphRuns(
+    request: WatchFlowgraphRunsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchFlowgraphRunsResponse>
+
+  /**
+   * WatchFlowgraphRun streams one run of this graph each time it changes.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRun
+   */
+  WatchFlowgraphRun(
+    request: WatchFlowgraphRunRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchFlowgraphRunResponse>
+
+  /**
+   * CancelFlowgraphRun ends a running or paused run of this graph.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
+   */
+  CancelFlowgraphRun(
+    request: CancelFlowgraphRunRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CancelFlowgraphRunResponse>
+
+  /**
+   * ResumeFlowgraphRun continues a paused run of this graph on its current
+   * revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
+   */
+  ResumeFlowgraphRun(
+    request: ResumeFlowgraphRunRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<ResumeFlowgraphRunResponse>
 }
 
 export const FlowgraphResourceServiceServiceName =
@@ -265,6 +407,10 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
     this.UpdateFlowgraph = this.UpdateFlowgraph.bind(this)
     this.WatchFlowgraph = this.WatchFlowgraph.bind(this)
     this.ListFlowgraphChanges = this.ListFlowgraphChanges.bind(this)
+    this.WatchFlowgraphRuns = this.WatchFlowgraphRuns.bind(this)
+    this.WatchFlowgraphRun = this.WatchFlowgraphRun.bind(this)
+    this.CancelFlowgraphRun = this.CancelFlowgraphRun.bind(this)
+    this.ResumeFlowgraphRun = this.ResumeFlowgraphRun.bind(this)
   }
   /**
    * OpenNodePort opens a stream port through this graph's granting Session.
@@ -380,5 +526,83 @@ export class FlowgraphResourceServiceClient implements FlowgraphResourceService 
       abortSignal || undefined,
     )
     return ListFlowgraphChangesResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchFlowgraphRuns streams the graph's newest runs: the full list first,
+   * then one upsert or removal per changed run.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRuns
+   */
+  WatchFlowgraphRuns(
+    request: WatchFlowgraphRunsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphRunsResponse> {
+    const requestMsg = WatchFlowgraphRunsRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.WatchFlowgraphRuns.name,
+      WatchFlowgraphRunsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchFlowgraphRunsResponse)(result)
+  }
+
+  /**
+   * WatchFlowgraphRun streams one run of this graph each time it changes.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.WatchFlowgraphRun
+   */
+  WatchFlowgraphRun(
+    request: WatchFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchFlowgraphRunResponse> {
+    const requestMsg = WatchFlowgraphRunRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.WatchFlowgraphRun.name,
+      WatchFlowgraphRunRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchFlowgraphRunResponse)(result)
+  }
+
+  /**
+   * CancelFlowgraphRun ends a running or paused run of this graph.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.CancelFlowgraphRun
+   */
+  async CancelFlowgraphRun(
+    request: CancelFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CancelFlowgraphRunResponse> {
+    const requestMsg = CancelFlowgraphRunRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.CancelFlowgraphRun.name,
+      CancelFlowgraphRunRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CancelFlowgraphRunResponse.fromBinary(result)
+  }
+
+  /**
+   * ResumeFlowgraphRun continues a paused run of this graph on its current
+   * revision.
+   *
+   * @generated from rpc s4wave.flowgraph.FlowgraphResourceService.ResumeFlowgraphRun
+   */
+  async ResumeFlowgraphRun(
+    request: ResumeFlowgraphRunRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<ResumeFlowgraphRunResponse> {
+    const requestMsg = ResumeFlowgraphRunRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      FlowgraphResourceServiceDefinition.methods.ResumeFlowgraphRun.name,
+      ResumeFlowgraphRunRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return ResumeFlowgraphRunResponse.fromBinary(result)
   }
 }

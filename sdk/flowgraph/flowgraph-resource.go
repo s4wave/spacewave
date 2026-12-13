@@ -26,6 +26,8 @@ type FlowgraphResource struct {
 	key string
 	// sessionPeerID identifies the granting Session that opens node streams.
 	sessionPeerID peer.ID
+	// runControl applies Cancel and Resume. When nil, both calls fail.
+	runControl RunControl
 	// mux serves the graph's Resource operations.
 	mux srpc.Mux
 }
@@ -33,9 +35,10 @@ type FlowgraphResource struct {
 // NewFlowgraphResource constructs a graph Resource without retaining object
 // handles. b and engineID resolve the object types of the nodes' bound objects.
 // sessionPeerID selects the granting Session for port calls. An empty
-// sessionPeerID disables port calls.
-func NewFlowgraphResource(ws world.WorldState, engine world.Engine, b bus.Bus, engineID, key string, sessionPeerID peer.ID) *FlowgraphResource {
-	r := &FlowgraphResource{ws: ws, engine: engine, bus: b, engineID: engineID, key: key, sessionPeerID: sessionPeerID}
+// sessionPeerID disables port calls. runControl applies run Cancel and
+// Resume; a nil runControl makes both calls fail.
+func NewFlowgraphResource(ws world.WorldState, engine world.Engine, b bus.Bus, engineID, key string, sessionPeerID peer.ID, runControl RunControl) *FlowgraphResource {
+	r := &FlowgraphResource{ws: ws, engine: engine, bus: b, engineID: engineID, key: key, sessionPeerID: sessionPeerID, runControl: runControl}
 	r.mux = resource_server.NewResourceMux(func(mux srpc.Mux) error {
 		return SRPCRegisterFlowgraphResourceService(mux, r)
 	})
@@ -65,6 +68,7 @@ func (r *FlowgraphResource) GetFlowgraph(ctx context.Context, _ *GetFlowgraphReq
 // readSnapshot reads the graph and derives the binding of each bound node from
 // the same World state.
 func (r *FlowgraphResource) readSnapshot(ctx context.Context, ws world.WorldState) (*FlowgraphSnapshot, error) {
+	// Read the body, then the bindings it names from the same state.
 	snapshot, err := ReadFlowgraph(ctx, ws, r.key)
 	if err != nil {
 		return nil, err
