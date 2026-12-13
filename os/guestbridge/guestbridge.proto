@@ -340,4 +340,38 @@ service GuestUIInspectionService {
   rpc InjectInput(InjectInputRequest) returns (InjectInputResponse);
   // ReleaseAllInput releases every held key and button for a session or globally.
   rpc ReleaseAllInput(ReleaseAllInputRequest) returns (ReleaseAllInputResponse);
+  // StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
+  // guest compositor over the persistent GuestBridge mux.
+  rpc StreamDisplay(StreamDisplayRequest) returns (stream DisplayFrame);
+}
+
+// StreamDisplayRequest requests a continuous encoded display frame stream.
+message StreamDisplayRequest {
+  // DisplayId selects a specific display output when multiple exist.
+  string display_id = 1;
+  // Width is the preferred display width in physical pixels (0 uses guest default).
+  uint32 width = 2;
+  // Height is the preferred display height in physical pixels (0 uses guest default).
+  uint32 height = 3;
+  // ScaleMilli is the preferred display scale factor in thousandths (e.g. 2000 for 2x).
+  uint32 scale_milli = 4;
+}
+
+// DisplayFrame carries one encoded H.264/AVC (AVCC length-prefixed NALs) or
+// JPEG picture frame from the guest compositor.
+message DisplayFrame {
+  // Codec identifies the payload encoding ("h264" or "jpeg").
+  string codec = 1;
+  // Width is the frame width in physical pixels.
+  uint32 width = 2;
+  // Height is the frame height in physical pixels.
+  uint32 height = 3;
+  // Keyframe is true for an independently decodable frame (IDR for H.264, always true for JPEG).
+  bool keyframe = 4;
+  // DecoderDescription carries the ISO 14496-15 avcC record on H.264 keyframes.
+  bytes decoder_description = 5;
+  // Data holds the encoded frame bytes (4-byte big-endian AVCC NALs for H.264, or JPEG bytes).
+  bytes data = 6;
+  // CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
+  int64 captured_at_unix_ms = 7;
 }

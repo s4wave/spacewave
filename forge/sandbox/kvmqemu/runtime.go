@@ -547,7 +547,7 @@ func (r *Runtime) Attach(
 				GPUCardReserved: inst.gpuCardReserved,
 			},
 			inst.gpuCardReserved,
-			frametrack.Codec_CODEC_JPEG,
+			frametrack.Codec_CODEC_H264_AVC,
 		)
 		if err != nil {
 			return nil, err

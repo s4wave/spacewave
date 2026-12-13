@@ -38,13 +38,17 @@ type liveUIBackend struct {
 	grimPath string
 	// wlrctlPath caches the resolved wlrctl Wayland input binary, if any.
 	wlrctlPath string
+	// uinput holds a persistent /dev/uinput virtual tablet + keyboard when available.
+	uinput *uinputDevice
 
-	// mtx guards pointerX, pointerY, buttons, keysDown, and inputSeq.
+	// mtx guards pointerX, pointerY, pointerSynced, buttons, keysDown, and inputSeq.
 	mtx sync.Mutex
 	// pointerX is the most recent logical pointer X coordinate.
 	pointerX int
 	// pointerY is the most recent logical pointer Y coordinate.
 	pointerY int
+	// pointerSynced tracks whether wlrctl has warped to (0,0) once.
+	pointerSynced bool
 	// buttons tracks the active pointer button mask.
 	buttons map[int32]bool
 	// keysDown tracks currently held keyboard scancodes.
@@ -71,6 +75,7 @@ func NewLiveUIBackend(width, height uint32) *UIBackend {
 		height:     height,
 		grimPath:   grimPath,
 		wlrctlPath: wlrctlPath,
+		uinput:     openUInputDevice(),
 		pointerX:   int(width / 2),
 		pointerY:   int(height / 2),
 		buttons:    make(map[int32]bool),
@@ -207,25 +212,44 @@ func (b *liveUIBackend) readAccessibilityTree(
 	}, nil
 }
 
-// MovePointer updates the live cursor coordinates and forwards to wlrctl when present.
+// MovePointer updates the live cursor coordinates and forwards exact absolute
+// motion via /dev/uinput when available, falling back to origin-synced wlrctl.
 func (b *liveUIBackend) MovePointer(ctx context.Context, x, y float64) error {
 	// Clamp coordinates to the virtual display bounds.
 	px := max(0, min(int(b.width)-1, int(x)))
 	py := max(0, min(int(b.height)-1, int(y)))
+
+	// Snapshot the prior pointer state and record the updated position.
 	b.mtx.Lock()
+	synced := b.pointerSynced
 	dx, dy := px-b.pointerX, py-b.pointerY
 	b.pointerX, b.pointerY = px, py
+	b.pointerSynced = true
 	b.inputSeq++
 	b.mtx.Unlock()
 
-	// Forward relative pointer motion to wlrctl when running under Wayland.
-	if b.wlrctlPath != "" && strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != "" && (dx != 0 || dy != 0) {
-		_ = exec.CommandContext(ctx, b.wlrctlPath, "pointer", "move", strconv.Itoa(dx), strconv.Itoa(dy)).Run() //nolint:gosec // resolved executable
+	// Prefer persistent /dev/uinput absolute coordinates for 1:1 zero-drift tracking.
+	if b.uinput != nil {
+		nx := x / float64(max(uint32(1), b.width))
+		ny := y / float64(max(uint32(1), b.height))
+		return b.uinput.MoveAbsolute(nx, ny)
+	}
+
+	// Fall back to origin-synced relative pointer motion via wlrctl under Wayland.
+	if b.wlrctlPath != "" && strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != "" {
+		if !synced {
+			_ = exec.CommandContext(ctx, b.wlrctlPath, "pointer", "move", strconv.Itoa(-int(b.width)), strconv.Itoa(-int(b.height))).Run() //nolint:gosec // resolved executable
+			dx, dy = px, py
+		}
+		if dx != 0 || dy != 0 {
+			_ = exec.CommandContext(ctx, b.wlrctlPath, "pointer", "move", strconv.Itoa(dx), strconv.Itoa(dy)).Run() //nolint:gosec // resolved executable
+		}
 	}
 	return nil
 }
 
-// SetPointerButton updates button press state and forwards clicks when wlrctl is present.
+// SetPointerButton updates button press state and forwards real press/release
+// transitions via /dev/uinput (supporting drag) or wlrctl fallback.
 func (b *liveUIBackend) SetPointerButton(ctx context.Context, buttonCode int32, pressed bool) error {
 	// Track held button state for canvas cursor feedback.
 	b.mtx.Lock()
@@ -236,6 +260,11 @@ func (b *liveUIBackend) SetPointerButton(ctx context.Context, buttonCode int32, 
 	}
 	b.inputSeq++
 	b.mtx.Unlock()
+
+	// Prefer persistent /dev/uinput press/release for real click and drag support.
+	if b.uinput != nil {
+		return b.uinput.SetKey(buttonCode, pressed)
+	}
 
 	// Forward button clicks to wlrctl when running under Wayland.
 	if b.wlrctlPath != "" && strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != "" && pressed {
@@ -251,7 +280,8 @@ func (b *liveUIBackend) SetPointerButton(ctx context.Context, buttonCode int32, 
 	return nil
 }
 
-// SetKey records held key state so CaptureRegion reflects interactive keyboard input.
+// SetKey forwards real evdev key transitions via /dev/uinput and records held
+// key state for the fallback canvas.
 func (b *liveUIBackend) SetKey(_ context.Context, keyCode int32, pressed bool) error {
 	// Update the held key map and advance the input sequence counter.
 	b.mtx.Lock()
@@ -262,6 +292,11 @@ func (b *liveUIBackend) SetKey(_ context.Context, keyCode int32, pressed bool) e
 	}
 	b.inputSeq++
 	b.mtx.Unlock()
+
+	// Forward physical evdev key transitions through /dev/uinput when available.
+	if b.uinput != nil {
+		return b.uinput.SetKey(keyCode, pressed)
+	}
 	return nil
 }
 

@@ -187,6 +187,15 @@ func (c *Client) CaptureRegion(ctx context.Context, req *guestbridge.CaptureRegi
 	return c.uiRPC.CaptureRegion(ctx, req)
 }
 
+// StreamDisplay opens a continuous server-streaming H.264/AVC or JPEG display
+// stream over the persistent GuestBridge mux.
+func (c *Client) StreamDisplay(ctx context.Context, req *guestbridge.StreamDisplayRequest) (guestbridge.SRPCGuestUIInspectionService_StreamDisplayClient, error) {
+	if req == nil {
+		req = &guestbridge.StreamDisplayRequest{}
+	}
+	return c.uiRPC.StreamDisplay(ctx, req)
+}
+
 // ReadAccessibilityTree reads a pruned guest accessibility tree snapshot over
 // the persistent GuestBridge mux.
 func (c *Client) ReadAccessibilityTree(ctx context.Context, req *guestbridge.ReadAccessibilityTreeRequest) (*guestbridge.ReadAccessibilityTreeResponse, error) {

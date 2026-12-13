@@ -4268,7 +4268,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/guestbridge": {
-          "hash": "91cbc0e6bd713c4e664e5b7481e45e05ab688abadd53c16a5083a4eac0509aca",
+          "hash": "e1c7e2b2f5081d75c3c480508ba68b6c7baa61c667e0c2e33391efcc280b3f14",
           "generatedFiles": [
             "os/guestbridge/guestbridge.pb.go",
             "os/guestbridge/guestbridge.pb.ts",

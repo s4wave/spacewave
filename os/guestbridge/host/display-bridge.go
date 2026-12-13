@@ -51,15 +51,19 @@ func (c *Client) OpenDisplayAttachment(
 	attachCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	sess := display_virtual.NewSession(attachCtx, n, encoder, dispatcher, nil)
 
-	// Capture an initial lossless frame synchronously when available so viewers
-	// receive an immediate opening keyframe without waiting for the first tick.
-	_ = c.captureIntoSource(ctx, sess.Source())
-
-	// Pump subsequent display frames at the configured cadence until Close.
+	// Pump live H.264/JPEG frames via StreamDisplay when supported, falling back
+	// to CaptureRegion polling for minimal guests without a live encoder.
 	done := make(chan struct{})
 	interval := time.Second / time.Duration(max(uint32(1), n.RefreshHz))
 	go func() {
+		// Prefer continuous StreamDisplay; fall back to CaptureRegion polling if unavailable.
 		defer close(done)
+		if streamed := c.streamIntoSource(attachCtx, sess.Source(), n); streamed || attachCtx.Err() != nil {
+			return
+		}
+		_ = c.captureIntoSource(attachCtx, sess.Source())
+
+		// Poll CaptureRegion at the configured refresh cadence until Close.
 		//gostyle:timer external
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -112,6 +116,57 @@ func (a *DisplayAttachment) Close() error {
 		err = a.session.Close()
 	})
 	return err
+}
+
+// streamIntoSource opens GuestBridge StreamDisplay and pushes encoded H.264/AVC
+// or JPEG frames directly into source without PNG decode/re-encode overhead.
+// Returns true once at least one frame was delivered.
+func (c *Client) streamIntoSource(
+	ctx context.Context,
+	source *display_virtual.VirtualDisplaySource,
+	cfg display_virtual.CompositorConfig,
+) bool {
+	// Open the continuous server-streaming display RPC over the persistent mux.
+	strm, err := c.StreamDisplay(ctx, &guestbridge.StreamDisplayRequest{
+		Width:  cfg.Width,
+		Height: cfg.Height,
+	})
+	if err != nil {
+		return false
+	}
+
+	// Relay every encoded frame directly into VirtualDisplaySource.
+	var (
+		received bool
+		lastFmt  *frametrack.PictureFormat
+	)
+	for {
+		frame, err := strm.Recv()
+		if err != nil {
+			return received
+		}
+		if len(frame.GetData()) == 0 {
+			continue
+		}
+		codec := frametrack.Codec_CODEC_JPEG
+		if frame.GetCodec() == "h264" {
+			codec = frametrack.Codec_CODEC_H264_AVC
+		}
+		if frame.GetKeyframe() || lastFmt == nil {
+			lastFmt = &frametrack.PictureFormat{
+				Codec:              codec,
+				Width:              frame.GetWidth(),
+				Height:             frame.GetHeight(),
+				DecoderDescription: frame.GetDecoderDescription(),
+			}
+		}
+		capturedAt := time.UnixMilli(frame.GetCapturedAtUnixMs())
+		if frame.GetCapturedAtUnixMs() == 0 {
+			capturedAt = time.Now()
+		}
+		source.PushEncodedFrame(lastFmt, frame.GetData(), frame.GetKeyframe(), capturedAt)
+		received = true
+	}
 }
 
 // captureIntoSource pulls one lossless PNG frame over GuestBridge and pushes it

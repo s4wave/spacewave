@@ -1146,6 +1146,128 @@ func (x *ReleaseAllInputResponse) GetReleasedButtons() uint32 {
 	return 0
 }
 
+// StreamDisplayRequest requests a continuous encoded display frame stream.
+type StreamDisplayRequest struct {
+	unknownFields []byte
+	// DisplayId selects a specific display output when multiple exist.
+	DisplayId string `protobuf:"bytes,1,opt,name=display_id,json=displayId,proto3" json:"displayId,omitempty"`
+	// Width is the preferred display width in physical pixels (0 uses guest default).
+	Width uint32 `protobuf:"varint,2,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the preferred display height in physical pixels (0 uses guest default).
+	Height uint32 `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	// ScaleMilli is the preferred display scale factor in thousandths (e.g. 2000 for 2x).
+	ScaleMilli uint32 `protobuf:"varint,4,opt,name=scale_milli,json=scaleMilli,proto3" json:"scaleMilli,omitempty"`
+}
+
+func (x *StreamDisplayRequest) Reset() {
+	*x = StreamDisplayRequest{}
+}
+
+func (*StreamDisplayRequest) ProtoMessage() {}
+
+func (x *StreamDisplayRequest) GetDisplayId() string {
+	if x != nil {
+		return x.DisplayId
+	}
+	return ""
+}
+
+func (x *StreamDisplayRequest) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *StreamDisplayRequest) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *StreamDisplayRequest) GetScaleMilli() uint32 {
+	if x != nil {
+		return x.ScaleMilli
+	}
+	return 0
+}
+
+// DisplayFrame carries one encoded H.264/AVC (AVCC length-prefixed NALs) or
+// JPEG picture frame from the guest compositor.
+type DisplayFrame struct {
+	unknownFields []byte
+	// Codec identifies the payload encoding ("h264" or "jpeg").
+	Codec string `protobuf:"bytes,1,opt,name=codec,proto3" json:"codec,omitempty"`
+	// Width is the frame width in physical pixels.
+	Width uint32 `protobuf:"varint,2,opt,name=width,proto3" json:"width,omitempty"`
+	// Height is the frame height in physical pixels.
+	Height uint32 `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	// Keyframe is true for an independently decodable frame (IDR for H.264, always true for JPEG).
+	Keyframe bool `protobuf:"varint,4,opt,name=keyframe,proto3" json:"keyframe,omitempty"`
+	// DecoderDescription carries the ISO 14496-15 avcC record on H.264 keyframes.
+	DecoderDescription []byte `protobuf:"bytes,5,opt,name=decoder_description,json=decoderDescription,proto3" json:"decoderDescription,omitempty"`
+	// Data holds the encoded frame bytes (4-byte big-endian AVCC NALs for H.264, or JPEG bytes).
+	Data []byte `protobuf:"bytes,6,opt,name=data,proto3" json:"data,omitempty"`
+	// CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
+	CapturedAtUnixMs int64 `protobuf:"varint,7,opt,name=captured_at_unix_ms,json=capturedAtUnixMs,proto3" json:"capturedAtUnixMs,omitempty"`
+}
+
+func (x *DisplayFrame) Reset() {
+	*x = DisplayFrame{}
+}
+
+func (*DisplayFrame) ProtoMessage() {}
+
+func (x *DisplayFrame) GetCodec() string {
+	if x != nil {
+		return x.Codec
+	}
+	return ""
+}
+
+func (x *DisplayFrame) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *DisplayFrame) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *DisplayFrame) GetKeyframe() bool {
+	if x != nil {
+		return x.Keyframe
+	}
+	return false
+}
+
+func (x *DisplayFrame) GetDecoderDescription() []byte {
+	if x != nil {
+		return x.DecoderDescription
+	}
+	return nil
+}
+
+func (x *DisplayFrame) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *DisplayFrame) GetCapturedAtUnixMs() int64 {
+	if x != nil {
+		return x.CapturedAtUnixMs
+	}
+	return 0
+}
+
 type ExecRequest_EnvEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -1612,6 +1734,47 @@ func (m *ReleaseAllInputResponse) CloneVT() *ReleaseAllInputResponse {
 }
 
 func (m *ReleaseAllInputResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *StreamDisplayRequest) CloneVT() *StreamDisplayRequest {
+	if m == nil {
+		return (*StreamDisplayRequest)(nil)
+	}
+	r := new(StreamDisplayRequest)
+	r.DisplayId = m.DisplayId
+	r.Width = m.Width
+	r.Height = m.Height
+	r.ScaleMilli = m.ScaleMilli
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *StreamDisplayRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DisplayFrame) CloneVT() *DisplayFrame {
+	if m == nil {
+		return (*DisplayFrame)(nil)
+	}
+	r := new(DisplayFrame)
+	r.Codec = m.Codec
+	r.Width = m.Width
+	r.Height = m.Height
+	r.Keyframe = m.Keyframe
+	r.CapturedAtUnixMs = m.CapturedAtUnixMs
+	r.DecoderDescription = protobuf_go_lite.CloneBytes(m.DecoderDescription)
+	r.Data = protobuf_go_lite.CloneBytes(m.Data)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DisplayFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2237,6 +2400,73 @@ func (this *ReleaseAllInputResponse) EqualVT(that *ReleaseAllInputResponse) bool
 
 func (this *ReleaseAllInputResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ReleaseAllInputResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *StreamDisplayRequest) EqualVT(that *StreamDisplayRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.DisplayId != that.DisplayId {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.ScaleMilli != that.ScaleMilli {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *StreamDisplayRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*StreamDisplayRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DisplayFrame) EqualVT(that *DisplayFrame) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Codec != that.Codec {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.Keyframe != that.Keyframe {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.DecoderDescription, that.DecoderDescription) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Data, that.Data) {
+		return false
+	}
+	if this.CapturedAtUnixMs != that.CapturedAtUnixMs {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DisplayFrame) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DisplayFrame)
 	if !ok {
 		return false
 	}
@@ -3861,6 +4091,162 @@ func (x *ReleaseAllInputResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the StreamDisplayRequest message to JSON.
+func (x *StreamDisplayRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.DisplayId != "" || s.HasField("displayId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("displayId")
+		s.WriteString(x.DisplayId)
+	}
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.ScaleMilli != 0 || s.HasField("scaleMilli") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("scaleMilli")
+		s.WriteUint32(x.ScaleMilli)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the StreamDisplayRequest to JSON.
+func (x *StreamDisplayRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the StreamDisplayRequest message from JSON.
+func (x *StreamDisplayRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "display_id", "displayId":
+			s.AddField("display_id")
+			x.DisplayId = s.ReadString()
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "scale_milli", "scaleMilli":
+			s.AddField("scale_milli")
+			x.ScaleMilli = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the StreamDisplayRequest from JSON.
+func (x *StreamDisplayRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DisplayFrame message to JSON.
+func (x *DisplayFrame) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Codec != "" || s.HasField("codec") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("codec")
+		s.WriteString(x.Codec)
+	}
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.Keyframe || s.HasField("keyframe") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyframe")
+		s.WriteBool(x.Keyframe)
+	}
+	if len(x.DecoderDescription) > 0 || s.HasField("decoderDescription") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("decoderDescription")
+		s.WriteBytes(x.DecoderDescription)
+	}
+	if len(x.Data) > 0 || s.HasField("data") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("data")
+		s.WriteBytes(x.Data)
+	}
+	if x.CapturedAtUnixMs != 0 || s.HasField("capturedAtUnixMs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capturedAtUnixMs")
+		s.WriteInt64(x.CapturedAtUnixMs)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DisplayFrame to JSON.
+func (x *DisplayFrame) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DisplayFrame message from JSON.
+func (x *DisplayFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "codec":
+			s.AddField("codec")
+			x.Codec = s.ReadString()
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "keyframe":
+			s.AddField("keyframe")
+			x.Keyframe = s.ReadBool()
+		case "decoder_description", "decoderDescription":
+			s.AddField("decoder_description")
+			x.DecoderDescription = s.ReadBytes()
+		case "data":
+			s.AddField("data")
+			x.Data = s.ReadBytes()
+		case "captured_at_unix_ms", "capturedAtUnixMs":
+			s.AddField("captured_at_unix_ms")
+			x.CapturedAtUnixMs = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DisplayFrame from JSON.
+func (x *DisplayFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *PingRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4990,6 +5376,125 @@ func (m *ReleaseAllInputResponse) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	return len(dAtA) - i, nil
 }
 
+func (m *StreamDisplayRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *StreamDisplayRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *StreamDisplayRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.ScaleMilli != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ScaleMilli))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.DisplayId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DisplayId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DisplayFrame) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DisplayFrame) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DisplayFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.CapturedAtUnixMs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CapturedAtUnixMs))
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.Data) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Data)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.DecoderDescription) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.DecoderDescription)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Keyframe {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Keyframe)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.Codec) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Codec)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PingRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -5324,6 +5829,37 @@ func (m *ReleaseAllInputResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedKeys)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedButtons)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *StreamDisplayRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DisplayId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ScaleMilli)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DisplayFrame) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Codec)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyframe)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.DecoderDescription)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CapturedAtUnixMs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5992,6 +6528,76 @@ func (x *ReleaseAllInputResponse) MarshalProtoText() string {
 }
 
 func (x *ReleaseAllInputResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *StreamDisplayRequest) MarshalProtoText() string {
+	if x == nil {
+		return "StreamDisplayRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "StreamDisplayRequest")
+	if x.DisplayId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "display_id")
+		protobuf_go_lite.TextWriteString(&sb, x.DisplayId)
+	}
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.ScaleMilli != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "scale_milli")
+		protobuf_go_lite.TextWriteUint(&sb, x.ScaleMilli)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *StreamDisplayRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DisplayFrame) MarshalProtoText() string {
+	if x == nil {
+		return "DisplayFrame {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DisplayFrame")
+	if x.Codec != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "codec")
+		protobuf_go_lite.TextWriteString(&sb, x.Codec)
+	}
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.Keyframe != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keyframe")
+		protobuf_go_lite.TextWriteBool(&sb, x.Keyframe)
+	}
+	if len(x.DecoderDescription) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "decoder_description")
+		protobuf_go_lite.TextWriteBytes(&sb, x.DecoderDescription)
+	}
+	if len(x.Data) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "data")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Data)
+	}
+	if x.CapturedAtUnixMs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "captured_at_unix_ms")
+		protobuf_go_lite.TextWriteInt(&sb, x.CapturedAtUnixMs)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DisplayFrame) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -7677,6 +8283,192 @@ func (m *ReleaseAllInputResponse) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ReleasedButtons = 0
 			m.ReleasedButtons, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *StreamDisplayRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: StreamDisplayRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: StreamDisplayRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DisplayId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DisplayId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ScaleMilli", wireType)
+			}
+			m.ScaleMilli = 0
+			m.ScaleMilli, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DisplayFrame) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DisplayFrame: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DisplayFrame: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Codec", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Codec = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Keyframe", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Keyframe = bool(v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DecoderDescription", wireType)
+			}
+			m.DecoderDescription, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.DecoderDescription, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Data", wireType)
+			}
+			m.Data, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Data, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapturedAtUnixMs", wireType)
+			}
+			m.CapturedAtUnixMs = 0
+			m.CapturedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
