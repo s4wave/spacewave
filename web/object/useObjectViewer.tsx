@@ -3,7 +3,10 @@ import type React from 'react'
 import { useCommand } from '@s4wave/web/command/useCommand.js'
 import { useIsTabActive } from '@s4wave/web/contexts/tab-active-context.js'
 
-import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import {
+  useResource,
+  type Resource,
+} from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { ObjectInfo } from './object.pb.js'
@@ -27,7 +30,7 @@ import {
 } from '@s4wave/web/frame/bottom-bar-context.js'
 import type { BottomBarContextMenuItem } from '@s4wave/web/frame/bottom-bar-context.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
-import { getObjectDisplayName } from '@s4wave/web/space/object-tree.js'
+import { keyName } from '@s4wave/web/space/object-tree.js'
 import { createSpaceObjectNavigationActions } from '@s4wave/web/space/space-object-navigation-actions.js'
 import { useTabContext } from './tab-context.js'
 import {
@@ -279,14 +282,40 @@ function useViewerSelection({
   }
 }
 
-// useObjectNameReport holds the stored name the viewer reports for objectKey
-// and names the tab after it. A name reported for an earlier object is
-// dropped when the viewer moves to another object.
-function useObjectNameReport(objectKey: string | undefined) {
+// useDeclaredTitle reads the title the object's type declares for it, such as
+// a Brief's session title, or empty when it declares none. It reads again
+// only when the object's root changes, since only a new body can change the
+// title, so a busy World costs no read per revision.
+function useDeclaredTitle(
+  worldState: Resource<IWorldState>,
+  objectKey: string | undefined,
+  rootRef: string | undefined,
+): string {
+  const declared = useResource(
+    worldState,
+    async (world, signal) => {
+      if (!objectKey) return ''
+      const [md] = await world.getObjectMetadataBatch([objectKey], signal, true)
+      return md?.declaration?.title?.trim() ?? ''
+    },
+    [objectKey, rootRef],
+  )
+  return declared.value ?? ''
+}
+
+// useObjectNameReport holds the stored name the viewer reports for objectKey,
+// else the title its type declares, and names the tab after it. A name
+// reported for an earlier object is dropped when the viewer moves to another
+// object.
+function useObjectNameReport(
+  objectKey: string | undefined,
+  declaredTitle: string,
+) {
   const [report, setReport] = useState<{ objectKey?: string; name: string }>({
     name: '',
   })
-  const objectName = report.objectKey === objectKey ? report.name : ''
+  const objectName =
+    (report.objectKey === objectKey ? report.name : '') || declaredTitle
   const setObjectName = useCallback(
     (name: string) => setReport({ objectKey, name }),
     [objectKey],
@@ -301,16 +330,17 @@ function useObjectNameReport(objectKey: string | undefined) {
 }
 
 // viewerTitle names what the viewer shows in words a person reads: the
-// object's reported name, else the last segment of its key. The bottom bar,
+// object's reported or declared name, else its key's name. The bottom bar,
 // its context menu and the document title all use it, so a long key path
 // never stands in for the name.
 function viewerTitle(
   objectKey: string | undefined,
+  typeID: string | undefined,
   objectName: string,
   isUnixfs: boolean,
 ): string {
   if (objectKey)
-    return objectName || getObjectDisplayName(objectKey) || 'Object'
+    return objectName || keyName(objectKey, typeID ?? '') || 'Object'
   return isUnixfs ? 'Files' : 'Object'
 }
 
@@ -666,8 +696,21 @@ export function useObjectViewer({
   const onSelectComponent = selection.handleSelectComponent
   const objectExportUrl = objectExportURL(exportUrl, objectKey)
 
-  const { objectName, setObjectName } = useObjectNameReport(objectKey)
-  const displayTitle = viewerTitle(objectKey, objectName, source.isUnixfs)
+  const declaredTitle = useDeclaredTitle(
+    worldState,
+    source.isUnixfs ? undefined : objectKey,
+    rootRef,
+  )
+  const { objectName, setObjectName } = useObjectNameReport(
+    objectKey,
+    declaredTitle,
+  )
+  const displayTitle = viewerTitle(
+    objectKey,
+    typeID,
+    objectName,
+    source.isUnixfs,
+  )
   const viewerContextValue = useMemo(
     () => ({ ...selection.viewerContextValue, setObjectName }),
     [selection.viewerContextValue, setObjectName],

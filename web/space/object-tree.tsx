@@ -247,6 +247,40 @@ export function getObjectDisplayName(objectKey: string): string {
   return humanizeObjectKeySegment(segment)
 }
 
+// keyName names an object from its key when its type declares no title: the
+// key's last segment, skipping trailing segments that only repeat the type,
+// so "sessions/01jd8/llm-session" of type "glados/llm-session" reads "01jd8"
+// rather than the type's name on every row. A role segment the type's name
+// ends with, or that ends with the type's name, also repeats the type, so
+// "sessions/01jd8/transcript" of type "glados/llm-transcript" reads "01jd8".
+export function keyName(objectKey: string, typeId: string): string {
+  const parts = objectKey.split('/').filter(Boolean)
+  const kind = typeId.split('/').at(-1) ?? ''
+  while (parts.length > 1 && repeatsKind(parts.at(-1) ?? '', kind)) parts.pop()
+  return getObjectDisplayName(parts.join('/'))
+}
+
+// repeatsKind reports whether a key segment only repeats a type's kind, the
+// last segment of its ID.
+function repeatsKind(segment: string, kind: string): boolean {
+  return (
+    !!kind &&
+    (segment === kind ||
+      kind.endsWith('-' + segment) ||
+      segment.endsWith('-' + kind))
+  )
+}
+
+// getObjectLabel names a listed object: the title its type declares, else
+// its key's name. Listings read declarations to name objects apart, such as
+// the Briefs of different sessions that share the key segment "brief".
+export function getObjectLabel(object: ObjectMetadata): string {
+  return (
+    object.declaration?.title?.trim() ||
+    keyName(object.objectKey ?? '', object.typeId ?? '')
+  )
+}
+
 // isObjectKeyName reports whether name is one the interface derives from
 // objectKey alone: the key, its last segment, or its display name.
 export function isObjectKeyName(name: string, objectKey: string): boolean {
@@ -276,7 +310,7 @@ export function buildSpaceObjectActionTargets(
         {
           objectKey,
           objectType,
-          label: getObjectDisplayName(objectKey),
+          label: getObjectLabel(object),
           objectTypeLabel: getObjectTypeLabel(objectType, metadataById),
           objectTypeDescription: getObjectTypeDescription(
             objectType,
@@ -306,7 +340,7 @@ export async function listSpaceObjectTargets(
   let startAfter = ''
   for (let page = 0; page < spaceObjectTargetPages; page++) {
     const { objects = [], more } = await world.listObjects(
-      { startAfter, limit: spaceObjectTargetLimit + 1 },
+      { startAfter, limit: spaceObjectTargetLimit + 1, declared: true },
       signal,
     )
     targets.push(
@@ -397,6 +431,7 @@ export async function listObjectLevel(
         prefix,
         delimiter: OBJECT_KEY_DELIMITER,
         startAfter,
+        declared: true,
         limit: limit - objects.length - groups.length,
       },
       signal,

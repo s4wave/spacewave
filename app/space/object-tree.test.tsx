@@ -195,6 +195,52 @@ describe('buildObjectLevel', () => {
     expect(result[0].data?.isVirtual).toBe(false)
   })
 
+  it("names two sessions' Briefs apart by their declared titles", () => {
+    const result = buildObjectLevel(
+      [
+        {
+          objectKey: 'sessions/01a/brief',
+          typeId: 'glados/brief',
+          declaration: { title: 'Fix replay stall' },
+        },
+        {
+          objectKey: 'sessions/01b/brief',
+          typeId: 'glados/brief',
+          declaration: { title: 'Ship the docs site' },
+        },
+      ],
+      [],
+    )
+    expect(result.map((node) => node.name)).toEqual([
+      'Fix replay stall',
+      'Ship the docs site',
+    ])
+  })
+
+  it('names untitled role objects by the key they belong to', () => {
+    const result = buildObjectLevel(
+      [
+        { objectKey: 'sessions/01a/brief', typeId: 'glados/brief' },
+        { objectKey: 'sessions/01b/brief', typeId: 'glados/brief' },
+        {
+          objectKey: 'sessions/01c/transcript',
+          typeId: 'glados/llm-transcript',
+        },
+        {
+          objectKey: 'runs/02d/result-checkpoint',
+          typeId: 'glados/checkpoint',
+        },
+      ],
+      [],
+    )
+    expect(result.map((node) => node.name)).toEqual([
+      '02d',
+      '01a',
+      '01b',
+      '01c',
+    ])
+  })
+
   it('creates virtual folders for key groups', () => {
     const result = buildObjectLevel([], ['dir/sub/'])
     expect(result).toHaveLength(1)

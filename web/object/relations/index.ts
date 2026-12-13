@@ -17,7 +17,6 @@ export {
 export {
   formatMeasure,
   groupRelations,
-  keyName,
   measureSummary,
   nameTypeWith,
   objectName,

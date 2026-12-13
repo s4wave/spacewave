@@ -6,8 +6,8 @@ import type {
 import { iriToKey, isIRI, keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
 import { TypePred } from '@s4wave/sdk/world/types/types.js'
 import {
-  getObjectDisplayName,
   getObjectTypeLabel,
+  keyName,
   type ObjectTypeMetadataById,
 } from '@s4wave/web/space/object-tree.js'
 
@@ -45,17 +45,6 @@ export function pluralize(name: string): string {
   if (/s$/i.test(name)) return name
   if (/[^aeiou]y$/i.test(name)) return name.slice(0, -1) + 'ies'
   return name + 's'
-}
-
-// keyName names an object from its key when its type declares no title: the
-// key's last segment, skipping trailing segments that only repeat the type,
-// so "sessions/01jd8/llm-session" of type "glados/llm-session" reads "01jd8"
-// rather than the type's name on every row.
-export function keyName(objectKey: string, typeId: string): string {
-  const parts = objectKey.split('/').filter(Boolean)
-  const kind = typeId.split('/').at(-1)
-  while (parts.length > 1 && parts.at(-1) === kind) parts.pop()
-  return getObjectDisplayName(parts.join('/'))
 }
 
 // objectName is the name an object shows: its declared title, else its key's
