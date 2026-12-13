@@ -1,12 +1,13 @@
 import { LuShieldAlert } from 'react-icons/lu'
 
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
 
-// SpaceQuorumBanner shows a non-blocking status bar in the Space shell when
-// group quorum is degraded. Local edits stay unblocked and the button opens
-// the Recovery section of the Space settings. It takes the warning tokens of
-// the other shell banners (MissingBillingAccountBanner).
+// SpaceQuorumBanner shows a non-blocking warning notice in the Space shell
+// when too few voting members are reachable to approve changes. Editing
+// stays unblocked and the press opens the Recovery section of the Space
+// settings. The press wraps under the text in a narrow pane.
 export function SpaceQuorumBanner() {
   const { quorumHealthState, onOpenRecovery } =
     SpaceContainerContext.useContext()
@@ -19,29 +20,30 @@ export function SpaceQuorumBanner() {
   const needed = Number(quorumHealthState.quorumWeight ?? 0n)
 
   return (
-    <div
+    <ViewerNotice
+      testId="space-quorum-banner"
       role="status"
-      aria-live="polite"
-      className="text-foreground border-warning/20 bg-warning/5 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs"
+      tone="warning"
+      icon={<LuShieldAlert />}
+      actions={
+        onOpenRecovery && (
+          <Button variant="outline" size="xs" onClick={onOpenRecovery}>
+            Open recovery
+          </Button>
+        )
+      }
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <LuShieldAlert aria-hidden className="text-warning size-3.5 shrink-0" />
-        <span>
-          <strong>Quorum degraded</strong> ({reachable} of {needed} votes
-          reachable). Local edits continue normally; device removal and
-          checkpoints await recovery.
-        </span>
-      </div>
-      {onOpenRecovery && (
-        <Button
-          variant="outline"
-          size="xs"
-          onClick={onOpenRecovery}
-          className="ml-auto shrink-0"
-        >
-          Open recovery
-        </Button>
-      )}
-    </div>
+      <strong className="font-medium">
+        Changes can't be approved right now.
+      </strong>{' '}
+      {quorumApprovalText(reachable, needed)} You can keep editing. Adding or
+      removing devices waits until enough members are back or you recover the
+      Space.
+    </ViewerNotice>
   )
+}
+
+// quorumApprovalText says how many of the votes a change needs are reachable.
+function quorumApprovalText(reachable: number, needed: number): string {
+  return `Only ${reachable} of the ${needed} votes a change needs ${reachable === 1 ? 'is' : 'are'} reachable.`
 }

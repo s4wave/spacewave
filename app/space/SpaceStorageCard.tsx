@@ -27,15 +27,21 @@ export function SpaceStorageCard({
     b.placedSpaces?.some((space) => space.spaceId === spaceId),
   )?.backend
   return (
-    <div className="space-y-2 px-3.5 py-3 text-xs" data-testid="space-storage">
+    <div
+      className="min-w-0 space-y-2 px-3.5 py-3 text-xs"
+      data-testid="space-storage"
+    >
       <div className="min-w-0">
-        <h3 className="text-foreground truncate font-medium select-none">
+        <h3 className="text-foreground font-medium break-words select-none">
           {placed
             ? `Stored in ${placed.displayName}`
             : "Stored in the account's own storage"}
         </h3>
         {placed && (
-          <p className="text-foreground-alt/60 mt-0.5 truncate">
+          <p
+            className="text-foreground-alt/60 mt-0.5 truncate"
+            title={formatStorageLocation(placed.s3)}
+          >
             {formatStorageLocation(placed.s3)}
           </p>
         )}
@@ -47,8 +53,8 @@ export function SpaceStorageCard({
               className="text-foreground-alt/60 leading-relaxed"
               data-testid="space-storage-cloud-byo-note"
             >
-              Invited accounts fetch blocks over direct P2P while one of your
-              sessions is online.
+              People you invite download this Space straight from your devices,
+              so keep one of them online.
             </p>
           )}
           <SpaceUploadStatus

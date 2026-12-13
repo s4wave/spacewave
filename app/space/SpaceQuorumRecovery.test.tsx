@@ -28,6 +28,14 @@ vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   },
 }))
 
+vi.mock('@s4wave/web/state/persist-store.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@s4wave/web/state/persist-store.js')
+  >()),
+  useStateAtom: <T,>(_atom: unknown, _key: string, initial: T) =>
+    useState<T>(initial),
+}))
+
 vi.mock('@s4wave/web/ui/toast.js', () => ({
   toast: { error: vi.fn(), info: vi.fn() },
 }))
@@ -58,6 +66,7 @@ function JourneyHarness() {
     canManage: quorumHealth.quorumUp,
     canVote: true,
     canSetControl: quorumHealth.quorumUp,
+    participantInfo: [{ entityId: 'bob', peerIds: ['peer-lost-device'] }],
   }
 
   return (
@@ -130,10 +139,15 @@ describe('SpaceQuorumRecovery journey', () => {
     render(<JourneyHarness />)
 
     // 1. Degraded-quorum banner is visible and non-blocking.
-    expect(screen.getByRole('status').textContent).toContain('Quorum degraded')
-    expect(screen.getByRole('status').textContent).toContain(
-      'Local edits continue normally',
+    const banner = screen.getByTestId('space-quorum-banner')
+    expect(banner.getAttribute('role')).toBe('status')
+    expect(banner.getAttribute('data-tone')).toBe('warning')
+    expect(banner.textContent).toContain("Changes can't be approved right now.")
+    expect(banner.textContent).toContain(
+      'Only 1 of the 2 votes a change needs is reachable.',
     )
+    expect(banner.textContent).toContain('You can keep editing.')
+    expect(banner.textContent).not.toMatch(/quorum|checkpoint/i)
 
     // 2. Local data edit succeeds while quorum is degraded.
     const editor = screen.getByLabelText('Local Note') as HTMLTextAreaElement
@@ -145,21 +159,27 @@ describe('SpaceQuorumRecovery journey', () => {
     expect(screen.getByRole('heading', { name: 'Recovery' })).toBeDefined()
 
     // 4. Open recovery wizard and submit 1 share (below threshold).
-    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
-    const share1 = screen.getByLabelText('Recovery Share 1') as HTMLInputElement
-    const share2 = screen.getByLabelText('Recovery Share 2') as HTMLInputElement
+    expect(
+      screen.getByText("Changes can't be approved right now"),
+    ).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
+    // The lost device reads by its member's name, its peer ID held back.
+    expect(screen.getByText("bob's device")).toBeDefined()
+    expect(screen.queryByText('peer-lost-device')).toBeNull()
+    const share1 = screen.getByLabelText('Recovery share 1') as HTMLInputElement
+    const share2 = screen.getByLabelText('Recovery share 2') as HTMLInputElement
     fireEvent.change(share1, { target: { value: 'SWREC1-share-alpha' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
 
     await vi.waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain(
-        'Accepted 1 of 2 required shares',
+      expect(screen.getByRole('alert').textContent).toBe(
+        '1 of 2 shares accepted. Enter another share to finish.',
       ),
     )
 
     // 5. Enter second threshold share and complete recovery removing lost device.
     fireEvent.change(share2, { target: { value: 'SWREC1-share-beta' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Recover quorum' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
 
     await vi.waitFor(() => {
       expect(h.executeQuorumRecovery).toHaveBeenLastCalledWith({
@@ -170,7 +190,7 @@ describe('SpaceQuorumRecovery journey', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
     expect(toast.info).toHaveBeenCalledWith(
-      'Space quorum recovered',
+      'Space recovered',
       expect.any(Object),
     )
 
@@ -184,7 +204,43 @@ describe('SpaceQuorumRecovery journey', () => {
         name: 'Simulate WatchQuorumHealth Recovered',
       }),
     )
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByText('Quorum healthy')).toBeDefined()
+    expect(screen.queryByTestId('space-quorum-banner')).toBeNull()
+    expect(screen.getByText('Recovery is set up')).toBeDefined()
+    expect(
+      screen.getByText(
+        'If a device is lost for good, any 2 of your 3 recovery shares bring back control.',
+      ),
+    ).toBeDefined()
+  })
+
+  it('names the failed recovery before the error', async () => {
+    h.executeQuorumRecovery.mockRejectedValueOnce(new Error('bad share'))
+    render(<JourneyHarness />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open recovery' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
+    fireEvent.change(screen.getByLabelText('Recovery share 1'), {
+      target: { value: 'SWREC1-share-alpha' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
+
+    await vi.waitFor(() => {
+      const notice = screen.getByTestId('space-recovery-error')
+      expect(notice.getAttribute('role')).toBe('alert')
+      expect(notice.textContent).toBe("Couldn't recover the Space. bad share")
+    })
+  })
+
+  it('asks for a share before trying to recover', () => {
+    render(<JourneyHarness />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open recovery' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Space' }))
+
+    expect(screen.getByTestId('space-recovery-error').textContent).toBe(
+      'Enter at least one recovery share.',
+    )
+    expect(h.executeQuorumRecovery).not.toHaveBeenCalled()
   })
 })

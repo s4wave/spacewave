@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { LuCheck } from 'react-icons/lu'
+import { LuCheck, LuHourglass } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { SOConfigChangeType } from '@s4wave/core/sobject/sobject.pb.js'
@@ -9,6 +9,7 @@ import {
   type SpaceGroupChange,
   type SpaceSharingState,
 } from '@s4wave/sdk/space/space.pb.js'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
@@ -67,7 +68,7 @@ export function SpaceControlSection() {
 
   const choose = useCallback(
     (control: SpaceControl) =>
-      run('Could not change who controls the Space', async () => {
+      run("Couldn't change who controls the Space", async () => {
         if (!space) return
         const resp = await space.setSpaceControl(control)
         setConfirmGroup(false)
@@ -78,7 +79,7 @@ export function SpaceControlSection() {
 
   const agree = useCallback(
     (hash: Uint8Array) =>
-      run('Could not agree to the change', async () => {
+      run("Couldn't agree to the change", async () => {
         await space?.approveSpaceChange(hash)
       }),
     [run, space],
@@ -184,16 +185,21 @@ function GroupChanges({
 }) {
   const quorum = state.quorumWeight ?? 0n
   return (
-    <div className="mt-3">
-      <h3 className="text-foreground-alt mb-2 text-xs select-none">
+    <section className="mt-3 space-y-1" data-testid="space-group-changes">
+      <ViewerSectionHeading
+        icon={<LuHourglass />}
+        count={changes.length}
+        inset="none"
+        ruled={false}
+      >
         Waiting for the group
-      </h3>
+      </ViewerSectionHeading>
       <SettingsCard>
         {changes.map((change) => (
           <SettingsRow
             key={hashKey(change.hash)}
             title={describeChange(state, change)}
-            description={`${change.weight ?? 0n} of ${quorum} votes`}
+            description={`${change.weight ?? 0n} of ${quorum} votes so far`}
             action={
               change.viewerAgreed ? (
                 <span className="text-foreground-alt flex items-center gap-1 text-xs">
@@ -216,7 +222,7 @@ function GroupChanges({
           />
         ))}
       </SettingsCard>
-    </div>
+    </section>
   )
 }
 

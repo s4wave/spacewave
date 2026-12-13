@@ -125,7 +125,10 @@ describe('SpaceControlSection', () => {
       ),
     ).toBeDefined()
     expect(screen.getByText('Remove bob')).toBeDefined()
-    expect(screen.getByText('2 of 3 votes')).toBeDefined()
+    expect(screen.getByText('2 of 3 votes so far')).toBeDefined()
+    expect(
+      screen.getByRole('heading', { name: 'Waiting for the group 1' }),
+    ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Agree' }))
     expect(h.approveSpaceChange).toHaveBeenCalledWith(new Uint8Array([1, 2]))
   })
@@ -146,6 +149,18 @@ describe('SpaceControlSection', () => {
     await vi.waitFor(() =>
       expect(toast.info).toHaveBeenCalledWith('Asked the group', {
         description: 'The change happens once enough members agree.',
+      }),
+    )
+  })
+
+  it('names a failed agreement before the error', async () => {
+    h.approveSpaceChange.mockRejectedValueOnce(new Error('offline'))
+    renderSection(group)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agree' }))
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Couldn't agree to the change", {
+        description: 'offline',
       }),
     )
   })

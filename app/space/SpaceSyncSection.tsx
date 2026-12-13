@@ -63,7 +63,7 @@ const MAKE_MAIN: TakeOver = {
 const MAIN_LOST: TakeOver = {
   title: 'Replace the lost main device?',
   description:
-    'This device continues from the order it already has. Edits the lost device ordered after that are ordered again here. If the lost device comes back, its late ordering is ignored.',
+    'This device carries on from the edits it already has in order. Edits the lost device put in order after that are put in order again here. If the lost device comes back, it no longer decides the order.',
   confirm: 'Replace main device',
 }
 
@@ -140,7 +140,7 @@ export function SpaceSyncSection() {
               onRetry={retryConfigChange}
             />
             {canTakeOver && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2">
                 <DashboardButton
                   icon={<LuMonitor aria-hidden className="size-3.5" />}
                   onClick={() => setTakeOver(MAKE_MAIN)}
@@ -210,7 +210,7 @@ function useSequencerChoice(
         }
       } catch (err) {
         end()
-        toast.error('Could not change how edits sync', {
+        toast.error("Couldn't change how edits sync", {
           description: err instanceof Error ? err.message : String(err),
         })
       }

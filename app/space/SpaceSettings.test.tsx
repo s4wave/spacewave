@@ -111,9 +111,19 @@ describe('SpaceSettings', () => {
     },
   )
 
-  it('shows Unknown for identifiers that have not arrived', () => {
+  it('says identifiers that have not arrived are not loaded yet', () => {
     renderSettings(<SpaceSettings />, {})
-    expect(screen.getAllByText('Unknown')).toHaveLength(3)
+    expect(screen.getAllByText('Not loaded yet')).toHaveLength(3)
+    expect(screen.queryByText('Unknown')).toBeNull()
+  })
+
+  it('names the identifiers in plain words', () => {
+    renderSettings(<SpaceSettings />)
+    for (const label of ['Space ID', 'Storage ID', 'Peer ID']) {
+      expect(screen.getByTitle(label)).toBeDefined()
+    }
+    expect(screen.queryByText('Object ID')).toBeNull()
+    expect(screen.queryByText('Block store')).toBeNull()
   })
 
   it('names the owning organization and the role in it', () => {
@@ -141,8 +151,8 @@ describe('SpaceSettings', () => {
   })
 
   describe.each([
-    { label: 'Export', title: 'Export space', prop: 'onExport' },
-    { label: 'Delete…', title: 'Delete space', prop: 'onDelete' },
+    { label: 'Export', title: 'Export Space', prop: 'onExport' },
+    { label: 'Delete…', title: 'Delete Space', prop: 'onDelete' },
   ] as const)('$title row', ({ label, title, prop }) => {
     it('is hidden without a handler', () => {
       renderSettings(<SpaceSettings />)

@@ -256,6 +256,9 @@ describe('SpaceSyncSection', () => {
       screen.getByText('3 edits are waiting to be put in order.'),
     ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: /main device is lost/ }))
+    expect(
+      screen.getByText(/If the lost device comes back, it no longer decides/),
+    ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Replace main device' }))
     expect(h.setSpaceSequencer).toHaveBeenCalledWith(
       SpaceSequencer.SpaceSequencer_THIS_DEVICE,

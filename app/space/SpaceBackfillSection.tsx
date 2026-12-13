@@ -38,7 +38,7 @@ export function SpaceBackfillSection() {
       try {
         await space.setSpaceBackfill(backfill)
       } catch (err) {
-        toast.error('Could not change storage on this device', {
+        toast.error("Couldn't change storage on this device", {
           description: err instanceof Error ? err.message : String(err),
         })
       } finally {

@@ -1,8 +1,12 @@
 import { useCallback, useMemo, useReducer } from 'react'
-import { LuKeyRound, LuTriangleAlert } from 'react-icons/lu'
+import { LuKeyRound } from 'react-icons/lu'
 
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
-import { SpaceControl } from '@s4wave/sdk/space/space.pb.js'
+import {
+  SpaceControl,
+  type SpaceSharingState,
+} from '@s4wave/sdk/space/space.pb.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { SpaceContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { Button } from '@s4wave/web/ui/button.js'
@@ -20,6 +24,9 @@ import {
   SettingsSection,
 } from '@s4wave/web/ui/SettingsSection.js'
 import { toast } from '@s4wave/web/ui/toast.js'
+
+import { deviceName } from './device-name.js'
+import { useShowTechnicalDetails } from './useShowTechnicalDetails.js'
 
 type WizardPhase =
   | 'closed'
@@ -73,7 +80,7 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
         phase: 'entering',
         shares: Array.from({ length: count }, (_, i) => ({
           id: `quorum-recovery-share-${i + 1}`,
-          label: `Recovery Share ${i + 1}`,
+          label: `Recovery share ${i + 1}`,
           value: '',
         })),
         removePeerIds: [...action.unreachablePeerIds],
@@ -123,27 +130,56 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   }
 }
 
-// recoverySummaryText returns the plain status sentence for the Recovery card.
-function recoverySummaryText(
+// RecoverySummary is the title and sentence of the Recovery card.
+interface RecoverySummary {
+  title: string
+  text: string
+}
+
+// EMPTY_SHARES is the reason a recovery with no shares entered stops.
+const EMPTY_SHARES = 'Enter at least one recovery share.'
+
+// recoveryFailureText names the failed press before the error's own words,
+// and leaves the wizard's own reasons as they are.
+function recoveryFailureText(message: string): string {
+  if (message === EMPTY_SHARES) return message
+  return `Couldn't recover the Space. ${message}`
+}
+
+// recoverySummary says in the owner's words whether the Space can approve
+// changes and whether recovery shares can bring back control.
+function recoverySummary(
   degraded: boolean,
   hasEnvelope: boolean,
   sharesNeeded: number,
   totalShares: number,
-): string {
+): RecoverySummary {
   if (degraded) {
-    return 'Local edits continue normally. Enter your recovery shares to restore membership changes and checkpoints.'
+    return {
+      title: "Changes can't be approved right now",
+      text: hasEnvelope
+        ? 'You can keep editing. Enter your recovery shares to take back control and remove devices that are gone.'
+        : 'You can keep editing. Changes wait until enough members are back.',
+    }
   }
   if (hasEnvelope) {
-    return `Recovery is set up. ${sharesNeeded} of ${totalShares} recovery shares are needed if a device is permanently lost.`
+    return {
+      title: 'Recovery is set up',
+      text: `If a device is lost for good, any ${sharesNeeded} of your ${totalShares} recovery shares bring back control.`,
+    }
   }
-  return 'Recovery is not set up for this Space.'
+  return {
+    title: 'Recovery is not set up',
+    text: 'This Space has no recovery shares.',
+  }
 }
 
 // SpaceRecoverySection shows Shamir quorum recovery status in Space Settings
 // and launches the guided recovery wizard without persisting secrets in browser
 // storage.
 export function SpaceRecoverySection() {
-  const { quorumHealthState } = SpaceContainerContext.useContext()
+  const { quorumHealthState, spaceSharingState } =
+    SpaceContainerContext.useContext()
   const space = useResourceValue(SpaceContext.useContext())
   const [wizard, dispatch] = useReducer(wizardReducer, initialWizardState)
 
@@ -163,7 +199,7 @@ export function SpaceRecoverySection() {
     if (nonEmptyShares.length === 0) {
       dispatch({
         type: 'submit_error',
-        message: 'Enter at least one recovery share.',
+        message: EMPTY_SHARES,
       })
       return
     }
@@ -183,9 +219,9 @@ export function SpaceRecoverySection() {
         return
       }
       dispatch({ type: 'submit_success' })
-      toast.info('Space quorum recovered', {
+      toast.info('Space recovered', {
         description:
-          'Control has been restored. Device removal and checkpoints can resume.',
+          'You control the Space again. You can add and remove devices.',
       })
     } catch (err) {
       dispatch({
@@ -206,30 +242,27 @@ export function SpaceRecoverySection() {
   const unreachable = quorumHealthState.unreachableVoterPeerIds ?? []
   const dialogOpen = wizard.phase !== 'closed' && wizard.phase !== 'recovered'
 
+  const summary = recoverySummary(
+    degraded,
+    hasEnvelope,
+    sharesNeeded,
+    totalShares,
+  )
+
   return (
     <SettingsSection title="Recovery">
       <SettingsCard>
         <div
           id="space-settings-recovery"
-          className="flex items-center justify-between gap-3 px-3.5 py-3"
+          data-testid="space-recovery-summary"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-3"
         >
-          <div className="min-w-0">
-            <h3 className="text-foreground flex items-center gap-1.5 text-xs font-medium select-none">
-              {degraded && (
-                <LuTriangleAlert
-                  aria-hidden
-                  className="text-warning size-3.5 shrink-0"
-                />
-              )}
-              {degraded ? 'Quorum degraded' : 'Quorum healthy'}
+          <div className="min-w-0 flex-1 basis-48">
+            <h3 className="text-foreground text-xs font-medium break-words select-none">
+              {summary.title}
             </h3>
             <p className="text-foreground-alt/60 mt-0.5 text-xs leading-relaxed">
-              {recoverySummaryText(
-                degraded,
-                hasEnvelope,
-                sharesNeeded,
-                totalShares,
-              )}
+              {summary.text}
             </p>
           </div>
           {hasEnvelope && (
@@ -237,9 +270,9 @@ export function SpaceRecoverySection() {
               variant={degraded ? 'primary' : 'default'}
               icon={<LuKeyRound aria-hidden className="size-3.5" />}
               onClick={openWizard}
-              className="shrink-0"
+              className="ml-auto shrink-0"
             >
-              {degraded ? 'Recover quorum' : 'Start recovery'}
+              {degraded ? 'Recover Space' : 'Start recovery'}
             </DashboardButton>
           )}
         </div>
@@ -249,6 +282,7 @@ export function SpaceRecoverySection() {
         open={dialogOpen}
         wizard={wizard}
         unreachable={unreachable}
+        sharingState={spaceSharingState}
         dispatch={dispatch}
         onSubmit={() => void submitRecovery()}
       />
@@ -256,20 +290,25 @@ export function SpaceRecoverySection() {
   )
 }
 
+// QuorumRecoveryDialogProps are the props of a QuorumRecoveryDialog.
 interface QuorumRecoveryDialogProps {
   open: boolean
   wizard: WizardState
   unreachable: string[]
+  sharingState?: SpaceSharingState | null
   dispatch: React.Dispatch<WizardAction>
   onSubmit: () => void
 }
 
 // QuorumRecoveryDialog collects threshold Shamir shares in ephemeral component
 // state and submits them directly to Go without browser storage persistence.
+// Unreachable devices read by their member's name; their peer IDs show only
+// while the technical details choice is on.
 function QuorumRecoveryDialog({
   open,
   wizard,
   unreachable,
+  sharingState,
   dispatch,
   onSubmit,
 }: QuorumRecoveryDialogProps) {
@@ -277,6 +316,7 @@ function QuorumRecoveryDialog({
     () => new Set(wizard.removePeerIds),
     [wizard.removePeerIds],
   )
+  const [showDetails] = useShowTechnicalDetails()
   const submitting = wizard.phase === 'submitting'
 
   return (
@@ -286,35 +326,47 @@ function QuorumRecoveryDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Recover Space quorum</DialogTitle>
+          <DialogTitle>Recover this Space</DialogTitle>
           <DialogDescription>
-            Enter {wizard.sharesNeeded} recovery shares to restore membership
-            changes and checkpoints for this Space. The shares you type are not
-            saved in the browser.
+            Enter {wizard.sharesNeeded} of your recovery shares to take back
+            control, so you can add and remove devices again. What you type here
+            is never saved in the browser.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 py-1">
+        <div className="min-w-0 space-y-3 py-1">
           {unreachable.length > 0 && (
-            <div className="space-y-1">
-              <div className="text-foreground-alt text-xs font-medium">
-                Remove unreachable devices
-              </div>
+            <fieldset className="min-w-0 space-y-1">
+              <legend className="text-foreground-alt mb-1 text-xs font-medium">
+                Remove devices that can't be reached
+              </legend>
               {unreachable.map((peerId) => (
                 <label
                   key={peerId}
-                  className="text-foreground flex items-center gap-2 text-xs"
+                  className="text-foreground flex min-w-0 items-start gap-2 text-xs"
                 >
                   <input
                     type="checkbox"
+                    className="mt-0.5 shrink-0"
                     checked={removePeerSet.has(peerId)}
                     disabled={submitting}
                     onChange={() => dispatch({ type: 'toggle_peer', peerId })}
                   />
-                  <span className="font-mono">{peerId}</span>
+                  <span className="min-w-0">
+                    <span className="block break-words">
+                      {sharingState
+                        ? deviceName(sharingState, peerId, 'Unknown device')
+                        : 'Unknown device'}
+                    </span>
+                    {showDetails && (
+                      <span className="text-foreground-alt/60 block font-mono break-all">
+                        {peerId}
+                      </span>
+                    )}
+                  </span>
                 </label>
               ))}
-            </div>
+            </fieldset>
           )}
 
           <div className="space-y-2">
@@ -341,23 +393,31 @@ function QuorumRecoveryDialog({
                       value: e.target.value,
                     })
                   }
-                  className="border-foreground/15 bg-background text-foreground w-full rounded-md border px-2.5 py-1.5 font-mono text-xs"
+                  className="border-foreground/15 bg-background text-foreground w-full min-w-0 rounded-md border px-2.5 py-1.5 font-mono text-xs"
                 />
               </div>
             ))}
           </div>
 
           {wizard.phase === 'needs_more_shares' && (
-            <p role="alert" className="text-warning text-xs">
-              Accepted {wizard.sharesAvailable} of {wizard.sharesNeeded}{' '}
-              required shares. Enter another valid share to complete recovery.
-            </p>
+            <ViewerNotice
+              testId="space-recovery-needs-more"
+              role="alert"
+              tone="warning"
+            >
+              {wizard.sharesAvailable} of {wizard.sharesNeeded} shares accepted.
+              Enter another share to finish.
+            </ViewerNotice>
           )}
 
           {wizard.phase === 'error' && wizard.errorMessage && (
-            <p role="alert" className="text-destructive text-xs">
-              {wizard.errorMessage}
-            </p>
+            <ViewerNotice
+              testId="space-recovery-error"
+              role="alert"
+              tone="alert"
+            >
+              {recoveryFailureText(wizard.errorMessage)}
+            </ViewerNotice>
           )}
         </div>
 
@@ -371,7 +431,7 @@ function QuorumRecoveryDialog({
             Cancel
           </Button>
           <Button size="sm" onClick={onSubmit} disabled={submitting}>
-            {submitting ? 'Recovering…' : 'Recover quorum'}
+            {submitting ? 'Recovering…' : 'Recover Space'}
           </Button>
         </DialogFooter>
       </DialogContent>

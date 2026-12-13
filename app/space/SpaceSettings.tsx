@@ -55,8 +55,8 @@ export function SpaceSettings({
           <SettingsCard>
             {onExport && (
               <SettingsRow
-                title="Export space"
-                description="Download this space's contents."
+                title="Export Space"
+                description="Download a copy of everything in it."
                 action={
                   <DashboardButton
                     variant="default"
@@ -71,8 +71,8 @@ export function SpaceSettings({
             )}
             {onDelete && (
               <SettingsRow
-                title="Delete space"
-                description="This cannot be undone."
+                title="Delete Space"
+                description="This can't be undone."
                 action={
                   <DashboardButton
                     variant="destructive"
@@ -92,11 +92,18 @@ export function SpaceSettings({
   )
 }
 
-// IdFact shows an identifier with a copy press, or Unknown as plain text
-// while the object's metadata has not arrived.
+// IdFact shows an identifier with a copy press, or Not loaded yet as plain
+// text while the object's metadata has not arrived.
 function IdFact({ label, value }: { label: string; value?: string }) {
   if (!value) {
-    return <FactRow label={label} value="Unknown" kind="text" control={null} />
+    return (
+      <FactRow
+        label={label}
+        value="Not loaded yet"
+        kind="text"
+        control={null}
+      />
+    )
   }
   return <FactRow label={label} value={value} />
 }
@@ -113,8 +120,8 @@ function SpaceDetailsSection({ orgId }: { orgId?: string }) {
       <SettingsCard>
         <SettingsBlock facts>
           <FactList>
-            <IdFact label="Object ID" value={meta?.sharedObjectId} />
-            <IdFact label="Block store" value={meta?.blockStoreId} />
+            <IdFact label="Space ID" value={meta?.sharedObjectId} />
+            <IdFact label="Storage ID" value={meta?.blockStoreId} />
             <IdFact label="Peer ID" value={meta?.peerId} />
             {org && (
               <FactRow
