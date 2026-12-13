@@ -5,6 +5,7 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/controllerbus/directive"
+	s4wave_objecttype_registry "github.com/s4wave/spacewave/sdk/objecttype/registry"
 	"github.com/s4wave/spacewave/sdk/world/objecttype"
 )
 
@@ -43,12 +44,14 @@ func (c *Controller) Close() error {
 
 // HandleDirective asks if the handler can resolve the directive.
 func (c *Controller) HandleDirective(ctx context.Context, di directive.Instance) ([]directive.Resolver, error) {
-	dir, ok := di.GetDirective().(objecttype.LookupObjectType)
-	if !ok {
+	switch dir := di.GetDirective().(type) {
+	case objecttype.LookupObjectType:
+		return directive.R(c.resolveObjectType(dir))
+	case s4wave_objecttype_registry.LookupObjectTypeMetadata:
+		return directive.R(c.resolveObjectTypeMetadata(dir))
+	default:
 		return nil, nil
 	}
-
-	return directive.R(c.resolveObjectType(dir))
 }
 
 // resolveObjectType resolves a LookupObjectType directive.
@@ -70,6 +73,35 @@ func (c *Controller) resolveObjectType(dir objecttype.LookupObjectType) (directi
 			}
 		}
 
+		return nil
+	}), nil
+}
+
+// resolveObjectTypeMetadata resolves LookupObjectTypeMetadata for built-in
+// ObjectTypes that implement s4wave_objecttype_registry.MetadataProvider.
+func (c *Controller) resolveObjectTypeMetadata(dir s4wave_objecttype_registry.LookupObjectTypeMetadata) (directive.Resolver, error) {
+	typeID := dir.LookupObjectTypeMetadataTypeID()
+	if typeID == "" {
+		return nil, nil
+	}
+
+	return directive.NewFuncResolver(func(ctx context.Context, handler directive.ResolverHandler) error {
+		// Look up the built-in object type and return a copy of its static metadata.
+		objType, err := c.lookupFunc(ctx, typeID)
+		if err != nil {
+			return err
+		}
+		mp, ok := objType.(s4wave_objecttype_registry.MetadataProvider)
+		if !ok {
+			return nil
+		}
+		meta := mp.GetObjectTypeMetadata()
+		if meta == nil {
+			return nil
+		}
+		if _, ok := handler.AddValue(meta.CloneVT()); !ok {
+			return ctx.Err()
+		}
 		return nil
 	}), nil
 }

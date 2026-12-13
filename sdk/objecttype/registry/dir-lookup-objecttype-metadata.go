@@ -28,6 +28,14 @@ type LookupObjectTypeMetadata interface {
 // registered without metadata yields an empty, non-nil value.
 type LookupObjectTypeMetadataValue = *ObjectTypeMetadata
 
+// MetadataProvider is an optional interface implemented by built-in ObjectType
+// values that expose Flowgraph ports or display metadata without a plugin
+// RegisterObjectType registration.
+type MetadataProvider interface {
+	// GetObjectTypeMetadata returns the object type's static metadata.
+	GetObjectTypeMetadata() *ObjectTypeMetadata
+}
+
 // ExLookupObjectTypeMetadata returns the metadata registered for an object type
 // on the bus, scoped to the engine in ctx the way ExLookupObjectType is.
 //
