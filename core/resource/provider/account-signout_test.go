@@ -168,10 +168,23 @@ func TestAccessProviderAccountSignOutPreservesReloginBootstrapKey(t *testing.T) 
 		t.Fatalf("unlocked key count while re-login ref is held = %d, want 1", got)
 	}
 
-	// Releasing the last ref scrubs the store immediately.
+	// The provider drops its signed-in hold from its own session-list watcher,
+	// which may run after accRef closes, so the re-login ref is not always the
+	// last one. Whichever ReleaseAndScrub is last scrubs at once, so the count
+	// reaches 0 well inside the store's 30s grace.
 	relogin.ReleaseAndScrub()
-	if got := store.GetUnlockedCount(); got != 0 {
-		t.Fatalf("unlocked key count after releasing re-login ref = %d, want 0", got)
+	scrubCtx, cancelScrub := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelScrub()
+	for {
+		got, changed := store.WatchUnlockedCount()
+		if got == 0 {
+			break
+		}
+		select {
+		case <-changed:
+		case <-scrubCtx.Done():
+			t.Fatalf("unlocked key count after releasing re-login ref = %d, want 0", got)
+		}
 	}
 }
 
