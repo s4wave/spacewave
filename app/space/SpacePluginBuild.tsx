@@ -22,6 +22,7 @@ import { isValidSpacePluginId } from '@s4wave/core/space/world/world.js'
 
 import { SpacePluginWorkbench } from './SpacePluginWorkbench.js'
 import { SpacePluginObjects } from './SpacePluginObjects.js'
+import { SpacePluginSourcePicker } from './SpacePluginSourcePicker.js'
 import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
 
 interface SubmittedBuild {
@@ -313,10 +314,10 @@ function BuildPanel({
             retry={choicesRetry}
           />
         )}
-        <BuildSelect
+        <SpacePluginSourcePicker
           label="Source folder"
           value={sourceKey}
-          options={sources}
+          sources={sources}
           placeholder={
             sources.length || choicesError
               ? 'Choose a source folder'
@@ -335,7 +336,7 @@ function BuildPanel({
               Edit source
             </Button>
           )}
-        </BuildSelect>
+        </SpacePluginSourcePicker>
         <BuildSelect
           label="Build device"
           value={deviceKey}

@@ -16,7 +16,7 @@ import {
 const mocks = vi.hoisted(() => ({
   context: null as unknown,
 }))
-vi.mock('@s4wave/web/contexts/SpaceContainerContext.js', () => ({
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
   SpaceContainerContext: { useContextSafe: () => mocks.context },
 }))
 vi.mock('./SpacePluginObjects.js', () => ({
@@ -42,7 +42,12 @@ it('reports the installation of a successful build and releases observation', as
       value: {
         listObjectsWithType: async (typeID: string) =>
           ({
-            'unixfs/fs-node': ['projects/colors'],
+            'unixfs/fs-node': [
+              'glados/code-go/module/github.com/fatih/color@v1.19.0/h1:abc',
+              'git-lfs/company',
+              'llm-attachment/1234',
+              'projects/colors',
+            ],
             'spacewave/device': ['devices/local'],
           })[typeID] ?? [],
         getObject: async () => ({
@@ -88,9 +93,25 @@ it('reports the installation of a successful build and releases observation', as
   expect(
     screen.getByRole('button', { name: 'Build' }).hasAttribute('disabled'),
   ).toBe(true)
-  fireEvent.change(screen.getByLabelText('Source folder'), {
-    target: { value: 'projects/colors' },
+  fireEvent.click(screen.getByRole('combobox', { name: 'Source folder' }))
+  expect(
+    await screen.findByRole('option', { name: 'projects/colors' }),
+  ).toBeDefined()
+  expect(
+    screen.queryByRole('option', {
+      name: 'glados/code-go/module/github.com/fatih/color@v1.19.0/h1:abc',
+    }),
+  ).toBeNull()
+  expect(screen.queryByRole('option', { name: 'git-lfs/company' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 3 system folders' }))
+  expect(
+    await screen.findByRole('option', { name: 'git-lfs/company' }),
+  ).toBeDefined()
+  fireEvent.change(screen.getByLabelText('Filter source folders'), {
+    target: { value: 'projects' },
   })
+  expect(screen.queryByRole('option', { name: 'git-lfs/company' })).toBeNull()
+  fireEvent.click(screen.getByRole('option', { name: 'projects/colors' }))
   fireEvent.click(screen.getByRole('button', { name: 'Edit source' }))
   expect(navigateToObjects).toHaveBeenCalledWith(['projects/colors'])
   fireEvent.change(screen.getByLabelText('Build device'), {
