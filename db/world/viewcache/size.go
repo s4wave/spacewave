@@ -187,8 +187,8 @@ func hasPointers(t reflect.Type) bool {
 	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.String, reflect.Map:
 		has = true
 	case reflect.Struct:
-		for i := range t.NumField() {
-			if hasPointers(t.Field(i).Type) {
+		for field := range t.Fields() {
+			if hasPointers(field.Type) {
 				has = true
 				break
 			}

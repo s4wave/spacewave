@@ -2,6 +2,7 @@ package viewcache
 
 import (
 	"context"
+	"maps"
 	"math"
 	"strconv"
 	"sync"
@@ -263,9 +264,7 @@ func TestByteBudgetFacetHolder(t *testing.T) {
 				}
 			}
 			clone := make(map[string]int, len(table))
-			for k, v := range table {
-				clone[k] = v
-			}
+			maps.Copy(clone, table)
 			return clone, nil
 		}
 		reader := func(ctx context.Context, tx world.WorldState) (any, error) {
