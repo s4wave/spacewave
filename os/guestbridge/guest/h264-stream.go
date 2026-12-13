@@ -210,7 +210,7 @@ func handleNAL(
 			}
 		}
 	case 5: // IDR slice
-		if *hasVCL {
+		if *hasVCL && isFirstSliceOfPicture(nal) {
 			if err := flushAU(); err != nil {
 				return err
 			}
@@ -219,7 +219,7 @@ func handleNAL(
 		*auKey = true
 		*hasVCL = true
 	case 1: // Non-IDR slice
-		if *hasVCL {
+		if *hasVCL && isFirstSliceOfPicture(nal) {
 			if err := flushAU(); err != nil {
 				return err
 			}
@@ -228,6 +228,12 @@ func handleNAL(
 		*hasVCL = true
 	}
 	return nil
+}
+
+// isFirstSliceOfPicture reports whether an H.264 VCL slice NAL begins a new
+// picture (first_mb_in_slice == 0, encoded as leading bit 1 in ue(v)).
+func isFirstSliceOfPicture(nal []byte) bool {
+	return len(nal) < 2 || (nal[1]&0x80) != 0
 }
 
 // buildAVCCRecord builds a standard ISO 14496-15 AVCDecoderConfigurationRecord

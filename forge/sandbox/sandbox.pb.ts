@@ -88,6 +88,12 @@ export enum NetworkMode {
    * destinations through a host policy proxy.
    */
   ALLOWLIST = 3,
+
+  /**
+   * NETWORK_MODE_INTERNET permits outbound internet access through user-mode NAT
+   * without exposing host loopback or inbound ports.
+   */
+  INTERNET = 4,
 }
 
 export const NetworkMode_Enum = /* @__PURE__ */ createEnumType(
@@ -97,6 +103,7 @@ export const NetworkMode_Enum = /* @__PURE__ */ createEnumType(
     [1, 'NETWORK_MODE_NONE'],
     [2, 'NETWORK_MODE_SPACE_ONLY'],
     [3, 'NETWORK_MODE_ALLOWLIST'],
+    [4, 'NETWORK_MODE_INTERNET'],
   ],
 )
 

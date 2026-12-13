@@ -186,6 +186,7 @@ func (r *Runtime) Capabilities(_ context.Context) (*forge_sandbox.BackendCapabil
 			forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 			forge_sandbox.NetworkMode_NETWORK_MODE_SPACE_ONLY,
 			forge_sandbox.NetworkMode_NETWORK_MODE_ALLOWLIST,
+			forge_sandbox.NetworkMode_NETWORK_MODE_INTERNET,
 		},
 		AbiVersion: abiVersion,
 	}, nil

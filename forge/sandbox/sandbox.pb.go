@@ -86,6 +86,9 @@ const (
 	// NETWORK_MODE_ALLOWLIST permits outbound traffic only to explicitly listed
 	// destinations through a host policy proxy.
 	NetworkMode_NETWORK_MODE_ALLOWLIST NetworkMode = 3
+	// NETWORK_MODE_INTERNET permits outbound internet access through user-mode NAT
+	// without exposing host loopback or inbound ports.
+	NetworkMode_NETWORK_MODE_INTERNET NetworkMode = 4
 )
 
 // Enum value maps for NetworkMode.
@@ -95,12 +98,14 @@ var (
 		1: "NETWORK_MODE_NONE",
 		2: "NETWORK_MODE_SPACE_ONLY",
 		3: "NETWORK_MODE_ALLOWLIST",
+		4: "NETWORK_MODE_INTERNET",
 	}
 	NetworkMode_value = map[string]int32{
 		"NETWORK_MODE_UNKNOWN":    0,
 		"NETWORK_MODE_NONE":       1,
 		"NETWORK_MODE_SPACE_ONLY": 2,
 		"NETWORK_MODE_ALLOWLIST":  3,
+		"NETWORK_MODE_INTERNET":   4,
 	}
 )
 
