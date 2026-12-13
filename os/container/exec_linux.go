@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +40,54 @@ func RunInNamespace(
 // /dev/s4fs at mountDir, applies spec.Mounts, spec.Env, and spec.WorkDir,
 // configures mount/PID/UTS/net/user/cgroup namespaces, and enforces strict
 // unmount-before-close cleanup.
+//
+// Every mount lives in a private mount namespace owned by one locked OS
+// thread, and the container dies with that thread (Pdeathsig), so when the
+// process exits without running the deferred teardown the kernel releases
+// the whole mount tree. The host mount table never sees the mounts.
 func RunInNamespaceWithOptions(
+	ctx context.Context,
+	spec *ContainerSpec,
+	rootCursor unixfs.FSCursor,
+	upperCursor unixfs.FSCursor,
+	mountDir string,
+) (*ExecResult, error) {
+	// Run the whole container lifetime on one dedicated locked thread.
+	type runResult struct {
+		res *ExecResult
+		err error
+	}
+	done := make(chan runResult, 1)
+	go func() {
+		// The thread is never unlocked: it exits with this goroutine and
+		// takes the private mount namespace with it.
+		runtime.LockOSThread()
+		if err := enterPrivateMountNamespace(); err != nil {
+			done <- runResult{res: &ExecResult{ExitCode: -1}, err: err}
+			return
+		}
+		res, err := runInPrivateNamespace(ctx, spec, rootCursor, upperCursor, mountDir)
+		done <- runResult{res: res, err: err}
+	}()
+	out := <-done
+	return out.res, out.err
+}
+
+// enterPrivateMountNamespace moves the calling locked thread into a new mount
+// namespace whose mounts do not propagate back to the host.
+func enterPrivateMountNamespace() error {
+	if err := unix.Unshare(unix.CLONE_NEWNS); err != nil {
+		return errors.Join(errors.New("container: unshare mount namespace"), err)
+	}
+	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+		return errors.Join(errors.New("container: make mounts private"), err)
+	}
+	return nil
+}
+
+// runInPrivateNamespace mounts the container tree and runs the entrypoint. It
+// must run on the locked thread that entered the private mount namespace.
+func runInPrivateNamespace(
 	ctx context.Context,
 	spec *ContainerSpec,
 	rootCursor unixfs.FSCursor,
@@ -169,6 +217,9 @@ func RunInNamespaceWithOptions(
 	sysProc := &syscall.SysProcAttr{
 		Cloneflags: cloneFlags,
 		Chroot:     mountDir,
+		// Kill the container when the locked thread that owns its mount
+		// namespace exits, including when the daemon dies.
+		Pdeathsig: syscall.SIGKILL,
 	}
 	if spec.UnshareUser {
 		sysProc.Cloneflags |= unix.CLONE_NEWUSER
