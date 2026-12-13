@@ -17,6 +17,7 @@ import (
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	controller_exec "github.com/aperturerobotics/controllerbus/controller/exec"
 	"github.com/aperturerobotics/starpc/rpcstream"
+	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/backoff"
 	"github.com/aperturerobotics/util/csync"
 	"github.com/aperturerobotics/util/filter"
@@ -554,6 +555,7 @@ func (h *buildPluginHandler) prepareSDK(ctx context.Context, sourceRoot, distRoo
 		vendorRoot + "controllerbus/controller/configset/proto": configset_proto.DistSources,
 		vendorRoot + "controllerbus/controller/exec":            controller_exec.DistSources,
 		vendorRoot + "starpc/rpcstream":                         rpcstream.DistSources,
+		vendorRoot + "starpc/srpc":                              srpc.DistSources,
 		vendorRoot + "util/backoff":                             backoff.DistSources,
 		vendorRoot + "util/csync":                               csync.DistSources,
 		vendorRoot + "util/filter":                              filter.DistSources,
