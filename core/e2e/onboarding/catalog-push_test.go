@@ -230,6 +230,9 @@ func newClientStack(
 	s := &catalogStack{tb: tb, endpoint: endpoint, counts: &lineCounts{counts: make(map[string]int)}}
 	s.rels = append(s.rels, tb.Release)
 	t.Cleanup(s.release)
+	// logrus fires hooks only for enabled levels and the default testbed
+	// logger is quiet (warn), so enable the lines the counts observe.
+	tb.Logger.Logger.SetLevel(logrus.DebugLevel)
 	tb.Logger.Logger.AddHook(s.counts)
 	if prepare != nil {
 		prepare(s)

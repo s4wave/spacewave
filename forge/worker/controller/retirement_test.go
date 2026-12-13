@@ -206,7 +206,11 @@ func TestWorkerBatchRetiresCompletedAssignments(t *testing.T) {
 	if _, _, err := forge_worker.CreateWorker(ctx, tb.WorldState, "worker/batch", "batch", []*identity.Keypair{keypair}, sender); err != nil {
 		t.Fatal(err)
 	}
+	// logrus fires hooks only for enabled levels and the default testbed
+	// logger is quiet (warn), so enable the info and debug lines the hook
+	// observes.
 	hook := &batchRetireLogHook{synced: make(chan struct{})}
+	tb.Logger.Logger.SetLevel(logrus.DebugLevel)
 	tb.Logger.Logger.AddHook(hook)
 
 	// Start the Worker controller and wait for the 24 superseded Passes to detach.
