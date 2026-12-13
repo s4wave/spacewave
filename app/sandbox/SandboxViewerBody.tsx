@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import {
   LuBan,
-  LuCircleAlert,
   LuBox,
   LuCamera,
   LuCircleStop,
@@ -23,6 +22,10 @@ import {
   type ViewerBarAction,
   type ViewerBarChoice,
 } from '@s4wave/web/object/ViewerBar.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Badge, type BadgeVariant } from '@s4wave/web/ui/badge.js'
@@ -455,7 +458,7 @@ function SandboxDeletedView({
       className="bg-background-primary text-foreground flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
       <ViewerBar icon={<LuBox />} title={title} />
-      <NoticeRow
+      <ViewerNotice
         testId="sandbox-deleted-notice"
         role="status"
         icon={<LuTrash2 />}
@@ -470,7 +473,7 @@ function SandboxDeletedView({
         {onClose
           ? 'This sandbox was deleted.'
           : 'This sandbox was deleted. Close this tab to continue.'}
-      </NoticeRow>
+      </ViewerNotice>
     </div>
   )
 }
@@ -494,7 +497,7 @@ function SandboxNotices({
   return (
     <>
       {state.changedElsewhere && (
-        <NoticeRow
+        <ViewerNotice
           testId="sandbox-changed-elsewhere"
           role="status"
           icon={<LuRefreshCw />}
@@ -509,11 +512,11 @@ function SandboxNotices({
           }
         >
           Another Device changed this sandbox. This is its latest state.
-        </NoticeRow>
+        </ViewerNotice>
       )}
 
       {actionError && (
-        <NoticeRow
+        <ViewerNotice
           testId="sandbox-action-error"
           role="alert"
           tone="alert"
@@ -537,21 +540,21 @@ function SandboxNotices({
           }
         >
           {`${actionFailures[actionError.action]}: ${actionError.message}`}
-        </NoticeRow>
+        </ViewerNotice>
       )}
 
       {state.phase === 'snapshotting' && (
-        <NoticeRow
+        <ViewerNotice
           testId="sandbox-snapshotting-banner"
           role="status"
           icon={<Spinner size="sm" />}
         >
           Saving a checkpoint of the sandbox's files and memory…
-        </NoticeRow>
+        </ViewerNotice>
       )}
 
       {state.phase === 'running_control' && (
-        <NoticeRow
+        <ViewerNotice
           testId="sandbox-control-banner"
           role="status"
           tone="brand"
@@ -559,83 +562,22 @@ function SandboxNotices({
         >
           Your keyboard and pointer control the sandbox. Press Esc to release
           them.
-        </NoticeRow>
+        </ViewerNotice>
       )}
 
       {isRunning(state.phase) && !state.hasDisplay && (
-        <NoticeRow
+        <ViewerNotice
           testId="sandbox-no-display"
           role="status"
           icon={<LuMonitorOff />}
         >
           This sandbox has no screen. Use the Terminal and Files views to work
           in it.
-        </NoticeRow>
+        </ViewerNotice>
       )}
     </>
   )
 }
-
-// noticeTones fills a notice row: neutral for news, alert for a failure, and
-// brand while the owner's input drives the sandbox. The icon takes the
-// tone's colour.
-const noticeTones = {
-  neutral: { row: 'bg-foreground/4', mark: 'text-foreground-alt' },
-  alert: { row: 'bg-destructive/6', mark: 'text-destructive' },
-  brand: { row: 'bg-brand/8', mark: 'text-brand' },
-} as const
-
-// NoticeRow is one notice under the bar or atop the body, drawn as
-// ViewerStatus draws a failure: a fact row tall, inset as the bar, filled
-// and ruled below, its text a prose measure wide, and its presses at the
-// row's right edge.
-function NoticeRow({
-  testId,
-  role,
-  tone = 'neutral',
-  icon,
-  actions,
-  children,
-}: {
-  testId?: string
-  role?: 'status' | 'alert'
-  tone?: keyof typeof noticeTones
-  icon?: ReactNode
-  actions?: ReactNode
-  children: ReactNode
-}) {
-  const t = noticeTones[tone]
-  return (
-    <div
-      data-testid={testId}
-      role={role}
-      className={cn(
-        'viewer-inset-x min-h-viewer-fact-row border-foreground/8 text-foreground flex shrink-0 items-center gap-2 border-b py-1 text-xs',
-        t.row,
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn('flex shrink-0 [&_svg]:size-3.5', t.mark)}
-      >
-        {icon ?? (tone === 'alert' ? <LuCircleAlert /> : null)}
-      </span>
-      <span className="max-w-prose min-w-0 flex-1 leading-snug break-words">
-        {children}
-      </span>
-      {actions ? (
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          {actions}
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
-// sectionHeading heads a section of the body, set apart from the fact rows
-// above it by a rule and from their labels by its icon and colour.
-const sectionHeading =
-  'viewer-inset-x h-viewer-row text-foreground border-foreground/8 mt-1 flex shrink-0 items-center gap-1.5 border-t text-xs font-medium select-none [&_svg]:size-3.5 [&_svg]:shrink-0'
 
 // SandboxFacts lists the sandbox's facts as FactRows, for Details and the
 // stopped sandbox's body. The Device and checkpoint read by name; Details
@@ -741,11 +683,11 @@ function SandboxPhaseContent({
     case 'dormant':
       return (
         <div data-testid="sandbox-dormant-card" className="flex flex-col">
-          <NoticeRow testId="sandbox-dormant-notice" icon={<LuCircleStop />}>
+          <ViewerNotice testId="sandbox-dormant-notice" icon={<LuCircleStop />}>
             {state.hasCheckpoint
               ? 'This sandbox is stopped. Press Restore to resume from its checkpoint, or Boot to start fresh.'
               : 'This sandbox is stopped. Press Boot to start it.'}
-          </NoticeRow>
+          </ViewerNotice>
           <div className="viewer-inset-x">
             <FactList>{facts}</FactList>
           </div>
@@ -910,10 +852,9 @@ function SandboxCrashView({
         data-testid="sandbox-crash-logs"
         className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
-        <h3 className={sectionHeading}>
-          <LuScrollText aria-hidden />
+        <ViewerSectionHeading icon={<LuScrollText />}>
           System log
-        </h3>
+        </ViewerSectionHeading>
         <pre className="viewer-inset-x text-foreground-alt min-h-24 min-w-0 flex-1 overflow-auto pb-2 font-mono text-xs leading-relaxed whitespace-pre">
           {metadata.crashLogText ||
             'The sandbox wrote nothing to its log before it stopped.'}
@@ -1158,10 +1099,9 @@ function MountList({
   if (mounts.length === 0) return null
   return (
     <section className="flex flex-col">
-      <h3 className={sectionHeading}>
-        <LuFolderOpen aria-hidden />
+      <ViewerSectionHeading icon={<LuFolderOpen />}>
         Mounted folders
-      </h3>
+      </ViewerSectionHeading>
       <div className="viewer-inset-x">
         <FactList>
           {mounts.map((mount) => (

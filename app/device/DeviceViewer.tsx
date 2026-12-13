@@ -9,6 +9,7 @@ import { toast } from '@s4wave/web/ui/toast.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import {
   ViewerStatus,
   type ViewerStatusProps,
@@ -43,7 +44,6 @@ import type { Session } from '@s4wave/sdk/session/session.js'
 
 import { DeviceCapabilityTable } from './DeviceCapabilityTable.js'
 import { DeviceDrive } from './DeviceDrive.js'
-import { DeviceNotice } from './DeviceNotice.js'
 import { isBrowsableCheckoutRoot } from './checkout-root.js'
 import { describeDeviceLinkPath } from './device-link-path.js'
 import { formatDevicePlatform } from './device-platform.js'
@@ -411,14 +411,14 @@ function failureMessage(failure: string, err: unknown): string {
 function DeviceStatusErrorBanner({ error }: { error?: string }) {
   if (!error) return null
   return (
-    <DeviceNotice
+    <ViewerNotice
       testId="device-status-error"
       role="alert"
       tone="alert"
       icon={<LuTriangleAlert />}
     >
       {`This Device reported a problem: ${error}`}
-    </DeviceNotice>
+    </ViewerNotice>
   )
 }
 
@@ -448,7 +448,7 @@ function DeviceLifecycleBanner({
   if (!isRevoked) {
     if (!confirmRetire) return null
     return (
-      <DeviceNotice
+      <ViewerNotice
         testId="device-retire-confirm"
         tone="alert"
         icon={<LuShieldOff />}
@@ -463,21 +463,21 @@ function DeviceLifecycleBanner({
       >
         Retire this Device? It is signed out and can no longer reach this Space.
         Its history stays readable.
-      </DeviceNotice>
+      </ViewerNotice>
     )
   }
   return (
     <>
-      <DeviceNotice
+      <ViewerNotice
         testId="device-revoked-notice"
         role="status"
         icon={<LuShieldOff />}
       >
         This Device is retired. It can no longer reach this Space, and its
         history stays readable.
-      </DeviceNotice>
+      </ViewerNotice>
       {confirmPurge ? (
-        <DeviceNotice
+        <ViewerNotice
           testId="device-remove-confirm"
           tone="alert"
           icon={<LuTrash2 />}
@@ -491,7 +491,7 @@ function DeviceLifecycleBanner({
           }
         >
           Remove this retired Device from the Space? This cannot be undone.
-        </DeviceNotice>
+        </ViewerNotice>
       ) : null}
     </>
   )

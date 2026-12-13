@@ -5,6 +5,7 @@ import {
   type DeviceCapability,
   DeviceCapabilityState,
 } from '@s4wave/sdk/device/device.pb.js'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 import { type ListItem, useListState } from '@s4wave/web/ui/list/index.js'
 import { Table, type TableColumn } from '@s4wave/web/ui/table/Table.js'
 
@@ -76,16 +77,17 @@ export function DeviceCapabilityTable({
 
   // The section heading takes the table header's 14px inset, so its label
   // starts on the same edge as the Capability header below it, and draws as
-  // the sandbox viewer's section headings: an icon, then the label.
+  // every viewer's section headings: an icon, the label, then the count.
   return (
     <>
-      <h3 className="h-viewer-row text-foreground flex shrink-0 items-center gap-1.5 px-3.5 text-xs font-medium select-none [&_svg]:size-3.5 [&_svg]:shrink-0">
-        <LuBlocks aria-hidden className="text-foreground-alt" />
+      <ViewerSectionHeading
+        icon={<LuBlocks className="text-foreground-alt" />}
+        count={capabilities.length}
+        ruled={false}
+        inset="table"
+      >
         Capabilities
-        <span className="text-foreground-alt/70 font-normal tabular-nums">
-          {capabilities.length}
-        </span>
-      </h3>
+      </ViewerSectionHeading>
       <Table
         rows={rows}
         columns={columns}

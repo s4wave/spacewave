@@ -22,6 +22,7 @@ import { Button } from '@s4wave/web/ui/button.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { DeviceHandle } from '@s4wave/sdk/device/device.js'
 import {
@@ -40,7 +41,6 @@ import {
   AddDeviceWizardTypeID,
 } from './add-device-wizard.js'
 import { DeviceLinkPathBadge } from './DeviceLinkPathBadge.js'
-import { DeviceNotice } from './DeviceNotice.js'
 import { describeDeviceLinkPath } from './device-link-path.js'
 import { formatDevicePlatform } from './device-platform.js'
 import { projectSshConnectionStatus } from './ssh-connection-status.js'
@@ -186,7 +186,7 @@ export function ComputersDashboardViewer({
         />
       )}
       {openingError && (
-        <DeviceNotice
+        <ViewerNotice
           testId="computers-opening-error"
           role="alert"
           tone="alert"
@@ -201,7 +201,7 @@ export function ComputersDashboardViewer({
           }
         >
           {openingError}
-        </DeviceNotice>
+        </ViewerNotice>
       )}
       {(computers || !computersResource.error) && (
         <div className="viewer-inset min-h-0 flex-1 overflow-auto">

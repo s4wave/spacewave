@@ -46,7 +46,7 @@ import "embed"
 //go:embed object/ObjectViewerContent.tsx object/ObjectViewerContext.tsx object/ObjectViewerDetails.tsx
 //go:embed object/ObjectViewerLoadingState.tsx object/ObjectViewerNotFoundState.tsx object/TabContent.tsx
 //go:embed object/TabContext.tsx object/ViewerBar.tsx object/ViewerStatus.tsx object/layout-object-app-drag.ts
-//go:embed object/SandboxedViewerFrame.tsx object/viewer-sandbox-policy.ts
+//go:embed object/SandboxedViewerFrame.tsx object/ViewerNotice.tsx object/viewer-sandbox-policy.ts
 //go:embed object/relations/ObjectRelations.tsx object/relations/RelationGraph.tsx
 //go:embed object/relations/index.ts object/relations/relation-graph.ts object/relations/relations.ts
 //go:embed object/inspector/LensNote.tsx object/inspector/ObjectHistoryLens.tsx

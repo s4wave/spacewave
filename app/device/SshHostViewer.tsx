@@ -29,6 +29,7 @@ import { Button } from '@s4wave/web/ui/button.js'
 import { toast } from '@s4wave/web/ui/toast.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import {
   ViewerStatus,
   type ViewerStatusProps,
@@ -40,7 +41,6 @@ import {
   resolveSshRoute,
   type SshRoute,
 } from './ssh-route.js'
-import { DeviceNotice } from './DeviceNotice.js'
 import { useSshDelegates } from './useSshDelegates.js'
 import { buildCreateSshHostTerminalOpData } from './terminal-action.js'
 import { CreateTerminalOpTypeID } from '@s4wave/sdk/terminal/terminal_typeid.pb.js'
@@ -382,7 +382,7 @@ function SshHostRemoveNotice({
   onCancel: () => void
 }) {
   return (
-    <DeviceNotice
+    <ViewerNotice
       testId="ssh-host-remove-confirm"
       tone="alert"
       icon={<LuTrash2 />}
@@ -423,7 +423,7 @@ function SshHostRemoveNotice({
           {linkedSecretCount === 1 ? '' : 's'}
         </label>
       )}
-    </DeviceNotice>
+    </ViewerNotice>
   )
 }
 
