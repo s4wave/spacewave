@@ -137,6 +137,7 @@ import '@s4wave/web/ui/tree/index.js'
 import '@s4wave/web/ui/turnstile.js'
 
 // shared UI kit and space app SDK packages provided by spacewave-web
-import '@s4wave/ui'
-import 'spacewave/app'
-import 'spacewave/view'
+// (re-exported so Rolldown does not tree-shake sideEffects:false packages)
+export * as _ui from '@s4wave/ui'
+export * as _spacewaveApp from 'spacewave/app'
+export * as _spacewaveView from 'spacewave/view'
