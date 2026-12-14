@@ -393,6 +393,11 @@ service WorldStateResourceService {
 
   rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
 
+  // DeleteObjectsBatch deletes a batch of objects and their graph quads in
+  // one sorted World write, as DeleteObject on each distinct key in
+  // ascending order.
+  rpc DeleteObjectsBatch(DeleteObjectsBatchRequest) returns (DeleteObjectsBatchResponse);
+
   rpc SetGraphQuad(SetGraphQuadRequest) returns (SetGraphQuadResponse);
 
   rpc DeleteGraphQuad(DeleteGraphQuadRequest) returns (DeleteGraphQuadResponse);
@@ -595,6 +600,29 @@ message DeleteObjectResponse {
   // ErrorCodes are the starpc error identities the server's error chain held,
   // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
   repeated srpc.ErrorCode error_codes = 4;
+}
+
+// DeleteObjectsBatchRequest is the request type for DeleteObjectsBatch.
+message DeleteObjectsBatchRequest {
+  // ObjectKeys are the keys of the objects to delete. Absent and repeated
+  // keys are allowed, and the World removes the distinct keys in ascending
+  // order.
+  repeated string object_keys = 1;
+  // KnownErrorCode is the highest WorldErrorCode the client decodes, as in
+  // DeleteObjectRequest.
+  WorldErrorCode known_error_code = 2;
+}
+
+// DeleteObjectsBatchResponse is the response type for DeleteObjectsBatch.
+message DeleteObjectsBatchResponse {
+  // Deleted holds one flag per requested key: true where the key named an
+  // object and is that key's first occurrence in the request.
+  repeated bool deleted = 1;
+  // ErrorMessage is the server's error text when error_codes is non-empty.
+  string error_message = 2;
+  // ErrorCodes are the starpc error identities the server's error chain held,
+  // outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+  repeated srpc.ErrorCode error_codes = 3;
 }
 
 // IterateObjectsRequest is the request type for IterateObjects.

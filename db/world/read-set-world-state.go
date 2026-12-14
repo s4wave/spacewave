@@ -98,6 +98,12 @@ func (s *readSetWorldState) DeleteObject(ctx context.Context, key string) (bool,
 	return s.WorldState.DeleteObject(ctx, key)
 }
 
+// DeleteObjects records every object key in the batch.
+func (s *readSetWorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	s.reads.addKeys(keys...)
+	return s.WorldState.DeleteObjects(ctx, keys)
+}
+
 // PurgeObject records the object key and purges it through the wrapped state.
 func (s *readSetWorldState) PurgeObject(ctx context.Context, key string) (bool, error) {
 	s.reads.addKeys(key)

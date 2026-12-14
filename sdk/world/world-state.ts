@@ -188,6 +188,15 @@ export interface IWorldState {
     abortSignal?: AbortSignal,
   ): Promise<{ deleted: boolean }>
 
+  // deleteObjects deletes a batch of objects and their graph quads, as if
+  // deleteObject ran on each distinct key in ascending key order.
+  // deleted holds one flag per input key: true where the key named an object
+  // and is the first occurrence of that key.
+  deleteObjects(
+    keys: string[],
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean[] }>
+
   // setGraphQuad sets a quad in the graph store.
   // Subject: must be an existing object IRI: <object-key>
   // Predicate: a predicate string, e.g. IRI: <ref>
@@ -610,6 +619,27 @@ export class WorldStateResource extends Resource implements IWorldState {
     )
     throwOperationError(response)
     return { deleted: response.deleted ?? false }
+  }
+
+  // deleteObjects deletes a batch of objects and their graph quads in one
+  // call with the result of deleteObject on each distinct key in ascending
+  // key order. Returns one flag per input key.
+  public async deleteObjects(
+    keys: string[],
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean[] }> {
+    const response = await this.service.DeleteObjectsBatch(
+      { objectKeys: keys, knownErrorCode: KNOWN_ERROR_CODE },
+      abortSignal,
+    )
+    throwOperationError(response)
+    const deleted = response.deleted ?? []
+    if (deleted.length !== keys.length) {
+      throw new Error(
+        `DeleteObjectsBatch returned ${deleted.length} flags for ${keys.length} keys`,
+      )
+    }
+    return { deleted }
   }
 
   // WorldStateGraph implementation

@@ -1630,6 +1630,78 @@ func (x *DeleteObjectResponse) GetErrorCodes() []srpc.ErrorCode {
 	return nil
 }
 
+// DeleteObjectsBatchRequest is the request type for DeleteObjectsBatch.
+type DeleteObjectsBatchRequest struct {
+	unknownFields []byte
+	// ObjectKeys are the keys of the objects to delete. Absent and repeated
+	// keys are allowed, and the World removes the distinct keys in ascending
+	// order.
+	ObjectKeys []string `protobuf:"bytes,1,rep,name=object_keys,json=objectKeys,proto3" json:"objectKeys,omitempty"`
+	// KnownErrorCode is the highest WorldErrorCode the client decodes, as in
+	// DeleteObjectRequest.
+	KnownErrorCode WorldErrorCode `protobuf:"varint,2,opt,name=known_error_code,json=knownErrorCode,proto3" json:"knownErrorCode,omitempty"`
+}
+
+func (x *DeleteObjectsBatchRequest) Reset() {
+	*x = DeleteObjectsBatchRequest{}
+}
+
+func (*DeleteObjectsBatchRequest) ProtoMessage() {}
+
+func (x *DeleteObjectsBatchRequest) GetObjectKeys() []string {
+	if x != nil {
+		return x.ObjectKeys
+	}
+	return nil
+}
+
+func (x *DeleteObjectsBatchRequest) GetKnownErrorCode() WorldErrorCode {
+	if x != nil {
+		return x.KnownErrorCode
+	}
+	return WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED
+}
+
+// DeleteObjectsBatchResponse is the response type for DeleteObjectsBatch.
+type DeleteObjectsBatchResponse struct {
+	unknownFields []byte
+	// Deleted holds one flag per requested key: true where the key named an
+	// object and is that key's first occurrence in the request.
+	Deleted []bool `protobuf:"varint,1,rep,packed,name=deleted,proto3" json:"deleted,omitempty"`
+	// ErrorMessage is the server's error text when error_codes is non-empty.
+	ErrorMessage string `protobuf:"bytes,2,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
+	// ErrorCodes are the starpc error identities the server's error chain held,
+	// outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+	ErrorCodes []srpc.ErrorCode `protobuf:"varint,3,rep,packed,name=error_codes,json=errorCodes,proto3" json:"errorCodes,omitempty"`
+}
+
+func (x *DeleteObjectsBatchResponse) Reset() {
+	*x = DeleteObjectsBatchResponse{}
+}
+
+func (*DeleteObjectsBatchResponse) ProtoMessage() {}
+
+func (x *DeleteObjectsBatchResponse) GetDeleted() []bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return nil
+}
+
+func (x *DeleteObjectsBatchResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *DeleteObjectsBatchResponse) GetErrorCodes() []srpc.ErrorCode {
+	if x != nil {
+		return x.ErrorCodes
+	}
+	return nil
+}
+
 // IterateObjectsRequest is the request type for IterateObjects.
 type IterateObjectsRequest struct {
 	unknownFields []byte
@@ -5859,6 +5931,41 @@ func (m *DeleteObjectResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *DeleteObjectsBatchRequest) CloneVT() *DeleteObjectsBatchRequest {
+	if m == nil {
+		return (*DeleteObjectsBatchRequest)(nil)
+	}
+	r := new(DeleteObjectsBatchRequest)
+	r.KnownErrorCode = m.KnownErrorCode
+	r.ObjectKeys = protobuf_go_lite.CloneSlice(m.ObjectKeys)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeleteObjectsBatchRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeleteObjectsBatchResponse) CloneVT() *DeleteObjectsBatchResponse {
+	if m == nil {
+		return (*DeleteObjectsBatchResponse)(nil)
+	}
+	r := new(DeleteObjectsBatchResponse)
+	r.ErrorMessage = m.ErrorMessage
+	r.Deleted = protobuf_go_lite.CloneSlice(m.Deleted)
+	r.ErrorCodes = protobuf_go_lite.CloneSlice(m.ErrorCodes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeleteObjectsBatchResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *IterateObjectsRequest) CloneVT() *IterateObjectsRequest {
 	if m == nil {
 		return (*IterateObjectsRequest)(nil)
@@ -8842,6 +8949,55 @@ func (this *DeleteObjectResponse) EqualVT(that *DeleteObjectResponse) bool {
 
 func (this *DeleteObjectResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DeleteObjectResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeleteObjectsBatchRequest) EqualVT(that *DeleteObjectsBatchRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ObjectKeys, that.ObjectKeys) {
+		return false
+	}
+	if this.KnownErrorCode != that.KnownErrorCode {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeleteObjectsBatchRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeleteObjectsBatchRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeleteObjectsBatchResponse) EqualVT(that *DeleteObjectsBatchResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Deleted, that.Deleted) {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.ErrorCodes, that.ErrorCodes) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeleteObjectsBatchResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeleteObjectsBatchResponse)
 	if !ok {
 		return false
 	}
@@ -14080,6 +14236,136 @@ func (x *DeleteObjectResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the DeleteObjectResponse from JSON.
 func (x *DeleteObjectResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeleteObjectsBatchRequest message to JSON.
+func (x *DeleteObjectsBatchRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.ObjectKeys) > 0 || s.HasField("objectKeys") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKeys")
+		s.WriteStringArray(x.ObjectKeys)
+	}
+	if x.KnownErrorCode != 0 || s.HasField("knownErrorCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("knownErrorCode")
+		x.KnownErrorCode.MarshalProtoJSON(s)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeleteObjectsBatchRequest to JSON.
+func (x *DeleteObjectsBatchRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeleteObjectsBatchRequest message from JSON.
+func (x *DeleteObjectsBatchRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_keys", "objectKeys":
+			s.AddField("object_keys")
+			if s.ReadNil() {
+				x.ObjectKeys = nil
+				return
+			}
+			x.ObjectKeys = s.ReadStringArray()
+		case "known_error_code", "knownErrorCode":
+			s.AddField("known_error_code")
+			x.KnownErrorCode.UnmarshalProtoJSON(s)
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeleteObjectsBatchRequest from JSON.
+func (x *DeleteObjectsBatchRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeleteObjectsBatchResponse message to JSON.
+func (x *DeleteObjectsBatchResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Deleted) > 0 || s.HasField("deleted") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deleted")
+		s.WriteBoolArray(x.Deleted)
+	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 || s.HasField("errorCodes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCodes")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ErrorCodes {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s)
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeleteObjectsBatchResponse to JSON.
+func (x *DeleteObjectsBatchResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeleteObjectsBatchResponse message from JSON.
+func (x *DeleteObjectsBatchResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "deleted":
+			s.AddField("deleted")
+			if s.ReadNil() {
+				x.Deleted = nil
+				return
+			}
+			x.Deleted = s.ReadBoolArray()
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
+		case "error_codes", "errorCodes":
+			s.AddField("error_codes")
+			if s.ReadNil() {
+				x.ErrorCodes = nil
+				return
+			}
+			s.ReadArray(func() {
+				var v srpc.ErrorCode
+				v.UnmarshalProtoJSON(s)
+				x.ErrorCodes = append(x.ErrorCodes, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeleteObjectsBatchResponse from JSON.
+func (x *DeleteObjectsBatchResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -21980,6 +22266,100 @@ func (m *DeleteObjectResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	return len(dAtA) - i, nil
 }
 
+func (m *DeleteObjectsBatchRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeleteObjectsBatchRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeleteObjectsBatchRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.KnownErrorCode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KnownErrorCode))
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.ObjectKeys) > 0 {
+		for iNdEx := len(m.ObjectKeys) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKeys[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DeleteObjectsBatchResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeleteObjectsBatchResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeleteObjectsBatchResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorCodes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.ErrorCodes)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Deleted) > 0 {
+		for iNdEx := len(m.Deleted) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeBool(dAtA, i, m.Deleted[iNdEx])
+		}
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(len(m.Deleted)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *IterateObjectsRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -27342,6 +27722,31 @@ func (m *DeleteObjectResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *DeleteObjectsBatchRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.ObjectKeys)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.KnownErrorCode)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeleteObjectsBatchResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolPacked(1, m.Deleted)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.ErrorCodes)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *IterateObjectsRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -29890,6 +30295,64 @@ func (x *DeleteObjectResponse) MarshalProtoText() string {
 }
 
 func (x *DeleteObjectResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeleteObjectsBatchRequest) MarshalProtoText() string {
+	if x == nil {
+		return "DeleteObjectsBatchRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeleteObjectsBatchRequest")
+	if len(x.ObjectKeys) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "object_keys")
+		for i, v := range x.ObjectKeys {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.KnownErrorCode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "known_error_code")
+		protobuf_go_lite.TextWriteStringer(&sb, WorldErrorCode(x.KnownErrorCode))
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeleteObjectsBatchRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeleteObjectsBatchResponse) MarshalProtoText() string {
+	if x == nil {
+		return "DeleteObjectsBatchResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeleteObjectsBatchResponse")
+	if len(x.Deleted) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "deleted")
+		for i, v := range x.Deleted {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteBool(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
+	if len(x.ErrorCodes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "error_codes")
+		for i, v := range x.ErrorCodes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteStringer(&sb, srpc.ErrorCode(v))
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeleteObjectsBatchResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -35480,6 +35943,187 @@ func (m *DeleteObjectResponse) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ErrorMessage = v
 		case 4:
+			if wireType == 0 {
+				var v srpc.ErrorCode
+				var _v uint64
+				_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				v = srpc.ErrorCode(_v)
+				if err != nil {
+					return err
+				}
+				m.ErrorCodes = append(m.ErrorCodes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.ErrorCodes) == 0 {
+					m.ErrorCodes = make([]srpc.ErrorCode, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v srpc.ErrorCode
+					var _v uint64
+					_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+					v = srpc.ErrorCode(_v)
+					if err != nil {
+						return err
+					}
+					m.ErrorCodes = append(m.ErrorCodes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCodes", wireType)
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeleteObjectsBatchRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeleteObjectsBatchRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeleteObjectsBatchRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKeys", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKeys = append(m.ObjectKeys, v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KnownErrorCode", wireType)
+			}
+			m.KnownErrorCode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.KnownErrorCode = WorldErrorCode(_v)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeleteObjectsBatchResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeleteObjectsBatchResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeleteObjectsBatchResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType == 0 {
+				var v bool
+				v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				m.Deleted = append(m.Deleted, bool(v))
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedFixedElementCount(dAtA[iNdEx:postIndex], 1)
+				if elementCount != 0 && len(m.Deleted) == 0 {
+					m.Deleted = make([]bool, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v bool
+					v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					m.Deleted = append(m.Deleted, bool(v))
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field Deleted", wireType)
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
+		case 3:
 			if wireType == 0 {
 				var v srpc.ErrorCode
 				var _v uint64

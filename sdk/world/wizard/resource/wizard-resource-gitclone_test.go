@@ -59,6 +59,11 @@ func (t *failingPublishTx) DeleteObject(ctx context.Context, key string) (bool, 
 	return t.Tx.DeleteObject(ctx, key)
 }
 
+// DeleteObjects deletes each key through DeleteObject so the failing key fails.
+func (t *failingPublishTx) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	return world.DeleteObjectsEach(ctx, t, keys)
+}
+
 // Commit fails when the commit is the failing step.
 func (t *failingPublishTx) Commit(ctx context.Context) error {
 	if t.failKey == failCommitKey {

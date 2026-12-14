@@ -806,6 +806,10 @@ func (txs *staleRetryTx) DeleteObject(ctx context.Context, key string) (bool, er
 	panic("unexpected DeleteObject call")
 }
 
+func (txs *staleRetryTx) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	panic("unexpected DeleteObjects call")
+}
+
 func (txs *staleRetryTx) HasObject(ctx context.Context, key string) (bool, error) {
 	_, found := txs.engine.objects[key]
 	return found, nil

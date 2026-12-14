@@ -672,6 +672,17 @@ func (s *guardedWorldState) DeleteObject(ctx context.Context, key string) (bool,
 	return s.ws.DeleteObject(ctx, key)
 }
 
+// DeleteObjects checks every key before deleting the batch.
+func (s *guardedWorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	// Refuse the whole batch when the guard refuses any of its keys.
+	if err := s.check(ctx, &GuardedWrite{ObjectKeys: keys}); err != nil {
+		return nil, err
+	}
+
+	// Delete the batch through the wrapped state.
+	return s.ws.DeleteObjects(ctx, keys)
+}
+
 // HasObject checks through the wrapped state.
 func (s *guardedWorldState) HasObject(ctx context.Context, key string) (bool, error) {
 	return s.ws.HasObject(ctx, key)

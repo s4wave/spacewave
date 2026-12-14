@@ -145,6 +145,14 @@ func (e *EngineTx) DeleteObject(ctx context.Context, key string) (bool, error) {
 	})
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads in one
+// sorted pass.
+func (e *EngineTx) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	return performOpValue(ctx, e, func(tx *Tx) ([]bool, error) {
+		return tx.DeleteObjects(ctx, keys)
+	})
+}
+
 // PurgeObject removes the object entry and its graph quads without reading
 // the object's record. Returns false, nil if not found.
 func (e *EngineTx) PurgeObject(ctx context.Context, key string) (bool, error) {

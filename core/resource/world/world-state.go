@@ -520,6 +520,22 @@ func (r *WorldStateResource) DeleteObject(ctx context.Context, req *s4wave_world
 	return &s4wave_world.DeleteObjectResponse{Deleted: deleted && len(codes) == 0, ErrorMessage: msg, ErrorCodes: codes}, nil
 }
 
+// DeleteObjectsBatch deletes a batch of objects and their graph quads in one
+// sorted World write.
+func (r *WorldStateResource) DeleteObjectsBatch(ctx context.Context, req *s4wave_world.DeleteObjectsBatchRequest) (*s4wave_world.DeleteObjectsBatchResponse, error) {
+	// Delete the batch and carry any write error identities in band.
+	keys := req.GetObjectKeys()
+	deleted, err := r.ws.DeleteObjects(ctx, keys)
+	msg, codes, err := writeErrorCodes(req.GetKnownErrorCode(), err)
+	if err != nil {
+		return nil, err
+	}
+	if len(codes) != 0 {
+		return &s4wave_world.DeleteObjectsBatchResponse{ErrorMessage: msg, ErrorCodes: codes}, nil
+	}
+	return &s4wave_world.DeleteObjectsBatchResponse{Deleted: deleted}, nil
+}
+
 // SetGraphQuad sets a quad in the graph store.
 func (r *WorldStateResource) SetGraphQuad(ctx context.Context, req *s4wave_world.SetGraphQuadRequest) (*s4wave_world.SetGraphQuadResponse, error) {
 	// Apply the requested quad to the mounted World graph.

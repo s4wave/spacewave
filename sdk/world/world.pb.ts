@@ -1400,6 +1400,66 @@ export const DeleteObjectResponse: MessageType<DeleteObjectResponse> =
   )
 
 /**
+ * DeleteObjectsBatchRequest is the request type for DeleteObjectsBatch.
+ *
+ * @generated from message s4wave.world.DeleteObjectsBatchRequest
+ */
+export interface DeleteObjectsBatchRequest {
+  /**
+   * ObjectKeys are the keys of the objects to delete. Absent and repeated
+   * keys are allowed, and the World removes the distinct keys in ascending
+   * order.
+   */
+  objectKeys?: string[]
+  /**
+   * KnownErrorCode is the highest WorldErrorCode the client decodes, as in
+   * DeleteObjectRequest.
+   */
+  knownErrorCode?: WorldErrorCode
+}
+
+export const DeleteObjectsBatchRequest: MessageType<DeleteObjectsBatchRequest> =
+  /* @__PURE__ */ createMessageType<DeleteObjectsBatchRequest>(
+    's4wave.world.DeleteObjectsBatchRequest',
+    () => [
+      [1, 'object_keys', 9, 1],
+      [2, 'known_error_code', 14, 0, WorldErrorCode_Enum],
+    ],
+  )
+
+/**
+ * DeleteObjectsBatchResponse is the response type for DeleteObjectsBatch.
+ *
+ * @generated from message s4wave.world.DeleteObjectsBatchResponse
+ */
+export interface DeleteObjectsBatchResponse {
+  /**
+   * Deleted holds one flag per requested key: true where the key named an
+   * object and is that key's first occurrence in the request.
+   */
+  deleted?: boolean[]
+  /**
+   * ErrorMessage is the server's error text when error_codes is non-empty.
+   */
+  errorMessage?: string
+  /**
+   * ErrorCodes are the starpc error identities the server's error chain held,
+   * outermost first, as srpc.ErrorCodesOf returns them. Nothing was written.
+   */
+  errorCodes?: ErrorCode[]
+}
+
+export const DeleteObjectsBatchResponse: MessageType<DeleteObjectsBatchResponse> =
+  /* @__PURE__ */ createMessageType<DeleteObjectsBatchResponse>(
+    's4wave.world.DeleteObjectsBatchResponse',
+    () => [
+      [1, 'deleted', 8, 3],
+      [2, 'error_message', 9],
+      [3, 'error_codes', 14, 3, ErrorCode_Enum],
+    ],
+  )
+
+/**
  * IterateObjectsRequest is the request type for IterateObjects.
  *
  * @generated from message s4wave.world.IterateObjectsRequest

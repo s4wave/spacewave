@@ -194,6 +194,18 @@ func (e *engineWorldState) DeleteObject(ctx context.Context, key string) (bool, 
 	return found, err
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads in one
+// engine write.
+func (e *engineWorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	var deleted []bool
+	err := e.performOp(ctx, true, func(tx Tx) error {
+		var nerr error
+		deleted, nerr = tx.DeleteObjects(ctx, keys)
+		return nerr
+	})
+	return deleted, err
+}
+
 // RenameObject renames an object key and updates associated graph quads.
 func (e *engineWorldState) RenameObject(ctx context.Context, oldKey, newKey string, descendants bool) (ObjectState, error) {
 	var outState ObjectState

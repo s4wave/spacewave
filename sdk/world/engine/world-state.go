@@ -280,6 +280,25 @@ func (ws *SDKWorldState) RenameObject(ctx context.Context, oldKey, newKey string
 	return &sdkWorldObjectState{SDKObjectState: obj, ws: ws}, nil
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads in one
+// DeleteObjectsBatch call.
+func (ws *SDKWorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	// Preserve the read-only error identity before contacting the server.
+	if ws.GetReadOnly() {
+		return nil, tx.ErrNotWrite
+	}
+
+	// Delete the remote batch and require one flag per key.
+	resp, err := ws.service.DeleteObjectsBatch(ctx, &s4wave_world.DeleteObjectsBatchRequest{ObjectKeys: keys, KnownErrorCode: s4wave_world.KnownErrorCode})
+	if err != nil {
+		return nil, err
+	}
+	if err := s4wave_world.ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
+		return nil, err
+	}
+	return s4wave_world.CheckDeleteObjectsResult(keys, resp.GetDeleted())
+}
+
 // DeleteObject deletes an object and associated graph quads by ID.
 // Returns false, nil if not found.
 func (ws *SDKWorldState) DeleteObject(ctx context.Context, key string) (bool, error) {

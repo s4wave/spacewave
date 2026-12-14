@@ -3,6 +3,7 @@ package s4wave_world
 import (
 	"context"
 
+	"github.com/pkg/errors"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/db/block/quad"
 	"github.com/s4wave/spacewave/db/bucket"
@@ -249,6 +250,38 @@ func (ws *WorldState) DeleteObject(ctx context.Context, key string) (bool, error
 		return false, err
 	}
 	return resp.Deleted, nil
+}
+
+// DeleteObjects removes a batch of objects and their graph quads in one
+// DeleteObjectsBatch call. Deleted holds one flag per key, as
+// world.WorldState.DeleteObjects documents.
+func (ws *WorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	// Send the whole batch in one request.
+	resp, err := ws.service.DeleteObjectsBatch(ctx, &DeleteObjectsBatchRequest{ObjectKeys: keys, KnownErrorCode: KnownErrorCode})
+	if err != nil {
+		return nil, err
+	}
+	if err := ErrorFromCodes(resp.GetErrorMessage(), resp.GetErrorCodes()); err != nil {
+		return nil, err
+	}
+
+	// Require one flag per requested key.
+	return CheckDeleteObjectsResult(keys, resp.GetDeleted())
+}
+
+// CheckDeleteObjectsResult checks that a DeleteObjectsBatch reply holds one
+// flag per requested key, normalizing an empty batch to an empty result.
+func CheckDeleteObjectsResult(keys []string, deleted []bool) ([]bool, error) {
+	// Refuse a reply that does not line up with the request.
+	if len(deleted) != len(keys) {
+		return nil, errors.Errorf("delete objects batch: %d results for %d keys", len(deleted), len(keys))
+	}
+
+	// Return a non-nil result for an empty batch.
+	if deleted == nil {
+		deleted = []bool{}
+	}
+	return deleted, nil
 }
 
 // SetGraphQuad adds or updates a quad in the graph store.

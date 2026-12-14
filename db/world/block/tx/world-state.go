@@ -361,6 +361,42 @@ func (w *WorldState) DeleteObject(ctx context.Context, key string) (bool, error)
 	return true, nil
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads in one
+// sorted pass, recording one TxDeleteObject per removed key in the ascending
+// order the batch removed them. These are the entries DeleteObject on each
+// key in that order records, so replicas replay the same World.
+func (w *WorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	// Require a writable WorldState before deleting objects.
+	if !w.write {
+		return nil, tx.ErrNotWrite
+	}
+
+	// Hold the WorldState lock through the batch deletion.
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+
+	// Reject the batch after the WorldState is discarded.
+	if w.discarded {
+		return nil, tx.ErrDiscarded
+	}
+
+	// Delete the batch through the underlying World.
+	deleted, err := w.world.DeleteObjects(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	// Record each removed key in the transaction batch in the order applied.
+	for _, key := range world.DeletedObjectKeys(keys, deleted) {
+		t, err := NewTxDeleteObject(key)
+		if err != nil {
+			return nil, err
+		}
+		w.txBatch.Txs = append(w.txBatch.Txs, t)
+	}
+	return deleted, nil
+}
+
 // HasObject reports whether an object exists at key by forwarding to the wrapped
 // state, which may answer from its transaction-local object memo.
 func (w *WorldState) HasObject(ctx context.Context, key string) (bool, error) {

@@ -103,6 +103,30 @@ async function applyObjectMutation(
   return { rev }
 }
 
+// sortDeleteObjectKeys returns the distinct keys in UTF-8 byte order, the
+// order Go's world.SortDeleteObjectKeys uses.
+function sortDeleteObjectKeys(keys: string[]): string[] {
+  return Array.from(new Set(keys)).sort(compareCodePoints)
+}
+
+// compareCodePoints orders strings by Unicode code point, which matches
+// UTF-8 byte order.
+function compareCodePoints(a: string, b: string): number {
+  const ai = a[Symbol.iterator]()
+  const bi = b[Symbol.iterator]()
+  for (;;) {
+    const an = ai.next()
+    const bn = bi.next()
+    if (an.done || bn.done) {
+      return an.done === bn.done ? 0 : an.done ? -1 : 1
+    }
+    const d = an.value.codePointAt(0)! - bn.value.codePointAt(0)!
+    if (d !== 0) {
+      return d
+    }
+  }
+}
+
 // EngineWorldState implements IWorldState on top of an Engine. Each write is
 // one ExecuteWorldBatch round trip, and each read a short-lived read
 // transaction. No write transaction is held across a round trip.
@@ -296,6 +320,30 @@ export class EngineWorldState implements IWorldState {
     }
     throwBatchError(response)
     return { deleted: true }
+  }
+
+  // deleteObjects deletes each distinct key in ascending key order with
+  // deleteObject and returns one flag per input key, true only at the first
+  // occurrence of a key that named an object.
+  public async deleteObjects(
+    keys: string[],
+    abortSignal?: AbortSignal,
+  ): Promise<{ deleted: boolean[] }> {
+    const removed = new Set<string>()
+    for (const key of sortDeleteObjectKeys(keys)) {
+      // eslint-disable-next-line react-doctor/async-await-in-loop -- deletes run in ascending key order so the World matches the Go batch.
+      const { deleted } = await this.deleteObject(key, abortSignal)
+      if (deleted) {
+        removed.add(key)
+      }
+    }
+    const seen = new Set<string>()
+    const deleted = keys.map((key) => {
+      const first = !seen.has(key)
+      seen.add(key)
+      return first && removed.has(key)
+    })
+    return { deleted }
   }
 
   // setGraphQuad sets a quad in the graph store.

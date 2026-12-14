@@ -95,6 +95,14 @@ func (t *Tx) DeleteObject(ctx context.Context, key string) (bool, error) {
 	})
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads in one
+// sorted pass under the write lock.
+func (t *Tx) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	return lockedValue(ctx, t, true, func() ([]bool, error) {
+		return t.state.DeleteObjects(ctx, keys)
+	})
+}
+
 // PurgeObject removes the object entry and its graph quads without reading
 // the object's record. Returns false, nil if not found.
 func (t *Tx) PurgeObject(ctx context.Context, key string) (bool, error) {

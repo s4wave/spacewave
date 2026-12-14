@@ -649,6 +649,15 @@ func (w *collectionCountingWorldState) DeleteObject(ctx context.Context, key str
 	return deleted, err
 }
 
+// DeleteObjects applies the configured revision change after a batch delete.
+func (w *collectionCountingWorldState) DeleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+	deleted, err := w.WorldState.DeleteObjects(ctx, keys)
+	if err == nil && w.seqnoAfterDelete != 0 {
+		w.setSeqno(w.seqnoAfterDelete)
+	}
+	return deleted, err
+}
+
 // LookupGraphQuadsBatch counts and gates a batched manifest graph traversal.
 func (w *collectionCountingWorldState) LookupGraphQuadsBatch(
 	ctx context.Context,

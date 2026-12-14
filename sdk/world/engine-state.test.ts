@@ -166,6 +166,33 @@ describe('EngineWorldState writes', () => {
     expect(await ws.deleteObject('a')).toEqual({ deleted: false })
   })
 
+  it('deletes a batch in ascending key order with first-occurrence flags', async () => {
+    const { engine, executeWorldBatch } = fakeEngine(
+      { errorCode: WorldErrorCode.OBJECT_NOT_FOUND },
+      { seqno: 2n },
+      { seqno: 3n },
+      { seqno: 4n },
+      { seqno: 5n },
+    )
+    const ws = new EngineWorldState(engine, true)
+    const keys = ['obj/c', 'missing/1', 'obj/a', 'obj/c', '\u{1F600}', '\uFFFF']
+    expect(await ws.deleteObjects(keys)).toEqual({
+      deleted: [true, false, true, false, true, true],
+    })
+    const order = executeWorldBatch.mock.calls.map(
+      ([mutations]) =>
+        (mutations[0].mutation?.value as { objectKey?: string } | undefined)
+          ?.objectKey,
+    )
+    expect(order).toEqual([
+      'missing/1',
+      'obj/a',
+      'obj/c',
+      '\uFFFF',
+      '\u{1F600}',
+    ])
+  })
+
   it('throws refusals as typed errors', async () => {
     const { engine } = fakeEngine(
       { seqno: 1n },

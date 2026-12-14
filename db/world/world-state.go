@@ -156,6 +156,14 @@ type WorldStateObject interface {
 	// Returns false, nil if not found.
 	DeleteObject(ctx context.Context, key string) (bool, error)
 
+	// DeleteObjects deletes a batch of objects and their graph quads with the
+	// result of calling DeleteObject on each distinct key in ascending key
+	// order (see SortDeleteObjectKeys), so a replica that replays one delete
+	// per removed key reaches the same World. Deleted holds one flag per
+	// input key: true where the key named an object and is the first
+	// occurrence of that key in keys.
+	DeleteObjects(ctx context.Context, keys []string) (deleted []bool, err error)
+
 	// HasObject reports whether an object exists at key. Implementations
 	// may answer from transaction-local knowledge without a storage read.
 	// On a miss they fall back to the underlying object lookup.

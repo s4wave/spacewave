@@ -129,6 +129,28 @@ func (w *WorldState) DeleteObject(ctx context.Context, key string) (found bool, 
 	return w.WorldState.DeleteObject(ctx, key)
 }
 
+// DeleteObjects deletes a batch of objects and their graph quads.
+func (w *WorldState) DeleteObjects(ctx context.Context, keys []string) (deleted []bool, err error) {
+	defer func() {
+		w.le.Debugf(
+			"DeleteObjects(%d keys) => deleted(%d) err(%v)",
+			len(keys), countTrue(deleted), err,
+		)
+	}()
+	return w.WorldState.DeleteObjects(ctx, keys)
+}
+
+// countTrue counts the set flags in a DeleteObjects result.
+func countTrue(flags []bool) int {
+	var n int
+	for _, f := range flags {
+		if f {
+			n++
+		}
+	}
+	return n
+}
+
 // LookupGraphQuads searches for graph quads in the store.
 // If the filter fields are empty, matches any for that field.
 // If filter is nil, matches all quads.

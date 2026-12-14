@@ -29,6 +29,8 @@ import {
   DeleteGraphQuadResponse,
   DeleteObjectRequest,
   DeleteObjectResponse,
+  DeleteObjectsBatchRequest,
+  DeleteObjectsBatchResponse,
   DiscardRequest,
   DiscardResponse,
   ErrRequest,
@@ -1431,6 +1433,19 @@ export const WorldStateResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * DeleteObjectsBatch deletes a batch of objects and their graph quads in
+     * one sorted World write, as DeleteObject on each distinct key in
+     * ascending order.
+     *
+     * @generated from rpc s4wave.world.WorldStateResourceService.DeleteObjectsBatch
+     */
+    DeleteObjectsBatch: {
+      name: 'DeleteObjectsBatch',
+      I: DeleteObjectsBatchRequest,
+      O: DeleteObjectsBatchResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * @generated from rpc s4wave.world.WorldStateResourceService.SetGraphQuad
      */
     SetGraphQuad: {
@@ -1742,6 +1757,18 @@ export interface WorldStateResourceService {
     request: DeleteObjectRequest,
     abortSignal?: AbortSignal,
   ): Promise<DeleteObjectResponse>
+
+  /**
+   * DeleteObjectsBatch deletes a batch of objects and their graph quads in
+   * one sorted World write, as DeleteObject on each distinct key in
+   * ascending order.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.DeleteObjectsBatch
+   */
+  DeleteObjectsBatch(
+    request: DeleteObjectsBatchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteObjectsBatchResponse>
 
   /**
    * @generated from rpc s4wave.world.WorldStateResourceService.SetGraphQuad
@@ -2057,6 +2084,19 @@ export interface WorldStateResourceServiceHandler {
   ): Promise<DeleteObjectResponse>
 
   /**
+   * DeleteObjectsBatch deletes a batch of objects and their graph quads in
+   * one sorted World write, as DeleteObject on each distinct key in
+   * ascending order.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.DeleteObjectsBatch
+   */
+  DeleteObjectsBatch(
+    request: DeleteObjectsBatchRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<DeleteObjectsBatchResponse>
+
+  /**
    * @generated from rpc s4wave.world.WorldStateResourceService.SetGraphQuad
    */
   SetGraphQuad(
@@ -2249,6 +2289,7 @@ export class WorldStateResourceServiceClient implements WorldStateResourceServic
     this.ListObjects = this.ListObjects.bind(this)
     this.RenameObject = this.RenameObject.bind(this)
     this.DeleteObject = this.DeleteObject.bind(this)
+    this.DeleteObjectsBatch = this.DeleteObjectsBatch.bind(this)
     this.SetGraphQuad = this.SetGraphQuad.bind(this)
     this.DeleteGraphQuad = this.DeleteGraphQuad.bind(this)
     this.LookupGraphQuads = this.LookupGraphQuads.bind(this)
@@ -2551,6 +2592,27 @@ export class WorldStateResourceServiceClient implements WorldStateResourceServic
       abortSignal || undefined,
     )
     return DeleteObjectResponse.fromBinary(result)
+  }
+
+  /**
+   * DeleteObjectsBatch deletes a batch of objects and their graph quads in
+   * one sorted World write, as DeleteObject on each distinct key in
+   * ascending order.
+   *
+   * @generated from rpc s4wave.world.WorldStateResourceService.DeleteObjectsBatch
+   */
+  async DeleteObjectsBatch(
+    request: DeleteObjectsBatchRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<DeleteObjectsBatchResponse> {
+    const requestMsg = DeleteObjectsBatchRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      WorldStateResourceServiceDefinition.methods.DeleteObjectsBatch.name,
+      DeleteObjectsBatchRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return DeleteObjectsBatchResponse.fromBinary(result)
   }
 
   /**
