@@ -75,5 +75,16 @@
     ],
     "expect": "UnregisteredNeverCached",
     "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "a deleted client's upload is admitted",
+    "replace": [
+      [
+        "  /\\ IF id \\in HashIds /\\ Owner[id] = bk /\\ sk = bk /\\ Admitted(id)\n",
+        "  /\\ IF id \\in HashIds /\\ Owner[id] = bk /\\ sk = bk /\\ (Admitted(id) \\/ id = \"ic\")\n"
+      ]
+    ],
+    "expect": "AdmittedFill",
+    "config": "RequestKeyCache.cfg"
   }
 ]

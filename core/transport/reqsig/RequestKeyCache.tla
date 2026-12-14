@@ -183,6 +183,11 @@ OnlyUploadsFill == \A i \in Ids : cache[i] # None => i \in filled
 \* A peer that was never registered never enters the cache.
 UnregisteredNeverCached == cache["ia"] = None
 
+\* A key enters the cache only for an id registered when it enters, so the
+\* client deleted after it registered cannot put its key back.
+AdmittedFill ==
+  [][\A i \in Ids : cache'[i] # None /\ cache'[i] # cache[i] => i \in registered]_vars
+
 \* A request fails only when its key vanished between upload and retry.
 FailOnlyAfterEviction == phase = "failed" => evicted
 ====
