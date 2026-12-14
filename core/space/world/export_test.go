@@ -16,10 +16,17 @@ import (
 // behind the last position before the Adapter saves it again.
 const ReplayCursorOperations = replayCursorOperations
 
-// WaitBackground waits until every background store of the Adapter ended,
-// such as a quiet Space's first cursor save, which lands the queued root moves.
-func (a *Adapter) WaitBackground() {
-	a.waitBackground()
+// WaitCursorSaved waits until the Adapter has a saved replay cursor and every
+// background store ended. A quiet Space's first cursor save starts on the
+// driver once its World has a root, after the engine may already serve, and
+// lands every queued root move without the landing hook: in resetPayloads on
+// the driver, before the save registers its background store, and again in
+// that store. A test that pauses a landing waits for it first, since waiting
+// only for the registered stores misses a save the driver has not reached.
+func (a *Adapter) WaitCursorSaved(ctx context.Context) error {
+	return a.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+		return a.replay.stored.Load() && len(a.storing) == 0, nil
+	})
 }
 
 // ReadSavedCursor returns the replay cursor the Adapter of so saved, or nil.

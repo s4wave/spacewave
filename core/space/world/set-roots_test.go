@@ -288,6 +288,12 @@ func testSetRootDeferred(t *testing.T, crash bool) {
 	defer func() { engRef.Release() }()
 	key, peerID := storeTestKeypair(ctx, t, eng)
 
+	// Let the quiet Space's first cursor save land, whose root moves land
+	// every queued move without the landing hook, before the hooked write.
+	if err := adapterOf(ctx, t, eng).WaitCursorSaved(ctx); err != nil {
+		t.Fatalf("the first replay cursor save did not land: %v", err)
+	}
+
 	// Stop the next write's moves before they land.
 	errCrash := errors.New("crashed before the durable step")
 	var queued atomic.Bool
@@ -443,10 +449,12 @@ func testSetRootDeferredBorrowed(t *testing.T, expectWrite string) {
 	defer engRef.Release()
 	adapter := adapterOf(ctx, t, eng)
 
-	// Let the quiet Space's first cursor save land. Its root move lands every
-	// queued move without the landing hook, so a save still running would
-	// land the first write's moves while the stage holds the payload.
-	adapter.WaitBackground()
+	// Let the quiet Space's first cursor save land. Its root moves land every
+	// queued move without the landing hook, so a save that had not landed
+	// would land the first write's moves while the stage holds the payload.
+	if err := adapter.WaitCursorSaved(ctx); err != nil {
+		t.Fatalf("the first replay cursor save did not land: %v", err)
+	}
 
 	// A payload only the stage holds.
 	store := f.space(t).GetBlockStore()
