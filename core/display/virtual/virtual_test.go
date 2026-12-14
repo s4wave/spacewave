@@ -449,8 +449,8 @@ func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
 		t.Fatal("expected SetTargetCallback to fire on high viewer wait")
 	}
 
-	// Push and read two unacknowledged deltas (sequences 2 and 3 -> 2 in flight).
-	for range 2 {
+	// Push and read four unacknowledged deltas (sequences 2..5 -> 4 in flight).
+	for range 4 {
 		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
 			t.Fatal("expected delta under credit limit to be accepted")
 		}
@@ -461,7 +461,7 @@ func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
 
 	// Next delta must be gated by ShouldPaceBack and request a recovery IDR.
 	if sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
-		t.Fatal("expected delta over 2-frame credit limit to be dropped")
+		t.Fatal("expected delta over 4-frame credit limit to be dropped")
 	}
 	if idrRequests != 1 {
 		t.Fatalf("idrRequests = %d, want 1", idrRequests)

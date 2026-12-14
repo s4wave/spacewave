@@ -41,10 +41,9 @@ const (
 	// defaultDBusDisplayWidth / Height match virtio-gpu-gl-pci xres/yres.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
-	// minEncodeInterval suppresses back-to-back ScanoutDMABUF + UpdateDMABUF
-	// double-encodes for one 60 Hz DRM pageflip (16.67 ms) while letting every
-	// genuine 60 Hz frame fire with 0 ms wait.
-	minEncodeInterval = 14 * time.Millisecond
+	// minEncodeInterval caps DMA-BUF encode rate to a 125 Hz safety ceiling so
+	// genuine 60 Hz (16.67 ms) UpdateDMABUF commits encode with 0 ms wait.
+	minEncodeInterval = 8 * time.Millisecond
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
@@ -531,14 +530,16 @@ func (b *dbusDisplayBridge) installDMABUF(msg vaapiwire.SetDMABUFMsg, fds []int)
 
 	// Evaluate all three atomic swaps eagerly so initial setup updates width and
 	// height on frame 1 instead of triggering 3 back-to-back startup IDRs.
+	// Only signal dirtyCh on initial scanout or resize; steady-state DRM pageflips
+	// are immediately followed by QEMU's UpdateDMABUF commit, avoiding double encodes.
 	hadDMABUF := b.hasDMABUF.Swap(true)
 	prevW := b.lastWidth.Swap(msg.Width)
 	prevH := b.lastHeight.Swap(msg.Height)
 	if !hadDMABUF || prevW != msg.Width || prevH != msg.Height {
 		b.pendingIDR.Store(true)
+		b.lastUpdateUs.Store(time.Now().UnixMicro())
+		b.signalDirty()
 	}
-	b.lastUpdateUs.Store(time.Now().UnixMicro())
-	b.signalDirty()
 	return nil
 }
 
