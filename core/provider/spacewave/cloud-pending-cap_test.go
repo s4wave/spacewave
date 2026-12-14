@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -72,9 +73,7 @@ func (c *capTestCloud) serveOps(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"code":"pending_operations_limit","message":"This writer is waiting for a checkpoint before adding more changes","retryable":true}`))
 		return
 	}
-	for key, size := range fresh {
-		c.held[key] = size
-	}
+	maps.Copy(c.held, fresh)
 	w.Header().Set("Content-Type", "application/protobuf")
 	w.WriteHeader(http.StatusOK)
 }
