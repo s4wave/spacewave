@@ -22,10 +22,9 @@ const (
 	lowViewerWaitUs uint32 = 12_000
 	// maxInFlightFrames caps unacknowledged frames before closed-loop pacing
 	// seals the group and asks the encoder to recover with a fresh IDR.
-	// At 60 fps (16.67 ms/frame) over a 15-25 ms LAN encode+RTT+decode ACK loop,
-	// 2 frames are routinely in flight without congestion; 4 allows normal BDP
-	// while still cutting stalls well under 70 ms.
-	maxInFlightFrames uint64 = 4
+	// At 60 fps (16.67 ms/frame), 6 frames (~100 ms) absorbs normal LAN tail
+	// jitter without spurious IDR hiccups while still bounding true stalls.
+	maxInFlightFrames uint64 = 6
 	// ackLivenessWindow expires closed-loop pacing when no viewer ACK has
 	// arrived recently (for example after a viewer disconnects).
 	ackLivenessWindow = 2 * time.Second
