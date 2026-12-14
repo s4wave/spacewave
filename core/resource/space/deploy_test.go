@@ -61,6 +61,66 @@ func TestCopyBlockDAGWithTransformTraversesExistingBlocks(t *testing.T) {
 	assertManifestEntrypointExists(t, ctx, dest, rootRef, entrypoint)
 }
 
+// TestCopyBlockDAGReadsOnlyMissingBlocks checks that installing a manifest
+// into a Space reads from the source only the blocks the Space lacks: a
+// repeat install reads none, and a Space holding the root reads only the
+// blocks below it.
+func TestCopyBlockDAGReadsOnlyMissingBlocks(t *testing.T) {
+	// Copy a whole manifest into an empty destination, counting source reads.
+	ctx, entrypoint, src, rootRef := createTestManifestStore(t)
+	counted := &readCountStore{StoreOps: src}
+	dest := block_mock.NewMockStore(0)
+	if err := copyBlockDAGWithTransform(ctx, rootRef, bldr_manifest.NewManifestBlock, counted, dest, nil); err != nil {
+		t.Fatal(err)
+	}
+	total := counted.reads
+	if total < 2 {
+		t.Fatalf("full copy read %d blocks, want the root and its children", total)
+	}
+	assertManifestEntrypointExists(t, ctx, dest, rootRef, entrypoint)
+
+	// Copy again into the same destination: every block is present.
+	counted.reads = 0
+	if err := copyBlockDAGWithTransform(ctx, rootRef, bldr_manifest.NewManifestBlock, counted, dest, nil); err != nil {
+		t.Fatal(err)
+	}
+	if counted.reads != 0 {
+		t.Fatalf("repeat copy read %d source blocks, want 0", counted.reads)
+	}
+
+	// Copy into a destination holding only the root: every other block is
+	// read once, and the root is not read.
+	rootData, found, err := src.GetBlock(ctx, rootRef)
+	if err != nil || !found {
+		t.Fatalf("root block: found %v, error %v", found, err)
+	}
+	partial := block_mock.NewMockStore(0)
+	if _, _, err := partial.PutBlock(ctx, rootData, nil); err != nil {
+		t.Fatal(err)
+	}
+	counted.reads = 0
+	if err := copyBlockDAGWithTransform(ctx, rootRef, bldr_manifest.NewManifestBlock, counted, partial, nil); err != nil {
+		t.Fatal(err)
+	}
+	if counted.reads != total-1 {
+		t.Fatalf("copy over a held root read %d source blocks, want %d", counted.reads, total-1)
+	}
+	assertManifestEntrypointExists(t, ctx, partial, rootRef, entrypoint)
+}
+
+// readCountStore counts the blocks read from a source store.
+type readCountStore struct {
+	block.StoreOps
+	// reads counts the GetBlock calls.
+	reads int
+}
+
+// GetBlock counts the read and reads the block from the wrapped store.
+func (s *readCountStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	s.reads++
+	return s.StoreOps.GetBlock(ctx, ref)
+}
+
 func createTestManifestStore(t *testing.T) (
 	context.Context,
 	string,
