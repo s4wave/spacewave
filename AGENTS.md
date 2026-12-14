@@ -35,10 +35,10 @@ Run package scripts with `bun run` from the repository root. `package.json` defi
 - `uv sync --frozen --all-groups` installs the Python generation tools, including `protoc-gen-starpc-python` in `.venv`.
 - `bun run setup` repairs Bldr exports and module resolution after an install.
 - After changing Go dependencies, run `go mod tidy`, then `go mod vendor`. Fix a dependency in its own repository and regenerate the vendored copy here.
-- `bun run typecheck` checks TypeScript; `bun run check` also lints.
+- `bun run typecheck` checks TypeScript; `bun run check` also lints. Format TypeScript/JavaScript with `bunx oxfmt <files>` (never `prettier`, which rewrites files outside our style).
 - `bun run test` runs the standard JavaScript, browser and Go suites. `bun run test:go` runs the Go tests with the repository's exclusions and timeout.
 - `go test ./path/to/pkg` checks one Go package.
-- `.githooks/check-worktree` runs every pre-commit check over what `git commit -a` would record, without committing, and reports all findings at once.
+- `.githooks/check-worktree` runs every pre-commit check over what `git commit -a` would record, without committing, and reports all findings at once. Stage newly created files with `git add` first so untracked files are checked too.
 - `bun run test:go:e2e:wasm:goscript` runs the GoScript browser harness.
 - `bun run test:go:e2e:release-wasm:goscript` runs the GoScript release harness.
 - `bun run test:release:web` exercises the static release output.
