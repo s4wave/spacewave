@@ -38,6 +38,8 @@ type establishedLink struct {
 	// cancel stops the goroutines of the link and drops its directive dispose
 	// callback. It is safe to call more than once.
 	cancel func()
+	// onExit unregisters the link once its accept loop has exited.
+	onExit func(*establishedLink)
 }
 
 // newEstablishedLink constructs the new EstablishedLink object.
@@ -49,6 +51,7 @@ func newEstablishedLink(
 	lnk link.Link,
 	tpt transport.Transport,
 	handleIncomingStream func(context.Context, transport.Transport, link.Link, stream.Stream, stream.OpenOpts),
+	onExit func(*establishedLink),
 ) (*establishedLink, error) {
 	// Construct an EstablishLink directive.
 	// The controller will match the directive to this link.
@@ -81,6 +84,7 @@ func newEstablishedLink(
 			ctxCancel()
 		},
 		handleIncomingStream: handleIncomingStream,
+		onExit:               onExit,
 	}
 	go el.acceptStreamPump(ctx)
 
@@ -96,16 +100,20 @@ func newEstablishedLink(
 
 // acceptStreamPump accepts streams on the established link until it closes,
 // dispatching each incoming stream to the controller. It releases the link
-// when the accept loop exits.
+// and unregisters it when the accept loop exits.
 func (e *establishedLink) acceptStreamPump(ctx context.Context) {
 	// accept streams
 	lnk := e.lnk
 	defer func() {
 		// Leave the shared peer directive to the controller: closing the link
 		// reports it lost, and flushEstablishedLink ends unreferenced demand
-		// only once the peer has no other link.
+		// only once the peer has no other link. A link lost before its mount
+		// reports no later loss, so the exit also unregisters this entry.
 		e.cancel()
 		lnk.Close()
+		if e.onExit != nil {
+			e.onExit(e)
+		}
 	}()
 
 	for {

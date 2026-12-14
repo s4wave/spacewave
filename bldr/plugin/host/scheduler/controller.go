@@ -231,9 +231,20 @@ func NewControllerWithHostBus(
 	}
 
 	// Bind plugin routines and host RPC to the scheduler bus.
-	c.pluginInstances = keyed.NewKeyedRefCountWithLogger(c.newPluginInstance, le.WithField("tracker", "running-plugin"))
+	c.pluginInstances = c.newPluginInstances(le.WithField("tracker", "running-plugin"))
 	c.hostClient = srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(bifrost_rpc.NewInvoker(b, "plugin-host", true))))
 	return c
+}
+
+// newPluginInstances builds the logical plugin bindings. A binding whose setup
+// fails, such as creating the manifest store, retries with the fetch backoff
+// while any reference holds it, so a held plugin is never left unstarted.
+func (c *Controller) newPluginInstances(le *logrus.Entry) *keyed.KeyedRefCount[pluginReference, *pluginInstance] {
+	return keyed.NewKeyedRefCountWithLogger(
+		c.newPluginInstance,
+		le,
+		keyed.WithRetry[pluginReference, *pluginInstance](c.conf.BuildFetchBackoff()),
+	)
 }
 
 // SetManifestCopyGate sets the runtime readiness gate for startup manifest copies.

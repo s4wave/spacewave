@@ -69,6 +69,21 @@ func (p *failOnceICEProvider) ICEConfig(context.Context) (*webrtc.WebRtcConfig, 
 // fetch fails while p2 stays present and does not dial. p0 links after a pause
 // instead of waiting for p2 to rejoin.
 func TestTransportRetriesFailedConstruction(t *testing.T) {
+	testFailedConstruction(t, true)
+}
+
+// TestTransportAnswersAfterFailedConstruction verifies that a session opened
+// by a remote signal keeps that signal across a construction failure. p0
+// dials and p2 does not, so p2's session opens from p0's offer or offer
+// request, and p2's first credential fetch fails. p0's session waits for p2
+// with no timeout, so p0 links only if p2's retry answers that signal.
+func TestTransportAnswersAfterFailedConstruction(t *testing.T) {
+	testFailedConstruction(t, false)
+}
+
+// testFailedConstruction links p0, the only dialer, to p2 while the first
+// credential fetch of p0, when failDialer is set, or of p2 fails.
+func testFailedConstruction(t *testing.T, failDialer bool) {
 	// Count transport log messages by transport address.
 	ctx := t.Context()
 	log := logrus.New()
@@ -112,9 +127,13 @@ func TestTransportRetriesFailedConstruction(t *testing.T) {
 	b0 := sim.GetPeerByID(p0.GetPeerID()).GetTestbed().Bus
 	b2 := sim.GetPeerByID(p2.GetPeerID()).GetTestbed().Bus
 
-	// p0's first credential fetch fails.
-	provider := &failOnceICEProvider{peerID: p0.GetPeerID()}
-	releaseProvider, err := b0.AddController(ctx, provider, nil)
+	// The first credential fetch of the selected peer fails.
+	failPeer, failBus := p2, b2
+	if failDialer {
+		failPeer, failBus = p0, b0
+	}
+	provider := &failOnceICEProvider{peerID: failPeer.GetPeerID()}
+	releaseProvider, err := failBus.AddController(ctx, provider, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,14 +162,16 @@ func TestTransportRetriesFailedConstruction(t *testing.T) {
 		t.Cleanup(stop)
 	}
 
-	// Only p0 holds the link. Its first session fails to construct, and a
-	// later one in the same presence epoch links.
+	// Only p0 holds the link. The first session of the failing peer fails to
+	// construct, and a later one in the same presence epoch links.
 	_, ref, err := b0.AddDirective(ctx, link.NewEstablishLinkWithPeer(p0.GetPeerID(), p2.GetPeerID()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(ref.Release)
-	counter.wait(t, ip0, msgSessionEnded, 1, 30*time.Second)
+	if failDialer {
+		counter.wait(t, ip0, msgSessionEnded, 1, 30*time.Second)
+	}
 	counter.wait(t, ip0, msgLinkPublished, 1, 30*time.Second)
 	if provider.calls.Load() < 2 {
 		t.Fatal("the link came up without retrying the failed construction")

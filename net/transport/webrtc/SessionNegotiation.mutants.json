@@ -1,0 +1,167 @@
+[
+  {
+    "name": "tie-break lets both peers offer",
+    "replace": [
+      [
+        "IsOfferer(p) == p < Other(p)",
+        "IsOfferer(p) == p # Other(p) \\/ p < Other(p)"
+      ]
+    ],
+    "expect": "RolesFixed",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "construction failure drops the opening signal",
+    "replace": [
+      [
+        "    /\\ UNCHANGED <<sessVars, first, ch, nextPc, dialing, presence, epoch, toggles, fails, closes, rejoins>>",
+        "    /\\ first' = [first EXCEPT ![p] = NoMsg]\n    /\\ UNCHANGED <<sessVars, ch, nextPc, dialing, presence, epoch, toggles, fails, closes, rejoins>>"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "idle offerer drops an offer request",
+    "replace": [
+      [
+        "Opens(p, m) == IF IsOfferer(p) THEN m.t = \"req\" ELSE m.t = \"offer\"",
+        "Opens(p, m) == IF IsOfferer(p) THEN FALSE ELSE m.t = \"offer\""
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "idle answerer drops an offer",
+    "replace": [
+      [
+        "Opens(p, m) == IF IsOfferer(p) THEN m.t = \"req\" ELSE m.t = \"offer\"",
+        "Opens(p, m) == IF IsOfferer(p) THEN m.t = \"req\" ELSE FALSE"
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "answerer ignores an offer from a new PeerConnection",
+    "replace": [
+      [
+        "           \\* replacesRemotePeerConnection: start over from this offer\n           /\\ ch' = c\n           /\\ EndSess(p, FALSE, m)",
+        "           \\* replacesRemotePeerConnection: start over from this offer\n           /\\ ch' = c\n           /\\ ClearPend(p)\n           /\\ UNCHANGED <<st, pcid, sepoch, sent, lo, rem, held, first, spent>>"
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "offerer applies an answer to another offer",
+    "replace": [
+      [
+        "m.t = \"answer\" /\\ lo[p] /\\ m.oid = pcid[p] ->",
+        "m.t = \"answer\" /\\ lo[p] ->"
+      ]
+    ],
+    "expect": "AnswerMatchesOffer",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "answerer requests an offer after applying one",
+    "replace": [
+      [
+        "ch' = IF rem[p] = 0 THEN Send(ch, Other(p), Req(pcid[p])) ELSE ch",
+        "ch' = Send(ch, Other(p), Req(pcid[p]))"
+      ]
+    ],
+    "expect": "RequestBeforeAnswer",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "rearm does not clear the spent epoch",
+    "replace": [
+      [
+        "spent' = [spent EXCEPT ![p] = IF rearm THEN 0 ELSE sepoch[p]]",
+        "spent' = [spent EXCEPT ![p] = sepoch[p]]"
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "replacement drops the opening request",
+    "replace": [
+      [
+        "           /\\ EndSess(p, FALSE, m)\n      [] m.t = \"req\" ->",
+        "           /\\ EndSess(p, FALSE, NoMsg)\n      [] m.t = \"req\" ->"
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "orphaned session never ends",
+    "replace": [
+      [
+        "        /\\ WF_vars(OrphanEnd(p))\n",
+        ""
+      ]
+    ],
+    "expect": "OrphanEnds",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "link publication not fair",
+    "replace": [
+      [
+        "        /\\ WF_vars(Link(p))\n",
+        ""
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "retry pause never ends",
+    "replace": [
+      [
+        "        /\\ WF_vars(PauseEnd(p))\n",
+        ""
+      ]
+    ],
+    "expect": "BothDialingLink",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "published link without a remote description",
+    "replace": [
+      [
+        "    /\\ st[p] = \"neg\" /\\ Paired\n",
+        "    /\\ st[p] = \"neg\"\n"
+      ]
+    ],
+    "expect": "LinkedHasRemote",
+    "config": "SessionNegotiation.cfg"
+  },
+  {
+    "name": "presence change drops a held offer request",
+    "replace": [
+      [
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)",
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p] ELSE NoMsg)"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation-rejoin.cfg"
+  },
+  {
+    "name": "presence change drops the unread opening signal",
+    "replace": [
+      [
+        "EndSess(p, FALSE, IF pend[p] # NoMsg THEN pend[p]\n                         ELSE IF rem[p] = 0 THEN held[p] ELSE NoMsg)",
+        "EndSess(p, FALSE, IF rem[p] = 0 THEN held[p] ELSE NoMsg)"
+      ]
+    ],
+    "expect": "DialerLinks",
+    "config": "SessionNegotiation-rejoin.cfg"
+  }
+]

@@ -244,17 +244,21 @@ func newPluginState(c *Controller, le *logrus.Entry, pluginID, instanceKey, mani
 
 // execute executes the routine.
 func (t *pluginInstance) execute(ctx context.Context) error {
-	// Wait for the start signal and ensure the manifest store exists.
+	// Wait for the start signal.
 	if _, err := t.start.WaitValue(ctx, nil); err != nil {
 		return err
 	}
+
+	// Report a setup failure on the plugin status; the binding retries it.
 	if err := t.c.ensureManifestStore(ctx); err != nil {
+		t.c.recordPluginStatusError(t.pluginID, t.instanceKey, "manifest store", err)
 		return err
 	}
 
 	// Arm the startup wait budget for this execution.
 	startupWaitBudget, err := t.c.conf.BuildStartupWaitBudget()
 	if err != nil {
+		t.c.recordPluginStatusError(t.pluginID, t.instanceKey, "startup wait budget", err)
 		return err
 	}
 	t.armStartupWaitBudget(startupWaitBudget)
@@ -331,6 +335,7 @@ func (t *pluginInstance) execute(ctx context.Context) error {
 			defer ctrl.Close()
 			release, err := t.c.bus.AddController(ctx, ctrl, nil)
 			if err != nil {
+				t.c.recordPluginStatusError(t.pluginID, t.instanceKey, "plugin files", err)
 				return err
 			}
 			defer release()

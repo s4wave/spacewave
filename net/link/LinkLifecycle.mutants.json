@@ -1,0 +1,101 @@
+[
+  {
+    "name": "an exited accept loop leaves its entry registered",
+    "replace": [
+      [
+        "PumpExit == /\\ mounted /\\ phys = \"closed\" /\\ ~lossPending",
+        "PumpExit == /\\ FALSE"
+      ]
+    ],
+    "expect": "HeldPeersLink",
+    "config": "LinkLifecycle-noholdopen.cfg"
+  },
+  {
+    "name": "hold-open keeps its reference after the hold ended",
+    "replace": [
+      [
+        "/\\ IF holding /\\ inst # \"none\"",
+        "/\\ IF inst # \"none\""
+      ]
+    ],
+    "expect": "RigidOnlyWhileHolding",
+    "config": "LinkLifecycle.cfg"
+  },
+  {
+    "name": "removing the last value keeps the hold-open reference",
+    "replace": [
+      [
+        "/\\ holding' = FALSE\n         /\\ rigid' = IF rigid = \"held\" THEN \"dropping\" ELSE rigid",
+        "/\\ holding' = FALSE\n         /\\ rigid' = rigid"
+      ]
+    ],
+    "expect": "RigidOnlyWhileHolding",
+    "config": "LinkLifecycle.cfg"
+  },
+  {
+    "name": "the dispose callback leaves the mounted link open",
+    "replace": [
+      [
+        "IF session /\\ phys = \"open\"",
+        "IF FALSE"
+      ]
+    ],
+    "expect": "UnheldLinkCloses",
+    "config": "LinkLifecycle-noholdopen.cfg"
+  },
+  {
+    "name": "a new reference does not revive a dying instance",
+    "replace": [
+      [
+        "/\\ holders' = 1 /\\ acquires' = acquires + 1 /\\ inst' = \"live\"",
+        "/\\ holders' = 1 /\\ acquires' = acquires + 1 /\\ inst' = IF inst = \"dying\" THEN \"dying\" ELSE \"live\""
+      ]
+    ],
+    "expect": "HeldIsLive",
+    "config": "LinkLifecycle-noholdopen.cfg"
+  },
+  {
+    "name": "a release ignores the hold-open reference",
+    "replace": [
+      [
+        "/\\ inst' = IF rigid = \"held\" THEN inst ELSE \"dying\"",
+        "/\\ inst' = \"dying\""
+      ]
+    ],
+    "expect": "RigidKeepsLive",
+    "config": "LinkLifecycle.cfg"
+  },
+  {
+    "name": "a flush does not restart the dialer",
+    "replace": [
+      [
+        "/\\ phys' = IF phys = \"dialing\" THEN phys ELSE \"none\"",
+        "/\\ phys' = phys"
+      ]
+    ],
+    "expect": "HeldPeersLink",
+    "config": "LinkLifecycle-noholdopen.cfg"
+  },
+  {
+    "name": "the unref dispose timer never fires",
+    "replace": [
+      [
+        "/\\ WF_vars(Expire)",
+        ""
+      ]
+    ],
+    "expect": "UnheldLinkCloses",
+    "config": "LinkLifecycle-noholdopen.cfg"
+  },
+  {
+    "name": "a released hold-open reference leaves the instance live",
+    "replace": [
+      [
+        "/\\ inst' = IF inst = \"live\" /\\ holders = 0 THEN \"dying\" ELSE inst",
+        "/\\ inst' = inst"
+      ]
+    ],
+    "expect": "LiveIsReferenced",
+    "config": "LinkLifecycle.cfg"
+  }
+]

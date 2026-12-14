@@ -223,8 +223,8 @@ func (s *sessionTracker) opensSession(sig *WebRtcSignal) bool {
 // instead of redialing a peer that does not want the link. A session the local
 // peer ends, whose PeerConnection fails, or whose link lost its path leaves the
 // epoch for the next dial.
-// A session that could not be constructed leaves the epoch for a dial after a
-// pause.
+// A session that could not be constructed leaves the epoch, and the remote
+// request that opened it, for a retry after a pause.
 func (s *sessionTracker) execute(ctx context.Context) error {
 	// Log the tracker lifetime.
 	s.le.Debug("session tracker starting")
@@ -285,9 +285,10 @@ func (s *sessionTracker) execute(ctx context.Context) error {
 				spent = presence{}
 			}
 
-			// A session that could not be constructed leaves the epoch to a
-			// retry after a growing pause, so one failed credential fetch
-			// cannot strand the link until the remote peer rejoins.
+			// A session that could not be constructed leaves the epoch, and
+			// any remote signal that opened it, to a retry after a growing
+			// pause, so one failed credential fetch cannot strand the link
+			// until the remote peer rejoins.
 			var construct *constructError
 			switch {
 			case !errors.As(err, &construct):
@@ -1057,8 +1058,10 @@ func (e *constructError) Unwrap() error { return e.err }
 // starting from the remote signal first when set. rearm reports that a later
 // dial may start another session in the same presence epoch: the local peer
 // closed the link, the PeerConnection failed, or the PeerConnection could not
-// be constructed. next is a remote signal that opens the following session,
-// when the remote peer replaced its PeerConnection.
+// be constructed. next is a remote signal that opens the following session:
+// the request of a remote peer that replaced its PeerConnection, or first
+// again when the PeerConnection could not be constructed, so the retry still
+// answers the remote peer that asked for the session.
 func (s *sessionTracker) runSession(
 	ctx context.Context,
 	pres presence,
@@ -1072,10 +1075,12 @@ func (s *sessionTracker) runSession(
 		}
 	}()
 
-	// Construct the PeerConnection and attach the callbacks.
+	// Construct the PeerConnection and attach the callbacks. A remote peer
+	// that asked for this session never saw it, and waits on its own session
+	// for the answer, so the retry opens from the same remote signal.
 	sess, waitCh, err := s.newSession(ctx)
 	if err != nil {
-		return true, nil, &constructError{err: pkgerrors.Wrap(err, phase)}
+		return true, first, &constructError{err: pkgerrors.Wrap(err, phase)}
 	}
 	defer sess.close()
 
@@ -1145,6 +1150,12 @@ func (s *sessionTracker) runSession(
 	var currLinkRwc datachannel.ReadWriteCloser
 	var xmitSession signaling.SignalPeerSession
 
+	// unanswered is the last offer request this offerer session read before
+	// an answer landed. A session that ends on a presence change hands it to
+	// the next session, which still owes the remote peer an offer: the
+	// remote asks only once per negotiation and waits without a timeout.
+	var unanswered *WebRtcSignal
+
 	// lastSentICE is the index of the last ICE candidate sent.
 	var lastSentICE int
 
@@ -1170,7 +1181,7 @@ func (s *sessionTracker) runSession(
 			linked = sess.linked
 		})
 		if !linked && curr != pres {
-			return false, nil, errors.New("remote peer presence changed before the link came up")
+			return false, s.unansweredSignal(sess, rxSignal, unanswered), errors.New("remote peer presence changed before the link came up")
 		}
 
 		// Prioritize receiving an incoming signal first.
@@ -1226,6 +1237,7 @@ func (s *sessionTracker) runSession(
 					s.le.Info("remote peer requested a new session: replacing the peer connection")
 					return false, sig, nil
 				}
+				unanswered = sig
 			case *WebRtcSignal_Sdp:
 				// An offer from a different remote PeerConnection starts a
 				// new session instead of renegotiating the current one.
@@ -1403,6 +1415,24 @@ func (s *sessionTracker) runSession(
 			recheckNext()
 		}
 	}
+}
+
+// unansweredSignal returns the remote signal a session ending on a presence
+// change still owes an answer: the opening signal it never read, or else the
+// offer request it read before any answer landed. The remote peer sends each
+// once per negotiation and waits for it without a timeout, so the next session
+// opens from it.
+func (s *sessionTracker) unansweredSignal(sess *session, unread, unanswered *WebRtcSignal) *WebRtcSignal {
+	// Hand over the opening signal the session never read.
+	if unread != nil {
+		return unread
+	}
+
+	// Hand over the offer request unless an answer landed for it.
+	if sess.pc.RemoteDescription() != nil {
+		return nil
+	}
+	return unanswered
 }
 
 // pendingRemoteCandidate is a remote ICE candidate buffered before its

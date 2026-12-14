@@ -638,7 +638,7 @@ func (c *Controller) mountLink(
 
 		// Build the mounted and established link state.
 		mlnk := newMountedLink(c.le, c.verbose, lnk)
-		session, err := newEstablishedLink(c.le, execCtx, c.bus, lnk, tpt, c.HandleIncomingStream)
+		session, err := newEstablishedLink(c.le, execCtx, c.bus, lnk, tpt, c.HandleIncomingStream, c.removeExitedLink)
 		if err != nil {
 			c.le.WithError(err).Warn("unable to construct established link")
 			go lnk.Close()
@@ -660,9 +660,10 @@ func (c *Controller) mountLink(
 func (c *Controller) removeLink(lnk link.Link) {
 	// Unregister the mounted link.
 	c.bcast.HoldLockMaybeAsync(func(broadcast func(), getWaitCh func() <-chan struct{}) {
-		// Remove the link by UUID on the common loss path.
+		// Remove the link by UUID on the common loss path. A replacement
+		// registered under the same UUID is not the lost link.
 		luuid := lnk.GetUUID()
-		if el, elOk := c.links[luuid]; elOk {
+		if el, elOk := c.links[luuid]; elOk && el.lnk == lnk {
 			delete(c.links, luuid)
 			c.flushEstablishedLink(el, false)
 			broadcast()
@@ -677,6 +678,20 @@ func (c *Controller) removeLink(lnk link.Link) {
 				broadcast()
 				break
 			}
+		}
+	})
+}
+
+// removeExitedLink unregisters a link whose accept loop exited while it is
+// still the registered entry. A link lost before mountLink registered it
+// reports no later loss, so this removes the entry that would otherwise
+// advertise a closed link to the peer forever.
+func (c *Controller) removeExitedLink(session *establishedLink) {
+	c.bcast.HoldLockMaybeAsync(func(broadcast func(), _ func() <-chan struct{}) {
+		el, ok := c.links[session.lnk.GetUUID()]
+		if ok && el.session == session {
+			c.flushEstablishedLink(el, false)
+			broadcast()
 		}
 	})
 }

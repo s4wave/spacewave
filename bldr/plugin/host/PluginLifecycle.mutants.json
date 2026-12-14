@@ -1,0 +1,134 @@
+[
+  {
+    "name": "a setup error ends the binding without a retry",
+    "replace": [
+      [
+        "/\\ reported' = TRUE /\\ binding' = \"retry\"",
+        "/\\ reported' = TRUE /\\ binding' = \"failed\""
+      ]
+    ],
+    "expect": "HeldPluginStarts",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a setup error retries without a status report",
+    "replace": [
+      [
+        "/\\ reported' = TRUE /\\ binding' = \"retry\"",
+        "/\\ reported' = reported /\\ binding' = \"retry\""
+      ]
+    ],
+    "expect": "FailureReported",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a setup error neither retries nor reports",
+    "replace": [
+      [
+        "/\\ reported' = TRUE /\\ binding' = \"retry\"",
+        "/\\ reported' = reported /\\ binding' = \"failed\""
+      ]
+    ],
+    "expect": "HeldPluginStarts",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "admission ignores executionsClosed",
+    "replace": [
+      [
+        "StartOk == /\\ exec = \"starting\" /\\ ~closed",
+        "StartOk == /\\ exec = \"starting\""
+      ]
+    ],
+    "expect": "NoWorkerAfterClose",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "closeExecutions keeps the admitted worker",
+    "replace": [
+      [
+        "/\\ dying' = dying + live /\\ live' = 0",
+        "/\\ dying' = dying /\\ live' = live"
+      ]
+    ],
+    "expect": "NoWorkerAfterClose",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "execBackoff never restarts a crashed or failed start",
+    "replace": [
+      [
+        "BackoffFire == /\\ exec = \"backoff\" /\\ binding = \"serving\"\n               /\\ exec' = \"starting\"",
+        "BackoffFire == /\\ exec = \"backoff\" /\\ binding = \"serving\"\n               /\\ exec' = \"backoff\""
+      ]
+    ],
+    "expect": "HeldPluginStarts",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a startup failure is not reported",
+    "replace": [
+      [
+        "/\\ startFails' = startFails - 1\n             /\\ reported' = TRUE",
+        "/\\ startFails' = startFails - 1\n             /\\ reported' = reported"
+      ]
+    ],
+    "expect": "FailureReported",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a crash is not reported",
+    "replace": [
+      [
+        "/\\ live' = live - 1 /\\ dying' = dying + 1\n         /\\ reported' = TRUE",
+        "/\\ live' = live - 1 /\\ dying' = dying + 1\n         /\\ reported' = reported"
+      ]
+    ],
+    "expect": "FailureReported",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "releasing the last reference keeps a pending retry",
+    "replace": [
+      [
+        "THEN \"stopping\" ELSE \"none\"",
+        "THEN \"stopping\" ELSE binding"
+      ]
+    ],
+    "expect": "UnloadedStops",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a released worker's ExecutePlugin never returns",
+    "replace": [
+      [
+        "/\\ WF_vars(WorkerExit)",
+        ""
+      ]
+    ],
+    "expect": "UnloadedStops",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a stopping binding never runs its defers",
+    "replace": [
+      [
+        "/\\ WF_vars(BackoffFire) /\\ WF_vars(Stop)",
+        "/\\ WF_vars(BackoffFire)"
+      ]
+    ],
+    "expect": "UnloadedStops",
+    "config": "PluginLifecycle.cfg"
+  },
+  {
+    "name": "a crash leaves the worker counted as admitted",
+    "replace": [
+      [
+        "/\\ live' = live - 1 /\\ dying' = dying + 1",
+        "/\\ live' = live /\\ dying' = dying"
+      ]
+    ],
+    "expect": "SingleWorker",
+    "config": "PluginLifecycle.cfg"
+  }
+]

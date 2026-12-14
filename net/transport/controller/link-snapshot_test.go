@@ -131,6 +131,105 @@ func TestLinkLossKeepsSiblingPeerLinks(t *testing.T) {
 	}
 }
 
+// TestLinkLostBeforeMountUnregisters checks that a link whose loss is
+// reported before its mount registers it leaves no stale entry. The loss
+// found nothing to remove, so the registered closed link advertised the peer
+// as linked forever and no dialer restarted.
+func TestLinkLostBeforeMountUnregisters(t *testing.T) {
+	// Start a transport controller with an active execution context.
+	c, h := newTestController(t)
+	localPeer, remotePeer := c.peerID, peer.ID("remote-peer")
+
+	// Report the link lost before the transport reports it established.
+	lnk := newTestLink(localPeer, remotePeer)
+	if err := lnk.Close(); err != nil {
+		t.Fatal(err.Error())
+	}
+	h.HandleLinkLost(lnk)
+	h.HandleLinkEstablished(lnk)
+
+	// The closed link must leave the peer unlinked.
+	deadline := time.After(5 * time.Second)
+	for {
+		linked, waitCh := c.GetLinkedPeerIDsSnapshotWithWait([]peer.ID{remotePeer})
+		if _, ok := linked[remotePeer]; !ok {
+			return
+		}
+		select {
+		case <-waitCh:
+		case <-deadline:
+			t.Fatal("closed link stayed registered after its loss")
+		}
+	}
+}
+
+// TestReplacedLinkLossKeepsReplacement checks that the loss of a link that
+// a same-UUID link replaced leaves the replacement registered and open.
+func TestReplacedLinkLossKeepsReplacement(t *testing.T) {
+	// Start a transport controller with an active execution context.
+	c, h := newTestController(t)
+	localPeer, remotePeer := c.peerID, peer.ID("remote-peer")
+
+	// Mount a link, then replace it with another link of the same UUID.
+	first := newTestLink(localPeer, remotePeer)
+	second := newTestLink(localPeer, remotePeer)
+	h.HandleLinkEstablished(first)
+	h.HandleLinkEstablished(second)
+
+	// Report the replaced link lost and give a wrongful removal time to land.
+	h.HandleLinkLost(first)
+	select {
+	case <-second.closed:
+		t.Fatal("losing the replaced link closed its replacement")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// The peer stays linked through the replacement.
+	linked, _ := c.GetLinkedPeerIDsSnapshotWithWait([]peer.ID{remotePeer})
+	if _, ok := linked[remotePeer]; !ok {
+		t.Fatal("expected remote peer to stay linked")
+	}
+}
+
+// newTestController starts a transport controller with an active execution
+// context and its transport handler.
+func newTestController(t *testing.T) (*Controller, *transportHandler) {
+	// Start a controller bus for the transport controller.
+	t.Helper()
+	ctx := t.Context()
+	le := logrus.NewEntry(logrus.New())
+	b, _, err := cbc.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Bind the controller to a test transport and execution context.
+	localPeer := peer.ID("local-peer")
+	tpt := &testTransport{peerID: localPeer}
+	c := NewController(
+		le,
+		b,
+		controller.NewInfo("test", controller.MustParseVersion("0.0.0"), "test"),
+		localPeer,
+		false,
+		nil,
+	)
+	execCtx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Publish the execution state to link registration.
+		c.execCtx = execCtx
+		c.peerID = localPeer
+		c.tpt = tpt
+		broadcast()
+	})
+
+	// Supply the transport to the link callbacks.
+	h := c.buildTransportHandler(ctx)
+	h.setTransport(tpt)
+	return c, h
+}
+
 func assertClosed(t *testing.T, ch <-chan struct{}) {
 	t.Helper()
 	select {
