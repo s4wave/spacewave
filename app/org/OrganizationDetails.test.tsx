@@ -196,6 +196,151 @@ describe('OrganizationDetails', () => {
       })
     })
 
+    it('leads a failed repair with what did not happen', async () => {
+      const repairSharedObject = vi.fn(async () => {
+        throw new Error('rpc stream closed')
+      })
+      mockSession.value = { spacewave: { repairSharedObject } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgName="Fallback Org"
+          orgState={null}
+          degraded={true}
+          isOwner={true}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Repair' }))
+
+      const notice = await screen.findByTestId('org-recovery-error')
+      expect(notice.getAttribute('role')).toBe('alert')
+      expect(notice.textContent).toContain("Couldn't repair: rpc stream closed")
+    })
+
+    it('asks to unlock the account when repair needs credentials', async () => {
+      const repairSharedObject = vi.fn(async () => ({
+        credentialRequired: true,
+      }))
+      mockSession.value = { spacewave: { repairSharedObject } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgName="Fallback Org"
+          orgState={null}
+          degraded={true}
+          isOwner={true}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Repair' }))
+
+      expect(
+        (await screen.findByTestId('org-recovery-error')).textContent,
+      ).toContain('Repair needs your account unlocked.')
+    })
+
+    it('confirms a sent invite and explains a failed one', async () => {
+      const createOrganizationTargetedInvitationByUsername = vi
+        .fn<() => Promise<void>>()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('user not found'))
+      mockSession.value = {
+        spacewave: { createOrganizationTargetedInvitationByUsername },
+      }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner')}
+          isOwner={true}
+        />,
+      )
+
+      fireEvent.change(screen.getByLabelText('Spacewave username'), {
+        target: { value: 'casey' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+      expect(
+        (await screen.findByTestId('org-invite-sent')).textContent,
+      ).toContain('Invite sent to casey.')
+
+      fireEvent.change(screen.getByLabelText('Spacewave username'), {
+        target: { value: 'nobody' },
+      })
+      expect(screen.queryByTestId('org-invite-sent')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
+      const notice = await screen.findByTestId('org-invite-error')
+      expect(notice.getAttribute('role')).toBe('alert')
+      expect(notice.textContent).toContain(
+        "Couldn't invite nobody: user not found",
+      )
+    })
+
+    it('explains a failed member removal under the member', async () => {
+      const removeOrgMember = vi.fn(async () => {
+        throw new Error('permission denied')
+      })
+      mockSession.value = { spacewave: { removeOrgMember } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner')}
+          isOwner={true}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+
+      expect(
+        (await screen.findByTestId('org-member-remove-error')).textContent,
+      ).toContain("Couldn't remove member-user: permission denied")
+      expect(removeOrgMember).toHaveBeenCalledWith('org-1', 'acct-member')
+    })
+
+    it('counts invite link uses in words', () => {
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner', {
+            invites: [
+              { id: 'i1', token: 'code-one', uses: 0 },
+              { id: 'i2', token: 'code-two', uses: 2, maxUses: 5 },
+            ],
+          })}
+          isOwner={true}
+        />,
+      )
+
+      expect(screen.getByText('Not used yet')).toBeDefined()
+      expect(screen.getByText('Used 2 of 5 times')).toBeDefined()
+    })
+
+    it('keeps a failed rename open with the reason', async () => {
+      const updateOrganization = vi.fn(async () => {
+        throw new Error('name taken')
+      })
+      mockSession.value = { spacewave: { updateOrganization } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:owner')}
+          isOwner={true}
+        />,
+      )
+      selectLens('Settings')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+      fireEvent.change(screen.getByLabelText('Display name'), {
+        target: { value: 'New Org' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+      expect(
+        (await screen.findByTestId('org-rename-error')).textContent,
+      ).toContain("Couldn't rename this organization: name taken")
+      expect(screen.getByLabelText('Display name')).toBeDefined()
+    })
+
     it('does not show Leave button for owners', () => {
       render(
         <OrganizationDetails
@@ -220,7 +365,7 @@ describe('OrganizationDetails', () => {
       )
       selectLens('Settings')
       expect(
-        screen.getByText('Remove or transfer its 2 spaces first.'),
+        screen.getByText('Remove or move its 2 spaces first.'),
       ).toBeDefined()
       expect(
         screen
@@ -264,9 +409,8 @@ describe('OrganizationDetails', () => {
         'Settings',
       ])
       expect(heading('Health')).not.toBeNull()
-      expect(
-        screen.getByText('Organization root shared object unavailable'),
-      ).toBeDefined()
+      expect(screen.getByText("Organization data didn't load")).toBeDefined()
+      expect(screen.queryByText(/shared object|Alpha|reseed/)).toBeNull()
     })
 
     it('renders degraded recovery controls even when org state is unavailable', () => {
@@ -284,13 +428,11 @@ describe('OrganizationDetails', () => {
       expect(lensNames()).toEqual(['Recovery', 'Settings'])
       expect(screen.getByText('Fallback Org')).toBeDefined()
       expect(screen.getByRole('button', { name: 'Repair' })).toBeDefined()
-      expect(
-        screen.getByRole('button', { name: 'Reinitialize…' }),
-      ).toBeDefined()
+      expect(screen.getByRole('button', { name: 'Reset…' })).toBeDefined()
       expect(screen.getByText('org-1')).toBeDefined()
     })
 
-    it('confirms before reinitializing the org root', async () => {
+    it('confirms before resetting the org data', async () => {
       const reinitializeSharedObject = vi.fn(async () => {})
       mockSession.value = { spacewave: { reinitializeSharedObject } }
       render(
@@ -303,9 +445,10 @@ describe('OrganizationDetails', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Reinitialize…' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reset…' }))
       expect(reinitializeSharedObject).not.toHaveBeenCalled()
-      fireEvent.click(screen.getByRole('button', { name: 'Reinitialize' }))
+      expect(screen.getByText("Reset this organization's data?")).toBeDefined()
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
       await waitFor(() => {
         expect(reinitializeSharedObject).toHaveBeenCalledWith('org-1')
       })
@@ -331,6 +474,27 @@ describe('OrganizationDetails', () => {
       expect(heading('Details')).not.toBeNull()
       expect(heading('General')).toBeNull()
       expect(heading('Delete')).toBeNull()
+    })
+
+    it('explains a failed leave under the Leave row', async () => {
+      const leaveOrganization = vi.fn(async () => {
+        throw new Error('last owner')
+      })
+      mockSession.value = { spacewave: { leaveOrganization } }
+      render(
+        <OrganizationDetails
+          orgId="org-1"
+          orgState={makeOrgState('org:member')}
+          isOwner={false}
+        />,
+      )
+      selectLens('Settings')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+
+      expect(
+        (await screen.findByTestId('org-leave-error')).textContent,
+      ).toContain("Couldn't leave this organization: last owner")
     })
 
     it('shows Leave button for non-owners', () => {
@@ -360,13 +524,11 @@ describe('OrganizationDetails', () => {
         screen.getByRole('button', { name: 'Repair' }).hasAttribute('disabled'),
       ).toBe(true)
       expect(
-        screen
-          .getByRole('button', { name: 'Reinitialize…' })
-          .hasAttribute('disabled'),
+        screen.getByRole('button', { name: 'Reset…' }).hasAttribute('disabled'),
       ).toBe(true)
       expect(
         screen.getByText(
-          'Only organization owners can repair or reinitialize this shared object.',
+          'Only an owner of this organization can repair or reset its data.',
         ),
       ).toBeDefined()
     })
@@ -381,7 +543,7 @@ describe('OrganizationDetails', () => {
       )
 
       expect(screen.getByTestId('org-members-empty').textContent).toBe(
-        'No members yet',
+        'No members yet.',
       )
     })
   })

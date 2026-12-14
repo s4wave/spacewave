@@ -118,7 +118,7 @@ describe('OrganizationDashboard', () => {
   it('opens the new-space action through the org route', () => {
     render(<OrganizationDashboard />)
 
-    fireEvent.click(screen.getByText('+ New Space'))
+    fireEvent.click(screen.getByText('+ New space'))
 
     expect(mockNavigateSession).toHaveBeenCalledWith({
       path: 'org/org-1/new/drive',
@@ -146,12 +146,12 @@ describe('OrganizationDashboard', () => {
 
     render(<OrganizationDashboard />)
 
-    expect(screen.getByText('Organization root unavailable.')).toBeDefined()
-    expect(
-      screen.getByText(
-        'Spaces stay available from the session inventory while you review remediation options.',
-      ),
-    ).toBeDefined()
+    const notice = screen.getByTestId('org-degraded')
+    expect(notice.getAttribute('role')).toBe('alert')
+    expect(notice.textContent).toContain(
+      "This organization's data didn't load. Its spaces still open below while you repair it.",
+    )
+    expect(notice.textContent).not.toMatch(/root|inventory|remediation/)
     expect(screen.getByText('Roadmap')).toBeDefined()
   })
 
@@ -184,9 +184,50 @@ describe('OrganizationDashboard', () => {
 
     render(<OrganizationDashboard />)
 
-    fireEvent.click(screen.getByText('Fix issue'))
+    fireEvent.click(screen.getByRole('button', { name: 'Open recovery' }))
 
     expect(mockSetOpenSection).toHaveBeenCalledWith('recovery')
     expect(mockSetOpenMenu).toHaveBeenCalledWith('organization')
+  })
+
+  it('offers owners Set up billing when no billing account is assigned', () => {
+    mockUseOrgContainerState.mockReturnValue({
+      orgId: 'org-1',
+      orgName: 'Studio',
+      degraded: false,
+      isOwner: true,
+      billingAccountId: '',
+      spaces: [],
+      orgState: { organization: { displayName: 'Studio' }, spaces: [] },
+    })
+
+    render(<OrganizationDashboard />)
+
+    const notice = screen.getByTestId('org-missing-billing')
+    expect(notice.getAttribute('data-tone')).toBe('warning')
+    expect(notice.textContent).toContain(
+      'This organization has no billing account, so no one can create spaces in it yet.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Set up billing' }))
+    expect(mockNavigateSession).toHaveBeenCalledWith({ path: 'billing' })
+  })
+
+  it('asks members to have an owner set up billing', () => {
+    mockUseOrgContainerState.mockReturnValue({
+      orgId: 'org-1',
+      orgName: 'Studio',
+      degraded: false,
+      isOwner: false,
+      billingAccountId: '',
+      spaces: [],
+      orgState: { organization: { displayName: 'Studio' }, spaces: [] },
+    })
+
+    render(<OrganizationDashboard />)
+
+    expect(screen.getByTestId('org-missing-billing').textContent).toContain(
+      'Ask an owner to set up billing.',
+    )
+    expect(screen.queryByRole('button', { name: 'Set up billing' })).toBeNull()
   })
 })

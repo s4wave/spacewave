@@ -20,6 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@s4wave/web/ui/dialog.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+
+import { deleteBlockedReason, orgFailure } from './org-copy.js'
 
 export interface OrgActionsSectionProps {
   orgId: string
@@ -43,11 +46,7 @@ export function OrgActionsSection({
       <SettingsCard>
         <SettingsRow
           title="Delete organization"
-          description={
-            blocked
-              ? `Remove or transfer its ${spaceCount} space${spaceCount !== 1 ? 's' : ''} first.`
-              : 'This cannot be undone.'
-          }
+          description={deleteBlockedReason(spaceCount)}
           action={
             <DashboardButton
               variant="destructive"
@@ -120,7 +119,8 @@ function DeleteOrgDialog({
       await session.spacewave.deleteOrganization(orgId)
       navigateSession({ path: '' })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete')
+      setError(orgFailure("Couldn't delete this organization", err))
+    } finally {
       setDeleting(false)
     }
   }, [session, orgId, confirmed, deleting, navigateSession])
@@ -129,15 +129,16 @@ function DeleteOrgDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete Organization</DialogTitle>
-          <DialogDescription>
-            This will permanently delete the organization and cannot be undone.
+          <DialogTitle>Delete this organization?</DialogTitle>
+          <DialogDescription className="break-words">
+            This permanently deletes {displayName} and removes everyone from it.
+            It can&apos;t be undone.
           </DialogDescription>
         </DialogHeader>
         <div>
           <label
             htmlFor={confirmInputId}
-            className="text-foreground-alt mb-1.5 block text-xs select-none"
+            className="text-foreground-alt mb-1.5 block text-xs break-words select-none"
           >
             Type{' '}
             <span className="text-foreground font-medium">{displayName}</span>{' '}
@@ -162,7 +163,11 @@ function DeleteOrgDialog({
             }}
           />
         </div>
-        {error && <p className="text-destructive text-xs">{error}</p>}
+        {error && (
+          <ViewerNotice testId="org-delete-error" role="alert" tone="alert">
+            {error}
+          </ViewerNotice>
+        )}
         <DialogFooter>
           <button
             type="button"
@@ -182,7 +187,7 @@ function DeleteOrgDialog({
               'disabled:cursor-not-allowed disabled:opacity-50',
             )}
           >
-            {deleting ? 'Deleting…' : 'Delete Organization'}
+            {deleting ? 'Deleting…' : 'Delete organization'}
           </button>
         </DialogFooter>
       </DialogContent>

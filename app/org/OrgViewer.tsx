@@ -7,12 +7,16 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { useCallback } from 'react'
+import { LuUsers } from 'react-icons/lu'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 
 import { OrgHandle } from '@s4wave/sdk/org/org.js'
 import type { OrgState } from '@s4wave/sdk/org/org.pb.js'
 import { OrgStateTypeID } from '@s4wave/sdk/org/org_typeid.pb.js'
 
-// OrgViewer displays organization state from the typed resource.
+// OrgViewer displays organization state from the typed resource: its name,
+// which wraps rather than passing the pane edge, over a Members heading with
+// the member count and each member's account and role.
 export function OrgViewer({
   objectInfo,
   worldState,
@@ -46,17 +50,42 @@ export function OrgViewer({
           <ViewerStatus {...status} />
         </div>
       ) : (
-        <div className="viewer-inset flex-1">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {state && (
-            <div className="space-y-2">
-              <div className="text-foreground text-lg font-semibold">
-                {state.displayName || 'Untitled Organization'}
-              </div>
-              <div className="text-muted-foreground text-sm">
-                {state.members?.length ?? 0} member
-                {(state.members?.length ?? 0) !== 1 ? 's' : ''}
-              </div>
-            </div>
+            <>
+              <h2 className="viewer-inset text-foreground text-lg font-semibold break-words">
+                {state.displayName || 'Untitled organization'}
+              </h2>
+              <ViewerSectionHeading
+                icon={<LuUsers />}
+                count={state.members?.length ?? 0}
+              >
+                Members
+              </ViewerSectionHeading>
+              {state.members?.length ? (
+                <ul className="viewer-inset-x pb-2">
+                  {state.members.map((member) => (
+                    <li
+                      key={member.accountId}
+                      className="flex min-w-0 flex-wrap items-baseline gap-x-2 py-1 text-xs"
+                    >
+                      <span className="text-foreground min-w-0 font-mono break-all">
+                        {member.accountId || 'Unknown member'}
+                      </span>
+                      {member.displayRole && (
+                        <span className="text-foreground-alt/70">
+                          {member.displayRole}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="viewer-inset-x text-foreground-alt py-1 text-xs">
+                  No members yet.
+                </p>
+              )}
+            </>
           )}
         </div>
       )}

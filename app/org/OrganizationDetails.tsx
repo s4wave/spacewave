@@ -18,11 +18,6 @@ import {
 
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 
-import {
-  SharedObjectHealthCommonReason,
-  SharedObjectHealthStatus,
-  type SharedObjectHealth,
-} from '@s4wave/core/sobject/sobject.pb.js'
 import type {
   OrganizationRootStateInfo,
   OrgInviteInfo,
@@ -65,6 +60,15 @@ import { OrgMemberList } from './OrgMemberList.js'
 import { OrgInviteSection } from './OrgInviteSection.js'
 import { OrgActionsSection } from './OrgActionsSection.js'
 import { OrgBillingSection } from './OrgBillingSection.js'
+import { OrgCardNotice } from './OrgCardNotice.js'
+import {
+  countLabel,
+  orgFailure,
+  orgRecoverySummary,
+  ownerOnlyRecovery,
+  repairNeedsUnlock,
+  type OrgRecoverySummary,
+} from './org-copy.js'
 
 export interface OrganizationDetailsProps {
   orgId: string
@@ -94,74 +98,6 @@ function orgIdentity(
   }
 }
 
-function getRecoverySummary(health?: SharedObjectHealth | null): {
-  tone: 'loading' | 'degraded' | 'closed'
-  title: string
-  description: string
-  hint: string
-} {
-  if (!health) {
-    return {
-      tone: 'closed',
-      title: 'Organization root shared object unavailable',
-      description:
-        'The organization dashboard is running in degraded mode because the org root shared object could not load.',
-      hint: 'Repair retries the normal recovery path. Reinitialize is destructive and rewrites the same shared object id in place.',
-    }
-  }
-
-  if (health.status === SharedObjectHealthStatus.LOADING) {
-    return {
-      tone: 'loading',
-      title: 'Checking organization root shared object',
-      description:
-        'Alpha is still verifying and mounting the organization root shared object.',
-      hint: '',
-    }
-  }
-
-  if (
-    health.commonReason ===
-    SharedObjectHealthCommonReason.INITIAL_STATE_REJECTED
-  ) {
-    return {
-      tone: 'closed',
-      title: 'Organization root initial state rejected',
-      description:
-        'The organization root failed verification, so Alpha kept the dashboard available in degraded mode instead of looping.',
-      hint: 'Repair retries owner-side recovery on the current shared object id. Reinitialize discards the broken state and reseeds the same id in place.',
-    }
-  }
-
-  if (health.commonReason === SharedObjectHealthCommonReason.BLOCK_NOT_FOUND) {
-    return {
-      tone: 'closed',
-      title: 'Organization root data missing',
-      description:
-        'A required block for the organization root shared object could not be found.',
-      hint: 'Retry if replication may still be catching up. Otherwise repair or reinitialize the organization root.',
-    }
-  }
-
-  if (health.status === SharedObjectHealthStatus.DEGRADED) {
-    return {
-      tone: 'degraded',
-      title: 'Organization root degraded',
-      description:
-        'The organization root is partially available, but Alpha detected a recoverable problem.',
-      hint: 'Use repair first when you want Alpha to retry the normal recovery path without discarding the current state.',
-    }
-  }
-
-  return {
-    tone: 'closed',
-    title: 'Organization root shared object unavailable',
-    description:
-      'Alpha could not mount the organization root shared object, so the dashboard stays available in degraded mode.',
-    hint: 'Repair retries the normal owner recovery path. Reinitialize is destructive and rewrites the same shared object id in place.',
-  }
-}
-
 function getRecoveryPermission(
   permission: SharedObjectMutationPermission | null | undefined,
   isOwner: boolean,
@@ -172,9 +108,7 @@ function getRecoveryPermission(
   return {
     canRepair: isOwner,
     canReinitialize: isOwner,
-    disabledReason: isOwner
-      ? ''
-      : 'Only organization owners can repair or reinitialize this shared object.',
+    disabledReason: isOwner ? '' : ownerOnlyRecovery,
   }
 }
 
@@ -214,10 +148,8 @@ const recoveryToneClasses = {
   },
 } as const
 
-type RecoverySummary = ReturnType<typeof getRecoverySummary>
-
 /** RecoveryToneIcon renders the icon for a recovery tone. */
-function RecoveryToneIcon({ tone }: { tone: RecoverySummary['tone'] }) {
+function RecoveryToneIcon({ tone }: { tone: OrgRecoverySummary['tone'] }) {
   if (tone === 'loading') return <Spinner variant="foreground" />
   if (tone === 'degraded') {
     return <LuTriangleAlert aria-hidden className="text-warning size-4" />
@@ -225,13 +157,13 @@ function RecoveryToneIcon({ tone }: { tone: RecoverySummary['tone'] }) {
   return <LuShieldAlert aria-hidden className="text-destructive size-4" />
 }
 
-/** RecoverySummaryCard renders the health of the org root object, tinted by
- * how far it is from loading. */
+/** RecoverySummaryCard says how the organization's shared data is doing,
+ * tinted by how far it is from loading, with the error's own words last. */
 function RecoverySummaryCard({
   summary,
   healthError,
 }: {
-  summary: RecoverySummary
+  summary: OrgRecoverySummary
   healthError?: string
 }) {
   const classes = recoveryToneClasses[summary.tone]
@@ -247,14 +179,17 @@ function RecoverySummaryCard({
           <RecoveryToneIcon tone={summary.tone} />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-foreground text-xs font-medium">
+          <h3 className="text-foreground text-xs font-medium break-words">
             {summary.title}
           </h3>
-          <p className="text-foreground-alt mt-1 max-w-prose text-xs leading-relaxed">
+          <p className="text-foreground-alt mt-1 max-w-prose text-xs leading-relaxed break-words">
             {summary.description}
           </p>
           {healthError && (
-            <p className="text-foreground-alt mt-2 font-mono text-xs break-words whitespace-pre-wrap">
+            <p className="text-foreground-alt/70 mt-2 max-w-prose text-xs leading-relaxed break-words whitespace-pre-wrap">
+              <span className="text-foreground-alt select-none">
+                What went wrong:{' '}
+              </span>
               {healthError}
             </p>
           )}
@@ -264,7 +199,8 @@ function RecoverySummaryCard({
   )
 }
 
-/** useRecoveryAction runs repair or reinitialize on the org root object. */
+/** useRecoveryAction runs repair or reset on the organization's shared data,
+ * keeping the failure in plain words. */
 function useRecoveryAction(session: Session | null, sharedObjectId: string) {
   const [pending, setPending] = useState<'repair' | 'reinitialize' | null>(null)
   const [error, setError] = useState('')
@@ -279,13 +215,18 @@ function useRecoveryAction(session: Session | null, sharedObjectId: string) {
           const resp =
             await session.spacewave.repairSharedObject(sharedObjectId)
           if (resp.credentialRequired) {
-            setError('Shared object recovery requires entity credentials')
+            setError(repairNeedsUnlock)
           }
         } else {
           await session.spacewave.reinitializeSharedObject(sharedObjectId)
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Action failed')
+        setError(
+          orgFailure(
+            kind === 'repair' ? "Couldn't repair" : "Couldn't reset",
+            err,
+          ),
+        )
       } finally {
         setPending(null)
       }
@@ -296,8 +237,8 @@ function useRecoveryAction(session: Session | null, sharedObjectId: string) {
   return { pending, error, run }
 }
 
-/** ReinitializeConfirm asks the owner to confirm the destructive
- * reinitialize, as the last row of the Repair card. */
+/** ReinitializeConfirm asks the owner to confirm the destructive reset, as
+ * the last row of the Repair card. */
 function ReinitializeConfirm({
   onCancel,
   onConfirm,
@@ -308,11 +249,11 @@ function ReinitializeConfirm({
   return (
     <div role="alert" className="bg-destructive/5 px-3.5 py-3">
       <h3 className="text-destructive text-xs font-medium">
-        Reinitialize the organization root?
+        Reset this organization&apos;s data?
       </h3>
-      <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
-        This discards its current state and reseeds the same shared object in
-        place. It cannot be undone.
+      <p className="text-foreground-alt mt-1 max-w-prose text-xs leading-relaxed">
+        This discards its damaged data and starts it fresh. It can&apos;t be
+        undone.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <DashboardButton
@@ -326,16 +267,17 @@ function ReinitializeConfirm({
           onClick={onConfirm}
           variant="destructive"
         >
-          Reinitialize
+          Reset
         </DashboardButton>
       </div>
     </div>
   )
 }
 
-/** OrgRecoveryLens shows the org root's health, the repair and reinitialize
- * rows, and the shared object ID they act on. A person who cannot repair
- * reads why under the Repair heading. */
+/** OrgRecoveryLens shows the health of the organization's shared data, the
+ * Repair and Reset rows, and the ID of the data they act on. A person who
+ * cannot repair reads why under the Repair heading, and a failed press reads
+ * as a notice under the rows. */
 function OrgRecoveryLens({
   orgId,
   rootState,
@@ -353,7 +295,7 @@ function OrgRecoveryLens({
   )
   const { pending, error, run } = useRecoveryAction(session, sharedObjectId)
   const [confirming, setConfirming] = useState(false)
-  const summary = getRecoverySummary(rootState?.health)
+  const summary = orgRecoverySummary(rootState?.health)
   const blockedReason =
     !permission.canRepair || !permission.canReinitialize
       ? permission.disabledReason || undefined
@@ -372,11 +314,10 @@ function OrgRecoveryLens({
         title="Repair"
         description={blockedReason ?? (summary.hint || undefined)}
       >
-        <SettingsCard>
+        <SettingsCard className="overflow-hidden">
           <SettingsRow
             title="Repair"
-            description={error || 'Retry and keep the current state.'}
-            failed={!!error}
+            description="Try again and keep the current data."
             action={
               <DashboardButton
                 icon={<LuRefreshCw aria-hidden className="size-3.5" />}
@@ -392,8 +333,8 @@ function OrgRecoveryLens({
             }
           />
           <SettingsRow
-            title="Reinitialize"
-            description="Discard the broken state and reseed it."
+            title="Reset"
+            description="Discard it and start fresh."
             action={
               <DashboardButton
                 variant="destructive"
@@ -402,10 +343,13 @@ function OrgRecoveryLens({
                 disabled={!!pending || !permission.canReinitialize}
                 className="w-full justify-center"
               >
-                {pending === 'reinitialize' ? 'Working…' : 'Reinitialize…'}
+                {pending === 'reinitialize' ? 'Resetting…' : 'Reset…'}
               </DashboardButton>
             }
           />
+          {error && (
+            <OrgCardNotice testId="org-recovery-error">{error}</OrgCardNotice>
+          )}
           {confirming && (
             <ReinitializeConfirm
               onCancel={() => setConfirming(false)}
@@ -422,7 +366,7 @@ function OrgRecoveryLens({
         <SettingsCard>
           <div className="px-3.5 py-1.5">
             <FactList>
-              <FactRow label="Object ID" value={sharedObjectId} />
+              <FactRow label="Data ID" value={sharedObjectId} />
             </FactList>
           </div>
         </SettingsCard>
@@ -431,22 +375,26 @@ function OrgRecoveryLens({
   )
 }
 
-/** useUsernameInvite sends an org invite to a Spacewave username. */
+/** useUsernameInvite sends an org invite to a Spacewave username, keeping
+ * who it went to and why a send failed. */
 function useUsernameInvite(session: Session | null, orgId: string) {
   const [username, setUsername] = useState('')
   const [pending, setPending] = useState(false)
-  const [sent, setSent] = useState(false)
+  const [sentTo, setSentTo] = useState('')
+  const [error, setError] = useState('')
 
   const change = useCallback((next: string) => {
     setUsername(next)
-    setSent(false)
+    setSentTo('')
+    setError('')
   }, [])
 
   const submit = useCallback(async () => {
     const target = username.trim()
     if (!session || !target || pending) return
     setPending(true)
-    setSent(false)
+    setSentTo('')
+    setError('')
     try {
       await session.spacewave.createOrganizationTargetedInvitationByUsername(
         target,
@@ -454,13 +402,15 @@ function useUsernameInvite(session: Session | null, orgId: string) {
         'org:member',
       )
       setUsername('')
-      setSent(true)
+      setSentTo(target)
+    } catch (err) {
+      setError(orgFailure(`Couldn't invite ${target}`, err))
     } finally {
       setPending(false)
     }
   }, [session, orgId, username, pending])
 
-  return { username, pending, sent, change, submit }
+  return { username, pending, sent: !!sentTo, sentTo, error, change, submit }
 }
 
 /** usernameInviteLabel returns the invite button label for its state. */
@@ -469,7 +419,9 @@ function usernameInviteLabel(pending: boolean, sent: boolean): string {
   return sent ? 'Sent' : 'Invite'
 }
 
-/** UsernameInviteForm is the card row that invites a Spacewave username. */
+/** UsernameInviteForm is the card row that invites a Spacewave username. In a
+ * narrow pane its press wraps under the field, and the outcome reads as a
+ * notice row below it. */
 function UsernameInviteForm({
   session,
   orgId,
@@ -481,43 +433,53 @@ function UsernameInviteForm({
   const invite = useUsernameInvite(session, orgId)
 
   return (
-    <form
-      className="px-3.5 py-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void invite.submit()
-      }}
-    >
-      <label
-        htmlFor={inputId}
-        className="text-foreground mb-1.5 block text-xs font-medium select-none"
+    <>
+      <form
+        className="px-3.5 py-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void invite.submit()
+        }}
       >
-        Spacewave username
-      </label>
-      <div className="flex gap-3">
-        <input
-          id={inputId}
-          value={invite.username}
-          onChange={(e) => invite.change(e.target.value)}
-          autoComplete="off"
-          className={cn(
-            'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 rounded-md border px-2 py-1 font-mono text-xs transition-colors outline-none',
-            'focus:border-brand/50',
-          )}
-        />
-        <div className="flex w-24 shrink-0 justify-end">
-          <DashboardButton
-            type="submit"
-            variant="primary"
-            icon={<LuUserPlus aria-hidden className="size-3.5" />}
-            disabled={invite.pending || !invite.username.trim() || !session}
-            className="w-full justify-center"
-          >
-            {usernameInviteLabel(invite.pending, invite.sent)}
-          </DashboardButton>
+        <label
+          htmlFor={inputId}
+          className="text-foreground mb-1.5 block text-xs font-medium select-none"
+        >
+          Spacewave username
+        </label>
+        <div className="flex flex-wrap gap-x-3 gap-y-2">
+          <input
+            id={inputId}
+            value={invite.username}
+            onChange={(e) => invite.change(e.target.value)}
+            autoComplete="off"
+            className={cn(
+              'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 basis-40 rounded-md border px-2 py-1 font-mono text-xs transition-colors outline-none',
+              'focus:border-brand/50',
+            )}
+          />
+          <div className="ml-auto flex w-24 shrink-0 justify-end">
+            <DashboardButton
+              type="submit"
+              variant="primary"
+              icon={<LuUserPlus aria-hidden className="size-3.5" />}
+              disabled={invite.pending || !invite.username.trim() || !session}
+              className="w-full justify-center"
+            >
+              {usernameInviteLabel(invite.pending, invite.sent)}
+            </DashboardButton>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+      {invite.error && (
+        <OrgCardNotice testId="org-invite-error">{invite.error}</OrgCardNotice>
+      )}
+      {invite.sentTo && (
+        <OrgCardNotice testId="org-invite-sent" tone="neutral">
+          Invite sent to {invite.sentTo}. They join once they accept it.
+        </OrgCardNotice>
+      )}
+    </>
   )
 }
 
@@ -536,13 +498,14 @@ function OrgMembersLens({
 }) {
   const session = SessionContext.useContext().value
   const [creatingInvite, setCreatingInvite] = useState(false)
+  const [inviteError, setInviteError] = useState('')
 
   const handleRemoveMember = useCallback(
     async (memberId: string) => {
       if (!session) return
       await tolerateNotFound(
         () => session.spacewave.removeOrgMember(orgId, memberId),
-        'Member already removed. Refreshing...',
+        'That member was already removed.',
       )
     },
     [session, orgId],
@@ -551,8 +514,11 @@ function OrgMembersLens({
   const handleCreateInvite = useCallback(async () => {
     if (!session || creatingInvite) return
     setCreatingInvite(true)
+    setInviteError('')
     try {
       await session.spacewave.createOrgInvite({ orgId, type: 'code' })
+    } catch (err) {
+      setInviteError(orgFailure("Couldn't create an invite link", err))
     } finally {
       setCreatingInvite(false)
     }
@@ -563,7 +529,7 @@ function OrgMembersLens({
       if (!session) return
       await tolerateNotFound(
         () => session.spacewave.revokeOrgInvite(orgId, inviteId),
-        'Invite already revoked. Refreshing...',
+        'That invite link was already revoked.',
       )
     },
     [session, orgId],
@@ -573,9 +539,9 @@ function OrgMembersLens({
     <div className="space-y-6">
       <SettingsSection
         title="Members"
-        description={`${members.length} ${members.length === 1 ? 'member' : 'members'}`}
+        description={countLabel(members.length, 'member', 'members')}
       >
-        <SettingsCard>
+        <SettingsCard className="overflow-hidden">
           <OrgMemberList
             members={members}
             isOwner={isOwner}
@@ -586,7 +552,7 @@ function OrgMembersLens({
 
       {isOwner && (
         <SettingsSection title="Invite by username">
-          <SettingsCard>
+          <SettingsCard className="overflow-hidden">
             <UsernameInviteForm session={session} orgId={orgId} />
           </SettingsCard>
         </SettingsSection>
@@ -606,8 +572,13 @@ function OrgMembersLens({
             </DashboardButton>
           }
         >
-          <SettingsCard>
+          <SettingsCard className="overflow-hidden">
             <OrgInviteSection invites={invites} onRevoke={handleRevokeInvite} />
+            {inviteError && (
+              <OrgCardNotice testId="org-invite-link-error">
+                {inviteError}
+              </OrgCardNotice>
+            )}
           </SettingsCard>
         </SettingsSection>
       )}
@@ -620,38 +591,45 @@ function focusInput(node: HTMLInputElement | null) {
   node?.focus()
 }
 
-/** useOrgRename edits and saves the organization display name. */
+/** useOrgRename edits and saves the organization display name, keeping why a
+ * save failed. */
 function useOrgRename(session: Session | null, orgId: string, orgName: string) {
   const [value, setValue] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   const start = useCallback(() => {
     setValue(orgName)
+    setError('')
     setRenaming(true)
   }, [orgName])
 
   const cancel = useCallback(() => {
     setRenaming(false)
     setValue('')
+    setError('')
   }, [])
 
   const save = useCallback(async () => {
     if (!session || saving || value.trim() === orgName) return
     setSaving(true)
+    setError('')
     try {
       await session.spacewave.updateOrganization(orgId, value.trim())
       setRenaming(false)
+    } catch (err) {
+      setError(orgFailure("Couldn't rename this organization", err))
     } finally {
       setSaving(false)
     }
   }, [session, orgId, value, orgName, saving])
 
-  return { value, renaming, saving, setValue, start, cancel, save }
+  return { value, renaming, saving, error, setValue, start, cancel, save }
 }
 
 /** OrgNameRow shows the display name with Rename, and while renaming its
- * input with Save and Cancel. */
+ * input with Save and Cancel, which wrap under the field in a narrow pane. */
 function OrgNameRow({ orgId, orgName }: { orgId: string; orgName: string }) {
   const inputId = useId()
   const session = SessionContext.useContext().value
@@ -676,47 +654,54 @@ function OrgNameRow({ orgId, orgName }: { orgId: string; orgName: string }) {
   }
 
   return (
-    <div className="px-3.5 py-3">
-      <label
-        htmlFor={inputId}
-        className="text-foreground mb-1.5 block text-xs font-medium select-none"
-      >
-        Display name
-      </label>
-      <div className="flex items-center gap-2">
-        <input
-          ref={focusInput}
-          id={inputId}
-          type="text"
-          value={rename.value}
-          onChange={(e) => rename.setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter') void rename.save()
-            if (e.key === 'Escape') rename.cancel()
-          }}
-          className={cn(
-            'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 rounded-md border px-2 py-1 text-xs transition-colors outline-none',
-            'focus:border-brand/50',
-          )}
-        />
-        <DashboardButton
-          icon={<LuX aria-hidden className="size-3.5" />}
-          onClick={rename.cancel}
-          disabled={rename.saving}
+    <>
+      <div className="px-3.5 py-3">
+        <label
+          htmlFor={inputId}
+          className="text-foreground mb-1.5 block text-xs font-medium select-none"
         >
-          Cancel
-        </DashboardButton>
-        <DashboardButton
-          variant="primary"
-          icon={<LuSave aria-hidden className="size-3.5" />}
-          onClick={() => void rename.save()}
-          disabled={rename.saving || rename.value.trim() === orgName}
-        >
-          {rename.saving ? 'Saving…' : 'Save'}
-        </DashboardButton>
+          Display name
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={focusInput}
+            id={inputId}
+            type="text"
+            value={rename.value}
+            onChange={(e) => rename.setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter') void rename.save()
+              if (e.key === 'Escape') rename.cancel()
+            }}
+            className={cn(
+              'border-foreground/20 bg-background/30 text-foreground min-h-7 min-w-0 flex-1 basis-40 rounded-md border px-2 py-1 text-xs transition-colors outline-none',
+              'focus:border-brand/50',
+            )}
+          />
+          <div className="ml-auto flex shrink-0 gap-2">
+            <DashboardButton
+              icon={<LuX aria-hidden className="size-3.5" />}
+              onClick={rename.cancel}
+              disabled={rename.saving}
+            >
+              Cancel
+            </DashboardButton>
+            <DashboardButton
+              variant="primary"
+              icon={<LuSave aria-hidden className="size-3.5" />}
+              onClick={() => void rename.save()}
+              disabled={rename.saving || rename.value.trim() === orgName}
+            >
+              {rename.saving ? 'Saving…' : 'Save'}
+            </DashboardButton>
+          </div>
+        </div>
       </div>
-    </div>
+      {rename.error && (
+        <OrgCardNotice testId="org-rename-error">{rename.error}</OrgCardNotice>
+      )}
+    </>
   )
 }
 
@@ -735,18 +720,17 @@ function LeaveOrgRow({ orgId }: { orgId: string }) {
       await session.spacewave.leaveOrganization(orgId)
       navigateSession({ path: '' })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to leave')
+      setError(orgFailure("Couldn't leave this organization", err))
       setLeaving(false)
     }
   }, [session, leaving, orgId, navigateSession])
 
   return (
     <SettingsSection title="Membership">
-      <SettingsCard>
+      <SettingsCard className="overflow-hidden">
         <SettingsRow
           title="Leave organization"
-          description={error || 'You lose access to its spaces.'}
-          failed={!!error}
+          description="You lose access to its spaces."
           action={
             <DashboardButton
               variant="destructive"
@@ -759,6 +743,9 @@ function LeaveOrgRow({ orgId }: { orgId: string }) {
             </DashboardButton>
           }
         />
+        {error && (
+          <OrgCardNotice testId="org-leave-error">{error}</OrgCardNotice>
+        )}
       </SettingsCard>
     </SettingsSection>
   )
@@ -787,7 +774,7 @@ function OrgSettingsLens({
     <div className="space-y-6">
       {isOwner && spaceCount != null && (
         <SettingsSection title="General">
-          <SettingsCard>
+          <SettingsCard className="overflow-hidden">
             <OrgNameRow orgId={orgId} orgName={orgName} />
           </SettingsCard>
         </SettingsSection>
@@ -831,7 +818,7 @@ function OrgLoading() {
           view={{
             state: 'active',
             title: 'Loading organization',
-            detail: 'Reading the organization state and sharing details.',
+            detail: 'Loading its members, invites and settings.',
           }}
         />
       </div>

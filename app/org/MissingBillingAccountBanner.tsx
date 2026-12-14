@@ -1,54 +1,36 @@
-import { LuArrowRight, LuTriangleAlert } from 'react-icons/lu'
+import { LuArrowRight, LuCreditCard } from 'react-icons/lu'
 
-// MissingBillingAccountBanner prompts when an org has no billing account.
-// Owners get a "Configure billing" CTA that opens the org details billing
-// section so they can pick or detach a managed BA. Non-owners see a
-// read-only message asking them to contact an org admin.
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
+
+import { missingBillingLead } from './org-copy.js'
+
+// MissingBillingAccountBanner is the warning notice atop an organization
+// without a billing account. Owners get Set up billing, which opens the
+// billing page where they pick one of their accounts; members read that an
+// owner has to do it. In a narrow pane the press wraps under the text.
 export function MissingBillingAccountBanner(props: {
   isOwner: boolean
   onConfigureBilling: () => void
 }) {
-  const message =
-    'This organization has no billing account. Spaces in this org cannot be created until billing is configured.'
-
-  if (!props.isOwner) {
-    return (
-      <div className="border-warning/20 bg-warning/5 relative z-10 flex w-full items-center border-b">
-        <div className="flex min-w-0 flex-1 items-start gap-2 px-3 py-1.5">
-          <LuTriangleAlert className="text-warning size-3.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-foreground/80 text-xs font-medium">{message}</p>
-            <p className="text-foreground-alt/60 mt-0.5 text-xs">
-              Ask an organization admin to assign a billing account.
-            </p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <button
-      type="button"
-      onClick={props.onConfigureBilling}
-      className="border-warning/20 bg-warning/5 hover:bg-warning/10 relative z-10 flex w-full items-center border-b text-left transition-colors"
+    <ViewerNotice
+      testId="org-missing-billing"
+      role="status"
+      tone="warning"
+      icon={<LuCreditCard />}
+      actions={
+        props.isOwner ? (
+          <DashboardButton
+            icon={<LuArrowRight aria-hidden className="size-3.5" />}
+            onClick={props.onConfigureBilling}
+          >
+            Set up billing
+          </DashboardButton>
+        ) : null
+      }
     >
-      <div className="flex min-w-0 flex-1 items-start gap-2 px-3 py-1.5">
-        <LuTriangleAlert className="text-warning size-3.5 shrink-0" />
-        <div className="min-w-0">
-          <p className="text-foreground/80 text-xs font-medium">{message}</p>
-          <p className="text-foreground-alt/60 mt-0.5 text-xs">
-            Assign one of your managed billing accounts to keep cloud features
-            available.
-          </p>
-        </div>
-      </div>
-      <div className="group flex shrink-0 items-center gap-1 px-3 py-1.5 transition-colors">
-        <span className="text-foreground/70 group-hover:text-foreground text-xs font-medium transition-colors">
-          Configure billing
-        </span>
-        <LuArrowRight className="text-foreground-alt group-hover:text-foreground size-3 shrink-0 transition-colors" />
-      </div>
-    </button>
+      {missingBillingLead(props.isOwner)}
+    </ViewerNotice>
   )
 }

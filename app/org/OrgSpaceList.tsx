@@ -3,14 +3,15 @@ import { LuBox } from 'react-icons/lu'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
 import type { OrgSpaceInfo } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
 
-// OrgSpaceList renders the list of spaces owned by an organization.
+// OrgSpaceList renders the list of spaces owned by an organization, each a
+// full-width press whose long name clips with an ellipsis.
 export function OrgSpaceList(props: { orgId: string; spaces: OrgSpaceInfo[] }) {
   return (
     <div className="space-y-1">
       {props.spaces.length === 0 && (
         <div className="text-foreground-alt/40 flex items-center gap-2 p-1 text-xs">
           <LuBox className="size-3.5 shrink-0" />
-          <span>No spaces yet</span>
+          <span>No spaces yet.</span>
         </div>
       )}
       {props.spaces.map((space) => (
@@ -40,11 +41,6 @@ function OrgSpaceRow(props: { orgId: string; space: OrgSpaceInfo }) {
           {space.displayName || space.id}
         </div>
       </div>
-      {space.objectType && (
-        <span className="text-foreground-alt/40 text-xs">
-          {space.objectType}
-        </span>
-      )}
     </button>
   )
 }

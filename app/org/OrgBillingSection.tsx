@@ -32,10 +32,13 @@ import {
 } from '@s4wave/web/ui/DropdownMenu.js'
 import { usePromise } from '@s4wave/web/hooks/usePromise.js'
 import { BillingStatus } from '@s4wave/sdk/provider/spacewave/spacewave.pb.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 
 import { BillingAccountCard } from '../billing/BillingAccountCard.js'
 import { BillingStateProvider } from '../billing/BillingStateProvider.js'
 import { useBillingStateContext } from '../billing/billing-state-context.js'
+import { OrgCardNotice } from './OrgCardNotice.js'
+import { orgFailure } from './org-copy.js'
 
 export interface OrgBillingSectionProps {
   orgId: string
@@ -77,7 +80,8 @@ function OrgBillingSummary({
     return (
       <SettingsCard>
         <p className="text-foreground-alt px-3.5 py-3 text-xs">
-          No billing account is assigned to this organization.
+          This organization has no billing account yet. Pick one of yours to pay
+          for its spaces.
         </p>
       </SettingsCard>
     )
@@ -95,7 +99,8 @@ function OrgBillingSummary({
     return (
       <SettingsCard>
         <p className="text-foreground-alt px-3.5 py-3 text-xs">
-          This billing account has no active plan.
+          This billing account has no active plan, so cloud features for this
+          organization are off until it has one.
         </p>
       </SettingsCard>
     )
@@ -109,6 +114,8 @@ function OrgBillingSummary({
   )
 }
 
+// OrgBillingBody is the Billing section: the picker at its heading, and
+// under it why a change failed, the assigned account and Detach.
 function OrgBillingBody({
   orgId,
   billingAccountId,
@@ -116,14 +123,26 @@ function OrgBillingBody({
   orgId: string
   billingAccountId?: string
 }) {
+  const [assignError, setAssignError] = useState('')
   return (
     <SettingsSection
       title="Billing"
       action={
-        <OrgBillingAccountPicker orgId={orgId} currentBaId={billingAccountId} />
+        <OrgBillingAccountPicker
+          orgId={orgId}
+          currentBaId={billingAccountId}
+          onError={setAssignError}
+        />
       }
     >
       <div className="space-y-2">
+        {assignError && (
+          <SettingsCard className="overflow-hidden">
+            <OrgCardNotice testId="org-billing-assign-error">
+              {assignError}
+            </OrgCardNotice>
+          </SettingsCard>
+        )}
         <OrgBillingSummary billingAccountId={billingAccountId} />
         {billingAccountId && <OrgBillingDetachAction orgId={orgId} />}
       </div>
@@ -131,17 +150,20 @@ function OrgBillingBody({
   )
 }
 
+// OrgBillingAccountPicker reassigns the organization to one of the owner's
+// managed billing accounts, reporting a failed change through onError.
 function OrgBillingAccountPicker({
   orgId,
   currentBaId,
+  onError,
 }: {
   orgId: string
   currentBaId?: string
+  onError: (error: string) => void
 }) {
   const sessionResource = SessionContext.useContext()
   const session = useResourceValue(sessionResource)
   const [assigning, setAssigning] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   const { data } = usePromise(
     useCallback(
@@ -157,7 +179,7 @@ function OrgBillingAccountPicker({
     async (baId: string) => {
       if (!session || assigning || !baId || baId === currentBaId) return
       setAssigning(true)
-      setError(null)
+      onError('')
       try {
         await session.spacewave.assignBillingAccount(
           baId,
@@ -165,12 +187,12 @@ function OrgBillingAccountPicker({
           orgId,
         )
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+        onError(orgFailure("Couldn't change the billing account", e))
       } finally {
         setAssigning(false)
       }
     },
-    [session, assigning, orgId, currentBaId],
+    [session, assigning, orgId, currentBaId, onError],
   )
 
   if (bas.length === 0) return null
@@ -179,41 +201,38 @@ function OrgBillingAccountPicker({
   if (assigning) triggerLabel = 'Assigning…'
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild disabled={!session || assigning}>
-          <DashboardButton
-            icon={<LuChevronsUpDown aria-hidden className="size-3.5" />}
-          >
-            {triggerLabel}
-          </DashboardButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Assign this organization to</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {bas.map((ba) => {
-            const baId = ba.id ?? ''
-            const isSelected = baId === currentBaId
-            const label = ba.displayName || baId
-            return (
-              <DropdownMenuItem
-                key={baId}
-                onSelect={() => void handleAssign(baId)}
-              >
-                <LuCheck
-                  className={cn(
-                    'size-3',
-                    isSelected ? 'text-brand' : 'text-transparent',
-                  )}
-                />
-                <span className="text-xs">{label}</span>
-              </DropdownMenuItem>
-            )
-          })}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {error && <span className="text-destructive text-xs">{error}</span>}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={!session || assigning}>
+        <DashboardButton
+          icon={<LuChevronsUpDown aria-hidden className="size-3.5" />}
+        >
+          {triggerLabel}
+        </DashboardButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Assign this organization to</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {bas.map((ba) => {
+          const baId = ba.id ?? ''
+          const isSelected = baId === currentBaId
+          const label = ba.displayName || baId
+          return (
+            <DropdownMenuItem
+              key={baId}
+              onSelect={() => void handleAssign(baId)}
+            >
+              <LuCheck
+                className={cn(
+                  'size-3',
+                  isSelected ? 'text-brand' : 'text-transparent',
+                )}
+              />
+              <span className="text-xs">{label}</span>
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -238,7 +257,7 @@ function OrgBillingDetachAction({ orgId }: { orgId: string }) {
       await session.spacewave.detachBillingAccount('organization', orgId)
       setOpen(false)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(orgFailure("Couldn't detach billing", e))
     } finally {
       setDetaching(false)
     }
@@ -249,8 +268,7 @@ function OrgBillingDetachAction({ orgId }: { orgId: string }) {
       <SettingsCard>
         <SettingsRow
           title="Detach billing"
-          description={error ?? 'Unassign this billing account.'}
-          failed={!!error}
+          description="Stop paying from this account."
           action={
             <DashboardButton
               variant="destructive"
@@ -274,12 +292,20 @@ function OrgBillingDetachAction({ orgId }: { orgId: string }) {
           <DialogHeader>
             <DialogTitle>Detach billing from this organization?</DialogTitle>
             <DialogDescription>
-              The billing account assigned to this organization will be cleared.
-              Resources owned by this organization will lose billing coverage
-              and may move to the free tier or be blocked until a billing
-              account is re-assigned.
+              This account stops paying for the organization. Its spaces lose
+              this account&apos;s plan and may be limited or blocked until you
+              assign another billing account.
             </DialogDescription>
           </DialogHeader>
+          {error && (
+            <ViewerNotice
+              testId="org-billing-detach-error"
+              role="alert"
+              tone="alert"
+            >
+              {error}
+            </ViewerNotice>
+          )}
           <DialogFooter>
             <button
               type="button"

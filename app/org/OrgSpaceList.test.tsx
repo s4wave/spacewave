@@ -39,6 +39,6 @@ describe('OrgSpaceList', () => {
   it('shows the empty-state message when the organization has no spaces', () => {
     render(<OrgSpaceList orgId="org-1" spaces={[]} />)
 
-    expect(screen.getByText('No spaces yet')).toBeDefined()
+    expect(screen.getByText('No spaces yet.')).toBeDefined()
   })
 })

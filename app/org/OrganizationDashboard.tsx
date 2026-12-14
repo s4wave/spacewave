@@ -5,7 +5,6 @@ import {
   LuChevronRight,
   LuLayers,
   LuLogIn,
-  LuTriangleAlert,
 } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
@@ -24,6 +23,8 @@ import {
 } from '@s4wave/web/ui/command.js'
 import { useVisibleQuickstartOptions } from '@s4wave/app/quickstart/useQuickstartOptions.js'
 import { useSessionNavigate } from '@s4wave/web/contexts/resource-contexts.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 
 import { MissingBillingAccountBanner } from './MissingBillingAccountBanner.js'
 import { useOrgContainerState } from './org-container-context.js'
@@ -96,42 +97,37 @@ export function OrganizationDashboard() {
 
   return (
     <div className="bg-background-landing relative flex h-full w-full flex-col overflow-hidden">
-      {degraded && (
-        <button
-          type="button"
-          onClick={handleIssueClick}
-          className="border-destructive/20 bg-destructive/5 hover:bg-destructive/8 relative z-10 flex w-full items-center border-b text-left transition-colors"
-        >
-          <div className="flex min-w-0 flex-1 items-start gap-2 px-3 py-1.5">
-            <LuTriangleAlert className="text-destructive size-3.5 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-foreground/80 text-xs font-medium">
-                Organization root unavailable.
-              </p>
-              <p className="text-foreground-alt/60 mt-0.5 text-xs">
-                Spaces stay available from the session inventory while you
-                review remediation options.
-              </p>
-            </div>
-          </div>
-          <div className="group flex shrink-0 items-center gap-1 px-3 py-1.5 transition-colors">
-            <span className="text-foreground/70 group-hover:text-foreground text-xs font-medium transition-colors">
-              Fix issue
-            </span>
-            <LuArrowRight className="text-foreground-alt group-hover:text-foreground size-3 shrink-0 transition-colors" />
-          </div>
-        </button>
-      )}
-
-      {showMissingBillingBanner && (
-        <MissingBillingAccountBanner
-          isOwner={isOwner}
-          onConfigureBilling={handleConfigureBilling}
-        />
+      {(degraded || showMissingBillingBanner) && (
+        <div className="relative z-10">
+          {degraded && (
+            <ViewerNotice
+              testId="org-degraded"
+              role="alert"
+              tone="alert"
+              actions={
+                <DashboardButton
+                  icon={<LuArrowRight aria-hidden className="size-3.5" />}
+                  onClick={handleIssueClick}
+                >
+                  Open recovery
+                </DashboardButton>
+              }
+            >
+              This organization&apos;s data didn&apos;t load. Its spaces still
+              open below while you repair it.
+            </ViewerNotice>
+          )}
+          {showMissingBillingBanner && (
+            <MissingBillingAccountBanner
+              isOwner={isOwner}
+              onConfigureBilling={handleConfigureBilling}
+            />
+          )}
+        </div>
       )}
 
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
-        <div className="mb-6 text-center">
+        <div className="mb-6 w-full max-w-md min-w-0 text-center">
           <div
             className={cn(
               'bg-brand/10 text-brand mx-auto mb-3 flex items-center justify-center rounded-xl',
@@ -142,7 +138,7 @@ export function OrganizationDashboard() {
           </div>
           <h1
             className={cn(
-              'text-foreground font-semibold tracking-tight',
+              'text-foreground font-semibold tracking-tight break-words',
               isEmpty ? 'text-lg' : 'text-base',
             )}
           >
@@ -165,7 +161,7 @@ export function OrganizationDashboard() {
               {!isEmpty && (
                 <CommandGroup
                   heading={
-                    <span className="flex w-full items-center justify-between">
+                    <span className="flex w-full items-center justify-between gap-2">
                       <span>Spaces</span>
                       <button
                         type="button"
@@ -175,7 +171,7 @@ export function OrganizationDashboard() {
                         }}
                         className="text-brand/70 hover:text-brand micro-ten cursor-pointer font-medium tracking-normal normal-case transition-colors"
                       >
-                        + New Space
+                        + New space
                       </button>
                     </span>
                   }
@@ -196,11 +192,6 @@ export function OrganizationDashboard() {
                         <div className="text-foreground truncate text-sm font-medium">
                           {space.displayName || space.id}
                         </div>
-                        {space.objectType && (
-                          <div className="text-foreground-alt/60 truncate text-xs">
-                            {space.objectType}
-                          </div>
-                        )}
                       </div>
                       <LuChevronRight className="text-foreground-alt/40 group-data-[selected=true]:text-foreground-alt size-4 shrink-0 transition-colors" />
                     </CommandItem>
@@ -209,7 +200,7 @@ export function OrganizationDashboard() {
               )}
 
               <CommandGroup
-                heading={isEmpty ? 'Get Started' : 'Create'}
+                heading={isEmpty ? 'Get started' : 'Create'}
                 variant="compact"
               >
                 {quickstartOptions.map((opt) => (
