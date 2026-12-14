@@ -4,9 +4,15 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/s4wave/spacewave/db/world"
 )
+
+// headReportHook, when set by a test, runs before each head a WatchHead
+// reports, so a test can stall the engine's head watch on a head. A
+// production adapter never sets the hook.
+var headReportHook atomic.Pointer[func(world.Head)]
 
 // headWatch is one WatchHead registration, guarded by the adapter's bcast.
 type headWatch struct {
@@ -54,6 +60,9 @@ func (a *Adapter) WatchHead(_ context.Context, fn func(world.Head)) (func(), err
 				w.reporting = head
 			})
 			if !head.Root.GetEmpty() {
+				if hook := headReportHook.Load(); hook != nil {
+					(*hook)(head)
+				}
 				fn(head)
 				last = head
 				a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {

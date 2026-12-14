@@ -2,6 +2,7 @@ package space_world
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -109,6 +110,40 @@ func SetAdmittedHook(fn func(world.Candidate)) func() {
 func SetHeldHook(fn func(ordered bool) error) func() {
 	heldHook.Store(&fn)
 	return func() { heldHook.Store(nil) }
+}
+
+// SetHeadReportHook makes fn run before each head an Adapter's WatchHead
+// reports, until the returned func clears it. A blocking fn stalls the
+// engine's head watch on that head.
+func SetHeadReportHook(fn func(world.Head)) func() {
+	headReportHook.Store(&fn)
+	return func() { headReportHook.Store(nil) }
+}
+
+// WaitWritesDecided waits until eng's Space World holds no undecided write.
+// A decision publishes no event, so it checks the pending writes each
+// millisecond.
+func WaitWritesDecided(ctx context.Context, eng *Engine) error {
+	a := eng.a
+	for {
+		// Look for a pending admission that carries a candidate.
+		var undecided bool
+		a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			undecided = slices.ContainsFunc(a.pending, func(adm *spaceAdmission) bool {
+				return adm.getCandidate() != nil
+			})
+		})
+		if !undecided {
+			return nil
+		}
+
+		// Look again shortly.
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
 
 // ForceOrderedHolds orders the holds of each Adapter opened until the returned

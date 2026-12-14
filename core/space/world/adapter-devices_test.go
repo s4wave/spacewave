@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1322,6 +1323,33 @@ func TestAdapterObjectSetExpectedRoot(t *testing.T) {
 			host := so.(sobject.InviteHost).GetSOHost()
 			built := make(chan error, 1)
 			done := make(chan error, 1)
+
+			// With the guard on, hold the head watch on every head past the
+			// seed, so the refused local Commit may return only after the
+			// engine publishes the peer's winning head.
+			held, admitted := make(chan struct{}), make(chan struct{})
+			resume := sync.OnceFunc(func() { close(held) })
+			defer resume()
+			var served *space_world.Engine
+			if mode == "on" {
+				if err := world.AccessEngine(ctx, eng, func(_ context.Context, eng world.Engine) error {
+					served = eng.(*space_world.Engine)
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				_, seeded, err := served.GetHead(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer space_world.SetHeadReportHook(func(h world.Head) {
+					if h.Seqno > seeded {
+						<-held
+					}
+				})()
+				admit := sync.OnceFunc(func() { close(admitted) })
+				defer space_world.SetAdmittedHook(func(world.Candidate) { admit() })()
+			}
 			err = host.UpdateSOState(ctx, func(state *sobject.SOState) error {
 				go func() {
 					tx, err := eng.NewTransaction(ctx, true)
@@ -1351,6 +1379,27 @@ func TestAdapterObjectSetExpectedRoot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
+			// Once replay refuses the local write, its Commit still waits
+			// for the held head rather than returning on the lost base.
+			if mode == "on" {
+				select {
+				case <-admitted:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				if err := space_world.WaitWritesDecided(ctx, served); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("refused Commit returned %v before the engine published the winning head", err)
+				case <-time.After(50 * time.Millisecond):
+				}
+				resume()
+			}
+
+			// Collect the local Commit's outcome.
 			select {
 			case err = <-done:
 			case <-ctx.Done():
