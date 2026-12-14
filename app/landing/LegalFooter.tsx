@@ -24,7 +24,7 @@ export function LegalFooter() {
           </ExternalLink>
           , LLC. and contributors
         </p>
-        <nav className="flex gap-4 sm:ml-auto">
+        <nav className="flex flex-wrap justify-center gap-x-4 gap-y-2 sm:ml-auto">
           <a
             href={tosHref}
             className="text-foreground-alt/50 hover:text-foreground-alt text-xs transition-colors"

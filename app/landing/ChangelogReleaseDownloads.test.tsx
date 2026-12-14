@@ -31,7 +31,7 @@ describe('ChangelogReleaseDownloads', () => {
       screen.getByRole('radio', { name: /Latest release/ }),
     ).toHaveProperty('checked', true)
     const primary = screen.getByRole('link', {
-      name: 'Download Latest release for macOS (Apple Silicon) · dmg',
+      name: 'Download Latest release for macOS (Apple Silicon)',
     })
     expect(primary.getAttribute('href')).toBe(
       'https://github.com/s4wave/spacewave/releases/latest/download/spacewave-macos-arm64.dmg',
@@ -53,7 +53,7 @@ describe('ChangelogReleaseDownloads', () => {
 
     expect(
       screen.getByRole('link', {
-        name: 'Download v0.53.1 for macOS (Apple Silicon) · dmg',
+        name: 'Download v0.53.1 for macOS (Apple Silicon)',
       }),
     ).toHaveProperty(
       'href',

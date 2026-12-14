@@ -1,9 +1,11 @@
-import { LuTerminal } from 'react-icons/lu'
+import type { ReactNode } from 'react'
+import { LuLaptop, LuMonitor, LuServer, LuTerminal } from 'react-icons/lu'
 
-import { cn } from '@s4wave/web/style/utils.js'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 
 import { ArchTile } from './ArchTile.js'
 import { CliInstallSnippet } from './CliInstallSnippet.js'
+import { cliIntro, osHeadings } from './download-copy.js'
 import type { DownloadEntry, DownloadOS } from './manifest.js'
 import { PrimaryDownloadButton } from './PrimaryDownloadButton.js'
 
@@ -12,10 +14,11 @@ interface CliSectionProps {
   groups: ReadonlyArray<{ os: DownloadOS; entries: readonly DownloadEntry[] }>
 }
 
-const OS_HEADINGS: Record<DownloadOS, string> = {
-  macos: 'macOS',
-  windows: 'Windows',
-  linux: 'Linux',
+// osIcons lead each system's heading in the command-line section.
+const osIcons: Record<DownloadOS, ReactNode> = {
+  macos: <LuLaptop />,
+  windows: <LuMonitor />,
+  linux: <LuServer />,
 }
 
 // CliSection renders the standalone CLI block on the download pages.
@@ -26,12 +29,12 @@ export function CliSection({ primary, groups }: CliSectionProps) {
   return (
     <section
       id="cli"
-      className="flex w-full scroll-mt-24 flex-col gap-8"
+      className="flex w-full min-w-0 scroll-mt-24 flex-col gap-8"
       aria-labelledby="cli-heading"
     >
       <header className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <LuTerminal className="text-foreground-alt size-5" />
+          <LuTerminal className="text-foreground-alt size-5 shrink-0" />
           <h2
             id="cli-heading"
             className="text-foreground text-2xl font-semibold select-none @lg:text-3xl"
@@ -39,10 +42,8 @@ export function CliSection({ primary, groups }: CliSectionProps) {
             Spacewave CLI
           </h2>
         </div>
-        <p className="text-foreground-alt text-sm @lg:text-base">
-          Standalone command-line binary. Install it alongside the desktop app
-          to script your workflow, drive headless servers, or pipe spacewave
-          output through other Unix tools.
+        <p className="text-foreground-alt max-w-prose text-sm @lg:text-base">
+          {cliIntro}
         </p>
       </header>
 
@@ -57,6 +58,8 @@ export function CliSection({ primary, groups }: CliSectionProps) {
   )
 }
 
+// CliPlatformGroup heads one system's command-line builds with its install
+// steps, then lists a tile per chip.
 function CliPlatformGroup({
   os,
   entries,
@@ -65,15 +68,14 @@ function CliPlatformGroup({
   entries: readonly DownloadEntry[]
 }) {
   if (entries.length === 0) return null
-  const heading = OS_HEADINGS[os]
   const snippetEntry = entries[0]
   return (
-    <div className={cn('flex flex-col gap-4')}>
-      <h3 className="text-foreground text-lg font-semibold select-none @lg:text-xl">
-        {heading}
-      </h3>
+    <div className="flex min-w-0 flex-col gap-3">
+      <ViewerSectionHeading icon={osIcons[os]} inset="none">
+        {osHeadings[os]}
+      </ViewerSectionHeading>
       <CliInstallSnippet entry={snippetEntry} />
-      <div className="grid gap-4 @lg:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 @lg:grid-cols-2">
         {entries.map((entry) => (
           <ArchTile key={entry.filename} entry={entry} />
         ))}

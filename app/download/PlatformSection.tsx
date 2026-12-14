@@ -1,4 +1,5 @@
 import { ArchTile } from './ArchTile.js'
+import { osHeadings } from './download-copy.js'
 import type { DownloadEntry, DownloadOS } from './manifest.js'
 
 interface PlatformSectionProps {
@@ -6,23 +7,15 @@ interface PlatformSectionProps {
   entries: readonly DownloadEntry[]
 }
 
-const OS_HEADINGS: Record<DownloadOS, string> = {
-  macos: 'macOS',
-  windows: 'Windows',
-  linux: 'Linux',
-}
-
 // PlatformSection groups per-architecture download tiles under a single OS
-// heading.
+// heading, one column on a phone and two on a wider page.
 export function PlatformSection({ os, entries }: PlatformSectionProps) {
-  const heading = OS_HEADINGS[os]
-
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex min-w-0 flex-col gap-4">
       <h2 className="text-foreground text-2xl font-semibold select-none @lg:text-3xl">
-        {heading}
+        {osHeadings[os]}
       </h2>
-      <div className="grid gap-4 @lg:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 @lg:grid-cols-2">
         {entries.map((entry) => (
           <ArchTile key={entry.filename} entry={entry} />
         ))}

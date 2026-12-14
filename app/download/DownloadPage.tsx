@@ -5,6 +5,7 @@ import { LegalPageLayout } from '@s4wave/app/landing/LegalPageLayout.js'
 import { detectPlatform } from '@s4wave/web/platform/detect-platform.js'
 
 import { CliSection } from './CliSection.js'
+import { downloadSubtitle } from './download-copy.js'
 import {
   DOWNLOAD_MANIFEST,
   resolvePrimaryEntry,
@@ -59,20 +60,16 @@ export function DownloadPage({ cliOnly = false }: { cliOnly?: boolean }) {
     <LegalPageLayout
       icon={<LuDownload className="size-6" />}
       title={cliOnly ? 'Download Spacewave CLI' : 'Download Spacewave'}
-      subtitle={
-        cliOnly
-          ? 'Standalone command-line builds for macOS, Windows, and Linux.'
-          : 'Self-hosted in your browser. Available for macOS, Windows, and Linux.'
-      }
+      subtitle={downloadSubtitle(cliOnly)}
     >
-      <section className="relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center gap-14 px-4 pb-14 @lg:px-8 @lg:pb-16">
+      <section className="relative z-10 mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center gap-14 px-4 pb-14 @lg:px-8 @lg:pb-16">
         {!cliOnly && (
           <section className="flex w-full flex-col items-center gap-10">
             <PrimaryDownloadButton entry={installerPrimary} />
 
             <div className="flex w-full flex-col gap-10">
               {installerGroups.map(({ os, entries }) => (
-                <div key={os} className="flex flex-col gap-4">
+                <div key={os} className="flex min-w-0 flex-col gap-4">
                   <PlatformSection os={os} entries={entries} />
                   {os === 'windows' && <WindowsBypassNotice />}
                 </div>

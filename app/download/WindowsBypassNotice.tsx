@@ -1,49 +1,49 @@
-import { useState } from 'react'
-import { LuPlus, LuShieldAlert } from 'react-icons/lu'
+import { useId, useState } from 'react'
+import { LuChevronDown, LuShieldAlert } from 'react-icons/lu'
 
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
-// WindowsBypassNotice renders a collapsible "How to run on Windows" block
-// describing how to pass the SmartScreen prompt that Windows can show for a
-// newly published release. The release is signed, so the steps have the
-// reader confirm the publisher before running it. The block is collapsed by
-// default and keyboard accessible as a <button> disclosure.
+import { windowsNoticeLead } from './download-copy.js'
+
+// WindowsBypassNotice warns that Windows SmartScreen can stop a newly
+// published release the first time it runs, as a warning ViewerNotice whose
+// Show steps press opens how to confirm the publisher and run it anyway.
+// The press wraps under the text on a phone, and the steps stay collapsed
+// until asked for.
 export function WindowsBypassNotice() {
   const [isOpen, setOpen] = useState(false)
+  const stepsId = useId()
 
   return (
-    <div
-      className={cn(
-        'rounded-lg border transition-all',
-        isOpen
-          ? 'border-foreground/12 bg-background-card/60'
-          : 'border-foreground/6 bg-background-card/30 hover:border-foreground/12',
-      )}
-    >
-      <button
-        type="button"
-        aria-expanded={isOpen}
-        onClick={() => setOpen((v) => !v)}
-        className="group flex w-full cursor-pointer items-start justify-between gap-4 p-5 text-left select-none"
+    <div className="border-foreground/8 overflow-hidden rounded-lg border [&>div:first-child]:px-4 [&>div:first-child]:py-2">
+      <ViewerNotice
+        testId="windows-smartscreen-notice"
+        tone="warning"
+        icon={<LuShieldAlert />}
+        actions={
+          <DashboardButton
+            icon={
+              <LuChevronDown
+                className={cn(
+                  'size-3.5 transition-transform',
+                  isOpen && 'rotate-180',
+                )}
+              />
+            }
+            aria-expanded={isOpen}
+            aria-controls={stepsId}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {isOpen ? 'Hide steps' : 'Show steps'}
+          </DashboardButton>
+        }
       >
-        <div className="flex items-start gap-3">
-          <LuShieldAlert className="text-brand mt-0.5 size-5 shrink-0" />
-          <h3 className="text-foreground group-hover:text-brand text-sm leading-relaxed font-semibold transition-colors @lg:text-base">
-            How to run on Windows
-          </h3>
-        </div>
-        <div
-          className={cn(
-            'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md transition-all',
-            isOpen
-              ? 'bg-brand/12 text-brand rotate-45'
-              : 'bg-foreground/6 text-foreground-alt group-hover:bg-brand/8 group-hover:text-brand',
-          )}
-        >
-          <LuPlus className="size-3" />
-        </div>
-      </button>
+        {windowsNoticeLead}
+      </ViewerNotice>
       <div
+        id={stepsId}
         className={cn(
           'grid transition-all duration-300 ease-in-out',
           isOpen
@@ -51,30 +51,30 @@ export function WindowsBypassNotice() {
             : 'grid-rows-collapse opacity-0',
         )}
       >
-        <div className="overflow-hidden">
-          <div className="text-foreground-alt flex flex-col gap-3 px-5 pb-5 text-sm leading-relaxed">
+        <div className="overflow-hidden" hidden={!isOpen}>
+          <div className="text-foreground-alt flex flex-col gap-3 px-4 py-4 text-sm leading-relaxed">
             <ol className="ml-4 list-decimal space-y-2">
+              <li>Open the Spacewave installer you downloaded.</li>
               <li>
-                Run the downloaded{' '}
-                <span className="font-mono text-xs">.exe</span>. If SmartScreen
-                shows{' '}
+                If Windows shows{' '}
                 <strong className="text-foreground">
-                  &quot;Windows protected your PC&quot;
+                  Windows protected your PC
                 </strong>
-                , click <strong className="text-foreground">More info</strong>,
-                check that the publisher is{' '}
+                , click <strong className="text-foreground">More info</strong>.
+              </li>
+              <li>
+                Check that the publisher is{' '}
                 <strong className="text-foreground">
                   Aperture Robotics, LLC.
-                </strong>
-                , then click{' '}
+                </strong>{' '}
+                Then click{' '}
                 <strong className="text-foreground">Run anyway</strong>.
               </li>
-              <li>Spacewave installs itself, so this is only needed once.</li>
+              <li>Spacewave installs itself, so you only do this once.</li>
             </ol>
             <p className="text-xs">
-              The Windows build is signed by Aperture Robotics, LLC. Windows can
-              still show the SmartScreen prompt for a newly published release
-              until enough people have run it.
+              Windows shows this for a new release until enough people have run
+              it, even though the release is signed.
             </p>
           </div>
         </div>

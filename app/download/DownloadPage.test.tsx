@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DownloadPage } from './DownloadPage.js'
@@ -84,7 +84,9 @@ describe('DownloadPage', () => {
     setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
     render(<DownloadPage />)
 
-    const ctas = screen.getAllByRole('link', { name: /Download for macOS/ })
+    const ctas = screen.getAllByRole('link', {
+      name: 'Download CLI for macOS (Apple Silicon)',
+    })
     const cliCta = ctas.find((c) =>
       c.getAttribute('href')?.includes('spacewave-cli-macos-arm64.zip'),
     )
@@ -98,7 +100,10 @@ describe('DownloadPage', () => {
     render(<DownloadPage />)
 
     expect(
-      screen.getByText(/macOS.*ships as a signed and notarized zip/i),
+      screen.getByText(/On a Mac, the command comes in a zip file/),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('Download the zip for your Mac below and open it.'),
     ).toBeTruthy()
     expect(screen.queryByText('spacewave-cli')).toBeNull()
   })
@@ -107,7 +112,41 @@ describe('DownloadPage', () => {
     setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
     render(<DownloadPage />)
 
-    expect(screen.getByText(/Windows.*ships as a portable zip/i)).toBeTruthy()
+    expect(
+      screen.getByText(/On Windows, the command comes in a zip file/),
+    ).toBeTruthy()
+  })
+
+  it('heads each system in the CLI section with a section heading', () => {
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    render(<DownloadPage cliOnly />)
+
+    for (const name of ['macOS', 'Windows', 'Linux']) {
+      expect(screen.getByRole('heading', { level: 3, name })).toBeTruthy()
+    }
+  })
+
+  it('says which computers each build is for', () => {
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    render(<DownloadPage />)
+
+    expect(screen.getAllByText('For Macs with an M-series chip').length).toBe(2)
+    expect(
+      screen.getAllByText('For Windows PCs with Snapdragon or other ARM chips')
+        .length,
+    ).toBe(2)
+  })
+
+  it('names the main download without the file type and shows its file', () => {
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')
+    render(<DownloadPage />)
+
+    expect(
+      screen
+        .getByRole('link', { name: 'Download for macOS (Apple Silicon)' })
+        .getAttribute('href'),
+    ).toContain('spacewave-macos-arm64.dmg')
+    expect(screen.getAllByText('spacewave-macos-arm64.dmg').length).toBe(2)
   })
 
   it('renders a curl one-line install snippet for Unix CLI targets', () => {
@@ -124,8 +163,19 @@ describe('DownloadPage', () => {
     render(<DownloadPage />)
 
     expect(
-      screen.getByRole('button', { name: /How to run on Windows/ }),
+      screen.getByText(/Windows may say it protected your PC/),
     ).toBeTruthy()
+    const press = screen.getByRole('button', { name: 'Show steps' })
+    expect(press.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('Run anyway').closest('[hidden]')).toBeTruthy()
+
+    fireEvent.click(press)
+    expect(
+      screen
+        .getByRole('button', { name: 'Hide steps' })
+        .getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(screen.getByText('Run anyway').closest('[hidden]')).toBeNull()
   })
 
   it('falls back to the pick-a-build message when detection misses', () => {
@@ -133,6 +183,10 @@ describe('DownloadPage', () => {
     render(<DownloadPage />)
 
     // Installer and CLI sections each fall back independently.
-    expect(screen.getAllByText('Pick a build below.').length).toBe(2)
+    expect(
+      screen.getAllByText(
+        "We couldn't tell which computer you're on. Choose a download below.",
+      ).length,
+    ).toBe(2)
   })
 })
