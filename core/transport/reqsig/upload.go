@@ -49,12 +49,13 @@ func (u *KeyUploader) Generation() uint64 {
 	return u.gen.Load()
 }
 
-// Upload runs upload unless an upload completed after gen was read. A caller
-// waiting for a running upload returns when its context ends.
-func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(context.Context) error) error {
+// Upload runs upload unless an upload completed after gen was read, and
+// reports whether it ran it. A caller waiting for a running upload returns
+// when its context ends.
+func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(context.Context) error) (bool, error) {
 	// A nil KeyUploader uploads without sharing.
 	if u == nil {
-		return upload(ctx)
+		return true, upload(ctx)
 	}
 
 	// Wait for the running upload, if any.
@@ -62,19 +63,19 @@ func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(contex
 	select {
 	case u.sem <- struct{}{}:
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return false, context.Cause(ctx)
 	}
 	defer func() { <-u.sem }()
 
 	// Skip the upload when one completed since the caller's request was sent.
 	if u.gen.Load() != gen {
-		return nil
+		return false, nil
 	}
 	if err := upload(ctx); err != nil {
-		return err
+		return true, err
 	}
 	u.gen.Add(1)
-	return nil
+	return true, nil
 }
 
 // KeyBundleUploadFunc returns the upload DoWithKeyUpload runs for priv: a
@@ -142,49 +143,53 @@ func KeyBundleUploadFunc(
 	}
 }
 
+// maxKeyUploadSends bounds the sends of one DoWithKeyUpload request.
+const maxKeyUploadSends = 3
+
 // errorBodyLimit bounds the error body read from a refusal.
 const errorBodyLimit = 64 << 10
 
 // DoWithKeyUpload sends a request with send, which must sign afresh on each
-// call. When the server answers 401 CodePeerKeyRequired and upload is not
-// nil, it uploads through u and sends again once. A second miss closes the
-// response and returns ErrPeerKeyRequired rather than the 401, so a caller
-// does not repair its credential for a key cache miss. Every other response
-// is returned with its body intact.
+// call. When the server answers 401 CodePeerKeyRequired it uploads through u
+// and sends again. A request whose upload u skipped, because another
+// completed since it was sent, and that misses again uploads itself once
+// more, since the shared upload may have gone to another server or been
+// evicted. A request sends at most three times and runs at most one upload.
+//
+// A miss it cannot recover from, after its own upload or with a nil upload,
+// closes the response and returns ErrPeerKeyRequired rather than the 401, so
+// a caller does not repair its credential for a key cache miss. Every other
+// response is returned with its body intact.
 func DoWithKeyUpload(
 	ctx context.Context,
 	u *KeyUploader,
 	send func() (*http.Response, error),
 	upload func(context.Context) error,
 ) (*http.Response, error) {
-	// Send once, noting the uploads that completed before.
 	gen := u.Generation()
-	resp, err := send()
-	if err != nil || upload == nil {
-		return resp, err
-	}
-	if miss, err := peerKeyRequired(resp); err != nil || !miss {
-		return resp, err
-	}
-
-	// Upload the key bundle and send again.
-	_ = resp.Body.Close()
-	if err := u.Upload(ctx, gen, upload); err != nil {
-		return nil, err
-	}
-	resp, err = send()
-	if err != nil {
-		return nil, err
-	}
-	miss, err := peerKeyRequired(resp)
-	if err != nil {
-		return nil, err
-	}
-	if miss {
+	for sends, uploaded := 1, false; ; sends++ {
+		// Send, returning anything but a key cache miss.
+		resp, err := send()
+		if err != nil {
+			return nil, err
+		}
+		miss, err := peerKeyRequired(resp)
+		if err != nil || !miss {
+			return resp, err
+		}
 		_ = resp.Body.Close()
-		return nil, errors.Wrap(ErrPeerKeyRequired, "server dropped the uploaded key")
+		if upload == nil || uploaded || sends == maxKeyUploadSends {
+			return nil, errors.Wrap(ErrPeerKeyRequired, "server does not hold the signer's key")
+		}
+
+		// Upload the key bundle, or share one completed since the send.
+		ran, err := u.Upload(ctx, gen, upload)
+		if err != nil {
+			return nil, err
+		}
+		uploaded = ran
+		gen = u.Generation()
 	}
-	return resp, nil
 }
 
 // peerKeyRequired reports whether resp is a 401 CodePeerKeyRequired. It
