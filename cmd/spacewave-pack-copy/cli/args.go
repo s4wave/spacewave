@@ -519,6 +519,7 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 		if err != nil {
 			return nil, nil, err
 		}
+		r.le.WithField("edges-by-parent", measureCache.EdgesByParent()).Info("opened the measure cache")
 		sources = append(sources, measureCache)
 	}
 	closeCache := func() {

@@ -16,12 +16,19 @@ import (
 // Source serves blocks from Step 0's work/measure.db SQLite cache
 // before any local account-store snapshot or remote B2/S3 source is queried.
 // It reads cache(ref, data) and, when a cached block lacks stored refs, falls
-// back to edges(child, parent) if that table exists.
+// back to edges(child, parent) only if an index leads with parent. Step 0's
+// walker keys edges by (child, parent), so without that index each lookup
+// scans the whole table; the source then leaves such refs unknown for the
+// copier's Typer. An operator who wants the fallback runs
+// CREATE INDEX edges_parent ON edges(parent) on a copy of the file.
 type Source struct {
 	// store owns the SQLite connection lifecycle.
 	store store_kvtx_sqlite.Store
 	// db is the underlying read handle.
 	db *sql.DB
+	// edgesByParent reports that edges has an index leading with parent, so
+	// readEdges is a seek rather than a table scan.
+	edgesByParent bool
 	// hits counts blocks served from the cache.
 	hits atomic.Uint64
 	// misses counts lookups absent from the cache.
@@ -38,7 +45,31 @@ func Open(ctx context.Context, path string) (*Source, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "open measure cache")
 	}
-	return &Source{store: store, db: store.GetDB()}, nil
+	s := &Source{store: store, db: store.GetDB()}
+	s.edgesByParent, err = s.hasParentIndex(ctx)
+	if err != nil {
+		_ = store.Close()
+		return nil, errors.Wrap(err, "inspect measure cache edges")
+	}
+	return s, nil
+}
+
+// EdgesByParent reports whether cached blocks without refs take their children
+// from the edges table.
+func (s *Source) EdgesByParent() bool {
+	return s.edgesByParent
+}
+
+// hasParentIndex reports whether edges exists with an index, the primary key
+// included, whose first column is parent. A missing edges table is false.
+func (s *Source) hasParentIndex(ctx context.Context) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_index_list('edges') AS l
+JOIN pragma_index_info(l.name) AS i WHERE i.seqno = 0 AND i.name = 'parent'`).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // Close closes the underlying SQLite handle.
@@ -83,8 +114,9 @@ func (s *Source) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*bloc
 		return nil, &block.CorruptError{Ref: ref}
 	}
 
-	// If the cached object carries no refs, try measure.db's edges table.
-	if stored.RefsSource == block.RefsUnknown {
+	// If the cached object carries no refs, try measure.db's edges table
+	// when an index makes the lookup a seek.
+	if stored.RefsSource == block.RefsUnknown && s.edgesByParent {
 		if children, ok, err := s.readEdges(ctx, key); err == nil && ok {
 			stored.Refs = children
 			stored.RefsSource = block.RefsListed
