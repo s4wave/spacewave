@@ -48,18 +48,18 @@ const (
 	qemuButtonWheelLeft  uint32 = 7
 	qemuButtonWheelRight uint32 = 8
 
-	// defaultDBusDisplayWidth / Height / FPS match virtio-gpu-gl-pci 1440p@60Hz.
+	// defaultDBusDisplayWidth / Height / FPS match virtio-gpu-gl-pci EDID 1440p@75Hz.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
-	defaultDBusDisplayFPS    = 60
-	// minEncodeInterval caps DMA-BUF encode rate to 66.7 Hz so genuine 60 Hz
-	// (16.67 ms) DRM pageflips encode with 0 ms wait while preventing 120 Hz
-	// double-encodes that exhaust Sender/FramePacer credit windows.
-	minEncodeInterval = 15 * time.Millisecond
-	// scanoutUpdateDedupUs suppresses QEMU's 15 Hz UpdateDMABUF timer while
-	// active DRM pageflips (ScanoutDMABUF) are arriving (< 100 ms apart),
-	// eliminating phase-beat hitches while still updating static front-buffer apps.
-	scanoutUpdateDedupUs = 100000
+	defaultDBusDisplayFPS    = 75
+	// minEncodeInterval caps DMA-BUF encode rate to 90.9 Hz so genuine 75 Hz
+	// (13.33 ms) and 60 Hz (16.67 ms) DRM pageflips encode with 0 ms wait and
+	// zero phase-beat hitching while still preventing 150 Hz double-encodes.
+	minEncodeInterval = 11 * time.Millisecond
+	// scanoutUpdateDedupUs suppresses only the immediate paired UpdateDMABUF
+	// fired by QEMU right after ScanoutDMABUF (< 4 ms) for the same DRM flip,
+	// without dropping subsequent 75 Hz (13.33 ms) in-place UpdateDMABUF frames.
+	scanoutUpdateDedupUs = 4000
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
