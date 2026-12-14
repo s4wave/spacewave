@@ -47,7 +47,7 @@ function compareExecutions(
 }
 
 // ExecutionRow draws one execution: where it runs, its state and age.
-export const ExecutionRow = memo(function ExecutionRow({
+const ExecutionRow = memo(function ExecutionRow({
   objectKey,
   value,
 }: ForgeSetRow<Execution>) {

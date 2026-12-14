@@ -72,10 +72,7 @@ function passLine(pass: Pass): { text: string; alert: boolean } {
 }
 
 // PassRow draws one pass. It draws again only when its body changed.
-export const PassRow = memo(function PassRow({
-  objectKey,
-  value,
-}: ForgeSetRow<Pass>) {
+const PassRow = memo(function PassRow({ objectKey, value }: ForgeSetRow<Pass>) {
   const open = useForgeOpen()
   const line = passLine(value)
   const name = `Pass ${value.passNonce?.toString() ?? '0'}`

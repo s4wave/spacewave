@@ -159,7 +159,12 @@ describe('ShellDocumentEntry', () => {
     )
 
     // Simulate a manifest swap or Vite view remount loading a new module instance.
-    const reloaded = await import('./ShellDocumentEntry.js?reloaded=1')
+    // The query suffix makes Vite load a second module instance; tsc resolves
+    // module specifiers without queries, so the type comes from the plain path.
+    const reloadedPath: string = './ShellDocumentEntry.js?reloaded=1'
+    const reloaded = (await import(
+      /* @vite-ignore */ reloadedPath
+    )) as typeof import('./ShellDocumentEntry.js')
     const afterReload = reloaded.resolveShellDocumentEntry(storage, classify)
     expect(afterReload).toEqual({
       kind: 'continuation',

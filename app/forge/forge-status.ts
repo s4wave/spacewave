@@ -52,21 +52,6 @@ const completeState: Record<ForgeKind, number> = {
   execution: ExecutionState.ExecutionState_COMPLETE,
 }
 
-// activeStates are the states in which a record is working now.
-const activeStates: Record<ForgeKind, number[]> = {
-  job: [JobState.JobState_RUNNING],
-  task: [TaskState.TaskState_RUNNING, TaskState.TaskState_CHECKING],
-  pass: [
-    PassState.PassState_RUNNING,
-    PassState.PassState_CHECKING,
-    PassState.PassState_CANCELING,
-  ],
-  execution: [
-    ExecutionState.ExecutionState_RUNNING,
-    ExecutionState.ExecutionState_CANCELING,
-  ],
-}
-
 // ForgeOutcome is how a completed record ended.
 export type ForgeOutcome = 'succeeded' | 'failed' | 'canceled'
 
@@ -105,11 +90,6 @@ export function forgeStatusLabel(
 // forgeIsComplete reports whether a record reached its end state.
 export function forgeIsComplete(kind: ForgeKind, state?: number): boolean {
   return (state ?? 0) === completeState[kind]
-}
-
-// forgeIsActive reports whether a record is working now.
-export function forgeIsActive(kind: ForgeKind, state?: number): boolean {
-  return activeStates[kind].includes(state ?? 0)
 }
 
 // describeResult words a result for a fact or a row's second line: the
