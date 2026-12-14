@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	spacewave_launcher_gossip "github.com/s4wave/spacewave/core/provider/spacewave/launcher/gossip"
 	"github.com/s4wave/spacewave/core/track"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	dex_solicit "github.com/s4wave/spacewave/db/dex/solicit"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
@@ -96,6 +97,8 @@ type SessionTransport struct {
 	signalingGate SignalingGateFunc
 	// clock corrects signed requests to the signaling server's clock.
 	clock serverClock
+	// keyUploads shares the session key bundle uploads of ticket requests.
+	keyUploads reqsig.KeyUploader
 	// bridgeFilter optionally excludes directives from the parent bridge.
 	bridgeFilter bus_bridge.FilterFn
 	// childFactories build the factories the creator adds to the child bus.

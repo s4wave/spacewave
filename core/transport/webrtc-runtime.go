@@ -54,7 +54,7 @@ func (t *SessionTransport) startWebRTCControllers(
 		}
 
 		// Acquire the ticket and build the WebSocket URL that carries it.
-		ticket, err := acquireSignalTicket(ctx, t.signalingURL, t.sessionKey, t.peerID, t.signingEnvPfx, &t.clock)
+		ticket, err := acquireSignalTicket(ctx, t.signalingURL, t.sessionKey, t.peerID, t.signingEnvPfx, &t.clock, &t.keyUploads)
 		if errors.Is(err, errSignalTicketUnauthorized) {
 			t.fail(err)
 		}

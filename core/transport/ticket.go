@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -72,7 +73,9 @@ func signalWebSocketURL(baseURL, ticket string) (string, error) {
 // acquireSignalTicket POSTs to /signal/ticket with entity-signed headers
 // and returns a JWT token for WebSocket authentication. It signs at clock's
 // time and learns the server's time from each answer. A request refused while
-// the clocks disagreed is signed again once, at the server's time.
+// the clocks disagreed is signed again once, at the server's time. A
+// post-quantum peer uploads its key bundle through uploads when the server
+// does not hold its key.
 func acquireSignalTicket(
 	ctx context.Context,
 	baseURL string,
@@ -80,13 +83,21 @@ func acquireSignalTicket(
 	pid peer.ID,
 	envPfx string,
 	clock *serverClock,
+	uploads *reqsig.KeyUploader,
 ) (string, error) {
 	// Construct the binary signal ticket request at the configured endpoint.
 	ticketURL, err := signalURL(baseURL, "/api/signal/ticket")
 	if err != nil {
 		return "", err
 	}
-	resp, err := postSignalTicket(ctx, ticketURL.String(), priv, pid, envPfx, clock)
+	keyURL, err := signalURL(baseURL, reqsig.PeerKeyBundlePath)
+	if err != nil {
+		return "", err
+	}
+	post := func() (*http.Response, error) {
+		return postSignalTicket(ctx, ticketURL.String(), keyURL.String(), priv, pid, envPfx, clock, uploads)
+	}
+	resp, err := post()
 	if err != nil {
 		return "", err
 	}
@@ -95,7 +106,7 @@ func acquireSignalTicket(
 	// A refusal that corrected the clock is signed again at the server's time.
 	if resp.StatusCode == http.StatusForbidden && clock.observe(resp) {
 		resp.Body.Close()
-		resp, err = postSignalTicket(ctx, ticketURL.String(), priv, pid, envPfx, clock)
+		resp, err = post()
 		if err != nil {
 			return "", err
 		}
@@ -124,14 +135,17 @@ func acquireSignalTicket(
 	return result.GetToken(), nil
 }
 
-// postSignalTicket sends one ticket request signed at clock's time.
+// postSignalTicket sends one ticket request signed at clock's time, uploading
+// the key bundle to keyURL and sending once more on a key cache miss.
 func postSignalTicket(
 	ctx context.Context,
 	ticketURL string,
+	keyURL string,
 	priv bifrost_crypto.PrivKey,
 	pid peer.ID,
 	envPfx string,
 	clock *serverClock,
+	uploads *reqsig.KeyUploader,
 ) (*http.Response, error) {
 	// Build the request for a binary ticket.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ticketURL, nil)
@@ -141,10 +155,7 @@ func postSignalTicket(
 	req.Header.Set("Accept", "application/octet-stream")
 
 	// Authenticate the ticket request with the session peer signature.
-	if err := signHTTPRequestAt(req, nil, priv, pid, envPfx, clock.now()); err != nil {
-		return nil, errors.Wrap(err, "sign signal ticket request")
-	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := doSignedHTTPRequestAt(http.DefaultClient, uploads, keyURL, req, nil, priv, pid, envPfx, clock.now)
 	if err != nil {
 		return nil, errors.Wrap(err, "post signal ticket")
 	}

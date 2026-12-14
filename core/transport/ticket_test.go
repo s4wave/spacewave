@@ -137,13 +137,13 @@ func TestAcquireSignalTicketSkewedClock(t *testing.T) {
 	clock := &serverClock{local: func() time.Time {
 		return time.Now().Add(-(11*time.Minute + 34*time.Second))
 	}}
-	if _, err := acquireSignalTicket(t.Context(), server.URL, priv, pid, env, clock); err != nil {
+	if _, err := acquireSignalTicket(t.Context(), server.URL, priv, pid, env, clock, nil); err != nil {
 		t.Fatalf("first ticket: %v", err)
 	}
 	if got, want := takeStatuses(), []int{http.StatusForbidden, http.StatusOK}; !slices.Equal(got, want) {
 		t.Fatalf("first ticket statuses = %v, want %v", got, want)
 	}
-	if _, err := acquireSignalTicket(t.Context(), server.URL, priv, pid, env, clock); err != nil {
+	if _, err := acquireSignalTicket(t.Context(), server.URL, priv, pid, env, clock, nil); err != nil {
 		t.Fatalf("second ticket: %v", err)
 	}
 	if got, want := takeStatuses(), []int{http.StatusOK}; !slices.Equal(got, want) {

@@ -29,6 +29,14 @@ const CodePeerKeyRequired = "peer_key_required"
 // carrying no key headers, whose key the KeyCache does not hold.
 var ErrPeerKeyRequired = errors.New("peer key required")
 
+// ErrInvalidKeyBundle reports a PeerKeyBundlePath upload whose peer ID or
+// body does not decode. The server answers 400 CodeInvalidKeyBundle.
+var ErrInvalidKeyBundle = errors.New("invalid peer key bundle upload")
+
+// CodeInvalidKeyBundle is the error code of the 400 response to an upload
+// that does not decode.
+const CodeInvalidKeyBundle = "invalid_key_bundle"
+
 // DefaultKeyCacheEntries bounds a KeyCache by default. An ML-DSA-65 key
 // marshals to about 1.95 KB, so a full cache holds about 8 MB.
 const DefaultKeyCacheEntries = 4096
@@ -150,16 +158,17 @@ func (c *KeyCache) Verify(r *http.Request, body []byte, env string, now time.Tim
 // bundle must hash to the X-Peer-ID of r and its key must have signed r. The
 // caller gates uploads before calling (each costs up to two signature
 // verifications) and decides whether the peer may hold an entry before
-// admitting, since an admission may evict another peer's entry.
+// admitting, since an admission may evict another peer's entry. An upload
+// that does not decode returns ErrInvalidKeyBundle.
 func VerifyUpload(r *http.Request, body []byte, env string, now time.Time) (*RequestKey, error) {
 	// Bind the uploaded bundle to the claimed peer ID.
 	pid, err := peer.IDB58Decode(r.Header.Get("X-Peer-ID"))
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(ErrInvalidKeyBundle, err.Error())
 	}
 	req := &api.PutPeerKeyBundleRequest{}
 	if err := req.UnmarshalVT(body); err != nil {
-		return nil, errors.Wrap(err, "decode peer key bundle upload")
+		return nil, errors.Wrap(ErrInvalidKeyBundle, err.Error())
 	}
 	key, err := BundleRequestKey(pid, req.GetKeyBundle())
 	if err != nil {

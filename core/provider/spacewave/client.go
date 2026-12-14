@@ -90,6 +90,8 @@ type SignedHTTPClient struct {
 	envPfx string
 	// signer holds the revocable signing capability for this client.
 	signer *SessionSigner
+	// keyUploads shares key bundle uploads among concurrent key cache misses.
+	keyUploads reqsig.KeyUploader
 }
 
 // signRequest signs an HTTP request with the Ed25519 private key.
@@ -184,8 +186,9 @@ const (
 //
 // A post-quantum session names itself by peer ID alone. When the Cloud does
 // not hold its key it refuses the request with peer_key_required before
-// acting on it; Do then uploads the session's key bundle and resends once.
-// A second refusal is returned to the caller.
+// acting on it; Do then uploads the session's key bundle, sharing the upload
+// with concurrent misses, and resends once. A second miss returns
+// reqsig.ErrPeerKeyRequired.
 func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resultErr error) {
 	// Cancel signed requests on revocation, retaining the binding through body reads.
 	ctx, release := c.signer.bindRequestContext(req.Context())
@@ -210,43 +213,35 @@ func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resul
 		}
 	}
 
-	// Resend after a short rate limit or one key bundle upload.
-	keyUploaded := false
+	// Upload the key bundle to the client's Cloud when it lacks the key.
+	uploadURL, err := url.JoinPath(c.baseURL, reqsig.PeerKeyBundlePath)
+	if err != nil {
+		return nil, errors.Wrap(err, "build URL")
+	}
+	var upload func(context.Context) error
+	if priv := c.signer.PrivKey(); priv != nil {
+		upload = reqsig.KeyBundleUploadFunc(c.httpCli, uploadURL, priv, c.signRequest)
+	}
+
+	// Resend after a short rate limit.
 	for attempt := 0; ; {
-		// Sign and send this attempt. GetBody lets the transport resend an
+		// Sign and send this attempt, uploading the key bundle and sending
+		// again once on a key cache miss. GetBody lets the transport resend an
 		// idempotent request when the server closes a reused connection.
-		if body != nil {
-			req.GetBody = func() (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(body)), nil
+		resp, err := reqsig.DoWithKeyUpload(req.Context(), &c.keyUploads, func() (*http.Response, error) {
+			if body != nil {
+				req.GetBody = func() (io.ReadCloser, error) {
+					return io.NopCloser(bytes.NewReader(body)), nil
+				}
+				req.Body, _ = req.GetBody()
 			}
-			req.Body, _ = req.GetBody()
-		}
-		if err := c.signRequest(req, body); err != nil {
-			return nil, err
-		}
-		resp, err := c.httpCli.Do(req) //nolint:gosec // This outbound HTTP client intentionally accepts caller-selected requests.
+			if err := c.signRequest(req, body); err != nil {
+				return nil, err
+			}
+			return c.httpCli.Do(req) //nolint:gosec // This outbound HTTP client intentionally accepts caller-selected requests.
+		}, upload)
 		if err != nil {
 			return nil, err
-		}
-
-		// Upload the key bundle once when the Cloud lacks the session's key.
-		if resp.StatusCode == http.StatusUnauthorized && !keyUploaded {
-			ce, err := readCloudError(resp)
-			if err != nil {
-				return nil, err
-			}
-			if ce.Code != reqsig.CodePeerKeyRequired {
-				return resp, nil
-			}
-			keyUploaded = true
-			uploaded, err := c.uploadPeerKeyBundle(req.Context())
-			if err != nil {
-				return nil, err
-			}
-			if !uploaded {
-				return resp, nil
-			}
-			continue
 		}
 
 		// Return the response unless it specifies a short rate limit delay.
@@ -270,52 +265,6 @@ func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resul
 		case <-time.After(delay):
 		}
 	}
-}
-
-// uploadPeerKeyBundle posts the session's key bundle to the Cloud so it can
-// resolve the session's post-quantum peer ID. It returns false, sending
-// nothing, when the session key carries no bundle. The upload request names
-// its key by the bundle in its body, so it never needs an upload itself.
-func (c *SignedHTTPClient) uploadPeerKeyBundle(ctx context.Context) (bool, error) {
-	// Build the upload of the held key's bundle.
-	upload := reqsig.PeerKeyBundleUpload(c.signer.PrivKey())
-	if upload == nil {
-		return false, nil
-	}
-	body, err := upload.MarshalVT()
-	if err != nil {
-		return false, errors.Wrap(err, "marshal peer key bundle upload")
-	}
-
-	// Address it to the upload route of the client's Cloud.
-	reqURL, err := url.JoinPath(c.baseURL, reqsig.PeerKeyBundlePath)
-	if err != nil {
-		return false, errors.Wrap(err, "build URL")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("Accept", "application/octet-stream")
-
-	// Sign and send it, and report a refusal as the cloud error.
-	if err := c.signRequest(req, body); err != nil {
-		return false, err
-	}
-	resp, err := c.httpCli.Do(req) //nolint:gosec // The upload targets the client's own base URL.
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	respBody, err := readResponseBody(resp)
-	if err != nil {
-		return false, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, clouderror.ParseResponse(resp, respBody)
-	}
-	return true, nil
 }
 
 // readCloudError parses the cloud error of resp. It restores resp.Body for

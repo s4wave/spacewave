@@ -33,6 +33,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -53,6 +54,8 @@ type Engine struct {
 	transport func(context.Context, Relay) (*transport.SessionTransport, error)
 	bcast     broadcast.Broadcast
 	active    *attempt
+	// keyUploads shares the session key bundle uploads of relay requests.
+	keyUploads reqsig.KeyUploader
 }
 
 // attempt is one pairing operation. The Engine's bcast guards snapshot,

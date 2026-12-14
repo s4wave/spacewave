@@ -1,0 +1,208 @@
+package reqsig
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
+	"github.com/s4wave/spacewave/net/crypto"
+)
+
+// ErrPeerKeyUploadRefused wraps a PeerKeyBundlePath refusal. It carries the
+// server's code and message but not its HTTP status, so a caller never takes
+// a refused upload for a refusal of its own credential.
+var ErrPeerKeyUploadRefused = errors.New("peer key bundle upload refused")
+
+// uploadRetries bounds how many times an upload is resent after a retryable
+// rate limit, and uploadMaxWait bounds the delay before each resend.
+const (
+	uploadRetries = 3
+	uploadMaxWait = time.Minute
+)
+
+// KeyUploader shares one signer's PeerKeyBundle uploads among the requests
+// that miss a server's key cache. A request reads Generation before it is
+// sent. On peer_key_required it calls Upload with that generation, which
+// skips the upload when another one completed since, so a burst of misses
+// after a server restart costs one upload. One upload runs at a time. The
+// zero value is ready, and a nil KeyUploader shares nothing.
+type KeyUploader struct {
+	// once creates sem.
+	once sync.Once
+	// sem holds a token while an upload runs.
+	sem chan struct{}
+	// gen counts completed uploads.
+	gen atomic.Uint64
+}
+
+// Generation returns the number of completed uploads.
+func (u *KeyUploader) Generation() uint64 {
+	if u == nil {
+		return 0
+	}
+	return u.gen.Load()
+}
+
+// Upload runs upload unless an upload completed after gen was read. A caller
+// waiting for a running upload returns when its context ends.
+func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(context.Context) error) error {
+	// A nil KeyUploader uploads without sharing.
+	if u == nil {
+		return upload(ctx)
+	}
+
+	// Wait for the running upload, if any.
+	u.once.Do(func() { u.sem = make(chan struct{}, 1) })
+	select {
+	case u.sem <- struct{}{}:
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+	defer func() { <-u.sem }()
+
+	// Skip the upload when one completed since the caller's request was sent.
+	if u.gen.Load() != gen {
+		return nil
+	}
+	if err := upload(ctx); err != nil {
+		return err
+	}
+	u.gen.Add(1)
+	return nil
+}
+
+// KeyBundleUploadFunc returns the upload DoWithKeyUpload runs for priv: a
+// PutPeerKeyBundleRequest carrying priv's bundle, posted with cli to url and
+// signed by sign on each attempt. It returns nil when priv carries no
+// bundle, since the server resolves every other key without an upload.
+//
+// The upload is resent after a retryable rate limit of at most
+// uploadMaxWait, up to uploadRetries times. A refusal wraps
+// ErrPeerKeyUploadRefused.
+func KeyBundleUploadFunc(
+	cli *http.Client,
+	url string,
+	priv crypto.PrivKey,
+	sign func(*http.Request, []byte) error,
+) func(context.Context) error {
+	upload := PeerKeyBundleUpload(priv)
+	if upload == nil {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		// Marshal the upload once for every attempt.
+		body, err := upload.MarshalVT()
+		if err != nil {
+			return errors.Wrap(err, "marshal peer key bundle upload")
+		}
+		for attempt := 0; ; attempt++ {
+			// Sign and send this attempt.
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("Content-Type", "application/octet-stream")
+			req.Header.Set("Accept", "application/octet-stream")
+			if err := sign(req, body); err != nil {
+				return err
+			}
+			resp, err := cli.Do(req) //nolint:gosec // The upload targets the signer's own server.
+			if err != nil {
+				return errors.Wrap(err, "upload peer key bundle")
+			}
+			respBody, err := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+			_ = resp.Body.Close()
+			if err != nil {
+				return errors.Wrap(err, "read peer key bundle upload response")
+			}
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return nil
+			}
+
+			// Wait out a short retryable rate limit, else report the refusal.
+			ce := clouderror.ParseResponse(resp, respBody)
+			delay := time.Duration(ce.RetryAfterSeconds) * time.Second
+			if resp.StatusCode != http.StatusTooManyRequests || !ce.Retryable ||
+				attempt == uploadRetries || delay <= 0 || delay > uploadMaxWait {
+				return errors.Wrapf(ErrPeerKeyUploadRefused, "%s: %s", ce.Code, ce.Message)
+			}
+			select {
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			//gostyle:timer deadline
+			case <-time.After(delay):
+			}
+		}
+	}
+}
+
+// errorBodyLimit bounds the error body read from a refusal.
+const errorBodyLimit = 64 << 10
+
+// DoWithKeyUpload sends a request with send, which must sign afresh on each
+// call. When the server answers 401 CodePeerKeyRequired and upload is not
+// nil, it uploads through u and sends again once. A second miss closes the
+// response and returns ErrPeerKeyRequired rather than the 401, so a caller
+// does not repair its credential for a key cache miss. Every other response
+// is returned with its body intact.
+func DoWithKeyUpload(
+	ctx context.Context,
+	u *KeyUploader,
+	send func() (*http.Response, error),
+	upload func(context.Context) error,
+) (*http.Response, error) {
+	// Send once, noting the uploads that completed before.
+	gen := u.Generation()
+	resp, err := send()
+	if err != nil || upload == nil {
+		return resp, err
+	}
+	if miss, err := peerKeyRequired(resp); err != nil || !miss {
+		return resp, err
+	}
+
+	// Upload the key bundle and send again.
+	_ = resp.Body.Close()
+	if err := u.Upload(ctx, gen, upload); err != nil {
+		return nil, err
+	}
+	resp, err = send()
+	if err != nil {
+		return nil, err
+	}
+	miss, err := peerKeyRequired(resp)
+	if err != nil {
+		return nil, err
+	}
+	if miss {
+		_ = resp.Body.Close()
+		return nil, errors.Wrap(ErrPeerKeyRequired, "server dropped the uploaded key")
+	}
+	return resp, nil
+}
+
+// peerKeyRequired reports whether resp is a 401 CodePeerKeyRequired. It
+// reads up to errorBodyLimit of a 401 body and puts the bytes back in front
+// of the unread rest for the caller. It closes resp on error.
+func peerKeyRequired(resp *http.Response) (bool, error) {
+	// Peek at a 401 body only, restoring it for the caller.
+	if resp.StatusCode != http.StatusUnauthorized {
+		return false, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, errorBodyLimit))
+	if err != nil {
+		_ = resp.Body.Close()
+		return false, errors.Wrap(err, "read 401 response")
+	}
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+	return clouderror.Parse(resp.StatusCode, body).Code == CodePeerKeyRequired, nil
+}

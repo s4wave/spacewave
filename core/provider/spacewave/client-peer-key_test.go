@@ -13,6 +13,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -153,10 +154,11 @@ func TestSignedHTTPClientStopsAfterSecondKeyMiss(t *testing.T) {
 	defer hs.Close()
 	cli := NewSessionClient(http.DefaultClient, hs.URL, DefaultSigningEnvPrefix, priv, pid.String())
 
-	// The request fails with peer_key_required after one upload.
+	// The request fails with ErrPeerKeyRequired after one upload, and never
+	// as a 401 cloud error the session would repair by registering again.
 	_, err := cli.doGetBinary(context.Background(), "/api/session/status", "")
-	if err == nil || !strings.Contains(err.Error(), reqsig.CodePeerKeyRequired) {
-		t.Fatalf("doGetBinary: %v, want peer_key_required", err)
+	if !errors.Is(err, reqsig.ErrPeerKeyRequired) || clouderror.IsUnauth(err) {
+		t.Fatalf("doGetBinary: %v, want ErrPeerKeyRequired", err)
 	}
 	if srv.sends != 2 || srv.uploads != 1 {
 		t.Fatalf("sends = %d, uploads = %d, want 2 and 1", srv.sends, srv.uploads)

@@ -164,6 +164,10 @@ func (w *Writer) serveKeyBundle(rw http.ResponseWriter, r *http.Request) {
 	// Verify the upload, then admit only a writer.
 	now := w.now()
 	key, err := reqsig.VerifyUpload(r, body, w.cfg.SigningEnv, now)
+	if errors.Is(err, reqsig.ErrInvalidKeyBundle) {
+		writeError(rw, http.StatusBadRequest, reqsig.CodeInvalidKeyBundle, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(rw, http.StatusUnauthorized, "invalid_signature", err.Error())
 		return
