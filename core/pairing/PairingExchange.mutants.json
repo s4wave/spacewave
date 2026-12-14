@@ -1,0 +1,82 @@
+[
+  {
+    "name": "the receiver accepts the pairing stream from any peer",
+    "replace": [
+      [
+        "Admits(p) == p = bound",
+        "Admits(p) == TRUE"
+      ]
+    ],
+    "expect": "BoundToResolvedPeer"
+  },
+  {
+    "name": "the receiver has no connect deadline",
+    "replace": [
+      [
+        "       THEN st.R \\in {\"waiting\", \"connected\"}",
+        "       THEN FALSE"
+      ]
+    ],
+    "expect": "AttemptsEnd"
+  },
+  {
+    "name": "the offerer has no connect deadline",
+    "replace": [
+      [
+        "       ELSE /\\ st.O = \"code\" /\\ with.O = \"none\" /\\ relay # \"registered\"",
+        "       ELSE /\\ FALSE"
+      ]
+    ],
+    "expect": "AttemptsEnd"
+  },
+  {
+    "name": "enrollment starts without the partner's approval",
+    "replace": [
+      [
+        "/\\ st[d] = \"waitRemote\" /\\ with[d] # \"none\" /\\ Yes(with[d])",
+        "/\\ st[d] = \"waitRemote\" /\\ with[d] # \"none\""
+      ]
+    ],
+    "expect": "GrantOnlyAsChosen"
+  },
+  {
+    "name": "the account choice changes after the emoji appear",
+    "replace": [
+      [
+        "  /\\ st.R = \"choosing\"\n  /\\ choice' = c",
+        "  /\\ st.R \\in {\"choosing\", \"verifying\"}\n  /\\ choice' = c"
+      ]
+    ],
+    "expect": "ChoiceFixed"
+  },
+  {
+    "name": "differing accounts skip the person's choice",
+    "replace": [
+      [
+        "  /\\ IF differ\n       THEN st' = [st EXCEPT !.R = \"choosing\"] /\\ UNCHANGED choice",
+        "  /\\ IF FALSE\n       THEN st' = [st EXCEPT !.R = \"choosing\"] /\\ UNCHANGED choice"
+      ]
+    ],
+    "expect": "GrantOnlyAsChosen"
+  },
+  {
+    "name": "the relay resolves a consumed code again",
+    "replace": [
+      [
+        "  /\\ st.R = \"enter\" /\\ relay = \"registered\"\n  /\\ relay' = \"consumed\"",
+        "  /\\ st.R = \"enter\" /\\ relay # \"expired\"\n  /\\ relay' = \"consumed\""
+      ]
+    ],
+    "expect": "CodeResolvesOnce"
+  },
+  {
+    "name": "approval ignores the emoji comparison",
+    "replace": [
+      [
+        "  /\\ st[d] = \"verifying\" /\\ Match",
+        "  /\\ st[d] = \"verifying\""
+      ]
+    ],
+    "expect": "GrantOnlyAsChosen"
+  }
+]

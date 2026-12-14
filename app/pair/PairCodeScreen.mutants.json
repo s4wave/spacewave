@@ -1,0 +1,67 @@
+[
+  {
+    "name": "a retry keeps the code the relay consumed",
+    "replace": [
+      [
+        "  /\\ step' = IF mode = \"direct\" THEN \"direct\" ELSE \"enter\"\n  /\\ field' = \"empty\"",
+        "  /\\ step' = IF mode = \"direct\" THEN \"direct\" ELSE \"enter\"\n  /\\ field' = field"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "a refused code keeps Connect on",
+    "replace": [
+      [
+        "IF ready /\\ field \\notin {\"empty\", \"refused\"} THEN {\"connect\"}",
+        "IF ready /\\ field # \"empty\" THEN {\"connect\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "Connect is on before the root or a Session is ready",
+    "replace": [
+      [
+        "IF ready /\\ field \\notin {\"empty\", \"refused\"} THEN {\"connect\"}",
+        "IF field \\notin {\"empty\", \"refused\"} THEN {\"connect\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "the direct answer ignores a failed link",
+    "replace": [["ReportsLinkFailure == TRUE", "ReportsLinkFailure == FALSE"]],
+    "expect": "WaitsEnd"
+  },
+  {
+    "name": "the receiver waits for the other Device without a deadline",
+    "replace": [
+      [
+        "ConnTimeout ==\n  /\\ step = \"verify\" /\\ status = \"progress\"",
+        "ConnTimeout ==\n  /\\ FALSE"
+      ]
+    ],
+    "expect": "deadlock"
+  },
+  {
+    "name": "Cancel is offered while waiting and enrolling",
+    "replace": [
+      [
+        "           [] status = \"failed\" -> {\"tryAgain\"}\n           [] OTHER -> {}",
+        "           [] status = \"failed\" -> {\"tryAgain\"}\n           [] OTHER -> {\"cancel\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "the waiting screens explain nothing",
+    "replace": [
+      [
+        "    [] step = \"verify\" /\\ status = \"progress\" -> \"Connecting to the other device\"",
+        "    [] step = \"verify\" /\\ status = \"progress\" -> \"\""
+      ]
+    ],
+    "expect": "NobodyIsStuck"
+  }
+]

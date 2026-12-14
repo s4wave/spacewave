@@ -118,6 +118,16 @@ describe('PairCodePage', () => {
     ).toBeDefined()
     expect(screen.queryByText(/pairing relay returned/)).toBeNull()
     expect(screen.getByDisplayValue('AAAA AAAA')).toBeDefined()
+    const connect = screen.getByRole('button', {
+      name: 'Connect',
+    }) as HTMLButtonElement
+    expect(connect.disabled).toBe(true)
+
+    // Another code turns Connect back on.
+    fireEvent.change(screen.getByPlaceholderText('XXXX XXXX'), {
+      target: { value: 'BBBB BBBB' },
+    })
+    expect(connect.disabled).toBe(false)
   })
 
   it('shows the fallback for an unmapped relay failure', async () => {
@@ -177,6 +187,62 @@ describe('PairCodePage', () => {
     expect(await screen.findByText('Pairing failed')).toBeDefined()
     expect(screen.getByText('unsupported cross-NAT topology')).toBeDefined()
     expect(screen.queryByText('Waiting for other device')).toBeNull()
+  })
+
+  it('starts a retry from an empty code after the relay consumed it', async () => {
+    mockUseParams.mockReturnValue({ code: 'AAAAAAAA' })
+    sessionStorage.setItem('spacewave-pairing-peer:AAAAAAAA', 'source-peer')
+    const session = {
+      completePairing: vi.fn(async () => 'source-peer'),
+      watchPairingStatus: vi.fn(() =>
+        asyncValues({
+          status: PairingStatus.PairingStatus_CONNECTION_TIMEOUT,
+          errorMessage: 'the other device did not connect in time',
+        }),
+      ),
+    }
+
+    render(<PairCodePage session={session as never} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    const input = screen.getByPlaceholderText('XXXX XXXX') as HTMLInputElement
+    expect(input.value).toBe('')
+    expect(
+      (screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true)
+    expect(sessionStorage.getItem('spacewave-pairing-peer:AAAAAAAA')).toBeNull()
+  })
+
+  it('ends a direct answer whose link failed', async () => {
+    const session = {
+      acceptLocalPairingOffer: vi.fn(() =>
+        Promise.resolve({ answerPayload: 'answer-payload' }),
+      ),
+      watchPairingStatus: vi.fn(() =>
+        asyncValues(
+          { status: PairingStatus.PairingStatus_WAITING_FOR_PEER },
+          {
+            status: PairingStatus.PairingStatus_FAILED,
+            errorMessage: 'direct connection timed out',
+          },
+        ),
+      ),
+    }
+
+    render(<PairCodePage session={session as never} />)
+    fireEvent.change(screen.getByLabelText('Offer from the other device'), {
+      target: { value: 'offer-payload' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept offer' }))
+
+    expect(
+      await screen.findByText("Couldn't connect to the other device."),
+    ).toBeDefined()
+    expect(screen.getByText('direct connection timed out')).toBeDefined()
+    expect(screen.queryByText('Share this response')).toBeNull()
+    expect(screen.getByLabelText('Offer from the other device')).toBeDefined()
   })
 
   it('leads a refused offer in plain words before the error', async () => {

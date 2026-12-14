@@ -1,0 +1,57 @@
+---
+title: "Pair page: what the joining person sees"
+---
+stateDiagram-v2
+  s0: Enter the code
+  s1: Paste or scan the offer
+  s2: Code entered
+  s3: Accepting the offer
+  s4: Connecting
+  s5: Share this response
+  s6: Connecting to the other device
+  s7: Code refused, enter another
+  s8: Compare the emoji
+  s9: Pairing failed, Try again
+  s10: Choose the account
+  s11: Waiting for the other device
+  s12: Linking this device
+  s13: Finishing
+  s14: Finishing failed, Try again
+  s15: Linked, Open account
+  [*] --> s0
+  [*] --> s1
+  s0 --> s1: presses Use a QR code or link
+  s0 --> s2: types the code
+  s2 --> s1: presses Use a QR code or link
+  s1 --> s3: presses Accept offer
+  s2 --> s4: presses Connect
+  s3 --> s5: the offer is accepted
+  s4 --> s6: the relay answers
+  s5 --> s6: the direct link comes up
+  s4 --> s7: the relay answers
+  s6 --> s8: the accounts cross
+  s6 --> s9: the other device did not connect in time
+  s6 --> s10: the accounts cross
+  s5 --> s1: the direct link failed
+  s7 --> s2: types the code
+  s7 --> s1: presses Use a QR code or link
+  s8 --> s0: cancels
+  s8 --> s9: the exchange ends
+  s8 --> s11: confirms the emoji match
+  s9 --> s0: starts over
+  s10 --> s0: cancels
+  s10 --> s9: the exchange ends
+  s10 --> s8: chooses the account
+  s8 --> s1: cancels
+  s9 --> s1: starts over
+  s11 --> s9: the exchange ends
+  s11 --> s12: the other person confirms
+  s10 --> s1: cancels
+  s12 --> s13: enrollment completes
+  s12 --> s9: the exchange ends
+  s13 --> s14: the account answers
+  s13 --> s15: the account answers
+  s14 --> s0: starts over
+  s15 --> s0: starts over
+  s14 --> s1: starts over
+  s15 --> s1: starts over

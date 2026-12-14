@@ -44,6 +44,15 @@ export async function resolvePairingPeer(code: string): Promise<void> {
 }
 
 /**
+ * forgetPairingPeer drops the peer stored for a code once a pairing attempt
+ * has used it, as the relay has consumed the code and the peer may have moved
+ * on to another attempt.
+ */
+export function forgetPairingPeer(code: string): void {
+  sessionStorage.removeItem(PAIRING_PEER_PREFIX + code)
+}
+
+/**
  * resolvedPairingPeer returns the peer resolvePairingPeer stored for a code in
  * this tab, or undefined when the session must resolve the code itself.
  */

@@ -22,6 +22,11 @@ import (
 const ProtocolID = protocol.ID("alpha/account-pairing/2")
 
 const (
+	// codeLifetime is how long the relay keeps a registered pairing code.
+	codeLifetime = 10 * time.Minute
+	// connectTimeout bounds how long a client that resolved a code waits to
+	// link to the registering peer and open the pairing stream.
+	connectTimeout = 2 * time.Minute
 	// prepareTimeout bounds the account choice before the emoji appear.
 	prepareTimeout = 120 * time.Second
 	// approvalTimeout bounds the emoji comparison. It matches the pairing
@@ -31,12 +36,16 @@ const (
 )
 
 // runSolicit waits for enrollment on the bus retained by the relay worker.
-func (e *Engine) runSolicit(ctx context.Context, active *attempt, childBus bus.Bus) error {
+// An empty remote accepts the stream from any peer, as the client that
+// registered the code cannot know who resolves it; the client that resolved
+// the code accepts the stream from the registering peer alone. connectCtx
+// bounds the wait for the stream, and ctx bounds the exchange on it.
+func (e *Engine) runSolicit(ctx, connectCtx context.Context, active *attempt, childBus bus.Bus, remote peer.ID) error {
 	// Retain the solicitation until this attempt ends or accepts a stream.
 	streams := make(chan link_solicit.SolicitMountedStream, 1)
 	_, ref, err := childBus.AddDirective(
 		ctx,
-		link_solicit.NewSolicitProtocol(ProtocolID, []byte("pairing-confirm"), "", 0),
+		link_solicit.NewSolicitProtocol(ProtocolID, []byte("pairing-confirm"), remote, 0),
 		directive.NewTypedCallbackHandler(func(value directive.TypedAttachedValue[link_solicit.SolicitMountedStream]) {
 			select {
 			case streams <- value.GetValue():
@@ -49,11 +58,11 @@ func (e *Engine) runSolicit(ctx context.Context, active *attempt, childBus bus.B
 	}
 	defer ref.Release()
 
-	// Wait for the peer to solicit a pairing stream or the attempt to end.
+	// Wait for the peer to solicit a pairing stream or the connect window to end.
 	var mounted link_solicit.SolicitMountedStream
 	select {
-	case <-ctx.Done():
-		return ctx.Err()
+	case <-connectCtx.Done():
+		return connectCtx.Err()
 	case mounted = <-streams:
 	}
 
@@ -69,15 +78,15 @@ func (e *Engine) runSolicit(ctx context.Context, active *attempt, childBus bus.B
 	// Keep the accepted stream open and capture the remote peer.
 	strm := accepted.GetStream()
 	defer strm.Close()
-	remote := accepted.GetPeerID()
+	peerID := accepted.GetPeerID()
 
 	// Establish an authenticated link to the remote and run the exchange on it.
-	_, release, err := link.EstablishLinkWithPeerEx(ctx, childBus, e.peerID, remote, false)
+	_, release, err := link.EstablishLinkWithPeerEx(connectCtx, childBus, e.peerID, peerID, false)
 	if err != nil {
 		return err
 	}
 	defer release()
-	e.runStream(ctx, active, strm, remote, nil)
+	e.runStream(ctx, active, strm, peerID, nil)
 	return nil
 }
 

@@ -66,10 +66,11 @@ func newEngineTestPeer(t *testing.T) peer.ID {
 	return id
 }
 
-// TestRelayWorkerTeardown ends both relay paths with their attempt or transport.
+// TestRelayWorkerTeardown ends both relay paths with their attempt, their
+// transport or the connect deadline when the other client never connects.
 func TestRelayWorkerTeardown(t *testing.T) {
 	for _, offering := range []bool{false, true} {
-		for _, ending := range []string{"before-start", "transport", "attempt"} {
+		for _, ending := range []string{"before-start", "transport", "attempt", "deadline"} {
 			t.Run(ending+map[bool]string{false: "/complete", true: "/solicit"}[offering], func(t *testing.T) {
 				// Start a real Session transport while keeping the Engine's Session alive.
 				tb, err := testbed.Default(t.Context())
@@ -120,9 +121,13 @@ func TestRelayWorkerTeardown(t *testing.T) {
 				}
 				engine := &Engine{ctx: t.Context(), peerID: st.GetPeerID()}
 				ctx, active := engine.begin(offering, false, "", "", newEngineTestPeer(t), StatusWaitingForPeer)
+				wait := time.Minute
+				if ending == "deadline" {
+					wait = 200 * time.Millisecond
+				}
 				done := make(chan struct{})
 				go func() {
-					engine.runRelay(ctx, active, st)
+					engine.runRelay(ctx, active, st, wait)
 					close(done)
 				}()
 
@@ -153,11 +158,12 @@ func TestRelayWorkerTeardown(t *testing.T) {
 				if ending == "attempt" && st.GetChildBus() == nil {
 					t.Fatal("clearing pairing stopped the Session transport")
 				}
-				if ending != "attempt" {
-					snapshot, _ := engine.Snapshot()
-					if snapshot.Status != StatusFailed {
-						t.Fatalf("transport teardown left pairing in %v", snapshot.Status)
-					}
+				want := StatusFailed
+				if ending == "deadline" {
+					want = StatusConnectionTimeout
+				}
+				if snapshot, _ := engine.Snapshot(); ending != "attempt" && snapshot.Status != want {
+					t.Fatalf("%s ending left pairing in %v, want %v", ending, snapshot.Status, want)
 				}
 
 				// Join the transport before releasing its testbed.
@@ -169,6 +175,60 @@ func TestRelayWorkerTeardown(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestSolicitAcceptsOnlyResolvedPeer constrains the receiving client's
+// pairing stream to the peer its code resolved to, while the client that
+// registered the code accepts any peer.
+func TestSolicitAcceptsOnlyResolvedPeer(t *testing.T) {
+	for _, offering := range []bool{false, true} {
+		t.Run(map[bool]string{false: "receiver", true: "offerer"}[offering], func(t *testing.T) {
+			// Start a testbed bus that records each pairing solicitation's peer constraint.
+			tb, err := testbed.Default(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(tb.Release)
+			constraints := make(chan peer.ID, 1)
+			remove, err := tb.Bus.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+				if sp, ok := di.GetDirective().(link_solicit.SolicitProtocol); ok && sp.SolicitProtocolID() == ProtocolID {
+					select {
+					case constraints <- sp.SolicitProtocolPeerID():
+					default:
+					}
+				}
+				return nil, nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(remove)
+
+			// Solicit for a code that resolved to one peer and let nobody answer.
+			var expected peer.ID
+			if !offering {
+				expected = newEngineTestPeer(t)
+			}
+			engine := &Engine{ctx: t.Context(), peerID: newEngineTestPeer(t)}
+			ctx, active := engine.begin(offering, false, "", "", expected, StatusWaitingForPeer)
+			connectCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+			err = engine.runSolicit(ctx, connectCtx, active, tb.Bus, expected)
+			if !errors.Is(connectError(connectCtx, err), ErrConnectTimeout) {
+				t.Fatalf("unanswered solicitation ended with %v", err)
+			}
+
+			// Require the solicitation to name exactly the resolved peer.
+			select {
+			case got := <-constraints:
+				if got != expected {
+					t.Fatalf("solicited pairing from %q, want %q", got, expected)
+				}
+			default:
+				t.Fatal("no pairing solicitation reached the bus")
+			}
+		})
 	}
 }
 

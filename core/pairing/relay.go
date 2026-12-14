@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
@@ -87,9 +88,10 @@ func (e *Engine) GenerateCode(ctx context.Context, relay Relay) (string, error) 
 		return "", errors.Errorf("pairing code registration failed: HTTP %d", resp.StatusCode)
 	}
 
-	// Wait for the peer that resolves the code.
+	// Wait for the peer that resolves the code until the last client that
+	// could resolve it has had its connect window.
 	parentCtx, active := e.begin(true, true, "", string(code), "", StatusCodeGenerated)
-	go e.runRelay(parentCtx, active, st)
+	go e.runRelay(parentCtx, active, st, codeLifetime+connectTimeout)
 	return string(code), nil
 }
 
@@ -108,30 +110,58 @@ func (e *Engine) CompletePeer(ctx context.Context, relay Relay, remotePeer peer.
 
 	// Hold the link in the background until the exchange ends.
 	parentCtx, active := e.begin(false, offerCurrent, label, "", remotePeer, StatusWaitingForPeer)
-	go e.runRelay(parentCtx, active, st)
+	go e.runRelay(parentCtx, active, st, connectTimeout)
 	return nil
 }
 
-// runRelay keeps link establishment and solicitation on one transport lifetime.
-func (e *Engine) runRelay(ctx context.Context, active *attempt, st *transport.SessionTransport) {
+// runRelay keeps link establishment and solicitation on one transport
+// lifetime. The other client must open the pairing stream within wait; the
+// exchange that follows keeps its own bounds.
+func (e *Engine) runRelay(ctx context.Context, active *attempt, st *transport.SessionTransport, wait time.Duration) {
 	// Cancel the attempt's transport work when its captured bus generation stops.
 	err := st.WithChildBus(ctx, func(ctx context.Context, b bus.Bus) error {
-		// The receiving client first connects to the peer that registered the code.
+		// Bound the wait for the other client on the captured bus lifetime.
+		connectCtx, cancelConnect := context.WithTimeout(ctx, wait)
+		defer cancelConnect()
+
+		// The receiving client first connects to the peer that registered the
+		// code, and later accepts the pairing stream from that peer alone.
+		var expected peer.ID
 		if !active.offering {
-			_, release, err := link.EstablishLinkWithPeerEx(ctx, b, e.peerID, active.snapshot.RemotePeerID, false)
+			expected = active.snapshot.RemotePeerID
+			_, release, err := link.EstablishLinkWithPeerEx(connectCtx, b, e.peerID, expected, false)
 			if err != nil {
-				return err
+				return connectError(connectCtx, err)
 			}
 			defer release()
 			e.update(active, func(a *attempt) { a.snapshot.Status = StatusPeerConnected })
 		}
 
 		// Solicit on the same captured bus even if the Session replaces its transport.
-		return e.runSolicit(ctx, active, b)
+		return connectError(connectCtx, e.runSolicit(ctx, connectCtx, active, b, expected))
 	})
+
+	// Publish a connect deadline as a timeout and any other end as a failure.
 	if err != nil {
-		e.fail(active, StatusFailed, err)
+		status := StatusFailed
+		if errors.Is(err, ErrConnectTimeout) {
+			status = StatusConnectionTimeout
+		}
+		e.fail(active, status, err)
 	}
+}
+
+// ErrConnectTimeout is returned when the other client does not open the
+// pairing stream before the connect deadline.
+var ErrConnectTimeout = errors.New("the other device did not connect in time")
+
+// connectError reports a connect-phase error as ErrConnectTimeout when the
+// connect deadline ended the wait.
+func connectError(connectCtx context.Context, err error) error {
+	if err != nil && errors.Is(connectCtx.Err(), context.DeadlineExceeded) {
+		return ErrConnectTimeout
+	}
+	return err
 }
 
 // ResolveCode consumes a code at the relay and returns the peer that

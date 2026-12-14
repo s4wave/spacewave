@@ -17,9 +17,10 @@ import { useRootResource } from '@s4wave/web/hooks/useRootResource.js'
 import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { preparePairingSession } from './prepare-session.js'
-import { resolvedPairingPeer } from './pairing-peer.js'
+import { forgetPairingPeer, resolvedPairingPeer } from './pairing-peer.js'
 import {
   PAIR_ACCEPT_FAILED,
+  PAIR_CONNECT_FAILED,
   PAIR_CONNECTION_LOST,
   pairFailure,
   type PairFailure,
@@ -27,8 +28,11 @@ import {
 import { PairingVerificationStep } from '@s4wave/app/session/setup/PairingVerificationStep.js'
 import { LinkDeviceDoneStep } from '@s4wave/app/session/setup/LinkDeviceDoneStep.js'
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
-import { pairingErrorMessage } from '@s4wave/app/session/setup/pairing-copy.js'
-import { pairingStatusReachedPeer } from '@s4wave/app/session/pairing-status.js'
+import {
+  PAIRING_CODE_NOT_FOUND,
+  pairingErrorMessage,
+} from '@s4wave/app/session/setup/pairing-copy.js'
+import { usePairingWatch } from '@s4wave/app/session/setup/usePairingWatch.js'
 import type { Root } from '@s4wave/sdk/root'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import { Html5Qrcode } from 'html5-qrcode'
@@ -257,6 +261,9 @@ export function PairCodePage(props: PairCodePageProps) {
   const [code, setCode] = useState(initialCode)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // refusedCode is the code the relay reported unknown or expired; Connect
+  // stays off until the person enters another.
+  const [refusedCode, setRefusedCode] = useState<string | null>(null)
   const [remotePeerId, setRemotePeerId] = useState<string | null>(null)
   const [currentSession, setCurrentSession] = useState<Session | null>(
     providedSession,
@@ -305,7 +312,9 @@ export function PairCodePage(props: PairCodePageProps) {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to complete pairing'
-      setError(pairingErrorMessage(message))
+      const shown = pairingErrorMessage(message)
+      setError(shown)
+      if (shown === PAIRING_CODE_NOT_FOUND) setRefusedCode(code)
     } finally {
       setLoading(false)
     }
@@ -314,6 +323,37 @@ export function PairCodePage(props: PairCodePageProps) {
   const handleBack = useCallback(() => {
     navigate({ path: props.backPath ?? '/' })
   }, [navigate, props.backPath])
+
+  // The relay consumed the code on the first attempt, so a new attempt
+  // starts from an empty code and forgets the peer the code resolved to.
+  const restartPairing = useCallback(() => {
+    forgetPairingPeer(code)
+    setCode('')
+    setError(null)
+    setRemotePeerId(null)
+    setStep(isDirectMode ? 'direct' : 'enter')
+  }, [code, isDirectMode])
+
+  const handleSessionCreated = useCallback((sess: Session) => {
+    sessionRef.current = sess
+    setCurrentSession(sess)
+  }, [])
+
+  const handleRemotePeerResolved = useCallback((peerId: string) => {
+    setRemotePeerId(peerId)
+    setStep('verify')
+  }, [])
+
+  const handleLinkMore = useCallback(
+    (entry?: SessionListEntry) => {
+      if (entry?.sessionIndex != null) {
+        navigate({ path: `/u/${entry.sessionIndex}/setup/link-device` })
+        return
+      }
+      restartPairing()
+    },
+    [navigate, restartPairing],
+  )
 
   const handleDone = useCallback(
     (entry?: SessionListEntry) => {
@@ -336,7 +376,7 @@ export function PairCodePage(props: PairCodePageProps) {
               code={code}
               loading={loading}
               error={error}
-              canSubmit={!!providedSession || !!root}
+              canSubmit={(!!providedSession || !!root) && code !== refusedCode}
               onCodeChange={setCode}
               onSubmit={() => void handleSubmit()}
               onBack={handleBack}
@@ -351,14 +391,8 @@ export function PairCodePage(props: PairCodePageProps) {
               offerCurrentAccount={providedSession != null}
               root={root ?? null}
               registerCleanup={registerCleanup}
-              onSessionCreated={(sess) => {
-                sessionRef.current = sess
-                setCurrentSession(sess)
-              }}
-              onRemotePeerResolved={(peerId) => {
-                setRemotePeerId(peerId)
-                setStep('verify')
-              }}
+              onSessionCreated={handleSessionCreated}
+              onRemotePeerResolved={handleRemotePeerResolved}
               onBack={handleBack}
             />
           )}
@@ -367,10 +401,7 @@ export function PairCodePage(props: PairCodePageProps) {
             <PairingVerificationStep
               session={currentSession}
               onContinue={() => setStep('done')}
-              onAbort={() => {
-                setRemotePeerId(null)
-                setStep(isDirectMode ? 'direct' : 'enter')
-              }}
+              onAbort={restartPairing}
             />
           )}
 
@@ -379,15 +410,7 @@ export function PairCodePage(props: PairCodePageProps) {
               session={currentSession}
               remotePeerId={remotePeerId}
               onDone={handleDone}
-              onLinkMore={(entry) => {
-                if (entry?.sessionIndex != null) {
-                  navigate({
-                    path: `/u/${entry.sessionIndex}/setup/link-device`,
-                  })
-                } else {
-                  setStep('enter')
-                }
-              }}
+              onLinkMore={handleLinkMore}
             />
           )}
         </div>
@@ -497,25 +520,22 @@ function PairDirectStep({
     [handleAcceptOffer],
   )
 
-  // Watch pairing status for peer connection after the answer is shared.
-  useEffect(() => {
-    const sess = sessionRef.current
-    if (!sess || !answerPayload) return
-    const controller = new AbortController()
-    ;(async () => {
-      for await (const resp of sess.watchPairingStatus(controller.signal)) {
-        if (controller.signal.aborted) break
-        if (pairingStatusReachedPeer(resp.status) && resp.remotePeerId) {
-          onRemotePeerResolved(resp.remotePeerId)
-          break
-        }
-      }
-    })().catch((err) => {
-      if (controller.signal.aborted) return
-      setError(pairFailure(PAIR_CONNECTION_LOST, err))
-    })
-    return () => controller.abort()
-  }, [answerPayload, onRemotePeerResolved])
+  // A failed direct link ends this offer: the other device needs a new one.
+  const handleLinkFailure = useCallback((message: string) => {
+    setAnswerPayload(null)
+    setOfferInput('')
+    setError(pairFailure(PAIR_CONNECT_FAILED, message))
+  }, [])
+
+  // Watch pairing status for the peer or a failure after the answer is shared.
+  usePairingWatch({
+    session: session ?? sessionRef.current,
+    enabled: !!answerPayload,
+    reportFailures: true,
+    streamFailure: PAIR_CONNECTION_LOST,
+    onPeerResolved: onRemotePeerResolved,
+    onFailure: handleLinkFailure,
+  })
 
   return (
     <div className="space-y-4">

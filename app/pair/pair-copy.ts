@@ -12,6 +12,9 @@ export const PAIR_ACCEPT_FAILED =
 // PAIR_CONNECTION_LOST leads a failure while waiting for the other device.
 export const PAIR_CONNECTION_LOST = 'Lost the connection to the other device.'
 
+// PAIR_CONNECT_FAILED leads a failure to connect after sharing the response.
+export const PAIR_CONNECT_FAILED = "Couldn't connect to the other device."
+
 // pairFailure builds a PairFailure from a lead-in and a thrown value, keeping
 // the error's own words as its detail.
 export function pairFailure(lead: string, err: unknown): PairFailure {
