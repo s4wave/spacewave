@@ -1,12 +1,7 @@
 [
   {
     "name": "A viewer that was never admitted can hold a key",
-    "replace": [
-      [
-        "v \\in admitted \\ held",
-        "v \\notin held"
-      ]
-    ],
+    "replace": [["v \\in admitted \\ held", "v \\notin held"]],
     "expect": "OnlyAdmittedHold"
   },
   {
@@ -22,10 +17,7 @@
   {
     "name": "The daemon cancels its session while some input stays down",
     "replace": [
-      [
-        "/\\ down' = FALSE\n\nEnd ==",
-        "/\\ UNCHANGED down\n\nEnd =="
-      ]
+      ["/\\ down' = FALSE\n\nEnd ==", "/\\ UNCHANGED down\n\nEnd =="]
     ],
     "expect": "DaemonEndReleasedInput"
   }

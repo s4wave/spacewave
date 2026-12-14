@@ -17,8 +17,15 @@ type VirtualInputSink struct {
 	held map[inputCode]struct{}
 }
 
+// inputTransition records one 0->1 or 1->0 edge to dispatch outside s.mtx.
+type inputTransition struct {
+	code    inputCode
+	pressed bool
+}
+
 // Send applies one validated frametrack.Input event to the virtual display in
-// arrival order while updating per-viewer and session refcounts.
+// arrival order while updating per-viewer and session refcounts without holding
+// s.mtx across dispatcher I/O.
 func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) error {
 	// Reject events after caller cancellation or lease revocation.
 	s := v.session
@@ -38,34 +45,66 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 		return nil
 	}
 
-	// Serialize pointer, key, and resize transitions under the session lock.
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
-	if s.ending.Load() || s.ctx.Err() != nil {
-		return context.Canceled
-	}
-
-	// Apply pointer motion first, then reconcile every DOM pointer button bit.
+	// Apply pointer motion and button edges: compute coordinates and refcount
+	// transitions under s.mtx, then perform all dispatcher I/O unlocked.
 	if pointer := event.GetPointer(); pointer != nil {
+		var transitions [len(pointerButtons)]inputTransition
+		nTrans := 0
+		s.mtx.Lock()
+		if s.ending.Load() || s.ctx.Err() != nil {
+			s.mtx.Unlock()
+			return context.Canceled
+		}
 		x := math.Min(float64(s.width-1), float64(pointer.GetX())*float64(s.width))
 		y := math.Min(float64(s.height-1), float64(pointer.GetY())*float64(s.height))
-		if s.dispatcher != nil {
-			if err := s.dispatcher.MovePointer(ctx, x, y); err != nil {
+		dispatcher := s.dispatcher
+		for bit, code := range pointerButtons {
+			pressed := pointer.GetButtons()&(1<<bit) != 0
+			if emit := v.recordVoteLocked(inputCode{code: code, button: true}, pressed); emit {
+				transitions[nTrans] = inputTransition{code: inputCode{code: code, button: true}, pressed: pressed}
+				nTrans++
+			}
+		}
+		s.mtx.Unlock()
+
+		// Dispatch pointer movement and button edges without holding s.mtx.
+		if dispatcher != nil {
+			if err := dispatcher.MovePointer(ctx, x, y); err != nil {
+				v.rollbackTransitions(transitions[:nTrans])
 				return err
 			}
 		}
-		for bit, code := range pointerButtons {
-			if err := v.setPressedLocked(ctx, inputCode{code: code, button: true}, pointer.GetButtons()&(1<<bit) != 0); err != nil {
+		for i := range nTrans {
+			if err := s.dispatchPress(ctx, transitions[i].code, transitions[i].pressed); err != nil {
+				v.rollbackTransitions(transitions[i:nTrans])
 				return err
 			}
 		}
 		return nil
 	}
 
-	// Forward physical key transitions and let the compositor own auto-repeat.
+	// Forward physical key transitions outside s.mtx and let the compositor own
+	// auto-repeat.
 	if key := event.GetKey(); key != nil && !key.GetRepeat() {
-		if code := evdevKeycodes[key.GetCode()]; code != 0 {
-			return v.setPressedLocked(ctx, inputCode{code: code}, key.GetPressed())
+		code := evdevKeycodes[key.GetCode()]
+		if code == 0 {
+			return nil
+		}
+		ic := inputCode{code: code}
+		pressed := key.GetPressed()
+		s.mtx.Lock()
+		if s.ending.Load() || s.ctx.Err() != nil {
+			s.mtx.Unlock()
+			return context.Canceled
+		}
+		emit := v.recordVoteLocked(ic, pressed)
+		s.mtx.Unlock()
+		if !emit {
+			return nil
+		}
+		if err := s.dispatchPress(ctx, ic, pressed); err != nil {
+			v.rollbackTransitions([]inputTransition{{code: ic, pressed: pressed}})
+			return err
 		}
 		return nil
 	}
@@ -74,11 +113,16 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 	// underlying compositor; fixed-resolution sessions keep s.width and s.height
 	// aligned with their dispatcher so normalized pointer coordinates stay 1:1.
 	if resize := event.GetResize(); resize != nil {
-		if s.onResize != nil {
-			w, h, _ := s.onResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
+		s.mtx.Lock()
+		onResize := s.onResize
+		s.mtx.Unlock()
+		if onResize != nil {
+			w, h, _ := onResize(resize.GetWidth(), resize.GetHeight(), resize.GetScaleMilli())
 			if w > 0 && h > 0 {
+				s.mtx.Lock()
 				s.width = w
 				s.height = h
+				s.mtx.Unlock()
 			}
 		}
 		return nil
@@ -87,61 +131,73 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 }
 
 // Close releases every key and pointer button held solely by this viewer when
-// the viewer disconnects.
+// the viewer disconnects, dispatching releases outside s.mtx.
 func (v *VirtualInputSink) Close() error {
-	// Acquire the session lock and release all remaining held codes.
+	// Snapshot all 1 -> 0 release edges under s.mtx, then release unlocked.
 	s := v.session
 	s.mtx.Lock()
-	defer s.mtx.Unlock()
 	if s.ending.Load() {
 		clear(v.held)
+		s.mtx.Unlock()
 		return nil
 	}
-
-	// Emit explicit releases for every code whose refcount transitions 1 -> 0.
-	var err error
+	var releases []inputCode
 	for code := range v.held {
-		err = errors.Join(err, v.setPressedLocked(context.Background(), code, false))
+		if v.recordVoteLocked(code, false) {
+			releases = append(releases, code)
+		}
+	}
+	s.mtx.Unlock()
+
+	// Emit explicit releases for every code whose refcount transitioned 1 -> 0.
+	var err error
+	for _, code := range releases {
+		err = errors.Join(err, s.dispatchPress(context.Background(), code, false))
 	}
 	return err
 }
 
-// setPressedLocked updates this viewer's vote and the session refcount under
-// s.mtx, emitting compositor transitions only on 0 -> 1 and 1 -> 0 edges.
-func (v *VirtualInputSink) setPressedLocked(ctx context.Context, code inputCode, pressed bool) error {
+// recordVoteLocked updates this viewer's vote and the session refcount under
+// s.mtx, returning true when the transition crosses 0 -> 1 or 1 -> 0.
+func (v *VirtualInputSink) recordVoteLocked(code inputCode, pressed bool) bool {
 	// Skip duplicate states that do not change this viewer's vote.
 	_, held := v.held[code]
 	if held == pressed {
-		return nil
+		return false
 	}
 
-	// Dispatch press only on 0 -> 1 and release only on 1 -> 0.
+	// Update per-viewer and session refcounts and report whether an edge fired.
 	s := v.session
 	count := s.pressed[code]
-	if pressed && count == 0 {
-		if err := s.dispatchPress(ctx, code, true); err != nil {
-			return err
-		}
-	}
-	if !pressed && count == 1 {
-		if err := s.dispatchPress(ctx, code, false); err != nil {
-			return err
-		}
-	}
-
-	// Commit the refcount update after the dispatcher accepts the transition.
 	switch {
 	case pressed:
 		v.held[code] = struct{}{}
 		s.pressed[code] = count + 1
+		return count == 0
 	case count <= 1:
 		delete(v.held, code)
 		delete(s.pressed, code)
+		return count == 1
 	default:
 		delete(v.held, code)
 		s.pressed[code] = count - 1
+		return false
 	}
-	return nil
+}
+
+// rollbackTransitions reverts failed dispatcher edges under s.mtx so held-key
+// refcounts remain consistent with the compositor.
+func (v *VirtualInputSink) rollbackTransitions(transitions []inputTransition) {
+	// Revert transitions in reverse order under the session lock.
+	if len(transitions) == 0 {
+		return
+	}
+	s := v.session
+	s.mtx.Lock()
+	for i := len(transitions) - 1; i >= 0; i-- {
+		v.recordVoteLocked(transitions[i].code, !transitions[i].pressed)
+	}
+	s.mtx.Unlock()
 }
 
 // _ is a type assertion.

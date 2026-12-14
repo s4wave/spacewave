@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 
+	"github.com/s4wave/spacewave/core/track"
+	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	"github.com/sirupsen/logrus"
 )
 
@@ -24,12 +26,58 @@ func ObserveInput(observe func(*Input)) func() InputSink {
 // viewer's input events to its own sink until the control stream ends. The
 // handler only reads the control stream.
 func ServeInput(le *logrus.Entry, sinks func() InputSink) func(context.Context, io.ReadWriteCloser) {
+	return ServeInputWithCursor(le, sinks, nil)
+}
+
+// ServeInputWithCursor behaves like ServeInput and, when subscribeCursor is
+// non-nil, streams deduplicated server-to-client CursorImage updates back over
+// the same bidirectional control stream with zero extra QUIC streams.
+func ServeInputWithCursor(
+	le *logrus.Entry,
+	sinks func() InputSink,
+	subscribeCursor func() (<-chan *CursorImage, func()),
+) func(context.Context, io.ReadWriteCloser) {
 	return func(ctx context.Context, control io.ReadWriteCloser) {
 		// Release this viewer's held input when its control stream ends.
 		sink := sinks()
 		defer func() {
 			if err := sink.Close(); err != nil && ctx.Err() == nil {
 				le.WithError(err).Warn("release display input")
+			}
+		}()
+
+		// Forward server-to-client cursor-plane updates when a cursor hub is wired.
+		cursorCtx, stopCursor := context.WithCancel(ctx)
+		var cursorDone chan struct{}
+		if subscribeCursor != nil {
+			cursorCh, releaseCursor := subscribeCursor()
+			cursorDone = make(chan struct{})
+			go func() {
+				defer close(cursorDone)
+				defer releaseCursor()
+				session := stream_packet.NewSession(control, track.MaxControlMessageSize)
+				for {
+					select {
+					case <-cursorCtx.Done():
+						return
+					case cur, ok := <-cursorCh:
+						if !ok {
+							return
+						}
+						if cur == nil || cur.SizeVT() > track.MaxControlMessageSize {
+							continue
+						}
+						if err := session.SendMsg(cur); err != nil {
+							return
+						}
+					}
+				}
+			}()
+		}
+		defer func() {
+			stopCursor()
+			if cursorDone != nil {
+				<-cursorDone
 			}
 		}()
 

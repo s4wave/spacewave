@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -16,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	"github.com/s4wave/spacewave/net/stream"
+	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
@@ -85,15 +87,40 @@ func (c *Client) Play(
 	spaceID, keys, releaseKeys := c.resolveFrameKeys(ctx)
 	defer releaseKeys()
 
+	// Serialize outgoing FrameEvent writes across video pictures and cursor updates.
+	var sendMtx sync.Mutex
+	sendEvent := func(ev *frametrack.FrameEvent) error {
+		sendMtx.Lock()
+		defer sendMtx.Unlock()
+		return send(ev)
+	}
+
 	// Start the resource's input only after the control stream is accepted.
 	opened := func(control stream.Stream) error {
-		if err := send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
+		if err := sendEvent(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Opened{Opened: &track.Opened{}}}); err != nil {
 			return err
 		}
 		if recv != nil {
 			go forwardInput(ctx, control, recv, cancel)
 		}
 		return nil
+	}
+
+	// Read server-to-client CursorImage notifications on the control stream.
+	readControlCursors := func(control io.ReadWriteCloser) {
+		session := stream_packet.NewSession(control, track.MaxControlMessageSize)
+		for {
+			cur := new(frametrack.CursorImage)
+			if err := session.RecvMsg(cur); err != nil {
+				return
+			}
+			if err := sendEvent(&frametrack.FrameEvent{
+				State: &frametrack.FrameEvent_Cursor{Cursor: cur},
+			}); err != nil {
+				cancel(err)
+				return
+			}
+		}
 	}
 
 	// Only the subscription's loop writes pictures to the RPC. Each
@@ -103,8 +130,8 @@ func (c *Client) Play(
 		if c.requireEncrypted {
 			dec.RequireEncrypted()
 		}
-		return SubscribePictures(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 2, dec, onOpened, func(picture *frametrack.FramePacket) error {
-			return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
+		return SubscribePicturesWithControl(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 2, dec, onOpened, readControlCursors, func(picture *frametrack.FramePacket) error {
+			return sendEvent(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
 		})
 	}
 
@@ -138,8 +165,25 @@ func SubscribePictures(
 	opened func(control stream.Stream) error,
 	send func(*frametrack.FramePacket) error,
 ) error {
+	return SubscribePicturesWithControl(ctx, b, localPeer, remotePeer, id, window, dec, opened, nil, send)
+}
+
+// SubscribePicturesWithControl behaves like SubscribePictures and passes
+// onControlRead to track_client.SubscribeWithControl so display subscriptions
+// receive server-to-client cursor-plane updates on the existing control stream.
+func SubscribePicturesWithControl(
+	ctx context.Context,
+	b bus.Bus,
+	localPeer, remotePeer peer.ID,
+	id protocol.ID,
+	window int,
+	dec *track.Decryptor,
+	opened func(control stream.Stream) error,
+	onControlRead func(control io.ReadWriteCloser),
+	send func(*frametrack.FramePacket) error,
+) error {
 	var pictures frametrack.Pictures
-	return track_client.Subscribe(ctx, b, localPeer, remotePeer, id, window, opened, func(packet *track.Packet) error {
+	return track_client.SubscribeWithControl(ctx, b, localPeer, remotePeer, id, window, opened, onControlRead, func(packet *track.Packet) error {
 		// Open the frame before it reaches the picture decoder.
 		packet, err := dec.DecryptPacket(ctx, packet)
 		if err != nil {
