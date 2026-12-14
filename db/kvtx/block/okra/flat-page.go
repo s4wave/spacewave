@@ -161,33 +161,28 @@ func (p *flatPage) UnmarshalDecodedBlock(data []byte) error {
 // decodeFlatPage indexes the page message at s in buf, reached from the
 // block's root page through route.
 func decodeFlatPage(buf []byte, s flatSpan, route []uint32) (flatPage, error) {
-	// Count entries and embedded pages so each index is allocated once at its
-	// exact size.
+	// Count top-level entries so the entries slice is allocated once at its
+	// exact size without scanning each entry's sub-fields twice.
 	msg := buf[s.off : s.off+s.n]
-	var count, children int
-	if err := forEachField(msg, s.off, func(num uint64, wire int, _ uint64, e flatSpan) error {
-		if num != 7 || wire != 2 {
-			return nil
+	var count int
+	if err := forEachField(msg, s.off, func(num uint64, wire int, _ uint64, _ flatSpan) error {
+		if num == 7 && wire == 2 {
+			count++
 		}
-		count++
-		return forEachField(buf[e.off:e.off+e.n], e.off, func(num uint64, wire int, _ uint64, _ flatSpan) error {
-			if num == 9 && wire == 2 {
-				children++
-			}
-			return nil
-		})
+		return nil
 	}); err != nil {
 		return flatPage{}, err
 	}
 
-	// Index every page field into a fresh page.
+	// Index every page field into a fresh page. Embedded child pages are rare
+	// and appended on demand, then clipped so DecodedHeapSize stays exact.
 	next := flatPage{buf: buf, entries: make([]flatEntry, 0, count), route: route}
-	if children != 0 {
-		next.children = make([]flatPage, 0, children)
-	}
 	err := forEachField(msg, s.off, func(num uint64, wire int, v uint64, f flatSpan) error {
 		return next.decodeField(num, wire, v, f)
 	})
+	if len(next.children) != 0 {
+		next.children = slices.Clip(next.children)
+	}
 	return next, err
 }
 
