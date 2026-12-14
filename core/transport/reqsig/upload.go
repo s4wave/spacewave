@@ -16,8 +16,32 @@ import (
 
 // ErrPeerKeyUploadRefused wraps a PeerKeyBundlePath refusal. It carries the
 // server's code and message but not its HTTP status, so a caller never takes
-// a refused upload for a refusal of its own credential.
+// a refused upload for a refusal of its own credential. A 401 refusal is the
+// exception: DoWithKeyUpload returns it to the caller as the response.
 var ErrPeerKeyUploadRefused = errors.New("peer key bundle upload refused")
+
+// unauthorizedUpload is an upload the server refused with 401, such as
+// unknown_session for a peer that is not a registered Session. It holds the
+// refusal's response with its body buffered. The caller's own request would
+// meet the same refusal if the server held its key, so DoWithKeyUpload
+// returns this response to the caller, whose handling of a refused
+// credential, such as a Session registering again, is the repair.
+type unauthorizedUpload struct {
+	// resp is the refusal, whose body reads the buffered body.
+	resp *http.Response
+	// code and message are the server's error code and message.
+	code, message string
+}
+
+// Error describes the refusal.
+func (e *unauthorizedUpload) Error() string {
+	return ErrPeerKeyUploadRefused.Error() + ": " + e.code + ": " + e.message
+}
+
+// Is reports the refusal as ErrPeerKeyUploadRefused.
+func (e *unauthorizedUpload) Is(target error) bool {
+	return target == ErrPeerKeyUploadRefused
+}
 
 // uploadRetries bounds how many times an upload is resent after a retryable
 // rate limit, and uploadMaxWait bounds the delay before each resend.
@@ -85,7 +109,8 @@ func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(contex
 //
 // The upload is resent after a retryable rate limit of at most
 // uploadMaxWait, up to uploadRetries times. A refusal wraps
-// ErrPeerKeyUploadRefused.
+// ErrPeerKeyUploadRefused; a 401 refusal also carries its response for
+// DoWithKeyUpload to return.
 func KeyBundleUploadFunc(
 	cli *http.Client,
 	url string,
@@ -128,6 +153,10 @@ func KeyBundleUploadFunc(
 
 			// Wait out a short retryable rate limit, else report the refusal.
 			ce := clouderror.ParseResponse(resp, respBody)
+			if resp.StatusCode == http.StatusUnauthorized {
+				resp.Body = io.NopCloser(bytes.NewReader(respBody))
+				return &unauthorizedUpload{resp: resp, code: ce.Code, message: ce.Message}
+			}
 			delay := time.Duration(ce.RetryAfterSeconds) * time.Second
 			if resp.StatusCode != http.StatusTooManyRequests || !ce.Retryable ||
 				attempt == uploadRetries || delay <= 0 || delay > uploadMaxWait {
@@ -158,8 +187,10 @@ const errorBodyLimit = 64 << 10
 //
 // A miss it cannot recover from, after its own upload or with a nil upload,
 // closes the response and returns ErrPeerKeyRequired rather than the 401, so
-// a caller does not repair its credential for a key cache miss. Every other
-// response is returned with its body intact.
+// a caller does not repair its credential for a key cache miss. An upload
+// refused with 401 returns that refusal as the response, because it refuses
+// the signer's credential as the request would have been refused. Every
+// other response is returned with its body intact.
 func DoWithKeyUpload(
 	ctx context.Context,
 	u *KeyUploader,
@@ -184,6 +215,9 @@ func DoWithKeyUpload(
 
 		// Upload the key bundle, or share one completed since the send.
 		ran, err := u.Upload(ctx, gen, upload)
+		if refused := (*unauthorizedUpload)(nil); errors.As(err, &refused) {
+			return refused.resp, nil
+		}
 		if err != nil {
 			return nil, err
 		}
