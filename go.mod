@@ -9,7 +9,7 @@ replace (
 	github.com/dolthub/go-mysql-server => github.com/aperturerobotics/go-mysql-server v0.20.1-0.20261108213153-7e4a5ee7d16f
 	github.com/dolthub/jsonpath => github.com/aperturerobotics/jsonpath v0.1.1-0.20260922211658-605a6e457746
 	github.com/dolthub/vitess => github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 // aperture
-	github.com/go-git/go-git/v6 => github.com/aperturerobotics/go-git/v6 v6.0.0-alpha.3.0.20261120085216-2f6b7c952356
+	github.com/go-git/go-git/v6 => github.com/aperturerobotics/go-git/v6 v6.0.0-alpha.3.0.20261214223109-9b7ded9e2726
 	// SQLite 3.54.1 rather than v2.0.3+incompatible's 3.31.1, whose
 	// shared-memory locks walk every open connection to the file.
 	github.com/mattn/go-sqlite3 => github.com/mattn/go-sqlite3 v1.14.53
@@ -59,7 +59,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.32.7
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261210142117-bb7e36604f60 // main
-	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261211115134-8c59b6798c4f // main
+	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261214111319-1fb9550a0225 // main
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4
