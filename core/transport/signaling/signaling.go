@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -55,6 +56,9 @@ type Signaling struct {
 	admitted Admitted
 	// mux serves the signaling RPCs on every socket.
 	mux srpc.Mux
+	// keys holds the signing keys admitted post-quantum peers uploaded, so
+	// their requests name them by peer ID alone.
+	keys *reqsig.KeyCache
 
 	// mtx guards tickets and peers.
 	mtx sync.Mutex
@@ -75,7 +79,14 @@ func New(le *logrus.Entry, admitted Admitted, signingEnv string) *Signaling {
 	})
 	mux := srpc.NewMux()
 	_ = signaling_rpc.SRPCRegisterSignaling(mux, server)
-	return &Signaling{signingEnv: signingEnv, admitted: admitted, mux: mux, tickets: make(map[string]ticket), peers: make(map[peer.ID]int)}
+	return &Signaling{
+		signingEnv: signingEnv,
+		admitted:   admitted,
+		mux:        mux,
+		keys:       reqsig.NewKeyCache(0),
+		tickets:    make(map[string]ticket),
+		peers:      make(map[peer.ID]int),
+	}
 }
 
 // admits reports whether pid holds a peer socket here or a connection that
@@ -90,14 +101,15 @@ func (s *Signaling) admits(ctx context.Context, pid peer.ID) bool {
 // ServeTicket issues a ticket to a connected peer that signed the request. A
 // refusal is 403, never 401, because the peer retries 403 and gives up on
 // 401: a desktop asks for its ticket before its device socket finishes
-// connecting.
+// connecting. The one 401 is peer_key_required, which the signer answers by
+// uploading its key bundle to ServeKeyBundle and sending once more.
 func (s *Signaling) ServeTicket(w http.ResponseWriter, r *http.Request) {
 	// Accept only a signed request from an admitted peer.
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
 	}
-	pid, err := VerifyRequest(r, time.Now(), s.signingEnv)
+	pid, err := VerifyRequest(r, time.Now(), s.signingEnv, s.keys)
 	if err != nil {
 		refuseSigned(w, err)
 		return
@@ -163,10 +175,11 @@ func (s *Signaling) ServeSocket(w http.ResponseWriter, r *http.Request) {
 
 // ServePeer admits the peer that signed r to signaling until its socket
 // closes. The caller has checked the request's sign-in. The sign-in ties the
-// key to an account.
+// key to an account. ServeKeyBundle caches only an admitted peer's key, so a
+// post-quantum peer opening its first peer socket sends its key headers.
 func (s *Signaling) ServePeer(w http.ResponseWriter, r *http.Request) {
 	// Accept only a socket the peer's key signed.
-	pid, err := VerifyRequest(r, time.Now(), s.signingEnv)
+	pid, err := VerifyRequest(r, time.Now(), s.signingEnv, s.keys)
 	if err != nil {
 		refuseSigned(w, err)
 		return
@@ -193,10 +206,68 @@ func (s *Signaling) ServePeer(w http.ResponseWriter, r *http.Request) {
 	<-conn.CloseRead(r.Context()).Done()
 }
 
+// ServeKeyBundle caches the signing key a post-quantum peer uploads to
+// reqsig.PeerKeyBundlePath after a peer_key_required refusal. Mount it at
+// that path under the signaling base URL. It admits only a peer that admits
+// reports, as ServeTicket does, so a stranger can neither fill nor churn the
+// cache. A refusal is 403 or 400, never 401, so the uploading transport
+// retries rather than giving up. Each upload costs up to two signature
+// verifications and, once verified, one admission check.
+func (s *Signaling) ServeKeyBundle(w http.ResponseWriter, r *http.Request) {
+	// Read the bounded upload body.
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, reqsig.PeerKeyBundleBodyLimit+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "read body")
+		return
+	}
+	if len(body) > reqsig.PeerKeyBundleBodyLimit {
+		writeError(w, http.StatusRequestEntityTooLarge, "bad_request", "body too large")
+		return
+	}
+
+	// Require the bundle to hash to the signer's peer ID and to have signed
+	// the upload.
+	key, err := reqsig.VerifyUpload(r, body, s.signingEnv, time.Now())
+	if errors.Is(err, reqsig.ErrInvalidKeyBundle) {
+		writeError(w, http.StatusBadRequest, reqsig.CodeInvalidKeyBundle, err.Error())
+		return
+	}
+	if err != nil {
+		refuseSigned(w, err)
+		return
+	}
+
+	// Cache the key of an admitted peer only.
+	if !s.admits(r.Context(), key.PeerID()) {
+		writeError(w, http.StatusForbidden, "not_admitted", "Connect this PC first")
+		return
+	}
+	if err := s.keys.Admit(key); err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	data, err := (&api.PutPeerKeyBundleResponse{}).MarshalVT()
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(data)
+}
+
 // refuseSigned answers a signed request that failed verification. A request
 // signed at a time out of range says so, since its signer's clock is wrong
-// rather than its key. The Date header gives the signer the server's time.
+// rather than its key. The Date header gives the signer the server's time. A
+// post-quantum peer whose key the cache lacks gets 401 peer_key_required.
 func refuseSigned(w http.ResponseWriter, err error) {
+	if errors.Is(err, reqsig.ErrPeerKeyRequired) {
+		writeError(w, http.StatusUnauthorized, reqsig.CodePeerKeyRequired, err.Error())
+		return
+	}
 	if errors.Is(err, reqsig.ErrTimeOutOfRange) {
 		http.Error(w, "Request time is out of range", http.StatusForbidden)
 		return
@@ -204,14 +275,46 @@ func refuseSigned(w http.ResponseWriter, err error) {
 	http.Error(w, "Forbidden", http.StatusForbidden)
 }
 
+// writeError writes a JSON ErrorResponse, the form the signing clients
+// parse.
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	// Encode the refusal as JSON and write it with its status.
+	data, _ := (&api.ErrorResponse{Code: code, Message: message}).MarshalJSON()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
 // VerifyRequest returns the peer whose key signed r at a time near now, in
 // the request signing form peers use for the configured service. It reads at
-// most 4096 bytes of the body.
-func VerifyRequest(r *http.Request, now time.Time, signingEnv string) (peer.ID, error) {
+// most 4096 bytes of the body. A post-quantum peer sending no key headers
+// resolves through keys, and one keys lacks returns reqsig.ErrPeerKeyRequired.
+// A miss signed at a time out of range returns reqsig.ErrTimeOutOfRange
+// instead, so the signer corrects its clock before it uploads its key.
+func VerifyRequest(r *http.Request, now time.Time, signingEnv string, keys *reqsig.KeyCache) (peer.ID, error) {
 	// Read the small body these routes take, then verify the signature over it.
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4096))
 	if err != nil {
 		return "", err
 	}
-	return reqsig.Verify(r, body, signingEnv, now)
+	pid, err := keys.Verify(r, body, signingEnv, now)
+
+	// Report a miss from a wrong clock as the clock, which the signer repairs
+	// from the Date header before its upload would be refused for the same.
+	if errors.Is(err, reqsig.ErrPeerKeyRequired) && !signedNear(r, now) {
+		return "", reqsig.ErrTimeOutOfRange
+	}
+	return pid, err
+}
+
+// signedNear reports whether r's X-Timestamp is within reqsig.ClockSkew of
+// now.
+func signedNear(r *http.Request, now time.Time) bool {
+	// Compare the claimed signing time with the server's clock.
+	timestamp, err := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+	if err != nil {
+		return false
+	}
+	skew := now.Sub(time.UnixMilli(timestamp))
+	return skew <= reqsig.ClockSkew && skew >= -reqsig.ClockSkew
 }

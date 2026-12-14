@@ -8,11 +8,24 @@ import {
 } from '@s4wave/core/provider/spacewave/api/application.pb.js'
 import {
   ErrorResponse,
+  PutPeerKeyBundleRequest,
   SigningPayload,
 } from '@s4wave/core/provider/spacewave/api/api.pb.js'
+import type { PeerKeyBundle } from '@s4wave/net/peer/peer.pb.js'
 
 // maxResponseBodySize is the maximum HTTP response body size (10 MiB).
 const maxResponseBodySize = 10 * 1024 * 1024
+
+// peerKeyBundlePath is the route a post-quantum signer uploads its
+// PeerKeyBundle to, matching reqsig.PeerKeyBundlePath.
+const peerKeyBundlePath = '/api/peer/key-bundle'
+
+// codePeerKeyRequired is the error code of the 401 answering a request whose
+// post-quantum signing key the server does not hold.
+const codePeerKeyRequired = 'peer_key_required'
+
+// maxKeyUploadSends bounds the sends of one request, as in the Go signer.
+const maxKeyUploadSends = 3
 
 // CloudError is a structured error returned by the Spacewave cloud API.
 // Message text comes from the server's ErrorResponse and never contains
@@ -39,6 +52,34 @@ export class CloudError extends Error {
   }
 }
 
+// PeerKeyRequiredError reports a request the server refused because it does
+// not hold the session's post-quantum signing key, after the client's own
+// bundle upload or without a bundle to upload. It carries no HTTP status, so
+// a caller never takes a key cache miss for a refused credential.
+export class PeerKeyRequiredError extends Error {
+  public constructor() {
+    super('peer key required: the server does not hold the signing key')
+    this.name = 'PeerKeyRequiredError'
+  }
+}
+
+// PeerKeyUploadRefusedError reports a key bundle upload the server refused
+// with a status other than 401. It carries the server's code but not its
+// status, so a caller never takes it for a refusal of its own credential.
+export class PeerKeyUploadRefusedError extends Error {
+  public readonly code?: string
+  public readonly retryable?: boolean
+  public readonly retryAfterSeconds?: number
+
+  public constructor(refusal: CloudError) {
+    super(`peer key bundle upload refused: ${refusal.code ?? 'unknown'}`)
+    this.name = 'PeerKeyUploadRefusedError'
+    this.code = refusal.code
+    this.retryable = refusal.retryable
+    this.retryAfterSeconds = refusal.retryAfterSeconds
+  }
+}
+
 // SigningFn signs the exact binary payload. Key custody remains with the
 // caller.
 export type SigningFn = (
@@ -57,6 +98,11 @@ export interface ApplicationOperatorClientOptions {
   // sign signs the serialized SigningPayload. Keys are never handed to this
   // client.
   sign: SigningFn
+  // peerKeyBundle is the self-signed PeerKeyBundle of a post-quantum session.
+  // Requests name the signer by peer ID alone; on 401 peer_key_required the
+  // client uploads this bundle once and resends. Omit it for an Ed25519
+  // session, whose peer ID embeds its key.
+  peerKeyBundle?: PeerKeyBundle
   // fetch overrides the global fetch implementation (for tests).
   fetch?: typeof globalThis.fetch
 }
@@ -156,24 +202,31 @@ function validateOrigin(value: string): string {
   return url.origin
 }
 
-// ApplicationOperatorClient performs Ed25519-signed cloud API calls for
-// application operators over the shared proto-binary HTTP contract.
+// ApplicationOperatorClient performs signed cloud API calls for application
+// operators over the shared proto-binary HTTP contract.
 //
 // The signed payload is the deterministic proto binary of
 // provider.spacewave.api.SigningPayload. Keys are held by the caller-supplied
-// sign callback, never by this client.
+// sign callback, never by this client. Every request carries only the peer
+// ID, never key headers; a post-quantum session uploads its bundle when the
+// server answers peer_key_required, costing one extra round trip per cache
+// miss on the server.
 export class ApplicationOperatorClient {
   private readonly apiOrigin: string
   private readonly signingEnvPrefix: string
   private readonly sessionPeerId: string
   private readonly sign: SigningFn
+  private readonly peerKeyBundle?: PeerKeyBundle
   private readonly fetchImpl: typeof globalThis.fetch
+  // keyUpload is the bundle upload in flight, shared by concurrent misses.
+  private keyUpload?: Promise<void>
 
   public constructor(options: ApplicationOperatorClientOptions) {
     this.apiOrigin = validateOrigin(options.apiOrigin)
     this.signingEnvPrefix = options.signingEnvPrefix
     this.sessionPeerId = options.sessionPeerId
     this.sign = options.sign
+    this.peerKeyBundle = options.peerKeyBundle
 
     // fetchImpl binds the default fetch to globalThis. The Worker fetch
     // requires globalThis as its receiver.
@@ -211,8 +264,9 @@ export class ApplicationOperatorClient {
   }
 
   // postBinary signs and executes a POST with proto-binary content, returning
-  // the decoded response message. Signed headers bind content-type, path,
-  // timestamp, content length, and body hash exactly as the Go client does.
+  // the decoded response message. On 401 peer_key_required it uploads the
+  // session's key bundle and signs and sends again: at most one upload of its
+  // own and three sends, as reqsig.DoWithKeyUpload does in Go.
   private async postBinary<Req extends Message<Req>, Res extends Message<Res>>(
     path: string,
     requestType: MessageType<Req>,
@@ -221,6 +275,78 @@ export class ApplicationOperatorClient {
     signal?: AbortSignal,
   ): Promise<Res> {
     const body = requestType.toBinary(request)
+    let uploaded = false
+    for (let sends = 1; ; sends++) {
+      const { status, bytes } = await this.sendSigned(path, body, signal)
+      if (status >= 200 && status < 300) {
+        return responseType.fromBinary(bytes)
+      }
+      const refusal = parseCloudError(status, bytes)
+      if (status !== 401 || refusal.code !== codePeerKeyRequired) {
+        throw refusal
+      }
+      const bundle = this.peerKeyBundle
+      if (!bundle || uploaded || sends === maxKeyUploadSends) {
+        throw new PeerKeyRequiredError()
+      }
+      uploaded = await this.uploadKeyBundle(bundle, signal)
+    }
+  }
+
+  // uploadKeyBundle uploads bundle, or waits for the upload already in
+  // flight, and reports whether this call ran the upload. A joined upload
+  // that failed for any reason but a 401 refusal is run again here, since
+  // its holder may have been cancelled.
+  private async uploadKeyBundle(
+    bundle: PeerKeyBundle,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const running = this.keyUpload
+    if (running) {
+      try {
+        await running
+        return false
+      } catch (err) {
+        if (err instanceof CloudError) throw err
+        signal?.throwIfAborted()
+      }
+    }
+    const upload = this.putKeyBundle(bundle, signal).finally(() => {
+      if (this.keyUpload === upload) this.keyUpload = undefined
+    })
+    this.keyUpload = upload
+    await upload
+    return true
+  }
+
+  // putKeyBundle posts bundle to peerKeyBundlePath. A 401 refusal, such as
+  // an unregistered session, is thrown as the CloudError the caller's own
+  // request would meet; any other refusal is a PeerKeyUploadRefusedError.
+  private async putKeyBundle(
+    bundle: PeerKeyBundle,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const body = PutPeerKeyBundleRequest.toBinary({ keyBundle: bundle })
+    const { status, bytes } = await this.sendSigned(
+      peerKeyBundlePath,
+      body,
+      signal,
+    )
+    if (status >= 200 && status < 300) return
+    const refusal = parseCloudError(status, bytes)
+    if (status === 401) throw refusal
+    throw new PeerKeyUploadRefusedError(refusal)
+  }
+
+  // sendSigned signs and sends one POST of body to path, returning the
+  // status and bounded body. Signed headers bind content-type, path,
+  // timestamp, content length, and body hash exactly as the Go client does.
+  // It sends the peer ID alone, never key headers.
+  private async sendSigned(
+    path: string,
+    body: Uint8Array,
+    signal?: AbortSignal,
+  ): Promise<{ status: number; bytes: Uint8Array }> {
     const bodyHashHex = await sha256Hex(body)
     const timestampMs = BigInt(Date.now())
     const payload = SigningPayload.toBinary({
@@ -256,12 +382,6 @@ export class ApplicationOperatorClient {
       },
     )
 
-    const bytes = await readBoundedBody(response)
-
-    if (response.status < 200 || response.status >= 300) {
-      throw parseCloudError(response.status, bytes)
-    }
-
-    return responseType.fromBinary(bytes)
+    return { status: response.status, bytes: await readBoundedBody(response) }
   }
 }

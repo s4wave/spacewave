@@ -1,18 +1,24 @@
 package signaling
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/core"
 	"github.com/aperturerobotics/go-websocket"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -178,6 +184,140 @@ func TestSignaling(t *testing.T) {
 			t.Fatal("transport did not stop")
 		}
 	}
+}
+
+// TestSignalingPostQuantumKeyOnMiss checks that a post-quantum peer naming
+// itself by peer ID alone is answered 401 peer_key_required rather than 403,
+// that only an admitted peer's upload with its own bundle is cached, that the
+// transport signer then uploads once and reuses the cached key, and that a
+// server losing the key stops the signer after one upload.
+func TestSignalingPostQuantumKeyOnMiss(t *testing.T) {
+	// Serve signaling for the peers in online, counting key uploads.
+	const env = "test-signaling"
+	le := logrus.NewEntry(logrus.New())
+	var mtx sync.Mutex
+	online := make(map[peer.ID]bool)
+	signaling := New(le, func(_ context.Context, pid peer.ID) bool {
+		mtx.Lock()
+		defer mtx.Unlock()
+		return online[pid]
+	}, env)
+
+	// Mount the ticket and key upload routes, counting uploads.
+	var uploads atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc(ticketPath, signaling.ServeTicket)
+	mux.HandleFunc(reqsig.PeerKeyBundlePath, func(w http.ResponseWriter, r *http.Request) {
+		uploads.Add(1)
+		signaling.ServeKeyBundle(w, r)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	// Give the peer and a second peer post-quantum keys.
+	priv, pid, _ := newBundleKey(t)
+	_, otherPID, otherBundle := newBundleKey(t)
+
+	// ticket asks base for a ticket through the transport signer.
+	ticket := func(base string) (*http.Response, error) {
+		// Send an unsigned ticket request for the signer to sign and send.
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+ticketPath, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return transport.DoSignedHTTPRequest(http.DefaultClient, nil, base+reqsig.PeerKeyBundlePath, req, nil, priv, pid, env)
+	}
+
+	// A compact request whose key the server lacks gets peer_key_required.
+	r := httptest.NewRequest(http.MethodPost, ticketPath, nil)
+	if err := transport.SignHTTPRequest(r, nil, priv, pid, env); err != nil {
+		t.Fatal(err)
+	}
+	if r.Header.Get(reqsig.HeaderPeerKeyBundle) != "" || r.Header.Get(reqsig.HeaderPeerPubKey) != "" {
+		t.Fatal("compact request carries key headers")
+	}
+	w := httptest.NewRecorder()
+	signaling.ServeTicket(w, r)
+	if ce := clouderror.Parse(w.Code, w.Body.Bytes()); w.Code != http.StatusUnauthorized || ce.Code != reqsig.CodePeerKeyRequired {
+		t.Fatalf("miss got %d %q", w.Code, w.Body.String())
+	}
+
+	// A peer admitted nowhere cannot cache its key, and its refused upload
+	// reaches the transport as an error it retries, never a 401.
+	if _, err := ticket(server.URL); !errors.Is(err, reqsig.ErrPeerKeyUploadRefused) {
+		t.Fatalf("unadmitted upload: %v", err)
+	}
+	if n := signaling.keys.Len(); n != 0 || uploads.Load() != 1 {
+		t.Fatalf("unadmitted: cached %d keys after %d uploads", n, uploads.Load())
+	}
+
+	// An admitted peer cannot cache another peer's bundle under its ID.
+	mtx.Lock()
+	online[pid] = true
+	online[otherPID] = true
+	mtx.Unlock()
+	forged, err := (&api.PutPeerKeyBundleRequest{KeyBundle: otherBundle}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := httptest.NewRequest(http.MethodPost, reqsig.PeerKeyBundlePath, bytes.NewReader(forged))
+	if err := transport.SignHTTPRequest(fr, forged, priv, pid, env); err != nil {
+		t.Fatal(err)
+	}
+	fw := httptest.NewRecorder()
+	signaling.ServeKeyBundle(fw, fr)
+	if fw.Code == http.StatusOK || fw.Code == http.StatusUnauthorized || signaling.keys.Len() != 0 {
+		t.Fatalf("forged upload got %d, cached %d", fw.Code, signaling.keys.Len())
+	}
+
+	// The admitted peer uploads once, then names itself by ID alone.
+	for i := range 2 {
+		resp, err := ticket(server.URL)
+		if err != nil {
+			t.Fatalf("ticket %d: %v", i, err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		var issued api.SignalTicketResponse
+		if err != nil || resp.StatusCode != http.StatusOK || issued.UnmarshalVT(data) != nil || issued.GetToken() == "" {
+			t.Fatalf("ticket %d: %d %v", i, resp.StatusCode, err)
+		}
+	}
+	if n := uploads.Load(); n != 2 || signaling.keys.Len() != 1 {
+		t.Fatalf("admitted: %d uploads, %d cached keys; want 2, 1", n, signaling.keys.Len())
+	}
+
+	// A server that accepts the upload but never holds the key misses twice;
+	// the signer stops after its one upload instead of looping.
+	lossy := New(le, func(context.Context, peer.ID) bool { return true }, env)
+	var lossySends, lossyUploads atomic.Int32
+	lossyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == reqsig.PeerKeyBundlePath {
+			lossyUploads.Add(1)
+			return
+		}
+		lossySends.Add(1)
+		lossy.ServeTicket(w, r)
+	}))
+	defer lossyServer.Close()
+	if _, err := ticket(lossyServer.URL); !errors.Is(err, reqsig.ErrPeerKeyRequired) {
+		t.Fatalf("lost key: %v", err)
+	}
+	if sends, ups := lossySends.Load(), lossyUploads.Load(); sends != 2 || ups != 1 {
+		t.Fatalf("lost key: %d sends, %d uploads; want 2, 1", sends, ups)
+	}
+}
+
+// newBundleKey returns a post-quantum bundle key, its peer ID and bundle.
+func newBundleKey(t *testing.T) (crypto.PrivKey, peer.ID, *peer.PeerKeyBundle) {
+	// Generate the identity and wrap its signing and KEM keys with the bundle.
+	t.Helper()
+	sigPriv, kemPriv, bundle, pid, err := peer.GeneratePQIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return peer.WrapBundlePrivKey(sigPriv, kemPriv, bundle), pid, bundle
 }
 
 // ticketPath is a client contract route, as are socketPath and peerPath.
