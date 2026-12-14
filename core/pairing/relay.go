@@ -13,6 +13,7 @@ import (
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/transport"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/httpclient"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
@@ -73,10 +74,11 @@ func (e *Engine) GenerateCode(ctx context.Context, relay Relay) (string, error) 
 
 	// Sign and send the registration request to the relay.
 	req.Header.Set("Content-Type", "application/octet-stream")
-	if err := transport.SignHTTPRequest(req, body, e.key, e.peerID, relay.SigningEnvPrefix); err != nil {
+	keyURL, err := url.JoinPath(relay.URL, reqsig.PeerKeyBundlePath)
+	if err != nil {
 		return "", err
 	}
-	resp, err := relay.client().Do(req)
+	resp, err := transport.DoSignedHTTPRequest(relay.client(), &e.keyUploads, keyURL, req, body, e.key, e.peerID, relay.SigningEnvPrefix)
 	if err != nil {
 		return "", errors.Wrap(err, "register pairing code")
 	}
