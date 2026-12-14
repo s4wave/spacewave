@@ -160,10 +160,11 @@ func (c *SignedHTTPClient) signRequestPrecomputed(req *http.Request, bodyHash []
 		req.Header.Set("X-Signed-Headers", strings.Join(keys, ","))
 	}
 
-	// Carry the key material a post-quantum peer ID does not embed. A
-	// callback signer holds no key here and sends none.
+	// Carry a raw key a peer ID does not embed. A post-quantum bundle key
+	// sends none and uploads its bundle when the Cloud asks, and a callback
+	// signer holds no key here and sends none.
 	if priv := c.signer.PrivKey(); priv != nil {
-		return reqsig.SetPeerKeyHeaders(req.Header, priv)
+		return reqsig.SetCompactPeerKeyHeaders(req.Header, priv)
 	}
 	return nil
 }
@@ -180,6 +181,11 @@ const (
 // specifies, up to rateLimitRetries times while that delay is within
 // rateLimitMaxWait. Otherwise, or when the request context ends during the
 // delay, the 429 response is returned to the caller.
+//
+// A post-quantum session names itself by peer ID alone. When the Cloud does
+// not hold its key it refuses the request with peer_key_required before
+// acting on it; Do then uploads the session's key bundle and resends once.
+// A second refusal is returned to the caller.
 func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resultErr error) {
 	// Cancel signed requests on revocation, retaining the binding through body reads.
 	ctx, release := c.signer.bindRequestContext(req.Context())
@@ -204,8 +210,9 @@ func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resul
 		}
 	}
 
-	// Retry only the short rate-limit responses accepted by the client policy.
-	for attempt := 0; ; attempt++ {
+	// Resend after a short rate limit or one key bundle upload.
+	keyUploaded := false
+	for attempt := 0; ; {
 		// Sign and send this attempt. GetBody lets the transport resend an
 		// idempotent request when the server closes a reused connection.
 		if body != nil {
@@ -218,11 +225,35 @@ func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resul
 			return nil, err
 		}
 		resp, err := c.httpCli.Do(req) //nolint:gosec // This outbound HTTP client intentionally accepts caller-selected requests.
-		if err != nil || resp.StatusCode != http.StatusTooManyRequests || attempt == rateLimitRetries {
-			return resp, err
+		if err != nil {
+			return nil, err
+		}
+
+		// Upload the key bundle once when the Cloud lacks the session's key.
+		if resp.StatusCode == http.StatusUnauthorized && !keyUploaded {
+			ce, err := readCloudError(resp)
+			if err != nil {
+				return nil, err
+			}
+			if ce.Code != reqsig.CodePeerKeyRequired {
+				return resp, nil
+			}
+			keyUploaded = true
+			uploaded, err := c.uploadPeerKeyBundle(req.Context())
+			if err != nil {
+				return nil, err
+			}
+			if !uploaded {
+				return resp, nil
+			}
+			continue
 		}
 
 		// Return the response unless it specifies a short rate limit delay.
+		if resp.StatusCode != http.StatusTooManyRequests || attempt == rateLimitRetries {
+			return resp, nil
+		}
+		attempt++
 		delay, err := rateLimitDelay(resp)
 		if err != nil {
 			return nil, err
@@ -241,19 +272,75 @@ func (c *SignedHTTPClient) Do(req *http.Request) (response *http.Response, resul
 	}
 }
 
-// rateLimitDelay returns the delay a retryable rate_limited response specifies,
-// or zero for any other response. It restores resp.Body for the caller.
-func rateLimitDelay(resp *http.Response) (time.Duration, error) {
+// uploadPeerKeyBundle posts the session's key bundle to the Cloud so it can
+// resolve the session's post-quantum peer ID. It returns false, sending
+// nothing, when the session key carries no bundle. The upload request names
+// its key by the bundle in its body, so it never needs an upload itself.
+func (c *SignedHTTPClient) uploadPeerKeyBundle(ctx context.Context) (bool, error) {
+	// Build the upload of the held key's bundle.
+	upload := reqsig.PeerKeyBundleUpload(c.signer.PrivKey())
+	if upload == nil {
+		return false, nil
+	}
+	body, err := upload.MarshalVT()
+	if err != nil {
+		return false, errors.Wrap(err, "marshal peer key bundle upload")
+	}
+
+	// Address it to the upload route of the client's Cloud.
+	reqURL, err := url.JoinPath(c.baseURL, reqsig.PeerKeyBundlePath)
+	if err != nil {
+		return false, errors.Wrap(err, "build URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Accept", "application/octet-stream")
+
+	// Sign and send it, and report a refusal as the cloud error.
+	if err := c.signRequest(req, body); err != nil {
+		return false, err
+	}
+	resp, err := c.httpCli.Do(req) //nolint:gosec // The upload targets the client's own base URL.
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	respBody, err := readResponseBody(resp)
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, clouderror.ParseResponse(resp, respBody)
+	}
+	return true, nil
+}
+
+// readCloudError parses the cloud error of resp. It restores resp.Body for
+// the caller.
+func readCloudError(resp *http.Response) (*cloudError, error) {
 	// Read the body and restore it for the caller.
 	body, err := readResponseBody(resp)
 	_ = resp.Body.Close()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return clouderror.ParseResponse(resp, body), nil
+}
+
+// rateLimitDelay returns the delay a retryable rate_limited response specifies,
+// or zero for any other response. It restores resp.Body for the caller.
+func rateLimitDelay(resp *http.Response) (time.Duration, error) {
+	// Read the error, restoring the body for the caller.
+	ce, err := readCloudError(resp)
+	if err != nil {
+		return 0, err
+	}
 
 	// Report the delay only for a retryable rate limit.
-	ce := clouderror.ParseResponse(resp, body)
 	if ce.Code != "rate_limited" || !ce.Retryable {
 		return 0, nil
 	}

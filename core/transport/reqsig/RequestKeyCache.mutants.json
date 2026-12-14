@@ -1,0 +1,57 @@
+[
+  {
+    "name": "an upload skips the bundle hash check",
+    "replace": [
+      [
+        "  IF id \\in HashIds /\\ Owner[id] = bk /\\ sk = bk\n",
+        "  IF id \\in HashIds /\\ sk = bk\n"
+      ]
+    ],
+    "expect": "CacheSound",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "a header key is used and cached without the hash check",
+    "replace": [
+      [
+        "  ELSE IF hk # None THEN (IF Owner[id] = hk THEN hk ELSE None)\n",
+        "  ELSE IF hk # None THEN hk\n"
+      ]
+    ],
+    "expect": "CacheSound",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "an identity id is cached from its header",
+    "replace": [
+      [
+        "  IF id \\in HashIds /\\ hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n",
+        "  IF hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n"
+      ]
+    ],
+    "expect": "IdentityNeverCached",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "the client uploads again after a second miss",
+    "replace": [
+      [
+        "  /\\ phase' = IF cache[\"ic\"] = \"kc\" THEN \"done\" ELSE \"failed\"\n",
+        "  /\\ phase' = IF cache[\"ic\"] = \"kc\" THEN \"done\" ELSE \"needkey\"\n"
+      ]
+    ],
+    "expect": "Bounded",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "the client retries without uploading",
+    "replace": [
+      [
+        "  /\\ Upload(\"ic\", \"kc\", \"kc\")\n",
+        "  /\\ UNCHANGED cache\n"
+      ]
+    ],
+    "expect": "FailOnlyAfterEviction",
+    "config": "RequestKeyCache.cfg"
+  }
+]

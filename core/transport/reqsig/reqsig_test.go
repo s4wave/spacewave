@@ -76,9 +76,10 @@ func TestVerifiesSessionClientRequests(t *testing.T) {
 	}
 }
 
-// TestVerifiesPQSessionClientRequests proves the session client sends the
-// PeerKeyBundle of a post-quantum session key, so Verify attributes its
-// request to the bundle peer ID, and that a bundle of another peer is refused.
+// TestVerifiesPQSessionClientRequests proves the session client sends no key
+// headers for a post-quantum session key, which it uploads on demand instead,
+// that its request verifies as the bundle peer ID once the bundle is supplied,
+// and that a bundle of another peer is refused.
 func TestVerifiesPQSessionClientRequests(t *testing.T) {
 	// Capture a request the session client signs with a PQ identity.
 	sigPriv, kemPriv, bundle, pid, err := peer.GeneratePQIdentity(nil)
@@ -103,11 +104,15 @@ func TestVerifiesPQSessionClientRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if got.Header.Get(reqsig.HeaderPeerKeyBundle) == "" || got.Header.Get(reqsig.HeaderPeerPubKey) == "" {
-		t.Fatal("session client sent no PQ key headers")
+	if got.Header.Get(reqsig.HeaderPeerKeyBundle) != "" || got.Header.Get(reqsig.HeaderPeerPubKey) != "" {
+		t.Fatal("session client sent PQ key headers")
 	}
 
-	// The signed request verifies as the bundle peer.
+	// The signed request verifies as the bundle peer once its bundle is
+	// supplied, as a server supplies it from its key cache.
+	if err := reqsig.SetPeerKeyHeaders(got.Header, priv); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	if signer, err := reqsig.Verify(got, gotBody, testEnv, now); err != nil || signer != pid {
 		t.Fatalf("verify: %v %v", signer, err)

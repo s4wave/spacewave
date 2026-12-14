@@ -171,6 +171,9 @@ func TestSessionClientInitPQStandaloneSpaceEnrollsEd25519Owner(t *testing.T) {
 	if ownerGrant == nil {
 		t.Fatal("expected owner grant")
 	}
+	if !peer.IsSealedKem(ownerGrant.GetInnerData()) {
+		t.Fatal("expected the owner grant sealed to its bundle's KEM key")
+	}
 	if _, err := ownerGrant.DecryptInnerData(ownerPriv, soID); err != nil {
 		t.Fatalf("decrypt owner grant: %v", err)
 	}
@@ -180,5 +183,12 @@ func TestSessionClientInitPQStandaloneSpaceEnrollsEd25519Owner(t *testing.T) {
 	}
 	if _, err := targetGrant.DecryptInnerData(targetPriv, soID); err != nil {
 		t.Fatalf("decrypt target grant: %v", err)
+	}
+
+	// Each grant carries a valid signature under the config readers load.
+	for _, grant := range []*sobject.SOGrant{ownerGrant, targetGrant} {
+		if err := grant.ValidateSignature(soID, state.GetConfig()); err != nil {
+			t.Fatalf("grant %s signature: %v", grant.GetPeerId(), err)
+		}
 	}
 }

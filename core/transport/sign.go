@@ -57,7 +57,7 @@ func signHTTPRequestAt(req *http.Request, body []byte, priv bifrost_crypto.PrivK
 	req.Header.Set("X-Sw-Hash", bodyHashHex)
 	req.Header.Set("X-Signature", base64.StdEncoding.EncodeToString(sig))
 
-	// Carry the signing public key (and PQ PeerKeyBundle when present)
-	// for hash-based PQ peer IDs whose public key is not embedded in X-Peer-ID.
+	// Carry the PQ PeerKeyBundle, or the raw signing key, for hash-based PQ
+	// peer IDs whose public key is not embedded in X-Peer-ID.
 	return reqsig.SetPeerKeyHeaders(req.Header, priv)
 }
