@@ -89,14 +89,14 @@ func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (
 	// Connect to the daemon from the CLI context.
 	client, err := connectDaemonFromContext(ctx, c, statePath)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.Wrap(err, "connect to the daemon")
 	}
 
 	// Mount the session on the daemon client.
 	sess, err := client.mountSession(ctx, sessIdx)
 	if err != nil {
 		client.close()
-		return nil, nil, err
+		return nil, nil, errors.Wrap(err, "mount session")
 	}
 
 	// Resolve the Space by name or by ID.
@@ -116,7 +116,7 @@ func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (
 	if err != nil {
 		sess.Release()
 		client.close()
-		return nil, nil, err
+		return nil, nil, errors.Wrap(err, "mount the Space")
 	}
 
 	// Open the World engine through the Space service.
@@ -125,7 +125,7 @@ func mountGitEngine(c *cli.Context, statePath, spaceID string, sessIdx uint32) (
 		spaceCleanup()
 		sess.Release()
 		client.close()
-		return nil, nil, err
+		return nil, nil, errors.Wrap(err, "open the World engine")
 	}
 
 	// Release the engine, Space, session, and daemon client together.

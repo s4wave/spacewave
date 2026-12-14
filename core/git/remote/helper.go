@@ -334,7 +334,7 @@ func (h *Helper) pushAt(ctx context.Context, cmds []pushCommand, prevRef *bucket
 	// Stage the Repo update until the adopting transaction returns.
 	stage, err := h.engine.StageWorldState(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, false, errors.Wrap(err, "stage the Space World")
 	}
 	defer stage.Release()
 
@@ -460,10 +460,11 @@ func localClient(gitDir string, local *git.Repository) []client.Option {
 
 // readRepo opens the Repo read-only in one World read transaction.
 func (h *Helper) readRepo(ctx context.Context, cb func(repo *git.Repository) error) error {
-	return world.ExecTransaction(ctx, h.engine, false, func(ctx context.Context, ws world.WorldState) error {
+	err := world.ExecTransaction(ctx, h.engine, false, func(ctx context.Context, ws world.WorldState) error {
 		_, _, err := git_world.AccessWorldObjectRepo(ctx, ws, h.objectKey, false, nil, nil, nil, cb)
 		return err
 	})
+	return errors.Wrap(err, "read the Space repository")
 }
 
 // repoRoot returns the Repo object's root ref and revision, or found false
@@ -480,7 +481,7 @@ func (h *Helper) repoRoot(ctx context.Context) (ref *bucket.ObjectRef, rev uint6
 		ref, rev, err = obj.GetRootRef(ctx)
 		return err
 	})
-	return ref, rev, found, err
+	return ref, rev, found, errors.Wrap(err, "read the Space repository root")
 }
 
 // createRepo creates an empty Repo object without a worktree.
@@ -516,5 +517,5 @@ func (h *Helper) adoptRoot(ctx context.Context, prevRef *bucket.ObjectRef, prevR
 		applied = true
 		return nil
 	})
-	return applied, err
+	return applied, errors.Wrap(err, "adopt the pushed repository root")
 }

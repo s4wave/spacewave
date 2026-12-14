@@ -125,7 +125,7 @@ func buildGitRemoteServeCommand() *cli.Command {
 			// Mount the Git engine and run the remote helper.
 			mount, cleanup, err := mountGitEngine(c, statePath, uri.spaceID, idx)
 			if err != nil {
-				return err
+				return errors.Wrapf(err, "mount Space %s", uri.spaceID)
 			}
 			defer cleanup()
 			helper := git_remote.NewHelper(mount.engine, uri.objectKey, gitDir)
@@ -135,7 +135,7 @@ func buildGitRemoteServeCommand() *cli.Command {
 			if !helper.Pushed() {
 				return nil
 			}
-			return waitSpaceStorageSynced(ctx, mount.sess, mount.spaceID)
+			return errors.Wrap(waitSpaceStorageSynced(ctx, mount.sess, mount.spaceID), "wait for the Space to store the push")
 		},
 	}
 }
