@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"github.com/s4wave/spacewave/core/display/vaapiwire"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
@@ -93,5 +94,51 @@ func TestStreamAnnexBAsAVCCMultiSlice(t *testing.T) {
 	wantPLen := 4 + len(pSlice0) + 4 + len(pSlice1)
 	if frames[1].GetKeyframe() || len(frames[1].GetData()) != wantPLen {
 		t.Fatalf("unexpected multi-slice P: key=%v len=%d want=%d", frames[1].GetKeyframe(), len(frames[1].GetData()), wantPLen)
+	}
+}
+
+// TestStreamFramedAVCC verifies zero-timer vaapiwire-framed AVCC emission
+// preserves keyframe flags, avcC descriptions, and capture/encode timestamps.
+func TestStreamFramedAVCC(t *testing.T) {
+	// Write one keyframe and one delta into a framed vaapiwire byte buffer.
+	var buf bytes.Buffer
+	if err := vaapiwire.WriteEncodedFrame(&buf, &vaapiwire.EncodedFrame{
+		Keyframe:     true,
+		Width:        1920,
+		Height:       1080,
+		CapturedAtUs: 1700000000100000,
+		EncodedAtUs:  1700000000103200,
+		AVCCDesc:     []byte{1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 4, 0x67, 0x64, 0, 0x28, 1, 0, 2, 0x68, 0xee},
+		Payload:      []byte{0, 0, 0, 3, 0x65, 0x88, 0x84},
+	}); err != nil {
+		t.Fatalf("WriteEncodedFrame(IDR): %v", err)
+	}
+	if err := vaapiwire.WriteEncodedFrame(&buf, &vaapiwire.EncodedFrame{
+		Keyframe:     false,
+		Width:        1920,
+		Height:       1080,
+		CapturedAtUs: 1700000000116000,
+		EncodedAtUs:  1700000000118500,
+		Payload:      []byte{0, 0, 0, 3, 0x41, 0x9a, 0x22},
+	}); err != nil {
+		t.Fatalf("WriteEncodedFrame(P): %v", err)
+	}
+
+	// Stream both framed packets and check preserved metadata and timestamps.
+	var frames []*guestbridge.DisplayFrame
+	if err := streamFramedAVCC(&buf, 1280, 720, func(f *guestbridge.DisplayFrame) error {
+		frames = append(frames, f)
+		return nil
+	}); err != nil {
+		t.Fatalf("streamFramedAVCC: %v", err)
+	}
+	if len(frames) != 2 {
+		t.Fatalf("got %d frames, want 2", len(frames))
+	}
+	if !frames[0].GetKeyframe() || frames[0].GetCapturedAtUs() != 1700000000100000 || frames[0].GetEncodedAtUs() != 1700000000103200 {
+		t.Fatalf("unexpected IDR frame: %+v", frames[0])
+	}
+	if frames[1].GetKeyframe() || frames[1].GetEncodedAtUs()-frames[1].GetCapturedAtUs() != 2500 {
+		t.Fatalf("unexpected delta frame: %+v", frames[1])
 	}
 }

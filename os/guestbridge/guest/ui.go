@@ -57,8 +57,17 @@ type UIBackend struct {
 	// DefaultDialCDP (loopback-only WebSocket/HTTP proxy).
 	DialCDP func(ctx context.Context, targetURL string) (CDPConn, error)
 	// InputDispatcher receives deduplicated pointer and key transitions from
-	// refcounted InjectInput and ReleaseAllInput calls.
+	// refcounted InjectInput, StreamInput, and ReleaseAllInput calls.
 	InputDispatcher display_virtual.InputDispatcher
+	// OnRequestKeyframe is invoked when a host viewer asks for an immediate IDR
+	// over StreamInput.
+	OnRequestKeyframe func()
+	// OnSetBitrateKbps is invoked when FramePacer adjusts the CBR bitrate target
+	// over StreamInput.
+	OnSetBitrateKbps func(bitrateKbps uint32)
+	// SubscribeCursor optionally streams RGBA8888 guest cursor shape updates
+	// back to the host over StreamInput.
+	SubscribeCursor func() (<-chan *guestbridge.InputCursorImage, func())
 }
 
 // uiState holds the runtime refcounted input sessions for GuestUIInspectionService.
@@ -464,6 +473,160 @@ func (s *Server) ReleaseAllInput(_ context.Context, req *guestbridge.ReleaseAllI
 		ReleasedKeys:    releasedKeys,
 		ReleasedButtons: releasedButtons,
 	}, nil
+}
+
+// StreamInput processes a persistent bidirectional stream of atomic pointer,
+// keyboard, and encoder control events while optionally streaming guest cursor
+// bitmaps back to the host. Every session seen on the stream has its held keys
+// and buttons released automatically on stream close.
+func (s *Server) StreamInput(stream guestbridge.SRPCGuestUIInspectionService_StreamInputStream) error {
+	// Require an initialized guest UI backend.
+	if s.ui == nil {
+		return errors.New("guestbridge: ui input backend is not configured")
+	}
+
+	// Start guest-to-host cursor forwarding when the backend provides a cursor feed.
+	ctx := stream.Context()
+	var cursorWG sync.WaitGroup
+	var unsubCursor func()
+	if s.ui.backend != nil && s.ui.backend.SubscribeCursor != nil {
+		ch, unsub := s.ui.backend.SubscribeCursor()
+		unsubCursor = unsub
+		cursorWG.Add(1)
+		go func() {
+			defer cursorWG.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case cur, ok := <-ch:
+					if !ok {
+						return
+					}
+					if cur == nil {
+						continue
+					}
+					if err := stream.Send(&guestbridge.InputStreamControl{
+						Payload: &guestbridge.InputStreamControl_Cursor{Cursor: cur},
+					}); err != nil {
+						return
+					}
+				}
+			}
+		}()
+	}
+
+	// Track every session touched by this stream so disconnect releases held keys.
+	seenSessions := make(map[string]struct{})
+	defer func() {
+		if unsubCursor != nil {
+			unsubCursor()
+		}
+		cursorWG.Wait()
+		for sid := range seenSessions {
+			_, _, _ = s.ui.releaseSession(sid)
+		}
+	}()
+
+	// Receive and dispatch atomic input and encoder control frames until EOF.
+	for {
+		ev, err := stream.Recv()
+		if err != nil {
+			if errors.Is(err, io.EOF) || ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		sid := ev.GetSessionId()
+		if strings.TrimSpace(sid) == "" {
+			sid = "default"
+		}
+		seenSessions[sid] = struct{}{}
+		if err := s.applyStreamInputEvent(ctx, sid, ev); err != nil {
+			return err
+		}
+	}
+}
+
+// applyStreamInputEvent applies one decoded InputStreamEvent to the guest UI backend.
+func (s *Server) applyStreamInputEvent(ctx context.Context, sid string, ev *guestbridge.InputStreamEvent) error {
+	// Handle encoder control and session release frames before input events.
+	switch p := ev.GetPayload().(type) {
+	case *guestbridge.InputStreamEvent_ReleaseAll:
+		if p.ReleaseAll {
+			_, _, err := s.ui.releaseSession(sid)
+			return err
+		}
+		return nil
+	case *guestbridge.InputStreamEvent_RequestKeyframe:
+		if p.RequestKeyframe && s.ui.backend != nil && s.ui.backend.OnRequestKeyframe != nil {
+			s.ui.backend.OnRequestKeyframe()
+		}
+		return nil
+	case *guestbridge.InputStreamEvent_SetBitrateKbps:
+		if p.SetBitrateKbps > 0 && s.ui.backend != nil && s.ui.backend.OnSetBitrateKbps != nil {
+			s.ui.backend.OnSetBitrateKbps(p.SetBitrateKbps)
+		}
+		return nil
+	}
+
+	// Translate pointer and key payloads into one validated frametrack.Input.
+	sink := s.ui.getOrCreateSink(sid)
+	var event *frametrack.Input
+	switch p := ev.GetPayload().(type) {
+	case *guestbridge.InputStreamEvent_PointerMove:
+		if p.PointerMove == nil {
+			return nil
+		}
+		event = &frametrack.Input{
+			Event: &frametrack.Input_Pointer{
+				Pointer: &frametrack.PointerInput{
+					X:       p.PointerMove.GetX(),
+					Y:       p.PointerMove.GetY(),
+					Buttons: s.ui.currentButtonMask(sid),
+				},
+			},
+		}
+	case *guestbridge.InputStreamEvent_PointerButton:
+		if p.PointerButton == nil {
+			return nil
+		}
+		bit, ok := buttonCodeToMask(p.PointerButton.GetButton())
+		if !ok {
+			return errors.Errorf("guestbridge: unsupported pointer button code 0x%x", p.PointerButton.GetButton())
+		}
+		buttons := s.ui.updateButtonMask(sid, bit, p.PointerButton.GetPressed())
+		event = &frametrack.Input{
+			Event: &frametrack.Input_Pointer{
+				Pointer: &frametrack.PointerInput{
+					X:       p.PointerButton.GetX(),
+					Y:       p.PointerButton.GetY(),
+					Buttons: buttons,
+				},
+			},
+		}
+	case *guestbridge.InputStreamEvent_Key:
+		if p.Key == nil || strings.TrimSpace(p.Key.GetKeyCode()) == "" {
+			return nil
+		}
+		event = &frametrack.Input{
+			Event: &frametrack.Input_Key{
+				Key: &frametrack.KeyInput{
+					Code:    p.Key.GetKeyCode(),
+					Key:     p.Key.GetKey(),
+					Pressed: p.Key.GetPressed(),
+				},
+			},
+		}
+	default:
+		return nil
+	}
+
+	// Validate and dispatch the event through the refcounted VirtualInputSink.
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	return sink.Send(ctx, event)
 }
 
 // PruneAccessibilityTree copies root up to maxNodes total nodes and maxDepth

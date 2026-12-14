@@ -39,9 +39,9 @@ const (
 	// defaultDBusDisplayWidth / Height match virtio-gpu-gl-pci xres/yres.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
-	// minEncodeInterval caps DMA-BUF encode rate to 60 Hz while allowing the
-	// first update after idle to encode with 0 ms delay.
-	minEncodeInterval = 16 * time.Millisecond
+	// minEncodeInterval caps DMA-BUF encode rate to 125 Hz safety ceiling so
+	// 60 Hz KWin DRM pageflips encode immediately with 0 ms artificial wait.
+	minEncodeInterval = 8 * time.Millisecond
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
@@ -57,6 +57,7 @@ func startPrivateDBusDaemon(runtimeDir, socketPath string) (*exec.Cmd, error) {
   <auth>EXTERNAL</auth>
   <policy context="default">
     <allow send_destination="*"/>
+    <allow receive_sender="*"/>
     <allow own="*"/>
   </policy>
 </busconfig>
@@ -107,6 +108,9 @@ type dbusDisplayBridge struct {
 	ctrlMtx sync.Mutex
 	// hasDMABUF reports whether at least one ScanoutDMABUF has been installed.
 	hasDMABUF atomic.Bool
+	// lastWidth / lastHeight detect real geometry changes vs DRM pageflips.
+	lastWidth  atomic.Uint32
+	lastHeight atomic.Uint32
 	// pendingIDR forces the next encoded frame to be an IDR keyframe.
 	pendingIDR atomic.Bool
 	// targetKbps stores the latest FramePacer target bitrate in kbps.
@@ -339,11 +343,13 @@ func (b *dbusDisplayBridge) registerListener(ctx context.Context) (*dbus.Conn, e
 		return nil, err
 	}
 
-	// Export Listener.Interfaces property and introspection so QEMU enables ScanoutDMABUF2.
+	// Export Listener.Interfaces as empty so QEMU sends single-fd ScanoutDMABUF(h)
+	// rather than ScanoutDMABUF2(ah), avoiding godbus/dbus/v5's ah array decode panic
+	// (reflect.Set: dbus.UnixFD not assignable to dbus.UnixFDIndex).
 	if _, err := prop.Export(p2pConn, qemuListenerObjectPath, map[string]map[string]*prop.Prop{
 		qemuIfaceListener: {
 			"Interfaces": {
-				Value:    []string{qemuIfaceDMABUF2},
+				Value:    []string{},
 				Writable: false,
 				Emit:     prop.EmitFalse,
 			},
@@ -495,9 +501,14 @@ func (b *dbusDisplayBridge) installDMABUF(msg vaapiwire.SetDMABUFMsg, fds []int)
 		return err
 	}
 
-	// Mark the scanout active and trigger an immediate IDR frame.
-	b.hasDMABUF.Store(true)
-	b.pendingIDR.Store(true)
+	// Mark the scanout active and request an IDR only on the initial scanout
+	// or a geometry change (not on routine DRM double/triple-buffered pageflips).
+	firstOrResized := !b.hasDMABUF.Swap(true) ||
+		b.lastWidth.Swap(msg.Width) != msg.Width ||
+		b.lastHeight.Swap(msg.Height) != msg.Height
+	if firstOrResized {
+		b.pendingIDR.Store(true)
+	}
 	b.lastUpdateUs.Store(time.Now().UnixMicro())
 	b.signalDirty()
 	return nil

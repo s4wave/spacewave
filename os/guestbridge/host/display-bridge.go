@@ -43,15 +43,28 @@ func (c *Client) OpenDisplayAttachment(
 	}
 	encoder := display_virtual.SelectEncoder(gpuCardReserved, preferredCodec, gpuCardReserved)
 	attachCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+
+	// Open persistent bidirectional StreamInput when supported by the guest,
+	// falling back transparently to unary InjectInput for older guests.
+	inputStream, _ := c.StreamInput(attachCtx)
 	dispatcher := &bridgeInputDispatcher{
 		client:    c,
 		sessionID: sessionID,
 		width:     n.Width,
 		height:    n.Height,
+		stream:    inputStream,
 		moveCh:    make(chan struct{}, 1),
 	}
 	go dispatcher.runPointerPump(attachCtx)
-	sess := display_virtual.NewSession(attachCtx, n, encoder, dispatcher, nil)
+
+	// Wire VirtualDisplaySession with on-demand IDR and adaptive bitrate control.
+	sess := display_virtual.NewSession(attachCtx, n, encoder, dispatcher, dispatcher.requestKeyframe)
+	sess.Source().Pacer().SetTargetCallback(func(bitrateKbps, _ uint32) {
+		dispatcher.setBitrateKbps(bitrateKbps)
+	})
+	if inputStream != nil {
+		go dispatcher.runControlReader(attachCtx, sess)
+	}
 
 	// Pump live H.264/JPEG frames via StreamDisplay when supported, falling back
 	// to CaptureRegion polling for minimal guests without a live encoder.
@@ -207,7 +220,7 @@ func (c *Client) captureIntoSource(ctx context.Context, source *display_virtual.
 }
 
 // bridgeInputDispatcher forwards deduplicated VirtualInputSink transitions over
-// the persistent GuestBridge mux.
+// a persistent GuestBridge StreamInput RPC (falling back to unary InjectInput).
 type bridgeInputDispatcher struct {
 	// client is the shared persistent GuestBridge host client.
 	client *Client
@@ -217,6 +230,10 @@ type bridgeInputDispatcher struct {
 	width uint32
 	// height is the logical display height in pixels.
 	height uint32
+	// streamMtx serializes Send calls on stream and transitions to fallback.
+	streamMtx sync.Mutex
+	// stream is the persistent bidirectional StreamInput RPC when active.
+	stream guestbridge.SRPCGuestUIInspectionService_StreamInputClient
 	// mtx guards lastX, lastY, and movePending.
 	mtx sync.Mutex
 	// lastX is the last normalized X pointer coordinate.
@@ -229,12 +246,91 @@ type bridgeInputDispatcher struct {
 	moveCh chan struct{}
 }
 
+// sendStreamEvent sends ev on the persistent StreamInput stream when open.
+// Returns true when sent over the stream, false if the caller should fall back
+// to unary InjectInput.
+func (d *bridgeInputDispatcher) sendStreamEvent(ev *guestbridge.InputStreamEvent) bool {
+	// Serialize sends on the starpc stream and drop the handle on transport error.
+	d.streamMtx.Lock()
+	strm := d.stream
+	if strm == nil {
+		d.streamMtx.Unlock()
+		return false
+	}
+	err := strm.Send(ev)
+	if err != nil {
+		_ = strm.CloseSend()
+		d.stream = nil
+		d.streamMtx.Unlock()
+		return false
+	}
+	d.streamMtx.Unlock()
+	return true
+}
+
+// runControlReader forwards guest-to-host cursor shapes from StreamInput into sess.
+func (d *bridgeInputDispatcher) runControlReader(ctx context.Context, sess *display_virtual.Session) {
+	// Read guest control frames until stream close or context cancellation.
+	d.streamMtx.Lock()
+	strm := d.stream
+	d.streamMtx.Unlock()
+	if strm == nil {
+		return
+	}
+	for {
+		ctrl, err := strm.Recv()
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		if cur := ctrl.GetCursor(); cur != nil {
+			sess.PublishCursor(&frametrack.CursorImage{
+				Width:         cur.GetWidth(),
+				Height:        cur.GetHeight(),
+				HotspotX:      cur.GetHotspotX(),
+				HotspotY:      cur.GetHotspotY(),
+				Hidden:        cur.GetHidden(),
+				SystemDefault: cur.GetSystemDefault(),
+				Rgba:          cur.GetRgba(),
+			})
+		}
+	}
+}
+
+// requestKeyframe sends an immediate IDR request over StreamInput when active.
+func (d *bridgeInputDispatcher) requestKeyframe() {
+	_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
+		SessionId: d.sessionID,
+		Payload: &guestbridge.InputStreamEvent_RequestKeyframe{
+			RequestKeyframe: true,
+		},
+	})
+}
+
+// setBitrateKbps forwards FramePacer bitrate updates over StreamInput when active.
+func (d *bridgeInputDispatcher) setBitrateKbps(bitrateKbps uint32) {
+	if bitrateKbps == 0 {
+		return
+	}
+	_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
+		SessionId: d.sessionID,
+		Payload: &guestbridge.InputStreamEvent_SetBitrateKbps{
+			SetBitrateKbps: bitrateKbps,
+		},
+	})
+}
+
 // runPointerPump drains coalesced pointer moves over GuestBridge until ctx ends.
 func (d *bridgeInputDispatcher) runPointerPump(ctx context.Context) {
 	// Wake on each signal and send only the latest pointer coordinates.
 	for {
 		select {
 		case <-ctx.Done():
+			d.streamMtx.Lock()
+			if d.stream != nil {
+				_ = d.stream.CloseSend()
+				d.stream = nil
+			}
+			d.streamMtx.Unlock()
 			return
 		case <-d.moveCh:
 			d.mtx.Lock()
@@ -246,6 +342,15 @@ func (d *bridgeInputDispatcher) runPointerPump(ctx context.Context) {
 			d.movePending = false
 			d.mtx.Unlock()
 
+			// Prefer persistent StreamInput; fall back to unary InjectInput.
+			if d.sendStreamEvent(&guestbridge.InputStreamEvent{
+				SessionId: d.sessionID,
+				Payload: &guestbridge.InputStreamEvent_PointerMove{
+					PointerMove: &guestbridge.InputPointerMove{X: nx, Y: ny},
+				},
+			}) {
+				continue
+			}
 			_, _ = d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
 				SessionId: d.sessionID,
 				Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_MOVE,
@@ -275,16 +380,32 @@ func (d *bridgeInputDispatcher) MovePointer(_ context.Context, x, y float64) err
 	return nil
 }
 
-// SetPointerButton sends a refcounted pointer button transition over GuestBridge.
+// SetPointerButton sends an atomic (x, y, button, pressed) event over
+// StreamInput, or falls back to InjectInput for older guests.
 func (d *bridgeInputDispatcher) SetPointerButton(ctx context.Context, buttonCode int32, pressed bool) error {
-	// Snapshot the latest pointer position and flush any pending move before clicking.
+	// Snapshot the latest pointer position and clear pending move state.
 	d.mtx.Lock()
 	nx, ny := d.lastX, d.lastY
 	flushMove := d.movePending
 	d.movePending = false
 	d.mtx.Unlock()
 
-	// Flush the latest pointer coordinates before dispatching the button event.
+	// Send one atomic PointerButton frame on StreamInput (zero double-RPC).
+	if d.sendStreamEvent(&guestbridge.InputStreamEvent{
+		SessionId: d.sessionID,
+		Payload: &guestbridge.InputStreamEvent_PointerButton{
+			PointerButton: &guestbridge.InputPointerButton{
+				X:       nx,
+				Y:       ny,
+				Button:  uint32(max(0, buttonCode)),
+				Pressed: pressed,
+			},
+		},
+	}) {
+		return nil
+	}
+
+	// Legacy fallback: flush pending pointer coordinates then send unary button.
 	if flushMove {
 		_, _ = d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
 			SessionId: d.sessionID,
@@ -293,8 +414,6 @@ func (d *bridgeInputDispatcher) SetPointerButton(ctx context.Context, buttonCode
 			Y:         ny,
 		})
 	}
-
-	// Dispatch the button press or release over GuestBridge.
 	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{
 		SessionId: d.sessionID,
 		Kind:      guestbridge.UIInputKind_UI_INPUT_KIND_POINTER_BUTTON,
@@ -306,10 +425,22 @@ func (d *bridgeInputDispatcher) SetPointerButton(ctx context.Context, buttonCode
 	return err
 }
 
-// SetKey sends a refcounted keyboard key transition over GuestBridge.
+// SetKey sends a refcounted keyboard key transition over StreamInput or unary InjectInput.
 func (d *bridgeInputDispatcher) SetKey(ctx context.Context, keyCode int32, pressed bool) error {
+	// Look up the DOM key code and prefer the persistent StreamInput channel.
 	domCode := display_virtual.LookupDOMKeycode(keyCode)
 	if domCode == "" {
+		return nil
+	}
+	if d.sendStreamEvent(&guestbridge.InputStreamEvent{
+		SessionId: d.sessionID,
+		Payload: &guestbridge.InputStreamEvent_Key{
+			Key: &guestbridge.InputKeyEvent{
+				KeyCode: domCode,
+				Pressed: pressed,
+			},
+		},
+	}) {
 		return nil
 	}
 	_, err := d.client.InjectInput(ctx, &guestbridge.InjectInputRequest{

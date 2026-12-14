@@ -852,6 +852,158 @@ export const ReleaseAllInputResponse: MessageType<ReleaseAllInputResponse> =
   )
 
 /**
+ * InputStreamEvent carries one host-to-guest input or encoder control event
+ * over the persistent bidirectional StreamInput RPC.
+ *
+ * @generated from message os.guestbridge.InputStreamEvent
+ */
+export interface InputStreamEvent {
+  /**
+   * SessionId identifies the caller session owning held key/button refcounts.
+   */
+  sessionId?: string
+  /**
+   * Payload selects the atomic input or encoder control event.
+   *
+   * @generated from oneof os.guestbridge.InputStreamEvent.payload
+   */
+  payload?:
+    | { value?: undefined; case: undefined }
+    | { value: InputPointerMove; case: 'pointerMove' }
+    | { value: InputPointerButton; case: 'pointerButton' }
+    | { value: InputKeyEvent; case: 'key' }
+    | { value: boolean; case: 'releaseAll' }
+    | { value: boolean; case: 'requestKeyframe' }
+    | { value: number; case: 'setBitrateKbps' }
+}
+
+export const InputStreamEvent: MessageType<InputStreamEvent> =
+  /* @__PURE__ */ createMessageType<InputStreamEvent>(
+    'os.guestbridge.InputStreamEvent',
+    () => [
+      [1, 'session_id', 9],
+      [2, 'pointer_move', 11, 0, InputPointerMove.codec, 'payload'],
+      [3, 'pointer_button', 11, 0, InputPointerButton.codec, 'payload'],
+      [4, 'key', 11, 0, InputKeyEvent.codec, 'payload'],
+      [5, 'release_all', 8, 0, 0, 'payload'],
+      [6, 'request_keyframe', 8, 0, 0, 'payload'],
+      [7, 'set_bitrate_kbps', 13, 0, 0, 'payload'],
+    ],
+  )
+
+/**
+ * InputPointerMove carries normalized pointer coordinates in [0, 1].
+ *
+ * @generated from message os.guestbridge.InputPointerMove
+ */
+export interface InputPointerMove {
+  x?: number
+  y?: number
+}
+
+export const InputPointerMove: MessageType<InputPointerMove> =
+  /* @__PURE__ */ createMessageType<InputPointerMove>(
+    'os.guestbridge.InputPointerMove',
+    () => [
+      [1, 'x', 2],
+      [2, 'y', 2],
+    ],
+  )
+
+/**
+ * InputPointerButton atomically positions the pointer and toggles one button.
+ *
+ * @generated from message os.guestbridge.InputPointerButton
+ */
+export interface InputPointerButton {
+  x?: number
+  y?: number
+  button?: number
+  pressed?: boolean
+}
+
+export const InputPointerButton: MessageType<InputPointerButton> =
+  /* @__PURE__ */ createMessageType<InputPointerButton>(
+    'os.guestbridge.InputPointerButton',
+    () => [
+      [1, 'x', 2],
+      [2, 'y', 2],
+      [3, 'button', 13],
+      [4, 'pressed', 8],
+    ],
+  )
+
+/**
+ * InputKeyEvent carries one physical key transition.
+ *
+ * @generated from message os.guestbridge.InputKeyEvent
+ */
+export interface InputKeyEvent {
+  keyCode?: string
+  key?: string
+  pressed?: boolean
+}
+
+export const InputKeyEvent: MessageType<InputKeyEvent> =
+  /* @__PURE__ */ createMessageType<InputKeyEvent>(
+    'os.guestbridge.InputKeyEvent',
+    () => [
+      [1, 'key_code', 9],
+      [2, 'key', 9],
+      [3, 'pressed', 8],
+    ],
+  )
+
+/**
+ * InputStreamControl carries guest-to-host cursor shape updates or acks.
+ *
+ * @generated from message os.guestbridge.InputStreamControl
+ */
+export interface InputStreamControl {
+  /**
+   * @generated from oneof os.guestbridge.InputStreamControl.payload
+   */
+  payload?:
+    | { value?: undefined; case: undefined }
+    | { value: InputCursorImage; case: 'cursor' }
+}
+
+export const InputStreamControl: MessageType<InputStreamControl> =
+  /* @__PURE__ */ createMessageType<InputStreamControl>(
+    'os.guestbridge.InputStreamControl',
+    () => [[1, 'cursor', 11, 0, InputCursorImage.codec, 'payload']],
+  )
+
+/**
+ * InputCursorImage carries an RGBA8888 hardware cursor shape from the guest.
+ *
+ * @generated from message os.guestbridge.InputCursorImage
+ */
+export interface InputCursorImage {
+  width?: number
+  height?: number
+  hotspotX?: number
+  hotspotY?: number
+  hidden?: boolean
+  systemDefault?: boolean
+  rgba?: Uint8Array
+}
+
+export const InputCursorImage: MessageType<InputCursorImage> =
+  /* @__PURE__ */ createMessageType<InputCursorImage>(
+    'os.guestbridge.InputCursorImage',
+    () => [
+      [1, 'width', 13],
+      [2, 'height', 13],
+      [3, 'hotspot_x', 13],
+      [4, 'hotspot_y', 13],
+      [5, 'hidden', 8],
+      [6, 'system_default', 8],
+      [7, 'rgba', 12],
+    ],
+  )
+
+/**
  * StreamDisplayRequest requests a continuous encoded display frame stream.
  *
  * @generated from message os.guestbridge.StreamDisplayRequest

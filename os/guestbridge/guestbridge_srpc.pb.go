@@ -337,6 +337,10 @@ type SRPCGuestUIInspectionServiceClient interface {
 	// StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
 	// guest compositor over the persistent GuestBridge mux.
 	StreamDisplay(ctx context.Context, in *StreamDisplayRequest) (SRPCGuestUIInspectionService_StreamDisplayClient, error)
+	// StreamInput opens a persistent bidirectional stream for atomic pointer,
+	// keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+	// server-to-client cursor shape notifications on the fallback path.
+	StreamInput(ctx context.Context) (SRPCGuestUIInspectionService_StreamInputClient, error)
 }
 
 type srpcGuestUIInspectionServiceClient struct {
@@ -465,6 +469,45 @@ func (x *srpcGuestUIInspectionService_StreamDisplayClient) RecvTo(m *DisplayFram
 	return x.MsgRecv(m)
 }
 
+func (c *srpcGuestUIInspectionServiceClient) StreamInput(ctx context.Context) (SRPCGuestUIInspectionService_StreamInputClient, error) {
+	stream, err := c.cc.NewStream(ctx, c.serviceID, "StreamInput", nil)
+	if err != nil {
+		return nil, err
+	}
+	strm := &srpcGuestUIInspectionService_StreamInputClient{stream}
+	return strm, nil
+}
+
+type SRPCGuestUIInspectionService_StreamInputClient interface {
+	srpc.Stream
+	Send(*InputStreamEvent) error
+	Recv() (*InputStreamControl, error)
+	RecvTo(*InputStreamControl) error
+}
+
+type srpcGuestUIInspectionService_StreamInputClient struct {
+	srpc.Stream
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputClient) Send(m *InputStreamEvent) error {
+	if m == nil {
+		return nil
+	}
+	return x.MsgSend(m)
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputClient) Recv() (*InputStreamControl, error) {
+	m := new(InputStreamControl)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputClient) RecvTo(m *InputStreamControl) error {
+	return x.MsgRecv(m)
+}
+
 type SRPCGuestUIInspectionServiceServer interface {
 	// CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
 	CaptureRegion(context.Context, *CaptureRegionRequest) (*CaptureRegionResponse, error)
@@ -481,6 +524,10 @@ type SRPCGuestUIInspectionServiceServer interface {
 	// StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
 	// guest compositor over the persistent GuestBridge mux.
 	StreamDisplay(*StreamDisplayRequest, SRPCGuestUIInspectionService_StreamDisplayStream) error
+	// StreamInput opens a persistent bidirectional stream for atomic pointer,
+	// keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+	// server-to-client cursor shape notifications on the fallback path.
+	StreamInput(SRPCGuestUIInspectionService_StreamInputStream) error
 }
 
 const SRPCGuestUIInspectionServiceServiceID = "os.guestbridge.GuestUIInspectionService"
@@ -515,6 +562,7 @@ func (SRPCGuestUIInspectionServiceHandler) GetMethodIDs() []string {
 		"InjectInput",
 		"ReleaseAllInput",
 		"StreamDisplay",
+		"StreamInput",
 	}
 }
 
@@ -539,6 +587,8 @@ func (d *SRPCGuestUIInspectionServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_ReleaseAllInput(d.impl, strm)
 	case "StreamDisplay":
 		return true, d.InvokeMethod_StreamDisplay(d.impl, strm)
+	case "StreamInput":
+		return true, d.InvokeMethod_StreamInput(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -604,6 +654,11 @@ func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_StreamDisplay(impl SRPCG
 	}
 	serverStrm := &srpcGuestUIInspectionService_StreamDisplayStream{strm}
 	return impl.StreamDisplay(req, serverStrm)
+}
+
+func (SRPCGuestUIInspectionServiceHandler) InvokeMethod_StreamInput(impl SRPCGuestUIInspectionServiceServer, strm srpc.Stream) error {
+	clientStrm := &srpcGuestUIInspectionService_StreamInputStream{strm}
+	return impl.StreamInput(clientStrm)
 }
 
 type SRPCGuestUIInspectionService_CaptureRegionStream interface {
@@ -696,4 +751,41 @@ func (x *srpcGuestUIInspectionService_StreamDisplayStream) SendAndClose(m *Displ
 		}
 	}
 	return x.CloseSend()
+}
+
+type SRPCGuestUIInspectionService_StreamInputStream interface {
+	srpc.Stream
+	Send(*InputStreamControl) error
+	SendAndClose(*InputStreamControl) error
+	Recv() (*InputStreamEvent, error)
+	RecvTo(*InputStreamEvent) error
+}
+
+type srpcGuestUIInspectionService_StreamInputStream struct {
+	srpc.Stream
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputStream) Send(m *InputStreamControl) error {
+	return x.MsgSend(m)
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputStream) SendAndClose(m *InputStreamControl) error {
+	if m != nil {
+		if err := x.MsgSend(m); err != nil {
+			return err
+		}
+	}
+	return x.CloseSend()
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputStream) Recv() (*InputStreamEvent, error) {
+	m := new(InputStreamEvent)
+	if err := x.MsgRecv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *srpcGuestUIInspectionService_StreamInputStream) RecvTo(m *InputStreamEvent) error {
+	return x.MsgRecv(m)
 }

@@ -1146,6 +1146,343 @@ func (x *ReleaseAllInputResponse) GetReleasedButtons() uint32 {
 	return 0
 }
 
+// InputStreamEvent carries one host-to-guest input or encoder control event
+// over the persistent bidirectional StreamInput RPC.
+type InputStreamEvent struct {
+	unknownFields []byte
+	// SessionId identifies the caller session owning held key/button refcounts.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
+	// Payload selects the atomic input or encoder control event.
+	//
+	// Types that are assignable to Payload:
+	//	*InputStreamEvent_PointerMove
+	//	*InputStreamEvent_PointerButton
+	//	*InputStreamEvent_Key
+	//	*InputStreamEvent_ReleaseAll
+	//	*InputStreamEvent_RequestKeyframe
+	//	*InputStreamEvent_SetBitrateKbps
+	Payload isInputStreamEvent_Payload `protobuf_oneof:"payload"`
+}
+
+func (x *InputStreamEvent) Reset() {
+	*x = InputStreamEvent{}
+}
+
+func (*InputStreamEvent) ProtoMessage() {}
+
+func (x *InputStreamEvent) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (m *InputStreamEvent) GetPayload() isInputStreamEvent_Payload {
+	if m != nil {
+		return m.Payload
+	}
+	return nil
+}
+
+func (x *InputStreamEvent) GetPointerMove() *InputPointerMove {
+	if x, ok := x.GetPayload().(*InputStreamEvent_PointerMove); ok {
+		return x.PointerMove
+	}
+	return nil
+}
+
+func (x *InputStreamEvent) GetPointerButton() *InputPointerButton {
+	if x, ok := x.GetPayload().(*InputStreamEvent_PointerButton); ok {
+		return x.PointerButton
+	}
+	return nil
+}
+
+func (x *InputStreamEvent) GetKey() *InputKeyEvent {
+	if x, ok := x.GetPayload().(*InputStreamEvent_Key); ok {
+		return x.Key
+	}
+	return nil
+}
+
+func (x *InputStreamEvent) GetReleaseAll() bool {
+	if x, ok := x.GetPayload().(*InputStreamEvent_ReleaseAll); ok {
+		return x.ReleaseAll
+	}
+	return false
+}
+
+func (x *InputStreamEvent) GetRequestKeyframe() bool {
+	if x, ok := x.GetPayload().(*InputStreamEvent_RequestKeyframe); ok {
+		return x.RequestKeyframe
+	}
+	return false
+}
+
+func (x *InputStreamEvent) GetSetBitrateKbps() uint32 {
+	if x, ok := x.GetPayload().(*InputStreamEvent_SetBitrateKbps); ok {
+		return x.SetBitrateKbps
+	}
+	return 0
+}
+
+type isInputStreamEvent_Payload interface {
+	isInputStreamEvent_Payload()
+}
+
+type InputStreamEvent_PointerMove struct {
+	// PointerMove updates normalized pointer coordinates in [0, 1].
+	PointerMove *InputPointerMove `protobuf:"bytes,2,opt,name=pointer_move,json=pointerMove,proto3,oneof"`
+}
+
+type InputStreamEvent_PointerButton struct {
+	// PointerButton atomically updates pointer position and presses/releases one button.
+	PointerButton *InputPointerButton `protobuf:"bytes,3,opt,name=pointer_button,json=pointerButton,proto3,oneof"`
+}
+
+type InputStreamEvent_Key struct {
+	// Key presses or releases one physical DOM key code.
+	Key *InputKeyEvent `protobuf:"bytes,4,opt,name=key,proto3,oneof"`
+}
+
+type InputStreamEvent_ReleaseAll struct {
+	// ReleaseAll releases every held key and button for SessionId when true.
+	ReleaseAll bool `protobuf:"varint,5,opt,name=release_all,json=releaseAll,proto3,oneof"`
+}
+
+type InputStreamEvent_RequestKeyframe struct {
+	// RequestKeyframe requests an immediate IDR from the guest encoder.
+	RequestKeyframe bool `protobuf:"varint,6,opt,name=request_keyframe,json=requestKeyframe,proto3,oneof"`
+}
+
+type InputStreamEvent_SetBitrateKbps struct {
+	// SetBitrateKbps updates the guest encoder's CBR target bitrate in kbps.
+	SetBitrateKbps uint32 `protobuf:"varint,7,opt,name=set_bitrate_kbps,json=setBitrateKbps,proto3,oneof"`
+}
+
+func (*InputStreamEvent_PointerMove) isInputStreamEvent_Payload() {}
+
+func (*InputStreamEvent_PointerButton) isInputStreamEvent_Payload() {}
+
+func (*InputStreamEvent_Key) isInputStreamEvent_Payload() {}
+
+func (*InputStreamEvent_ReleaseAll) isInputStreamEvent_Payload() {}
+
+func (*InputStreamEvent_RequestKeyframe) isInputStreamEvent_Payload() {}
+
+func (*InputStreamEvent_SetBitrateKbps) isInputStreamEvent_Payload() {}
+
+// InputPointerMove carries normalized pointer coordinates in [0, 1].
+type InputPointerMove struct {
+	unknownFields []byte
+	X             float32 `protobuf:"fixed32,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float32 `protobuf:"fixed32,2,opt,name=y,proto3" json:"y,omitempty"`
+}
+
+func (x *InputPointerMove) Reset() {
+	*x = InputPointerMove{}
+}
+
+func (*InputPointerMove) ProtoMessage() {}
+
+func (x *InputPointerMove) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *InputPointerMove) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+// InputPointerButton atomically positions the pointer and toggles one button.
+type InputPointerButton struct {
+	unknownFields []byte
+	X             float32 `protobuf:"fixed32,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float32 `protobuf:"fixed32,2,opt,name=y,proto3" json:"y,omitempty"`
+	Button        uint32  `protobuf:"varint,3,opt,name=button,proto3" json:"button,omitempty"`
+	Pressed       bool    `protobuf:"varint,4,opt,name=pressed,proto3" json:"pressed,omitempty"`
+}
+
+func (x *InputPointerButton) Reset() {
+	*x = InputPointerButton{}
+}
+
+func (*InputPointerButton) ProtoMessage() {}
+
+func (x *InputPointerButton) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *InputPointerButton) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *InputPointerButton) GetButton() uint32 {
+	if x != nil {
+		return x.Button
+	}
+	return 0
+}
+
+func (x *InputPointerButton) GetPressed() bool {
+	if x != nil {
+		return x.Pressed
+	}
+	return false
+}
+
+// InputKeyEvent carries one physical key transition.
+type InputKeyEvent struct {
+	unknownFields []byte
+	KeyCode       string `protobuf:"bytes,1,opt,name=key_code,json=keyCode,proto3" json:"keyCode,omitempty"`
+	Key           string `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
+	Pressed       bool   `protobuf:"varint,3,opt,name=pressed,proto3" json:"pressed,omitempty"`
+}
+
+func (x *InputKeyEvent) Reset() {
+	*x = InputKeyEvent{}
+}
+
+func (*InputKeyEvent) ProtoMessage() {}
+
+func (x *InputKeyEvent) GetKeyCode() string {
+	if x != nil {
+		return x.KeyCode
+	}
+	return ""
+}
+
+func (x *InputKeyEvent) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *InputKeyEvent) GetPressed() bool {
+	if x != nil {
+		return x.Pressed
+	}
+	return false
+}
+
+// InputStreamControl carries guest-to-host cursor shape updates or acks.
+type InputStreamControl struct {
+	unknownFields []byte
+	// Types that are assignable to Payload:
+	//	*InputStreamControl_Cursor
+	Payload isInputStreamControl_Payload `protobuf_oneof:"payload"`
+}
+
+func (x *InputStreamControl) Reset() {
+	*x = InputStreamControl{}
+}
+
+func (*InputStreamControl) ProtoMessage() {}
+
+func (m *InputStreamControl) GetPayload() isInputStreamControl_Payload {
+	if m != nil {
+		return m.Payload
+	}
+	return nil
+}
+
+func (x *InputStreamControl) GetCursor() *InputCursorImage {
+	if x, ok := x.GetPayload().(*InputStreamControl_Cursor); ok {
+		return x.Cursor
+	}
+	return nil
+}
+
+type isInputStreamControl_Payload interface {
+	isInputStreamControl_Payload()
+}
+
+type InputStreamControl_Cursor struct {
+	// Cursor delivers an updated guest cursor shape bitmap (RGBA8888).
+	Cursor *InputCursorImage `protobuf:"bytes,1,opt,name=cursor,proto3,oneof"`
+}
+
+func (*InputStreamControl_Cursor) isInputStreamControl_Payload() {}
+
+// InputCursorImage carries an RGBA8888 hardware cursor shape from the guest.
+type InputCursorImage struct {
+	unknownFields []byte
+	Width         uint32 `protobuf:"varint,1,opt,name=width,proto3" json:"width,omitempty"`
+	Height        uint32 `protobuf:"varint,2,opt,name=height,proto3" json:"height,omitempty"`
+	HotspotX      uint32 `protobuf:"varint,3,opt,name=hotspot_x,json=hotspotX,proto3" json:"hotspotX,omitempty"`
+	HotspotY      uint32 `protobuf:"varint,4,opt,name=hotspot_y,json=hotspotY,proto3" json:"hotspotY,omitempty"`
+	Hidden        bool   `protobuf:"varint,5,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	SystemDefault bool   `protobuf:"varint,6,opt,name=system_default,json=systemDefault,proto3" json:"systemDefault,omitempty"`
+	Rgba          []byte `protobuf:"bytes,7,opt,name=rgba,proto3" json:"rgba,omitempty"`
+}
+
+func (x *InputCursorImage) Reset() {
+	*x = InputCursorImage{}
+}
+
+func (*InputCursorImage) ProtoMessage() {}
+
+func (x *InputCursorImage) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *InputCursorImage) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *InputCursorImage) GetHotspotX() uint32 {
+	if x != nil {
+		return x.HotspotX
+	}
+	return 0
+}
+
+func (x *InputCursorImage) GetHotspotY() uint32 {
+	if x != nil {
+		return x.HotspotY
+	}
+	return 0
+}
+
+func (x *InputCursorImage) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *InputCursorImage) GetSystemDefault() bool {
+	if x != nil {
+		return x.SystemDefault
+	}
+	return false
+}
+
+func (x *InputCursorImage) GetRgba() []byte {
+	if x != nil {
+		return x.Rgba
+	}
+	return nil
+}
+
 // StreamDisplayRequest requests a continuous encoded display frame stream.
 type StreamDisplayRequest struct {
 	unknownFields []byte
@@ -1754,6 +2091,214 @@ func (m *ReleaseAllInputResponse) CloneVT() *ReleaseAllInputResponse {
 }
 
 func (m *ReleaseAllInputResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent) CloneVT() *InputStreamEvent {
+	if m == nil {
+		return (*InputStreamEvent)(nil)
+	}
+	r := new(InputStreamEvent)
+	r.SessionId = m.SessionId
+	if m.Payload != nil {
+		r.Payload = m.Payload.(interface {
+			CloneOneofVT() isInputStreamEvent_Payload
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputStreamEvent) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_PointerMove) CloneVT() *InputStreamEvent_PointerMove {
+	if m == nil {
+		return (*InputStreamEvent_PointerMove)(nil)
+	}
+	r := new(InputStreamEvent_PointerMove)
+	r.PointerMove = protobuf_go_lite.CloneVTValue(m.PointerMove)
+	return r
+}
+
+func (m *InputStreamEvent_PointerMove) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_PointerButton) CloneVT() *InputStreamEvent_PointerButton {
+	if m == nil {
+		return (*InputStreamEvent_PointerButton)(nil)
+	}
+	r := new(InputStreamEvent_PointerButton)
+	r.PointerButton = protobuf_go_lite.CloneVTValue(m.PointerButton)
+	return r
+}
+
+func (m *InputStreamEvent_PointerButton) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_Key) CloneVT() *InputStreamEvent_Key {
+	if m == nil {
+		return (*InputStreamEvent_Key)(nil)
+	}
+	r := new(InputStreamEvent_Key)
+	r.Key = protobuf_go_lite.CloneVTValue(m.Key)
+	return r
+}
+
+func (m *InputStreamEvent_Key) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_ReleaseAll) CloneVT() *InputStreamEvent_ReleaseAll {
+	if m == nil {
+		return (*InputStreamEvent_ReleaseAll)(nil)
+	}
+	r := new(InputStreamEvent_ReleaseAll)
+	r.ReleaseAll = m.ReleaseAll
+	return r
+}
+
+func (m *InputStreamEvent_ReleaseAll) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_RequestKeyframe) CloneVT() *InputStreamEvent_RequestKeyframe {
+	if m == nil {
+		return (*InputStreamEvent_RequestKeyframe)(nil)
+	}
+	r := new(InputStreamEvent_RequestKeyframe)
+	r.RequestKeyframe = m.RequestKeyframe
+	return r
+}
+
+func (m *InputStreamEvent_RequestKeyframe) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputStreamEvent_SetBitrateKbps) CloneVT() *InputStreamEvent_SetBitrateKbps {
+	if m == nil {
+		return (*InputStreamEvent_SetBitrateKbps)(nil)
+	}
+	r := new(InputStreamEvent_SetBitrateKbps)
+	r.SetBitrateKbps = m.SetBitrateKbps
+	return r
+}
+
+func (m *InputStreamEvent_SetBitrateKbps) CloneOneofVT() isInputStreamEvent_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputPointerMove) CloneVT() *InputPointerMove {
+	if m == nil {
+		return (*InputPointerMove)(nil)
+	}
+	r := new(InputPointerMove)
+	r.X = m.X
+	r.Y = m.Y
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputPointerMove) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputPointerButton) CloneVT() *InputPointerButton {
+	if m == nil {
+		return (*InputPointerButton)(nil)
+	}
+	r := new(InputPointerButton)
+	r.X = m.X
+	r.Y = m.Y
+	r.Button = m.Button
+	r.Pressed = m.Pressed
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputPointerButton) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputKeyEvent) CloneVT() *InputKeyEvent {
+	if m == nil {
+		return (*InputKeyEvent)(nil)
+	}
+	r := new(InputKeyEvent)
+	r.KeyCode = m.KeyCode
+	r.Key = m.Key
+	r.Pressed = m.Pressed
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputKeyEvent) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputStreamControl) CloneVT() *InputStreamControl {
+	if m == nil {
+		return (*InputStreamControl)(nil)
+	}
+	r := new(InputStreamControl)
+	if m.Payload != nil {
+		r.Payload = m.Payload.(interface {
+			CloneOneofVT() isInputStreamControl_Payload
+		}).CloneOneofVT()
+	}
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputStreamControl) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *InputStreamControl_Cursor) CloneVT() *InputStreamControl_Cursor {
+	if m == nil {
+		return (*InputStreamControl_Cursor)(nil)
+	}
+	r := new(InputStreamControl_Cursor)
+	r.Cursor = protobuf_go_lite.CloneVTValue(m.Cursor)
+	return r
+}
+
+func (m *InputStreamControl_Cursor) CloneOneofVT() isInputStreamControl_Payload {
+	return m.CloneVT()
+}
+
+func (m *InputCursorImage) CloneVT() *InputCursorImage {
+	if m == nil {
+		return (*InputCursorImage)(nil)
+	}
+	r := new(InputCursorImage)
+	r.Width = m.Width
+	r.Height = m.Height
+	r.HotspotX = m.HotspotX
+	r.HotspotY = m.HotspotY
+	r.Hidden = m.Hidden
+	r.SystemDefault = m.SystemDefault
+	r.Rgba = protobuf_go_lite.CloneBytes(m.Rgba)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *InputCursorImage) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -2422,6 +2967,302 @@ func (this *ReleaseAllInputResponse) EqualVT(that *ReleaseAllInputResponse) bool
 
 func (this *ReleaseAllInputResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*ReleaseAllInputResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputStreamEvent) EqualVT(that *InputStreamEvent) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Payload == nil && that.Payload != nil {
+		return false
+	} else if this.Payload != nil {
+		if that.Payload == nil {
+			return false
+		}
+		if !this.Payload.(interface {
+			EqualVT(isInputStreamEvent_Payload) bool
+		}).EqualVT(that.Payload) {
+			return false
+		}
+	}
+	if this.SessionId != that.SessionId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputStreamEvent) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputStreamEvent)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputStreamEvent_PointerMove) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_PointerMove)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.PointerMove, that.PointerMove, func() *InputPointerMove { return &InputPointerMove{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *InputStreamEvent_PointerButton) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_PointerButton)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.PointerButton, that.PointerButton, func() *InputPointerButton { return &InputPointerButton{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *InputStreamEvent_Key) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_Key)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Key, that.Key, func() *InputKeyEvent { return &InputKeyEvent{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *InputStreamEvent_ReleaseAll) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_ReleaseAll)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if this.ReleaseAll != that.ReleaseAll {
+		return false
+	}
+	return true
+}
+
+func (this *InputStreamEvent_RequestKeyframe) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_RequestKeyframe)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if this.RequestKeyframe != that.RequestKeyframe {
+		return false
+	}
+	return true
+}
+
+func (this *InputStreamEvent_SetBitrateKbps) EqualVT(thatIface isInputStreamEvent_Payload) bool {
+	that, ok := thatIface.(*InputStreamEvent_SetBitrateKbps)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if this.SetBitrateKbps != that.SetBitrateKbps {
+		return false
+	}
+	return true
+}
+
+func (this *InputPointerMove) EqualVT(that *InputPointerMove) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputPointerMove) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputPointerMove)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputPointerButton) EqualVT(that *InputPointerButton) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.X != that.X {
+		return false
+	}
+	if this.Y != that.Y {
+		return false
+	}
+	if this.Button != that.Button {
+		return false
+	}
+	if this.Pressed != that.Pressed {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputPointerButton) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputPointerButton)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputKeyEvent) EqualVT(that *InputKeyEvent) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.KeyCode != that.KeyCode {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Pressed != that.Pressed {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputKeyEvent) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputKeyEvent)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputStreamControl) EqualVT(that *InputStreamControl) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Payload == nil && that.Payload != nil {
+		return false
+	} else if this.Payload != nil {
+		if that.Payload == nil {
+			return false
+		}
+		if !this.Payload.(interface {
+			EqualVT(isInputStreamControl_Payload) bool
+		}).EqualVT(that.Payload) {
+			return false
+		}
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputStreamControl) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputStreamControl)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *InputStreamControl_Cursor) EqualVT(thatIface isInputStreamControl_Payload) bool {
+	that, ok := thatIface.(*InputStreamControl_Cursor)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Cursor, that.Cursor, func() *InputCursorImage { return &InputCursorImage{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *InputCursorImage) EqualVT(that *InputCursorImage) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Width != that.Width {
+		return false
+	}
+	if this.Height != that.Height {
+		return false
+	}
+	if this.HotspotX != that.HotspotX {
+		return false
+	}
+	if this.HotspotY != that.HotspotY {
+		return false
+	}
+	if this.Hidden != that.Hidden {
+		return false
+	}
+	if this.SystemDefault != that.SystemDefault {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.Rgba, that.Rgba) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *InputCursorImage) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*InputCursorImage)
 	if !ok {
 		return false
 	}
@@ -4119,6 +4960,433 @@ func (x *ReleaseAllInputResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the InputStreamEvent message to JSON.
+func (x *InputStreamEvent) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
+	if x.Payload != nil {
+		switch ov := x.Payload.(type) {
+		case *InputStreamEvent_PointerMove:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("pointerMove")
+			ov.PointerMove.MarshalProtoJSON(s.WithField("pointerMove"))
+		case *InputStreamEvent_PointerButton:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("pointerButton")
+			ov.PointerButton.MarshalProtoJSON(s.WithField("pointerButton"))
+		case *InputStreamEvent_Key:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("key")
+			ov.Key.MarshalProtoJSON(s.WithField("key"))
+		case *InputStreamEvent_ReleaseAll:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("releaseAll")
+			s.WriteBool(ov.ReleaseAll)
+		case *InputStreamEvent_RequestKeyframe:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("requestKeyframe")
+			s.WriteBool(ov.RequestKeyframe)
+		case *InputStreamEvent_SetBitrateKbps:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("setBitrateKbps")
+			s.WriteUint32(ov.SetBitrateKbps)
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputStreamEvent to JSON.
+func (x *InputStreamEvent) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputStreamEvent message from JSON.
+func (x *InputStreamEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
+		case "pointer_move", "pointerMove":
+			ov := &InputStreamEvent_PointerMove{}
+			x.Payload = ov
+			if s.ReadNil() {
+				ov.PointerMove = nil
+				return
+			}
+			ov.PointerMove = &InputPointerMove{}
+			ov.PointerMove.UnmarshalProtoJSON(s.WithField("pointer_move", true))
+		case "pointer_button", "pointerButton":
+			ov := &InputStreamEvent_PointerButton{}
+			x.Payload = ov
+			if s.ReadNil() {
+				ov.PointerButton = nil
+				return
+			}
+			ov.PointerButton = &InputPointerButton{}
+			ov.PointerButton.UnmarshalProtoJSON(s.WithField("pointer_button", true))
+		case "key":
+			ov := &InputStreamEvent_Key{}
+			x.Payload = ov
+			if s.ReadNil() {
+				ov.Key = nil
+				return
+			}
+			ov.Key = &InputKeyEvent{}
+			ov.Key.UnmarshalProtoJSON(s.WithField("key", true))
+		case "release_all", "releaseAll":
+			s.AddField("release_all")
+			ov := &InputStreamEvent_ReleaseAll{}
+			x.Payload = ov
+			ov.ReleaseAll = s.ReadBool()
+		case "request_keyframe", "requestKeyframe":
+			s.AddField("request_keyframe")
+			ov := &InputStreamEvent_RequestKeyframe{}
+			x.Payload = ov
+			ov.RequestKeyframe = s.ReadBool()
+		case "set_bitrate_kbps", "setBitrateKbps":
+			s.AddField("set_bitrate_kbps")
+			ov := &InputStreamEvent_SetBitrateKbps{}
+			x.Payload = ov
+			ov.SetBitrateKbps = s.ReadUint32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputStreamEvent from JSON.
+func (x *InputStreamEvent) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InputPointerMove message to JSON.
+func (x *InputPointerMove) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteFloat32(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteFloat32(x.Y)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputPointerMove to JSON.
+func (x *InputPointerMove) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputPointerMove message from JSON.
+func (x *InputPointerMove) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadFloat32()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadFloat32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputPointerMove from JSON.
+func (x *InputPointerMove) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InputPointerButton message to JSON.
+func (x *InputPointerButton) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.X != 0 || s.HasField("x") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("x")
+		s.WriteFloat32(x.X)
+	}
+	if x.Y != 0 || s.HasField("y") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("y")
+		s.WriteFloat32(x.Y)
+	}
+	if x.Button != 0 || s.HasField("button") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("button")
+		s.WriteUint32(x.Button)
+	}
+	if x.Pressed || s.HasField("pressed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pressed")
+		s.WriteBool(x.Pressed)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputPointerButton to JSON.
+func (x *InputPointerButton) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputPointerButton message from JSON.
+func (x *InputPointerButton) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "x":
+			s.AddField("x")
+			x.X = s.ReadFloat32()
+		case "y":
+			s.AddField("y")
+			x.Y = s.ReadFloat32()
+		case "button":
+			s.AddField("button")
+			x.Button = s.ReadUint32()
+		case "pressed":
+			s.AddField("pressed")
+			x.Pressed = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputPointerButton from JSON.
+func (x *InputPointerButton) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InputKeyEvent message to JSON.
+func (x *InputKeyEvent) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.KeyCode != "" || s.HasField("keyCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyCode")
+		s.WriteString(x.KeyCode)
+	}
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Pressed || s.HasField("pressed") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pressed")
+		s.WriteBool(x.Pressed)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputKeyEvent to JSON.
+func (x *InputKeyEvent) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputKeyEvent message from JSON.
+func (x *InputKeyEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key_code", "keyCode":
+			s.AddField("key_code")
+			x.KeyCode = s.ReadString()
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "pressed":
+			s.AddField("pressed")
+			x.Pressed = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputKeyEvent from JSON.
+func (x *InputKeyEvent) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InputStreamControl message to JSON.
+func (x *InputStreamControl) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Payload != nil {
+		switch ov := x.Payload.(type) {
+		case *InputStreamControl_Cursor:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("cursor")
+			ov.Cursor.MarshalProtoJSON(s.WithField("cursor"))
+		}
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputStreamControl to JSON.
+func (x *InputStreamControl) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputStreamControl message from JSON.
+func (x *InputStreamControl) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "cursor":
+			ov := &InputStreamControl_Cursor{}
+			x.Payload = ov
+			if s.ReadNil() {
+				ov.Cursor = nil
+				return
+			}
+			ov.Cursor = &InputCursorImage{}
+			ov.Cursor.UnmarshalProtoJSON(s.WithField("cursor", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputStreamControl from JSON.
+func (x *InputStreamControl) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the InputCursorImage message to JSON.
+func (x *InputCursorImage) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Width != 0 || s.HasField("width") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("width")
+		s.WriteUint32(x.Width)
+	}
+	if x.Height != 0 || s.HasField("height") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("height")
+		s.WriteUint32(x.Height)
+	}
+	if x.HotspotX != 0 || s.HasField("hotspotX") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hotspotX")
+		s.WriteUint32(x.HotspotX)
+	}
+	if x.HotspotY != 0 || s.HasField("hotspotY") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hotspotY")
+		s.WriteUint32(x.HotspotY)
+	}
+	if x.Hidden || s.HasField("hidden") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hidden")
+		s.WriteBool(x.Hidden)
+	}
+	if x.SystemDefault || s.HasField("systemDefault") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("systemDefault")
+		s.WriteBool(x.SystemDefault)
+	}
+	if len(x.Rgba) > 0 || s.HasField("rgba") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("rgba")
+		s.WriteBytes(x.Rgba)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the InputCursorImage to JSON.
+func (x *InputCursorImage) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the InputCursorImage message from JSON.
+func (x *InputCursorImage) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "width":
+			s.AddField("width")
+			x.Width = s.ReadUint32()
+		case "height":
+			s.AddField("height")
+			x.Height = s.ReadUint32()
+		case "hotspot_x", "hotspotX":
+			s.AddField("hotspot_x")
+			x.HotspotX = s.ReadUint32()
+		case "hotspot_y", "hotspotY":
+			s.AddField("hotspot_y")
+			x.HotspotY = s.ReadUint32()
+		case "hidden":
+			s.AddField("hidden")
+			x.Hidden = s.ReadBool()
+		case "system_default", "systemDefault":
+			s.AddField("system_default")
+			x.SystemDefault = s.ReadBool()
+		case "rgba":
+			s.AddField("rgba")
+			x.Rgba = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the InputCursorImage from JSON.
+func (x *InputCursorImage) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the StreamDisplayRequest message to JSON.
 func (x *StreamDisplayRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -5420,6 +6688,436 @@ func (m *ReleaseAllInputResponse) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	return len(dAtA) - i, nil
 }
 
+func (m *InputStreamEvent) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputStreamEvent) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.Payload.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_PointerMove) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_PointerMove) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.PointerMove != nil {
+		size, err := m.PointerMove.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x12
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_PointerButton) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_PointerButton) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.PointerButton != nil {
+		size, err := m.PointerButton.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_Key) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_Key) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Key != nil {
+		size, err := m.Key.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_ReleaseAll) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_ReleaseAll) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeBool(dAtA, i, m.ReleaseAll)
+	i--
+	dAtA[i] = 0x28
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_RequestKeyframe) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_RequestKeyframe) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequestKeyframe)
+	i--
+	dAtA[i] = 0x30
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamEvent_SetBitrateKbps) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamEvent_SetBitrateKbps) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SetBitrateKbps))
+	i--
+	dAtA[i] = 0x38
+	return len(dAtA) - i, nil
+}
+
+func (m *InputPointerMove) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputPointerMove) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputPointerMove) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.Y))))
+		i--
+		dAtA[i] = 0x15
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.X))))
+		i--
+		dAtA[i] = 0xd
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputPointerButton) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputPointerButton) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputPointerButton) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Pressed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Pressed)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Button != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Button))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Y != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.Y))))
+		i--
+		dAtA[i] = 0x15
+	}
+	if m.X != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.X))))
+		i--
+		dAtA[i] = 0xd
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputKeyEvent) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputKeyEvent) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputKeyEvent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Pressed {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Pressed)
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.KeyCode) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.KeyCode)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamControl) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputStreamControl) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamControl) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if vtmsg, ok := m.Payload.(interface {
+		MarshalToSizedBufferVT([]byte) (int, error)
+	}); ok {
+		size, err := vtmsg.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputStreamControl_Cursor) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputStreamControl_Cursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Cursor != nil {
+		size, err := m.Cursor.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *InputCursorImage) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *InputCursorImage) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *InputCursorImage) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Rgba) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Rgba)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.SystemDefault {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SystemDefault)
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.Hidden {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Hidden)
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.HotspotY != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HotspotY))
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.HotspotX != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HotspotX))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Height != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Height))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Width != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *StreamDisplayRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -5883,6 +7581,179 @@ func (m *ReleaseAllInputResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedKeys)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReleasedButtons)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputStreamEvent) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
+	if vtmsg, ok := m.Payload.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputStreamEvent_PointerMove) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.PointerMove != nil {
+		l = m.PointerMove.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *InputStreamEvent_PointerButton) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.PointerButton != nil {
+		l = m.PointerButton.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *InputStreamEvent_Key) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Key != nil {
+		l = m.Key.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *InputStreamEvent_ReleaseAll) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolValue(1)
+	return n
+}
+
+func (m *InputStreamEvent_RequestKeyframe) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolValue(1)
+	return n
+}
+
+func (m *InputStreamEvent_SetBitrateKbps) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintValue(1, m.SetBitrateKbps)
+	return n
+}
+
+func (m *InputPointerMove) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.X)
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.Y)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputPointerButton) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.X)
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.Y)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Button)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Pressed)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputKeyEvent) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.KeyCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Pressed)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputStreamControl) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if vtmsg, ok := m.Payload.(interface{ SizeVT() int }); ok {
+		n += vtmsg.SizeVT()
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *InputStreamControl_Cursor) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Cursor != nil {
+		l = m.Cursor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *InputCursorImage) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Width)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Height)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HotspotX)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HotspotY)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Hidden)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.SystemDefault)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Rgba)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6584,6 +8455,193 @@ func (x *ReleaseAllInputResponse) MarshalProtoText() string {
 }
 
 func (x *ReleaseAllInputResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputStreamEvent) MarshalProtoText() string {
+	if x == nil {
+		return "InputStreamEvent {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputStreamEvent")
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
+	}
+	switch body := x.Payload.(type) {
+	case *InputStreamEvent_PointerMove:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pointer_move")
+		if body.PointerMove == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &InputPointerMove{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.PointerMove)
+		}
+	case *InputStreamEvent_PointerButton:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pointer_button")
+		if body.PointerButton == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &InputPointerButton{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.PointerButton)
+		}
+	case *InputStreamEvent_Key:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		if body.Key == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &InputKeyEvent{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Key)
+		}
+	case *InputStreamEvent_ReleaseAll:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "release_all")
+		protobuf_go_lite.TextWriteBool(&sb, body.ReleaseAll)
+	case *InputStreamEvent_RequestKeyframe:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "request_keyframe")
+		protobuf_go_lite.TextWriteBool(&sb, body.RequestKeyframe)
+	case *InputStreamEvent_SetBitrateKbps:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "set_bitrate_kbps")
+		protobuf_go_lite.TextWriteUint(&sb, body.SetBitrateKbps)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputStreamEvent) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputPointerMove) MarshalProtoText() string {
+	if x == nil {
+		return "InputPointerMove {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputPointerMove")
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.Y)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputPointerMove) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputPointerButton) MarshalProtoText() string {
+	if x == nil {
+		return "InputPointerButton {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputPointerButton")
+	if x.X != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "x")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.X)
+	}
+	if x.Y != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "y")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.Y)
+	}
+	if x.Button != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "button")
+		protobuf_go_lite.TextWriteUint(&sb, x.Button)
+	}
+	if x.Pressed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pressed")
+		protobuf_go_lite.TextWriteBool(&sb, x.Pressed)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputPointerButton) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputKeyEvent) MarshalProtoText() string {
+	if x == nil {
+		return "InputKeyEvent {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputKeyEvent")
+	if x.KeyCode != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_code")
+		protobuf_go_lite.TextWriteString(&sb, x.KeyCode)
+	}
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Pressed != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pressed")
+		protobuf_go_lite.TextWriteBool(&sb, x.Pressed)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputKeyEvent) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputStreamControl) MarshalProtoText() string {
+	if x == nil {
+		return "InputStreamControl {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputStreamControl")
+	switch body := x.Payload.(type) {
+	case *InputStreamControl_Cursor:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cursor")
+		if body.Cursor == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &InputCursorImage{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Cursor)
+		}
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputStreamControl) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *InputCursorImage) MarshalProtoText() string {
+	if x == nil {
+		return "InputCursorImage {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "InputCursorImage")
+	if x.Width != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "width")
+		protobuf_go_lite.TextWriteUint(&sb, x.Width)
+	}
+	if x.Height != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "height")
+		protobuf_go_lite.TextWriteUint(&sb, x.Height)
+	}
+	if x.HotspotX != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hotspot_x")
+		protobuf_go_lite.TextWriteUint(&sb, x.HotspotX)
+	}
+	if x.HotspotY != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hotspot_y")
+		protobuf_go_lite.TextWriteUint(&sb, x.HotspotY)
+	}
+	if x.Hidden != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hidden")
+		protobuf_go_lite.TextWriteBool(&sb, x.Hidden)
+	}
+	if x.SystemDefault != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "system_default")
+		protobuf_go_lite.TextWriteBool(&sb, x.SystemDefault)
+	}
+	if len(x.Rgba) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "rgba")
+		protobuf_go_lite.TextWriteBytes(&sb, x.Rgba)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *InputCursorImage) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -8347,6 +10405,547 @@ func (m *ReleaseAllInputResponse) UnmarshalVT(dAtA []byte) error {
 			}
 			m.ReleasedButtons = 0
 			m.ReleasedButtons, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputStreamEvent) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputStreamEvent: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputStreamEvent: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PointerMove", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Payload.(*InputStreamEvent_PointerMove); ok {
+				if err := oneof.PointerMove.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &InputPointerMove{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Payload = &InputStreamEvent_PointerMove{PointerMove: v}
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PointerButton", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Payload.(*InputStreamEvent_PointerButton); ok {
+				if err := oneof.PointerButton.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &InputPointerButton{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Payload = &InputStreamEvent_PointerButton{PointerButton: v}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Payload.(*InputStreamEvent_Key); ok {
+				if err := oneof.Key.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &InputKeyEvent{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Payload = &InputStreamEvent_Key{Key: v}
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReleaseAll", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			b := bool(v)
+			m.Payload = &InputStreamEvent_ReleaseAll{ReleaseAll: b}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequestKeyframe", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			b := bool(v)
+			m.Payload = &InputStreamEvent_RequestKeyframe{RequestKeyframe: b}
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SetBitrateKbps", wireType)
+			}
+			var v uint32
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Payload = &InputStreamEvent_SetBitrateKbps{SetBitrateKbps: v}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputPointerMove) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputPointerMove: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputPointerMove: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.X = float32(math.Float32frombits(v))
+		case 2:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.Y = float32(math.Float32frombits(v))
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputPointerButton) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputPointerButton: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputPointerButton: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field X", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.X = float32(math.Float32frombits(v))
+		case 2:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Y", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.Y = float32(math.Float32frombits(v))
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Button", wireType)
+			}
+			m.Button = 0
+			m.Button, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pressed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Pressed = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputKeyEvent) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputKeyEvent: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputKeyEvent: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyCode", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.KeyCode = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pressed", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Pressed = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputStreamControl) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputStreamControl: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputStreamControl: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Cursor", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Payload.(*InputStreamControl_Cursor); ok {
+				if err := oneof.Cursor.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &InputCursorImage{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Payload = &InputStreamControl_Cursor{Cursor: v}
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *InputCursorImage) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: InputCursorImage: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: InputCursorImage: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Width", wireType)
+			}
+			m.Width = 0
+			m.Width, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Height", wireType)
+			}
+			m.Height = 0
+			m.Height, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HotspotX", wireType)
+			}
+			m.HotspotX = 0
+			m.HotspotX, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HotspotY", wireType)
+			}
+			m.HotspotY = 0
+			m.HotspotY, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Hidden", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Hidden = bool(v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SystemDefault", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SystemDefault = bool(v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Rgba", wireType)
+			}
+			m.Rgba, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.Rgba, dAtA, iNdEx)
 			if err != nil {
 				return err
 			}
