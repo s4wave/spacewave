@@ -52,9 +52,6 @@ type Cache struct {
 	// checking them consults, so a catch-up checks only the values its
 	// changes select.
 	index *world.ChangeIndex[*revisionEntry]
-	// faceted holds the indexed values that read a part by facet, whose
-	// parts a catch-up may replace.
-	faceted map[*revisionEntry]struct{}
 	// facetHolders maps each facet part to the indexed entries that read it
 	// by facet, along with their recompute function.
 	facetHolders map[*revisionEntry]map[*revisionEntry]func(context.Context, world.WorldState) (any, error)

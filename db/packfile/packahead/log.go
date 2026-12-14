@@ -167,6 +167,12 @@ type Log struct {
 // from finalized packs, and opens a new pack. ctx bounds the opening and the
 // Log's background work, which also ends at Close.
 func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
+	// Reject pack bounds that would overflow location's 31-bit size field.
+	opts = opts.withDefaults()
+	if opts.MaxPackBytes >= int64(locationReadBit) {
+		return nil, errors.Errorf("packahead MaxPackBytes %d exceeds 31-bit location size limit", opts.MaxPackBytes)
+	}
+
 	// Own the directory before recovery can remove or finalize any pack.
 	if err := os.MkdirAll(dir, 0o700); err != nil { // #nosec G703 -- the caller chooses the directory.
 		return nil, err
@@ -334,7 +340,10 @@ func (l *Log) loadPack(pr packRead, remainingFinals int) error {
 	// Locate the values and track the pack.
 	l.assignSlotLocked(pr.p)
 	for _, e := range pr.index {
-		l.table[tailOf(e.GetKey())] = makeLocation(pr.p, uint32(e.GetOffset()), uint32(e.GetSize())) //nolint:gosec // bounded by the pack size.
+		if e.GetSize() >= uint64(locationReadBit) {
+			return errors.Errorf("pack %s value size %d exceeds 31-bit location size limit", seqText(pr.p.seq), e.GetSize())
+		}
+		l.table[tailOf(e.GetKey())] = makeLocation(pr.p, uint32(e.GetOffset()), uint32(e.GetSize())) //nolint:gosec // bounded by the 31-bit size check above.
 	}
 	l.trackFinal(pr.p)
 	return nil

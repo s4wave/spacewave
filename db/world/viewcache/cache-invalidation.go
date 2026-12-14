@@ -37,6 +37,11 @@ const cacheHistoryLimit = 512
 // Advance brings the cache to seqno or later, dropping each value a change
 // since the cached revision may have altered.
 func (c *Cache) Advance(ctx context.Context, seqno uint64) error {
+	// Skip the cache mutex on warm reads already at or behind the current revision.
+	if seqno <= c.seqno.Load() {
+		return nil
+	}
+
 	for {
 		// Wait for a running catch-up, or start one.
 		c.mtx.Lock()
@@ -286,12 +291,13 @@ func (c *Cache) dropTouchedLocked(changes *world.ChangeSet, next map[*revisionEn
 	}
 
 	// Re-index repointed entries and their transitive dependents through the
-	// reverse dependency map without scanning unrelated cache entries.
+	// reverse dependency map without scanning unrelated cache entries or
+	// redundantly re-registering reverse dependency links.
 	for len(queue) != 0 {
 		cur := queue[0]
 		queue = queue[1:]
 		if cur.finished && c.entries[cur.name] == cur {
-			c.indexLocked(cur)
+			c.index.Add(cur, world.NewReadSetsInterest(cur.checkedSets()...))
 		}
 		for parent := range c.partHolders[cur] {
 			if _, seen := queued[parent]; !seen {
@@ -379,7 +385,6 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 	// Create the index with its first value.
 	if c.index == nil {
 		c.index = world.NewChangeIndex[*revisionEntry]()
-		c.faceted = make(map[*revisionEntry]struct{})
 		c.facetHolders = make(map[*revisionEntry]map[*revisionEntry]func(context.Context, world.WorldState) (any, error))
 		c.partHolders = make(map[*revisionEntry]map[*revisionEntry]struct{})
 	}
@@ -388,9 +393,6 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 	// entries reaching a facet.
 	c.index.Add(entry, world.NewReadSetsInterest(entry.checkedSets()...))
 	c.chargeLocked(entry)
-	if len(entry.facets) != 0 {
-		c.faceted[entry] = struct{}{}
-	}
 	c.indexDepsLocked(entry)
 	if previous, ok := c.previous[entry.name]; ok {
 		// The new value replaces the kept one, which watchers saw, or the
@@ -405,6 +407,7 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 // indexDepsLocked registers entry in the reverse facet and part holder maps.
 // The caller holds mtx.
 func (c *Cache) indexDepsLocked(entry *revisionEntry) {
+	// Register direct facet parts so refreshFacets scans only distinct parts.
 	for part, compute := range entry.facetComputations() {
 		holders := c.facetHolders[part]
 		if holders == nil {
@@ -413,10 +416,14 @@ func (c *Cache) indexDepsLocked(entry *revisionEntry) {
 		}
 		holders[entry] = compute
 	}
+
+	// Skip reverse part links when entry reaches no facet part.
 	if _, free := entry.checkedSet(); free {
 		return
 	}
-	for _, part := range entry.parts {
+
+	// Link entry as a direct dependent of every plain and facet part it reads.
+	for part := range entry.partDependencies() {
 		c.addPartHolderLocked(part, entry)
 	}
 	for part := range entry.facetComputations() {
@@ -473,6 +480,7 @@ func (c *Cache) repointDepsLocked(holder, old, replaced *revisionEntry) {
 // unindexDepsLocked removes entry from the reverse facet and part holder maps.
 // The caller holds mtx.
 func (c *Cache) unindexDepsLocked(entry *revisionEntry) {
+	// Remove entry from each facet part's holder maps.
 	for part := range entry.facetComputations() {
 		if holders := c.facetHolders[part]; holders != nil {
 			delete(holders, entry)
@@ -482,7 +490,9 @@ func (c *Cache) unindexDepsLocked(entry *revisionEntry) {
 		}
 		c.removePartHolderLocked(part, entry)
 	}
-	for _, part := range entry.parts {
+
+	// Remove entry from each plain part's reverse holder map.
+	for part := range entry.partDependencies() {
 		c.removePartHolderLocked(part, entry)
 	}
 }
@@ -491,7 +501,6 @@ func (c *Cache) unindexDepsLocked(entry *revisionEntry) {
 func (c *Cache) unindexLocked(entry *revisionEntry) {
 	if c.index != nil {
 		c.index.Remove(entry)
-		delete(c.faceted, entry)
 		c.unindexDepsLocked(entry)
 	}
 	c.unchargeLocked(entry)

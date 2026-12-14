@@ -255,6 +255,20 @@ func (e *revisionEntry) facetComputations() iter.Seq2[*revisionEntry, func(conte
 	}
 }
 
+// partDependencies streams the plain cached parts e reused without exposing
+// e.parts outside revisionEntry. The caller holds the cache's mtx while
+// iterating.
+func (e *revisionEntry) partDependencies() iter.Seq[*revisionEntry] {
+	return func(yield func(*revisionEntry) bool) {
+		// Stop as soon as the consumer has enough plain part dependencies.
+		for _, part := range e.parts {
+			if !yield(part) {
+				return
+			}
+		}
+	}
+}
+
 // replaceFacetsLocked repoints each refreshed dependency and reports whether
 // the entry needs reindexing. The caller holds the cache's mtx.
 // repoint is called with each part replaced and its replacement.

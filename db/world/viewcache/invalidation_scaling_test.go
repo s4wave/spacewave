@@ -174,14 +174,39 @@ func TestInvalidationScalingUnrelatedWatchers(t *testing.T) {
 				cache.Forget(fmt.Sprintf("uwatch:%d", w))
 			}
 			cache.mtx.Lock()
-			remainingFaceted := len(cache.faceted)
 			remainingFacetParts := len(cache.facetHolders)
-			cache.mtx.Unlock()
-			if remainingFaceted != 4 {
-				t.Fatalf("after Forget, faceted=%d want 4", remainingFaceted)
+			remainingActiveHolders := 0
+			for _, holders := range cache.facetHolders {
+				remainingActiveHolders += len(holders)
 			}
-			if remainingFacetParts != 1 {
-				t.Fatalf("after Forget, facetHolders=%d want 1", remainingFacetParts)
+			cache.mtx.Unlock()
+			if remainingFacetParts != 1 || remainingActiveHolders != 4 {
+				t.Fatalf("after Forget, facetHolders=%d activeHolders=%d want 1, 4", remainingFacetParts, remainingActiveHolders)
+			}
+
+			// Verify multi-hop transitive partHolders BFS re-indexing when a
+			// plain outer entry depends on a faceted repoint entry.
+			tx3, err := engine.NewTransaction(ctx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := cache.Get(ctx, tx3, "outer-transitive", func(ctx context.Context, tx world.WorldState) (any, error) {
+				return cache.Get(ctx, tx, "repoint:0", func(context.Context, world.WorldState) (any, error) {
+					return nil, fmt.Errorf("repoint:0 should be cached")
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			tx3.Discard()
+			seqAfterOuter := mutate("board-active")
+			if err := cache.Advance(ctx, seqAfterOuter); err != nil {
+				t.Fatal(err)
+			}
+			cache.mtx.Lock()
+			outerKept := cache.entries["outer-transitive"] != nil
+			cache.mtx.Unlock()
+			if !outerKept {
+				t.Fatal("outer-transitive was unexpectedly dropped on unchanged facet repoint")
 			}
 
 			// Verify conservative invalidation on an unknown change gap and that

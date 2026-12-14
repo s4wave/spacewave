@@ -174,14 +174,17 @@ func decodeFlatPage(buf []byte, s flatSpan, route []uint32) (flatPage, error) {
 		return flatPage{}, err
 	}
 
-	// Index every page field into a fresh page. Embedded child pages are rare
-	// and appended on demand, then clipped so DecodedHeapSize stays exact.
+	// Index every page field into a fresh page. Embedded child pages are
+	// appended on demand and copied into an exact-capacity slice when
+	// over-allocated so DecodedHeapSize matches the retained backing array.
 	next := flatPage{buf: buf, entries: make([]flatEntry, 0, count), route: route}
 	err := forEachField(msg, s.off, func(num uint64, wire int, v uint64, f flatSpan) error {
 		return next.decodeField(num, wire, v, f)
 	})
-	if len(next.children) != 0 {
-		next.children = slices.Clip(next.children)
+	if len(next.children) != cap(next.children) {
+		exact := make([]flatPage, len(next.children))
+		copy(exact, next.children)
+		next.children = exact
 	}
 	return next, err
 }
