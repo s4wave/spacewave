@@ -7,6 +7,7 @@ import { SessionIndexContext } from '@s4wave/web/contexts/SessionIndexContext.js
 import { RouterProvider } from '@s4wave/web/router/router.js'
 
 import policies from './customer-policies.json'
+import { formatPolicyLastUpdated } from './policy-date.js'
 import { PrivacyPolicy } from './PrivacyPolicy.js'
 import { TermsOfService } from './TermsOfService.js'
 
@@ -21,8 +22,14 @@ describe('canonical customer policies', () => {
         </StaticProvider>
       </RouterProvider>,
     )
+    expect(offer.policyVersion).toBe(policies.terms.version)
     expect(
-      screen.getByText(`Policy version: ${offer.policyVersion}`),
+      screen.getByText(
+        formatPolicyLastUpdated(
+          policies.terms.effectiveDate,
+          policies.terms.version,
+        ),
+      ),
     ).toBeTruthy()
     expect(screen.getByText(/includes 100 GiB/).textContent).toContain(
       `${offer.storageBytes.toLocaleString('en-US')} bytes`,
@@ -43,7 +50,7 @@ describe('canonical customer policies', () => {
         .getAllByRole('link', { name: 'Privacy Policy' })[0]
         .getAttribute('href'),
     ).toBe('/privacy')
-    expect(screen.getByText('DRAFT')).toBeTruthy()
+    expect(screen.queryByText('DRAFT') !== null).toBe(policies.terms.draft)
     expect(policies.terms.version).toBe(policies.privacy.version)
   })
 

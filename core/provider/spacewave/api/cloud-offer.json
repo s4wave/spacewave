@@ -1,6 +1,6 @@
 {
   "version": "cloud-monthly-v3",
-  "policyVersion": "2026-10-02",
+  "policyVersion": "2026-12-01",
   "currency": "usd",
   "monthlyPriceCents": 800,
   "storageBytes": 107374182400,
