@@ -55,6 +55,13 @@ type Cache struct {
 	// faceted holds the indexed values that read a part by facet, whose
 	// parts a catch-up may replace.
 	faceted map[*revisionEntry]struct{}
+	// facetHolders maps each facet part to the indexed entries that read it
+	// by facet, along with their recompute function.
+	facetHolders map[*revisionEntry]map[*revisionEntry]func(context.Context, world.WorldState) (any, error)
+	// partHolders maps each dependency entry to the indexed entries that
+	// directly reference it and transitively reach a facet, so repointing
+	// re-indexes only affected dependents instead of scanning c.entries.
+	partHolders map[*revisionEntry]map[*revisionEntry]struct{}
 	// previous holds, by name, the last built value of each name a reader
 	// asked for through recent that the cache no longer holds current, until
 	// a finished value replaces it.
