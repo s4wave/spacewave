@@ -220,8 +220,9 @@ func testOffloadTransfer(t *testing.T, dropMidTransfer bool) {
 		t.Fatal(err)
 	}
 
-	// Warm a DEX session over the inproc fallback with one block read, so the
-	// reader's first session predates the UDP link.
+	// Open the writer's bucket to warm a DEX session over the inproc
+	// fallback with one block read, so the reader's first session predates
+	// the UDP link.
 	writerID := writerInproc.(*inproc.Inproc).GetPeerID()
 	warmWriterBucket, _, warmBucketRef, err := bucket.ExBuildBucketAPI(
 		ctx,
@@ -235,6 +236,8 @@ func testOffloadTransfer(t *testing.T, dropMidTransfer bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(warmBucketRef.Release)
+
+	// Store the warm block on the writer.
 	warmRefData := make([]byte, offloadBlockSize)
 	if _, err := rand.Read(warmRefData); err != nil {
 		t.Fatal(err)
@@ -243,7 +246,12 @@ func testOffloadTransfer(t *testing.T, dropMidTransfer bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	warmStored, err := NewStore(reader.dex).GetStoredBlock(ctx, warmBlock)
+
+	// Read the warm block on the reader over the inproc session. The dial
+	// returns before the reader's solicitation knows the link, and a read
+	// never waits for a peer to connect, so the warm read is a waiting read
+	// that asks again once the session starts.
+	warmStored, err := NewStore(reader.dex).GetStoredBlock(block.WithWaitingRead(ctx), warmBlock)
 	if err != nil {
 		t.Fatal(err)
 	}
