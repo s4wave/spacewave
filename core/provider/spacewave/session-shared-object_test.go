@@ -33,7 +33,9 @@ type sessionLookupTestLower struct {
 	// noPeer reads as the DEX store does with no peer session: a read that
 	// may wait for a peer waits until ctx ends, and a read under
 	// block.WithoutPeerWait records the block and reports ErrUnavailable.
-	noPeer    bool
+	noPeer bool
+	// getErr fails every read after recording it, as a broken source does.
+	getErr    error
 	beforeGet func()
 	// putDone reports completion of an optional asynchronous cache fill.
 	putDone chan struct{}
@@ -104,6 +106,11 @@ func (s *sessionLookupTestLower) GetBlock(ctx context.Context, ref *block.BlockR
 		s.beforeGet()
 	}
 	s.getCalls.Add(1)
+
+	// Fail the read when the fake models a broken source.
+	if s.getErr != nil {
+		return nil, false, s.getErr
+	}
 
 	// Wait for a peer that never connects, unless the read may not wait.
 	if s.noPeer {
@@ -392,6 +399,80 @@ func TestSessionReadWithoutPeerAsksCloud(t *testing.T) {
 	}
 	if ctx.Err() != nil {
 		t.Fatal("no-peer reads waited for the test deadline")
+	}
+}
+
+// TestSessionReadCombinesDEXAndCloud checks that neither source hides the
+// other: Cloud serves a block DEX failed to, and a read neither serves reports
+// a failure first, then unavailable, then not found.
+func TestSessionReadCombinesDEXAndCloud(t *testing.T) {
+	// Run independently from the other provider routing fixtures.
+	t.Parallel()
+
+	// Build the block both sources are asked for, and two distinct failures.
+	data := []byte("combined")
+	ref, err := block.BuildBlockRef(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dexFail := errors.New("dex exchange failed")
+	cloudFail := errors.New("cloud read failed")
+
+	// Describe each DEX answer and Cloud answer with the read's outcome.
+	cases := []struct {
+		name      string
+		dexNoPeer bool
+		dexErr    error
+		cloudHas  bool
+		cloudErr  error
+		want      []error
+		found     bool
+	}{
+		{name: "dex failed, cloud hit", dexErr: dexFail, cloudHas: true, found: true},
+		{name: "dex unavailable, cloud hit", dexNoPeer: true, cloudHas: true, found: true},
+		{name: "dex failed, cloud miss", dexErr: dexFail, want: []error{dexFail}},
+		{name: "dex unavailable, cloud miss", dexNoPeer: true, want: []error{block.ErrUnavailable}},
+		{name: "dex unavailable, cloud failed", dexNoPeer: true, cloudErr: cloudFail, want: []error{cloudFail}},
+		{name: "dex failed, cloud failed", dexErr: dexFail, cloudErr: cloudFail, want: []error{dexFail, cloudFail}},
+		{name: "dex miss, cloud not found", cloudErr: block.ErrNotFound, want: []error{block.ErrNotFound}},
+		{name: "dex miss, cloud miss"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Compose the production Session read chain over the case's sources.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			direct := &sessionLookupTestLower{blocks: map[string][]byte{}, noPeer: tc.dexNoPeer, getErr: tc.dexErr}
+			cache := &sessionLookupTestLower{blocks: map[string][]byte{}, writable: true}
+			cloud := &sessionLookupTestLower{blocks: map[string][]byte{}, getErr: tc.cloudErr}
+			if tc.cloudHas {
+				cloud.blocks[ref.MarshalString()] = data
+			}
+			store, err := newProductionSessionStore(&ProviderAccount{}, "combine", direct, cache, cloud)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Read the block once and compare the outcome with the case.
+			got, found, err := store.GetBlock(ctx, ref)
+			if found != tc.found || (tc.found && string(got) != string(data)) {
+				t.Fatalf("read = %q/%v/%v, want found %v", got, found, err, tc.found)
+			}
+			if len(tc.want) == 0 && err != nil {
+				t.Fatalf("read error = %v, want none", err)
+			}
+			for _, want := range tc.want {
+				if !errors.Is(err, want) {
+					t.Fatalf("read error = %v, want %v", err, want)
+				}
+			}
+
+			// Ask each source once: a failed or unavailable DEX read must not
+			// repeat Cloud below the direct store.
+			if direct.getCalls.Load() != 1 || cloud.getCalls.Load() != 1 {
+				t.Fatalf("read calls = dex %d/cloud %d, want 1/1", direct.getCalls.Load(), cloud.getCalls.Load())
+			}
+		})
 	}
 }
 

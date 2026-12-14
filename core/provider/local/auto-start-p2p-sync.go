@@ -14,7 +14,10 @@ import (
 
 // AutoStartP2PSyncIfNeeded starts P2P sync when the account has a paired
 // Device, a joined Space, or an owned Space with invitations or participants.
-// Session mount restores both invitation service and synchronization.
+// Session mount restores both invitation service and synchronization. When it
+// finds none, it records P2P sync not needed, so a block the account's other
+// sources lack reads as not found instead of unavailable. Until it decides, or
+// when it fails to, the P2P source stays starting.
 //
 // Errors mounting the account settings SO are logged and swallowed so a
 // missing or unreadable SO does not abort the session mount.
@@ -111,8 +114,9 @@ func (a *ProviderAccount) AutoStartP2PSyncIfNeeded(
 		}
 	}
 
-	// Stay idle when nothing needs P2P sync.
+	// Stay idle when nothing needs P2P sync, and record it for block reads.
 	if len(devices) == 0 && len(accountPeers) == 0 && sharedSpaceCount == 0 {
+		a.recordP2PSyncNotNeeded()
 		return nil
 	}
 

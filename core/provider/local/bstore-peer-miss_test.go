@@ -14,7 +14,8 @@ import (
 )
 
 // TestPeerReadsWaitAcrossRestart checks a placed store's peer source: before
-// the bucket ever had peers a miss finds none. Once the bucket had peers, a
+// the bucket ever had peers, while P2P sync has not started, a read is
+// unavailable at once. Once the bucket had peers, a
 // read while P2P sync restarts waits for the next lifecycle and reads the block
 // from it, and a restart that does not return within the peer read bound
 // reports the block unavailable, not missing.
@@ -27,10 +28,15 @@ func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 			logrus.NewEntry(logrus.New()),
 			func() block.StoreOps { return account.getP2PStore("b") },
 			func(ctx context.Context) block.StoreOps { return account.waitP2PStore(ctx, "b") },
+			account.p2pSourceStatus,
 			nil,
 		)
-		if source() != nil {
-			t.Fatal("a source before any P2P sync reads peers")
+		early, err := block.BuildBlockRef([]byte("early block"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := source().GetStoredBlock(ctx, early); !errors.Is(err, block.ErrUnavailable) {
+			t.Fatalf("a read before any P2P sync = %v, want unavailable", err)
 		}
 
 		// A peer store holds the block.

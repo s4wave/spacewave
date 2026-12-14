@@ -18,3 +18,9 @@ func (a *ProviderAccount) ForgetP2PPeers() {
 		a.p2pPeerIDs = nil
 	})
 }
+
+// P2PSourceNotNeeded reports whether a's peer block source reads as not
+// needed, so a miss in every other source is final.
+func (a *ProviderAccount) P2PSourceNotNeeded() bool {
+	return a.p2pSourceStatus() == p2pSourceNotNeeded
+}

@@ -91,6 +91,13 @@ type ProviderAccount struct {
 	// p2pSyncCur mirrors p2pSync for block reads that resolve their store
 	// without p2pSyncBcast. Set with p2pSync under p2pSyncBcast.
 	p2pSyncCur atomic.Pointer[p2pSyncState]
+	// p2pNotNeeded records that AutoStartP2PSyncIfNeeded found no paired
+	// Device, other Session or shared Space while no P2P sync generation was
+	// current, so no peer holds a block this account lacks. Written only
+	// under p2pSyncBcast: set by recordP2PSyncNotNeeded and cleared by
+	// setP2PSyncLocked when a generation becomes current, so it holds only
+	// while p2pSync is nil. Block reads load it without p2pSyncBcast.
+	p2pNotNeeded atomic.Bool
 	// serveStores holds each mounted block store's reads for a peer's request,
 	// keyed by bucket ID: the store without peers, filling nothing. Each value
 	// is a *serveStore its block store sets on mount and deletes on exit.

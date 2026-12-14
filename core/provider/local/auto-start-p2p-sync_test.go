@@ -37,14 +37,22 @@ func TestAutoStartP2PSyncIfNeededNoDevices(t *testing.T) {
 		t.Fatal("expected non-nil session transport")
 	}
 
+	// Require the peer source to stay undecided until auto-start runs.
+	if acc.P2PSourceNotNeeded() {
+		t.Fatal("expected the peer source to be starting before auto-start")
+	}
+
 	// Auto-start P2P sync when no paired device needs it.
 	if err := acc.AutoStartP2PSyncIfNeeded(ctx, st); err != nil {
 		t.Fatalf("AutoStartP2PSyncIfNeeded: %v", err)
 	}
 
-	// Require sync to stay stopped when the account has no paired device.
+	// Require sync to stay stopped, with the peer source recorded not needed.
 	if acc.IsP2PSyncRunning() {
 		t.Fatal("expected P2P sync to be idle when no paired devices recorded")
+	}
+	if !acc.P2PSourceNotNeeded() {
+		t.Fatal("expected auto-start to record the peer source not needed")
 	}
 }
 

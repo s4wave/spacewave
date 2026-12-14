@@ -2,6 +2,7 @@ package provider_spacewave
 
 import (
 	"context"
+	stderrors "errors"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -183,16 +184,19 @@ func (b *BlockStore) newSessionBlockStore(
 }
 
 // sessionDirectStore is a Session's DEX read view that asks Cloud for a block
-// no peer could be asked about.
+// no peer served.
 //
 // Invariant: a block read never waits for a peer to connect. DEX reads run
 // under block.WithoutPeerWait, so with no peer session the solicit store
 // reports block.ErrUnavailable at once, or once a peer whose session just
 // ended is restored or its replace window ends. A read a departed peer could
-// not serve fails the same way. Either way the block is then read from Cloud.
-// A Cloud miss returns the DEX error rather than a miss, because no peer
-// answered for the block. With a peer session, peers are asked first and a
-// miss they confirm falls through to Cloud as before.
+// not serve fails the same way, and a peer exchange that failed outright, or
+// served bytes that failed verification, does not hide Cloud either. Each way
+// the block is then read from Cloud, and the two answers combine as
+// combineDirectMiss describes: a Cloud hit serves the read, and a Cloud miss
+// returns the DEX error rather than a miss, because no peer answered for the
+// block. With a peer session, peers are asked first and a miss they confirm
+// falls through to Cloud as before.
 // A block a peer served is marked StoredBlock.Peer, so the Session's cache
 // fill queues it for upload and the attest gate stays closed until the cloud
 // holds it.
@@ -226,30 +230,55 @@ func (s *sessionDirectStore) GetBlock(ctx context.Context, ref *block.BlockRef) 
 }
 
 // GetStoredBlock asks the peers without waiting for one, then Cloud when no
-// peer could answer.
+// peer served the block and none confirmed a miss.
 func (s *sessionDirectStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	// Ask the connected peers, marking a block one served. With none, the
-	// read reports ErrUnavailable.
+	// Ask the connected peers, marking a block one served. A confirmed miss
+	// falls through to Cloud below this store, and an ended read stops.
 	dexCtx, skipped := block.WithoutPeerWait(ctx)
 	stored, err := s.StoreOps.GetStoredBlock(dexCtx, ref)
-	if !errors.Is(err, block.ErrUnavailable) || ctx.Err() != nil {
-		if err == nil && stored != nil {
-			served := *stored
-			served.Peer = true
-			return &served, nil
-		}
-		return stored, err
+	if stored != nil {
+		served := *stored
+		served.Peer = true
+		return &served, nil
+	}
+	if err == nil || ctx.Err() != nil {
+		return nil, err
 	}
 
-	// Serve the block from Cloud, or report it unavailable to the caller.
+	// Serve the block from Cloud, or report what kept both from serving it.
 	stored, cloudErr := s.cloud.GetStoredBlock(ctx, ref)
-	if cloudErr != nil || stored != nil {
-		return stored, cloudErr
+	if stored != nil {
+		return stored, nil
 	}
-	if wait := block.GetPeerWait(ctx); wait != nil && skipped.GetRef() != nil {
+	if ctx.Err() != nil {
+		return nil, cloudErr
+	}
+	if wait := block.GetPeerWait(ctx); wait != nil && skipped.GetRef() != nil && cloudErr == nil {
 		wait.Skip(ref)
 	}
-	return nil, err
+	return nil, combineDirectMiss(err, cloudErr)
+}
+
+// combineDirectMiss returns the outcome of a read neither DEX nor Cloud served,
+// given DEX's error dexErr and Cloud's answer cloudErr, which is nil for a
+// miss. A failure comes first, so a caller never retries a broken source as a
+// block not here yet, and two failures are joined. Otherwise DEX's unavailable
+// answer stands, since a Cloud miss proves nothing about a peer that did not
+// answer.
+func combineDirectMiss(dexErr, cloudErr error) error {
+	// Classify each source's answer.
+	failed := func(err error) bool {
+		return err != nil && !errors.Is(err, block.ErrUnavailable) && !errors.Is(err, block.ErrNotFound)
+	}
+
+	// Report failures first, then DEX's unavailable answer.
+	switch {
+	case failed(dexErr) && failed(cloudErr):
+		return stderrors.Join(dexErr, cloudErr)
+	case failed(cloudErr):
+		return cloudErr
+	}
+	return dexErr
 }
 
 // GetStoredBlockBatch reads each block through GetStoredBlock, since each peer

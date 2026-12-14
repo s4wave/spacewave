@@ -98,27 +98,97 @@ type peerMisses struct {
 }
 
 // newPeerMissSource wraps peers so the blocks that reach them are reported.
-// Once the bucket had peers in this process, a read while it has none, as
-// across a Session transport restart or before the next P2P sync lifecycle
-// publishes the bucket's store, waits for them through wait within the peer
-// read bound, rather than finding no peers and reporting a block missing
-// that a peer still holds. Each peer read counts its outcome in counts, which
-// may be nil.
-func newPeerMissSource(le *logrus.Entry, peers func() block.StoreOps, wait func(context.Context) block.StoreOps, counts *peerReadCounts) func() block.StoreOps {
+// While peers serves no store, status, which may be nil for a source that is
+// always running, decides the read. An account that needs no P2P sync reads
+// no peers, so a block every other source lacks is not found. Once the bucket
+// had peers in this process, a read while it has none, as across a Session
+// transport restart or before the next P2P sync lifecycle publishes the
+// bucket's store, waits for them through wait within the peer read bound,
+// rather than finding no peers and reporting a block missing that a peer
+// still holds. Otherwise a starting source reports the block unavailable at
+// once, as startingPeers describes, and a running source that serves no store
+// for the bucket has no peer to ask. Each peer read counts its outcome in
+// counts, which may be nil.
+func newPeerMissSource(
+	le *logrus.Entry,
+	peers func() block.StoreOps,
+	wait func(context.Context) block.StoreOps,
+	status func() p2pSourceStatus,
+	counts *peerReadCounts,
+) func() block.StoreOps {
+	// Share the miss log and the refused refs across the source's reads, and
+	// remember whether the bucket ever had peers.
 	misses, unserved := &peerMisses{}, newUnservedRefs()
 	var hadPeers atomic.Bool
+
+	// Resolve the peer store of each read.
 	return func() block.StoreOps {
+		// Read the peers' store, or decide the read by the source's status.
 		store := peers()
+		state := p2pSourceRunning
+		if store == nil && status != nil {
+			state = status()
+		}
 		switch {
 		case store != nil:
 			hadPeers.Store(true)
+		case state == p2pSourceNotNeeded:
+			return nil
 		case hadPeers.Load():
 			store = &returningPeers{wait: wait}
+		case state == p2pSourceStarting:
+			return startingPeers{}
 		default:
 			return nil
 		}
 		return &peerMissLog{StoreOps: store, le: le, misses: misses, counts: counts, unserved: unserved}
 	}
+}
+
+// startingPeers is the peer store while P2P sync starts, or before auto-start
+// decided whether the account needs it. A read reports the block unavailable
+// at once: a peer may hold it, and a foreground read never waits for a
+// source to start. Existence checks answer as an empty store, since peers
+// never answer them, as peerMissLog.GetBlockExists describes.
+type startingPeers struct {
+	block.NopStoreOps
+}
+
+// BeginReadOperation returns the store itself.
+func (p startingPeers) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
+	return p, func() {}, nil
+}
+
+// GetBlock reports the block unavailable as GetStoredBlock does.
+func (p startingPeers) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	_, err := p.GetStoredBlock(ctx, ref)
+	return nil, false, err
+}
+
+// GetStoredBlock reports the block unavailable, recording it as skipped for a
+// read under block.WithoutPeerWait.
+func (startingPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	if wait := block.GetPeerWait(ctx); wait != nil {
+		wait.Skip(ref)
+	}
+	return nil, fmt.Errorf("%w: P2P sync is starting to ask for block %s", block.ErrUnavailable, ref.MarshalString())
+}
+
+// GetStoredBlockBatch reports each block unavailable.
+func (p startingPeers) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	for i, ref := range refs {
+		_, err := p.GetStoredBlock(ctx, ref)
+		if err := fn(i, nil, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// StatBlock reports the block unavailable as GetStoredBlock does.
+func (p startingPeers) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
+	_, err := p.GetStoredBlock(ctx, ref)
+	return nil, err
 }
 
 // returningPeers is the peer store while P2P sync restarts: each read waits
@@ -145,7 +215,8 @@ func (p *returningPeers) GetBlock(ctx context.Context, ref *block.BlockRef) ([]b
 }
 
 // GetStoredBlock waits for the peers, then reads the block and its refs. A
-// wait that ends with no peers fails with dex_solicit.ErrNoPeerSession. A read
+// wait that ends with ctx fails with dex_solicit.ErrNoPeerSession, and a wait
+// that ends because auto-start found P2P sync unneeded misses. A read
 // under block.WithoutPeerWait waits for no lifecycle: it records ref as
 // skipped and fails with block.ErrUnavailable at once, as the solicit store
 // does with no session.
@@ -159,6 +230,9 @@ func (p *returningPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef
 	// Wait for the next lifecycle's store and read from it.
 	store := p.wait(ctx)
 	if store == nil {
+		if ctx.Err() == nil {
+			return nil, nil
+		}
 		return nil, noPeersErr(ctx)
 	}
 	return store.GetStoredBlock(ctx, ref)

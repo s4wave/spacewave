@@ -320,12 +320,20 @@ type p2pStoreView struct {
 	stores map[string]block.StoreOps
 	// lower serves buckets this generation lacks while it starts, or nil.
 	lower *p2pSyncState
+	// running is set once the generation finished its startup pass, so a
+	// bucket it serves no store for has no peer to ask.
+	running bool
 }
 
-// publishStoreViewLocked republishes storeView after stores or lowerSource
-// change. The caller must hold bcast, or own a state not yet published.
+// publishStoreViewLocked republishes storeView after stores, lowerSource or
+// the phase change. The caller must hold bcast, or own a state not yet
+// published.
 func (s *p2pSyncState) publishStoreViewLocked() {
-	s.storeView.Store(&p2pStoreView{stores: maps.Clone(s.stores), lower: s.lowerSource})
+	s.storeView.Store(&p2pStoreView{
+		stores:  maps.Clone(s.stores),
+		lower:   s.lowerSource,
+		running: s.phase == p2pSyncRunning,
+	})
 }
 
 // addStore registers the DEX store and exchange of bucketID.
@@ -1088,24 +1096,72 @@ func (a *ProviderAccount) getP2PStore(bucketID string) block.StoreOps {
 	return state.getStore(bucketID)
 }
 
-// setP2PSyncLocked replaces the current lifecycle and its lock-free mirror.
-// The caller must hold p2pSyncBcast.
+// setP2PSyncLocked replaces the current lifecycle and its lock-free mirror. A
+// current generation clears the not needed record, since starting P2P sync
+// means a peer may hold the account's blocks. The caller must hold
+// p2pSyncBcast.
 func (a *ProviderAccount) setP2PSyncLocked(state *p2pSyncState) {
+	if state != nil {
+		a.p2pNotNeeded.Store(false)
+	}
 	a.p2pSync = state
 	a.p2pSyncCur.Store(state)
 }
 
+// recordP2PSyncNotNeeded records that the account needs no P2P sync, so a
+// block its other sources lack is not found. A generation that became current
+// first, such as one pairing started while auto-start read the settings,
+// keeps the record clear. It wakes the reads waiting for a generation, which
+// then miss. It reports whether the record was set.
+func (a *ProviderAccount) recordP2PSyncNotNeeded() bool {
+	var recorded bool
+	a.p2pSyncBcast.HoldLock(func(bcast func(), _ func() <-chan struct{}) {
+		if a.p2pSync != nil {
+			return
+		}
+		recorded = true
+		if !a.p2pNotNeeded.Swap(true) {
+			bcast()
+		}
+	})
+	return recorded
+}
+
+// p2pSourceStatus returns the readiness of the account's P2P source, without
+// p2pSyncBcast, as block reads resolve it.
+func (a *ProviderAccount) p2pSourceStatus() p2pSourceStatus {
+	// A current generation answers once its startup pass finished.
+	if state := a.p2pSyncCur.Load(); state != nil {
+		if view := state.storeView.Load(); view != nil && view.running {
+			return p2pSourceRunning
+		}
+		return p2pSourceStarting
+	}
+
+	// Without one, only auto-start's record makes a miss final.
+	if a.p2pNotNeeded.Load() {
+		return p2pSourceNotNeeded
+	}
+	return p2pSourceStarting
+}
+
 // waitP2PStore waits until a P2P sync lifecycle serves bucketID and returns
-// its store, or returns nil when ctx ends first. It wakes when the account
-// changes lifecycles and when the current one publishes its stores.
+// its store, or returns nil when ctx ends first or auto-start records that
+// the account needs no P2P sync. It wakes when the account changes lifecycles
+// or records not needed, and when the current one publishes its stores.
 func (a *ProviderAccount) waitP2PStore(ctx context.Context, bucketID string) block.StoreOps {
 	for {
-		// Read the wakes of the next lifecycle change and store publication.
+		// Read the wakes of the next lifecycle change and store publication,
+		// and end the wait once auto-start found P2P sync unneeded.
 		var accountWait, stateWait <-chan struct{}
 		var state *p2pSyncState
+		var notNeeded bool
 		a.p2pSyncBcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
-			accountWait, state = getWait(), a.p2pSync
+			accountWait, state, notNeeded = getWait(), a.p2pSync, a.p2pNotNeeded.Load()
 		})
+		if notNeeded {
+			return nil
+		}
 		if state != nil {
 			stateWait = state.nextChange()
 		}
