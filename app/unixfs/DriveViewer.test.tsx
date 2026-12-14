@@ -14,6 +14,22 @@ const h = vi.hoisted(() => ({
   mockOpen: vi.fn(),
   mockUploadFiles: vi.fn(),
   canManageSpace: true,
+  linked: null as null | {
+    folder: string
+    dest: string
+    observation: {
+      linker: boolean
+      online: boolean
+      node:
+        | { kind: 'indexing'; files: number | null; bytes: number | null }
+        | { kind: 'watching'; changing: number }
+        | { kind: 'rejected' }
+      hold: 'none' | 'storage' | 'spending'
+      deviceName: string
+      cloud: boolean
+    }
+  },
+  linkedArgs: null as null | { driveKey: string },
   latestUnixFSBrowserProps: null as null | {
     unixfsId: string
     basePath: string
@@ -44,6 +60,13 @@ vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
 
 vi.mock('@s4wave/web/command/command-context.js', () => ({
   useInvokeCommand: () => h.mockInvokeCommand,
+}))
+
+vi.mock('./useLinkedFolder.js', () => ({
+  useLinkedFolder: (_worldState: unknown, driveKey: string) => {
+    h.linkedArgs = { driveKey }
+    return h.linked
+  },
 }))
 
 vi.mock('./UnixFSBrowser.js', () => ({
@@ -89,6 +112,8 @@ describe('DriveViewer', () => {
     h.mockOpen.mockReset()
     h.mockUploadFiles.mockReset()
     h.latestUnixFSBrowserProps = null
+    h.linked = null
+    h.linkedArgs = null
   })
 
   afterEach(() => {
@@ -263,5 +288,68 @@ describe('DriveViewer', () => {
     await user.click(screen.getByLabelText('Dismiss getting started'))
 
     expect(screen.queryByTestId('drive-welcome')).toBeNull()
+  })
+
+  it('draws the linked folder notice above the browser on the linked path', () => {
+    h.currentPath = '/photos'
+    h.linked = {
+      folder: '/Users/me/Photos',
+      dest: 'photos',
+      observation: {
+        linker: true,
+        online: true,
+        node: { kind: 'indexing', files: 7, bytes: 1_048_576 },
+        hold: 'none',
+        deviceName: 'Studio Mac',
+        cloud: true,
+      },
+    }
+    render(
+      <DriveViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: { objectKey: 'files', objectType: 'unixfs/fs-node' },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    expect(h.linkedArgs?.driveKey).toBe('files')
+    const notice = screen.getByTestId('linked-folder-notice')
+    expect(notice.textContent).toContain('Indexing the folder')
+    expect(notice.textContent).toContain('7 files · 1.0 MB')
+    expect(
+      notice.compareDocumentPosition(screen.getByTestId('unixfs-browser')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('draws no linked folder notice for an unlinked Drive', () => {
+    render(
+      <DriveViewer
+        objectInfo={{
+          info: {
+            case: 'worldObjectInfo',
+            value: { objectKey: 'files', objectType: 'unixfs/fs-node' },
+          },
+        }}
+        worldState={{
+          value: null,
+          loading: false,
+          error: null,
+          retry: vi.fn(),
+        }}
+      />,
+    )
+
+    expect(screen.queryByTestId('linked-folder-notice')).toBeNull()
+    expect(screen.getByTestId('unixfs-browser')).toBeTruthy()
   })
 })

@@ -7,10 +7,12 @@ import {
   SyncP2PState,
   SyncStatusState,
   SyncAccountAccessState,
+  SyncUploadHold,
 } from '@s4wave/sdk/session/session.pb.js'
 
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
 import { ViewerFrame } from '@s4wave/web/frame/ViewerFrame.js'
+import { SessionRouteContext } from '@s4wave/web/contexts/resource-contexts.js'
 
 import { SyncInspector } from '../system/SyncInspector.js'
 
@@ -141,6 +143,34 @@ describe('SessionSyncStatusButton', () => {
       label: 'Storage full',
       detail:
         'This browser is out of storage, so 1 Space cannot be stored on this device. Free up space to continue.',
+    },
+    {
+      name: 'cloud uploads held by full storage',
+      view: view({
+        access: SyncAccountAccessState.SyncAccountAccessState_READY,
+        cloud: {
+          transfer: { state: SyncStatusState.SyncStatusState_ACTIVE },
+          uploadHold: SyncUploadHold.SyncUploadHold_STORAGE_FULL,
+        },
+        peer: {},
+      }),
+      label: 'Spacewave Cloud storage full',
+      detail:
+        'Uploads from this device wait until your Spacewave Cloud storage has room. Free up space or change your plan to continue.',
+    },
+    {
+      name: 'cloud uploads held by the spending limit',
+      view: view({
+        access: SyncAccountAccessState.SyncAccountAccessState_READY,
+        cloud: {
+          transfer: { state: SyncStatusState.SyncStatusState_SYNCED },
+          uploadHold: SyncUploadHold.SyncUploadHold_SPENDING_LIMIT,
+        },
+        peer: {},
+      }),
+      label: 'Spacewave Cloud spending limit reached',
+      detail:
+        'Uploads from this device wait until you raise your spending limit. Raise it to continue.',
     },
     ...[
       [
@@ -361,6 +391,77 @@ describe('SessionSyncStatusButton', () => {
       expect(screen.getByText(test.peerError)).toBeTruthy()
       expect(screen.queryByText('Cloud error')).toBeNull()
     }
+  })
+
+  it('offers Manage billing on the held session only', () => {
+    // Render the held session inside its session routes.
+    const navigate = vi.fn()
+    mockUseSessionSyncStatus.mockReturnValue(
+      view({
+        access: SyncAccountAccessState.SyncAccountAccessState_READY,
+        cloud: {
+          transfer: {},
+          uploadHold: SyncUploadHold.SyncUploadHold_STORAGE_FULL,
+        },
+        peer: {},
+      }),
+    )
+    render(
+      <SessionRouteContext.Provider value={{ basePath: '/u/1', navigate }}>
+        <Harness />
+      </SessionRouteContext.Provider>,
+    )
+
+    // Manage billing opens the session's billing page.
+    expect(
+      screen.getAllByText('Spacewave Cloud storage full').length,
+    ).toBeGreaterThan(0)
+    fireEvent.click(screen.getByTestId('session-sync-manage-billing'))
+    expect(navigate).toHaveBeenCalledWith({ path: 'billing' })
+
+    // A session without a hold offers no billing action.
+    cleanup()
+    mockUseSessionSyncStatus.mockReturnValue(
+      view({
+        access: SyncAccountAccessState.SyncAccountAccessState_READY,
+        cloud: { transfer: {} },
+        peer: {},
+      }),
+    )
+    render(
+      <SessionRouteContext.Provider value={{ basePath: '/u/1', navigate }}>
+        <Harness />
+      </SessionRouteContext.Provider>,
+    )
+    expect(screen.queryByTestId('session-sync-manage-billing')).toBeNull()
+  })
+
+  it('offers no Manage billing outside the session routes', () => {
+    mockUseSessionSyncStatus.mockReturnValue(
+      view({
+        access: SyncAccountAccessState.SyncAccountAccessState_READY,
+        cloud: {
+          transfer: {},
+          uploadHold: SyncUploadHold.SyncUploadHold_SPENDING_LIMIT,
+        },
+        peer: {},
+      }),
+    )
+    render(<Harness />)
+    expect(
+      screen.getAllByText('Spacewave Cloud spending limit reached').length,
+    ).toBeGreaterThan(0)
+    expect(screen.queryByTestId('session-sync-manage-billing')).toBeNull()
+  })
+
+  it('ignores a cloud hold on a local session', () => {
+    const local = view({
+      access: SyncAccountAccessState.SyncAccountAccessState_LOCAL,
+      cloud: { uploadHold: SyncUploadHold.SyncUploadHold_STORAGE_FULL },
+      peer: { transfer: {} },
+    })
+    expect(local.uploadHold).toBe('none')
+    expect(local.summaryLabel).not.toBe('Spacewave Cloud storage full')
   })
 
   it('closes the popover on Escape', () => {

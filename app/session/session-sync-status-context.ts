@@ -12,6 +12,13 @@ import {
 } from '@s4wave/sdk/session/session.pb.js'
 import { isStorageQuotaError } from '@s4wave/app/session/storage/storage-error.js'
 
+import {
+  type UploadHold,
+  uploadHoldDetail,
+  uploadHoldLabels,
+  uploadHoldOf,
+} from './upload-hold.js'
+
 type SessionSyncVisualState = 'loading' | 'synced' | 'active' | 'error'
 
 // SessionSyncSummary is the part of the sync status that changes with the
@@ -26,6 +33,8 @@ export interface SessionSyncSummary {
   detailLabel: string
   ariaLabel: string
   lastError: string
+  // uploadHold is why this session's cloud upload queue stopped, if it did.
+  uploadHold: UploadHold
 }
 
 // SessionSyncStatusView is the complete sync status, including the transfer
@@ -81,6 +90,7 @@ const loadingView: SessionSyncStatusView = {
   packIndexCacheLabel: '0 hits / 0 misses',
   lastActivityLabel: 'No recent activity',
   lastError: '',
+  uploadHold: 'none',
   localCopies: [],
   peerUploadLabel: '0 B',
   peerDownloadLabel: '0 B',
@@ -157,13 +167,18 @@ export function buildSessionSyncStatusView(
     (copy) => !copy.complete && isStorageQuotaError(copy.error ?? ''),
   ).length
   const paused = incomplete > 0 && !peer?.activePeerCount
+  // An account limit holds only the cloud queue this session pushes.
+  const uploadHold = local ? 'none' : uploadHoldOf(cloud?.uploadHold)
   const visualState =
-    storageFull > 0
+    storageFull > 0 || uploadHold !== 'none'
       ? 'error'
       : syncVisualState(transfer, state, direction, lastError)
   let summaryLabel = syncSummaryLabel(visualState, direction, local)
   let detailLabel = syncDetailLabel(visualState, direction, local, lastError)
-  if (storageFull > 0) {
+  if (uploadHold !== 'none') {
+    summaryLabel = uploadHoldLabels[uploadHold]
+    detailLabel = uploadHoldDetail(uploadHold)
+  } else if (storageFull > 0) {
     summaryLabel = 'Storage full'
     detailLabel = `This browser is out of storage, so ${storageFull} ${storageFull === 1 ? 'Space' : 'Spaces'} cannot be stored on this device. Free up space to continue.`
   } else if (local && copies.length && !lastError) {
@@ -225,6 +240,7 @@ export function buildSessionSyncStatusView(
     packIndexCacheLabel: formatPackIndexCache(cloud),
     lastActivityLabel: formatLastActivity(transfer?.lastActivityAt),
     lastError,
+    uploadHold,
     localCopies: copies.map((copy) => ({
       id: copy.sharedObjectId ?? '',
       name: copy.displayName || 'Space',

@@ -44,6 +44,7 @@ export function SessionSyncStatusProvider({
     detailLabel,
     ariaLabel,
     lastError,
+    uploadHold,
   } = value
   const summary = useMemo(
     (): SessionSyncSummary => ({
@@ -56,6 +57,7 @@ export function SessionSyncStatusProvider({
       detailLabel,
       ariaLabel,
       lastError,
+      uploadHold,
     }),
     [
       visualState,
@@ -67,6 +69,7 @@ export function SessionSyncStatusProvider({
       detailLabel,
       ariaLabel,
       lastError,
+      uploadHold,
     ],
   )
 

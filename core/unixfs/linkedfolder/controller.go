@@ -58,7 +58,8 @@ const watchMaxWait = 5 * time.Second
 // While the folder's root is off the file system it was linked on, as when
 // its disk is unmounted, it syncs nothing and waits for the file system.
 //
-// Its node status shows indexing during a full sync, watching while it
+// Its node status shows indexing during a full sync, with the files and
+// bytes it has linked so far, watching while it
 // follows the folder, with the files waiting out a backoff because they kept
 // changing during their reads, and rejected, identifying both file systems,
 // while the folder's root is off its file system.
@@ -76,6 +77,9 @@ type Controller struct {
 	state s4wave_device.DeviceCapabilityState
 	// detail describes state.
 	detail string
+	// countsShownAt is when the full sync in progress last showed its counts,
+	// zero before it shows any.
+	countsShownAt time.Time
 }
 
 // NewController constructs a linked-folder controller.
@@ -209,7 +213,7 @@ func (c *Controller) run(ctx context.Context, link *unixfs_folder.FolderLink, st
 
 	// Sync the folder, then follow its changes.
 	c.showIndexing()
-	err = link.Sync(ctx, c.logProgress)
+	err = link.Sync(ctx, c.indexProgress)
 	if err != nil && !isFileConflict(err) {
 		return err
 	}
@@ -366,7 +370,7 @@ func (c *Controller) follow(
 		switch {
 		case all:
 			c.showIndexing()
-			err = link.Sync(ctx, c.logProgress)
+			err = link.Sync(ctx, c.indexProgress)
 		case len(dirs) != 0:
 			err = link.SyncDirs(ctx, slices.Collect(maps.Keys(dirs)), c.logProgress)
 		case applyRemote && len(files) == 0:
@@ -473,10 +477,54 @@ func (c *Controller) setStatus(state s4wave_device.DeviceCapabilityState, detail
 	l.Broadcast()
 }
 
-// showIndexing shows a full sync. A targeted sync keeps showing watching, so
-// following the folder writes the Device only when the status changes.
+// showIndexing shows a full sync starting. A targeted sync keeps showing
+// watching, so following the folder writes the Device only when the status
+// changes.
 func (c *Controller) showIndexing() {
-	c.setStatus(s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, "indexing")
+	// Start the full sync's counts afresh.
+	l := c.status.Lock()
+	c.countsShownAt = time.Time{}
+	l.Unlock()
+
+	// Show the sync before it links any file.
+	c.setStatus(s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, IndexingDetail(0, 0))
+}
+
+// indexCountsInterval bounds how often a full sync shows its counts. Each
+// shown change rewrites the Device object, so a folder of many batches
+// rewrites it once per interval instead of once per batch.
+const indexCountsInterval = 2 * time.Second
+
+// IndexingDetail is the node's detail during a full sync that has linked
+// files totalling bytes: "indexing; <files> files, <bytes> bytes", in decimal.
+// The Drive view parses the counts from it.
+func IndexingDetail(files, bytes uint64) string {
+	return fmt.Sprintf("indexing; %d files, %d bytes", files, bytes)
+}
+
+// indexProgress logs a full sync's progress and shows its counts, at most
+// once per indexCountsInterval.
+func (c *Controller) indexProgress(files, bytes uint64) error {
+	// Log every batch.
+	if err := c.logProgress(files, bytes); err != nil {
+		return err
+	}
+
+	// Skip counts shown less than an interval ago.
+	now := time.Now()
+	l := c.status.Lock()
+	due := c.countsShownAt.IsZero() || now.Sub(c.countsShownAt) >= indexCountsInterval
+	if due {
+		c.countsShownAt = now
+	}
+	l.Unlock()
+	if !due {
+		return nil
+	}
+
+	// Show the counts linked so far.
+	c.setStatus(s4wave_device.DeviceCapabilityState_DEVICE_CAPABILITY_STATE_ACTIVE, IndexingDetail(files, bytes))
+	return nil
 }
 
 // showWatching shows the link following the folder, with the files waiting

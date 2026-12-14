@@ -44,6 +44,13 @@ export const allowlist: ReadonlyMap<string, string> = new Map([
   ['sdk/timeseries/timeseries.ts#TimeSeriesTypeID', 'timeseries'],
   // A SQL database stores the SQL store root, not a message of its own.
   ['sdk/sql/sql.ts#SqlDbTypeID', 'sql/db'],
+  // A Flowgraph node type names the node's implementation, not a World
+  // object, so no .proto typeid option carries it; it mirrors Go's
+  // sdk/unixfs/linkedfolder NodeTypeID.
+  [
+    'app/unixfs/linked-folder-status.ts#LinkedFolderNodeTypeID',
+    'unixfs/linked-folder',
+  ],
 ])
 
 // idDeclPattern matches a const whose name marks a type or operation ID and

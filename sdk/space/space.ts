@@ -21,6 +21,7 @@ import {
   FetchPluginRepositoryRequest,
   FetchPluginRepositoryResponse,
   QuorumHealthState,
+  ResetFolderRootResponse,
   SetSpaceBackfillResponse,
   SetSpaceControlResponse,
   SetSpaceSequencerResponse,
@@ -81,6 +82,16 @@ export class Space extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<SetSpaceBackfillResponse> {
     return await this.service.SetSpaceBackfill({ backfill }, abortSignal)
+  }
+
+  // resetFolderRoot records the file system the linked folder at the absolute
+  // path folder on this device is on now as the one it is linked on. A link
+  // stopped because its root changed resumes with a full sync.
+  public async resetFolderRoot(
+    folder: string,
+    abortSignal?: AbortSignal,
+  ): Promise<ResetFolderRootResponse> {
+    return await this.service.ResetFolderRoot({ folder }, abortSignal)
   }
 
   // accessWorld accesses the Engine associated with the space.

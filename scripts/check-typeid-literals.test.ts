@@ -67,6 +67,6 @@ describe('check-typeid-literals', () => {
 
   test('the worktree declares only allowlisted IDs', () => {
     expect(check(scanWorktree())).toEqual([])
-    expect(allowlist.size).toBe(12)
+    expect(allowlist.size).toBe(13)
   })
 })

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useState } from 'react'
+import { type ReactNode, use, useCallback, useState } from 'react'
 import {
   LuArrowDown,
   LuArrowUp,
@@ -9,6 +9,8 @@ import {
   LuHardDrive,
 } from 'react-icons/lu'
 
+import { SessionRouteContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { useBottomBarDismissMenu } from '@s4wave/web/frame/bottom-bar-context.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
@@ -90,6 +92,26 @@ export function SessionSyncStatusGlyph({
   return <Icon aria-hidden="true" />
 }
 
+// SessionSyncStatusSummaryText states the sync summary and its detail, and
+// offers Manage billing while an account limit holds this session's uploads.
+function SessionSyncStatusSummaryText({
+  status,
+}: {
+  status: SessionSyncStatusView
+}) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="text-foreground text-sm font-semibold">
+        {status.summaryLabel}
+      </div>
+      <div className="text-foreground-alt mt-0.5 text-xs leading-snug">
+        {status.detailLabel}
+      </div>
+      {status.uploadHold !== 'none' && <ManageBillingButton />}
+    </div>
+  )
+}
+
 function SessionSyncStatusPopover() {
   const status = useSessionSyncStatus()
   const offline = status.localCopies.filter(
@@ -112,14 +134,7 @@ function SessionSyncStatusPopover() {
         >
           <SessionSyncStatusGlyph status={status} />
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-foreground text-sm font-semibold">
-            {status.summaryLabel}
-          </div>
-          <div className="text-foreground-alt mt-0.5 text-xs leading-snug">
-            {status.detailLabel}
-          </div>
-        </div>
+        <SessionSyncStatusSummaryText status={status} />
       </div>
 
       <SyncSection title="Transfer">
@@ -216,6 +231,32 @@ function SessionSyncStatusPopover() {
         </div>
       </SyncSection>
     </div>
+  )
+}
+
+// ManageBillingButton opens the session's billing page from an upload hold.
+// The popover draws it only while this session's own upload queue is held, so
+// it appears on the Device whose uploads wait, never on another reader's.
+function ManageBillingButton() {
+  const route = use(SessionRouteContext)
+  const dismissMenu = useBottomBarDismissMenu(menuId)
+  const navigate = route?.navigate
+  const openBilling = useCallback(() => {
+    if (!navigate) return
+    dismissMenu()
+    navigate({ path: 'billing' })
+  }, [dismissMenu, navigate])
+  if (!navigate) return null
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      className="mt-2"
+      data-testid="session-sync-manage-billing"
+      onClick={openBilling}
+    >
+      Manage billing
+    </Button>
   )
 }
 

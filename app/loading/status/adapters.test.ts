@@ -36,6 +36,7 @@ function fakeSyncStatus(
     active: false,
     error: false,
     local: false,
+    uploadHold: 'none',
     summaryLabel: 'Synced',
     detailLabel: 'All sync work complete.',
     ariaLabel: 'Session sync status: Synced',

@@ -22,6 +22,7 @@ import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
 import { DRIVE_STARTER_GUIDE_NAME } from '@s4wave/app/quickstart/drive-starter-guide.js'
 
 import { useIntroWizardPresentation } from '../wizard/intro-context.js'
+import { DriveLinkedFolderNotice } from './LinkedFolderNotice.js'
 import {
   UnixFSBrowser,
   type UnixFSBrowserDirectoryHeaderProps,
@@ -42,14 +43,23 @@ export function DriveViewer({
   const isDriveRoot = unixfsId === UNIXFS_OBJECT_KEY
 
   return (
-    <UnixFSBrowser
-      unixfsId={unixfsId}
-      basePath={basePath}
-      currentPath={currentPath}
-      mimeTypeOverride={unixfsInfo?.mimeType}
-      worldState={worldState}
-      directoryHeader={isDriveRoot ? DriveGettingStartedHeader : undefined}
-    />
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden">
+      <DriveLinkedFolderNotice
+        worldState={worldState}
+        driveKey={unixfsId}
+        currentPath={currentPath}
+      />
+      <div className="min-h-0 flex-1">
+        <UnixFSBrowser
+          unixfsId={unixfsId}
+          basePath={basePath}
+          currentPath={currentPath}
+          mimeTypeOverride={unixfsInfo?.mimeType}
+          worldState={worldState}
+          directoryHeader={isDriveRoot ? DriveGettingStartedHeader : undefined}
+        />
+      </div>
+    </div>
   )
 }
 
