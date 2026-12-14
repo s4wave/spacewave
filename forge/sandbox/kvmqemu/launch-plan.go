@@ -3,6 +3,7 @@ package sandbox_kvmqemu
 import (
 	"hash/fnv"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -50,6 +51,14 @@ type LaunchPlan struct {
 	GuestBridgeAddr *guestbridge.Address
 	// AllowedSpaceID is the single designated Space ID for NETWORK_MODE_SPACE_ONLY.
 	AllowedSpaceID string
+	// DBusDisplaySocket is the private per-sandbox Unix socket for QEMU
+	// -display dbus,gl=on zero-copy DMA-BUF capture when available.
+	DBusDisplaySocket string
+	// DBusRenderNode is the host DRM render node (/dev/dri/renderD128) used by
+	// QEMU virgl and spacewave-vaapi-encoder.
+	DBusRenderNode string
+	// VAAPIEncoderPath is the host spacewave-vaapi-encoder helper binary path.
+	VAAPIEncoderPath string
 }
 
 // BuildLaunchPlan validates req against hostCaps and constructs the QEMU argv,
@@ -124,8 +133,17 @@ func BuildLaunchPlan(
 	// Assemble base QEMU machine, QMP, pidfile, and serial console arguments.
 	displayArg := "none"
 	gpuDevice := ""
+	dbusDisplaySock := ""
+	dbusRenderNode := ""
+	vaapiEncoderPath := ""
 	if req.Spec.GetCapabilities().GetGuiWayland() {
-		if renderNode := detectVirglRenderNode(); renderNode != "" {
+		if renderNode, encoderPath, ok := detectDBusVAAPI(); ok {
+			dbusDisplaySock = filepath.Join(runtimeDir, "display-dbus.sock")
+			dbusRenderNode = renderNode
+			vaapiEncoderPath = encoderPath
+			displayArg = "dbus,addr=unix:path=" + dbusDisplaySock + ",gl=on"
+			gpuDevice = "virtio-gpu-gl-pci,xres=2560,yres=1440"
+		} else if renderNode := detectVirglRenderNode(); renderNode != "" {
 			displayArg = "egl-headless,rendernode=" + renderNode
 			gpuDevice = "virtio-gpu-gl-pci"
 		} else {
@@ -146,17 +164,23 @@ func BuildLaunchPlan(
 		"-serial", "file:" + serialLog,
 	}
 
-	// Attach virtio-gpu-gl-pci (hardware virgl when available) or virtio-gpu-pci
-	// when headless Wayland GUI is enabled so guests such as kwin_wayland have a
-	// DRM/KMS node for OpenGL compositing and PipeWire H.264 screencasting.
+	// Attach virtio-gpu-gl-pci (hardware virgl + D-Bus DMA-BUF when available,
+	// or egl-headless / virtio-gpu-pci fallback) plus native virtio tablet and
+	// keyboard devices when QEMU D-Bus display is active.
 	if gpuDevice != "" {
 		args = append(args, "-device", gpuDevice)
+	}
+	if dbusDisplaySock != "" {
+		args = append(args,
+			"-device", "virtio-tablet-pci",
+			"-device", "virtio-keyboard-pci",
+		)
 	}
 
 	// Attach kernel, initramfs, and virtio disks when configured.
 	if kernel := strings.TrimSpace(cfg.GetKernelPath()); kernel != "" {
 		args = append(args, "-kernel", kernel)
-		args = append(args, "-append", buildKernelCmdline(req, cfg, mountTransport))
+		args = append(args, "-append", buildKernelCmdline(req, cfg, mountTransport, dbusDisplaySock != ""))
 	}
 	if initramfs := strings.TrimSpace(cfg.GetInitramfsPath()); initramfs != "" {
 		args = append(args, "-initrd", initramfs)
@@ -265,18 +289,86 @@ func BuildLaunchPlan(
 	}
 
 	return &LaunchPlan{
-		QemuPath:        qemuPath,
-		Args:            args,
-		Accel:           accel,
-		MountTransport:  mountTransport,
-		RuntimeDir:      runtimeDir,
-		QMPSocketPath:   qmpSock,
-		PIDFilePath:     pidFile,
-		SerialLogPath:   serialLog,
-		Plan9SocketPath: plan9Sock,
-		GuestBridgeAddr: bridgeAddr,
-		AllowedSpaceID:  allowedSpaceID,
+		QemuPath:          qemuPath,
+		Args:              args,
+		Accel:             accel,
+		MountTransport:    mountTransport,
+		RuntimeDir:        runtimeDir,
+		QMPSocketPath:     qmpSock,
+		PIDFilePath:       pidFile,
+		SerialLogPath:     serialLog,
+		Plan9SocketPath:   plan9Sock,
+		GuestBridgeAddr:   bridgeAddr,
+		AllowedSpaceID:    allowedSpaceID,
+		DBusDisplaySocket: dbusDisplaySock,
+		DBusRenderNode:    dbusRenderNode,
+		VAAPIEncoderPath:  vaapiEncoderPath,
 	}, nil
+}
+
+// detectDBusVAAPI reports whether the host supports zero-copy QEMU D-Bus
+// DMA-BUF capture with host VA-API encoding. Tests may override this hook.
+var detectDBusVAAPI = defaultDetectDBusVAAPI
+
+// defaultDetectDBusVAAPI checks for QEMU ui-dbus.so + hw-display-virtio-gpu-gl.so,
+// accessible /dev/dri/renderD128, dbus-daemon, and spacewave-vaapi-encoder.
+func defaultDetectDBusVAAPI() (renderNode, encoderPath string, ok bool) {
+	// Allow explicit opt-out for fallback verification.
+	if strings.TrimSpace(os.Getenv("SPACEWAVE_DISABLE_DBUS_DISPLAY")) == "1" {
+		return "", "", false
+	}
+
+	// Require QEMU's ui-dbus.so and hw-display-virtio-gpu-gl.so modules.
+	glModDirs := []string{"/usr/lib/x86_64-linux-gnu/qemu", "/usr/lib/aarch64-linux-gnu/qemu", "/usr/lib/qemu"}
+	hasModules := false
+	for _, dir := range glModDirs {
+		_, errGL := os.Stat(filepath.Join(dir, "hw-display-virtio-gpu-gl.so"))
+		_, errDBus := os.Stat(filepath.Join(dir, "ui-dbus.so"))
+		if errGL == nil && errDBus == nil {
+			hasModules = true
+			break
+		}
+	}
+	if !hasModules {
+		return "", "", false
+	}
+
+	// Require dbus-daemon and the host DRM render node.
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		return "", "", false
+	}
+	const node = "/dev/dri/renderD128"
+	f, err := os.OpenFile(node, os.O_RDWR, 0)
+	if err != nil {
+		return "", "", false
+	}
+	_ = f.Close()
+
+	// Locate spacewave-vaapi-encoder via env, sibling binary, or PATH.
+	encoder := findVAAPIEncoderBinary()
+	if encoder == "" {
+		return "", "", false
+	}
+	return node, encoder, true
+}
+
+// findVAAPIEncoderBinary locates the standalone Linux VA-API encoder helper.
+func findVAAPIEncoderBinary() string {
+	if envPath := strings.TrimSpace(os.Getenv("SPACEWAVE_VAAPI_ENCODER_PATH")); envPath != "" {
+		if info, err := os.Stat(envPath); err == nil && !info.IsDir() { //nolint:gosec // operator-configured encoder binary override
+			return envPath
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		sibling := filepath.Join(filepath.Dir(exe), "spacewave-vaapi-encoder")
+		if info, err := os.Stat(sibling); err == nil && !info.IsDir() {
+			return sibling
+		}
+	}
+	if p, err := exec.LookPath("spacewave-vaapi-encoder"); err == nil {
+		return p
+	}
+	return ""
 }
 
 // detectVirglRenderNode returns /dev/dri/renderD128 when both the host render
@@ -314,6 +406,7 @@ func buildKernelCmdline(
 	req *forge_sandbox.StartRequest,
 	cfg *forge_sandbox.KvmQemuBackendConfig,
 	mountTransport MountTransport,
+	dbusDisplay bool,
 ) string {
 	// Assemble base console, root mount transport, graphical profile, and extra args.
 	parts := []string{
@@ -343,6 +436,9 @@ func buildKernelCmdline(
 	}
 	if req.Spec.GetCapabilities().GetGuiWayland() {
 		parts = append(parts, "SPACEWAVE_GRAPHICAL_PROFILE=headless-wayland")
+		if dbusDisplay {
+			parts = append(parts, "SPACEWAVE_DISPLAY_MODE=drm-dbus")
+		}
 	}
 	if extra := strings.TrimSpace(cfg.GetExtraKernelArgs()); extra != "" {
 		parts = append(parts, extra)

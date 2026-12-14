@@ -4,10 +4,38 @@ import type {
 } from '@s4wave/core/frametrack/frametrack.pb.js'
 
 const maxCursorDimension = 256
+const maxCursorCacheEntries = 16
+
+const cursorCssCache = new Map<string, string>()
+
+/** clearCursorCssCache clears the bounded cursor CSS LRU cache (used in tests). */
+export function clearCursorCssCache(): void {
+  cursorCssCache.clear()
+}
+
+/** hashCursor builds a fast FNV-1a cache key over cursor geometry and RGBA bytes. */
+function hashCursor(
+  width: number,
+  height: number,
+  hx: number,
+  hy: number,
+  rgba: Uint8Array,
+): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < rgba.byteLength; i++) {
+    const b = rgba[i]!
+    h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (b + (i & 0xff)), 0x85ebca6b) >>> 0
+  }
+  return `${width}x${height}:${hx},${hy}:${rgba.byteLength}:${h1.toString(16)}:${h2.toString(16)}`
+}
 
 /**
  * cursorImageToCss converts a frametrack CursorImage into a CSS cursor value
- * rendered locally by the OS/browser at 0 ms lag with exact hotspot alignment.
+ * rendered locally by the OS/browser at 0 ms lag with exact hotspot alignment,
+ * caching recent cursor bitmaps in a bounded 16-entry LRU so repeated hover
+ * transitions skip canvas allocation and PNG encoding.
  */
 export function cursorImageToCss(cursor: CursorImage | undefined): string {
   if (!cursor || cursor.systemDefault) {
@@ -33,6 +61,17 @@ export function cursorImageToCss(cursor: CursorImage | undefined): string {
     return 'auto'
   }
 
+  const hx = Math.min(width - 1, Math.max(0, cursor.hotspotX ?? 0))
+  const hy = Math.min(height - 1, Math.max(0, cursor.hotspotY ?? 0))
+  const key = hashCursor(width, height, hx, hy, rgba)
+  const cached = cursorCssCache.get(key)
+  if (cached !== undefined) {
+    // Refresh LRU recency.
+    cursorCssCache.delete(key)
+    cursorCssCache.set(key, cached)
+    return cached
+  }
+
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -44,9 +83,13 @@ export function cursorImageToCss(cursor: CursorImage | undefined): string {
   copy.set(rgba)
   ctx.putImageData(new ImageData(copy, width, height), 0, 0)
   const dataUrl = canvas.toDataURL('image/png')
-  const hx = Math.min(width - 1, Math.max(0, cursor.hotspotX ?? 0))
-  const hy = Math.min(height - 1, Math.max(0, cursor.hotspotY ?? 0))
-  return `url("${dataUrl}") ${hx} ${hy}, auto`
+  const css = `url("${dataUrl}") ${hx} ${hy}, auto`
+  if (cursorCssCache.size >= maxCursorCacheEntries) {
+    const oldest = cursorCssCache.keys().next().value
+    if (oldest !== undefined) cursorCssCache.delete(oldest)
+  }
+  cursorCssCache.set(key, css)
+  return css
 }
 
 /**

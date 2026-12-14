@@ -14,6 +14,8 @@ type Session struct {
 	source *VirtualDisplaySource
 	// input tracks refcounted held keys and buttons across connected viewers.
 	input *InputSession
+	// cursors deduplicates and fans out hardware cursor-shape bitmaps.
+	cursors *CursorHub
 	// compositor holds the headless Wayland compositor configuration.
 	compositor CompositorConfig
 	// encoder holds the active hardware or software encoder selection.
@@ -39,6 +41,7 @@ func NewSession(
 	return &Session{
 		source:     source,
 		input:      input,
+		cursors:    NewCursorHub(),
 		compositor: n,
 		encoder:    encoder,
 	}
@@ -79,9 +82,31 @@ func (s *Session) Encoder() EncoderSelection {
 	return s.encoder
 }
 
+// PublishCursor publishes a cursor-shape bitmap to all connected viewers,
+// deduplicating identical shapes by content hash.
+func (s *Session) PublishCursor(img *frametrack.CursorImage) bool {
+	if s == nil || s.cursors == nil {
+		return false
+	}
+	return s.cursors.Publish(img)
+}
+
+// SubscribeCursor subscribes one viewer to deduplicated cursor-shape updates.
+func (s *Session) SubscribeCursor() (<-chan *frametrack.CursorImage, func()) {
+	if s == nil || s.cursors == nil {
+		ch := make(chan *frametrack.CursorImage)
+		close(ch)
+		return ch, func() {}
+	}
+	return s.cursors.Subscribe()
+}
+
 // Close revokes active input leases (releasing all held keys and buttons) and
-// closes the frame source.
+// closes the cursor hub and frame source.
 func (s *Session) Close() error {
 	_ = s.input.RevokeLease(context.Canceled)
+	if s.cursors != nil {
+		s.cursors.Close()
+	}
 	return s.source.Close()
 }

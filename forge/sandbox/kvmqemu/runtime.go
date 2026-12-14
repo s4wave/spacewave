@@ -69,6 +69,14 @@ type instance struct {
 	stopTimeout time.Duration
 	// gpuCardReserved records whether a GPU card was reserved for VAAPI encode.
 	gpuCardReserved bool
+	// dbusDaemon is the per-sandbox private dbus-daemon for -display dbus.
+	dbusDaemon *exec.Cmd
+	// dbusDisplaySocket is the private Unix socket for QEMU Display1 D-Bus.
+	dbusDisplaySocket string
+	// dbusRenderNode is the host DRM render node used by spacewave-vaapi-encoder.
+	dbusRenderNode string
+	// vaapiEncoderPath is the resolved spacewave-vaapi-encoder helper binary.
+	vaapiEncoderPath string
 	// cmd is non-nil for QEMU processes spawned by this Runtime process.
 	cmd *exec.Cmd
 	// adoptedPID is set when Reconcile adopts a surviving QEMU after restart.
@@ -299,6 +307,20 @@ func (r *Runtime) startInstance(
 		}
 	}
 
+	// Start the per-sandbox private dbus-daemon before QEMU when zero-copy
+	// D-Bus DMA-BUF display capture is enabled.
+	var dbusCmd *exec.Cmd
+	if plan.DBusDisplaySocket != "" {
+		dbusCmd, err = startPrivateDBusDaemon(plan.RuntimeDir, plan.DBusDisplaySocket)
+		if err != nil {
+			_ = p9.Close()
+			if ownedOverlay {
+				overlay.Release()
+			}
+			return nil, nil, err
+		}
+	}
+
 	// Create the QEMU command with process-group isolation and serial ring capture.
 	serialLog := NewSerialLog(plan.SerialLogPath, defaultSerialRingBytes)
 	cmd := exec.Command(plan.QemuPath, plan.Args...) //nolint:gosec // QEMU path and argv validated by BuildLaunchPlan
@@ -316,8 +338,9 @@ func (r *Runtime) startInstance(
 	cmd.Stdout = io.MultiWriter(stdoutWriters...)
 	cmd.Stderr = io.MultiWriter(stderrWriters...)
 
-	// Spawn QEMU in its own process group and close plan9fs on launch failure.
+	// Spawn QEMU in its own process group and close plan9fs and dbus-daemon on launch failure.
 	if err := cmd.Start(); err != nil {
+		stopDBusDaemon(dbusCmd)
 		_ = p9.Close()
 		if ownedOverlay {
 			overlay.Release()
@@ -347,6 +370,10 @@ func (r *Runtime) startInstance(
 		bridgeAddr:          plan.GuestBridgeAddr,
 		stopTimeout:         stopTimeout,
 		gpuCardReserved:     req.Spec.GetCapabilities().GetGpuCards().GetCount() > 0,
+		dbusDaemon:          dbusCmd,
+		dbusDisplaySocket:   plan.DBusDisplaySocket,
+		dbusRenderNode:      plan.DBusRenderNode,
+		vaapiEncoderPath:    plan.VAAPIEncoderPath,
 		cmd:                 cmd,
 		done:                make(chan struct{}),
 		parentCheckpointKey: parentCheckpointKey,
@@ -445,8 +472,7 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 		}, err
 	}
 
-	// Close GuestBridge and plan9fs mounts and clean up sockets/pidfile while
-	// keeping serial.log intact for crash log inspection.
+	// Close GuestBridge and plan9fs mounts before tearing down overlays and sockets.
 	inst.mtx.Lock()
 	bc := inst.bridgeClient
 	inst.bridgeClient = nil
@@ -457,9 +483,14 @@ func (r *Runtime) Stop(ctx context.Context, runtimeID string) (*forge_runtime.Cl
 	if inst.plan9 != nil {
 		_ = inst.plan9.Close()
 	}
+
+	// Release CoW overlays, stop the private dbus-daemon, and remove transient
+	// sockets while keeping serial.log intact for crash inspection.
 	if inst.overlay != nil {
 		inst.overlay.Release()
 	}
+	stopDBusDaemon(inst.dbusDaemon)
+	inst.dbusDaemon = nil
 	cleanupRuntimeSockets(inst.runtimeDir, inst.qmpSocket, inst.pidFile)
 
 	// Confirm the process is gone before clearing tracking and emitting receipt.
@@ -551,6 +582,15 @@ func (r *Runtime) Attach(
 	if !ok {
 		return nil, errors.Wrapf(forge_sandbox.ErrRuntimeNotFound, "kvm-qemu runtime %q not found", runtimeID)
 	}
+
+	// Prefer host-side zero-copy QEMU D-Bus DMA-BUF -> VA-API display capture
+	// and direct D-Bus input whenever this VM was launched with -display dbus.
+	if attachment.GetKind() == forge_sandbox.AttachmentKind_ATTACHMENT_KIND_DISPLAY &&
+		inst.dbusDisplaySocket != "" && inst.vaapiEncoderPath != "" {
+		return openDBusDisplayAttachment(ctx, inst.dbusDisplaySocket, inst.dbusRenderNode, inst.vaapiEncoderPath)
+	}
+
+	// Require a GuestBridge address for terminal or fallback display attachments.
 	if inst.bridgeAddr == nil {
 		return nil, errors.Wrap(forge_sandbox.ErrUnsupportedOperation, "kvm-qemu instance has no GuestBridge address")
 	}
@@ -981,15 +1021,33 @@ func (r *Runtime) loadPersistedInstance(runtimeID, runtimeDir string) (*instance
 		return nil, false
 	}
 
+	// Detect a persisted private D-Bus display socket for adopted VMs.
+	dbusSock := filepath.Join(runtimeDir, "display-dbus.sock")
+	dbusNode := ""
+	vaapiBin := ""
+	if _, err := os.Stat(dbusSock); err == nil {
+		if node, bin, ok := detectDBusVAAPI(); ok {
+			dbusNode = node
+			vaapiBin = bin
+		} else {
+			dbusSock = ""
+		}
+	} else {
+		dbusSock = ""
+	}
+
 	// Return an adopted instance handle referencing the persisted files.
 	return &instance{
-		runtimeID:   runtimeID,
-		runtimeDir:  runtimeDir,
-		qmpSocket:   qmpSocket,
-		pidFile:     pidFile,
-		serialLog:   NewSerialLog(serialPath, defaultSerialRingBytes),
-		stopTimeout: defaultStopTimeout,
-		adoptedPID:  pid,
+		runtimeID:         runtimeID,
+		runtimeDir:        runtimeDir,
+		qmpSocket:         qmpSocket,
+		pidFile:           pidFile,
+		serialLog:         NewSerialLog(serialPath, defaultSerialRingBytes),
+		stopTimeout:       defaultStopTimeout,
+		dbusDisplaySocket: dbusSock,
+		dbusRenderNode:    dbusNode,
+		vaapiEncoderPath:  vaapiBin,
+		adoptedPID:        pid,
 	}, true
 }
 
@@ -1089,6 +1147,26 @@ func (i *instance) getOrDialBridge(ctx context.Context) (*guestbridge_host.Clien
 	return client, nil
 }
 
+// stopDBusDaemon terminates the per-sandbox private dbus-daemon process group.
+func stopDBusDaemon(cmd *exec.Cmd) {
+	// Send SIGTERM first and escalate to SIGKILL if dbus-daemon does not exit.
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		_ = signalProcessGroup(cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+	}
+}
+
 // cleanupRuntimeSockets removes transient sockets and pidfiles while retaining
 // serial.log for post-mortem crash inspection.
 func cleanupRuntimeSockets(runtimeDir, qmpSocket, pidFile string) {
@@ -1101,6 +1179,8 @@ func cleanupRuntimeSockets(runtimeDir, qmpSocket, pidFile string) {
 	if runtimeDir != "" {
 		_ = os.Remove(filepath.Join(runtimeDir, "plan9.sock"))
 		_ = os.Remove(filepath.Join(runtimeDir, "s4fs.sock"))
+		_ = os.Remove(filepath.Join(runtimeDir, "display-dbus.sock"))
+		_ = os.Remove(filepath.Join(runtimeDir, "dbus.conf"))
 	}
 }
 
