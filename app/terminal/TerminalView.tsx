@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { LuTerminal } from 'react-icons/lu'
 
 import {
-  TerminalSessionState,
   TerminalTargetKind,
   type Terminal,
 } from '@s4wave/sdk/terminal/terminal.pb.js'
@@ -12,6 +11,8 @@ import {
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
 import { FactRow } from '@s4wave/web/ui/FactList.js'
+
+import { terminalStateLabel } from './terminal-copy.js'
 
 // TerminalViewState is what the Terminal viewer draws, derived from its
 // sources as TerminalViewer.tla models them: the handle's status in place of
@@ -42,21 +43,21 @@ export function TerminalView({
   const session = view.body === 'screen' ? view.session : undefined
   const target = session ? terminalTarget(session) : null
   return (
-    <div className="bg-background-primary flex h-full w-full flex-col">
+    <div className="bg-background-primary flex h-full w-full min-w-0 flex-col">
       <ViewerBar
         icon={<LuTerminal />}
         title={session?.name || 'Terminal'}
         state={
           session ? (
-            <span className="text-foreground-alt text-xs">
-              {formatTerminalState(session.state)}
+            <span className="text-foreground-alt text-xs whitespace-nowrap">
+              {terminalStateLabel(session.state)}
             </span>
           ) : undefined
         }
         description={
           target ? (
             <>
-              on <span>{target.label}</span>{' '}
+              Runs on <span>{target.label}</span>{' '}
               <span className="font-mono">{target.key}</span>
             </>
           ) : undefined
@@ -85,7 +86,7 @@ export function TerminalView({
 
 // TerminalTarget identifies the Device or SSH host a session runs on.
 interface TerminalTarget {
-  label: 'device' | 'ssh host'
+  label: 'Device' | 'SSH host'
   key: string
 }
 
@@ -95,7 +96,7 @@ function terminalTarget(state: Terminal): TerminalTarget | null {
   const ssh = state.targetKind === TerminalTargetKind.SSH_HOST
   const key = ssh ? state.sshHostObjectKey : state.deviceObjectKey
   if (!key) return null
-  return { label: ssh ? 'ssh host' : 'device', key }
+  return { label: ssh ? 'SSH host' : 'Device', key }
 }
 
 // TerminalFacts lists a session's facts for the Details popover.
@@ -110,16 +111,11 @@ function TerminalFacts({
     <>
       <FactRow
         label="State"
-        value={formatTerminalState(state.state)}
+        value={terminalStateLabel(state.state)}
         kind="text"
         control={null}
       />
-      {target ? (
-        <FactRow
-          label={target.label === 'device' ? 'Device' : 'SSH host'}
-          value={target.key}
-        />
-      ) : null}
+      {target ? <FactRow label={target.label} value={target.key} /> : null}
       {state.devicePeerId ? (
         <FactRow label="Peer ID" value={state.devicePeerId} />
       ) : null}
@@ -128,8 +124,8 @@ function TerminalFacts({
       ) : null}
       {state.cols && state.rows ? (
         <FactRow
-          label="Size"
-          value={`${state.cols} × ${state.rows}`}
+          label="Window size"
+          value={`${state.cols} columns × ${state.rows} rows`}
           kind="text"
           control={null}
         />
@@ -149,22 +145,4 @@ function TerminalFacts({
       ) : null}
     </>
   )
-}
-
-// formatTerminalState labels a session state as the bar shows it.
-function formatTerminalState(state?: TerminalSessionState): string {
-  switch (state) {
-    case TerminalSessionState.CONNECTING:
-      return 'Connecting'
-    case TerminalSessionState.ACTIVE:
-      return 'Active'
-    case TerminalSessionState.FAILED:
-      return 'Failed'
-    case TerminalSessionState.CLOSED:
-      return 'Closed'
-    case TerminalSessionState.DISCONNECTED:
-      return 'Disconnected'
-    default:
-      return 'Idle'
-  }
 }

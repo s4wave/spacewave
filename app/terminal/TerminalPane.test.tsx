@@ -414,16 +414,24 @@ describe('TerminalPane', () => {
       'The SSH host rejected the username or credentials. Check the host settings, then retry.',
     ],
     [
+      'ssh: host key for prod.internal is not pinned',
+      "The host's key wasn't trusted, so Spacewave didn't connect. Check that you're reaching the right host, then retry.",
+    ],
+    [
+      'terminal requires a native runtime',
+      "This browser can't make SSH connections. Open this terminal in the Spacewave desktop app, or run it on one of your devices.",
+    ],
+    [
       'dial tcp 10.0.0.8:22: connect: connection refused',
       'The SSH host refused the connection. Check that SSH is running and the host and port are correct.',
     ],
     [
       'dial tcp: lookup host.internal: no such host',
-      'The terminal session could not start. Check the host settings, then retry.',
+      "The terminal couldn't start. Check the host settings, then retry.",
     ],
     [
       'permission denied while reading object',
-      'The terminal session could not start. Check the host settings, then retry.',
+      "The terminal couldn't start. Check the host settings, then retry.",
     ],
   ])('safely classifies SSH producer failure %s', (raw, expected) => {
     expect(safeTerminalFailureDetail(raw)).toBe(expected)

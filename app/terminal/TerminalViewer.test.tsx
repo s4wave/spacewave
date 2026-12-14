@@ -262,7 +262,7 @@ describe('TerminalViewer', () => {
     )
 
     expect(screen.getByText('Prod SSH Terminal')).toBeTruthy()
-    expect(screen.getByText('ssh host')).toBeTruthy()
+    expect(screen.getByText('SSH host')).toBeTruthy()
     expect(screen.getByText('hosts/prod')).toBeTruthy()
   })
 
@@ -306,7 +306,7 @@ describe('TerminalViewer', () => {
       />,
     )
 
-    await screen.findByRole('dialog', { name: 'SSH host key trust' })
+    await screen.findByRole('dialog', { name: 'Confirm the SSH host' })
     expect(screen.getByText('prod.internal')).toBeTruthy()
     expect(screen.getByText('ssh-ed25519')).toBeTruthy()
     expect(screen.getByText('SHA256:abc123')).toBeTruthy()
@@ -314,7 +314,7 @@ describe('TerminalViewer', () => {
       screen.getByText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAID'),
     ).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /trust/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trust and connect' }))
 
     await vi.waitFor(() =>
       expect(
@@ -359,8 +359,8 @@ describe('TerminalViewer', () => {
       />,
     )
 
-    await screen.findByRole('dialog', { name: 'SSH host key trust' })
-    fireEvent.click(screen.getByRole('button', { name: /reject/i }))
+    await screen.findByRole('dialog', { name: 'Confirm the SSH host' })
+    fireEvent.click(screen.getByRole('button', { name: "Don't connect" }))
 
     await vi.waitFor(() =>
       expect(
@@ -440,7 +440,7 @@ describe('TerminalViewer', () => {
     // The failure shows once, under the handle's message.
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(
-      screen.getByText('Could not open the terminal: access denied'),
+      screen.getByText("Couldn't open this terminal: access denied"),
     ).toBeTruthy()
 
     // Its one Retry reopens the handle, and no screen connects.
@@ -459,7 +459,7 @@ describe('TerminalViewer', () => {
     // The notice shows once, and the bar shows a target only after reading it.
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(
-      screen.getByText('Could not read the session state: stream reset'),
+      screen.getByText("Couldn't load this terminal's status: stream reset"),
     ).toBeTruthy()
     expect(screen.getByText('Terminal')).toBeTruthy()
     expect(screen.queryByText('devices/build-host')).toBeNull()

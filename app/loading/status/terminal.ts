@@ -27,9 +27,9 @@ const terminalSessionCopy: Record<
   },
   terminal: {
     name: 'Terminal session',
-    connectingTitle: 'Connecting terminal…',
-    connectingDetail: 'Connecting and waiting for the remote prompt.',
-    closedDetail: 'The command prompt has ended.',
+    connectingTitle: 'Connecting to the terminal…',
+    connectingDetail: 'Waiting for the other computer to show its prompt.',
+    closedDetail: 'The session on the other computer has ended.',
   },
   console: {
     name: 'Console',

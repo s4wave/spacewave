@@ -1,16 +1,20 @@
+// safeTerminalFailureDetail turns a terminal stream error into one plain
+// sentence that says what went wrong and what to check. The raw error can
+// carry host addresses, user names and key paths, so it is classified rather
+// than shown.
 export function safeTerminalFailureDetail(rawError?: string): string {
   const normalized = rawError?.toLowerCase() ?? ''
   if (normalized.includes('cli-session-failed')) {
-    return 'The Spacewave CLI connection ended. Retry to start a new CLI session.'
+    return 'The connection to the Spacewave command line ended. Retry to start a new one.'
   }
   if (normalized.includes('native runtime')) {
-    return 'SSH needs a native connector. Open this terminal in the desktop app or use a managed Device.'
+    return "This browser can't make SSH connections. Open this terminal in the Spacewave desktop app, or run it on one of your devices."
   }
   if (
     normalized.includes('runtime context') ||
     normalized.includes('runtime-unavailable')
   ) {
-    return 'The Spacewave runtime is unavailable in this session. Try again.'
+    return "Spacewave isn't ready in this window yet. Try again in a moment."
   }
   if (
     normalized.includes('ssh: unable to authenticate') ||
@@ -30,19 +34,19 @@ export function safeTerminalFailureDetail(rawError?: string): string {
     normalized.includes('i/o timeout') ||
     normalized.includes('timed out')
   ) {
-    return 'The SSH host could not be reached. Check its address and network connection, then retry.'
+    return "The SSH host couldn't be reached. Check its address and your network connection, then retry."
   }
   if (
     normalized.includes('host key') &&
     (normalized.includes('not pinned') || normalized.includes('not trusted'))
   ) {
-    return 'The SSH host key was not trusted. Verify the host identity before trying again.'
+    return "The host's key wasn't trusted, so Spacewave didn't connect. Check that you're reaching the right host, then retry."
   }
   if (
     normalized.includes('parse ssh private key') ||
     (normalized.includes('private key') && normalized.includes('invalid'))
   ) {
-    return 'The SSH private key could not be used. Check the key and passphrase in the host settings.'
+    return "The SSH private key couldn't be used. Check the key and its passphrase in the host settings."
   }
-  return 'The terminal session could not start. Check the host settings, then retry.'
+  return "The terminal couldn't start. Check the host settings, then retry."
 }

@@ -3,6 +3,7 @@ import type { TerminalHandle } from '@s4wave/sdk/terminal/terminal.js'
 import type { Terminal } from '@s4wave/sdk/terminal/terminal.pb.js'
 
 import type { TerminalViewState } from './TerminalView.js'
+import { terminalOpenFailure, terminalStatusFailure } from './terminal-copy.js'
 
 // terminalViewState derives what the viewer draws, as TerminalViewer.tla
 // models the view. The body shows the handle's status until the handle opens.
@@ -19,7 +20,7 @@ export function terminalViewState(
       body: 'status',
       status: {
         state: 'failed',
-        message: `Could not open the terminal: ${handle.error.message}`,
+        message: terminalOpenFailure(handle.error.message),
         retry: handle.retry,
       },
     }
@@ -35,7 +36,7 @@ export function terminalViewState(
       body: 'screen',
       notice: {
         state: 'failed',
-        message: `Could not read the session state: ${watch.error.message}`,
+        message: terminalStatusFailure(watch.error.message),
         retry: watch.retry,
       },
     }
