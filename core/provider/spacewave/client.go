@@ -21,6 +21,7 @@ import (
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/provider/spacewave/entitykeystore"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/httpclient"
 )
 
@@ -157,6 +158,12 @@ func (c *SignedHTTPClient) signRequestPrecomputed(req *http.Request, bodyHash []
 	req.Header.Set("X-Signature", base64.StdEncoding.EncodeToString(sig))
 	if len(keys) > 0 {
 		req.Header.Set("X-Signed-Headers", strings.Join(keys, ","))
+	}
+
+	// Carry the key material a post-quantum peer ID does not embed. A
+	// callback signer holds no key here and sends none.
+	if priv := c.signer.PrivKey(); priv != nil {
+		return reqsig.SetPeerKeyHeaders(req.Header, priv)
 	}
 	return nil
 }

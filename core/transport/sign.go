@@ -10,6 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	bifrost_crypto "github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -56,21 +57,7 @@ func signHTTPRequestAt(req *http.Request, body []byte, priv bifrost_crypto.PrivK
 	req.Header.Set("X-Sw-Hash", bodyHashHex)
 	req.Header.Set("X-Signature", base64.StdEncoding.EncodeToString(sig))
 
-	// Carry the signing public key (and PQ PeerKeyBundle when present) for
-	// hash-based PQ peer IDs whose public key is not embedded in X-Peer-ID.
-	if bpk, ok := priv.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
-		bundleBytes, err := bpk.GetKeyBundle().MarshalVT()
-		if err != nil {
-			return errors.Wrap(err, "marshal peer key bundle")
-		}
-		req.Header.Set("X-Peer-Key-Bundle", base64.StdEncoding.EncodeToString(bundleBytes))
-	}
-	if priv.Type() != bifrost_crypto.KeyType_Ed25519 {
-		pubBytes, err := bifrost_crypto.MarshalPublicKey(priv.GetPublic())
-		if err != nil {
-			return errors.Wrap(err, "marshal public key")
-		}
-		req.Header.Set("X-Peer-PubKey", base64.StdEncoding.EncodeToString(pubBytes))
-	}
-	return nil
+	// Carry the signing public key (and PQ PeerKeyBundle when present)
+	// for hash-based PQ peer IDs whose public key is not embedded in X-Peer-ID.
+	return reqsig.SetPeerKeyHeaders(req.Header, priv)
 }

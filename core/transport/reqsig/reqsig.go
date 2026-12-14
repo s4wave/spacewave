@@ -1,7 +1,13 @@
 // Package reqsig verifies requests signed in the Spacewave request signing
-// form: an Ed25519 signature by the peer's key over the method, path, time,
-// body hash and signed headers. Every server that accepts signed requests
-// verifies them here, so one change to the form reaches them all.
+// form: a signature by the peer's key over the method, path, time, body hash
+// and signed headers. Every server that accepts signed requests verifies them
+// here, so one change to the form reaches them all.
+//
+// This package owns the peer key headers. X-Peer-ID names the signer. A legacy
+// Ed25519 peer ID embeds its key. A raw ML-DSA-65 peer ID is the SHA-256 of
+// the marshaled key carried in X-Peer-PubKey. A post-quantum PeerKeyBundle
+// peer ID is the SHA-256 of the bundle's canonical bytes, and the
+// self-signed bundle travels in X-Peer-Key-Bundle.
 package reqsig
 
 import (
@@ -47,7 +53,7 @@ func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time,
 	if err != nil {
 		return "", err
 	}
-	pub, err := resolveRequestPubKey(r, pid, resolver)
+	pub, err := ResolveRequestPubKey(r.Header, pid, resolver)
 	if err != nil {
 		return "", err
 	}
@@ -97,11 +103,26 @@ func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time,
 	return pid, nil
 }
 
-// resolveRequestPubKey resolves the signing key for pid from X-Peer-Key-Bundle,
-// X-Peer-PubKey, resolver, or legacy inline IDENTITY multihashes.
-func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolver) (crypto.PubKey, error) {
-	// Prefer a verified X-Peer-Key-Bundle header when present (for PQ bundle peer IDs).
-	if rawBundle := r.Header.Get("X-Peer-Key-Bundle"); rawBundle != "" {
+// Header names of the signer's key material.
+const (
+	// HeaderPeerKeyBundle carries the base64 self-signed PeerKeyBundle.
+	HeaderPeerKeyBundle = "X-Peer-Key-Bundle"
+	// HeaderPeerPubKey carries the base64 marshaled signing public key.
+	HeaderPeerPubKey = "X-Peer-PubKey"
+)
+
+// ResolveRequestPubKey returns the key that must verify a request signed by
+// pid, read from the X-Peer-Key-Bundle and X-Peer-PubKey headers of h, then
+// from resolver, then from a legacy inline IDENTITY peer ID.
+//
+// Invariant: the returned key K belongs to pid. Either pid is the IDENTITY
+// multihash of K, pid is the SHA-256 of K's marshaled bytes, or a
+// self-signed bundle whose canonical bytes hash to pid names K as its
+// signing key. A key header that disagrees with pid or with the bundle
+// returns ErrInvalidSignature; it never falls back to another source.
+func ResolveRequestPubKey(h http.Header, pid peer.ID, resolver peer.KeyResolver) (crypto.PubKey, error) {
+	// Prefer a verified bundle when present (for PQ bundle peer IDs).
+	if rawBundle := h.Get(HeaderPeerKeyBundle); rawBundle != "" {
 		bundleBytes, err := base64.StdEncoding.DecodeString(rawBundle)
 		if err != nil {
 			return nil, errors.Wrap(err, "decode X-Peer-Key-Bundle")
@@ -117,14 +138,10 @@ func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolve
 		if !pid.MatchesBundle(bundle) {
 			return nil, ErrInvalidSignature
 		}
-		if rawPub := r.Header.Get("X-Peer-PubKey"); rawPub != "" {
-			pubBytes, err := base64.StdEncoding.DecodeString(rawPub)
+		if rawPub := h.Get(HeaderPeerPubKey); rawPub != "" {
+			pub, err := decodePubKeyHeader(rawPub)
 			if err != nil {
-				return nil, errors.Wrap(err, "decode X-Peer-PubKey")
-			}
-			pub, err := crypto.UnmarshalPublicKey(pubBytes)
-			if err != nil {
-				return nil, errors.Wrap(err, "unmarshal X-Peer-PubKey")
+				return nil, err
 			}
 			if !pub.Equals(bundlePub) {
 				return nil, ErrInvalidSignature
@@ -133,15 +150,11 @@ func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolve
 		return bundlePub, nil
 	}
 
-	// Prefer an explicit X-Peer-PubKey header verified against pid (required for raw ML-DSA-65).
-	if rawPub := r.Header.Get("X-Peer-PubKey"); rawPub != "" {
-		pubBytes, err := base64.StdEncoding.DecodeString(rawPub)
+	// Prefer an explicit public key verified against pid (required for raw ML-DSA-65).
+	if rawPub := h.Get(HeaderPeerPubKey); rawPub != "" {
+		pub, err := decodePubKeyHeader(rawPub)
 		if err != nil {
-			return nil, errors.Wrap(err, "decode X-Peer-PubKey")
-		}
-		pub, err := crypto.UnmarshalPublicKey(pubBytes)
-		if err != nil {
-			return nil, errors.Wrap(err, "unmarshal X-Peer-PubKey")
+			return nil, err
 		}
 		if !pid.MatchesPublicKey(pub) {
 			return nil, ErrInvalidSignature
@@ -151,6 +164,44 @@ func resolveRequestPubKey(r *http.Request, pid peer.ID, resolver peer.KeyResolve
 
 	// Fall back to resolver (if supplied) or legacy inline IDENTITY peer IDs.
 	return peer.ResolveSigningKey(resolver, pid)
+}
+
+// decodePubKeyHeader decodes the base64 marshaled key of X-Peer-PubKey.
+func decodePubKeyHeader(raw string) (crypto.PubKey, error) {
+	// Decode the base64 header, then the marshaled key.
+	pubBytes, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, errors.Wrap(err, "decode X-Peer-PubKey")
+	}
+	pub, err := crypto.UnmarshalPublicKey(pubBytes)
+	if err != nil {
+		return nil, errors.Wrap(err, "unmarshal X-Peer-PubKey")
+	}
+	return pub, nil
+}
+
+// SetPeerKeyHeaders sets the key headers a verifier needs to resolve priv's
+// public key: X-Peer-Key-Bundle when priv carries a PeerKeyBundle, and
+// X-Peer-PubKey for any key other than Ed25519, whose peer ID embeds it.
+func SetPeerKeyHeaders(h http.Header, priv crypto.PrivKey) error {
+	// Carry the PQ PeerKeyBundle when present.
+	if bpk, ok := priv.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
+		bundleBytes, err := bpk.GetKeyBundle().MarshalVT()
+		if err != nil {
+			return errors.Wrap(err, "marshal peer key bundle")
+		}
+		h.Set(HeaderPeerKeyBundle, base64.StdEncoding.EncodeToString(bundleBytes))
+	}
+
+	// Carry the signing key when the peer ID does not embed it.
+	if priv.Type() != crypto.KeyType_Ed25519 {
+		pubBytes, err := crypto.MarshalPublicKey(priv.GetPublic())
+		if err != nil {
+			return errors.Wrap(err, "marshal public key")
+		}
+		h.Set(HeaderPeerPubKey, base64.StdEncoding.EncodeToString(pubBytes))
+	}
+	return nil
 }
 
 // signedHeaders returns the "k=v,k=v" form of the headers selected by

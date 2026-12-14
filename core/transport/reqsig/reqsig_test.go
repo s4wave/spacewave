@@ -75,3 +75,55 @@ func TestVerifiesSessionClientRequests(t *testing.T) {
 		t.Fatal("changed signed header verified")
 	}
 }
+
+// TestVerifiesPQSessionClientRequests proves the session client sends the
+// PeerKeyBundle of a post-quantum session key, so Verify attributes its
+// request to the bundle peer ID, and that a bundle of another peer is refused.
+func TestVerifiesPQSessionClientRequests(t *testing.T) {
+	// Capture a request the session client signs with a PQ identity.
+	sigPriv, kemPriv, bundle, pid, err := peer.GeneratePQIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := peer.WrapBundlePrivKey(sigPriv, kemPriv, bundle)
+	var got *http.Request
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		gotBody, _ = io.ReadAll(r.Body)
+		got = r
+	}))
+	defer srv.Close()
+	cli := provider_spacewave.NewSessionClient(http.DefaultClient, srv.URL, testEnv, priv, pid.String())
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/pair", bytes.NewReader([]byte("pair body")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got.Header.Get(reqsig.HeaderPeerKeyBundle) == "" || got.Header.Get(reqsig.HeaderPeerPubKey) == "" {
+		t.Fatal("session client sent no PQ key headers")
+	}
+
+	// The signed request verifies as the bundle peer.
+	now := time.Now()
+	if signer, err := reqsig.Verify(got, gotBody, testEnv, now); err != nil || signer != pid {
+		t.Fatalf("verify: %v %v", signer, err)
+	}
+
+	// Another peer's bundle with this peer's ID is refused.
+	other, _, otherBundle, _, err := peer.GeneratePQIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := got.Header.Clone()
+	if err := reqsig.SetPeerKeyHeaders(h, peer.WrapBundlePrivKey(other, nil, otherBundle)); err != nil {
+		t.Fatal(err)
+	}
+	got.Header = h
+	if _, err := reqsig.Verify(got, gotBody, testEnv, now); err == nil {
+		t.Fatal("swapped bundle verified")
+	}
+}
