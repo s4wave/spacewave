@@ -379,7 +379,9 @@ func collectDecoy(ctx context.Context, t *testing.T, f *adapterFixture) {
 	}
 	before := f.freed
 	f.collect(t)
-	if _, found, err := store.GetBlock(ctx, decoy); err != nil || found {
+	// Local collection frees the decoy; once local storage misses, the peer
+	// layer may report ErrUnavailable before P2P auto-start decides.
+	if _, found, err := store.GetBlock(ctx, decoy); (err != nil && !errors.Is(err, block.ErrUnavailable)) || found {
 		t.Fatalf("the collection kept a block nothing held: found %v, %v; %s", found, err, f.collectReport(ctx))
 	}
 	t.Logf("the collection freed %d blocks", f.freed-before)
@@ -495,7 +497,7 @@ func testSetRootDeferredBorrowed(t *testing.T, expectWrite string) {
 	// End the stage, free the payload, then let the refused landing drop.
 	release()
 	collectDecoy(ctx, t, f)
-	if _, found, err := store.GetBlock(ctx, payload); err != nil || found {
+	if _, found, err := store.GetBlock(ctx, payload); (err != nil && !errors.Is(err, block.ErrUnavailable)) || found {
 		t.Fatalf("the collection kept the released payload: found %v, %v", found, err)
 	}
 	resume()
