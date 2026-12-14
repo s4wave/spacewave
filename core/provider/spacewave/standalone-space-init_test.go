@@ -263,6 +263,9 @@ func TestSessionClientInitEmptyStandaloneSpace(t *testing.T) {
 	if got.GetEntityId() != accountID {
 		t.Fatalf("entity id = %q", got.GetEntityId())
 	}
+	if len(change.GetKeyBundles()) != 0 {
+		t.Fatal("expected no key bundles on an Ed25519 genesis")
+	}
 
 	// The posted checkpoint is the genesis checkpoint.
 	inner, err := postedCheckpoint.UnmarshalInner()

@@ -181,26 +181,69 @@ func decodePubKeyHeader(raw string) (crypto.PubKey, error) {
 }
 
 // SetPeerKeyHeaders sets the key headers a verifier needs to resolve priv's
-// public key: X-Peer-Key-Bundle when priv carries a PeerKeyBundle, and
-// X-Peer-PubKey for any key other than Ed25519, whose peer ID embeds it.
+// public key without any server state: X-Peer-Key-Bundle when priv carries a
+// PeerKeyBundle, which holds the signing key, otherwise X-Peer-PubKey for any
+// key other than Ed25519, whose peer ID embeds it. A bundle and its
+// signature come to about 13 KB of headers, so a client that can upload its
+// bundle uses SetCompactPeerKeyHeaders instead.
 func SetPeerKeyHeaders(h http.Header, priv crypto.PrivKey) error {
 	// Carry the PQ PeerKeyBundle when present.
-	if bpk, ok := priv.(peer.BundlePrivKey); ok && bpk.GetKeyBundle() != nil {
-		bundleBytes, err := bpk.GetKeyBundle().MarshalVT()
+	if bundle := keyBundleOf(priv); bundle != nil {
+		bundleBytes, err := bundle.MarshalVT()
 		if err != nil {
 			return errors.Wrap(err, "marshal peer key bundle")
 		}
 		h.Set(HeaderPeerKeyBundle, base64.StdEncoding.EncodeToString(bundleBytes))
+		return nil
 	}
+	return setPubKeyHeader(h, priv)
+}
 
-	// Carry the signing key when the peer ID does not embed it.
-	if priv.Type() != crypto.KeyType_Ed25519 {
-		pubBytes, err := crypto.MarshalPublicKey(priv.GetPublic())
-		if err != nil {
-			return errors.Wrap(err, "marshal public key")
-		}
-		h.Set(HeaderPeerPubKey, base64.StdEncoding.EncodeToString(pubBytes))
+// SetCompactPeerKeyHeaders sets the key headers of a client that uploads its
+// PeerKeyBundle to PeerKeyBundlePath on peer_key_required: none for a bundle
+// key or an Ed25519 key, and X-Peer-PubKey for a raw key of another type.
+func SetCompactPeerKeyHeaders(h http.Header, priv crypto.PrivKey) error {
+	if keyBundleOf(priv) != nil {
+		return nil
 	}
+	return setPubKeyHeader(h, priv)
+}
+
+// PeerKeyBundleUpload returns the PeerKeyBundlePath request body for priv, or
+// nil when priv carries no bundle.
+func PeerKeyBundleUpload(priv crypto.PrivKey) *api.PutPeerKeyBundleRequest {
+	bundle := keyBundleOf(priv)
+	if bundle == nil {
+		return nil
+	}
+	return &api.PutPeerKeyBundleRequest{KeyBundle: bundle}
+}
+
+// keyBundleOf returns the PeerKeyBundle priv carries, or nil.
+func keyBundleOf(priv crypto.PrivKey) *peer.PeerKeyBundle {
+	// Take the bundle of a bundle key, treating an empty one as absent.
+	bpk, ok := priv.(peer.BundlePrivKey)
+	if !ok {
+		return nil
+	}
+	bundle := bpk.GetKeyBundle()
+	if bundle.SizeVT() == 0 {
+		return nil
+	}
+	return bundle
+}
+
+// setPubKeyHeader sets X-Peer-PubKey for a key other than Ed25519.
+func setPubKeyHeader(h http.Header, priv crypto.PrivKey) error {
+	// Skip an Ed25519 key, whose peer ID embeds it, and carry any other.
+	if priv.Type() == crypto.KeyType_Ed25519 {
+		return nil
+	}
+	pubBytes, err := crypto.MarshalPublicKey(priv.GetPublic())
+	if err != nil {
+		return errors.Wrap(err, "marshal public key")
+	}
+	h.Set(HeaderPeerPubKey, base64.StdEncoding.EncodeToString(pubBytes))
 	return nil
 }
 
