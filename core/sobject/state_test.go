@@ -560,11 +560,19 @@ func fillAuthorPendingBytes(t *testing.T, state *SOState, priv crypto.PrivKey, s
 // buildSizedTestOp signs an operation by priv at nonce/prevHash whose encoded
 // SizeVT equals targetBytes.
 func buildSizedTestOp(t *testing.T, state *SOState, priv crypto.PrivKey, nonce uint64, prevHash []byte, targetBytes int) *SOOperation {
+	t.Helper()
+	return buildSizedLinkedTestOp(t, state, priv, nonce, prevHash, nil, targetBytes)
+}
+
+// buildSizedLinkedTestOp signs an operation by priv at nonce/prevHash linking
+// to parents, sorted by hash, whose encoded SizeVT equals targetBytes.
+func buildSizedLinkedTestOp(t *testing.T, state *SOState, priv crypto.PrivKey, nonce uint64, prevHash []byte, parents []*SOOperationPosition, targetBytes int) *SOOperation {
 	// Adjust the OpData payload length until the encoded SOOperation matches targetBytes.
 	t.Helper()
 	link := &SOOperationLink{
 		Nonce:      nonce,
 		PrevOpHash: prevHash,
+		Parents:    parents,
 		ConfigHash: state.GetConfig().GetConfigChainHash(),
 		KeyEpoch:   state.CurrentKeyEpoch().GetEpoch(),
 	}

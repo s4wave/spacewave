@@ -14,6 +14,9 @@ import (
 // operationPeerIDField is the protobuf field number of SOOperationInner.peer_id.
 const operationPeerIDField protowire.Number = 1
 
+// operationNonceField is the protobuf field number of SOOperationInner.nonce.
+const operationNonceField protowire.Number = 3
+
 // Validate checks the configuration, checkpoint, key epochs, operations
 // (including MaxPendingBytes and MaxPeerPendingBytes), sequence positions and
 // control messages. It authenticates every signature but does not check that a
@@ -457,15 +460,17 @@ func (t *pendingTally) overAuthorCap() map[string]uint64 {
 
 // PeerSnapshot returns the state a peer sync advertises: s itself when no
 // author's pending operations exceed MaxPeerPendingBytes, otherwise a copy
-// that keeps each such author's longest nonce prefix within it. A receiver
-// takes no more than that from one author (mergeSnapshotOps), so the rest
-// would only grow the snapshot: an offline writer's unordered operations are
-// not byte capped, and the whole state must fit one sync frame or
-// MaxStateBytes. The copy shares every other field and every kept operation
-// with s. The sender keeps the trimmed operations, and its next snapshot
-// carries them once a checkpoint covers the prefix. Each call reads
-// every operation's author and size once; only over the cap does it parse the
-// nonces of the authors above it and copy the state.
+// that keeps each such author's longest nonce prefix within it, and drops
+// every operation, of any author, that links to a dropped one. A receiver
+// takes no more than that from one author and never takes an operation
+// without the operations it links to (mergeSnapshotOps), so the rest would
+// only grow the snapshot: an offline writer's unordered operations are not
+// byte capped, and the whole state must fit one sync frame or MaxStateBytes.
+// The copy shares every other field and every kept operation with s. The
+// sender keeps the dropped operations, and its next snapshot carries them
+// once a checkpoint covers the prefix. Each call reads every operation's
+// author and size once; only over the cap does it parse and hash every
+// operation, order them parent first and copy the state.
 func (s *SOState) PeerSnapshot() (*SOState, error) {
 	// Find the authors above the per author cap. budget holds each such
 	// author's bytes left within the cap, and tracks only those authors.
@@ -478,54 +483,45 @@ func (s *SOState) PeerSnapshot() (*SOState, error) {
 		return s, nil
 	}
 
-	// Order the operations of those authors by nonce.
-	type authorOp struct {
-		index  int
-		author string
-		nonce  uint64
-	}
-	var capped []authorOp
-	for i, op := range s.GetOps() {
-		peerID, err := operationPeerID(op)
+	// Parse every operation's links. A link outside the state is left to the
+	// receiver, which holds it, covers it or skips the operation.
+	nodes := make([]admitNode, 0, len(s.GetOps()))
+	for _, op := range s.GetOps() {
+		n, err := newAdmitNode(op)
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := budget[string(peerID)]; !ok {
-			continue
-		}
-		inner, err := op.UnmarshalInner()
-		if err != nil {
-			return nil, err
-		}
-		capped = append(capped, authorOp{index: i, author: inner.GetPeerId(), nonce: inner.GetNonce()})
+		nodes = append(nodes, n)
 	}
-	slices.SortStableFunc(capped, func(a, b authorOp) int {
-		return cmp.Or(cmp.Compare(a.author, b.author), cmp.Compare(a.nonce, b.nonce))
-	})
+	q := newParentFirst(nodes, func(*SOOperationPosition) bool { return true })
 
-	// Drop each author's operations after its prefix within the cap. An
-	// author's first operation over its budget empties the budget, so every
-	// later one of that author is dropped too.
-	drop := make([]bool, len(s.GetOps()))
-	dropped := 0
-	for _, n := range capped {
-		size := operationByteSize(s.Ops[n.index])
-		left := budget[n.author]
-		if size > left {
-			budget[n.author] = 0
-			drop[n.index] = true
-			dropped++
-			continue
+	// Keep the operations parent first. A capped author's operations come
+	// in nonce order along its chain, and its first operation over its
+	// budget empties the budget, so every later one is dropped too; an
+	// operation linking to a dropped one is never offered, so it is dropped.
+	keep := make([]bool, len(nodes))
+	kept := 0
+	for i, more := q.next(); more; i, more = q.next() {
+		author := nodes[i].inner.GetPeerId()
+		if left, capped := budget[author]; capped {
+			size := operationByteSize(nodes[i].op)
+			if size > left {
+				budget[author] = 0
+				continue
+			}
+			budget[author] = left - size
 		}
-		budget[n.author] = left - size
+		keep[i] = true
+		kept++
+		q.take(i)
 	}
 
 	// Copy the state around the kept operations, in hash order. The copy
 	// shares every other field with s, which is immutable once accepted.
 	next := *s
-	next.Ops = make([]*SOOperation, 0, len(s.GetOps())-dropped)
+	next.Ops = make([]*SOOperation, 0, kept)
 	for i, op := range s.GetOps() {
-		if !drop[i] {
+		if keep[i] {
 			next.Ops = append(next.Ops, op)
 		}
 	}
@@ -541,31 +537,48 @@ func operationByteSize(op *SOOperation) uint64 {
 // operationPeerID extracts the author peer_id bytes from op's encoded inner
 // body without allocating or copying op_data.
 func operationPeerID(op *SOOperation) ([]byte, error) {
-	// Walk the top-level protobuf fields of inner to locate peer_id.
+	peerID, _, err := operationPosition(op)
+	return peerID, err
+}
+
+// operationPosition extracts the author peer_id bytes and the nonce from op's
+// encoded inner body without allocating or copying op_data.
+func operationPosition(op *SOOperation) ([]byte, uint64, error) {
+	// Walk the top-level protobuf fields of inner to locate peer_id and nonce.
 	data := op.GetInner()
 	var peerID []byte
+	var nonce uint64
 	for len(data) > 0 {
 		num, typ, tagLen := protowire.ConsumeTag(data)
 		if tagLen < 0 {
-			return nil, errors.Wrap(protowire.ParseError(tagLen), "parse operation inner tag")
+			return nil, 0, errors.Wrap(protowire.ParseError(tagLen), "parse operation inner tag")
 		}
 		data = data[tagLen:]
 		if num == operationPeerIDField && typ == protowire.BytesType {
 			val, valLen := protowire.ConsumeBytes(data)
 			if valLen < 0 {
-				return nil, errors.Wrap(protowire.ParseError(valLen), "parse operation peer_id")
+				return nil, 0, errors.Wrap(protowire.ParseError(valLen), "parse operation peer_id")
 			}
 			peerID = val
 			data = data[valLen:]
 			continue
 		}
+		if num == operationNonceField && typ == protowire.VarintType {
+			val, valLen := protowire.ConsumeVarint(data)
+			if valLen < 0 {
+				return nil, 0, errors.Wrap(protowire.ParseError(valLen), "parse operation nonce")
+			}
+			nonce = val
+			data = data[valLen:]
+			continue
+		}
 		valLen := protowire.ConsumeFieldValue(num, typ, data)
 		if valLen < 0 {
-			return nil, errors.Wrap(protowire.ParseError(valLen), "parse operation inner field")
+			return nil, 0, errors.Wrap(protowire.ParseError(valLen), "parse operation inner field")
 		}
 		data = data[valLen:]
 	}
-	return peerID, nil
+	return peerID, nonce, nil
 }
 
 // AddSequence verifies a sequence position and adds it. It reports false when

@@ -2,7 +2,6 @@ package sobject
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"slices"
 
@@ -450,20 +449,23 @@ func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, c
 // mergeSnapshotOps adds only operations from candidateOps not already held by s,
 // avoiding O(N log N) SHA-256 re-hashing on unchanged or delta peer snapshots.
 //
-// The byte caps admit a prefix of each author's new operations: the new
-// operations are added in author and nonce order, and an author's first
-// refusal skips the rest of its operations, so the state never holds an
-// operation without its author's earlier ones. The operations of localPeer,
-// this replica's own writes, count toward neither cap and are never refused.
-// MaxOperations stops the merge at the first operation it refuses. A refusal
-// does not fail the merge: the source keeps the refused operations, and its
-// next snapshot carries them once a checkpoint frees room
-// (PendingByteCap.tla MergeSnapshot), so a writer whose unordered operations
-// exceed the caps still has them ordered one prefix at a time. The total cap
-// can still hold back an operation that links to another author's refused
-// one until a checkpoint frees room; admitting operations parent first would
-// remove that stall. Each call reads every held and candidate operation once,
-// and parses each new one's author and nonce once.
+// The new operations are admitted parent first across authors
+// (PendingByteCap.tla Merges, parentFirst): one becomes a candidate only once
+// the state holds, or the checkpoint covers, its author's previous operation
+// and every parent it links to, and the byte caps admit candidates until they
+// refuse one. A refused or missing operation's descendants are skipped, as is
+// every later operation of a refused author, so the state never holds an
+// operation without the operations it links to, and the caps fill with
+// operations the receiver can order instead of stalling behind another
+// author's refused one. The operations of localPeer, this replica's own
+// writes, count toward neither cap and are never refused. MaxOperations stops
+// the merge at the first operation it refuses. A refusal does not fail the
+// merge: the source keeps the refused operations, and its next snapshot
+// carries them once a checkpoint frees room, so a writer whose unordered
+// operations exceed the caps still has them ordered one prefix at a time.
+// Each call reads every held and candidate operation once, parses and hashes
+// each new one once, hashes only the held operations a new one links to, and
+// orders the new ones on a heap.
 func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOperation, localPeer string) error {
 	// Fast path: identical sorted slices need no hashing or merging.
 	if len(candidateOps) == 0 || slices.EqualFunc(s.Ops, candidateOps, (*SOOperation).EqualVT) {
@@ -471,30 +473,30 @@ func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOper
 	}
 
 	// Index held operations by their signed body bytes, which uniquely
-	// determine Hash(), and count their pending bytes once.
+	// determine Hash(), and by author position, and count their pending
+	// bytes once.
 	held := make(map[string]struct{}, len(s.Ops))
+	heldAt := make(map[soAuthorSeq][]*SOOperation, len(s.Ops))
+	tally := &pendingTally{exempt: localPeer, authors: make(map[string]uint64)}
 	for _, op := range s.Ops {
+		peerID, nonce, err := operationPosition(op)
+		if err != nil {
+			return err
+		}
+		pos := soAuthorSeq{author: string(peerID), nonce: nonce}
 		held[string(op.GetInner())] = struct{}{}
-	}
-	tally, err := newPendingTally(s.Ops, localPeer)
-	if err != nil {
-		return err
+		heldAt[pos] = append(heldAt[pos], op)
+		tally.add(pos.author, operationByteSize(op))
 	}
 
-	// Collect the new operations the checkpoint does not cover in author and
-	// nonce order, refusing the snapshot when an operation body does not
-	// parse.
+	// Collect the new operations the checkpoint does not cover, refusing the
+	// snapshot when an operation body does not parse.
 	checkpoint, err := s.GetCheckpointInner()
 	if err != nil {
 		return err
 	}
 	covered := NewSOOperationSet(sharedObjectID, checkpoint)
-	type newOp struct {
-		op     *SOOperation
-		author string
-		nonce  uint64
-	}
-	var added []newOp
+	var added []admitNode
 	for _, op := range candidateOps {
 		if _, ok := held[string(op.GetInner())]; ok {
 			continue
@@ -506,22 +508,42 @@ func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOper
 		if covered.Covers(inner.GetPeerId(), inner.GetNonce()) {
 			continue
 		}
-		added = append(added, newOp{op: op, author: inner.GetPeerId(), nonce: inner.GetNonce()})
+		added = append(added, admitNode{op: op, inner: inner, hash: string(op.Hash())})
 	}
-	slices.SortStableFunc(added, func(a, b newOp) int {
-		return cmp.Or(cmp.Compare(a.author, b.author), cmp.Compare(a.nonce, b.nonce))
+
+	// Hash the held operations at the author positions the new operations
+	// link to, so a link to a held operation is found by its hash. A held
+	// operation no new one links to is never hashed.
+	heldHash := make(map[string]struct{})
+	for _, n := range added {
+		for _, link := range links(n.inner) {
+			pos := soAuthorSeq{author: link.GetPeerId(), nonce: link.GetNonce()}
+			for _, op := range heldAt[pos] {
+				heldHash[string(op.Hash())] = struct{}{}
+			}
+			delete(heldAt, pos)
+		}
+	}
+	q := newParentFirst(added, func(link *SOOperationPosition) bool {
+		if covered.Covers(link.GetPeerId(), link.GetNonce()) {
+			return true
+		}
+		_, ok := heldHash[string(link.GetOpHash())]
+		return ok
 	})
 
-	// Add each author's operations until the caps refuse one, and stop at
-	// the operation count limit.
-	var refused string
-	for _, n := range added {
-		if refused != "" && n.author == refused {
+	// Add the candidates parent first until the caps refuse each author, and
+	// stop at the operation count limit.
+	refused := make(map[string]struct{})
+	for i, more := q.next(); more; i, more = q.next() {
+		n := &added[i]
+		author := n.inner.GetPeerId()
+		if _, ok := refused[author]; ok {
 			continue
 		}
 		size := operationByteSize(n.op)
-		if err := tally.check(n.author, size); err != nil {
-			refused = n.author
+		if err := tally.check(author, size); err != nil {
+			refused[author] = struct{}{}
 			continue
 		}
 		ok, err := s.AddAcceptedOperation(sharedObjectID, n.op)
@@ -532,8 +554,9 @@ func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOper
 			return errors.Wrap(err, "peer snapshot operation")
 		}
 		if ok {
-			tally.add(n.author, size)
+			tally.add(author, size)
 		}
+		q.take(i)
 	}
 	return nil
 }

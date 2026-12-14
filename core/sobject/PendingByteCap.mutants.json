@@ -23,8 +23,8 @@
     "name": "device checks its own pending writes with the pulled state",
     "replace": [
       [
-        "/\\ seen < rHi\n         /\\ Admits(rHi, rCk)",
-        "/\\ seen < rHi\n         /\\ Admits(local, rCk)"
+        "/\\ seen < rHi \\/ eSeen < EOrdered\n         /\\ Admits(rHi, rCk)",
+        "/\\ seen < rHi \\/ eSeen < EOrdered\n         /\\ Admits(local, rCk)"
       ]
     ],
     "expect": "AllPublished"
@@ -33,8 +33,8 @@
     "name": "peer merge is all or nothing",
     "replace": [
       [
-        "/\\ rCk' = c\n                       /\\ rHi' = Merged(c)",
-        "/\\ rCk' = IF Admits(local, c) THEN c ELSE rCk\n                       /\\ rHi' = IF Admits(local, c) THEN local ELSE rHi"
+        "IN /\\ rCk' = c\n                       /\\ rECk' = ce\n                       /\\ \\E p \\in Merges(c, ce) : rHi' = p[1] /\\ rEHi' = p[2]",
+        "IN IF AdmitsAll(local, c, eMade, ce)\n                       THEN rCk' = c /\\ rECk' = ce /\\ rHi' = local /\\ rEHi' = eMade\n                       ELSE UNCHANGED <<rCk, rECk, rHi, rEHi>>"
       ]
     ],
     "expect": "AllPublished",
@@ -44,8 +44,8 @@
     "name": "peer merge takes operations over its caps",
     "replace": [
       [
-        "ok == {h \\in base..local : Admits(h, c)}",
-        "ok == {local}"
+        "          /\\ fits(p[1], p[2])\n",
+        ""
       ]
     ],
     "expect": "RemoteCap",
@@ -55,11 +55,33 @@
     "name": "peer total cap counts its own writes",
     "replace": [
       [
-        "OthersPending == 0",
-        "OthersPending == POwn"
+        "OthersPending == POther",
+        "OthersPending == POther + POwn"
       ]
     ],
     "expect": "AllPublished",
     "config": "PendingByteCap-p2p.cfg"
+  },
+  {
+    "name": "peer merge admits per author in nonce order",
+    "replace": [
+      [
+        "    IN {p \\in (base..local) \\X (eBase..eMade) :\n          /\\ \\A j \\in eBase + 1..p[2] : Link(j) <= p[1]\n          /\\ fits(p[1], p[2])\n          /\\ ~(p[1] < local /\\ fits(p[1] + 1, p[2]))\n          /\\ ~(p[2] < eMade /\\ Link(p[2] + 1) <= p[1] /\\ fits(p[1], p[2] + 1))}",
+        "        eh == CHOOSE e \\in eBase..eMade :\n                  /\\ fits(base, e)\n                  /\\ \\A g \\in eBase..eMade : fits(base, g) => g <= e\n        h == CHOOSE d \\in base..local :\n                 /\\ fits(d, eh)\n                 /\\ \\A g \\in base..local : fits(g, eh) => g <= d\n    IN {<<h, eh>>}"
+      ]
+    ],
+    "expect": "ParentFirst",
+    "config": "PendingByteCap-cross.cfg"
+  },
+  {
+    "name": "peer merge takes an operation whose linked operation it refused",
+    "replace": [
+      [
+        "          /\\ \\A j \\in eBase + 1..p[2] : Link(j) <= p[1]\n",
+        ""
+      ]
+    ],
+    "expect": "ParentFirst",
+    "config": "PendingByteCap-cross.cfg"
   }
 ]
