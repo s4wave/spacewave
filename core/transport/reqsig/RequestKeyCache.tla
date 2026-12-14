@@ -6,7 +6,11 @@ EXTENDS Naturals
    in-memory cache, or not at all. A header key verifies its own request and is
    never cached. The cache fills only from a signed upload, after the bundle
    hashes to the peer ID and the upload's signature verifies under it, so only
-   the rate-limited upload route can evict an entry. A new client
+   the rate-limited upload route can evict an entry. The server admits an
+   upload only from an id registered as a Session, so a peer with no Session,
+   however many keys it holds, never enters the cache; it is refused with
+   401 unknown_session, which ends the client's request with that refusal so
+   its Session registers again. A new client
    sends no key headers; on 401 peer_key_required it uploads its bundle through
    a signed request, signs again and retries once. An Ed25519 peer ID embeds
    its key and never touches the cache. Entries can vanish at any time by
@@ -24,22 +28,27 @@ None == "none"
 \* phase, sends, uploads: the honest client's request and its attempts.
 \* evicted: an entry vanished after the client's upload.
 \* filled: the ids an accepted upload ever cached.
-VARIABLES cache, accepted, phase, sends, uploads, evicted, filled
-vars == <<cache, accepted, phase, sends, uploads, evicted, filled>>
+\* registered: the hash ids with a Session record. The attacker's own id
+\* "ia" is never registered; the honest client's Session is registered and
+\* deleted at any time.
+VARIABLES cache, accepted, phase, sends, uploads, evicted, filled, registered
+vars == <<cache, accepted, phase, sends, uploads, evicted, filled, registered>>
 
 TypeOK ==
   /\ cache \in [Ids -> Keys \cup {None}]
   /\ accepted \subseteq (Ids \X Keys)
-  /\ phase \in {"idle", "needkey", "uploaded", "done", "failed"}
+  /\ phase \in {"idle", "needkey", "uploaded", "done", "failed", "refused"}
   /\ sends \in 0..3 /\ uploads \in 0..3
   /\ evicted \in BOOLEAN
   /\ filled \subseteq Ids
+  /\ registered \subseteq {"ic"}
 
 Init ==
   /\ cache = [i \in Ids |-> None]
   /\ accepted = {}
   /\ phase = "idle" /\ sends = 0 /\ uploads = 0 /\ evicted = FALSE
   /\ filled = {}
+  /\ registered \in SUBSET {"ic"}
 
 \* Resolve the key of a request from id signed by sk carrying header key hk,
 \* or None for a header-less request. Returns the verifying key or None.
@@ -59,15 +68,19 @@ Serve(id, sk, hk) ==
      THEN /\ accepted' = accepted \cup {<<id, sk>>}
           /\ cache' = CacheAfter(id, hk)
      ELSE UNCHANGED <<accepted, cache>>
-  /\ UNCHANGED filled
+  /\ UNCHANGED <<filled, registered>>
 
 \* Accept an upload of a bundle of key bk for id, signed by sk: the bundle must
-\* hash to id and verify the upload's own signature.
+\* hash to id and verify the upload's own signature, and id must be
+\* registered.
+Admitted(id) == id \in registered
+
 Upload(id, sk, bk) ==
-  IF id \in HashIds /\ Owner[id] = bk /\ sk = bk
-  THEN /\ cache' = [cache EXCEPT ![id] = bk]
-       /\ filled' = filled \cup {id}
-  ELSE UNCHANGED <<cache, filled>>
+  /\ IF id \in HashIds /\ Owner[id] = bk /\ sk = bk /\ Admitted(id)
+     THEN /\ cache' = [cache EXCEPT ![id] = bk]
+          /\ filled' = filled \cup {id}
+     ELSE UNCHANGED <<cache, filled>>
+  /\ UNCHANGED registered
 
 \* The honest client sends without key headers.
 ClientSend ==
@@ -77,12 +90,13 @@ ClientSend ==
   /\ phase' = IF cache["ic"] = "kc" THEN "done" ELSE "needkey"
   /\ UNCHANGED <<uploads, evicted>>
 
-\* On peer_key_required the client uploads its bundle.
+\* On peer_key_required the client uploads its bundle. An unregistered
+\* client's upload is refused, and the refusal ends its request.
 ClientUpload ==
   /\ phase = "needkey"
   /\ uploads' = uploads + 1
   /\ Upload("ic", "kc", "kc")
-  /\ phase' = "uploaded"
+  /\ phase' = IF Admitted("ic") THEN "uploaded" ELSE "refused"
   /\ evicted' = FALSE
   /\ UNCHANGED <<accepted, sends>>
 
@@ -121,18 +135,30 @@ Evict ==
        /\ cache[id] # None
        /\ cache' = [cache EXCEPT ![id] = None]
        /\ evicted' = (evicted \/ (id = "ic" /\ phase = "uploaded"))
-  /\ UNCHANGED <<accepted, phase, sends, uploads, filled>>
+  /\ UNCHANGED <<accepted, phase, sends, uploads, filled, registered>>
 
 Restart ==
   /\ cache' = [i \in Ids |-> None]
   /\ evicted' = (evicted \/ phase = "uploaded")
-  /\ UNCHANGED <<accepted, phase, sends, uploads, filled>>
+  /\ UNCHANGED <<accepted, phase, sends, uploads, filled, registered>>
+
+\* The honest client's Session is registered, or deleted. A deleted Session's
+\* cached key stays until evicted; the server's Session check refuses its
+\* requests.
+Register ==
+  /\ registered' = {"ic"}
+  /\ UNCHANGED <<cache, accepted, phase, sends, uploads, evicted, filled>>
+
+Deregister ==
+  /\ registered' = {}
+  /\ UNCHANGED <<cache, accepted, phase, sends, uploads, evicted, filled>>
 
 Next ==
   \/ ClientSend \/ ClientUpload \/ ClientRetry
   \/ OldClientSend \/ IdentitySend
   \/ AttackSend \/ AttackUpload
   \/ Evict \/ Restart
+  \/ Register \/ Deregister
 
 Spec == Init /\ [][Next]_vars
 
@@ -147,11 +173,15 @@ IdentityNeverCached == cache["ie"] = None
 
 \* A request costs at most two sends and one upload. Out of scope: the
 \* client's resends after 429 rate limits, which client.go bounds
-\* separately, and a refused upload, which ends the request with its error.
+\* separately, and concurrent requests sharing one upload, which upload.go
+\* bounds at three sends each.
 Bounded == sends <= 2 /\ uploads <= 1
 
 \* Only an accepted upload puts a key in the cache.
 OnlyUploadsFill == \A i \in Ids : cache[i] # None => i \in filled
+
+\* A peer that was never registered never enters the cache.
+UnregisteredNeverCached == cache["ia"] = None
 
 \* A request fails only when its key vanished between upload and retry.
 FailOnlyAfterEviction == phase = "failed" => evicted

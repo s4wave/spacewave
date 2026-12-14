@@ -11,6 +11,7 @@ import (
 
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/transport/reqsig"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
@@ -90,6 +91,9 @@ func (s *keyCacheServer) serveUpload(w http.ResponseWriter, r *http.Request, bod
 	switch status {
 	case http.StatusTooManyRequests:
 		writeTestError(w, status, &api.ErrorResponse{Code: "rate_limited", Retryable: true, RetryAfterSeconds: 1})
+		return
+	case http.StatusUnauthorized:
+		writeTestError(w, status, &api.ErrorResponse{Code: "unknown_session", Message: "Session not found"})
 		return
 	case 0:
 	default:
@@ -268,5 +272,38 @@ func TestDoSignedHTTPRequestKeyUploadFailures(t *testing.T) {
 	}
 	if sends, _, uploaded := srv.counts(); sends != 2 || uploaded != 1 {
 		t.Fatalf("second miss: sends, uploads = %d, %d; want 2, 1", sends, uploaded)
+	}
+}
+
+// TestDoSignedHTTPRequestReturnsUnauthorizedUpload checks that an upload the
+// server refuses with 401, as the Cloud refuses a peer that is not a
+// registered Session, reaches the caller as that 401 response, so the
+// caller's credential repair runs as it would for its own request, and that
+// the request is not sent again.
+func TestDoSignedHTTPRequestReturnsUnauthorizedUpload(t *testing.T) {
+	const env = "test-signaling"
+	priv, pid := newTestBundleKey(t)
+	srv := &keyCacheServer{t: t, env: env, cache: reqsig.NewKeyCache(0), uploadStatus: http.StatusUnauthorized}
+	server := httptest.NewServer(srv)
+	defer server.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/api/pair", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := DoSignedHTTPRequest(http.DefaultClient, nil, server.URL+reqsig.PeerKeyBundlePath, req, nil, priv, pid, env)
+	if err != nil {
+		t.Fatalf("unregistered upload: err = %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ce := clouderror.ParseResponse(resp, body)
+	if resp.StatusCode != http.StatusUnauthorized || !clouderror.IsUnauth(ce) || ce.Code != "unknown_session" {
+		t.Fatalf("unregistered upload: status %d, %v", resp.StatusCode, ce)
+	}
+	if sends, _, uploaded := srv.counts(); sends != 1 || uploaded != 1 {
+		t.Fatalf("unregistered: sends, uploads = %d, %d; want 1, 1", sends, uploaded)
 	}
 }

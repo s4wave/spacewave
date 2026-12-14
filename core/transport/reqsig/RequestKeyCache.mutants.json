@@ -3,8 +3,8 @@
     "name": "an upload skips the bundle hash check",
     "replace": [
       [
-        "  IF id \\in HashIds /\\ Owner[id] = bk /\\ sk = bk\n",
-        "  IF id \\in HashIds /\\ sk = bk\n"
+        "  /\\ IF id \\in HashIds /\\ Owner[id] = bk /\\ sk = bk /\\ Admitted(id)\n",
+        "  /\\ IF id \\in HashIds /\\ sk = bk /\\ Admitted(id)\n"
       ]
     ],
     "expect": "CacheSound",
@@ -48,7 +48,7 @@
     "replace": [
       [
         "  /\\ Upload(\"ic\", \"kc\", \"kc\")\n",
-        "  /\\ UNCHANGED <<cache, filled>>\n"
+        "  /\\ UNCHANGED <<cache, filled, registered>>\n"
       ]
     ],
     "expect": "FailOnlyAfterEviction",
@@ -63,6 +63,17 @@
       ]
     ],
     "expect": "OnlyUploadsFill",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "an upload is admitted without a Session",
+    "replace": [
+      [
+        "Admitted(id) == id \\in registered\n",
+        "Admitted(id) == TRUE\n"
+      ]
+    ],
+    "expect": "UnregisteredNeverCached",
     "config": "RequestKeyCache.cfg"
   }
 ]
