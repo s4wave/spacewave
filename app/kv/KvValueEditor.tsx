@@ -11,6 +11,9 @@ interface KvValueEditorProps {
   onDraftChange: (draft: string) => void
   mode: KvDisplayMode
   onModeChange: (mode: KvDisplayMode) => void
+  // unavailableModes maps each display mode that cannot show the draft to
+  // the reason.
+  unavailableModes?: Partial<Record<KvDisplayMode, string>>
   parseError: string | null
   disabled?: boolean
   rows?: number
@@ -18,19 +21,22 @@ interface KvValueEditorProps {
 }
 
 // KvValueEditor renders a labeled value textarea with a display-mode toggle and
-// inline parse error, shared by the create and update flows.
+// inline parse error, shared by the create and update flows. The label row
+// wraps the toggle under the label when a narrow pane cannot fit both.
 export function KvValueEditor({
   label,
   draft,
   onDraftChange,
   mode,
   onModeChange,
+  unavailableModes,
   parseError,
   disabled,
   rows = 6,
   ariaLabel,
 }: KvValueEditorProps) {
   const textareaId = useId()
+  const errorId = useId()
   const updateDraft = useCallback(
     (event: React.ChangeEvent<HTMLTextAreaElement>) => {
       onDraftChange(event.target.value)
@@ -39,15 +45,20 @@ export function KvValueEditor({
   )
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <label
           htmlFor={textareaId}
           className="text-foreground text-xs font-medium select-none"
         >
           {label}
         </label>
-        <KvDisplayModeToggle mode={mode} onModeChange={onModeChange} />
+        <KvDisplayModeToggle
+          label={`Show ${label.toLowerCase()} as`}
+          mode={mode}
+          onModeChange={onModeChange}
+          unavailable={unavailableModes}
+        />
       </div>
       <textarea
         id={textareaId}
@@ -57,16 +68,19 @@ export function KvValueEditor({
         rows={rows}
         aria-label={ariaLabel}
         aria-invalid={parseError ? true : undefined}
+        aria-describedby={parseError ? errorId : undefined}
         spellCheck={false}
         className={cn(
-          'border-foreground/10 bg-background/20 text-foreground w-full rounded-md border px-2.5 py-1.5 font-mono text-xs',
+          'border-foreground/10 bg-background/20 text-foreground block w-full min-w-0 rounded-md border px-2.5 py-1.5 font-mono text-xs',
           'placeholder:text-foreground-alt/40 focus-visible:border-brand/50 focus-visible:ring-brand/15 focus-visible:ring-3 focus-visible:outline-none',
           'disabled:cursor-not-allowed disabled:opacity-50',
           parseError && 'border-destructive/60',
         )}
       />
       {parseError ? (
-        <p className="text-destructive text-xs">{parseError}</p>
+        <p id={errorId} className="text-destructive text-xs break-words">
+          {parseError}
+        </p>
       ) : null}
     </div>
   )

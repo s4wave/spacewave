@@ -20,13 +20,12 @@ import { KvKeyDetail } from './KvKeyDetail.js'
 import { KvKeyList } from './KvKeyList.js'
 import { KvKeyListToolbar } from './KvKeyListToolbar.js'
 import { bytesToText } from './kv-encoding.js'
-import type { KvKeyRow } from './kv-viewer.js'
+import type { KvKeyRow, KvWrite, KvWriteError } from './kv-viewer.js'
 import { KeyValueStoreTypeID } from '@go/github.com/s4wave/spacewave/db/kvtx/block/kvtx_typeid.pb.js'
 
 // MutationError is a failed write and its key, with a null key for a create.
-interface MutationError {
+interface MutationError extends KvWriteError {
   key: string | null
-  message: string
 }
 
 // PaneEvent moves the right pane: create opens the create form. select is a
@@ -161,8 +160,8 @@ export function KvStoreViewer({
   // Show the write error for the selected key, or for the create form when
   // no key is selected.
   const errorKey = selectedRow?.label ?? null
-  const shownError =
-    mutationError?.key === errorKey ? mutationError.message : null
+  const shownError: KvWriteError | null =
+    mutationError?.key === errorKey ? mutationError : null
 
   // handleStartCreate clears the selection and opens the create form.
   const handleStartCreate = useCallback(() => {
@@ -178,6 +177,7 @@ export function KvStoreViewer({
   // finalize selection only on success.
   const runMutation = useCallback(
     async (
+      write: KvWrite,
       key: string | null,
       mutate: (kv: KvStore) => Promise<void>,
     ): Promise<boolean> => {
@@ -191,7 +191,7 @@ export function KvStoreViewer({
         ok = true
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
-        setMutationError({ key, message })
+        setMutationError({ write, key, message })
       }
       keysResource.retry()
       return ok
@@ -202,7 +202,7 @@ export function KvStoreViewer({
   // handleCreate writes a new key and selects it to close the form.
   const handleCreate = useCallback(
     async (key: Uint8Array, value: Uint8Array) => {
-      const ok = await runMutation(null, (kv) =>
+      const ok = await runMutation('create', null, (kv) =>
         kv.withTransaction(true, async (tx) => {
           await tx.set(key, value)
         }),
@@ -218,7 +218,7 @@ export function KvStoreViewer({
     async (value: Uint8Array) => {
       const row = selectedRow
       if (!row) return
-      await runMutation(row.label, (kv) =>
+      await runMutation('save', row.label, (kv) =>
         kv.withTransaction(true, async (tx) => {
           await tx.set(row.key, value)
         }),
@@ -232,7 +232,7 @@ export function KvStoreViewer({
   const handleDelete = useCallback(async () => {
     const row = selectedRow
     if (!row) return
-    const ok = await runMutation(row.label, (kv) =>
+    const ok = await runMutation('delete', row.label, (kv) =>
       kv.withTransaction(true, async (tx) => {
         await tx.delete(row.key)
       }),
@@ -260,31 +260,31 @@ export function KvStoreViewer({
         }
       />
 
-      <div className="flex min-h-0 flex-1">
-        <div className="border-foreground/8 flex w-1/3 min-w-48 flex-col border-r">
+      <div className="@pane-xl:flex-row flex min-h-0 flex-1 flex-col">
+        <div className="border-foreground/8 @pane-xl:h-auto @pane-xl:w-1/3 @pane-xl:min-w-48 @pane-xl:border-r @pane-xl:border-b-0 flex h-2/5 min-h-32 shrink-0 flex-col border-b">
           <KvKeyListToolbar prefix={prefix} onPrefixChange={setPrefix} />
           {keysResource.error ? (
             <div className="min-h-0 flex-1">
               <ViewerStatus
                 state="failed"
-                message={`Could not read the keys: ${keysResource.error.message}`}
+                message={`Couldn't load the keys in this store: ${keysResource.error.message}`}
                 retry={keysResource.retry}
               />
             </div>
           ) : keysResource.loading && rows.length === 0 ? (
             <div className="min-h-0 flex-1">
-              <ViewerStatus state="waiting" what="the keys" rows={4} />
+              <ViewerStatus
+                state="waiting"
+                what="the keys in this store"
+                rows={4}
+              />
             </div>
           ) : (
-            <KvKeyList
-              rows={visibleRows}
-              state={tableState}
-              filtered={prefix.length > 0}
-            />
+            <KvKeyList rows={visibleRows} state={tableState} prefix={prefix} />
           )}
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-1">
           {selectedRow ? (
             <KvKeyDetail
               handle={handle}
@@ -294,16 +294,14 @@ export function KvStoreViewer({
               mutationError={shownError}
             />
           ) : creating ? (
-            <div className="viewer-inset overflow-auto">
-              <KvCreateKeyForm
-                onCreate={handleCreate}
-                onCancel={() => paneEvent({ type: 'close' })}
-                mutationError={shownError}
-              />
-            </div>
+            <KvCreateKeyForm
+              onCreate={handleCreate}
+              onCancel={() => paneEvent({ type: 'close' })}
+              mutationError={shownError}
+            />
           ) : (
-            <div className="text-foreground-alt/40 flex h-full items-center justify-center text-xs">
-              Select a key to view its value.
+            <div className="text-foreground-alt/40 viewer-inset flex h-full items-center justify-center text-center text-xs">
+              Select a key to see its value.
             </div>
           )}
         </div>

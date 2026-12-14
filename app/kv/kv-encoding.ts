@@ -44,12 +44,32 @@ export function renderValue(bytes: Uint8Array, mode: KvDisplayMode): string {
   return bytesToText(bytes)
 }
 
+// canRender is whether bytes can be shown in mode. Every value shows as text
+// or hex; only valid UTF-8 JSON shows as JSON.
+export function canRender(bytes: Uint8Array, mode: KvDisplayMode): boolean {
+  if (mode !== 'json') return true
+  try {
+    bytesToJson(bytes)
+    return true
+  } catch {
+    return false
+  }
+}
+
 // parseValue encodes a display string back into bytes for the given mode. It
-// throws when the input is not valid for that mode (bad hex or malformed JSON).
+// throws when the input is not valid for that mode (bad hex or malformed JSON),
+// with a plain lead-in before the JSON parser's own words.
 export function parseValue(input: string, mode: KvDisplayMode): Uint8Array {
   if (mode === 'hex') return hexToBytes(input)
   if (mode === 'json') {
-    return textEncoder.encode(JSON.stringify(JSON.parse(input)))
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(input)
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err)
+      throw new Error(`This isn't valid JSON: ${detail}`, { cause: err })
+    }
+    return textEncoder.encode(JSON.stringify(parsed))
   }
   return textEncoder.encode(input)
 }
@@ -57,16 +77,15 @@ export function parseValue(input: string, mode: KvDisplayMode): Uint8Array {
 // hexToBytes parses a hex string allowing spaces and an optional 0x prefix.
 export function hexToBytes(input: string): Uint8Array {
   const cleaned = input.replace(/0x/gi, '').replace(/\s+/g, '')
+  if (!/^[0-9a-f]*$/i.test(cleaned)) {
+    throw new Error('Hex can only use the digits 0-9 and a-f.')
+  }
   if (cleaned.length % 2 !== 0) {
-    throw new Error('hex input must have an even number of digits')
+    throw new Error('Hex needs an even number of digits.')
   }
   const bytes = new Uint8Array(cleaned.length / 2)
   for (let i = 0; i < bytes.length; i++) {
-    const byte = Number.parseInt(cleaned.slice(i * 2, i * 2 + 2), 16)
-    if (Number.isNaN(byte)) {
-      throw new Error('hex input contains a non-hex digit')
-    }
-    bytes[i] = byte
+    bytes[i] = Number.parseInt(cleaned.slice(i * 2, i * 2 + 2), 16)
   }
   return bytes
 }

@@ -31,13 +31,14 @@ interface KvKeyListProps {
   rows: ListItem<KvKeyRow>[]
   // state is the key list's selection, focus and sort.
   state: ListStateHandle
-  // filtered is true while a prefix filters the keys.
-  filtered: boolean
+  // prefix is the filter the rows start with, empty when none is set.
+  prefix: string
 }
 
 // KvKeyList is the store's keys as a Table: each key with its value's size,
 // sorted by either column.
-export function KvKeyList({ rows, state, filtered }: KvKeyListProps) {
+export function KvKeyList({ rows, state, prefix }: KvKeyListProps) {
+  const filtered = prefix.length > 0
   return (
     <Table
       rows={rows}
@@ -52,8 +53,8 @@ export function KvKeyList({ rows, state, filtered }: KvKeyListProps) {
           title={filtered ? 'No matching keys' : 'No keys yet'}
           description={
             filtered
-              ? 'No keys match this prefix.'
-              : 'Add a key to populate this store.'
+              ? `No keys start with “${prefix}”.`
+              : 'Press New Key to add the first one.'
           }
         />
       }

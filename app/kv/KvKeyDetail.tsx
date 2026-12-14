@@ -5,31 +5,40 @@ import {
   useResource,
   type Resource,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { Button } from '@s4wave/web/ui/button.js'
-import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 
 import type { KvStore } from '@s4wave/sdk/kv/kv.js'
 
 import { KvValueEditor } from './KvValueEditor.js'
 import {
+  KV_DISPLAY_MODES,
+  KV_DISPLAY_MODE_LABELS,
+  canRender,
   detectMode,
   parseValue,
   renderValue,
   type KvDisplayMode,
 } from './kv-encoding.js'
-import type { KvKeyRow } from './kv-viewer.js'
+import {
+  kvWriteErrorText,
+  type KvKeyRow,
+  type KvWriteError,
+} from './kv-viewer.js'
 
 interface KvKeyDetailProps {
   handle: Resource<KvStore>
   row: KvKeyRow
   onSave: (value: Uint8Array) => Promise<void>
   onDelete: () => Promise<void>
-  mutationError: string | null
+  mutationError: KvWriteError | null
 }
 
 // KvKeyDetail shows the selected key's value with a display-mode toggle, an
-// update flow with dirty tracking and save/discard, and a delete confirm.
+// update flow with dirty tracking and save/discard, and a delete confirm. The
+// header shows the whole key, wrapping a long one, and a failed read or write
+// shows as a notice under it.
 export function KvKeyDetail({
   handle,
   row,
@@ -47,28 +56,47 @@ export function KvKeyDetail({
   )
 
   const loadedValue = valueResource.value?.data ?? null
+  const readError = valueResource.error
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-foreground/8 viewer-inset-x flex shrink-0 items-center gap-2 border-b py-2">
-        <span className="text-foreground min-w-0 flex-1 truncate font-mono text-xs">
+      <div className="border-foreground/8 viewer-inset-x flex shrink-0 items-baseline gap-2 border-b py-2">
+        <span
+          title={row.label}
+          className="text-foreground line-clamp-3 min-w-0 flex-1 font-mono text-xs break-all"
+        >
           {row.label}
         </span>
-        <span className="text-foreground-alt/50 shrink-0 text-xs tabular-nums">
+        <span className="text-foreground-alt/50 shrink-0 text-xs whitespace-nowrap tabular-nums">
           {row.byteLength} B
         </span>
       </div>
-      <div className="viewer-inset flex-1 overflow-auto">
+      {readError ? (
+        <ViewerNotice
+          testId="kv-read-error"
+          role="alert"
+          tone="alert"
+          actions={
+            <Button
+              variant="ghost"
+              size="toolbarText"
+              onClick={valueResource.retry}
+            >
+              Retry
+            </Button>
+          }
+        >
+          {`Couldn't load this key's value: ${readError.message}`}
+        </ViewerNotice>
+      ) : null}
+      {mutationError ? (
+        <ViewerNotice testId="kv-write-error" role="alert" tone="alert">
+          {kvWriteErrorText(mutationError)}
+        </ViewerNotice>
+      ) : null}
+      <div className="viewer-inset min-h-0 flex-1 overflow-auto">
         {valueResource.loading && !loadedValue ? (
           <LoadingInline label="Loading value" tone="muted" />
-        ) : null}
-        {valueResource.error ? (
-          <ErrorState
-            variant="inline"
-            title="Value unavailable"
-            message={String(valueResource.error)}
-            onRetry={valueResource.retry}
-          />
         ) : null}
         {loadedValue ? (
           <KvKeyEditorPane
@@ -76,7 +104,6 @@ export function KvKeyDetail({
             loadedValue={loadedValue}
             onSave={onSave}
             onDelete={onDelete}
-            mutationError={mutationError}
           />
         ) : null}
       </div>
@@ -88,14 +115,14 @@ interface KvKeyEditorPaneProps {
   loadedValue: Uint8Array
   onSave: (value: Uint8Array) => Promise<void>
   onDelete: () => Promise<void>
-  mutationError: string | null
 }
 
+// KvKeyEditorPane edits one loaded value. Its presses wrap to a second row in
+// a narrow pane, with Delete and its confirm kept together at the right.
 function KvKeyEditorPane({
   loadedValue,
   onSave,
   onDelete,
-  mutationError,
 }: KvKeyEditorPaneProps) {
   const [mode, setMode] = useState<KvDisplayMode>(() => detectMode(loadedValue))
   const savedDraft = useMemo(
@@ -104,7 +131,7 @@ function KvKeyEditorPane({
   )
   const [prevSavedDraft, setPrevSavedDraft] = useState(savedDraft)
   const [draft, setDraft] = useState(savedDraft)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'save' | 'delete' | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   // Re-render the saved value when the display mode or saved value changes.
@@ -112,6 +139,18 @@ function KvKeyEditorPane({
     setPrevSavedDraft(savedDraft)
     setDraft(savedDraft)
   }
+
+  // unavailableModes are the modes the saved value cannot show in, so the
+  // toggle never asks renderValue for a view it would throw on.
+  const unavailableModes = useMemo(() => {
+    const out: Partial<Record<KvDisplayMode, string>> = {}
+    for (const option of KV_DISPLAY_MODES) {
+      if (!canRender(loadedValue, option)) {
+        out[option] = `This value isn't valid ${KV_DISPLAY_MODE_LABELS[option]}`
+      }
+    }
+    return out
+  }, [loadedValue])
 
   const dirty = draft !== savedDraft
 
@@ -132,11 +171,11 @@ function KvKeyEditorPane({
     } catch {
       return
     }
-    setBusy(true)
+    setBusy('save')
     try {
       await onSave(value)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }, [draft, mode, onSave])
 
@@ -145,11 +184,11 @@ function KvKeyEditorPane({
   }, [savedDraft])
 
   const handleConfirmDelete = useCallback(async () => {
-    setBusy(true)
+    setBusy('delete')
     try {
       await onDelete()
     } finally {
-      setBusy(false)
+      setBusy(null)
       setConfirmingDelete(false)
     }
   }, [onDelete])
@@ -163,52 +202,48 @@ function KvKeyEditorPane({
         onDraftChange={setDraft}
         mode={mode}
         onModeChange={setMode}
+        unavailableModes={unavailableModes}
         parseError={parseError}
-        disabled={busy}
+        disabled={busy !== null}
         rows={10}
       />
-      {mutationError ? (
-        <ErrorState
-          variant="inline"
-          message={`Save failed: ${mutationError}`}
-        />
-      ) : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
           onClick={() => void handleSave()}
-          disabled={!dirty || busy || parseError != null}
+          disabled={!dirty || busy !== null || parseError != null}
           size="toolbar"
         >
           <LuSave className="size-3.5" />
-          Save
+          {busy === 'save' ? 'Saving…' : 'Save'}
         </Button>
         <Button
           variant="ghost"
           onClick={handleDiscard}
-          disabled={!dirty || busy}
+          disabled={!dirty || busy !== null}
           size="toolbar"
         >
           <LuUndo2 className="size-3.5" />
           Discard
         </Button>
-        <div className="flex-1" />
         {confirmingDelete ? (
-          <div className="flex items-center gap-2">
-            <span className="text-destructive/80 text-xs">Delete key?</span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <span className="text-destructive/80 text-xs">
+              Delete this key?
+            </span>
             <Button
               variant="destructive"
               onClick={() => void handleConfirmDelete()}
-              disabled={busy}
+              disabled={busy !== null}
               size="toolbar"
             >
               <LuTrash2 className="size-3.5" />
-              Confirm
+              {busy === 'delete' ? 'Deleting…' : 'Delete key'}
             </Button>
             <Button
               variant="ghost"
               onClick={() => setConfirmingDelete(false)}
-              disabled={busy}
+              disabled={busy !== null}
               size="toolbarText"
             >
               Cancel
@@ -217,9 +252,10 @@ function KvKeyEditorPane({
         ) : (
           <Button
             onClick={() => setConfirmingDelete(true)}
-            disabled={busy}
+            disabled={busy !== null}
             variant="dangerGhost"
             size="toolbar"
+            className="ml-auto"
           >
             <LuTrash2 className="size-3.5" />
             Delete

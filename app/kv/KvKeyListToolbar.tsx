@@ -8,7 +8,7 @@ interface KvKeyListToolbarProps {
 }
 
 // KvKeyListToolbar renders the prefix filter for the key list. The filter
-// narrows the watched list as the person types.
+// narrows the watched list as the person types, and shrinks with the pane.
 export function KvKeyListToolbar({
   prefix,
   onPrefixChange,
@@ -25,10 +25,10 @@ export function KvKeyListToolbar({
       <Input
         value={prefix}
         onChange={handlePrefixChange}
-        placeholder="Filter by key prefix"
-        aria-label="Filter by key prefix"
+        placeholder="Keys starting with…"
+        aria-label="Show keys starting with"
         variant="toolbar"
-        className="flex-1"
+        className="min-w-0 flex-1"
       />
     </div>
   )
