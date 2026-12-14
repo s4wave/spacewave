@@ -1,11 +1,13 @@
 import type { ClientResourceRef } from '@aptre/bldr-sdk/resource/client.js'
 import { Resource } from '@aptre/bldr-sdk/resource/resource.js'
+import type { ChatMessageContent } from './content/content.pb.js'
 import { ChatResourceServiceClient } from './rpc/rpc_srpc.pb.js'
 import type {
   ChatMessageInfo,
   GetChannelInfoResponse,
   ListMessagesResponse,
   SendMessageResponse,
+  UpdateReadPositionResponse,
   WatchChannelInfoResponse,
   WatchMessagesResponse,
   WatchReadPositionsResponse,
@@ -23,6 +25,23 @@ export interface IChatHandle {
     replyToKey?: string,
     abortSignal?: AbortSignal,
   ): Promise<SendMessageResponse>
+
+  // sendContent sends typed content, such as a Matrix event carrying
+  // m.mentions or a thread relation, which a text message cannot hold.
+  sendContent(
+    content: ChatMessageContent,
+    abortSignal?: AbortSignal,
+  ): Promise<SendMessageResponse>
+
+  // updateReadPosition advances the authenticated person's read position to
+  // nextIndex, the first unread history index. A threadRootKey limits the
+  // advance to that thread; without one it covers the whole channel. The
+  // server keeps the furthest position, so an older index changes nothing.
+  updateReadPosition(
+    nextIndex: bigint,
+    threadRootKey?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateReadPositionResponse>
 
   // watchChannelInfo streams channel metadata, then again after each change.
   watchChannelInfo(
@@ -88,6 +107,29 @@ export class ChatHandle extends Resource implements IChatHandle {
   ): Promise<SendMessageResponse> {
     return await this.service.SendMessage(
       { text, replyToKey: replyToKey ?? '' },
+      abortSignal,
+    )
+  }
+
+  // sendContent sends typed content, such as a Matrix event carrying
+  // m.mentions or a thread relation, which a text message cannot hold.
+  public async sendContent(
+    content: ChatMessageContent,
+    abortSignal?: AbortSignal,
+  ): Promise<SendMessageResponse> {
+    return await this.service.SendMessage({ content }, abortSignal)
+  }
+
+  // updateReadPosition advances the authenticated person's read position to
+  // nextIndex, the first unread history index. A threadRootKey limits the
+  // advance to that thread; without one it covers the whole channel.
+  public async updateReadPosition(
+    nextIndex: bigint,
+    threadRootKey?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateReadPositionResponse> {
+    return await this.service.UpdateReadPosition(
+      { nextIndex, threadRootKey },
       abortSignal,
     )
   }

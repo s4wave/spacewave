@@ -1,4 +1,5 @@
 import type { ChatMessageContent } from '@s4wave/sdk/chat/content/content.pb.js'
+import { readTextEventBody } from '@s4wave/sdk/chat/text-event.js'
 
 // errorText returns an error's own words, or a plain fallback when it has
 // none.
@@ -48,15 +49,25 @@ export interface ChatBody {
 }
 
 // messageBody says what a message holds: its text, or that it was removed,
-// is encrypted or records a change to the channel.
+// is encrypted or records a change to the channel. A Matrix m.room.message
+// reads as its body, since the channel's own text for an event only says it
+// has no text form.
 export function messageBody(message: ChatBodyFields): ChatBody {
+  // A removed message keeps no body to show.
   if (message.redactedByKey) {
     return { text: 'This message was removed.', muted: true }
   }
+
+  // Show the sender's words from a text event, text content or the text the
+  // channel reported.
   const content = message.content?.content
   const text =
-    message.text || (content?.case === 'text' ? content.value : undefined)
+    readTextEventBody(message.content) ||
+    message.text ||
+    (content?.case === 'text' ? content.value : undefined)
   if (text) return { text, muted: false }
+
+  // Say why a message without words has none.
   switch (content?.case) {
     case 'ciphertext':
       return { text: "Encrypted message you can't read here.", muted: true }

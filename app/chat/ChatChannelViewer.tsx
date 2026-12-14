@@ -1,5 +1,5 @@
 import { LuHash } from 'react-icons/lu'
-import { useCallback } from 'react'
+import { useCallback, useMemo, useReducer } from 'react'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
@@ -12,11 +12,24 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
 
 import { ChatHandle } from '@s4wave/sdk/chat/chat.js'
-import type { ChatMessageInfo } from '@s4wave/sdk/chat/rpc/rpc.pb.js'
 import { ChatChannelTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
+import { cn } from '@s4wave/web/style/utils.js'
+
+import {
+  listMentionPeople,
+  splitTimelines,
+  type ChannelTimelines,
+} from './channel-timelines.js'
+import {
+  initialChannelViewState,
+  reduceChannelView,
+} from './channel-view-state.js'
 import { channelTitle, chatFailure } from './chat-copy.js'
 import { MessageInput } from './MessageInput.js'
 import { MessageList } from './MessageList.js'
+import { ThreadPanel } from './ThreadPanel.js'
+import { useChannelReadPositions } from './useChannelReadPositions.js'
+import { useChannelSend } from './useChannelSend.js'
 
 // ChatChannelViewer displays live channel history and its composer.
 export function ChatChannelViewer({
@@ -33,8 +46,9 @@ export function ChatChannelViewer({
   )
 }
 
-// ChatChannelContent reads one channel's name, topic and history and sends
-// from its composer.
+// ChatChannelContent reads one channel's name, topic, history and read
+// positions, sends from its composers, opens threads, and advances the
+// reader's read position over what the reader saw.
 function ChatChannelContent({
   objectKey,
   worldState,
@@ -58,16 +72,66 @@ function ChatChannelContent({
     (chat: ChatHandle, signal: AbortSignal) => chat.watchChannelInfo(signal),
     [],
   )
+  const receiptsResource = useStreamingResource(
+    handle,
+    (chat: ChatHandle, signal: AbortSignal) => chat.watchReadPositions(signal),
+    [],
+  )
   useObjectName(infoResource.value?.name)
-  const messages = messagesResource.value ?? []
+  const messages = useMemo(
+    () => messagesResource.value ?? [],
+    [messagesResource.value],
+  )
 
-  const handleSend = useCallback(
-    async (text: string) => {
-      const chat = handle.value
-      if (!chat) throw new Error("This channel isn't open yet")
-      await chat.sendMessage(text)
-    },
-    [handle.value],
+  // Split the history into the main timeline and its threads, and offer the
+  // people who wrote here as mentions.
+  const timelines = useMemo(() => splitTimelines(messages), [messages])
+  const selfPersonId = receiptsResource.value?.personId ?? ''
+  const people = useMemo(
+    () => listMentionPeople(messages, selfPersonId),
+    [messages, selfPersonId],
+  )
+
+  // Track the open thread, and advance the reader's read positions over
+  // what the reader saw.
+  const [view, dispatch] = useReducer(
+    reduceChannelView,
+    initialChannelViewState,
+  )
+  const threadRootKey = view.threadRootKey
+  const openThread = threadRootKey
+    ? timelines.threads.get(threadRootKey)
+    : undefined
+  useChannelReadPositions({
+    chat: handle.value,
+    view,
+    dispatch,
+    messages,
+    openThread,
+    receipts: receiptsResource.value,
+  })
+  const { sendToChannel, sendToThread } = useChannelSend(
+    handle.value,
+    threadRootKey,
+    openThread,
+  )
+
+  // Route the lists' reports and the thread actions into the view.
+  const handleOpenThread = useCallback(
+    (rootKey: string) => dispatch({ kind: 'open-thread', rootKey }),
+    [],
+  )
+  const handleCloseThread = useCallback(
+    () => dispatch({ kind: 'close-thread' }),
+    [],
+  )
+  const handleMainAtLatest = useCallback(
+    (atLatest: boolean) => dispatch({ kind: 'main-at-latest', atLatest }),
+    [],
+  )
+  const handleThreadAtLatest = useCallback(
+    (atLatest: boolean) => dispatch({ kind: 'thread-at-latest', atLatest }),
+    [],
   )
 
   // A channel that didn't open explains itself before its history does.
@@ -77,9 +141,11 @@ function ChatChannelContent({
     (handle.loading || messagesResource.loading) &&
     messages.length === 0
 
+  const composerDisabled = loading || failed || !handle.value
+
   return (
     <section
-      className="bg-background-primary flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
+      className="bg-background-primary @container flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
       aria-label="Chat channel"
     >
       <ViewerBar
@@ -93,18 +159,44 @@ function ChatChannelContent({
           retry={infoResource.retry}
         />
       )}
-      <ChannelHistory
-        openError={handle.error}
-        retryOpen={handle.retry}
-        historyError={messagesResource.error}
-        retryHistory={messagesResource.retry}
-        loading={loading}
-        messages={messages}
-      />
-      <MessageInput
-        disabled={loading || failed || !handle.value}
-        onSend={handleSend}
-      />
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div
+          className={cn(
+            'flex min-h-0 min-w-0 flex-1 flex-col',
+            threadRootKey && 'max-@3xl:invisible',
+          )}
+        >
+          <ChannelHistory
+            openError={handle.error}
+            retryOpen={handle.retry}
+            historyError={messagesResource.error}
+            retryHistory={messagesResource.retry}
+            loading={loading}
+            timelines={timelines}
+            openThreadKey={threadRootKey}
+            onOpenThread={handleOpenThread}
+            onAtLatestChange={handleMainAtLatest}
+          />
+          <MessageInput
+            disabled={composerDisabled}
+            onSend={sendToChannel}
+            people={people}
+          />
+        </div>
+        {threadRootKey ? (
+          <ThreadPanel
+            key={threadRootKey}
+            rootKey={threadRootKey}
+            root={timelines.byKey.get(threadRootKey)}
+            thread={openThread}
+            people={people}
+            disabled={composerDisabled}
+            onSend={sendToThread}
+            onClose={handleCloseThread}
+            onAtLatestChange={handleThreadAtLatest}
+          />
+        ) : null}
+      </div>
     </section>
   )
 }
@@ -143,14 +235,20 @@ function ChannelHistory({
   historyError,
   retryHistory,
   loading,
-  messages,
+  timelines,
+  openThreadKey,
+  onOpenThread,
+  onAtLatestChange,
 }: {
   openError: Error | null
   retryOpen: () => void
   historyError: Error | null
   retryHistory: () => void
   loading: boolean
-  messages: ChatMessageInfo[]
+  timelines: ChannelTimelines
+  openThreadKey: string | null
+  onOpenThread: (rootKey: string) => void
+  onAtLatestChange: (atLatest: boolean) => void
 }) {
   if (openError || historyError) {
     return (
@@ -174,5 +272,13 @@ function ChannelHistory({
       </div>
     )
   }
-  return <MessageList messages={messages} />
+  return (
+    <MessageList
+      messages={timelines.main}
+      threads={timelines.threads}
+      openThreadKey={openThreadKey}
+      onOpenThread={onOpenThread}
+      onAtLatestChange={onAtLatestChange}
+    />
+  )
 }
