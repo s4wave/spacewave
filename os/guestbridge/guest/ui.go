@@ -492,9 +492,7 @@ func (s *Server) StreamInput(stream guestbridge.SRPCGuestUIInspectionService_Str
 	if s.ui.backend != nil && s.ui.backend.SubscribeCursor != nil {
 		ch, unsub := s.ui.backend.SubscribeCursor()
 		unsubCursor = unsub
-		cursorWG.Add(1)
-		go func() {
-			defer cursorWG.Done()
+		cursorWG.Go(func() {
 			for {
 				select {
 				case <-ctx.Done():
@@ -513,7 +511,7 @@ func (s *Server) StreamInput(stream guestbridge.SRPCGuestUIInspectionService_Str
 					}
 				}
 			}
-		}()
+		})
 	}
 
 	// Track every session touched by this stream so disconnect releases held keys.

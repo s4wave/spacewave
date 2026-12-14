@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/s4wave/spacewave/core/frametrack"
 )
@@ -194,8 +195,8 @@ func (v *VirtualInputSink) rollbackTransitions(transitions []inputTransition) {
 	}
 	s := v.session
 	s.mtx.Lock()
-	for i := len(transitions) - 1; i >= 0; i-- {
-		v.recordVoteLocked(transitions[i].code, !transitions[i].pressed)
+	for _, transition := range slices.Backward(transitions) {
+		v.recordVoteLocked(transition.code, !transition.pressed)
 	}
 	s.mtx.Unlock()
 }

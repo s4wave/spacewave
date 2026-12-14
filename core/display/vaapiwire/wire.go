@@ -181,10 +181,7 @@ func (fw *FrameWriter) WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 
 	// Pack capture timestamp and microsecond encode latency delta in the header tail.
 	binary.LittleEndian.PutUint64(hdr[20:28], uint64(f.CapturedAtUs)) //nolint:gosec // Unix microsecond timestamp wire encoding
-	encodeDelta := f.EncodedAtUs - f.CapturedAtUs
-	if encodeDelta < 0 {
-		encodeDelta = 0
-	}
+	encodeDelta := max(f.EncodedAtUs-f.CapturedAtUs, 0)
 	binary.LittleEndian.PutUint32(hdr[28:32], uint32(encodeDelta)) //nolint:gosec // bounded encode latency delta in microseconds
 
 	// Copy avcC and AVCC NAL bytes into fw.buf and emit in one contiguous Write call.
