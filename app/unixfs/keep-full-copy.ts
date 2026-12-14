@@ -3,7 +3,7 @@
 // asked for.
 
 // KeepFullCopyWrite is the switch's write: idle, saving, or failed.
-export type KeepFullCopyWrite = 'idle' | 'saving' | 'failed'
+type KeepFullCopyWrite = 'idle' | 'saving' | 'failed'
 
 // KeepFullCopyAction is one press the switch offers: turn the copy on, turn
 // it off, or retry the failed write.

@@ -86,7 +86,7 @@ const unreadEventTypes = new Set([
 // isReadableMessage reports whether a message is something a person reads in
 // the timeline: text, an encrypted body, or a message event. Removed
 // messages, edits, reactions, state changes and redactions aren't.
-export function isReadableMessage(message: ChatMessageInfo): boolean {
+function isReadableMessage(message: ChatMessageInfo): boolean {
   if (message.redactedByKey) return false
   const content = message.content?.content
   switch (content?.case) {
@@ -121,7 +121,7 @@ export function countsTowardUnread(
 
 // messageTimeline returns the timeline key a message belongs to: its thread
 // root for a thread reply, or the empty key for the main timeline.
-export function messageTimeline(message: ChatMessageInfo): string {
+function messageTimeline(message: ChatMessageInfo): string {
   const content = message.content?.content
   const relation =
     content?.case === 'event' || content?.case === 'ciphertext'
@@ -145,7 +145,7 @@ export function isMessageRead(
 
 // personReadPosition returns the position of the person a read-position
 // watch reads for, undefined when the person has none or is anonymous.
-export function personReadPosition(
+function personReadPosition(
   receipts: WatchReadPositionsResponse | null | undefined,
 ): ChatReadPosition | undefined {
   const personId = receipts?.personId ?? ''
@@ -184,7 +184,7 @@ const chatRoomTailPageSize = 50
 
 // defaultChatRoomTailLimit bounds how many messages one tail read loads, so
 // a long-unread channel costs a few pages rather than its whole history.
-export const defaultChatRoomTailLimit = 200
+const defaultChatRoomTailLimit = 200
 
 // readChatRoomTail reads a channel's history back from its end, page by page,
 // until it reaches the read position or the limit. It always reads the
@@ -266,7 +266,7 @@ export interface ChatRoomSummary extends ChatUnreadSummary {
 
 // summarizeChatRoom derives a room's summary from its history tail and the
 // read positions the watch reported.
-export function summarizeChatRoom(
+function summarizeChatRoom(
   tail: ChatRoomTail,
   receipts: WatchReadPositionsResponse | null | undefined,
 ): ChatRoomSummary {

@@ -3,7 +3,7 @@ import type { ChatRoomSummary } from '@s4wave/sdk/chat/room-summary.js'
 import { channelTitle, chatFailure } from './chat-copy.js'
 
 // ChatRoomLoad is how far a Space's or a room's read has come.
-export type ChatRoomLoad = 'loading' | 'ready' | 'failed'
+type ChatRoomLoad = 'loading' | 'ready' | 'failed'
 
 // ChatRoomSpaceRef names a Space the session lists.
 export interface ChatRoomSpaceRef {
@@ -13,7 +13,7 @@ export interface ChatRoomSpaceRef {
 }
 
 // ChatRoomSpace is a listed Space and the read of its channels.
-export interface ChatRoomSpace extends ChatRoomSpaceRef {
+interface ChatRoomSpace extends ChatRoomSpaceRef {
   status: ChatRoomLoad
   error?: string
   retry?: () => void
@@ -22,7 +22,7 @@ export interface ChatRoomSpace extends ChatRoomSpaceRef {
 }
 
 // ChatRoom is one channel of a Space with the summary its row shows.
-export interface ChatRoom {
+interface ChatRoom {
   id: string
   spaceId: string
   channelKey: string
@@ -221,7 +221,7 @@ export interface ChatRoomListView {
 
 // compareChatRoomRows orders rooms with mentions first, then unread rooms,
 // then by latest activity, then by Space and room name.
-export function compareChatRoomRows(a: ChatRoomRow, b: ChatRoomRow): number {
+function compareChatRoomRows(a: ChatRoomRow, b: ChatRoomRow): number {
   return (
     Number(b.mentionCount > 0) - Number(a.mentionCount > 0) ||
     Number(b.unreadCount > 0) - Number(a.unreadCount > 0) ||

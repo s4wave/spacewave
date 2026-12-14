@@ -47,7 +47,7 @@ export function parseLinkedNode(
 }
 
 // SpacewaveCloudHolder names Spacewave Cloud among a file's holders.
-export const SpacewaveCloudHolder = 'Spacewave Cloud'
+const SpacewaveCloudHolder = 'Spacewave Cloud'
 
 // LinkedFolderObservation is what one person observes of a linked folder.
 export interface LinkedFolderObservation {

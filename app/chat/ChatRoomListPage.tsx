@@ -172,7 +172,7 @@ const ChatSpaceRoomsSource = memo(function ChatSpaceRoomsSource({
 
 // ChatRoomSource follows one channel's metadata and read positions, both
 // streamed, and re-reads its unread tail when either changes.
-export const ChatRoomSource = memo(function ChatRoomSource({
+const ChatRoomSource = memo(function ChatRoomSource({
   world,
   spaceId,
   channelKey,
