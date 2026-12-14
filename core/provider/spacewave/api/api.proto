@@ -693,6 +693,21 @@ message SigningPayload {
   string signed_headers = 7;
 }
 
+// PutPeerKeyBundleRequest is the request body for POST /api/peer/key-bundle.
+// It uploads the signer's self-signed PeerKeyBundle so later requests can
+// name the signer by its post-quantum peer ID alone, without key headers.
+// The bundle's canonical bytes must hash to the request's X-Peer-ID, and the
+// request signature must verify under the bundle's signing key. The server
+// holds the key only in a bounded in-memory cache, so a client answered
+// with 401 peer_key_required uploads again and retries once.
+message PutPeerKeyBundleRequest {
+  // KeyBundle is the signer's self-signed PeerKeyBundle.
+  .peer.PeerKeyBundle key_bundle = 1;
+}
+
+// PutPeerKeyBundleResponse acknowledges POST /api/peer/key-bundle.
+message PutPeerKeyBundleResponse {}
+
 // -- Billing --
 
 // CheckoutRequest is the request body for POST /billing/checkout.

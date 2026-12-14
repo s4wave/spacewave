@@ -2682,6 +2682,43 @@ func (x *SigningPayload) GetSignedHeaders() string {
 	return ""
 }
 
+// PutPeerKeyBundleRequest is the request body for POST /api/peer/key-bundle.
+// It uploads the signer's self-signed PeerKeyBundle so later requests can
+// name the signer by its post-quantum peer ID alone, without key headers.
+// The bundle's canonical bytes must hash to the request's X-Peer-ID, and the
+// request signature must verify under the bundle's signing key. The server
+// holds the key only in a bounded in-memory cache, so a client answered
+// with 401 peer_key_required uploads again and retries once.
+type PutPeerKeyBundleRequest struct {
+	unknownFields []byte
+	// KeyBundle is the signer's self-signed PeerKeyBundle.
+	KeyBundle *peer.PeerKeyBundle `protobuf:"bytes,1,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
+}
+
+func (x *PutPeerKeyBundleRequest) Reset() {
+	*x = PutPeerKeyBundleRequest{}
+}
+
+func (*PutPeerKeyBundleRequest) ProtoMessage() {}
+
+func (x *PutPeerKeyBundleRequest) GetKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
+	}
+	return nil
+}
+
+// PutPeerKeyBundleResponse acknowledges POST /api/peer/key-bundle.
+type PutPeerKeyBundleResponse struct {
+	unknownFields []byte
+}
+
+func (x *PutPeerKeyBundleResponse) Reset() {
+	*x = PutPeerKeyBundleResponse{}
+}
+
+func (*PutPeerKeyBundleResponse) ProtoMessage() {}
+
 // CheckoutRequest is the request body for POST /billing/checkout.
 type CheckoutRequest struct {
 	unknownFields []byte
@@ -11797,6 +11834,37 @@ func (m *SigningPayload) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *PutPeerKeyBundleRequest) CloneVT() *PutPeerKeyBundleRequest {
+	if m == nil {
+		return (*PutPeerKeyBundleRequest)(nil)
+	}
+	r := new(PutPeerKeyBundleRequest)
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PutPeerKeyBundleRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PutPeerKeyBundleResponse) CloneVT() *PutPeerKeyBundleResponse {
+	if m == nil {
+		return (*PutPeerKeyBundleResponse)(nil)
+	}
+	r := new(PutPeerKeyBundleResponse)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PutPeerKeyBundleResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *CheckoutRequest) CloneVT() *CheckoutRequest {
 	if m == nil {
 		return (*CheckoutRequest)(nil)
@@ -17566,6 +17634,43 @@ func (this *SigningPayload) EqualVT(that *SigningPayload) bool {
 
 func (this *SigningPayload) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SigningPayload)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PutPeerKeyBundleRequest) EqualVT(that *PutPeerKeyBundleRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PutPeerKeyBundleRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PutPeerKeyBundleRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PutPeerKeyBundleResponse) EqualVT(that *PutPeerKeyBundleResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PutPeerKeyBundleResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PutPeerKeyBundleResponse)
 	if !ok {
 		return false
 	}
@@ -27131,6 +27236,82 @@ func (x *SigningPayload) UnmarshalProtoJSON(s *json.UnmarshalState) {
 
 // UnmarshalJSON unmarshals the SigningPayload from JSON.
 func (x *SigningPayload) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PutPeerKeyBundleRequest message to JSON.
+func (x *PutPeerKeyBundleRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PutPeerKeyBundleRequest to JSON.
+func (x *PutPeerKeyBundleRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PutPeerKeyBundleRequest message from JSON.
+func (x *PutPeerKeyBundleRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &peer.PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PutPeerKeyBundleRequest from JSON.
+func (x *PutPeerKeyBundleRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PutPeerKeyBundleResponse message to JSON.
+func (x *PutPeerKeyBundleResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PutPeerKeyBundleResponse to JSON.
+func (x *PutPeerKeyBundleResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PutPeerKeyBundleResponse message from JSON.
+func (x *PutPeerKeyBundleResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the PutPeerKeyBundleResponse from JSON.
+func (x *PutPeerKeyBundleResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -42951,6 +43132,80 @@ func (m *SigningPayload) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *PutPeerKeyBundleRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PutPeerKeyBundleRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PutPeerKeyBundleRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PutPeerKeyBundleResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PutPeerKeyBundleResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PutPeerKeyBundleResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *CheckoutRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -54670,6 +54925,30 @@ func (m *SigningPayload) SizeVT() (n int) {
 	return n
 }
 
+func (m *PutPeerKeyBundleRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PutPeerKeyBundleResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *CheckoutRequest) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -59488,6 +59767,36 @@ func (x *SigningPayload) MarshalProtoText() string {
 }
 
 func (x *SigningPayload) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PutPeerKeyBundleRequest) MarshalProtoText() string {
+	if x == nil {
+		return "PutPeerKeyBundleRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PutPeerKeyBundleRequest")
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PutPeerKeyBundleRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PutPeerKeyBundleResponse) MarshalProtoText() string {
+	if x == nil {
+		return "PutPeerKeyBundleResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "PutPeerKeyBundleResponse")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PutPeerKeyBundleResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -69095,6 +69404,107 @@ func (m *SigningPayload) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SignedHeaders = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PutPeerKeyBundleRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PutPeerKeyBundleRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PutPeerKeyBundleRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PutPeerKeyBundleResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PutPeerKeyBundleResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PutPeerKeyBundleResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
