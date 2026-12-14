@@ -29,7 +29,8 @@ interface GitRepoFactsProps {
 
 /**
  * GitRepoFacts lists a repository's facts for its side column and Details:
- * Head, the commit HEAD resolves to with its subject under it, and Clone.
+ * Commit, the commit the default branch points to with its subject under
+ * it, and Clone.
  */
 export function GitRepoFacts({ info, cloneAddress }: GitRepoFactsProps) {
   // Take the subject from the last commit when HEAD resolves to that commit.
@@ -40,7 +41,7 @@ export function GitRepoFacts({ info, cloneAddress }: GitRepoFactsProps) {
 
   return (
     <>
-      {head ? <FactRow label="Head" value={head} sub={subject} /> : null}
+      {head ? <FactRow label="Commit" value={head} sub={subject} /> : null}
       {cloneAddress ? <GitCloneFact address={cloneAddress} /> : null}
     </>
   )
@@ -94,7 +95,7 @@ interface GitWorktreeFactsProps {
 
 /**
  * GitWorktreeFacts lists a worktree's facts for its Details: the repository
- * it checks out as a link, the checked-out ref and its commit, and the
+ * it checks out as a link, the checked-out branch and its commit, and the
  * repository's Clone address.
  */
 export function GitWorktreeFacts({
@@ -112,7 +113,7 @@ export function GitWorktreeFacts({
       ) : null}
       {info?.checkedOutRef ? (
         <FactRow
-          label="Checked out"
+          label="Branch"
           value={info.checkedOutRef}
           sub={info.headCommitHash || undefined}
         />

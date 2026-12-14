@@ -11,17 +11,19 @@ export interface ViewModeSelectorProps {
   availableModes?: ViewMode[]
 }
 
-// modeLabels defines the label for each view mode.
-const modeLabels: Record<ViewMode, string> = {
+// viewModeLabels words each view mode for its tab.
+const viewModeLabels: Record<ViewMode, string> = {
   files: 'Files',
   readme: 'README',
-  log: 'Log',
+  log: 'History',
   commit: 'Commit',
-  workdir: 'Workdir',
+  workdir: 'Working files',
   changes: 'Changes',
 }
 
-// ViewModeSelector renders a tab bar for switching content panels.
+// ViewModeSelector renders a tab bar for switching content panels. The tabs
+// wrap onto a second row in a narrow pane, and the shown one reads as
+// pressed.
 export function ViewModeSelector({
   mode,
   onModeChange,
@@ -29,29 +31,25 @@ export function ViewModeSelector({
   availableModes,
 }: ViewModeSelectorProps) {
   const tabs = useMemo(() => {
-    if (availableModes) {
-      return availableModes.flatMap((m) =>
-        m !== 'readme' || hasReadme ? [{ key: m, label: modeLabels[m] }] : [],
-      )
-    }
-    const result: { key: ViewMode; label: string }[] = [
-      { key: 'files', label: 'Files' },
-    ]
-    if (hasReadme) {
-      result.push({ key: 'readme', label: 'README' })
-    }
-    result.push({ key: 'log', label: 'Log' })
-    return result
+    const modes: ViewMode[] = availableModes ?? ['files', 'readme', 'log']
+    return modes.flatMap((m) =>
+      m !== 'readme' || hasReadme ? [{ key: m, label: viewModeLabels[m] }] : [],
+    )
   }, [availableModes, hasReadme])
 
   return (
-    <div className="border-foreground/8 flex items-center gap-0.5 border-b px-2 py-0.5">
+    <div
+      role="group"
+      aria-label="View"
+      className="border-foreground/8 flex min-w-0 flex-wrap items-center gap-0.5 border-b px-2 py-0.5"
+    >
       {tabs.map((tab) => (
         <button
           type="button"
           key={tab.key}
+          aria-pressed={mode === tab.key}
           className={cn(
-            'rounded px-2 py-0.5 text-xs select-none',
+            'rounded px-2 py-0.5 text-xs whitespace-nowrap select-none pointer-coarse:py-2',
             mode === tab.key
               ? 'text-foreground bg-white/[0.08] font-medium'
               : 'text-foreground-alt hover:text-foreground hover:bg-white/[0.03]',

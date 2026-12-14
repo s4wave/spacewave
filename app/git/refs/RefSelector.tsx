@@ -21,7 +21,8 @@ export interface RefSelectorProps {
   onRefSelect: (refName: string) => void
 }
 
-// RefSelector renders a dropdown menu for selecting branches and tags.
+// RefSelector renders a dropdown menu for selecting branches and tags. The
+// branch the repository opens on is marked Default.
 export function RefSelector({
   effectiveRef,
   refsResponse,
@@ -30,15 +31,17 @@ export function RefSelector({
 }: RefSelectorProps) {
   const branches = refsResponse?.branches ?? []
   const tags = refsResponse?.tags ?? []
-  const displayName = effectiveRef ?? (loading ? '...' : 'HEAD')
+  const displayName = effectiveRef ?? (loading ? 'Loading…' : 'No branch')
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          aria-label={`Branch or tag: ${displayName}`}
+          title={effectiveRef ?? undefined}
           className={cn(
-            'text-topbar-menu text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover flex h-6 items-center pointer-coarse:h-11 gap-1 rounded px-1 select-none',
+            'text-topbar-menu text-topbar-button-text hover:text-topbar-button-text-hi hover:bg-pulldown-hover flex h-6 min-w-0 shrink items-center gap-1 rounded px-1 select-none pointer-coarse:h-11',
             loading && 'opacity-60',
           )}
           disabled={loading}
@@ -76,7 +79,7 @@ export function RefSelector({
                 <span className="truncate">{branch.name}</span>
                 {branch.isHead && (
                   <span className="text-foreground-alt/70 ml-auto shrink-0 text-xs">
-                    HEAD
+                    Default
                   </span>
                 )}
               </DropdownMenuItem>
@@ -105,7 +108,7 @@ export function RefSelector({
         )}
         {branches.length === 0 && tags.length === 0 && !loading && (
           <div className="text-foreground-alt px-2 py-1.5 text-xs">
-            No refs found
+            No branches or tags yet
           </div>
         )}
       </DropdownMenuContent>

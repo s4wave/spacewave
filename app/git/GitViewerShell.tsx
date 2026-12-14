@@ -1,15 +1,20 @@
 import type { ComponentProps, ReactNode, Ref } from 'react'
 
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import {
   ViewerSide,
   type ViewerSideState,
 } from '@s4wave/web/object/ViewerSide.js'
+import { Button } from '@s4wave/web/ui/button.js'
 
 import { GitToolbar } from './layout/GitToolbar.js'
 import { ViewModeSelector } from './layout/ViewModeSelector.js'
 import type { ViewMode } from './layout/route.js'
 import { SelectedRefBar } from './refs/SelectedRefBar.js'
 
+// GitViewerCenteredState centers a viewer's waiting, empty or narrow state.
+// Its lines wrap inside the pane, and an object key breaks anywhere, so a long
+// key never pushes the pane sideways.
 export function GitViewerCenteredState({
   containerRef,
   title,
@@ -26,18 +31,62 @@ export function GitViewerCenteredState({
   return (
     <div
       ref={containerRef}
-      className="flex h-full w-full flex-col items-center justify-center overflow-hidden"
+      className="flex h-full w-full min-w-0 flex-col items-center justify-center overflow-hidden px-4 text-center"
     >
-      <div className="text-foreground text-sm font-semibold">{title}</div>
+      <div className="text-foreground max-w-prose text-sm font-semibold break-words">
+        {title}
+      </div>
       {subtitle && (
-        <div className="text-foreground-alt mt-1 text-xs font-medium">
+        <div className="text-foreground-alt mt-1 max-w-full font-mono text-xs break-all">
           {subtitle}
         </div>
       )}
       {detail && (
-        <div className="text-foreground-alt/70 mt-2 text-xs">{detail}</div>
+        <div className="text-foreground-alt/70 mt-2 max-w-prose text-xs leading-snug break-words">
+          {detail}
+        </div>
       )}
       {action}
+    </div>
+  )
+}
+
+// GitViewerFailureProps configures a GitViewerFailure.
+interface GitViewerFailureProps {
+  // testId sets the notice's data-testid.
+  testId?: string
+  // text is the plain lead-in and the error's own words, from gitErrorText.
+  text: string
+  // retry reads again; without it the notice offers no Retry.
+  retry?: () => void
+}
+
+/**
+ * GitViewerFailure is a failed read drawn as an alert ViewerNotice atop the
+ * viewer's body, with Retry when reading again can succeed. The rest of the
+ * body stays empty below it, in the file pane's colour.
+ */
+export function GitViewerFailure({
+  testId,
+  text,
+  retry,
+}: GitViewerFailureProps) {
+  return (
+    <div className="bg-file-back flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+      <ViewerNotice
+        testId={testId}
+        role="alert"
+        tone="alert"
+        actions={
+          retry ? (
+            <Button variant="outline" size="xs" onClick={retry}>
+              Retry
+            </Button>
+          ) : undefined
+        }
+      >
+        {text}
+      </ViewerNotice>
     </div>
   )
 }

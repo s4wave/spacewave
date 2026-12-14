@@ -4,8 +4,11 @@ import type { GitRepoHandle } from '@s4wave/sdk/git/repo.js'
 import type { CommitInfo } from '@s4wave/sdk/git/repo.pb.js'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { FactList, FactRow } from '@s4wave/web/ui/FactList.js'
 
+import { gitErrorText, gitShortHash } from '../git-copy.js'
 import { formatRelativeTime } from '../util.js'
 import { GitDiffPatchFiles } from './GitDiffPatch.js'
 
@@ -40,10 +43,12 @@ function CommitHeader({ commit, onNavigateCommit }: CommitHeaderProps) {
     : null
 
   return (
-    <div className="border-foreground/8 border-b p-3">
-      <div className="text-foreground mb-2 text-xs font-medium">{subject}</div>
+    <div className="border-foreground/8 min-w-0 border-b p-3">
+      <div className="text-foreground mb-2 text-xs font-medium break-words">
+        {subject}
+      </div>
       {body && (
-        <pre className="text-foreground mb-3 font-mono text-xs whitespace-pre-wrap">
+        <pre className="text-foreground mb-3 font-mono text-xs break-words whitespace-pre-wrap">
           {body}
         </pre>
       )}
@@ -58,7 +63,7 @@ function CommitHeader({ commit, onNavigateCommit }: CommitHeaderProps) {
               onNavigateCommit ? (
                 <button
                   type="button"
-                  aria-label={`Open parent ${ph.slice(0, 7)}`}
+                  aria-label={`Open parent ${gitShortHash(ph)}`}
                   title="Open parent"
                   className="focus-ring text-foreground-alt hover:bg-foreground/5 hover:text-foreground flex size-6 items-center justify-center rounded [&_svg]:size-3.5"
                   onClick={() => onNavigateCommit(ph)}
@@ -132,14 +137,21 @@ export function CommitDetail({
     )
   }
 
-  // Show a failed load.
+  // Report a failed load with the error's words and a Retry.
   if (commitResource.error) {
     return (
-      <div className="px-3 py-4">
-        <div className="text-destructive text-xs">
-          Failed to load commit: {commitResource.error.message}
-        </div>
-      </div>
+      <ViewerNotice
+        testId="git-commit-error"
+        role="alert"
+        tone="alert"
+        actions={
+          <Button variant="outline" size="xs" onClick={commitResource.retry}>
+            Retry
+          </Button>
+        }
+      >
+        {gitErrorText('commit', commitResource.error)}
+      </ViewerNotice>
     )
   }
 
@@ -147,7 +159,9 @@ export function CommitDetail({
   if (!commit) {
     return (
       <div className="px-3 py-4">
-        <div className="text-foreground-alt text-xs">Commit not found</div>
+        <div className="text-foreground-alt text-xs break-words">
+          This repository has no commit {gitShortHash(commitHash)}.
+        </div>
       </div>
     )
   }

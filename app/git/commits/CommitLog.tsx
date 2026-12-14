@@ -8,8 +8,12 @@ import type {
 import type { GitRepoHandle } from '@s4wave/sdk/git/repo.js'
 
 import { useResource } from '@aptre/bldr-sdk/hooks/useResource.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import { toast } from '@s4wave/web/ui/toast.js'
 
+import { gitErrorText } from '../git-copy.js'
 import { CommitRow } from './CommitRow.js'
 
 // CommitLogProps are props for the CommitLog component.
@@ -72,8 +76,9 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
         setHasMore(resp.hasMore ?? false)
         setLoadingMore(false)
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         setLoadingMore(false)
+        toast.error(gitErrorText('older', err))
       })
   }, [handle, refName, commits.length])
 
@@ -132,15 +137,28 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
 
   if (error) {
     return (
-      <div className="border-foreground/8 border-t">
-        <div className="text-destructive px-3 py-2 text-xs">
-          Failed to load commits: {error.message}
-        </div>
-      </div>
+      <ViewerNotice
+        testId="git-history-error"
+        role="alert"
+        tone="alert"
+        actions={
+          <Button variant="outline" size="xs" onClick={initialResource.retry}>
+            Retry
+          </Button>
+        }
+      >
+        {gitErrorText('history', error)}
+      </ViewerNotice>
     )
   }
 
-  if (commits.length === 0) return null
+  if (commits.length === 0) {
+    return (
+      <div className="text-foreground-alt px-3 py-2 text-xs">
+        No commits on this branch yet.
+      </div>
+    )
+  }
 
   return (
     <div className="border-foreground/8 border-t">
@@ -169,9 +187,13 @@ function CommitLogInner({ handle, refName, onCommitClick }: CommitLogProps) {
           disabled={loadingMore}
         >
           {loadingMore ? (
-            <LoadingInline label="Loading" tone="muted" size="sm" />
+            <LoadingInline
+              label="Loading older commits"
+              tone="muted"
+              size="sm"
+            />
           ) : (
-            <span className="text-brand">Show more</span>
+            <span className="text-brand">Show older commits</span>
           )}
         </button>
       )}

@@ -2,6 +2,9 @@ import { useCallback, useMemo } from 'react'
 import type { StatusEntry } from '@s4wave/sdk/git/worktree.pb.js'
 import { FileStatusCode } from '@s4wave/sdk/git/worktree.pb.js'
 import type { GitWorktreeHandle } from '@s4wave/sdk/git/worktree.js'
+import { toast } from '@s4wave/web/ui/toast.js'
+
+import { gitErrorText } from '../git-copy.js'
 import { StatusSection } from './StatusSection.js'
 
 // ChangesViewProps are props for the ChangesView component.
@@ -12,7 +15,8 @@ export interface ChangesViewProps {
   onRefresh?: () => void
 }
 
-// ChangesView renders a magit-style view of staged, unstaged, and untracked changes.
+// ChangesView renders a magit-style view of staged, unstaged, and new files.
+// A stage or unstage that fails says so in a toast with the error's words.
 export function ChangesView({
   entries,
   handle,
@@ -53,23 +57,29 @@ export function ChangesView({
 
   const handleStage = useCallback(
     (paths: string[]) => {
-      void handle.stageFiles(paths).then(() => onRefresh?.())
+      handle.stageFiles(paths).then(
+        () => onRefresh?.(),
+        (err: unknown) => toast.error(gitErrorText('stage', err)),
+      )
     },
     [handle, onRefresh],
   )
 
   const handleUnstage = useCallback(
     (paths: string[]) => {
-      void handle.unstageFiles(paths).then(() => onRefresh?.())
+      handle.unstageFiles(paths).then(
+        () => onRefresh?.(),
+        (err: unknown) => toast.error(gitErrorText('unstage', err)),
+      )
     },
     [handle, onRefresh],
   )
 
   if (entries.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center">
+      <div className="flex h-full items-center justify-center px-4 text-center">
         <span className="text-foreground-alt text-xs">
-          No changes in working directory
+          No changes since the last commit.
         </span>
       </div>
     )
@@ -78,7 +88,7 @@ export function ChangesView({
   return (
     <div className="overflow-auto">
       <StatusSection
-        title="Staged Changes"
+        title="Staged for commit"
         entries={staged}
         statusField="staging"
         actionLabel="Unstage"
@@ -86,7 +96,7 @@ export function ChangesView({
         onFileClick={onFileClick}
       />
       <StatusSection
-        title="Changes"
+        title="Not staged"
         entries={unstaged}
         statusField="worktree"
         actionLabel="Stage"
@@ -94,7 +104,7 @@ export function ChangesView({
         onFileClick={onFileClick}
       />
       <StatusSection
-        title="Untracked Files"
+        title="New files"
         entries={untracked}
         statusField="worktree"
         actionLabel="Stage"

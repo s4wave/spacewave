@@ -164,8 +164,8 @@ export function useGitNavigation(opts: {
   }
 }
 
-// refBarPropsFor builds the selected ref bar's props: the tip commit and its
-// links to the commit, tree, and log views.
+// refBarPropsFor builds the selected ref bar's props: the tip commit, its
+// retry, and its links to the commit, tree, and log views.
 export function refBarPropsFor(
   tipCommitResource: ReturnType<
     typeof useGitBrowsingState
@@ -179,6 +179,7 @@ export function refBarPropsFor(
     lastCommit: tipCommit ?? undefined,
     loading: tipCommitResource.loading,
     error: tipCommitResource.error,
+    onRetry: tipCommitResource.retry,
     onClickCommit: tipCommitHash
       ? () => navigate(gitPath.commit(tipCommitHash))
       : undefined,

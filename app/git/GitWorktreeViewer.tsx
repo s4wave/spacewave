@@ -43,7 +43,13 @@ import { FileViewer } from './files/FileViewer.js'
 import { commitReadOnly } from './files/file-viewer-constants.js'
 import { GitWorktreeFacts } from './GitRepoFacts.js'
 import { gitCloneAddress } from './git-clone-address.js'
-import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
+import { gitErrorText } from './git-copy.js'
+import {
+  GitViewerCenteredState,
+  GitViewerFailure,
+  GitViewerFrame,
+} from './GitViewerShell.js'
+import { gitViewerMinWidth } from './util.js'
 import { getGitWorktreeInlinePreviewObjectKey } from './inline-preview.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'
 import { gitPath, useGitNavigate, type ViewMode } from './layout/route.js'
@@ -446,6 +452,18 @@ function isSourceLoading(source: BrowseSource): boolean {
   )
 }
 
+/**
+ * sourceFailure words the first failed read of a source for the owner, naming
+ * the working files or the committed files, with that read's retry.
+ */
+function sourceFailure(isWorkdir: boolean, source: BrowseSource) {
+  const failed = sourceResources(source).find((resource) => resource.error)
+  return {
+    text: gitErrorText(isWorkdir ? 'workdir' : 'files', failed?.error),
+    retry: failed?.retry,
+  }
+}
+
 type SourceView = 'file' | 'loading' | 'error' | 'ready'
 
 /** sourceViewFor picks what the source shows in place of its directory tree. */
@@ -518,22 +536,14 @@ function WorktreeSourceStatus({
     )
   }
 
-  const failed = sourceResources(source).find((resource) => resource.error)
+  const failure = sourceFailure(route.mode === 'workdir', source)
   return (
     <GitViewerFrame {...bareFrameProps}>
-      <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
-        <div className="text-destructive text-xs">Error loading files</div>
-        <div className="text-foreground-alt/70 mt-1 text-xs">
-          {failed?.error?.message}
-        </div>
-        <button
-          type="button"
-          className="text-brand mt-2 text-xs underline"
-          onClick={failed?.retry}
-        >
-          Retry
-        </button>
-      </div>
+      <GitViewerFailure
+        testId="git-files-error"
+        text={failure.text}
+        retry={failure.retry}
+      />
     </GitViewerFrame>
   )
 }
@@ -687,9 +697,9 @@ function GitWorktreeReadyContent({
     return (
       <GitViewerFrame {...frameProps}>
         <GitViewerCenteredState
-          title="Empty Repository"
+          title="No commits yet"
           subtitle={objectKey}
-          detail="This repository has no commits yet."
+          detail="This worktree's repository has no commits yet."
         />
       </GitViewerFrame>
     )
@@ -737,22 +747,10 @@ function GitWorktreeContent({
 
   if (worktreeResource.error) {
     return (
-      <GitViewerCenteredState
-        title={
-          <span className="text-destructive text-xs">
-            Error loading worktree
-          </span>
-        }
-        detail={worktreeResource.error.message}
-        action={
-          <button
-            type="button"
-            className="text-brand mt-2 text-xs underline"
-            onClick={worktreeResource.retry}
-          >
-            Retry
-          </button>
-        }
+      <GitViewerFailure
+        testId="git-worktree-error"
+        text={gitErrorText('worktree', worktreeResource.error)}
+        retry={worktreeResource.retry}
       />
     )
   }
@@ -760,12 +758,9 @@ function GitWorktreeContent({
   if (!worktreeResource.value) {
     return (
       <GitViewerCenteredState
-        title={
-          <span className="text-foreground-alt text-xs">
-            Git worktree not found
-          </span>
-        }
-        detail={`Object: ${objectKey || 'none'}`}
+        title="Worktree not found"
+        subtitle={objectKey || undefined}
+        detail="This Space has no Git worktree at this address. It may have been moved or deleted."
       />
     )
   }
@@ -780,12 +775,12 @@ export function GitWorktreeViewer(props: ObjectViewerComponentProps) {
 
   return (
     <PanelSizeGate
-      minWidth={400}
+      minWidth={gitViewerMinWidth}
       fallback={
         <GitViewerCenteredState
-          title="Git Worktree"
+          title="Git worktree"
           subtitle={controller.objectKey}
-          detail="Make panel larger to view"
+          detail="Widen this pane to browse the worktree."
         />
       }
     >

@@ -1,3 +1,7 @@
+import { LuBookOpen } from 'react-icons/lu'
+
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
+
 // ReadmeSectionProps are props for the ReadmeSection component.
 export interface ReadmeSectionProps {
   readmePath: string
@@ -5,8 +9,9 @@ export interface ReadmeSectionProps {
   loading: boolean
 }
 
-// ReadmeSection displays the README file content as raw preformatted text.
-// Silently hidden when content fails to load (README is supplementary).
+// ReadmeSection displays the README file content as raw preformatted text
+// under a shared section heading naming the file. It stays hidden when the
+// content fails to load, since the README is supplementary.
 export function ReadmeSection({
   readmePath,
   content,
@@ -17,15 +22,15 @@ export function ReadmeSection({
   const filename = readmePath.split('/').pop() ?? readmePath
 
   return (
-    <div className="border-foreground/8 border-t">
-      <div className="border-foreground/8 text-foreground flex items-center border-b px-3 py-1.5 text-xs font-medium select-none">
-        {filename}
-      </div>
-      <div className="px-3 py-2">
-        <pre className="text-foreground overflow-auto font-mono text-xs whitespace-pre-wrap">
+    <section className="min-w-0">
+      <ViewerSectionHeading icon={<LuBookOpen />} ruled={false}>
+        <span className="min-w-0 truncate">{filename}</span>
+      </ViewerSectionHeading>
+      <div className="border-foreground/8 viewer-inset-x border-t py-2">
+        <pre className="text-foreground overflow-auto font-mono text-xs break-words whitespace-pre-wrap">
           {content}
         </pre>
       </div>
-    </div>
+    </section>
   )
 }

@@ -32,6 +32,8 @@ export interface GitToolbarProps {
 }
 
 // GitToolbar renders the toolbar with branch selector and path navigation.
+// Below a 28rem pane the path drops to its own row, so the branch, the
+// navigation presses and Details stay whole.
 export function GitToolbar({
   effectiveRef,
   refsResponse,
@@ -53,7 +55,7 @@ export function GitToolbar({
     <div
       ref={barRef}
       tabIndex={-1}
-      className="bg-panel-header border-foreground/8 focus-ring flex h-7 items-center border-b px-1 pointer-coarse:h-auto"
+      className="bg-panel-header border-foreground/8 focus-ring flex min-h-7 min-w-0 flex-wrap items-center border-b px-1"
     >
       <RefSelector
         effectiveRef={effectiveRef}
@@ -61,7 +63,7 @@ export function GitToolbar({
         loading={refsLoading}
         onRefSelect={onRefSelect}
       />
-      <div className="flex">
+      <div className="flex shrink-0">
         <button
           type="button"
           aria-label="Back"
@@ -104,7 +106,7 @@ export function GitToolbar({
         </button>
       </div>
       {showPath && (
-        <div className="min-w-0 flex-1">
+        <div className="@pane-md:order-none @pane-md:basis-40 order-last min-w-0 flex-1 basis-full">
           <Toolbar
             currentPath={currentPath}
             onPathChange={onPathChange}

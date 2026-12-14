@@ -11,3 +11,8 @@ export function formatRelativeTime(timestamp: bigint | undefined): string {
   if (diff < 2592000) return `${Math.floor(diff / 604800)}w ago`
   return new Date(seconds * 1000).toLocaleDateString()
 }
+
+// gitViewerMinWidth is the narrowest pane, in CSS pixels, a Git viewer draws
+// its toolbar and body in. The bars wrap down to it, so a phone-width pane
+// browses the repository; a narrower one shows the viewer's narrow state.
+export const gitViewerMinWidth = 320

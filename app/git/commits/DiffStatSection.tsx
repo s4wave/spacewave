@@ -10,11 +10,15 @@ export interface DiffStatSectionProps {
 // DiffStatSection displays the file-level diff stats for a commit.
 export function DiffStatSection({ files, loading }: DiffStatSectionProps) {
   if (loading) {
-    return <LoadingInline label="Loading diff stat" tone="subtle" />
+    return <LoadingInline label="Loading changed files" tone="subtle" />
   }
 
   if (!files || files.length === 0) {
-    return <div className="text-foreground-alt/70 text-xs">No file changes</div>
+    return (
+      <div className="text-foreground-alt/70 text-xs">
+        This commit changes no files.
+      </div>
+    )
   }
 
   const totalAdditions = files.reduce((sum, f) => sum + (f.additions ?? 0), 0)
@@ -38,7 +42,7 @@ export function DiffStatSection({ files, loading }: DiffStatSectionProps) {
           </span>
         </div>
       ))}
-      <div className="border-foreground/8 text-foreground-alt mt-1 flex items-center gap-2 border-t pt-1">
+      <div className="border-foreground/8 text-foreground-alt mt-1 flex flex-wrap items-center gap-x-2 border-t pt-1">
         <span>
           {files.length} file{files.length !== 1 ? 's' : ''} changed
         </span>

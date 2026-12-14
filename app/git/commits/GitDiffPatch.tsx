@@ -4,7 +4,10 @@ import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
 import { PatchDiff, type PatchDiffProps } from '@pierre/diffs/react'
 
 import type { DiffFileStat } from '@s4wave/sdk/git/repo.pb.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
+
+import { gitErrorText } from '../git-copy.js'
 
 // GitDiffPatchProps are props for the GitDiffPatch component.
 export interface GitDiffPatchProps {
@@ -87,16 +90,16 @@ export function GitDiffPatchFiles({
 
   if (error) {
     return (
-      <div className="text-destructive px-3 py-2 text-xs">
-        Failed to load diff: {error.message}
-      </div>
+      <ViewerNotice testId="git-diff-error" role="alert" tone="alert">
+        {gitErrorText('diff', error)}
+      </ViewerNotice>
     )
   }
 
   if (sections.length === 0) {
     return (
       <div className="text-foreground-alt/70 px-3 py-2 text-xs">
-        No diff to display
+        No line changes to show.
       </div>
     )
   }

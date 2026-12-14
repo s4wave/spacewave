@@ -22,6 +22,29 @@ export function statusCodeToLetter(code: FileStatusCode): string {
   }
 }
 
+// statusCodeToLabel words a FileStatusCode for the owner, so the letter
+// beside a file reads as a word on hover and to a screen reader.
+export function statusCodeToLabel(code: FileStatusCode): string {
+  switch (code) {
+    case FileStatusCode.ADDED:
+      return 'Added'
+    case FileStatusCode.MODIFIED:
+      return 'Modified'
+    case FileStatusCode.DELETED:
+      return 'Deleted'
+    case FileStatusCode.RENAMED:
+      return 'Renamed'
+    case FileStatusCode.COPIED:
+      return 'Copied'
+    case FileStatusCode.UNTRACKED:
+      return 'New, not tracked yet'
+    case FileStatusCode.UPDATED_BUT_UNMERGED:
+      return 'Merge conflict'
+    default:
+      return 'Unchanged'
+  }
+}
+
 // statusCodeToColor maps a FileStatusCode to a text color class from the
 // status tokens. An added or deleted file takes the diff viewer's addition and
 // deletion colors, and an unmerged file takes the warning color because it

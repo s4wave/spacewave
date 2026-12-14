@@ -29,7 +29,13 @@ import { FileViewer } from './files/FileViewer.js'
 import { commitReadOnly } from './files/file-viewer-constants.js'
 import { GitCloneAction, GitRepoFacts } from './GitRepoFacts.js'
 import { gitCloneAddress } from './git-clone-address.js'
-import { GitViewerCenteredState, GitViewerFrame } from './GitViewerShell.js'
+import { gitErrorText } from './git-copy.js'
+import {
+  GitViewerCenteredState,
+  GitViewerFailure,
+  GitViewerFrame,
+} from './GitViewerShell.js'
+import { gitViewerMinWidth } from './util.js'
 import { ReadmeSection } from './layout/ReadmeSection.js'
 import { useGitBrowsingState } from './useGitBrowsingState.js'
 import { useGitFileEntries } from './useGitFileEntries.js'
@@ -196,34 +202,19 @@ function GitRepoLoadState({ controller }: { controller: GitRepoController }) {
 
   if (gitResource.error) {
     return (
-      <GitViewerCenteredState
-        title={
-          <span className="text-destructive text-xs">
-            Error loading repository
-          </span>
-        }
-        detail={gitResource.error.message}
-        action={
-          <button
-            type="button"
-            className="text-brand mt-2 text-xs underline"
-            onClick={gitResource.retry}
-          >
-            Retry
-          </button>
-        }
+      <GitViewerFailure
+        testId="git-repo-error"
+        text={gitErrorText('repository', gitResource.error)}
+        retry={gitResource.retry}
       />
     )
   }
 
   return (
     <GitViewerCenteredState
-      title={
-        <span className="text-foreground-alt text-xs">
-          Git repository not found
-        </span>
-      }
-      detail={`Object: ${objectKey || 'none'}`}
+      title="Repository not found"
+      subtitle={objectKey || undefined}
+      detail="This Space has no Git repository at this address. It may have been moved or deleted."
     />
   )
 }
@@ -319,23 +310,15 @@ function GitRepoFileStatus({ controller, view }: GitRepoFileStatusProps) {
     )
   }
 
-  // Otherwise select the first resource that failed.
+  // Otherwise report the first resource that failed above the empty body.
   const failed = fileResources(controller).find((resource) => resource.error)
   return (
     <GitViewerFrame {...bareFrameProps}>
-      <div className="bg-file-back flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
-        <div className="text-destructive text-xs">Error loading files</div>
-        <div className="text-foreground-alt/70 mt-1 text-xs">
-          {failed?.error?.message}
-        </div>
-        <button
-          type="button"
-          className="text-brand mt-2 text-xs underline"
-          onClick={failed?.retry}
-        >
-          Retry
-        </button>
-      </div>
+      <GitViewerFailure
+        testId="git-files-error"
+        text={gitErrorText('files', failed?.error)}
+        retry={failed?.retry}
+      />
     </GitViewerFrame>
   )
 }
@@ -419,9 +402,9 @@ function GitRepoContent({ controller }: { controller: GitRepoController }) {
   if (repoInfoResource.value?.isEmpty) {
     return (
       <GitViewerCenteredState
-        title="Empty Repository"
+        title="No commits yet"
         subtitle={objectKey}
-        detail="This repository has no commits yet."
+        detail="Clone this repository, then push a branch to see its files here."
         action={<GitCloneAction address={cloneAddress} />}
       />
     )
@@ -469,12 +452,12 @@ export function GitRepoViewer(props: ObjectViewerComponentProps) {
 
   return (
     <PanelSizeGate
-      minWidth={400}
+      minWidth={gitViewerMinWidth}
       fallback={
         <GitViewerCenteredState
-          title="Git Repository"
+          title="Git repository"
           subtitle={controller.objectKey}
-          detail="Make panel larger to view"
+          detail="Widen this pane to browse the repository."
           action={<GitCloneAction address={controller.cloneAddress} />}
         />
       }

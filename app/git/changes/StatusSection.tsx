@@ -1,12 +1,17 @@
 import { useCallback, useState } from 'react'
 import { LuChevronDown, LuChevronRight } from 'react-icons/lu'
+import { ViewerSectionHeading } from '@s4wave/web/object/ViewerNotice.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
   FileStatusCode,
   type StatusEntry,
 } from '@s4wave/sdk/git/worktree.pb.js'
 
-import { statusCodeToColor, statusCodeToLetter } from './status-code-utils.js'
+import {
+  statusCodeToColor,
+  statusCodeToLabel,
+  statusCodeToLetter,
+} from './status-code-utils.js'
 
 // StatusSectionProps are props for the StatusSection component.
 export interface StatusSectionProps {
@@ -18,7 +23,9 @@ export interface StatusSectionProps {
   onFileClick?: (path: string) => void
 }
 
-// StatusSection renders a collapsible section of file status entries.
+// StatusSection renders a collapsible section of file status entries under a
+// shared section heading with its count. Each file's letter reads as a word on
+// hover, and its action shows on touch, where there is no hover.
 export function StatusSection({
   title,
   entries,
@@ -36,21 +43,25 @@ export function StatusSection({
   if (entries.length === 0) return null
 
   return (
-    <div className="border-foreground/8 border-b">
-      <button
-        type="button"
-        className="text-foreground flex w-full items-center gap-2 px-3 py-1.5 text-xs font-medium select-none hover:bg-white/[0.03]"
-        onClick={toggle}
-      >
-        {collapsed ? (
-          <LuChevronRight aria-hidden className="size-4 shrink-0" />
-        ) : (
-          <LuChevronDown aria-hidden className="size-4 shrink-0" />
-        )}
-        <span>
-          {title} ({entries.length})
-        </span>
-      </button>
+    <section className="border-foreground/8 border-b">
+      <ViewerSectionHeading ruled={false} inset="none">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          className="flex h-full w-full min-w-0 items-center gap-1.5 px-3 text-left hover:bg-white/[0.03]"
+          onClick={toggle}
+        >
+          {collapsed ? (
+            <LuChevronRight aria-hidden className="shrink-0" />
+          ) : (
+            <LuChevronDown aria-hidden className="shrink-0" />
+          )}
+          <span className="min-w-0 truncate">{title}</span>
+          <span className="text-foreground-alt/70 font-normal tabular-nums">
+            {entries.length}
+          </span>
+        </button>
+      </ViewerSectionHeading>
       {!collapsed && (
         <div className="pb-1">
           {entries.map((entry) => {
@@ -59,24 +70,26 @@ export function StatusSection({
               statusField === 'staging'
                 ? (entry.stagingStatus ?? FileStatusCode.UNMODIFIED)
                 : (entry.worktreeStatus ?? FileStatusCode.UNMODIFIED)
-            const letter = statusCodeToLetter(code)
-            const color = statusCodeToColor(code)
+            const label = statusCodeToLabel(code)
 
             return (
               <div
                 key={path}
-                className="group flex items-center gap-2 px-3 py-0.5 hover:bg-white/[0.03]"
+                className="group flex min-w-0 items-center gap-2 px-3 py-0.5 hover:bg-white/[0.03]"
               >
                 <span
+                  title={label}
+                  aria-label={label}
                   className={cn(
                     'w-4 shrink-0 text-center font-mono text-xs font-medium',
-                    color,
+                    statusCodeToColor(code),
                   )}
                 >
-                  {letter}
+                  {statusCodeToLetter(code)}
                 </span>
                 <button
                   type="button"
+                  title={path}
                   className="text-foreground min-w-0 flex-1 truncate py-1 text-left text-xs"
                   onClick={() => onFileClick?.(path)}
                 >
@@ -84,7 +97,8 @@ export function StatusSection({
                 </button>
                 <button
                   type="button"
-                  className="text-brand hover:text-brand/80 shrink-0 py-1 text-xs opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+                  aria-label={`${actionLabel} ${path}`}
+                  className="text-brand hover:text-brand/80 shrink-0 py-1 text-xs opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   onClick={() => onAction([path])}
                 >
                   {actionLabel}
@@ -94,6 +108,6 @@ export function StatusSection({
           })}
         </div>
       )}
-    </div>
+    </section>
   )
 }
