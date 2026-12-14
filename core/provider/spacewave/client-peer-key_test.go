@@ -37,6 +37,8 @@ type peerKeyTestServer struct {
 	cache *reqsig.KeyCache
 	// evictAfterUpload drops every uploaded key, as a restart would.
 	evictAfterUpload bool
+	// refuse answers every API request 401 invalid_signature.
+	refuse bool
 	// mtx guards the counters and maxHeaderBytes.
 	mtx sync.Mutex
 	// sends counts requests to the API route.
@@ -50,54 +52,22 @@ type peerKeyTestServer struct {
 // ServeHTTP verifies each request with the cache and answers
 // peer_key_required on a miss.
 func (s *peerKeyTestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Read the body and the signer's peer ID.
+	// Read the body.
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		s.t.Errorf("read body: %v", err)
 		return
 	}
-	pid, err := peer.IDB58Decode(r.Header.Get("X-Peer-ID"))
-	if err != nil {
-		s.t.Errorf("decode peer id: %v", err)
-		return
-	}
+	now := time.Now()
 
-	// Resolve the key from the uploaded bundle or from the cache.
-	var key *reqsig.RequestKey
+	// Verify an upload and admit its key unless the server loses it.
 	if r.URL.Path == reqsig.PeerKeyBundlePath {
-		upload := &api.PutPeerKeyBundleRequest{}
-		if err := upload.UnmarshalVT(body); err != nil {
-			s.t.Errorf("unmarshal upload: %v", err)
+		key, err := reqsig.VerifyUpload(r, body, DefaultSigningEnvPrefix, now)
+		if err != nil {
+			s.t.Errorf("verify upload: %v", err)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		key, err = reqsig.BundleRequestKey(pid, upload.GetKeyBundle())
-	} else {
-		s.mtx.Lock()
-		s.sends++
-		s.maxHeaderBytes = max(s.maxHeaderBytes, headerBlockBytes(r))
-		s.mtx.Unlock()
-		key, err = s.cache.Resolve(r.Header, pid)
-	}
-	if errors.Is(err, reqsig.ErrPeerKeyRequired) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"code":"` + reqsig.CodePeerKeyRequired + `","message":"upload the peer key bundle"}`))
-		return
-	}
-	if err != nil {
-		s.t.Errorf("resolve key: %v", err)
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	// Verify the signature under the resolved key, then admit it.
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	if _, err := reqsig.VerifyWithResolver(r, body, DefaultSigningEnvPrefix, time.Now(), keyResolver{key}); err != nil {
-		s.t.Errorf("verify %s: %v", r.URL.Path, err)
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	if r.URL.Path == reqsig.PeerKeyBundlePath {
 		s.mtx.Lock()
 		s.uploads++
 		s.mtx.Unlock()
@@ -106,32 +76,37 @@ func (s *peerKeyTestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				s.t.Errorf("admit: %v", err)
 			}
 		}
+		_, _ = w.Write(mustMarshalVT(s.t, &api.PutPeerKeyBundleResponse{}))
+		return
+	}
+
+	// Verify an API request with the cache, or refuse it as told.
+	s.mtx.Lock()
+	s.sends++
+	s.maxHeaderBytes = max(s.maxHeaderBytes, headerBlockBytes(r))
+	s.mtx.Unlock()
+	if s.refuse {
+		writeTestCloudError(w, "invalid_signature")
+		return
+	}
+	_, err = s.cache.Verify(r, body, DefaultSigningEnvPrefix, now)
+	if errors.Is(err, reqsig.ErrPeerKeyRequired) {
+		writeTestCloudError(w, reqsig.CodePeerKeyRequired)
+		return
+	}
+	if err != nil {
+		s.t.Errorf("verify %s: %v", r.URL.Path, err)
+		w.WriteHeader(http.StatusUnauthorized)
+		return
 	}
 	_, _ = w.Write(mustMarshalVT(s.t, &api.PutPeerKeyBundleResponse{}))
 }
 
-// keyResolver resolves one RequestKey for VerifyWithResolver.
-type keyResolver struct {
-	// key is the resolved request key.
-	key *reqsig.RequestKey
-}
-
-// ResolveBundle is not used by request verification.
-func (k keyResolver) ResolveBundle(peer.ID) (*peer.PeerKeyBundle, error) {
-	return nil, peer.ErrNoPublicKey
-}
-
-// ResolveSigningKey returns the resolved key for its peer ID.
-func (k keyResolver) ResolveSigningKey(id peer.ID) (crypto.PubKey, error) {
-	if id != k.key.PeerID() {
-		return nil, peer.ErrNoPublicKey
-	}
-	return k.key.PubKey(), nil
-}
-
-// ResolveKEMKey is not used by request verification.
-func (k keyResolver) ResolveKEMKey(peer.ID) (crypto.KemPubKey, error) {
-	return nil, peer.ErrNoKemKey
+// writeTestCloudError writes a 401 cloud error with code.
+func writeTestCloudError(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write([]byte(`{"code":"` + code + `","message":"refused"}`))
 }
 
 // headerBlockBytes is the size of r's HTTP/1.1 request line and header block,
@@ -185,6 +160,45 @@ func TestSignedHTTPClientStopsAfterSecondKeyMiss(t *testing.T) {
 	}
 	if srv.sends != 2 || srv.uploads != 1 {
 		t.Fatalf("sends = %d, uploads = %d, want 2 and 1", srv.sends, srv.uploads)
+	}
+}
+
+// TestSignedHTTPClientUploadsOnlyOnKeyMiss checks that only a
+// peer_key_required refusal makes a session upload: a post-quantum session
+// refused for another reason does not, and an Ed25519 session, whose peer ID
+// embeds its key, never needs to.
+func TestSignedHTTPClientUploadsOnlyOnKeyMiss(t *testing.T) {
+	// A post-quantum session refused with invalid_signature sends once.
+	priv, pid := newTestPQSessionKey(t)
+	srv := &peerKeyTestServer{t: t, cache: reqsig.NewKeyCache(0), refuse: true}
+	hs := httptest.NewServer(srv)
+	defer hs.Close()
+	cli := NewSessionClient(http.DefaultClient, hs.URL, DefaultSigningEnvPrefix, priv, pid.String())
+	if _, err := cli.doGetBinary(context.Background(), "/api/session/status", ""); err == nil || !strings.Contains(err.Error(), "invalid_signature") {
+		t.Fatalf("refused doGetBinary: %v, want invalid_signature", err)
+	}
+	if srv.sends != 1 || srv.uploads != 0 {
+		t.Fatalf("refused: sends = %d, uploads = %d, want 1 and 0", srv.sends, srv.uploads)
+	}
+
+	// An Ed25519 session resolves from its peer ID with an empty cache.
+	edPriv, _, err := crypto.GenerateEd25519Key(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edPid, err := peer.IDFromPrivateKey(edPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv = &peerKeyTestServer{t: t, cache: reqsig.NewKeyCache(0)}
+	hs2 := httptest.NewServer(srv)
+	defer hs2.Close()
+	cli = NewSessionClient(http.DefaultClient, hs2.URL, DefaultSigningEnvPrefix, edPriv, edPid.String())
+	if _, err := cli.doGetBinary(context.Background(), "/api/session/status", ""); err != nil {
+		t.Fatalf("ed25519 doGetBinary: %v", err)
+	}
+	if srv.sends != 1 || srv.uploads != 0 || srv.cache.Len() != 0 {
+		t.Fatalf("ed25519: sends = %d, uploads = %d, cached = %d, want 1, 0, 0", srv.sends, srv.uploads, srv.cache.Len())
 	}
 }
 

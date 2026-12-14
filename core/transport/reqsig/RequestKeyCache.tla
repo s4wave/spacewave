@@ -3,8 +3,10 @@ EXTENDS Naturals
 (* reqsig.go KeyCache and client.go SignedHTTPClient.Do: send-on-miss request
    keys. A post-quantum peer ID hashes the peer's key bundle and embeds no
    key, so the server resolves the signing key from a header bundle, from its
-   in-memory cache, or not at all. It caches a key only after the bundle hashes
-   to the peer ID and the request signature verifies under it. A new client
+   in-memory cache, or not at all. A header key verifies its own request and is
+   never cached. The cache fills only from a signed upload, after the bundle
+   hashes to the peer ID and the upload's signature verifies under it, so only
+   the rate-limited upload route can evict an entry. A new client
    sends no key headers; on 401 peer_key_required it uploads its bundle through
    a signed request, signs again and retries once. An Ed25519 peer ID embeds
    its key and never touches the cache. Entries can vanish at any time by
@@ -21,8 +23,9 @@ None == "none"
 \* accepted: the <<id, signing key>> pairs the server authenticated.
 \* phase, sends, uploads: the honest client's request and its attempts.
 \* evicted: an entry vanished after the client's upload.
-VARIABLES cache, accepted, phase, sends, uploads, evicted
-vars == <<cache, accepted, phase, sends, uploads, evicted>>
+\* filled: the ids an accepted upload ever cached.
+VARIABLES cache, accepted, phase, sends, uploads, evicted, filled
+vars == <<cache, accepted, phase, sends, uploads, evicted, filled>>
 
 TypeOK ==
   /\ cache \in [Ids -> Keys \cup {None}]
@@ -30,11 +33,13 @@ TypeOK ==
   /\ phase \in {"idle", "needkey", "uploaded", "done", "failed"}
   /\ sends \in 0..3 /\ uploads \in 0..3
   /\ evicted \in BOOLEAN
+  /\ filled \subseteq Ids
 
 Init ==
   /\ cache = [i \in Ids |-> None]
   /\ accepted = {}
   /\ phase = "idle" /\ sends = 0 /\ uploads = 0 /\ evicted = FALSE
+  /\ filled = {}
 
 \* Resolve the key of a request from id signed by sk carrying header key hk,
 \* or None for a header-less request. Returns the verifying key or None.
@@ -43,24 +48,26 @@ Resolve(id, hk) ==
   ELSE IF hk # None THEN (IF Owner[id] = hk THEN hk ELSE None)
   ELSE cache[id]
 
-\* The cache after the server accepts a request carrying header key hk.
-CacheAfter(id, hk) ==
-  IF id \in HashIds /\ hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache
+\* The cache after the server accepts a request carrying header key hk: a
+\* header key is not cached.
+CacheAfter(id, hk) == cache
 
 \* Serve a request: authenticate it when its signature verifies under the
-\* resolved key, caching a header key only then.
+\* resolved key.
 Serve(id, sk, hk) ==
-  IF Resolve(id, hk) = sk
-  THEN /\ accepted' = accepted \cup {<<id, sk>>}
-       /\ cache' = CacheAfter(id, hk)
-  ELSE UNCHANGED <<accepted, cache>>
+  /\ IF Resolve(id, hk) = sk
+     THEN /\ accepted' = accepted \cup {<<id, sk>>}
+          /\ cache' = CacheAfter(id, hk)
+     ELSE UNCHANGED <<accepted, cache>>
+  /\ UNCHANGED filled
 
 \* Accept an upload of a bundle of key bk for id, signed by sk: the bundle must
 \* hash to id and verify the upload's own signature.
 Upload(id, sk, bk) ==
   IF id \in HashIds /\ Owner[id] = bk /\ sk = bk
-  THEN cache' = [cache EXCEPT ![id] = bk]
-  ELSE UNCHANGED cache
+  THEN /\ cache' = [cache EXCEPT ![id] = bk]
+       /\ filled' = filled \cup {id}
+  ELSE UNCHANGED <<cache, filled>>
 
 \* The honest client sends without key headers.
 ClientSend ==
@@ -114,12 +121,12 @@ Evict ==
        /\ cache[id] # None
        /\ cache' = [cache EXCEPT ![id] = None]
        /\ evicted' = (evicted \/ (id = "ic" /\ phase = "uploaded"))
-  /\ UNCHANGED <<accepted, phase, sends, uploads>>
+  /\ UNCHANGED <<accepted, phase, sends, uploads, filled>>
 
 Restart ==
   /\ cache' = [i \in Ids |-> None]
   /\ evicted' = (evicted \/ phase = "uploaded")
-  /\ UNCHANGED <<accepted, phase, sends, uploads>>
+  /\ UNCHANGED <<accepted, phase, sends, uploads, filled>>
 
 Next ==
   \/ ClientSend \/ ClientUpload \/ ClientRetry
@@ -138,8 +145,13 @@ NoForgery == \A p \in accepted : p[2] = Owner[p[1]]
 \* An identity id never enters the cache.
 IdentityNeverCached == cache["ie"] = None
 
-\* A request costs at most two sends and one upload.
+\* A request costs at most two sends and one upload. Out of scope: the
+\* client's resends after 429 rate limits, which client.go bounds
+\* separately, and a refused upload, which ends the request with its error.
 Bounded == sends <= 2 /\ uploads <= 1
+
+\* Only an accepted upload puts a key in the cache.
+OnlyUploadsFill == \A i \in Ids : cache[i] # None => i \in filled
 
 \* A request fails only when its key vanished between upload and retry.
 FailOnlyAfterEviction == phase = "failed" => evicted

@@ -24,6 +24,7 @@ import (
 	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
 	cdn_rootserve "github.com/s4wave/spacewave/core/cdn/hosting/rootserve"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/core/transport/reqsig"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	"github.com/s4wave/spacewave/db/packfile"
 	"github.com/s4wave/spacewave/net/peer"
@@ -90,6 +91,10 @@ type Writer struct {
 	mux *http.ServeMux
 	// now reads the clock.
 	now func() time.Time
+	// keys holds the uploaded signing keys of post-quantum writers, which
+	// sign by peer ID alone. Only a writer of an owned Space is admitted, so
+	// the writer sets bound what can contend for its entries.
+	keys *reqsig.KeyCache
 
 	// mtx guards spaces, admitted and sweepAt.
 	mtx sync.Mutex
@@ -161,6 +166,7 @@ func New(cfg Config) (*Writer, error) {
 		le:       le,
 		mux:      http.NewServeMux(),
 		now:      time.Now,
+		keys:     reqsig.NewKeyCache(0),
 		spaces:   make(map[string]*ownedSpace),
 		admitted: make(map[string]admittedPack),
 		sweepAt:  minAdmittedSweep,
@@ -585,13 +591,27 @@ func (w *Writer) retire(ctx context.Context, sp *ownedSpace, now time.Time) []st
 
 // mayWrite reports whether signer writes spaceID at now.
 func (w *Writer) mayWrite(spaceID string, signer peer.ID, now time.Time) bool {
-	// Take a fixed writer, or an admitted one before its admission ends.
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 	sp := w.spaces[spaceID]
-	if sp == nil {
-		return false
+	return sp != nil && sp.writes(signer, now)
+}
+
+// writesAny reports whether signer writes any Space the writer owns at now.
+func (w *Writer) writesAny(signer peer.ID, now time.Time) bool {
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+	for _, sp := range w.spaces {
+		if sp.writes(signer, now) {
+			return true
+		}
 	}
+	return false
+}
+
+// writes reports whether signer is a fixed writer of sp, or one admitted
+// whose admission has not ended at now. The caller holds Writer.mtx.
+func (sp *ownedSpace) writes(signer peer.ID, now time.Time) bool {
 	if slices.Contains(sp.writers, signer) {
 		return true
 	}

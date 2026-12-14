@@ -131,12 +131,9 @@ func ResolveRequestPubKey(h http.Header, pid peer.ID, resolver peer.KeyResolver)
 		if err := bundle.UnmarshalVT(bundleBytes); err != nil {
 			return nil, errors.Wrap(err, "unmarshal X-Peer-Key-Bundle")
 		}
-		bundlePub, _, err := bundle.Verify()
+		bundlePub, err := bundleKeyFor(pid, bundle)
 		if err != nil {
-			return nil, errors.Wrap(err, "verify X-Peer-Key-Bundle")
-		}
-		if !pid.MatchesBundle(bundle) {
-			return nil, ErrInvalidSignature
+			return nil, err
 		}
 		if rawPub := h.Get(HeaderPeerPubKey); rawPub != "" {
 			pub, err := decodePubKeyHeader(rawPub)

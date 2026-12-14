@@ -161,6 +161,14 @@ func IDFromBundle(bundle *PeerKeyBundle) (ID, error) {
 	if _, _, err := bundle.Verify(); err != nil {
 		return "", err
 	}
+	return BundleHashID(bundle)
+}
+
+// BundleHashID returns the compact SHA-256 multihash peer ID bundle hashes
+// to, without verifying its self-signature. A caller comparing the result
+// with a claimed peer ID must still Verify the bundle before trusting its
+// keys; hashing first refuses a mismatched bundle at the cost of one hash.
+func BundleHashID(bundle *PeerKeyBundle) (ID, error) {
 	unsigned, err := bundle.CanonicalUnsignedBytes()
 	if err != nil {
 		return "", err

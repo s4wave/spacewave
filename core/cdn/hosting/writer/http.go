@@ -40,6 +40,7 @@ func (w *Writer) routes() {
 	w.mux.HandleFunc("GET "+base+"/api/bstore/{space}/sync/pull", w.servePull)
 	w.mux.HandleFunc("POST "+base+"/api/bstore/{space}/sync/push", w.servePush)
 	w.mux.HandleFunc("POST "+base+"/api/bstore/{space}/sync/push/{pack}/commit", w.serveCommit)
+	w.mux.HandleFunc("POST "+base+reqsig.PeerKeyBundlePath, w.serveKeyBundle)
 }
 
 // ServeHTTP serves the session API. Mount it without stripping a path
@@ -145,6 +146,35 @@ func (w *Writer) serveCheckpoint(rw http.ResponseWriter, r *http.Request) {
 	writeMessage(rw, &api.SubmitCheckpointResponse{}, err)
 }
 
+// serveKeyBundle caches the signing key a post-quantum writer uploads after
+// a peer_key_required refusal. The uploader must write a Space the writer
+// owns, so a stranger can neither fill nor churn the cache.
+func (w *Writer) serveKeyBundle(rw http.ResponseWriter, r *http.Request) {
+	// Read the body within the limit.
+	body, err := io.ReadAll(io.LimitReader(r.Body, reqsig.PeerKeyBundleBodyLimit+1))
+	if err != nil {
+		writeError(rw, http.StatusBadRequest, "bad_request", "read body")
+		return
+	}
+	if len(body) > reqsig.PeerKeyBundleBodyLimit {
+		writeError(rw, http.StatusRequestEntityTooLarge, "bad_request", "body too large")
+		return
+	}
+
+	// Verify the upload, then admit only a writer.
+	now := w.now()
+	key, err := reqsig.VerifyUpload(r, body, w.cfg.SigningEnv, now)
+	if err != nil {
+		writeError(rw, http.StatusUnauthorized, "invalid_signature", err.Error())
+		return
+	}
+	if !w.writesAny(key.PeerID(), now) {
+		writeError(rw, http.StatusForbidden, "forbidden", "this signer writes no Space here")
+		return
+	}
+	writeMessage(rw, &api.PutPeerKeyBundleResponse{}, w.keys.Admit(key))
+}
+
 // authorize reads the request body into msg when set, and returns the Space
 // and the signer when one of the Space's writers signed the request.
 // Otherwise it writes the refusal.
@@ -167,7 +197,11 @@ func (w *Writer) authorize(rw http.ResponseWriter, r *http.Request, msg interfac
 		return "", "", false
 	}
 	now := w.now()
-	signer, err := reqsig.Verify(r, body, w.cfg.SigningEnv, now)
+	signer, err := w.keys.Verify(r, body, w.cfg.SigningEnv, now)
+	if errors.Is(err, reqsig.ErrPeerKeyRequired) {
+		writeError(rw, http.StatusUnauthorized, reqsig.CodePeerKeyRequired, err.Error())
+		return "", "", false
+	}
 	if err != nil {
 		writeError(rw, http.StatusUnauthorized, "invalid_signature", err.Error())
 		return "", "", false
