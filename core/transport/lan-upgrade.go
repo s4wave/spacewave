@@ -466,7 +466,7 @@ func lanUpgradeCandidates(udpPort int, includeLoopback bool) []string {
 		}
 		for _, a := range addrs {
 			ip := ipFromInterfaceAddr(a)
-			if ip == nil || !ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+			if ip == nil || !isLANUpgradeIP(ip) || ip.IsLinkLocalUnicast() {
 				continue
 			}
 			cand := net.JoinHostPort(ip.String(), portStr)
@@ -511,7 +511,7 @@ func filterRemoteLANCandidates(addrs []string, allowLoopback bool) []string {
 		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
 			continue
 		}
-		if !ip.IsPrivate() && (!allowLoopback || !ip.IsLoopback()) {
+		if !isLANUpgradeIP(ip) && (!allowLoopback || !ip.IsLoopback()) {
 			continue
 		}
 		cand := net.JoinHostPort(ip.String(), portStr)
@@ -522,6 +522,19 @@ func filterRemoteLANCandidates(addrs []string, allowLoopback bool) []string {
 		out = append(out, cand)
 	}
 	return out
+}
+
+// isLANUpgradeIP reports whether ip is a private LAN address (RFC 1918 / RFC
+// 4193) or RFC 6598 shared CGNAT/overlay address (100.64.0.0/10, used by
+// Tailscale and WireGuard meshes).
+func isLANUpgradeIP(ip net.IP) bool {
+	if ip.IsPrivate() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return ip4[0] == 100 && (ip4[1]&0xc0) == 64
+	}
+	return false
 }
 
 // isIgnoredLANInterface reports whether name belongs to a container or virtual

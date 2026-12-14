@@ -15,6 +15,7 @@ import (
 
 	"github.com/s4wave/spacewave/core/display/virtual"
 	"github.com/s4wave/spacewave/core/frametrack"
+	"github.com/s4wave/spacewave/core/track"
 	db_testbed "github.com/s4wave/spacewave/db/testbed"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	"github.com/sirupsen/logrus"
@@ -400,5 +401,162 @@ func TestVirtualDisplayFixedResolutionIgnoresResizeForPointer(t *testing.T) {
 	events := disp.snapshot()
 	if len(events) == 0 || events[len(events)-1].x != 640 || events[len(events)-1].y != 360 {
 		t.Fatalf("expected pointer at (640, 360) for fixed 1280x720 display, got %+v", events)
+	}
+}
+
+// TestVirtualDisplaySessionCreditPacing verifies that NewSession wires FrameAck
+// hooks automatically and seals a backed-up delta GOP once 2 frames are in flight.
+func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
+	// Create a live H.264 session and verify FrameAck updates its FramePacer.
+	ctx := t.Context()
+	var idrRequests int
+	var targetBitrates []uint32
+	sel := virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true)
+	sess := virtual.NewSession(ctx, virtual.CompositorConfig{Width: 1280, Height: 720, RefreshHz: 60}, sel, nil, func() {
+		idrRequests++
+	})
+	defer func() { _ = sess.Close() }()
+	sess.Source().Pacer().SetTargetCallback(func(bitrateKbps, _ uint32) {
+		targetBitrates = append(targetBitrates, bitrateKbps)
+	})
+	sink := sess.NewInput()
+	defer func() { _ = sink.Close() }()
+
+	// Emit frame 1 (keyframe), acknowledge it to activate ACK pacing, then emit
+	// frames 2 and 3 without acknowledging them so 2 frames are in flight.
+	fmt := &frametrack.PictureFormat{
+		Codec:              frametrack.Codec_CODEC_H264_AVC,
+		Width:              1280,
+		Height:             720,
+		DecoderDescription: []byte{1, 0x42, 0x00, 0x1e, 0xff, 0xe1, 0x00, 0x01, 0x67, 0x01, 0x00, 0x01, 0x68},
+	}
+	now := time.Now()
+	sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x65}, true, now, 0, 0)
+	if _, _, err := sess.Source().ReadFrame(ctx); err != nil {
+		t.Fatalf("ReadFrame(1): %v", err)
+	}
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+			GroupSequence: 1,
+			FrameSequence: 1,
+			ViewerWaitUs:  50_000,
+			Dropped:       false,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(FrameAck 1): %v", err)
+	}
+	if len(targetBitrates) == 0 {
+		t.Fatal("expected SetTargetCallback to fire on high viewer wait")
+	}
+
+	// Push and read two unacknowledged deltas (sequences 2 and 3 -> 2 in flight).
+	for range 2 {
+		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
+			t.Fatal("expected delta under credit limit to be accepted")
+		}
+		if _, _, err := sess.Source().ReadFrame(ctx); err != nil {
+			t.Fatalf("ReadFrame(delta): %v", err)
+		}
+	}
+
+	// Next delta must be gated by ShouldPaceBack and request a recovery IDR.
+	if sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
+		t.Fatal("expected delta over 2-frame credit limit to be dropped")
+	}
+	if idrRequests != 1 {
+		t.Fatalf("idrRequests = %d, want 1", idrRequests)
+	}
+}
+
+// TestVirtualDisplayReconnectSequenceAlignment verifies that VirtualDisplaySource
+// stamps its FramePacer sequence onto track.Frame.FrameIndex and frametrack.Pictures
+// echoes it back so reconnecting viewers never desync or trigger IDR storms.
+func TestVirtualDisplayReconnectSequenceAlignment(t *testing.T) {
+	ctx := t.Context()
+	var idrRequests int
+	sel := virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true)
+	sess := virtual.NewSession(ctx, virtual.CompositorConfig{Width: 1280, Height: 720, RefreshHz: 60}, sel, nil, func() {
+		idrRequests++
+	})
+	defer func() { _ = sess.Close() }()
+	trackSrc := frametrack.TrackSource(sess.Source())
+	sink1 := sess.NewInput()
+
+	fmt := &frametrack.PictureFormat{
+		Codec:              frametrack.Codec_CODEC_H264_AVC,
+		Width:              1280,
+		Height:             720,
+		DecoderDescription: []byte{1, 0x42, 0x00, 0x1e, 0xff, 0xe1, 0x00, 0x01, 0x67, 0x01, 0x00, 0x01, 0x68},
+	}
+	now := time.Now()
+	var viewer1 frametrack.Pictures
+	var lastHdr *track.GroupHeader
+
+	// Viewer 1 consumes 10 frames (1 keyframe + 9 deltas) and acknowledges each.
+	for i := range 10 {
+		isKey := i == 0
+		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, isKey, now, 1000, 2000) {
+			t.Fatalf("viewer1 push %d dropped", i)
+		}
+		hdr, fr, err := trackSrc.ReadFrame(ctx)
+		if err != nil {
+			t.Fatalf("viewer1 ReadFrame %d: %v", i, err)
+		}
+		if hdr != nil {
+			lastHdr = hdr
+		}
+		pkt := viewer1.Packet(&track.Packet{Header: lastHdr, Frame: fr})
+		if pkt == nil || pkt.GetFrameSequence() != uint64(i+1) {
+			t.Fatalf("viewer1 packet %d seq=%d, want %d", i, pkt.GetFrameSequence(), i+1)
+		}
+		if err := sink1.Send(ctx, &frametrack.Input{
+			Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+				GroupSequence: 1,
+				FrameSequence: pkt.GetFrameSequence(),
+				ViewerWaitUs:  4000,
+			}},
+		}); err != nil {
+			t.Fatalf("viewer1 ack %d: %v", i, err)
+		}
+	}
+	_ = sink1.Close()
+
+	// Viewer 2 reconnects with a fresh Pictures decoder; sequences must stay aligned
+	// with host FramePacer (>10) with zero spurious IDR requests.
+	sink2 := sess.NewInput()
+	defer func() { _ = sink2.Close() }()
+	var viewer2 frametrack.Pictures
+	for i := range 10 {
+		isKey := i == 0
+		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, isKey, now, 1000, 2000) {
+			t.Fatalf("viewer2 push %d dropped (idrRequests=%d)", i, idrRequests)
+		}
+		hdr, fr, err := trackSrc.ReadFrame(ctx)
+		if err != nil {
+			t.Fatalf("viewer2 ReadFrame %d: %v", i, err)
+		}
+		if hdr != nil {
+			lastHdr = hdr
+		}
+		pkt := viewer2.Packet(&track.Packet{Header: lastHdr, Frame: fr})
+		wantSeq := uint64(10 + i + 1)
+		if pkt == nil || pkt.GetFrameSequence() != wantSeq {
+			t.Fatalf("viewer2 packet %d seq=%d, want %d", i, pkt.GetFrameSequence(), wantSeq)
+		}
+		if err := sink2.Send(ctx, &frametrack.Input{
+			Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+				GroupSequence: 2,
+				FrameSequence: pkt.GetFrameSequence(),
+				ViewerWaitUs:  4000,
+			}},
+		}); err != nil {
+			t.Fatalf("viewer2 ack %d: %v", i, err)
+		}
+	}
+	if idrRequests != 0 {
+		t.Fatalf("expected 0 spurious IDR requests after reconnect, got %d", idrRequests)
+	}
+	if snap := sess.Source().Pacer().Snapshot(); snap.InFlightFrames != 0 {
+		t.Fatalf("expected 0 in-flight frames after viewer2 ACKs, got %+v", snap)
 	}
 }

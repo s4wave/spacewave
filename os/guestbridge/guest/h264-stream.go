@@ -13,14 +13,18 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/display/vaapiwire"
 	"github.com/s4wave/spacewave/os/guestbridge"
 )
 
 const (
 	// envDisplayStreamCmd selects an optional shell command that writes an
-	// Annex-B H.264 byte-stream of the guest display to stdout (for example,
-	// gst-launch-1.0 pipewiresrc ... ! x264enc ! fdsink fd=1).
+	// Annex-B H.264 byte-stream (or vaapiwire framed AVCC stream when
+	// SPACEWAVE_DISPLAY_STREAM_FRAMED=1) of the guest display to stdout.
 	envDisplayStreamCmd = "SPACEWAVE_DISPLAY_STREAM_CMD"
+	// envDisplayStreamFramed selects length-prefixed vaapiwire AVCC framing
+	// with 0 ms flush latency instead of Annex-B AUD splitting.
+	envDisplayStreamFramed = "SPACEWAVE_DISPLAY_STREAM_FRAMED"
 	// maxNALBufferBytes bounds one buffered H.264 access unit.
 	maxNALBufferBytes = 4 << 20
 )
@@ -63,10 +67,64 @@ func (s *Server) StreamDisplay(
 		_ = cmd.Wait()
 	}()
 
-	// Parse Annex-B NAL units into AVCC access units and forward each frame.
+	// Stream zero-timer vaapiwire-framed AVCC frames when enabled, or parse
+	// Annex-B NAL units into AVCC access units for legacy capture commands.
+	if strings.TrimSpace(os.Getenv(envDisplayStreamFramed)) == "1" {
+		return streamFramedAVCC(stdout, w, h, func(frame *guestbridge.DisplayFrame) error {
+			return stream.Send(frame)
+		})
+	}
 	return streamAnnexBAsAVCC(ctx, stdout, w, h, func(frame *guestbridge.DisplayFrame) error {
 		return stream.Send(frame)
 	})
+}
+
+// streamFramedAVCC reads vaapiwire-framed AVCC packets directly from r with
+// 0 ms flush delay and forwards each packet as a GuestBridge DisplayFrame.
+func streamFramedAVCC(
+	r io.Reader,
+	defaultW, defaultH uint32,
+	emit func(*guestbridge.DisplayFrame) error,
+) error {
+	// Read and emit framed AVCC access units until EOF or emit error.
+	for {
+		pkt, err := vaapiwire.ReadEncodedFrame(r)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if len(pkt.Payload) == 0 {
+			continue
+		}
+		fw, fh := pkt.Width, pkt.Height
+		if fw == 0 || fh == 0 {
+			fw, fh = defaultW, defaultH
+		}
+		nowUs := time.Now().UnixMicro()
+		capUs := pkt.CapturedAtUs
+		if capUs == 0 {
+			capUs = nowUs
+		}
+		encUs := pkt.EncodedAtUs
+		if encUs == 0 {
+			encUs = nowUs
+		}
+		if err := emit(&guestbridge.DisplayFrame{
+			Codec:              "h264",
+			Width:              fw,
+			Height:             fh,
+			Keyframe:           pkt.Keyframe,
+			DecoderDescription: pkt.AVCCDesc,
+			Data:               pkt.Payload,
+			CapturedAtUnixMs:   capUs / 1000,
+			CapturedAtUs:       capUs,
+			EncodedAtUs:        encUs,
+		}); err != nil {
+			return err
+		}
+	}
 }
 
 // streamAnnexBAsAVCC reads an Annex-B H.264 byte-stream from r, tracks SPS/PPS
@@ -108,13 +166,16 @@ func streamAnnexBAsAVCC(
 		}
 
 		// Emit the DisplayFrame and reset the per-AU accumulators.
+		now := time.Now()
 		frame := &guestbridge.DisplayFrame{
 			Codec:            "h264",
 			Width:            width,
 			Height:           height,
 			Keyframe:         auKey,
 			Data:             out.Bytes(),
-			CapturedAtUnixMs: time.Now().UnixMilli(),
+			CapturedAtUnixMs: now.UnixMilli(),
+			CapturedAtUs:     now.UnixMicro(),
+			EncodedAtUs:      now.UnixMicro(),
 		}
 		if auKey {
 			frame.DecoderDescription = append([]byte(nil), avcC...)

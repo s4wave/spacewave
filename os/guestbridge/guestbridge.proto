@@ -343,6 +343,72 @@ service GuestUIInspectionService {
   // StreamDisplay streams continuous encoded H.264/AVC or JPEG frames from the
   // guest compositor over the persistent GuestBridge mux.
   rpc StreamDisplay(StreamDisplayRequest) returns (stream DisplayFrame);
+  // StreamInput opens a persistent bidirectional stream for atomic pointer,
+  // keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+  // server-to-client cursor shape notifications on the fallback path.
+  rpc StreamInput(stream InputStreamEvent) returns (stream InputStreamControl);
+}
+
+// InputStreamEvent carries one host-to-guest input or encoder control event
+// over the persistent bidirectional StreamInput RPC.
+message InputStreamEvent {
+  // SessionId identifies the caller session owning held key/button refcounts.
+  string session_id = 1;
+  // Payload selects the atomic input or encoder control event.
+  oneof payload {
+    // PointerMove updates normalized pointer coordinates in [0, 1].
+    InputPointerMove pointer_move = 2;
+    // PointerButton atomically updates pointer position and presses/releases one button.
+    InputPointerButton pointer_button = 3;
+    // Key presses or releases one physical DOM key code.
+    InputKeyEvent key = 4;
+    // ReleaseAll releases every held key and button for SessionId when true.
+    bool release_all = 5;
+    // RequestKeyframe requests an immediate IDR from the guest encoder.
+    bool request_keyframe = 6;
+    // SetBitrateKbps updates the guest encoder's CBR target bitrate in kbps.
+    uint32 set_bitrate_kbps = 7;
+  }
+}
+
+// InputPointerMove carries normalized pointer coordinates in [0, 1].
+message InputPointerMove {
+  float x = 1;
+  float y = 2;
+}
+
+// InputPointerButton atomically positions the pointer and toggles one button.
+message InputPointerButton {
+  float x = 1;
+  float y = 2;
+  uint32 button = 3;
+  bool pressed = 4;
+}
+
+// InputKeyEvent carries one physical key transition.
+message InputKeyEvent {
+  string key_code = 1;
+  string key = 2;
+  bool pressed = 3;
+}
+
+// InputStreamControl carries guest-to-host cursor shape updates or acks.
+message InputStreamControl {
+  oneof payload {
+    // Cursor delivers an updated guest cursor shape bitmap (RGBA8888).
+    InputCursorImage cursor = 1;
+  }
+}
+
+// InputCursorImage carries an RGBA8888 hardware cursor shape from the guest.
+message InputCursorImage {
+  uint32 width = 1;
+  uint32 height = 2;
+  uint32 hotspot_x = 3;
+  uint32 hotspot_y = 4;
+  bool hidden = 5;
+  bool system_default = 6;
+  bytes rgba = 7;
 }
 
 // StreamDisplayRequest requests a continuous encoded display frame stream.
@@ -374,4 +440,10 @@ message DisplayFrame {
   bytes data = 6;
   // CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
   int64 captured_at_unix_ms = 7;
+  // CapturedAtUs is the optional capture timestamp in Unix microseconds for
+  // per-stage latency telemetry. Zero omits telemetry.
+  int64 captured_at_us = 8;
+  // EncodedAtUs is the optional encode-completion timestamp in Unix
+  // microseconds for per-stage latency telemetry. Zero omits telemetry.
+  int64 encoded_at_us = 9;
 }

@@ -103,11 +103,11 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 			if !ok {
 				return errors.Errorf("sandbox virtual display session %q is not registered", conf.GetCapabilityId())
 			}
-			window := 4
+			window := 2
 			if codec == frametrack.Codec_CODEC_JPEG {
 				window = 1
 			}
-			input := frametrack.ServeInput(le, sess.NewInput)
+			input := frametrack.ServeInputWithCursor(le, sess.NewInput, sess.SubscribeCursor)
 			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(sess.Source()), window, input)
 		}
 

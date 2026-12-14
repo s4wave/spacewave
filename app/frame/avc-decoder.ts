@@ -10,57 +10,114 @@ export interface PictureGroup {
 }
 
 // decodeWindow caps the frames waiting for the browser's decoder.
-const decodeWindow = 4
+const decodeWindow = 2
 
-/** AvcDecoder decodes a contiguous prefix of each AVC group. */
+/** sameFormat reports whether two AVC PictureFormats share codec, size, and avcC bytes. */
+function sameFormat(
+  a: PictureFormat | undefined,
+  b: PictureFormat | undefined,
+): boolean {
+  if (!a || !b) return false
+  if (a.codec !== b.codec || a.width !== b.width || a.height !== b.height) {
+    return false
+  }
+  const da = a.decoderDescription
+  const db = b.decoderDescription
+  if (!da || !db || da.byteLength !== db.byteLength) return false
+  for (let i = 0; i < da.byteLength; i++) {
+    if (da[i] !== db[i]) return false
+  }
+  return true
+}
+
+/** AvcDecoder decodes a contiguous prefix of each AVC group, reusing one warm
+ * hardware VideoDecoder across unchanged GOPs to avoid per-keyframe stalls. */
 export class AvcDecoder {
   /** group is the latest group seen, including a group awaiting a keyframe. */
   private group = 0n
 
-  /** decoder holds the active group's codec state. */
+  /** decoder holds the active hardware codec state. */
   private decoder: VideoDecoder | undefined
+
+  /** activeFormat records the PictureFormat configured on decoder. */
+  private activeFormat: PictureFormat | undefined
+
+  /** needsKeyframe rejects delta frames after a group cut or decode error. */
+  private needsKeyframe = true
 
   constructor(
     private readonly show: (picture: VideoFrame) => void,
     private readonly fail: (error: DOMException) => void,
   ) {}
 
-  /** push accepts the next access unit, waiting for a keyframe after a gap. */
-  public push(group: PictureGroup, frame: Frame): void {
-    // A group change ends the old prefix and its queued output.
+  /** push accepts the next access unit, waiting for a keyframe after a gap.
+   * Returns true when submitted to WebCodecs, false when dropped. */
+  public push(
+    group: PictureGroup,
+    frame: Frame,
+    timestampUs?: number,
+  ): boolean {
+    // Discard frames from older groups and detect new group boundaries.
     const sequence = group.sequence
-    if (sequence < this.group) return
-    if (sequence > this.group) {
-      this.close()
+    if (sequence < this.group) return false
+    const groupChanged = sequence > this.group
+    if (groupChanged) {
       this.group = sequence
+      if (!frame.keyframe) {
+        // A new group arrived without its leading keyframe; drop until IDR.
+        this.needsKeyframe = true
+        return false
+      }
     }
 
-    // A decoder can start only at a keyframe with its parameter sets.
-    const decoder =
-      this.decoder ?? (frame.keyframe ? this.open(group.format) : undefined)
-    if (!decoder) return
+    // Never feed a delta while waiting for a keyframe after a cut or error.
+    if (this.needsKeyframe && !frame.keyframe) return false
+
+    // Reuse the warm hardware VideoDecoder when format is unchanged and queue
+    // has headroom; reopen only on format change, closed state, or queue bloat.
+    let decoder = this.decoder
+    if (frame.keyframe) {
+      const canReuse =
+        decoder !== undefined &&
+        decoder.state === 'configured' &&
+        sameFormat(this.activeFormat, group.format) &&
+        decoder.decodeQueueSize < decodeWindow &&
+        !this.needsKeyframe
+      if (!canReuse) {
+        this.close()
+        decoder = this.open(group.format)
+      }
+      this.needsKeyframe = false
+    }
+    if (!decoder || decoder.state !== 'configured') return false
 
     // A full queue cuts this group. Deltas after the cut need the lost frame.
     const data = frame.data
     if (!data?.byteLength || decoder.decodeQueueSize >= decodeWindow) {
       this.close()
-      return
+      return false
     }
 
-    // Decode this picture with its source timestamp in microseconds.
+    // Decode this picture with its caller-assigned correlation token or source timestamp.
+    const timestamp =
+      timestampUs ??
+      (Number(frame.capturedAtUs ?? 0n) ||
+        (frame.capturedAt?.getTime() ?? 0) * 1000)
     try {
       decoder.decode(
         new EncodedVideoChunk({
           type: frame.keyframe ? 'key' : 'delta',
-          timestamp: (frame.capturedAt?.getTime() ?? 0) * 1000,
+          timestamp,
           data: data as BufferSource,
         }),
       )
+      return true
     } catch (error) {
       this.close()
       if (!(error instanceof DOMException) || error.name !== 'DataError') {
         throw error
       }
+      return false
     }
   }
 
@@ -68,6 +125,8 @@ export class AvcDecoder {
   public close(): void {
     const decoder = this.decoder
     this.decoder = undefined
+    this.activeFormat = undefined
+    this.needsKeyframe = true
     if (decoder && decoder.state !== 'closed') decoder.close()
   }
 
@@ -85,7 +144,7 @@ export class AvcDecoder {
       byte.toString(16).padStart(2, '0'),
     ).join('')
 
-    // Output from a retired group must never replace the last picture.
+    // Output from a retired decoder must never replace the last picture.
     const decoder = new VideoDecoder({
       output: (picture) => {
         if (this.decoder === decoder) this.show(picture)
@@ -98,6 +157,7 @@ export class AvcDecoder {
       },
     })
     this.decoder = decoder
+    this.activeFormat = format
 
     // AVC access units use length-prefixed NAL units and a separate description.
     decoder.configure({

@@ -47,4 +47,10 @@ message Frame {
   // FrameIndex is a monotonically increasing source-assigned counter per epoch
   // used in the AEAD nonce and associated data when key_epoch is non-zero.
   uint64 frame_index = 4;
+  // CapturedAtUs is the optional source capture timestamp in Unix microseconds
+  // for per-stage latency telemetry. Zero omits telemetry.
+  int64 captured_at_us = 5;
+  // EncodedAtUs is the optional encode-completion timestamp in Unix
+  // microseconds for per-stage latency telemetry. Zero omits telemetry.
+  int64 encoded_at_us = 6;
 }

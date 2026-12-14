@@ -525,6 +525,10 @@ type FramePacket struct {
 	GroupSequence uint64 `protobuf:"varint,3,opt,name=group_sequence,json=groupSequence,proto3" json:"groupSequence,omitempty"`
 	// FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
 	FrameSequence uint64 `protobuf:"varint,4,opt,name=frame_sequence,json=frameSequence,proto3" json:"frameSequence,omitempty"`
+	// ReceivedAtUs is the optional local Unix microsecond timestamp stamped when
+	// sdk/frametrack receives this packet from Bifrost, enabling clock-skew-free
+	// local IPC latency measurement in the viewer. Zero omits telemetry.
+	ReceivedAtUs int64 `protobuf:"varint,5,opt,name=received_at_us,json=receivedAtUs,proto3" json:"receivedAtUs,omitempty"`
 }
 
 func (x *FramePacket) Reset() {
@@ -557,6 +561,13 @@ func (x *FramePacket) GetGroupSequence() uint64 {
 func (x *FramePacket) GetFrameSequence() uint64 {
 	if x != nil {
 		return x.FrameSequence
+	}
+	return 0
+}
+
+func (x *FramePacket) GetReceivedAtUs() int64 {
+	if x != nil {
+		return x.ReceivedAtUs
 	}
 	return 0
 }
@@ -810,6 +821,7 @@ func (m *FramePacket) CloneVT() *FramePacket {
 	r := new(FramePacket)
 	r.GroupSequence = m.GroupSequence
 	r.FrameSequence = m.FrameSequence
+	r.ReceivedAtUs = m.ReceivedAtUs
 	r.Format = protobuf_go_lite.CloneVTValue(m.Format)
 	r.Frame = protobuf_go_lite.CloneVTValue(m.Frame)
 	if len(m.unknownFields) > 0 {
@@ -1188,6 +1200,9 @@ func (this *FramePacket) EqualVT(that *FramePacket) bool {
 		return false
 	}
 	if this.FrameSequence != that.FrameSequence {
+		return false
+	}
+	if this.ReceivedAtUs != that.ReceivedAtUs {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1840,6 +1855,11 @@ func (x *FramePacket) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("frameSequence")
 		s.WriteUint64(x.FrameSequence)
 	}
+	if x.ReceivedAtUs != 0 || s.HasField("receivedAtUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("receivedAtUs")
+		s.WriteInt64(x.ReceivedAtUs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1877,6 +1897,9 @@ func (x *FramePacket) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "frame_sequence", "frameSequence":
 			s.AddField("frame_sequence")
 			x.FrameSequence = s.ReadUint64()
+		case "received_at_us", "receivedAtUs":
+			s.AddField("received_at_us")
+			x.ReceivedAtUs = s.ReadInt64()
 		}
 	})
 }
@@ -2482,6 +2505,11 @@ func (m *FramePacket) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ReceivedAtUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ReceivedAtUs))
+		i--
+		dAtA[i] = 0x28
+	}
 	if m.FrameSequence != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrameSequence))
 		i--
@@ -2747,6 +2775,7 @@ func (m *FramePacket) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.GroupSequence)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrameSequence)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ReceivedAtUs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3033,6 +3062,10 @@ func (x *FramePacket) MarshalProtoText() string {
 	if x.FrameSequence != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_sequence")
 		protobuf_go_lite.TextWriteUint(&sb, x.FrameSequence)
+	}
+	if x.ReceivedAtUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "received_at_us")
+		protobuf_go_lite.TextWriteInt(&sb, x.ReceivedAtUs)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3828,6 +3861,15 @@ func (m *FramePacket) UnmarshalVT(dAtA []byte) error {
 			}
 			m.FrameSequence = 0
 			m.FrameSequence, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReceivedAtUs", wireType)
+			}
+			m.ReceivedAtUs = 0
+			m.ReceivedAtUs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

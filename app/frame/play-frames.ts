@@ -6,6 +6,7 @@ import {
 } from '@s4wave/core/frametrack/frametrack.pb.js'
 
 import { AvcDecoder, type PictureGroup } from './avc-decoder.js'
+import { FrameLatencyRing, unixNowUs } from './latency-stats.js'
 
 // OpenFrameTrack yields the Device's opened event and pictures until canceled.
 export type OpenFrameTrack = (signal: AbortSignal) => AsyncIterable<FrameEvent>
@@ -28,6 +29,17 @@ export type FramePlayEvent =
   | { kind: 'drawn' }
   | { kind: 'stall' }
   | { kind: 'failed'; detail: string }
+
+// FrameTimingMeta carries arrival, decode, and per-stage timestamps for one frame.
+interface FrameTimingMeta {
+  groupSequence: bigint
+  frameSequence: bigint
+  arrivedAtMs: number
+  decodeDoneMs: number
+  ipcMs: number
+  encodeMs: number
+  keyframe: boolean
+}
 
 // FrameAckReport carries viewer draw/drop timing for closed-loop FrameAck pacing.
 interface FrameAckReport {
@@ -85,23 +97,45 @@ export function playFrames(
 
   // shown is the picture on the canvas, kept to redraw on a resize.
   // JPEG keeps at most one waiting picture while createImageBitmap runs.
+  // AVC correlates async VideoDecoder outputs to arrival metadata via unique
+  // EncodedVideoChunk timestamps stored in pendingAvcMeta (bounded <= 16).
   let shown: ImageBitmap | VideoFrame | null = null
   let picturePending = false
-  let pendingAck:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
-  let latestFrameMeta:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
+  let pendingAck: FrameTimingMeta | undefined
+  let nextChunkToken = 0
+  const maxPendingAvcMeta = 16
+  const pendingAvcMeta = new Map<number, FrameTimingMeta>()
+  const latencyRing = new FrameLatencyRing()
+  const prevDebugHandle = globalThis.__spacewaveFrameLatency
+  const debugHandle = {
+    snapshot: () => latencyRing.snapshot(),
+    reset: () => latencyRing.reset(),
+  }
+  globalThis.__spacewaveFrameLatency = debugHandle
   let pendingJPEG: Uint8Array | undefined
-  let pendingJPEGMeta:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
+  let pendingJPEGMeta: FrameTimingMeta | undefined
   let decodingJPEG = false
   let codec = Codec.UNKNOWN
   let ratio = window.devicePixelRatio || 1
   let frame = 0
   let stall = 0
+  let lastPaintedAtMs = 0
+
+  // armStallWatch schedules at most one active stall timer (re-arming only
+  // when it fires) instead of creating/canceling 60 timers per second.
+  const armStallWatch = (delayMs: number) => {
+    if (stall || abort.signal.aborted) return
+    stall = window.setTimeout(() => {
+      stall = 0
+      if (abort.signal.aborted) return
+      const elapsed = performance.now() - lastPaintedAtMs
+      if (elapsed >= stallMs) {
+        report({ kind: 'stall' })
+      } else {
+        armStallWatch(Math.max(16, Math.ceil(stallMs - elapsed)))
+      }
+    }, delayMs)
+  }
 
   const emitAck = (
     meta: { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number },
@@ -120,73 +154,116 @@ export function playFrames(
     })
   }
 
-  // draw fits the canvas to the pane and draws the shown picture on the
-  // next animation frame, once however many changes arrive before it.
-  const draw = () => {
+  // Cache pane dimensions and 2D context so active frame paints never force
+  // synchronous DOM layout reads or style mutations on every frame.
+  let paneWidth = pane.clientWidth
+  let paneHeight = pane.clientHeight
+  let lastCssWidth = ''
+  let lastCssHeight = ''
+  let ctx: CanvasRenderingContext2D | null =
+    canvas.getContext('2d', { desynchronized: true }) ?? canvas.getContext('2d')
+
+  // paintNow fits the canvas only when dimensions or DPR changed and draws the
+  // current picture immediately without waiting for requestAnimationFrame.
+  const paintNow = () => {
+    if (!shown) return
+    const [pictureWidth, pictureHeight] =
+      'displayWidth' in shown
+        ? [shown.displayWidth, shown.displayHeight]
+        : [shown.width, shown.height]
+    if (!paneWidth || !paneHeight) {
+      paneWidth = pane.clientWidth
+      paneHeight = pane.clientHeight
+    }
+    const fit = Math.min(paneWidth / pictureWidth, paneHeight / pictureHeight)
+    const width = pictureWidth * fit
+    const height = pictureHeight * fit
+    if (!width || !height) return
+
+    const cssWidth = `${width}px`
+    const cssHeight = `${height}px`
+    if (cssWidth !== lastCssWidth) {
+      canvas.style.width = cssWidth
+      lastCssWidth = cssWidth
+    }
+    if (cssHeight !== lastCssHeight) {
+      canvas.style.height = cssHeight
+      lastCssHeight = cssHeight
+    }
+    const targetWidth = Math.round(width * ratio)
+    const targetHeight = Math.round(height * ratio)
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth
+      canvas.height = targetHeight
+    }
+    ctx ??=
+      canvas.getContext('2d', { desynchronized: true }) ??
+      canvas.getContext('2d')
+    if (ctx) {
+      ctx.imageSmoothingEnabled =
+        targetWidth !== pictureWidth || targetHeight !== pictureHeight
+      ctx.drawImage(shown, 0, 0, targetWidth, targetHeight)
+    }
+
+    // Only a new picture enables live input, records latency, and renews stall.
+    if (picturePending) {
+      picturePending = false
+      const presentedMs = performance.now()
+      lastPaintedAtMs = presentedMs
+      if (pendingAck) {
+        const decodeMs = Math.max(
+          0,
+          pendingAck.decodeDoneMs - pendingAck.arrivedAtMs,
+        )
+        const presentMs = Math.max(0, presentedMs - pendingAck.decodeDoneMs)
+        const viewerTotalMs = Math.max(0, presentedMs - pendingAck.arrivedAtMs)
+        latencyRing.record(
+          pendingAck.ipcMs,
+          pendingAck.encodeMs,
+          decodeMs,
+          presentMs,
+          viewerTotalMs,
+          presentedMs,
+          pendingAck.keyframe,
+        )
+        emitAck(pendingAck, false)
+        pendingAck = undefined
+      }
+      report({ kind: 'drawn' })
+      armStallWatch(stallMs)
+    }
+  }
+
+  // scheduleRedraw coalesces resize and DPR-change repaints onto the next rAF.
+  const scheduleRedraw = () => {
     if (frame) return
     frame = requestAnimationFrame(() => {
-      // Fit the picture's aspect inside the pane.
       frame = 0
-      if (!shown) return
-      const [pictureWidth, pictureHeight] =
-        'displayWidth' in shown
-          ? [shown.displayWidth, shown.displayHeight]
-          : [shown.width, shown.height]
-      const fit = Math.min(
-        pane.clientWidth / pictureWidth,
-        pane.clientHeight / pictureHeight,
-      )
-      const width = pictureWidth * fit
-      const height = pictureHeight * fit
-      if (!width || !height) return
-
-      // Size the backing store in device pixels and draw without per-frame reallocation.
-      canvas.style.width = `${width}px`
-      canvas.style.height = `${height}px`
-      const targetWidth = Math.round(width * ratio)
-      const targetHeight = Math.round(height * ratio)
-      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth
-        canvas.height = targetHeight
-      }
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        ctx.imageSmoothingEnabled =
-          targetWidth !== pictureWidth || targetHeight !== pictureHeight
-        ctx.drawImage(shown, 0, 0, targetWidth, targetHeight)
-      }
-
-      // Only a new picture enables live input and renews the stall deadline.
-      if (picturePending) {
-        picturePending = false
-        if (pendingAck) {
-          emitAck(pendingAck, false)
-          pendingAck = undefined
-        }
-        report({ kind: 'drawn' })
-        clearTimeout(stall)
-        stall = window.setTimeout(() => report({ kind: 'stall' }), stallMs)
-      }
+      paintNow()
     })
   }
 
-  // Retain the new picture for the next canvas paint.
-  const show = (
-    picture: ImageBitmap | VideoFrame,
-    meta?: {
-      groupSequence: bigint
-      frameSequence: bigint
-      arrivedAtMs: number
-    },
-  ) => {
+  // Paint the newly decoded picture immediately inside VideoDecoder.output.
+  const show = (picture: ImageBitmap | VideoFrame, meta?: FrameTimingMeta) => {
     if (picturePending && pendingAck) {
       emitAck(pendingAck, true)
     }
     shown?.close()
     shown = picture
     picturePending = true
-    pendingAck = meta ?? latestFrameMeta
-    draw()
+    let target = meta
+    if (!target && 'timestamp' in picture) {
+      const token = picture.timestamp
+      target = pendingAvcMeta.get(token)
+      if (target) {
+        pendingAvcMeta.delete(token)
+      }
+    }
+    if (target) {
+      target.decodeDoneMs = performance.now()
+    }
+    pendingAck = target
+    paintNow()
   }
 
   // Decode independent JPEGs one at a time, dropping superseded inputs.
@@ -215,12 +292,22 @@ export function playFrames(
     abort.abort()
   })
 
-  // Refit on a pane resize or a pixel ratio change.
-  const observer = new ResizeObserver(draw)
+  // Refit on a pane resize or a pixel ratio change using cached dimensions.
+  const observer = new ResizeObserver((entries) => {
+    const rect = entries[0]?.contentRect
+    if (rect) {
+      paneWidth = rect.width
+      paneHeight = rect.height
+    } else {
+      paneWidth = pane.clientWidth
+      paneHeight = pane.clientHeight
+    }
+    scheduleRedraw()
+  })
   observer.observe(pane)
   const stopRatio = watchPixelRatio((next) => {
     ratio = next
-    draw()
+    scheduleRedraw()
   })
 
   // Read the track until it ends or fails.
@@ -239,7 +326,7 @@ export function playFrames(
           continue
         }
         if (event.state?.case !== 'frame') continue
-        const { format, frame, groupSequence, frameSequence } =
+        const { format, frame, groupSequence, frameSequence, receivedAtUs } =
           event.state.value
         if (!frame) {
           throw new Error('The Device sent an incomplete picture.')
@@ -250,18 +337,30 @@ export function playFrames(
         }
         if (!group) continue
 
-        const meta = {
+        const arrivedAtMs = performance.now()
+        const nowUs = unixNowUs()
+        const rxUs = Number(receivedAtUs ?? 0n)
+        const capUs = Number(frame.capturedAtUs ?? 0n)
+        const encUs = Number(frame.encodedAtUs ?? 0n)
+        const ipcMs = rxUs > 0 ? Math.max(0, (nowUs - rxUs) / 1000) : -1
+        const encodeMs =
+          capUs > 0 && encUs >= capUs ? (encUs - capUs) / 1000 : -1
+        const meta: FrameTimingMeta = {
           groupSequence: group.sequence,
           frameSequence: frameSequence ?? 0n,
-          arrivedAtMs: performance.now(),
+          arrivedAtMs,
+          decodeDoneMs: arrivedAtMs,
+          ipcMs,
+          encodeMs,
+          keyframe: Boolean(frame.keyframe),
         }
-        latestFrameMeta = meta
 
         // Forward the picture to the decoder selected by the keyframe.
         codec = group.format.codec ?? Codec.UNKNOWN
         switch (codec) {
           case Codec.JPEG:
             avc.close()
+            pendingAvcMeta.clear()
             if (pendingJPEG && pendingJPEGMeta) {
               emitAck(pendingJPEGMeta, true)
             }
@@ -269,11 +368,24 @@ export function playFrames(
             pendingJPEGMeta = meta
             void decodeJPEG()
             break
-          case Codec.H264_AVC:
+          case Codec.H264_AVC: {
             pendingJPEG = undefined
             pendingJPEGMeta = undefined
-            avc.push(group, frame)
+            const token = ++nextChunkToken
+            if (pendingAvcMeta.size >= maxPendingAvcMeta) {
+              const oldest = pendingAvcMeta.entries().next().value
+              if (oldest) {
+                pendingAvcMeta.delete(oldest[0])
+                emitAck(oldest[1], true)
+              }
+            }
+            pendingAvcMeta.set(token, meta)
+            if (!avc.push(group, frame, token)) {
+              pendingAvcMeta.delete(token)
+              emitAck(meta, true)
+            }
             break
+          }
           default:
             throw new Error(
               'The Device sent pictures in an unsupported format.',
@@ -302,5 +414,8 @@ export function playFrames(
     clearTimeout(stall)
     shown?.close()
     shown = null
+    if (globalThis.__spacewaveFrameLatency === debugHandle) {
+      globalThis.__spacewaveFrameLatency = prevDebugHandle
+    }
   }
 }

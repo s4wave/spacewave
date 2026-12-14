@@ -338,6 +338,12 @@ export interface FramePacket {
    * FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
    */
   frameSequence?: bigint
+  /**
+   * ReceivedAtUs is the optional local Unix microsecond timestamp stamped when
+   * sdk/frametrack receives this packet from Bifrost, enabling clock-skew-free
+   * local IPC latency measurement in the viewer. Zero omits telemetry.
+   */
+  receivedAtUs?: bigint
 }
 
 export const FramePacket: MessageType<FramePacket> =
@@ -348,5 +354,6 @@ export const FramePacket: MessageType<FramePacket> =
       [2, 'frame', 11, 0, Frame.codec],
       [3, 'group_sequence', 4],
       [4, 'frame_sequence', 4],
+      [5, 'received_at_us', 3],
     ],
   )

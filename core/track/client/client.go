@@ -3,6 +3,7 @@ package track_client
 
 import (
 	"context"
+	"io"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
@@ -39,6 +40,23 @@ func Subscribe(
 	id protocol.ID,
 	window int,
 	opened func(control stream.Stream) error,
+	recv func(*track.Packet) error,
+) error {
+	return SubscribeWithControl(ctx, b, localPeer, remotePeer, id, window, opened, nil, recv)
+}
+
+// SubscribeWithControl behaves like Subscribe while allowing the caller to
+// consume server-to-client control notifications (such as cursor-plane updates)
+// on the already-open bidirectional control stream via onControlRead. When
+// onControlRead returns (including on EOF), the subscription ends.
+func SubscribeWithControl(
+	ctx context.Context,
+	b bus.Bus,
+	localPeer, remotePeer peer.ID,
+	id protocol.ID,
+	window int,
+	opened func(control stream.Stream) error,
+	onControlRead func(control io.ReadWriteCloser),
 	recv func(*track.Packet) error,
 ) error {
 	// End the control stream and relay with the caller or the Session transport.
@@ -96,10 +114,15 @@ func Subscribe(
 		return errors.Wrap(err, "the Device did not accept the track subscription")
 	}
 
-	// The Device sends no further control data. Closure ends the track.
+	// Read server-to-client control notifications until EOF, or treat any
+	// unexpected byte/closure as track end when onControlRead is nil.
 	go func() {
-		var extra [1]byte
-		_, _ = control.Read(extra[:])
+		if onControlRead != nil {
+			onControlRead(control)
+		} else {
+			var extra [1]byte
+			_, _ = control.Read(extra[:])
+		}
 		cancel(errTrackEnded)
 	}()
 	if err := opened(control); err != nil {

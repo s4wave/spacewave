@@ -157,6 +157,32 @@ describe('sandboxViewerReducer', () => {
     expect(checkSandboxViewerInvariants(state)).toEqual([])
   })
 
+  it('keeps human control when an external observation keeps the sandbox running with a display', () => {
+    let state = createInitialSandboxViewerState({
+      phase: 'running_control',
+      lastRevision: 2n,
+    })
+    state = sandboxViewerReducer(state, {
+      type: 'world_sync',
+      revision: 3n,
+      externalWriter: true,
+      payload: {
+        phase: 'running_watch',
+        hasDisplay: true,
+        hasCheckpoint: true,
+        hasCrashArtifacts: false,
+        activeCheckpointKey: 'sandbox-checkpoint/cp-1',
+        checkpointKeys: ['sandbox-checkpoint/cp-1'],
+        errorMessage: '',
+        backendId: 'kvm-qemu',
+        deviceKey: 'devices/forge',
+      },
+    })
+    expect(state.phase).toBe('running_control')
+    expect(state.humanInput).toBe(true)
+    expect(checkSandboxViewerInvariants(state)).toEqual([])
+  })
+
   it('ends control when a sync drops the display', () => {
     let state = createInitialSandboxViewerState({ phase: 'running_control' })
     expect(state.humanInput).toBe(true)

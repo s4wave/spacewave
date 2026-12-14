@@ -196,6 +196,12 @@ func (c *Client) StreamDisplay(ctx context.Context, req *guestbridge.StreamDispl
 	return c.uiRPC.StreamDisplay(ctx, req)
 }
 
+// StreamInput opens a persistent bidirectional input and encoder-control stream
+// over the persistent GuestBridge mux.
+func (c *Client) StreamInput(ctx context.Context) (guestbridge.SRPCGuestUIInspectionService_StreamInputClient, error) {
+	return c.uiRPC.StreamInput(ctx)
+}
+
 // ReadAccessibilityTree reads a pruned guest accessibility tree snapshot over
 // the persistent GuestBridge mux.
 func (c *Client) ReadAccessibilityTree(ctx context.Context, req *guestbridge.ReadAccessibilityTreeRequest) (*guestbridge.ReadAccessibilityTreeResponse, error) {

@@ -176,18 +176,24 @@ func (s *encryptingSource) ReadFrame(ctx context.Context) (*GroupHeader, *Frame,
 				return nil, nil, err
 			}
 			s.cipher = c
-			s.frameIndex = 0
 		}
 	}
 
-	// Seal the frame payload once into an immutable Frame copy.
-	s.frameIndex++
+	// Seal the frame payload once into an immutable Frame copy, keeping
+	// frameIndex strictly increasing and aligned with upstream pacer sequences.
+	if fi := frame.GetFrameIndex(); fi > s.frameIndex {
+		s.frameIndex = fi
+	} else {
+		s.frameIndex++
+	}
 	sealed := s.cipher.Seal(s.senderSalt, s.frameIndex, frame.GetData())
 	outFrame := &Frame{
-		CapturedAt: frame.GetCapturedAt(),
-		Keyframe:   frame.GetKeyframe(),
-		Data:       sealed,
-		FrameIndex: s.frameIndex,
+		CapturedAt:   frame.GetCapturedAt(),
+		Keyframe:     frame.GetKeyframe(),
+		Data:         sealed,
+		FrameIndex:   s.frameIndex,
+		CapturedAtUs: frame.GetCapturedAtUs(),
+		EncodedAtUs:  frame.GetEncodedAtUs(),
 	}
 
 	// Stamp key_epoch and sender_salt onto a fresh GroupHeader on keyframes.
@@ -282,10 +288,12 @@ func (d *Decryptor) DecryptPacket(ctx context.Context, pkt *Packet) (*Packet, er
 	return &Packet{
 		Header: pkt.Header,
 		Frame: &Frame{
-			CapturedAt: pkt.Frame.GetCapturedAt(),
-			Keyframe:   pkt.Frame.GetKeyframe(),
-			Data:       plain,
-			FrameIndex: pkt.Frame.GetFrameIndex(),
+			CapturedAt:   pkt.Frame.GetCapturedAt(),
+			Keyframe:     pkt.Frame.GetKeyframe(),
+			Data:         plain,
+			FrameIndex:   pkt.Frame.GetFrameIndex(),
+			CapturedAtUs: pkt.Frame.GetCapturedAtUs(),
+			EncodedAtUs:  pkt.Frame.GetEncodedAtUs(),
 		},
 	}, nil
 }

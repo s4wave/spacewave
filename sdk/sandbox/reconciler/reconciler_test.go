@@ -38,6 +38,8 @@ type fakeSandboxRuntime struct {
 	snapshots int
 	// restores counts Restore calls.
 	restores int
+	// snapshotErr overrides Snapshot's returned error when non-nil.
+	snapshotErr error
 	// restoreErr overrides Restore's returned error when non-nil.
 	restoreErr error
 	// attachFail fails the first N Attach calls to simulate GuestBridge boot lag.
@@ -121,7 +123,11 @@ func (f *fakeSandboxRuntime) Attach(ctx context.Context, _ string, _ *forge_sand
 func (f *fakeSandboxRuntime) Snapshot(_ context.Context, _ string) (*forge_sandbox.SnapshotResult, error) {
 	f.mtx.Lock()
 	f.snapshots++
+	err := f.snapshotErr
 	f.mtx.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	return &forge_sandbox.SnapshotResult{
 		CheckpointKey: "sandbox-checkpoint/cp-1",
 	}, nil
@@ -347,17 +353,51 @@ func TestReconcilerLifecycle(t *testing.T) {
 	}
 	reconciler = reconciler2
 
-	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded.
+	// Trigger SNAPSHOTTING and confirm active_checkpoint_key is recorded,
+	// desired_state settles to RUNNING, and a repeat pass does not re-snapshot.
 	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING, "", false, now.Add(time.Second)))
 	if _, err := reconciler.ReconcilePass(ctx); err != nil {
 		t.Fatalf("ReconcilePass(snapshot): %v", err)
+	}
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(snapshot repeat): %v", err)
 	}
 	sb = readSandbox()
 	if sb.GetActiveCheckpointKey() != "sandbox-checkpoint/cp-1" {
 		t.Fatalf("active_checkpoint_key = %q, want sandbox-checkpoint/cp-1", sb.GetActiveCheckpointKey())
 	}
+	if sb.GetDesiredState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+		t.Fatalf("desired_state after snapshot = %s, want RUNNING", sb.GetDesiredState())
+	}
+	fakeRT.mtx.Lock()
+	gotSnapshots := fakeRT.snapshots
+	fakeRT.snapshotErr = errors.New("overlay_root_ref is required")
+	fakeRT.mtx.Unlock()
+	if gotSnapshots != 1 {
+		t.Fatalf("snapshots = %d, want 1", gotSnapshots)
+	}
 
-	// Trigger RESTORING with an ABI mismatch and confirm ABI_MISMATCH observation.
+	// Trigger a failing SNAPSHOTTING request and confirm it settles without looping.
+	applyOp(s4wave_sandbox.NewSetSandboxStateOp(objKey, s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING, "", false, now.Add(1500*time.Millisecond)))
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(snapshot fail): %v", err)
+	}
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(snapshot fail repeat): %v", err)
+	}
+	sb = readSandbox()
+	if sb.GetDesiredState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING {
+		t.Fatalf("desired_state after failed snapshot = %s, want RUNNING", sb.GetDesiredState())
+	}
+	fakeRT.mtx.Lock()
+	gotSnapshots = fakeRT.snapshots
+	fakeRT.snapshotErr = nil
+	fakeRT.mtx.Unlock()
+	if gotSnapshots != 2 {
+		t.Fatalf("snapshots after failed attempt = %d, want 2", gotSnapshots)
+	}
+
+	// Trigger RESTORING with an ABI mismatch and confirm ABI_MISMATCH settles without looping.
 	fakeRT.mtx.Lock()
 	fakeRT.restoreErr = errors.Wrap(forge_sandbox.ErrAbiMismatch, "host abi mismatch")
 	fakeRT.mtx.Unlock()
@@ -365,9 +405,21 @@ func TestReconcilerLifecycle(t *testing.T) {
 	if _, err := reconciler.ReconcilePass(ctx); err != nil {
 		t.Fatalf("ReconcilePass(restore abi mismatch): %v", err)
 	}
+	if _, err := reconciler.ReconcilePass(ctx); err != nil {
+		t.Fatalf("ReconcilePass(restore abi mismatch repeat): %v", err)
+	}
 	sb = readSandbox()
 	if sb.GetObservedState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH {
 		t.Fatalf("observed state = %s, want ABI_MISMATCH", sb.GetObservedState())
+	}
+	if sb.GetDesiredState() != s4wave_sandbox.SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH {
+		t.Fatalf("desired state after restore abi mismatch = %s, want ABI_MISMATCH", sb.GetDesiredState())
+	}
+	fakeRT.mtx.Lock()
+	gotRestores := fakeRT.restores
+	fakeRT.mtx.Unlock()
+	if gotRestores != 1 {
+		t.Fatalf("restores = %d, want 1", gotRestores)
 	}
 
 	// Trigger DORMANT stop and verify clean observation.

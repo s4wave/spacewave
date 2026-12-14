@@ -48,8 +48,9 @@ type InputSession struct {
 	mtx sync.Mutex
 	// pressed tracks the number of connected viewers holding each input code.
 	pressed map[inputCode]int
-	// onAck optionally forwards viewer FrameAck events to the virtual display pacer.
-	onAck func(*frametrack.FrameAck)
+	// onAck atomically stores the optional FrameAck callback so ACK telemetry
+	// never blocks behind input dispatcher locks.
+	onAck atomic.Pointer[func(*frametrack.FrameAck)]
 	// onResize optionally forwards viewer DisplayResize requests to the virtual display source.
 	onResize func(width, height, scaleMilli uint32) (uint32, uint32, uint32)
 }
@@ -85,8 +86,12 @@ func (s *InputSession) SetFeedbackHooks(
 	onAck func(*frametrack.FrameAck),
 	onResize func(width, height, scaleMilli uint32) (uint32, uint32, uint32),
 ) {
+	if onAck != nil {
+		s.onAck.Store(&onAck)
+	} else {
+		s.onAck.Store(nil)
+	}
 	s.mtx.Lock()
-	s.onAck = onAck
 	s.onResize = onResize
 	s.mtx.Unlock()
 }
