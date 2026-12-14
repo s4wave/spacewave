@@ -488,10 +488,13 @@ export function sandboxViewerReducer(
     }
 
     case 'world_sync': {
+      // Keep human control active while the sandbox stays running with a
+      // display, even when another Device commits non-disruptive metadata or
+      // observation updates.
       const nextPhase =
         event.payload.phase === 'running_watch' &&
         state.phase === 'running_control' &&
-        !event.externalWriter
+        event.payload.hasDisplay
           ? 'running_control'
           : event.payload.phase
       // Control needs the screen, so a sync that drops the display ends it.
