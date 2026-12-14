@@ -109,6 +109,17 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 		return nil
 	}
 
+	// Forward mouse wheel and trackpad scroll deltas outside s.mtx.
+	if scroll := event.GetScroll(); scroll != nil {
+		s.mtx.Lock()
+		dispatcher := s.dispatcher
+		s.mtx.Unlock()
+		if sd, ok := dispatcher.(ScrollDispatcher); ok {
+			return sd.Scroll(ctx, float64(scroll.GetDeltaX()), float64(scroll.GetDeltaY()))
+		}
+		return nil
+	}
+
 	// Apply dynamic HiDPI DisplayResize only when a resize hook updates the
 	// underlying compositor; fixed-resolution sessions keep s.width and s.height
 	// aligned with their dispatcher so normalized pointer coordinates stay 1:1.

@@ -37,6 +37,18 @@ func ServeInputWithCursor(
 	sinks func() InputSink,
 	subscribeCursor func() (<-chan *CursorImage, func()),
 ) func(context.Context, io.ReadWriteCloser) {
+	return ServeInputWithEvents(le, sinks, subscribeCursor, nil)
+}
+
+// ServeInputWithEvents behaves like ServeInput and multiplexes optional
+// server-to-client CursorImage and AudioFrame FrameEvents back over the same
+// bidirectional control stream with zero extra QUIC streams.
+func ServeInputWithEvents(
+	le *logrus.Entry,
+	sinks func() InputSink,
+	subscribeCursor func() (<-chan *CursorImage, func()),
+	subscribeAudio func() (<-chan *AudioFrame, func()),
+) func(context.Context, io.ReadWriteCloser) {
 	return func(ctx context.Context, control io.ReadWriteCloser) {
 		// Release this viewer's held input when its control stream ends.
 		sink := sinks()
@@ -46,38 +58,66 @@ func ServeInputWithCursor(
 			}
 		}()
 
-		// Forward server-to-client cursor-plane updates when a cursor hub is wired.
-		cursorCtx, stopCursor := context.WithCancel(ctx)
-		var cursorDone chan struct{}
-		if subscribeCursor != nil {
-			cursorCh, releaseCursor := subscribeCursor()
-			cursorDone = make(chan struct{})
+		// Forward server-to-client cursor and audio FrameEvents on the control stream.
+		eventCtx, stopEvents := context.WithCancel(ctx)
+		var eventDone chan struct{}
+		if subscribeCursor != nil || subscribeAudio != nil {
+			var cursorCh <-chan *CursorImage
+			releaseCursor := func() {}
+			if subscribeCursor != nil {
+				cursorCh, releaseCursor = subscribeCursor()
+			}
+			var audioCh <-chan *AudioFrame
+			releaseAudio := func() {}
+			if subscribeAudio != nil {
+				audioCh, releaseAudio = subscribeAudio()
+			}
+			eventDone = make(chan struct{})
 			go func() {
-				defer close(cursorDone)
+				// Release both subscriptions and reuse one packet session for outgoing events.
+				defer close(eventDone)
 				defer releaseCursor()
+				defer releaseAudio()
 				session := stream_packet.NewSession(control, track.MaxControlMessageSize)
-				for {
+
+				// Select the next available cursor or audio event until both channels close.
+				for cursorCh != nil || audioCh != nil {
+					var ev *FrameEvent
 					select {
-					case <-cursorCtx.Done():
+					case <-eventCtx.Done():
 						return
 					case cur, ok := <-cursorCh:
 						if !ok {
-							return
-						}
-						if cur == nil || cur.SizeVT() > track.MaxControlMessageSize {
+							cursorCh = nil
 							continue
 						}
-						if err := session.SendMsg(cur); err != nil {
-							return
+						if cur == nil {
+							continue
 						}
+						ev = &FrameEvent{State: &FrameEvent_Cursor{Cursor: cur}}
+					case aud, ok := <-audioCh:
+						if !ok {
+							audioCh = nil
+							continue
+						}
+						if aud == nil {
+							continue
+						}
+						ev = &FrameEvent{State: &FrameEvent_Audio{Audio: aud}}
+					}
+					if ev.SizeVT() > track.MaxControlMessageSize {
+						continue
+					}
+					if err := session.SendMsg(ev); err != nil {
+						return
 					}
 				}
 			}()
 		}
 		defer func() {
-			stopCursor()
-			if cursorDone != nil {
-				<-cursorDone
+			stopEvents()
+			if eventDone != nil {
+				<-eventDone
 			}
 		}()
 

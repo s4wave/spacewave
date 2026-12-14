@@ -82,7 +82,7 @@ export const PictureFormat: MessageType<PictureFormat> =
  */
 export interface Input {
   /**
-   * Event is the pointer, key, pacing ACK, or display resize event in delivery order.
+   * Event is the pointer, key, scroll, pacing ACK, or display resize event in delivery order.
    *
    * @generated from oneof s4wave.frametrack.Input.event
    */
@@ -92,6 +92,7 @@ export interface Input {
     | { value: KeyInput; case: 'key' }
     | { value: FrameAck; case: 'ack' }
     | { value: DisplayResize; case: 'resize' }
+    | { value: ScrollInput; case: 'scroll' }
 }
 
 export const Input: MessageType<Input> =
@@ -100,6 +101,7 @@ export const Input: MessageType<Input> =
     [2, 'key', 11, 0, KeyInput.codec, 'event'],
     [3, 'ack', 11, 0, FrameAck.codec, 'event'],
     [4, 'resize', 11, 0, DisplayResize.codec, 'event'],
+    [5, 'scroll', 11, 0, ScrollInput.codec, 'event'],
   ])
 
 /**
@@ -236,6 +238,31 @@ export const DisplayResize: MessageType<DisplayResize> =
   )
 
 /**
+ * ScrollInput describes a mouse wheel or trackpad scroll gesture in CSS pixels.
+ *
+ * @generated from message s4wave.frametrack.ScrollInput
+ */
+export interface ScrollInput {
+  /**
+   * DeltaX is the horizontal scroll delta in CSS pixels (positive scrolls right).
+   */
+  deltaX?: number
+  /**
+   * DeltaY is the vertical scroll delta in CSS pixels (positive scrolls down).
+   */
+  deltaY?: number
+}
+
+export const ScrollInput: MessageType<ScrollInput> =
+  /* @__PURE__ */ createMessageType<ScrollInput>(
+    's4wave.frametrack.ScrollInput',
+    () => [
+      [1, 'delta_x', 2],
+      [2, 'delta_y', 2],
+    ],
+  )
+
+/**
  * CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
  * guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
  * without baking it into the video stream.
@@ -288,13 +315,45 @@ export const CursorImage: MessageType<CursorImage> =
   )
 
 /**
- * FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
+ * AudioFrame carries one interleaved signed 16-bit little-endian PCM audio chunk
+ * from the virtual display's audio output.
+ *
+ * @generated from message s4wave.frametrack.AudioFrame
+ */
+export interface AudioFrame {
+  /**
+   * SampleRate is the PCM sample rate in Hz (for example, 48000).
+   */
+  sampleRate?: number
+  /**
+   * Channels is the interleaved channel count (1 for mono, 2 for stereo).
+   */
+  channels?: number
+  /**
+   * PcmS16le holds interleaved signed 16-bit little-endian PCM samples
+   * (sample_frames * channels * 2 bytes).
+   */
+  pcmS16le?: Uint8Array
+}
+
+export const AudioFrame: MessageType<AudioFrame> =
+  /* @__PURE__ */ createMessageType<AudioFrame>(
+    's4wave.frametrack.AudioFrame',
+    () => [
+      [1, 'sample_rate', 13],
+      [2, 'channels', 13],
+      [3, 'pcm_s16le', 12],
+    ],
+  )
+
+/**
+ * FrameEvent relays an open subscription, coded pictures, cursor updates, and live audio.
  *
  * @generated from message s4wave.frametrack.FrameEvent
  */
 export interface FrameEvent {
   /**
-   * State reports the accepted subscription, next coded picture, or cursor change.
+   * State reports the accepted subscription, next coded picture, cursor change, or audio chunk.
    *
    * @generated from oneof s4wave.frametrack.FrameEvent.state
    */
@@ -303,6 +362,7 @@ export interface FrameEvent {
     | { value: Opened; case: 'opened' }
     | { value: FramePacket; case: 'frame' }
     | { value: CursorImage; case: 'cursor' }
+    | { value: AudioFrame; case: 'audio' }
 }
 
 export const FrameEvent: MessageType<FrameEvent> =
@@ -312,6 +372,7 @@ export const FrameEvent: MessageType<FrameEvent> =
       [1, 'opened', 11, 0, Opened.codec, 'state'],
       [2, 'frame', 11, 0, FramePacket.codec, 'state'],
       [3, 'cursor', 11, 0, CursorImage.codec, 'state'],
+      [4, 'audio', 11, 0, AudioFrame.codec, 'state'],
     ],
   )
 

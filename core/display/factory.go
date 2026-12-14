@@ -107,7 +107,7 @@ func (f *Factory) Construct(_ context.Context, config config.Config, opts contro
 			if codec == frametrack.Codec_CODEC_JPEG {
 				window = 1
 			}
-			input := frametrack.ServeInputWithCursor(le, sess.NewInput, sess.SubscribeCursor)
+			input := frametrack.ServeInputWithEvents(le, sess.NewInput, sess.SubscribeCursor, sess.SubscribeAudio)
 			return track_server.Serve(ctx, le, f.b, admit, id, frametrack.TrackSource(sess.Source()), window, input)
 		}
 

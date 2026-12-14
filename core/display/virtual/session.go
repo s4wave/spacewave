@@ -16,6 +16,8 @@ type Session struct {
 	input *InputSession
 	// cursors deduplicates and fans out hardware cursor-shape bitmaps.
 	cursors *CursorHub
+	// audio fans out live PCM audio chunks to connected display viewers.
+	audio *AudioHub
 	// compositor holds the headless Wayland compositor configuration.
 	compositor CompositorConfig
 	// encoder holds the active hardware or software encoder selection.
@@ -43,6 +45,7 @@ func NewSession(
 		source:     source,
 		input:      input,
 		cursors:    NewCursorHub(),
+		audio:      NewAudioHub(),
 		compositor: n,
 		encoder:    encoder,
 	}
@@ -102,12 +105,33 @@ func (s *Session) SubscribeCursor() (<-chan *frametrack.CursorImage, func()) {
 	return s.cursors.Subscribe()
 }
 
+// PublishAudio publishes one live PCM audio chunk to all connected viewers.
+func (s *Session) PublishAudio(frame *frametrack.AudioFrame) {
+	if s == nil || s.audio == nil {
+		return
+	}
+	s.audio.Publish(frame)
+}
+
+// SubscribeAudio subscribes one viewer to live PCM audio chunks.
+func (s *Session) SubscribeAudio() (<-chan *frametrack.AudioFrame, func()) {
+	if s == nil || s.audio == nil {
+		ch := make(chan *frametrack.AudioFrame)
+		close(ch)
+		return ch, func() {}
+	}
+	return s.audio.Subscribe()
+}
+
 // Close revokes active input leases (releasing all held keys and buttons) and
-// closes the cursor hub and frame source.
+// closes the cursor hub, audio hub, and frame source.
 func (s *Session) Close() error {
 	_ = s.input.RevokeLease(context.Canceled)
 	if s.cursors != nil {
 		s.cursors.Close()
+	}
+	if s.audio != nil {
+		s.audio.Close()
 	}
 	return s.source.Close()
 }
