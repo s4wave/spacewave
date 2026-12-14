@@ -226,7 +226,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 		case openExt:
 			err = l.recoverPack(seq, filepath.Join(dir, ent.Name()))
 		case packExt:
-			err = l.loadPack(reads.take(nextFinal), len(finals)-nextFinal)
+			err = l.loadPack(reads.take(nextFinal))
 			nextFinal++
 		}
 		if err != nil {
@@ -326,15 +326,12 @@ func (l *Log) recoverPack(seq uint64, path string) error {
 
 // loadPack locates a finalized pack's values from its index, which
 // readPacksAhead read, and tracks the pack. It runs before the Log is shared.
-func (l *Log) loadPack(pr packRead, remainingFinals int) error {
+// The table grows as packs load: no pack's entry count predicts the others',
+// and a table sized from one dense pack stays that large for the Log's life.
+func (l *Log) loadPack(pr packRead) error {
 	// Fail on a pack the read could not open.
 	if pr.err != nil {
 		return pr.err
-	}
-
-	// Pre-size the table on the first finalized pack to avoid startup rehash spikes.
-	if len(l.table) == 0 && remainingFinals > 1 && len(pr.index) > 0 {
-		l.table = make(map[keyTail]location, len(pr.index)*remainingFinals)
 	}
 
 	// Locate the values and track the pack.
