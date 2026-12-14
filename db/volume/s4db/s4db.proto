@@ -24,7 +24,8 @@ message Config {
   // StoreConfig is the store configuration for kvtx.
   .store.kvtx.Config store_config = 7;
   // CacheBytes bounds the s4db block cache of decoded run blocks, index
-  // partitions and filters. Zero selects the s4db default cache size.
+  // partitions and filters, in a cache of the Volume's own. Zero shares the
+  // process's one s4db cache among every Volume opened with zero.
   int64 cache_bytes = 8;
   // ReserveBytes is the free disk below which the volume refuses new writes
   // while reads, collection and deletes continue. Zero selects the disk one

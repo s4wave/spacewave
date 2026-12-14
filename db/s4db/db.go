@@ -174,6 +174,7 @@ func openOwned(s storage, opts Options) (*DB, error) {
 		if db.watch != nil {
 			db.watch.close()
 		}
+		db.runs.close()
 		_ = s.close()
 		return nil, err
 	}
@@ -786,6 +787,7 @@ func (db *DB) Close() error {
 	if wait, _ := db.tailer.SetRoutine(nil); wait != nil {
 		<-wait
 	}
+	db.runs.close()
 	_, err := db.s.WriteAt(make([]byte, slotSize), int64(slotPage*pageSize+db.slot*slotSize))
 	if !db.opts.ReadOnly {
 		if serr := db.s.flushDurable(); err == nil {

@@ -5,12 +5,43 @@ import (
 	"sync/atomic"
 )
 
-// cacheKey identifies a cached block: the run and the block's offset.
+// defaultCacheBytes is the budget of the cache shared by every DB opened
+// without its own.
+const defaultCacheBytes = 512 << 20
+
+// sharedCache is the block cache of every DB in the process opened without a
+// budget of its own, so the process holds defaultCacheBytes of blocks however
+// many DBs it opens. It is allocated on first use, and its blocks only as read.
+var sharedCache = sync.OnceValue(func() *blockCache {
+	return newBlockCache(defaultCacheBytes)
+})
+
+// lastCacheDB numbers the DB handles of the process, so handles sharing a
+// cache never share a key.
+var lastCacheDB atomic.Uint64
+
+// runKey identifies one run of one DB handle in a cache.
+type runKey struct {
+	// db numbers the handle, from lastCacheDB.
+	db uint64
+	// run is the run id.
+	run uint64
+}
+
+// cacheKey identifies a cached block: the handle, the run and the block's
+// offset.
 type cacheKey struct {
+	// db numbers the handle, from lastCacheDB.
+	db uint64
 	// run is the run id.
 	run uint64
 	// off is the block's file offset.
 	off uint64
+}
+
+// runKey returns the run k belongs to.
+func (k cacheKey) runKey() runKey {
+	return runKey{db: k.db, run: k.run}
 }
 
 // cacheBlock is what a reader sees of a cached block.
@@ -114,7 +145,7 @@ type blockCache struct {
 	budget, bytes int64
 	// items maps each cached run, then each block offset, to its item, so
 	// dropping a run finds its items alone.
-	items map[uint64]map[uint64]*cacheItem
+	items map[runKey]map[uint64]*cacheItem
 	// small and main are the two FIFO queues, oldest first. A dropped run's
 	// items stay queued without their block, and eviction passes over them.
 	small, main ringQueue[*cacheItem]
@@ -134,7 +165,7 @@ const ghostMax = 4096
 func newBlockCache(budget int64) *blockCache {
 	c := &blockCache{
 		budget: budget,
-		items:  make(map[uint64]map[uint64]*cacheItem),
+		items:  make(map[runKey]map[uint64]*cacheItem),
 		ghost:  make(map[cacheKey]struct{}),
 	}
 	for i := range c.shards {
@@ -145,7 +176,7 @@ func newBlockCache(budget int64) *blockCache {
 
 // shard returns the reader shard for k.
 func (c *blockCache) shard(k cacheKey) *cacheShard {
-	h := k.run*0x9e3779b97f4a7c15 ^ (k.off >> 12)
+	h := (k.db<<40^k.run)*0x9e3779b97f4a7c15 ^ (k.off >> 12)
 	return &c.shards[h&(cacheShards-1)]
 }
 
@@ -189,7 +220,7 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	// Skip a block the cache already holds or cannot hold.
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
-	if _, ok := c.items[k.run][k.off]; ok || int64(len(data)) > c.budget/4 {
+	if _, ok := c.items[k.runKey()][k.off]; ok || int64(len(data)) > c.budget/4 {
 		return
 	}
 
@@ -199,10 +230,10 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 		blk.hits.Store(3)
 	}
 	it := &cacheItem{key: k, block: blk}
-	run := c.items[k.run]
+	run := c.items[k.runKey()]
 	if run == nil {
 		run = make(map[uint64]*cacheItem)
-		c.items[k.run] = run
+		c.items[k.runKey()] = run
 	}
 	run[k.off] = it
 
@@ -279,10 +310,10 @@ func (c *blockCache) evictMain() {
 // forget removes it from the items, the reader shard and the byte count.
 func (c *blockCache) forget(it *cacheItem) {
 	// Leave the run's items, and drop a run left empty.
-	run := c.items[it.key.run]
+	run := c.items[it.key.runKey()]
 	delete(run, it.key.off)
 	if len(run) == 0 {
-		delete(c.items, it.key.run)
+		delete(c.items, it.key.runKey())
 	}
 
 	// Leave the reader shard and the count.
@@ -304,7 +335,7 @@ func (c *blockCache) remember(k cacheKey) {
 
 // drop forgets every block of run, touching only its items: each leaves its
 // queue when eviction reaches it.
-func (c *blockCache) drop(run uint64) {
+func (c *blockCache) drop(run runKey) {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
 	for _, it := range c.items[run] {

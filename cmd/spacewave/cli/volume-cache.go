@@ -12,9 +12,9 @@ import (
 const volumeCacheBytesEnv = "SPACEWAVE_VOLUME_CACHE_BYTES"
 
 // VolumeCache is the s4db block cache budget serve gives each Volume its bus
-// opens. The budget bounds the decoded run blocks, index blocks and filters
-// one Volume keeps in memory, so a process holds up to the budget once per
-// open Volume. Zero keeps the store's default.
+// opens. A budget gives each Volume a cache of its own, so a process holds up
+// to the budget once per open Volume. Zero keeps the store's default: one
+// cache the process's Volumes share.
 type VolumeCache struct {
 	// bytes is the operator's budget, zero for the default.
 	bytes int64

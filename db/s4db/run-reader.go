@@ -27,18 +27,25 @@ type runReader struct {
 type runs struct {
 	// s is the database file, the same handle the writer writes.
 	s storage
-	// cache holds run blocks, index partitions and filters.
+	// cache holds run blocks, index partitions and filters, possibly shared
+	// with other handles.
 	cache *blockCache
+	// db numbers this handle in cache.
+	db uint64
 	// mtx guards readers.
 	mtx sync.RWMutex
 	// readers maps each run id to its reader.
 	readers map[uint64]*runReader
 }
 
-// newRuns returns the read side of the runs in s, with a block cache of
-// cacheBytes.
+// newRuns returns the read side of the runs in s, with a block cache of its
+// own of cacheBytes, or the process's shared cache when cacheBytes is zero.
 func newRuns(s storage, cacheBytes int64) *runs {
-	return &runs{s: s, cache: newBlockCache(cacheBytes), readers: make(map[uint64]*runReader)}
+	cache := sharedCache()
+	if cacheBytes > 0 {
+		cache = newBlockCache(cacheBytes)
+	}
+	return &runs{s: s, cache: cache, db: lastCacheDB.Add(1), readers: make(map[uint64]*runReader)}
 }
 
 // reader returns the reader of run m, reading its footer the first time.
@@ -79,8 +86,23 @@ func (rs *runs) forget(ids []uint64) {
 		rs.mtx.Lock()
 		delete(rs.readers, id)
 		rs.mtx.Unlock()
-		rs.cache.drop(id)
+		rs.cache.drop(runKey{db: rs.db, run: id})
 	}
+}
+
+// close drops the cached blocks of every run this handle read, which are the
+// runs it holds readers of, so a shared cache keeps no closed handle's blocks.
+// A read racing the close may cache a block afterwards; it ages out of the
+// queues like any block never read again.
+func (rs *runs) close() {
+	// Collect the run ids under the lock, then drop them as a merge would.
+	rs.mtx.Lock()
+	ids := make([]uint64, 0, len(rs.readers))
+	for id := range rs.readers {
+		ids = append(ids, id)
+	}
+	rs.mtx.Unlock()
+	rs.forget(ids)
 }
 
 // readChecked reads the bytes at r into buf and checks them. With no buf the
@@ -124,7 +146,7 @@ func (rr *runReader) metaBlock(r ref, scratch *[]byte) ([]byte, error) {
 // when scratch is nil.
 func (rr *runReader) readBlock(r ref, scratch *[]byte, meta bool) ([]byte, error) {
 	// Serve the cache.
-	k := cacheKey{run: rr.meta.id, off: r.off}
+	k := cacheKey{db: rr.src.db, run: rr.meta.id, off: r.off}
 	if b := rr.src.cache.get(k); b != nil {
 		return b, nil
 	}

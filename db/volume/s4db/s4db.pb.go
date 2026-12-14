@@ -36,7 +36,8 @@ type Config struct {
 	// StoreConfig is the store configuration for kvtx.
 	StoreConfig *kvtx.Config `protobuf:"bytes,7,opt,name=store_config,json=storeConfig,proto3" json:"storeConfig,omitempty"`
 	// CacheBytes bounds the s4db block cache of decoded run blocks, index
-	// partitions and filters. Zero selects the s4db default cache size.
+	// partitions and filters, in a cache of the Volume's own. Zero shares the
+	// process's one s4db cache among every Volume opened with zero.
 	CacheBytes int64 `protobuf:"varint,8,opt,name=cache_bytes,json=cacheBytes,proto3" json:"cacheBytes,omitempty"`
 	// ReserveBytes is the free disk below which the volume refuses new writes
 	// while reads, collection and deletes continue. Zero selects the disk one

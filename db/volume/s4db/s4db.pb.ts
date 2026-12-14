@@ -46,7 +46,8 @@ export interface Config {
   storeConfig?: Config$3
   /**
    * CacheBytes bounds the s4db block cache of decoded run blocks, index
-   * partitions and filters. Zero selects the s4db default cache size.
+   * partitions and filters, in a cache of the Volume's own. Zero shares the
+   * process's one s4db cache among every Volume opened with zero.
    */
   cacheBytes?: bigint
   /**

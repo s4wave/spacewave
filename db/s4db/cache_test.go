@@ -2,6 +2,9 @@ package s4db
 
 import (
 	"encoding/binary"
+	"math/rand/v2"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -50,7 +53,7 @@ func TestBlockCacheReaders(t *testing.T) {
 		k := cacheKey{run: i % runs, off: i / runs % offs}
 		c.put(k, block(k))
 		if i%257 == 0 {
-			c.drop(i / 257 % runs)
+			c.drop(runKey{run: i / 257 % runs})
 		}
 	}
 	close(done)
@@ -62,7 +65,7 @@ func TestBlockCacheReaders(t *testing.T) {
 	// The readers' map holds the items' blocks and no other.
 	var blocks, bytes int64
 	c.rangeBlocks(func(key cacheKey, blk *cacheBlock) {
-		it := c.items[key.run][key.off]
+		it := c.items[key.runKey()][key.off]
 		if it == nil || it.block != blk {
 			t.Errorf("readers see run %d offset %d, which the items do not hold", key.run, key.off)
 		}
@@ -94,4 +97,58 @@ func TestBlockCacheMetaSurvivesDataScan(t *testing.T) {
 	if c.get(mk1) == nil || c.get(mk2) == nil {
 		t.Fatal("cold data scan evicted metadata blocks")
 	}
+}
+
+// TestSharedCacheHandles opens two files without a budget of their own, so
+// both read through the process's shared cache, and checks that blocks of the
+// same run ids stay apart and that closing one handle drops its blocks alone.
+func TestSharedCacheHandles(t *testing.T) {
+	// Fill and flush two files, reading every key back through the cache.
+	opts := Options{memtable: 128 << 10}
+	dir := t.TempDir()
+	dbs := make([]*DB, 2)
+	models := make([]model, 2)
+	for i := range dbs {
+		dbs[i] = openTest(t, filepath.Join(dir, strconv.Itoa(i)+".s4wave"), opts)
+		models[i] = make(model)
+		r := rand.New(rand.NewPCG(5, uint64(i)))
+		for range 120 {
+			randomCommit(t, r, dbs[i], models[i], 5000)
+		}
+		waitFlushed(t, dbs[i])
+		models[i].check(t, dbs[i])
+	}
+	defer dbs[1].Close()
+
+	// Both handles hold blocks in the one shared cache.
+	held := func(db *DB) int {
+		c := db.runs.cache
+		c.mtx.Lock()
+		defer c.mtx.Unlock()
+		n := 0
+		for k, run := range c.items {
+			if k.db == db.runs.db {
+				n += len(run)
+			}
+		}
+		return n
+	}
+	if dbs[0].runs.cache != sharedCache() || dbs[1].runs.cache != sharedCache() {
+		t.Fatal("a handle without a budget has a cache of its own")
+	}
+	if held(dbs[0]) == 0 || held(dbs[1]) == 0 {
+		t.Fatalf("handles hold %d and %d cached blocks, want both nonzero", held(dbs[0]), held(dbs[1]))
+	}
+
+	// Closing the first drops its blocks and leaves the second's.
+	if err := dbs[0].Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := held(dbs[0]); n != 0 {
+		t.Fatalf("closed handle still holds %d cached blocks", n)
+	}
+	if held(dbs[1]) == 0 {
+		t.Fatal("closing one handle dropped the other's blocks")
+	}
+	models[1].check(t, dbs[1])
 }

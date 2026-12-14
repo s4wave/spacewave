@@ -3225,7 +3225,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/volume/s4db": {
-          "hash": "b74f207ddde721ba87c6cf2919bb0815bf2740adb8b398b114e6022fbcf27981",
+          "hash": "afa1c1adbd208127817bbcca97fbabd87c00d6fcf0a54bdad9c0333dd20c02d0",
           "generatedFiles": [
             "db/volume/s4db/s4db.pb.go",
             "db/volume/s4db/s4db.pb.ts"

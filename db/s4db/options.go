@@ -3,8 +3,10 @@ package s4db
 // Options configures a database.
 type Options struct {
 	// CacheBytes bounds the block cache of decoded run blocks, index
-	// partitions and filters. The memtable has its own budget, a constant of
-	// the file. Zero selects 512 MiB (allocated lazily on demand).
+	// partitions and filters in a cache of the handle's own. Zero shares one
+	// 512 MiB cache among every handle in the process opened with zero, so
+	// opening more databases never multiplies it. Blocks are allocated only as
+	// read. The memtable has its own budget, a constant of the file.
 	CacheBytes int
 	// Families are key prefixes whose values Stats counts apart. A key
 	// counts under the first family it starts with.
@@ -38,9 +40,6 @@ const defaultMemtable = 64 << 20
 
 // withDefaults returns o with zero fields set to their defaults.
 func (o Options) withDefaults() Options {
-	if o.CacheBytes <= 0 {
-		o.CacheBytes = 512 << 20
-	}
 	if o.memtable <= 0 {
 		o.memtable = defaultMemtable
 	}
