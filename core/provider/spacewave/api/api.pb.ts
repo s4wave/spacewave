@@ -2079,6 +2079,43 @@ export const SigningPayload: MessageType<SigningPayload> =
   )
 
 /**
+ * PutPeerKeyBundleRequest is the request body for POST /api/peer/key-bundle.
+ * It uploads the signer's self-signed PeerKeyBundle so later requests can
+ * name the signer by its post-quantum peer ID alone, without key headers.
+ * The bundle's canonical bytes must hash to the request's X-Peer-ID, and the
+ * request signature must verify under the bundle's signing key. The server
+ * holds the key only in a bounded in-memory cache, so a client answered
+ * with 401 peer_key_required uploads again and retries once.
+ *
+ * @generated from message provider.spacewave.api.PutPeerKeyBundleRequest
+ */
+export interface PutPeerKeyBundleRequest {
+  /**
+   * KeyBundle is the signer's self-signed PeerKeyBundle.
+   */
+  keyBundle?: PeerKeyBundle
+}
+
+export const PutPeerKeyBundleRequest: MessageType<PutPeerKeyBundleRequest> =
+  /* @__PURE__ */ createMessageType<PutPeerKeyBundleRequest>(
+    'provider.spacewave.api.PutPeerKeyBundleRequest',
+    () => [[1, 'key_bundle', 11, 0, PeerKeyBundle.codec]],
+  )
+
+/**
+ * PutPeerKeyBundleResponse acknowledges POST /api/peer/key-bundle.
+ *
+ * @generated from message provider.spacewave.api.PutPeerKeyBundleResponse
+ */
+export interface PutPeerKeyBundleResponse {}
+
+export const PutPeerKeyBundleResponse: MessageType<PutPeerKeyBundleResponse> =
+  /* @__PURE__ */ createMessageType<PutPeerKeyBundleResponse>(
+    'provider.spacewave.api.PutPeerKeyBundleResponse',
+    () => [],
+  )
+
+/**
  * CheckoutRequest is the request body for POST /billing/checkout.
  *
  * @generated from message provider.spacewave.api.CheckoutRequest
