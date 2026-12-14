@@ -15,6 +15,7 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { LoadingCard } from '@s4wave/web/ui/loading/LoadingCard.js'
 import type { LoadingView } from '@s4wave/web/ui/loading/types.js'
 
+import { FrameAudioPlayer } from './audio-player.js'
 import { cursorImageToCss, observeDisplayResize } from './cursor-plane.js'
 import { FrameInput } from './frame-input.js'
 import { FramePictureFloat, FrameStalledNote } from './FramePictureFloat.js'
@@ -124,6 +125,7 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const canvasRectRef = useRef<DOMRect | null>(null)
   const inputRef = useRef<FrameInput | null>(null)
+  const audioRef = useRef<FrameAudioPlayer | null>(null)
   const [state, dispatch] = useReducer(frameViewReducer, {
     attempt: 0,
     track: { kind: 'connecting' },
@@ -161,14 +163,19 @@ export function FrameView({ source, label, device }: FrameViewProps) {
     const pane = paneRef.current
     if (!source || !canvas || !pane) return
     canvas.style.cursor = 'auto'
+    const audio = new FrameAudioPlayer()
+    audioRef.current = audio
     if (source.kind === 'view') {
       const stop = playFrames(source.open, canvas, pane, dispatch, {
         onCursor: (cursor) => {
           canvas.style.cursor = cursorImageToCss(cursor)
         },
+        onAudio: (chunk) => audio.push(chunk),
       })
       return () => {
         canvas.style.cursor = 'auto'
+        audioRef.current = null
+        audio.close()
         stop()
       }
     }
@@ -196,6 +203,7 @@ export function FrameView({ source, label, device }: FrameViewProps) {
         onCursor: (cursor) => {
           canvas.style.cursor = cursorImageToCss(cursor)
         },
+        onAudio: (chunk) => audio.push(chunk),
         onAck: (ack) =>
           input.pushControl({
             event: {
@@ -214,6 +222,8 @@ export function FrameView({ source, label, device }: FrameViewProps) {
       stopResize()
       canvas.style.cursor = 'auto'
       inputRef.current = null
+      audioRef.current = null
+      audio.close()
       stop()
     }
   }, [source, attempt])
@@ -221,6 +231,32 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   // Input is exposed only while this Display has live pictures.
   const control = source?.kind === 'control'
   const interactive = control && track.kind === 'live'
+
+  // Forward mouse wheel and two-finger trackpad gestures with passive: false
+  // so scroll events drive the VM instead of scrolling the surrounding pane.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !interactive) return
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      audioRef.current?.resume()
+      const scale =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 32
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? 400
+            : 1
+      const deltaX = Math.max(-10000, Math.min(10000, event.deltaX * scale))
+      const deltaY = Math.max(-10000, Math.min(10000, event.deltaY * scale))
+      if (deltaX === 0 && deltaY === 0) return
+      inputRef.current?.push({
+        event: { case: 'scroll', value: { deltaX, deltaY } },
+      })
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    return () => canvas.removeEventListener('wheel', onWheel)
+  }, [interactive, attempt])
   const sendPointer = (event: PointerEvent<HTMLCanvasElement>) => {
     // Use the cached picture rectangle on pointermove; refresh on entry/down or resize.
     const canvas = event.currentTarget
@@ -243,6 +279,7 @@ export function FrameView({ source, label, device }: FrameViewProps) {
 
     // Keep movement and button releases over this surface while dragging.
     if (event.type === 'pointerdown') {
+      audioRef.current?.resume()
       canvas.focus({ preventScroll: true })
       canvas.setPointerCapture(event.pointerId)
     }
@@ -258,6 +295,9 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   const sendKey = (event: KeyboardEvent<HTMLCanvasElement>) => {
     // Keep Tab and Escape available for leaving or releasing the display locally.
     if (event.key === 'Tab' || event.key === 'Escape') return
+    if (event.type === 'keydown') {
+      audioRef.current?.resume()
+    }
     event.preventDefault()
     event.stopPropagation()
     inputRef.current?.push({

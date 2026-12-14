@@ -1720,7 +1720,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "33fc5a590cd1840f0f548bcdabf9105c221877883838055ee5f467ccf6f70653",
+          "hash": "2c1747b992e229f0acde0372d085095230acc402458f3fbbf2686a3dbb873bee",
           "generatedFiles": [
             "core/frametrack/frametrack.pb.go",
             "core/frametrack/frametrack.pb.ts"

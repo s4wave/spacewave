@@ -28,6 +28,13 @@ type InputDispatcher interface {
 	SetKey(ctx context.Context, keyCode int32, pressed bool) error
 }
 
+// ScrollDispatcher is an optional InputDispatcher extension that forwards
+// mouse wheel and trackpad scroll deltas (in CSS pixels) to the virtual display.
+type ScrollDispatcher interface {
+	// Scroll injects a vertical and/or horizontal scroll delta.
+	Scroll(ctx context.Context, deltaX, deltaY float64) error
+}
+
 // InputSession coordinates refcounted held keys and pointer buttons across all
 // admitted display viewers of one sandbox virtual display.
 type InputSession struct {

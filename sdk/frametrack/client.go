@@ -106,19 +106,20 @@ func (c *Client) Play(
 		return nil
 	}
 
-	// Read server-to-client CursorImage notifications on the control stream.
-	readControlCursors := func(control io.ReadWriteCloser) {
+	// Read server-to-client CursorImage and AudioFrame events on the control stream.
+	readControlEvents := func(control io.ReadWriteCloser) {
 		session := stream_packet.NewSession(control, track.MaxControlMessageSize)
 		for {
-			cur := new(frametrack.CursorImage)
-			if err := session.RecvMsg(cur); err != nil {
+			ev := new(frametrack.FrameEvent)
+			if err := session.RecvMsg(ev); err != nil {
 				return
 			}
-			if err := sendEvent(&frametrack.FrameEvent{
-				State: &frametrack.FrameEvent_Cursor{Cursor: cur},
-			}); err != nil {
-				cancel(err)
-				return
+			switch ev.GetState().(type) {
+			case *frametrack.FrameEvent_Cursor, *frametrack.FrameEvent_Audio:
+				if err := sendEvent(ev); err != nil {
+					cancel(err)
+					return
+				}
 			}
 		}
 	}
@@ -130,9 +131,12 @@ func (c *Client) Play(
 		if c.requireEncrypted {
 			dec.RequireEncrypted()
 		}
-		return SubscribePicturesWithControl(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, dec, onOpened, readControlCursors, func(picture *frametrack.FramePacket) error {
-			return sendEvent(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
-		})
+		return SubscribePicturesWithControl(
+			ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, dec, onOpened, readControlEvents,
+			func(picture *frametrack.FramePacket) error {
+				return sendEvent(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
+			},
+		)
 	}
 
 	// Prefer a live track-relay connected to this node, falling back to the

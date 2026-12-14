@@ -29,26 +29,37 @@ import (
 )
 
 const (
-	qemuDBusDest           = "org.qemu"
-	qemuConsoleObjectPath  = dbus.ObjectPath("/org/qemu/Display1/Console_0")
-	qemuListenerObjectPath = dbus.ObjectPath("/org/qemu/Display1/Listener")
-	qemuIfaceConsole       = "org.qemu.Display1.Console"
-	qemuIfaceMouse         = "org.qemu.Display1.Mouse"
-	qemuIfaceKeyboard      = "org.qemu.Display1.Keyboard"
-	qemuIfaceListener      = "org.qemu.Display1.Listener"
-	qemuIfaceDMABUF2       = "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"
+	qemuDBusDest                = "org.qemu"
+	qemuConsoleObjectPath       = dbus.ObjectPath("/org/qemu/Display1/Console_0")
+	qemuListenerObjectPath      = dbus.ObjectPath("/org/qemu/Display1/Listener")
+	qemuAudioObjectPath         = dbus.ObjectPath("/org/qemu/Display1/Audio")
+	qemuAudioListenerObjectPath = dbus.ObjectPath("/org/qemu/Display1/AudioOutListener")
+	qemuIfaceConsole            = "org.qemu.Display1.Console"
+	qemuIfaceMouse              = "org.qemu.Display1.Mouse"
+	qemuIfaceKeyboard           = "org.qemu.Display1.Keyboard"
+	qemuIfaceListener           = "org.qemu.Display1.Listener"
+	qemuIfaceDMABUF2            = "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"
+	qemuIfaceAudio              = "org.qemu.Display1.Audio"
+	qemuIfaceAudioOutListener   = "org.qemu.Display1.AudioOutListener"
 
-	// defaultDBusDisplayWidth / Height / FPS match virtio-gpu-gl-pci 1440p@60Hz.
+	// QEMU Display1.Mouse wheel InputButton indices (QAPI InputButton).
+	qemuButtonWheelUp    uint32 = 3
+	qemuButtonWheelDown  uint32 = 4
+	qemuButtonWheelLeft  uint32 = 7
+	qemuButtonWheelRight uint32 = 8
+
+	// defaultDBusDisplayWidth / Height / FPS match virtio-gpu-gl-pci EDID 1440p@75Hz.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
-	defaultDBusDisplayFPS    = 60
-	// minEncodeInterval caps DMA-BUF encode rate to 66.7 Hz so genuine 60 Hz
-	// (16.67 ms) DRM pageflips encode with 0 ms wait while preventing 120 Hz
-	// double-encodes that exhaust Sender/FramePacer credit windows.
-	minEncodeInterval = 15 * time.Millisecond
-	// scanoutUpdateDedupUs suppresses a redundant UpdateDMABUF fired by QEMU
-	// after ScanoutDMABUF for the same 60 Hz DRM pageflip (< 12 ms apart).
-	scanoutUpdateDedupUs = 12000
+	defaultDBusDisplayFPS    = 75
+	// minEncodeInterval caps DMA-BUF encode rate to 90.9 Hz so genuine 75 Hz
+	// (13.33 ms) and 60 Hz (16.67 ms) DRM pageflips encode with 0 ms wait and
+	// zero phase-beat hitching while still preventing 150 Hz double-encodes.
+	minEncodeInterval = 11 * time.Millisecond
+	// scanoutUpdateDedupUs suppresses only the immediate paired UpdateDMABUF
+	// fired by QEMU right after ScanoutDMABUF (< 4 ms) for the same DRM flip,
+	// without dropping subsequent 75 Hz (13.33 ms) in-place UpdateDMABUF frames.
+	scanoutUpdateDedupUs = 4000
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
@@ -98,21 +109,26 @@ func startPrivateDBusDaemon(runtimeDir, socketPath string) (*exec.Cmd, error) {
 // dbusDisplayBridge connects QEMU's private D-Bus display directly to the host
 // VA-API hardware encoder, VirtualDisplaySource, CursorHub, and Mouse/Keyboard.
 type dbusDisplayBridge struct {
-	ctx        context.Context
-	cancel     context.CancelFunc
-	busConn    *dbus.Conn
-	p2pConn    *dbus.Conn
-	consoleObj dbus.BusObject
-	encCmd     *exec.Cmd
-	encCtrlFD  int
-	encStdout  io.ReadCloser
-	session    *display_virtual.Session
-	source     *display_virtual.VirtualDisplaySource
+	ctx          context.Context
+	cancel       context.CancelFunc
+	busConn      *dbus.Conn
+	p2pConn      *dbus.Conn
+	audioP2PConn *dbus.Conn
+	consoleObj   dbus.BusObject
+	encCmd       *exec.Cmd
+	encCtrlFD    int
+	encStdout    io.ReadCloser
+	session      *display_virtual.Session
+	source       *display_virtual.VirtualDisplaySource
 
 	// dirtyCh coalesces UpdateDMABUF ticks to at most 1 queued encode trigger.
 	dirtyCh chan struct{}
 	// ctrlMtx serializes SCM_RIGHTS SetDMABUF and Encode writes to encCtrlFD.
 	ctrlMtx sync.Mutex
+	// scrollMtx guards fractional trackpad scroll accumulators.
+	scrollMtx    sync.Mutex
+	scrollAccumX float64
+	scrollAccumY float64
 	// hasDMABUF reports whether at least one ScanoutDMABUF has been installed.
 	hasDMABUF atomic.Bool
 	// lastWidth / lastHeight detect real geometry changes vs DRM pageflips.
@@ -211,6 +227,11 @@ func openDBusDisplayAttachment(
 		return nil, err
 	}
 	bridge.p2pConn = p2pConn
+
+	// Optionally register a p2p D-Bus audio listener when QEMU exposes Display1.Audio.
+	if audioConn, err := bridge.registerAudioListener(ctx); err == nil && audioConn != nil {
+		bridge.audioP2PConn = audioConn
+	}
 
 	// Ask QEMU to advertise a 2560x1440 monitor EDID to the guest DRM driver.
 	_ = consoleObj.CallWithContext(ctx, qemuIfaceConsole+".SetUIInfo", dbus.FlagNoReplyExpected,
@@ -318,6 +339,7 @@ func (b *dbusDisplayBridge) registerListener(ctx context.Context) (*dbus.Conn, e
 
 	// Wrap clientFile as a *net.UnixConn so dbus.DialUnix enables Unix FD
 	// passing (NEGOTIATE_UNIX_FD) for zero-copy ScanoutDMABUF2 descriptors.
+	// Wrap clientFile as a *net.UnixConn so dbus.DialUnix runs p2p D-Bus over it.
 	netConn, err := net.FileConn(clientFile)
 	_ = clientFile.Close()
 	if err != nil {
@@ -400,6 +422,84 @@ func (b *dbusDisplayBridge) registerListener(ctx context.Context) (*dbus.Conn, e
 		return nil, errors.Wrap(err, "kvm-qemu: RegisterListener failed")
 	}
 	return p2pConn, nil
+}
+
+// registerAudioListener attaches to QEMU's optional org.qemu.Display1.Audio
+// endpoint via RegisterOutListener so live VM PCM audio flows into AudioHub.
+func (b *dbusDisplayBridge) registerAudioListener(ctx context.Context) (*dbus.Conn, error) {
+	// Skip silently when QEMU was launched without -audiodev dbus.
+	audioObj := b.busConn.Object(qemuDBusDest, qemuAudioObjectPath)
+	if call := audioObj.CallWithContext(ctx, "org.freedesktop.DBus.Peer.Ping", 0); call.Err != nil {
+		return nil, nil
+	}
+
+	// Create a STREAM socketpair for QEMU's peer-to-peer AudioOutListener channel.
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, errors.Wrap(err, "kvm-qemu: dbus audio listener socketpair")
+	}
+	clientFile := os.NewFile(uintptr(fds[0]), "qemu-audio-client")
+	serverFD := fds[1]
+
+	// Wrap clientFile as a *net.UnixConn so dbus.DialUnix runs p2p D-Bus over it.
+	netConn, err := net.FileConn(clientFile)
+	_ = clientFile.Close()
+	if err != nil {
+		_ = unix.Close(serverFD)
+		return nil, errors.Wrap(err, "kvm-qemu: wrap audio socketpair")
+	}
+	unixConn, ok := netConn.(*net.UnixConn)
+	if !ok {
+		_ = netConn.Close()
+		_ = unix.Close(serverFD)
+		return nil, errors.New("kvm-qemu: audio socketpair is not *net.UnixConn")
+	}
+
+	// Call RegisterOutListener asynchronously while completing p2p SASL auth.
+	regDone := make(chan error, 1)
+	go func() {
+		call := audioObj.CallWithContext(ctx, qemuIfaceAudio+".RegisterOutListener", 0, dbus.UnixFD(serverFD)) //nolint:gosec // OS file descriptor fits int32
+		_ = unix.Close(serverFD)
+		regDone <- call.Err
+	}()
+
+	// Export AudioOutListener and complete p2p SASL auth before waiting for registration.
+	audioConn, err := dbus.DialUnix(unixConn)
+	if err != nil {
+		_ = unixConn.Close()
+		<-regDone
+		return nil, errors.Wrap(err, "kvm-qemu: create p2p dbus audio conn")
+	}
+	audioListener := &qemuAudioOutListener{
+		bridge:  b,
+		streams: make(map[uint64]audioStreamFormat),
+	}
+	if err := audioConn.Export(audioListener, qemuAudioListenerObjectPath, qemuIfaceAudioOutListener); err != nil {
+		_ = audioConn.Close()
+		<-regDone
+		return nil, err
+	}
+	if err := audioConn.Export(introspect.NewIntrospectable(&introspect.Node{
+		Name: string(qemuAudioListenerObjectPath),
+		Interfaces: []introspect.Interface{
+			introspect.IntrospectData,
+			{Name: qemuIfaceAudioOutListener},
+		},
+	}), qemuAudioListenerObjectPath, "org.freedesktop.DBus.Introspectable"); err != nil {
+		_ = audioConn.Close()
+		<-regDone
+		return nil, err
+	}
+	if err := audioConn.Auth(nil); err != nil {
+		_ = audioConn.Close()
+		<-regDone
+		return nil, errors.Wrap(err, "kvm-qemu: p2p dbus audio auth")
+	}
+	if err := <-regDone; err != nil {
+		_ = audioConn.Close()
+		return nil, errors.Wrap(err, "kvm-qemu: RegisterOutListener failed")
+	}
+	return audioConn, nil
 }
 
 // requestKeyframe asks the encoder loop to emit an IDR immediately.
@@ -596,6 +696,42 @@ func (b *dbusDisplayBridge) SetKey(_ context.Context, evdevKeycode int32, presse
 	return b.consoleObj.Call(method, dbus.FlagNoReplyExpected, qnum).Err
 }
 
+// Scroll accumulates fractional mouse wheel and trackpad CSS pixel deltas and
+// injects discrete wheel clicks via org.qemu.Display1.Mouse Press/Release.
+func (b *dbusDisplayBridge) Scroll(_ context.Context, deltaX, deltaY float64) error {
+	// Compute discrete vertical and horizontal clicks under scrollMtx.
+	b.scrollMtx.Lock()
+	ticksY := accumulateScrollTicks(&b.scrollAccumY, deltaY)
+	ticksX := accumulateScrollTicks(&b.scrollAccumX, deltaX)
+	b.scrollMtx.Unlock()
+
+	// Emit wheel-down/up and wheel-right/left clicks one-way over D-Bus.
+	if err := b.emitWheelTicks(ticksY, qemuButtonWheelDown, qemuButtonWheelUp); err != nil {
+		return err
+	}
+	return b.emitWheelTicks(ticksX, qemuButtonWheelRight, qemuButtonWheelLeft)
+}
+
+// emitWheelTicks sends |ticks| QEMU Mouse Press+Release wheel clicks.
+func (b *dbusDisplayBridge) emitWheelTicks(ticks int, positiveBtn, negativeBtn uint32) error {
+	// Resolve the button index and positive click count, then dispatch each click.
+	btn := positiveBtn
+	count := ticks
+	if count < 0 {
+		btn = negativeBtn
+		count = -count
+	}
+	for range count {
+		if err := b.consoleObj.Call(qemuIfaceMouse+".Press", dbus.FlagNoReplyExpected, btn).Err; err != nil {
+			return err
+		}
+		if err := b.consoleObj.Call(qemuIfaceMouse+".Release", dbus.FlagNoReplyExpected, btn).Err; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Close tears down the D-Bus connections, VA-API encoder subprocess, and
 // VirtualDisplaySession cleanly.
 func (b *dbusDisplayBridge) Close() error {
@@ -616,6 +752,9 @@ func (b *dbusDisplayBridge) Close() error {
 		// Close stdout, D-Bus connections, and the virtual display session.
 		if b.encStdout != nil {
 			_ = b.encStdout.Close()
+		}
+		if b.audioP2PConn != nil {
+			_ = b.audioP2PConn.Close()
 		}
 		if b.p2pConn != nil {
 			_ = b.p2pConn.Close()
@@ -774,5 +913,111 @@ func (l *qemuDisplayListener) CursorDefine(width, height, hotX, hotY int32, data
 	return nil
 }
 
+// qemuAudioOutListener implements QEMU's org.qemu.Display1.AudioOutListener
+// D-Bus callback interface, forwarding active PCM output into AudioHub.
+type qemuAudioOutListener struct {
+	bridge  *dbusDisplayBridge
+	mtx     sync.Mutex
+	streams map[uint64]audioStreamFormat
+}
+
+// Init registers a guest playback stream's PCM format with QEMU.
+func (a *qemuAudioOutListener) Init(
+	id uint64,
+	bits uint8,
+	isSigned bool,
+	isFloat bool,
+	freq uint32,
+	nchannels uint8,
+	_, _ uint32,
+	be bool,
+) *dbus.Error {
+	a.mtx.Lock()
+	a.streams[id] = audioStreamFormat{
+		freq:     freq,
+		channels: nchannels,
+		bits:     bits,
+		isSigned: isSigned,
+		isFloat:  isFloat,
+		be:       be,
+		enabled:  true,
+	}
+	a.mtx.Unlock()
+	return nil
+}
+
+// Fini removes a closed guest audio output stream.
+func (a *qemuAudioOutListener) Fini(id uint64) *dbus.Error {
+	a.mtx.Lock()
+	delete(a.streams, id)
+	a.mtx.Unlock()
+	return nil
+}
+
+// SetEnabled toggles active playback state for one guest audio stream.
+func (a *qemuAudioOutListener) SetEnabled(id uint64, enabled bool) *dbus.Error {
+	a.mtx.Lock()
+	if st, ok := a.streams[id]; ok {
+		st.enabled = enabled
+		a.streams[id] = st
+	}
+	a.mtx.Unlock()
+	return nil
+}
+
+// SetVolume updates the guest mute flag for one audio output stream.
+func (a *qemuAudioOutListener) SetVolume(id uint64, mute bool, _ []byte) *dbus.Error {
+	a.mtx.Lock()
+	if st, ok := a.streams[id]; ok {
+		st.muted = mute
+		a.streams[id] = st
+	}
+	a.mtx.Unlock()
+	return nil
+}
+
+// Write normalizes incoming guest PCM audio to s16le, suppresses sustained
+// digital silence, splits into control-sized chunks, and publishes to AudioHub.
+func (a *qemuAudioOutListener) Write(id uint64, data []byte) *dbus.Error {
+	// Snapshot the stream format and normalize incoming PCM to s16le.
+	a.mtx.Lock()
+	st, ok := a.streams[id]
+	if !ok || !st.enabled || st.muted || len(data) == 0 {
+		a.mtx.Unlock()
+		return nil
+	}
+	pcm := normalizePCMToS16LE(st, data)
+	if len(pcm) == 0 {
+		a.mtx.Unlock()
+		return nil
+	}
+
+	// Skip sustained digital silence while keeping one trailing silent chunk.
+	if isPCMAllZero(pcm) {
+		if !st.wasSound {
+			a.mtx.Unlock()
+			return nil
+		}
+		st.wasSound = false
+	} else {
+		st.wasSound = true
+	}
+	a.streams[id] = st
+	a.mtx.Unlock()
+
+	// Fan out control-sized PCM chunks non-blockingly into AudioHub.
+	for _, chunk := range splitAudioChunks(pcm, st.channels) {
+		a.bridge.session.PublishAudio(&frametrack.AudioFrame{
+			SampleRate: st.freq,
+			Channels:   uint32(st.channels),
+			PcmS16Le:   chunk,
+		})
+	}
+	return nil
+}
+
 // _ is a type assertion.
-var _ display_virtual.InputDispatcher = (*dbusDisplayBridge)(nil)
+var (
+	_ display_virtual.InputDispatcher  = (*dbusDisplayBridge)(nil)
+	_ display_virtual.ScrollDispatcher = (*dbusDisplayBridge)(nil)
+)
