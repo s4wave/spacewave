@@ -220,3 +220,31 @@ func TestResolveWebPkgEntrypointsNodeModuleSubpathExports(t *testing.T) {
 		t.Fatalf("explicit imports: got %v want %v", got, want)
 	}
 }
+
+// TestResolveNodeModuleSkipsTypeOnlyExports verifies that type-only subpaths
+// declared in package.json exports (such as @shikijs/core's "./types") are
+// skipped cleanly instead of failing the plugin build.
+func TestResolveNodeModuleSkipsTypeOnlyExports(t *testing.T) {
+	// Write a package.json mirroring @shikijs/core with a type-only "./types" export.
+	pkgRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pkgRoot, "package.json"), []byte(`{
+  "name": "@shikijs/core",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./types": {
+      "types": "./dist/types.d.mts"
+    }
+  }
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Resolve entrypoints including the type-only "./types" subpath.
+	got, err := resolveWebPkgEntrypoints(pkgRoot, []WebPkgEntrypointConfig{{Path: "./types"}})
+	if err != nil {
+		t.Fatalf("resolveWebPkgEntrypoints: %v", err)
+	}
+	if want := []string{"dist/index.mjs"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("imports: got %v want %v", got, want)
+	}
+}
