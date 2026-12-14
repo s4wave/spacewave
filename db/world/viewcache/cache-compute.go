@@ -311,7 +311,8 @@ func (c *Cache) observe(name, path string, compute func() (any, error)) (any, er
 
 // countDrop counts a value a catch-up dropped for cause: "changed" when a
 // change touched its reads, "unknown" when the changes could not say what
-// changed, or "computing" for one the changes passed while it computed touched.
+// changed, "computing" for one the changes passed while it computed touched,
+// or "dependency" for one built from a value the cache stopped keeping.
 func (c *Cache) countDrop(name, cause string) {
 	if c.observer == nil {
 		return

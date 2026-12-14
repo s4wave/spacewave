@@ -145,22 +145,27 @@ func (c *Cache) keyFloorLocked(seqno uint64) uint64 {
 // replace. A part that fails to compute is left out, so its readers drop as
 // for a plain part. It holds no lock while computing.
 func (c *Cache) refreshFacets(ctx context.Context, changes *world.ChangeSet, through uint64) map[*revisionEntry]*revisionEntry {
-	// Find the touched facet parts the cache still keeps by scanning only
-	// distinct facet parts rather than every faceted watcher.
+	// Find the touched facet parts the cache still keeps among the values
+	// the index selects, so the search costs what the changes select, not
+	// every facet part or holder kept.
 	type refresh struct {
 		part    *revisionEntry
 		compute func(context.Context, world.WorldState) (any, error)
 	}
 	var wanted []refresh
 	c.mtx.Lock()
-	for part, holders := range c.facetHolders {
-		if c.entries[part.name] != part || len(holders) == 0 {
-			continue
-		}
-		if part.touched(changes, nil) {
-			for _, compute := range holders {
-				wanted = append(wanted, refresh{part, compute})
-				break
+	if c.index != nil {
+		accepted, tested := c.index.Candidates(changes)
+		for _, group := range [2][]*revisionEntry{accepted, tested} {
+			for _, part := range group {
+				holders := c.facetHolders[part]
+				if len(holders) == 0 || c.entries[part.name] != part || !part.touched(changes, nil) {
+					continue
+				}
+				for _, compute := range holders {
+					wanted = append(wanted, refresh{part, compute})
+					break
+				}
 			}
 		}
 	}
@@ -216,8 +221,14 @@ func (c *Cache) recompute(ctx context.Context, name string, through uint64, comp
 // dropTouchedLocked drops each finished value whose reads changes, the changes
 // after revision from, touched, checking only the values the index selects: a
 // value the index leaves out read nothing the changes record. It puts in the
-// cache the facet parts computed again, in place of the ones they replace, and
-// points the values reading them at the new ones. The caller holds mtx.
+// cache the facet parts computed again, in place of the ones they replace,
+// asks each value reading one by facet whether its facet changed, and points
+// the ones it left alone at the new part. A dropped value takes the values
+// built from it. The caller holds mtx.
+//
+// Beside the index lookup, it costs one comparison and one pointer write per
+// value reading a replaced part by facet, with no allocation and no index
+// write, and one removal per value dropped.
 func (c *Cache) dropTouchedLocked(changes *world.ChangeSet, next map[*revisionEntry]*revisionEntry, from uint64) {
 	// Find the values the changes may touch, before the facet parts computed
 	// again join the index: they hold at the new revision already.
@@ -226,13 +237,11 @@ func (c *Cache) dropTouchedLocked(changes *world.ChangeSet, next map[*revisionEn
 	}
 	accepted, tested := c.index.Candidates(changes)
 
-	// Put the facet parts computed again in place of the ones they replace.
-	for old, replaced := range next {
+	// Forget a part computed again whose old value the cache stopped keeping.
+	for old := range next {
 		if c.entries[old.name] != old {
 			delete(next, old)
-			continue
 		}
-		c.keepLocked(replaced)
 	}
 
 	// Drop each value the changes touched. The index accepted a value
@@ -242,86 +251,116 @@ func (c *Cache) dropTouchedLocked(changes *world.ChangeSet, next map[*revisionEn
 	// without scanning the changes again, unless it reaches a part read by
 	// facet, which may leave it alone. A value the index selects only by a
 	// quad field, or every value for changes that cannot say what changed,
-	// is tested.
+	// is tested. A part computed again is replaced below instead.
 	for _, entry := range accepted {
-		if c.entries[entry.name] != entry {
+		if _, replacing := next[entry]; replacing || c.entries[entry.name] != entry {
 			continue
 		}
-		if _, free := entry.checkedSet(); !free && !entry.touched(changes, next) {
+		if _, free := entry.checkedSet(); !free && !entry.touchedLocked(changes, next) {
 			continue
 		}
-		c.dropChangedLocked(entry, changes, from)
+		c.dropChangedLocked(entry, changes, from, next)
 	}
 	for _, entry := range tested {
-		if c.entries[entry.name] != entry || !entry.touched(changes, next) {
+		if _, replacing := next[entry]; replacing || c.entries[entry.name] != entry || !entry.touchedLocked(changes, next) {
 			continue
 		}
-		c.dropChangedLocked(entry, changes, from)
+		c.dropChangedLocked(entry, changes, from, next)
 	}
 
-	// Skip repointing when no facet part was refreshed.
-	if len(next) == 0 {
-		return
-	}
-
-	// Repoint only the surviving entries that read a refreshed facet part.
-	var queue []*revisionEntry
-	queued := make(map[*revisionEntry]struct{})
-	for old := range next {
+	// Ask each value reading a replaced part by facet whether its facet
+	// changed. The ones it left alone follow the new part, and their holder
+	// map moves to it whole. A value reading the old part plainly holds its
+	// old value, so it drops.
+	for old, replaced := range next {
 		holders := c.facetHolders[old]
-		if len(holders) == 0 {
-			continue
-		}
-		batch := make([]*revisionEntry, 0, len(holders))
-		for entry := range holders {
-			batch = append(batch, entry)
-		}
-		for _, entry := range batch {
-			repoint := func(prev, replaced *revisionEntry) {
-				c.repointLocked(entry, prev, replaced)
-				c.repointDepsLocked(entry, prev, replaced)
+		for holder := range holders {
+			facet := holder.facetOf(old)
+			if _, replacing := next[holder]; !replacing && (facet == nil || holder.loose || facet.changed(old.value, replaced.value)) {
+				c.dropChangedLocked(holder, changes, from, next)
+				continue
 			}
-			if entry.replaceFacetsLocked(next, repoint) {
-				if _, seen := queued[entry]; !seen {
-					queued[entry] = struct{}{}
-					queue = append(queue, entry)
-				}
+			if facet != nil {
+				facet.part = replaced
+				c.repointLocked(holder, old, replaced)
 			}
+		}
+		for holder := range c.partHolders[old] {
+			if _, replacing := next[holder]; !replacing {
+				c.dropChangedLocked(holder, changes, from, next)
+			}
+		}
+		delete(c.partHolders, old)
+		delete(c.facetHolders, old)
+		if len(holders) != 0 {
+			c.facetHolders[replaced] = holders
 		}
 	}
 
-	// Re-index repointed entries and their transitive dependents through the
-	// reverse dependency map without scanning unrelated cache entries or
-	// redundantly re-registering reverse dependency links.
-	for len(queue) != 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if cur.finished && c.entries[cur.name] == cur {
-			c.index.Add(cur, world.NewReadSetsInterest(cur.checkedSets()...))
-		}
-		for parent := range c.partHolders[cur] {
-			if _, seen := queued[parent]; !seen {
-				queued[parent] = struct{}{}
-				queue = append(queue, parent)
-			}
-		}
+	// Put the facet parts computed again in place of the ones they replace.
+	for _, replaced := range next {
+		c.keepLocked(replaced)
 	}
 }
 
-// dropChangedLocked drops entry, which a change after revision from touched.
-// One a reader asked for through recent stays as its name's previous value,
-// held through from. The caller holds mtx.
-func (c *Cache) dropChangedLocked(entry *revisionEntry, changes *world.ChangeSet, from uint64) {
-	// Retain a previously observed result until its replacement is ready.
-	c.removeLocked(entry.name)
-	if entry.recent && entry.err == nil && !entry.stale {
-		c.setPreviousLocked(entry.name, previousValue{entry: entry.detached(), through: from})
-	}
+// dropChangedLocked drops entry, which a change after revision from touched,
+// and the values built from it. One a reader asked for through recent stays
+// as its name's previous value, held through from. replacing holds the facet
+// parts the catch-up replaces, which stay. The caller holds mtx.
+func (c *Cache) dropChangedLocked(entry *revisionEntry, changes *world.ChangeSet, from uint64, replacing map[*revisionEntry]*revisionEntry) {
 	cause := "changed"
 	if changes.Unknown {
 		cause = "unknown"
 	}
+	c.dropLocked(entry, cause, from)
+	c.dropDependentsLocked(entry, cause, from, replacing)
+}
+
+// dropLocked stops keeping entry alone for cause. One a reader asked for
+// through recent stays as its name's previous value, held through the revision
+// through. The caller holds mtx and drops the values built from entry.
+func (c *Cache) dropLocked(entry *revisionEntry, cause string, through uint64) {
+	// Retain a previously observed result until its replacement is ready.
+	c.unindexLocked(entry)
+	entry.retireLocked()
+	delete(c.entries, entry.name)
+	if entry.recent && entry.err == nil && !entry.stale {
+		c.setPreviousLocked(entry.name, previousValue{entry: entry.detached(), through: through})
+	}
 	c.countDrop(entry.name, cause)
+}
+
+// dropDependentsLocked drops, for cause, every kept value the reverse maps
+// record as built from root, which the cache stopped keeping, and the values
+// built from those. The index holds such a value by its own reads only, so
+// nothing else would drop it when a later change touches what root read. The
+// values in replacing stay: a catch-up puts a new value in their place. It
+// costs two map lookups for a root nothing is built from, and one removal per
+// value dropped. The caller holds mtx.
+func (c *Cache) dropDependentsLocked(root *revisionEntry, cause string, through uint64, replacing map[*revisionEntry]*revisionEntry) {
+	// Drop each dependent once, then visit its own.
+	queue := c.dependentsLocked(nil, root)
+	for len(queue) != 0 {
+		entry := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		if _, stays := replacing[entry]; stays || c.entries[entry.name] != entry {
+			continue
+		}
+		queue = c.dependentsLocked(queue, entry)
+		c.dropLocked(entry, cause, through)
+	}
+}
+
+// dependentsLocked appends to out the kept values reading dep by facet, or
+// plainly when dep reaches a facet part. The caller holds mtx.
+func (c *Cache) dependentsLocked(out []*revisionEntry, dep *revisionEntry) []*revisionEntry {
+	for holder := range c.facetHolders[dep] {
+		out = append(out, holder)
+	}
+	for holder := range c.partHolders[dep] {
+		out = append(out, holder)
+	}
+	return out
 }
 
 // keepBuiltLocked keeps entry, a value a change passed while it computed, as
@@ -349,8 +388,9 @@ func (c *Cache) prunePreviousLocked(oldest uint64) {
 	}
 }
 
-// keepLocked keeps entry under its name in place of any other value. A
-// finished one is indexed. The caller holds mtx.
+// keepLocked keeps entry under its name in place of any other value, whose
+// dependents drop unless the caller moved them to entry first. A finished one
+// is indexed. The caller holds mtx.
 func (c *Cache) keepLocked(entry *revisionEntry) {
 	// Replace the value kept under the name.
 	if c.entries == nil {
@@ -360,6 +400,7 @@ func (c *Cache) keepLocked(entry *revisionEntry) {
 		c.unindexLocked(old)
 		if old != entry {
 			old.retireLocked()
+			c.dropDependentsLocked(old, "dependency", c.seqno.Load(), nil)
 		}
 	}
 	c.entries[entry.name] = entry
@@ -370,17 +411,29 @@ func (c *Cache) keepLocked(entry *revisionEntry) {
 	}
 }
 
-// removeLocked removes the value kept under name. The caller holds mtx.
+// removeLocked removes the value kept under name and the values built from
+// it. The caller holds mtx.
 func (c *Cache) removeLocked(name string) {
 	if entry := c.entries[name]; entry != nil {
 		c.unindexLocked(entry)
 		entry.retireLocked()
 		delete(c.entries, name)
+		c.dropDependentsLocked(entry, "dependency", c.seqno.Load(), nil)
 	}
 }
 
-// indexLocked indexes entry, a finished value the cache keeps, by every read
-// set checking it consults, replacing an earlier entry. The caller holds mtx.
+// indexLocked indexes entry, a finished value the cache keeps, replacing an
+// earlier entry. The caller holds mtx.
+//
+// Invariant: a kept value is dropped once a change may alter it. A value
+// reaching no facet part is indexed by its one checked set. Any other is
+// indexed by its own reads and the checked sets of the parts it reads that
+// reach no facet part. Its other parts reach it through the reverse maps:
+// a facet part the catch-up replaces asks it whether its facet changed, and a
+// part the cache stops keeping any other way takes it along. That holds only
+// while the cache keeps those parts, so a value built from one it does not
+// keep is loose: indexed by every set it reaches, and dropped on any change to
+// them, facets included.
 func (c *Cache) indexLocked(entry *revisionEntry) {
 	// Create the index with its first value.
 	if c.index == nil {
@@ -391,7 +444,7 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 
 	// Index the value, and record reverse dependencies for facet parts and
 	// entries reaching a facet.
-	c.index.Add(entry, world.NewReadSetsInterest(entry.checkedSets()...))
+	c.index.Add(entry, world.NewReadSetsInterest(entry.indexSetsLocked(c.keptLocked)...))
 	c.chargeLocked(entry)
 	c.indexDepsLocked(entry)
 	if previous, ok := c.previous[entry.name]; ok {
@@ -404,10 +457,16 @@ func (c *Cache) indexLocked(entry *revisionEntry) {
 	}
 }
 
+// keptLocked reports whether the cache keeps entry finished, so the index
+// holds it. The caller holds mtx.
+func (c *Cache) keptLocked(entry *revisionEntry) bool {
+	return entry.finished && c.entries[entry.name] == entry
+}
+
 // indexDepsLocked registers entry in the reverse facet and part holder maps.
 // The caller holds mtx.
 func (c *Cache) indexDepsLocked(entry *revisionEntry) {
-	// Register direct facet parts so refreshFacets scans only distinct parts.
+	// Register entry under each part it reads by facet.
 	for part, compute := range entry.facetComputations() {
 		holders := c.facetHolders[part]
 		if holders == nil {
@@ -417,70 +476,25 @@ func (c *Cache) indexDepsLocked(entry *revisionEntry) {
 		holders[entry] = compute
 	}
 
-	// Skip reverse part links when entry reaches no facet part.
-	if _, free := entry.checkedSet(); free {
-		return
-	}
-
-	// Link entry as a direct dependent of every plain and facet part it reads.
+	// Register entry under each plain part reaching a facet part, whose
+	// sets the index does not hold entry by.
 	for part := range entry.partDependencies() {
-		c.addPartHolderLocked(part, entry)
-	}
-	for part := range entry.facetComputations() {
-		c.addPartHolderLocked(part, entry)
-	}
-}
-
-// addPartHolderLocked links holder as a direct dependent of dep. The caller
-// holds mtx.
-func (c *Cache) addPartHolderLocked(dep, holder *revisionEntry) {
-	holders := c.partHolders[dep]
-	if holders == nil {
-		holders = make(map[*revisionEntry]struct{})
-		c.partHolders[dep] = holders
-	}
-	holders[holder] = struct{}{}
-}
-
-// removePartHolderLocked unlinks holder from dep's direct dependents. The
-// caller holds mtx.
-func (c *Cache) removePartHolderLocked(dep, holder *revisionEntry) {
-	if holders := c.partHolders[dep]; holders != nil {
-		delete(holders, holder)
-		if len(holders) == 0 {
-			delete(c.partHolders, dep)
+		if _, free := part.checkedSet(); free {
+			continue
 		}
-	}
-}
-
-// repointDepsLocked moves holder's reverse facet and part links from old to
-// replaced. The caller holds mtx.
-func (c *Cache) repointDepsLocked(holder, old, replaced *revisionEntry) {
-	// Move facetHolders link preserving holder's compute function.
-	if holders := c.facetHolders[old]; holders != nil {
-		if compute, ok := holders[holder]; ok {
-			delete(holders, holder)
-			if len(holders) == 0 {
-				delete(c.facetHolders, old)
-			}
-			nextHolders := c.facetHolders[replaced]
-			if nextHolders == nil {
-				nextHolders = make(map[*revisionEntry]func(context.Context, world.WorldState) (any, error))
-				c.facetHolders[replaced] = nextHolders
-			}
-			nextHolders[holder] = compute
+		holders := c.partHolders[part]
+		if holders == nil {
+			holders = make(map[*revisionEntry]struct{})
+			c.partHolders[part] = holders
 		}
+		holders[entry] = struct{}{}
 	}
-
-	// Move partHolders link from old to replaced.
-	c.removePartHolderLocked(old, holder)
-	c.addPartHolderLocked(replaced, holder)
 }
 
 // unindexDepsLocked removes entry from the reverse facet and part holder maps.
 // The caller holds mtx.
 func (c *Cache) unindexDepsLocked(entry *revisionEntry) {
-	// Remove entry from each facet part's holder maps.
+	// Remove entry from each facet part's holders.
 	for part := range entry.facetComputations() {
 		if holders := c.facetHolders[part]; holders != nil {
 			delete(holders, entry)
@@ -488,12 +502,16 @@ func (c *Cache) unindexDepsLocked(entry *revisionEntry) {
 				delete(c.facetHolders, part)
 			}
 		}
-		c.removePartHolderLocked(part, entry)
 	}
 
-	// Remove entry from each plain part's reverse holder map.
+	// Remove entry from each plain part's holders.
 	for part := range entry.partDependencies() {
-		c.removePartHolderLocked(part, entry)
+		if holders := c.partHolders[part]; holders != nil {
+			delete(holders, entry)
+			if len(holders) == 0 {
+				delete(c.partHolders, part)
+			}
+		}
 	}
 }
 

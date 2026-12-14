@@ -75,10 +75,15 @@ type revisionEntry struct {
 	// cache indexes a value by when it reaches no part read by facet, built
 	// once when the cache first indexes such a value or one built from it.
 	// A facet part is replaced on a catch-up, so a value reaching one has no
-	// fixed set and lists its sets each time it is indexed.
+	// fixed set: the cache indexes it by its own reads and reaches it from
+	// its parts (indexLocked).
 	checked     *world.ReadSet
 	facetFree   bool
 	checkedOnce sync.Once
+	// loose is set, under the cache's mtx, when the value was indexed while
+	// the cache did not keep a part it reads by facet, or a plain part
+	// reaching one: the index then holds it by every set it reaches.
+	loose bool
 	// retired ends once the cache stops keeping the value, for the views
 	// that wait on it in place of the value's reads (retirement). Set,
 	// with retire, under the cache's mtx when the first such view reads it.
@@ -269,20 +274,28 @@ func (e *revisionEntry) partDependencies() iter.Seq[*revisionEntry] {
 	}
 }
 
-// replaceFacetsLocked repoints each refreshed dependency and reports whether
-// the entry needs reindexing. The caller holds the cache's mtx.
-// repoint is called with each part replaced and its replacement.
-func (e *revisionEntry) replaceFacetsLocked(next map[*revisionEntry]*revisionEntry, repoint func(old, replaced *revisionEntry)) bool {
-	// Retain the facet comparisons while advancing their current parts.
-	replaced := false
+// facetOf returns e's read of part by facet, which a catch-up points at the
+// value replacing part, or nil when e reads no facet of it. The caller holds
+// the cache's mtx.
+func (e *revisionEntry) facetOf(part *revisionEntry) *facetRead {
 	for i := range e.facets {
-		if part := next[e.facets[i].part]; part != nil {
-			repoint(e.facets[i].part, part)
-			e.facets[i].part = part
-			replaced = true
+		if e.facets[i].part == part {
+			return &e.facets[i]
 		}
 	}
-	return replaced
+	return nil
+}
+
+// touchedLocked is touched for a value the cache keeps. A loose value counts
+// a change to any facet part it reaches as touching it: a part the cache no
+// longer keeps is never pointed at its replacement, so a facet left alone
+// once would hide the replacement's later reads. The caller holds the cache's
+// mtx.
+func (e *revisionEntry) touchedLocked(changes *world.ChangeSet, next map[*revisionEntry]*revisionEntry) bool {
+	if e.loose {
+		return e.touched(changes, nil)
+	}
+	return e.touched(changes, next)
 }
 
 // retireLocked ends e's retirement context, waking the views that read e in
@@ -437,7 +450,7 @@ func (e *revisionEntry) checkedSet() (*world.ReadSet, bool) {
 // checkedSets lists the sets touched consults for the value: its own reads and
 // those of every part it reused and every part it reads by facet,
 // transitively, each part once. A part reaching no facet part counts as its
-// one checked set.
+// one checked set. The cache indexes a loose value by them.
 func (e *revisionEntry) checkedSets() []*world.ReadSet {
 	// Walk each dependency once, using joined sets for facet-free branches.
 	var sets []*world.ReadSet
@@ -459,6 +472,38 @@ func (e *revisionEntry) checkedSets() []*world.ReadSet {
 		for _, facet := range next.facets {
 			stack = append(stack, facet.part)
 		}
+	}
+	return sets
+}
+
+// indexSetsLocked returns the read sets the cache's index holds e by, and
+// sets whether e is loose. kept reports whether the cache keeps a part
+// finished. The caller holds the cache's mtx.
+func (e *revisionEntry) indexSetsLocked(kept func(*revisionEntry) bool) []*world.ReadSet {
+	// A value reaching no facet part has one fixed set.
+	if set, free := e.checkedSet(); free {
+		return []*world.ReadSet{set}
+	}
+
+	// Take the value's own reads and those of its parts reaching no facet
+	// part. The cache's reverse maps cover the others while it keeps them.
+	e.loose = false
+	sets := make([]*world.ReadSet, 1, 1+len(e.parts))
+	sets[0] = e.reads
+	for part := range e.partDependencies() {
+		if set, free := part.checkedSet(); free {
+			sets = append(sets, set)
+		} else if !kept(part) {
+			e.loose = true
+		}
+	}
+	for part := range e.facetComputations() {
+		if !kept(part) {
+			e.loose = true
+		}
+	}
+	if e.loose {
+		return e.checkedSets()
 	}
 	return sets
 }

@@ -184,8 +184,8 @@ func TestInvalidationScalingUnrelatedWatchers(t *testing.T) {
 				t.Fatalf("after Forget, facetHolders=%d activeHolders=%d want 1, 4", remainingFacetParts, remainingActiveHolders)
 			}
 
-			// Verify multi-hop transitive partHolders BFS re-indexing when a
-			// plain outer entry depends on a faceted repoint entry.
+			// Verify a plain outer entry built from a faceted repoint entry
+			// follows it through the part holders.
 			tx3, err := engine.NewTransaction(ctx, false)
 			if err != nil {
 				t.Fatal(err)

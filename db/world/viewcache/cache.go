@@ -48,16 +48,17 @@ type Cache struct {
 	typed map[string]*typedKeyIndex
 	// keys holds the key indexes KeyIndex built, which each catch-up patches.
 	keys map[keyIndexID]*KeyIndex
-	// index holds the finished values kept in entries by every read set
-	// checking them consults, so a catch-up checks only the values its
-	// changes select.
+	// index holds the finished values kept in entries by the read sets
+	// indexLocked chooses, so a catch-up checks only the values its changes
+	// select.
 	index *world.ChangeIndex[*revisionEntry]
 	// facetHolders maps each facet part to the indexed entries that read it
-	// by facet, along with their recompute function.
+	// by facet, along with their recompute function. A catch-up replacing
+	// the part asks each whether its facet changed.
 	facetHolders map[*revisionEntry]map[*revisionEntry]func(context.Context, world.WorldState) (any, error)
-	// partHolders maps each dependency entry to the indexed entries that
-	// directly reference it and transitively reach a facet, so repointing
-	// re-indexes only affected dependents instead of scanning c.entries.
+	// partHolders maps each entry reaching a facet part to the indexed
+	// entries that read it plainly. They drop with it, since the index does
+	// not hold them by its sets.
 	partHolders map[*revisionEntry]map[*revisionEntry]struct{}
 	// previous holds, by name, the last built value of each name a reader
 	// asked for through recent that the cache no longer holds current, until
