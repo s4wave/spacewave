@@ -1,3 +1,5 @@
+//go:build !js && !tinygo
+
 package resource_space
 
 import (

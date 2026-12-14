@@ -167,9 +167,12 @@ func BenchmarkSRPCUnaryEmptyUnixSocket(b *testing.B) {
 }
 
 func dialUnixSocketPair(b *testing.B) (net.Conn, net.Conn) {
-	// macOS rejects unix socket paths over 104 bytes, so keep the directory
-	// short.
-	dir, err := os.MkdirTemp("", "srpc-bench")
+	// macOS rejects unix socket paths over 104 bytes, and a long TMPDIR can
+	// exceed that, so prefer a short directory under /tmp.
+	dir, err := os.MkdirTemp("/tmp", "sw-")
+	if err != nil {
+		dir, err = os.MkdirTemp("", "sw-")
+	}
 	if err != nil {
 		b.Fatal(err.Error())
 	}
