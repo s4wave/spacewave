@@ -1,6 +1,11 @@
 import { LuSendHorizontal } from 'react-icons/lu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { Button } from '@s4wave/web/ui/button.js'
+
+import { chatFailure, sentence } from './chat-copy.js'
+
 interface MessageInputProps {
   disabled?: boolean
   onSend: (text: string) => Promise<void>
@@ -35,8 +40,7 @@ export function MessageInput({ disabled = false, onSend }: MessageInputProps) {
       setState((current) => ({
         ...current,
         sending: false,
-        error:
-          error instanceof Error ? error.message : 'Message could not be sent.',
+        error: chatFailure("Couldn't send your message", error),
       }))
     }
   }, [disabled, onSend, state.sending, state.text])
@@ -51,44 +55,61 @@ export function MessageInput({ disabled = false, onSend }: MessageInputProps) {
     [handleSubmit],
   )
 
-  // Keep the composer reachable by touch in either orientation.
+  // Keep the composer reachable by touch in either orientation, with a
+  // failed send above it until the draft changes or sends.
   return (
-    <div className="border-foreground/10 bg-background-secondary/70 shrink-0 border-t px-3 py-3 sm:px-4">
-      <div className="border-foreground/15 bg-background-primary focus-within:border-primary/60 flex items-end gap-2 rounded-md border p-2 transition-colors">
-        <textarea
-          ref={ref}
-          aria-label="Message"
-          value={state.text}
-          onChange={(event) =>
-            setState((current) => ({
-              ...current,
-              text: event.target.value,
-              error: '',
-            }))
+    <div className="border-foreground/10 bg-background-secondary/70 shrink-0 border-t">
+      {state.error ? (
+        <ViewerNotice
+          testId="chat-send-failed"
+          tone="alert"
+          role="alert"
+          actions={
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={!canSend}
+              onClick={() => void handleSubmit()}
+            >
+              Try again
+            </Button>
           }
-          onKeyDown={handleKeyDown}
-          placeholder="Message this channel"
-          rows={1}
-          disabled={state.sending || disabled}
-          className="text-foreground placeholder:text-muted-foreground max-h-32 min-h-11 min-w-0 flex-1 resize-none bg-transparent p-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:pointer-fine:min-h-9"
-        />
-        <button
-          type="button"
-          aria-label={state.sending ? 'Sending message' : 'Send message'}
-          disabled={!canSend}
-          onClick={() => void handleSubmit()}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary focus-visible:ring-offset-background flex size-11 shrink-0 items-center justify-center rounded-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-35 sm:pointer-fine:size-9"
         >
-          <LuSendHorizontal className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-      <div className="mt-1.5 flex min-h-4 items-center justify-between gap-3 px-1 text-xs">
-        <span role="alert" className="text-error-text">
-          {state.error}
-        </span>
-        <span className="text-muted-foreground ml-auto hidden sm:pointer-fine:inline">
+          {sentence(state.error)} Your message is still in the box below.
+        </ViewerNotice>
+      ) : null}
+      <div className="px-3 py-3 sm:px-4">
+        <div className="border-foreground/15 bg-background-primary focus-within:border-primary/60 flex items-end gap-2 rounded-md border p-2 transition-colors">
+          <textarea
+            ref={ref}
+            aria-label="Message"
+            value={state.text}
+            onChange={(event) =>
+              setState((current) => ({
+                ...current,
+                text: event.target.value,
+                error: '',
+              }))
+            }
+            onKeyDown={handleKeyDown}
+            placeholder="Message this channel"
+            rows={1}
+            disabled={state.sending || disabled}
+            className="text-foreground placeholder:text-muted-foreground max-h-32 min-h-11 min-w-0 flex-1 resize-none bg-transparent p-2 text-sm leading-5 outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:pointer-fine:min-h-9"
+          />
+          <button
+            type="button"
+            aria-label={state.sending ? 'Sending message' : 'Send message'}
+            disabled={!canSend}
+            onClick={() => void handleSubmit()}
+            className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary focus-visible:ring-offset-background flex size-11 shrink-0 items-center justify-center rounded-sm transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-35 sm:pointer-fine:size-9"
+          >
+            <LuSendHorizontal className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <p className="text-muted-foreground mt-1.5 hidden px-1 text-xs sm:pointer-fine:block">
           Enter to send · Shift+Enter for a new line
-        </span>
+        </p>
       </div>
     </div>
   )

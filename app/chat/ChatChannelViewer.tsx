@@ -6,12 +6,17 @@ import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
+import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
+import { Button } from '@s4wave/web/ui/button.js'
 
 import { ChatHandle } from '@s4wave/sdk/chat/chat.js'
+import type { ChatMessageInfo } from '@s4wave/sdk/chat/rpc/rpc.pb.js'
+import { ChatChannelTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
+import { channelTitle, chatFailure } from './chat-copy.js'
 import { MessageInput } from './MessageInput.js'
 import { MessageList } from './MessageList.js'
-import { ChatChannelTypeID } from '@s4wave/sdk/chat/chat_typeid.pb.js'
 
 // ChatChannelViewer displays live channel history and its composer.
 export function ChatChannelViewer({
@@ -28,6 +33,8 @@ export function ChatChannelViewer({
   )
 }
 
+// ChatChannelContent reads one channel's name, topic and history and sends
+// from its composer.
 function ChatChannelContent({
   objectKey,
   worldState,
@@ -57,54 +64,115 @@ function ChatChannelContent({
   const handleSend = useCallback(
     async (text: string) => {
       const chat = handle.value
-      if (!chat) throw new Error('The channel is not connected yet.')
+      if (!chat) throw new Error("This channel isn't open yet")
       await chat.sendMessage(text)
     },
     [handle.value],
   )
 
-  const loading = messagesResource.loading && messages.length === 0
-  const error = messagesResource.error
+  // A channel that didn't open explains itself before its history does.
+  const failed = Boolean(handle.error || messagesResource.error)
+  const loading =
+    !failed &&
+    (handle.loading || messagesResource.loading) &&
+    messages.length === 0
 
   return (
     <section
-      className="bg-background-primary flex h-full min-h-0 w-full flex-col"
+      className="bg-background-primary flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
       aria-label="Chat channel"
     >
-      <header className="border-foreground/10 bg-background-secondary/60 flex min-h-14 shrink-0 items-center gap-3 border-b px-3 sm:px-5">
-        <div className="bg-background-tertiary text-brand flex size-8 shrink-0 items-center justify-center rounded-sm">
-          <LuHash className="size-4" aria-hidden="true" />
-        </div>
-        <div className="min-w-0">
-          <h1 className="text-foreground truncate text-sm font-semibold">
-            Chat channel
-          </h1>
-          <p className="text-muted-foreground truncate text-xs">
-            {objectKey || 'Conversation'}
-          </p>
-        </div>
-      </header>
-
-      {error ? (
-        <div className="min-h-0 flex-1">
-          <ViewerStatus
-            state="failed"
-            message={`Could not read the messages: ${error.message}`}
-            retry={messagesResource.retry}
-          />
-        </div>
-      ) : loading ? (
-        <div className="min-h-0 flex-1">
-          <ViewerStatus state="waiting" what="the messages" />
-        </div>
-      ) : (
-        <MessageList messages={messages} />
+      <ViewerBar
+        icon={<LuHash />}
+        title={channelTitle(infoResource.value?.name)}
+        description={infoResource.value?.topic || undefined}
+      />
+      {failed ? null : (
+        <ChannelInfoNotice
+          error={infoResource.error}
+          retry={infoResource.retry}
+        />
       )}
-
+      <ChannelHistory
+        openError={handle.error}
+        retryOpen={handle.retry}
+        historyError={messagesResource.error}
+        retryHistory={messagesResource.retry}
+        loading={loading}
+        messages={messages}
+      />
       <MessageInput
-        disabled={loading || Boolean(error) || !handle.value}
+        disabled={loading || failed || !handle.value}
         onSend={handleSend}
       />
     </section>
   )
+}
+
+// ChannelInfoNotice warns that the channel's name and topic didn't load,
+// while its history and composer still work below.
+function ChannelInfoNotice({
+  error,
+  retry,
+}: {
+  error: Error | null
+  retry: () => void
+}) {
+  if (!error) return null
+  return (
+    <ViewerNotice
+      testId="chat-info-failed"
+      tone="warning"
+      role="status"
+      actions={
+        <Button variant="outline" size="xs" onClick={retry}>
+          Retry
+        </Button>
+      }
+    >
+      {chatFailure("Couldn't load this channel's name and topic", error)}
+    </ViewerNotice>
+  )
+}
+
+// ChannelHistory shows why the channel didn't open or its history didn't
+// load, the history loading, or the messages.
+function ChannelHistory({
+  openError,
+  retryOpen,
+  historyError,
+  retryHistory,
+  loading,
+  messages,
+}: {
+  openError: Error | null
+  retryOpen: () => void
+  historyError: Error | null
+  retryHistory: () => void
+  loading: boolean
+  messages: ChatMessageInfo[]
+}) {
+  if (openError || historyError) {
+    return (
+      <div className="min-h-0 flex-1">
+        <ViewerStatus
+          state="failed"
+          message={
+            openError
+              ? chatFailure("Couldn't open this channel", openError)
+              : chatFailure("Couldn't load the messages", historyError)
+          }
+          retry={openError ? retryOpen : retryHistory}
+        />
+      </div>
+    )
+  }
+  if (loading) {
+    return (
+      <div className="min-h-0 flex-1">
+        <ViewerStatus state="waiting" what="the messages" />
+      </div>
+    )
+  }
+  return <MessageList messages={messages} />
 }

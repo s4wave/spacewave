@@ -32,14 +32,33 @@ describe('MessageInput', () => {
     const input = screen.getByRole('textbox', { name: 'Message' })
     fireEvent.change(input, { target: { value: 'still here' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Peer unavailable',
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(
+      "Couldn't send your message: Peer unavailable.",
     )
+    expect(alert.textContent).toContain('still in the box below')
     expect((input as HTMLTextAreaElement).value).toBe('still here')
     await waitFor(() => expect(document.activeElement).toBe(input))
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2))
     await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''))
+  })
+
+  it('retries a failed send from the notice', async () => {
+    const onSend = vi
+      .fn()
+      .mockRejectedValueOnce('')
+      .mockResolvedValueOnce(undefined)
+    render(<MessageInput onSend={onSend} />)
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.change(input, { target: { value: 'again' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      "Couldn't send your message: Something went wrong.",
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(onSend).toHaveBeenLastCalledWith('again'))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
   it('uses Shift+Enter for a newline and disables empty sends', () => {

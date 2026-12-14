@@ -29,5 +29,43 @@ describe('MessageList', () => {
     expect(screen.getByText('peer-12…12345')).toBeDefined()
     expect(screen.getByText('hello')).toBeDefined()
     expect(document.querySelector('time')?.textContent).toBeTruthy()
+    expect(document.querySelector('time')?.getAttribute('datetime')).toBe(
+      '2026-08-11T12:30:00.000Z',
+    )
+  })
+
+  it('explains removed messages and names the message a reply answers', () => {
+    render(
+      <MessageList
+        messages={[
+          {
+            objectKey: 'message/1',
+            senderPeerId: 'peer-a',
+            text: 'first',
+            createdAt: new Date(),
+            replyToKey: '',
+          },
+          {
+            objectKey: 'message/2',
+            senderPeerId: 'peer-a',
+            text: '',
+            redactedByKey: 'message/9',
+            createdAt: new Date(),
+            replyToKey: '',
+          },
+          {
+            objectKey: 'message/3',
+            senderPeerId: 'peer-b',
+            author: 'helper-bot',
+            text: 'answer',
+            createdAt: new Date(),
+            replyToKey: 'message/1',
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText('This message was removed.')).toBeDefined()
+    expect(screen.getByText('Reply to peer-a: first')).toBeDefined()
+    expect(screen.getByText('via helper-bot')).toBeDefined()
   })
 })

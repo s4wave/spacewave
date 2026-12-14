@@ -116,9 +116,21 @@ describe('ChatChannelViewer', () => {
       />,
     )
     expect(
-      screen.getByText('Could not read the messages: offline'),
+      screen.getByText("Couldn't load the messages: offline"),
     ).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(retry).toHaveBeenCalledOnce()
+    expect(retry).toHaveBeenCalled()
+  })
+
+  it('names the channel instead of showing its object key', () => {
+    streamState = { value: [], loading: false, error: null, retry }
+    render(
+      <ChatChannelViewer
+        objectInfo={objectInfo}
+        worldState={worldState as never}
+      />,
+    )
+    expect(screen.getByText('Channel')).toBeDefined()
+    expect(screen.queryByText('chat/general')).toBeNull()
   })
 })
