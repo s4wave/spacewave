@@ -526,13 +526,15 @@ func buildStandaloneSpaceInitState(
 	genesisConfig := &sobject.SharedObjectConfig{
 		Participants: participants,
 	}
-	genesisEntry, err := sobject.BuildSOConfigChange(
+	genesisBundles := localKeyBundles(localPriv)
+	genesisEntry, err := sobject.BuildSOConfigChangeWithBundles(
 		sharedObjectID,
 		&sobject.SharedObjectConfig{},
 		genesisConfig,
 		sobject.SOConfigChangeType_SO_CONFIG_CHANGE_TYPE_GENESIS,
 		localPriv,
 		nil,
+		genesisBundles,
 	)
 	if err != nil {
 		return nil, errors.Wrap(err, "build signed genesis config")
@@ -549,14 +551,11 @@ func buildStandaloneSpaceInitState(
 		if peerErr != nil {
 			return nil, errors.Wrap(peerErr, "parse genesis participant peer")
 		}
-		targetPub, pubErr := peer.ResolveSigningKey(nil, targetPeer)
-		if pubErr != nil {
-			return nil, errors.Wrap(pubErr, "resolve genesis participant public key")
-		}
-		grant, grantErr := sobject.EncryptSOGrant(
+		grant, grantErr := encryptParticipantGrant(
 			localPriv,
-			targetPub,
 			sharedObjectID,
+			targetPeer,
+			genesisBundles,
 			grantInner,
 		)
 		if grantErr != nil {
@@ -598,6 +597,59 @@ func buildStandaloneSpaceInitState(
 		recoveryEnvelopes: recoveryEnvelopes,
 		checkpoint:        checkpoint,
 	}, nil
+}
+
+// localKeyBundles lists the verified key bundle of a post-quantum local key,
+// or nil for a legacy key whose peer ID embeds its public key.
+func localKeyBundles(priv crypto.PrivKey) []*peer.PeerKeyBundle {
+	// Read the bundle a post-quantum key carries.
+	bpk, ok := priv.(peer.BundlePrivKey)
+	if !ok {
+		return nil
+	}
+	bundle := bpk.GetKeyBundle()
+	if bundle.SizeVT() == 0 {
+		return nil
+	}
+	return []*peer.PeerKeyBundle{bundle}
+}
+
+// encryptParticipantGrant seals grantInner to targetPeer and signs it with
+// priv. A legacy peer ID embeds its Ed25519 key. A post-quantum peer ID hashes
+// the peer's key bundle and embeds no key, so its bundle must be in bundles and
+// the grant seals to the bundle's KEM key.
+func encryptParticipantGrant(
+	priv crypto.PrivKey,
+	sharedObjectID string,
+	targetPeer peer.ID,
+	bundles []*peer.PeerKeyBundle,
+	grantInner *sobject.SOGrantInner,
+) (*sobject.SOGrant, error) {
+	// Seal to the KEM key of the participant's verified bundle when listed.
+	for _, bundle := range bundles {
+		bundleID, err := peer.IDFromBundle(bundle)
+		if err != nil {
+			return nil, errors.Wrap(err, "derive key bundle peer id")
+		}
+		if bundleID != targetPeer {
+			continue
+		}
+		_, kemPub, err := bundle.Verify()
+		if err != nil {
+			return nil, errors.Wrap(err, "verify participant key bundle")
+		}
+		if kemPub == nil {
+			return nil, errors.New("participant key bundle has no kem key")
+		}
+		return sobject.EncryptSOGrantWithKem(priv, targetPeer, kemPub, sharedObjectID, grantInner)
+	}
+
+	// Otherwise seal to the public key embedded in the peer ID.
+	targetPub, err := peer.ResolveSigningKey(nil, targetPeer)
+	if err != nil {
+		return nil, errors.Wrap(err, "resolve participant public key")
+	}
+	return sobject.EncryptSOGrant(priv, targetPub, sharedObjectID, grantInner)
 }
 
 // buildCreateWithStateRequest validates and builds the create-with-state
