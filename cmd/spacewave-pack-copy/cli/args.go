@@ -1,6 +1,6 @@
 //go:build !js && !wasip1
 
-package main
+package packcopy_cli
 
 import (
 	"bufio"
@@ -19,8 +19,10 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/packcopy"
 	"github.com/s4wave/spacewave/db/block/packcopy/measurecache"
+	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
 	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	block_store_sftp "github.com/s4wave/spacewave/db/block/store/sftp"
+	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
 	"github.com/s4wave/spacewave/db/packfile"
@@ -139,6 +141,9 @@ type Args struct {
 	Volume volumeArgs
 	// Archive configures the archive peer source.
 	Archive archiveArgs
+	// World, when set, types the copied blocks by the World roots it names,
+	// which the copy also copies.
+	World *World
 }
 
 // storeFlags binds the flags both commands share.
@@ -176,7 +181,7 @@ func (a *Args) storeFlags() []cli.Flag {
 // copyFlags binds the flags of the copy command.
 func (a *Args) copyFlags() []cli.Flag {
 	return append([]cli.Flag{
-		&cli.StringSliceFlag{Name: "root", Usage: "block to copy, as a b58 ref; repeat for each", Destination: &a.Roots, Required: true},
+		&cli.StringSliceFlag{Name: "root", Usage: "block to copy, as a b58 ref; repeat for each", Destination: &a.Roots},
 		&cli.StringFlag{Name: "unknown-refs", Usage: "file listing blocks whose pack entry lacks their true refs", Destination: &a.UnknownRefs},
 		&cli.StringSliceFlag{Name: "frames", Usage: "block frame file pulled from production; repeat for each", Destination: &a.Frames},
 		&cli.StringFlag{Name: "holes", Usage: "holes list to write, which block-export takes as it is", Value: "holes.txt", Destination: &a.Holes},
@@ -399,6 +404,22 @@ func (a *Args) runCopy(*cli.Context) error {
 		}
 	}
 
+	// Read the World roots, which the copy also copies.
+	var heads []*bucket.ObjectRef
+	if a.World != nil {
+		if heads, err = a.World.Heads(ctx); err != nil {
+			return errors.Wrap(err, "read the world roots")
+		}
+		for _, head := range heads {
+			if !head.GetRootRef().GetEmpty() {
+				roots = append(roots, head.GetRootRef())
+			}
+		}
+	}
+	if len(roots) == 0 {
+		return errors.New("no root to copy: give --root or a World")
+	}
+
 	// Write target packs in default-on graph order (writer.PackGraph).
 	block_store_s3.SetPackGraphOrder(true)
 
@@ -409,6 +430,15 @@ func (a *Args) runCopy(*cli.Context) error {
 		return err
 	}
 	defer closeSources()
+
+	// Type the blocks by the World read through the same sources, so a block
+	// a source serves without its refs is decoded rather than left a hole.
+	var typer packcopy.Typer
+	if a.World != nil {
+		if typer, err = packcopy_world.New(ctx, r.le, packcopy.NewSourceStore(sources), heads, a.World.RootTypes); err != nil {
+			return errors.Wrap(err, "type the world")
+		}
+	}
 
 	// Preserve h/priv and so/ rows into the rebuilt SQLite account store.
 	if r.outputAccount != nil {
@@ -455,6 +485,7 @@ func (a *Args) runCopy(*cli.Context) error {
 		Proofs:      kvtx_prefixer.NewPrefixer(r.scratch, proofsPrefix),
 		Graph:       packcopy.NewGraphStream(r.objects, a.Bucket, a.TargetPrefix+graphDir),
 		Holes:       writeHole,
+		Typer:       typer,
 		Reads:       a.Reads,
 		Uploads:     a.Uploads,
 		PruneHeld:   a.PruneHeld,

@@ -1,0 +1,276 @@
+//go:build !js && !wasip1
+
+package packcopy_cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aperturerobotics/cli"
+	"github.com/aperturerobotics/controllerbus/config"
+	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/block/packcopy"
+	packcopy_world "github.com/s4wave/spacewave/db/block/packcopy/world"
+	block_store_s3 "github.com/s4wave/spacewave/db/block/store/s3"
+	"github.com/s4wave/spacewave/db/block/store/s3/s3test"
+	block_transform "github.com/s4wave/spacewave/db/block/transform"
+	transform_blockenc "github.com/s4wave/spacewave/db/block/transform/blockenc"
+	"github.com/s4wave/spacewave/db/bucket"
+	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
+	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
+	store_kvtx_inmem "github.com/s4wave/spacewave/db/store/kvtx/inmem"
+	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
+	"github.com/s4wave/spacewave/db/testbed"
+	"github.com/s4wave/spacewave/db/util/blockenc"
+	"github.com/s4wave/spacewave/db/world"
+	world_block "github.com/s4wave/spacewave/db/world/block"
+	world_types "github.com/s4wave/spacewave/db/world/types"
+	"github.com/sirupsen/logrus"
+)
+
+// readLog serves a store's blocks and keeps each block it served.
+type readLog struct {
+	store  block.StoreOps
+	mtx    sync.Mutex
+	blocks map[string][]byte
+}
+
+// GetStoredBlock returns the block's bytes alone and keeps them.
+func (l *readLog) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	// Read the block from the store.
+	data, found, err := l.store.GetBlock(ctx, ref)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	// Keep it by its ref.
+	l.mtx.Lock()
+	l.blocks[ref.MarshalString()] = data
+	l.mtx.Unlock()
+	return &block.StoredBlock{Data: data}, nil
+}
+
+// TestCommandTypesWorld runs the copy command over an encrypted World whose
+// only source, a measure cache, holds every block without its refs, as Step 0
+// keeps a leaf. Without the World the head is a refs-unknown hole and nothing
+// under it is copied. With the World the copy reaches every block, and the
+// copy alone reads back each object's blob.
+func TestCommandTypesWorld(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	dir := t.TempDir()
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	// Encrypt every block, so only a typed decode learns a block's refs.
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	transform, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{
+		BlockEnc: blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
+		Key:      key,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor, _, err := bucket_lookup.BuildEmptyCursor(ctx, tb.Bus, le, tb.StepFactorySet, tb.BucketId, tb.Volume.GetID(), transform, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+	engine, err := world_block.NewEngine(ctx, le, cursor, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Write objects whose roots are chunked blobs.
+	written := make(map[string][]byte)
+	ws := world.NewEngineWorldState(engine, true)
+	for i := range 4 {
+		objKey := "obj-" + strconv.Itoa(i)
+		data := make([]byte, 1<<20)
+		if _, err := rand.Read(data); err != nil {
+			t.Fatal(err)
+		}
+		obj, _, err := world.CreateWorldObject(ctx, ws, objKey, func(bcs *block.Cursor) error {
+			_, err := blob.BuildBlobWithBytes(ctx, data, bcs)
+			return err
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := world_types.SetObjectType(ctx, ws, objKey, "test/blob"); err != nil {
+			t.Fatal(err)
+		}
+		written[objKey] = data
+	}
+	head := engine.GetRootRef()
+	head.TransformConf = transform
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rootTypes := packcopy_world.RootTypes{"test/blob": blob.NewBlobBlock}
+
+	// Collect every block the World reaches by copying it, typed, from the
+	// testbed's Volume with its refs hidden.
+	log := &readLog{store: tb.Volume, blocks: make(map[string][]byte)}
+	typer, err := packcopy_world.New(ctx, le, tb.Volume, []*bucket.ObjectRef{head}, rootTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, collectObjects := s3test.New(t)
+	collect := block_store_s3.NewPackStore(le, collectObjects, s3test.BucketName, "collect/", &block_store_s3.PackStoreOptions{KeepPacks: true, Index: store_kvtx_inmem.NewStore()})
+	defer collect.Close()
+	if _, err := packcopy.Copy(ctx, &packcopy.Options{
+		Roots:   []*block.BlockRef{head.GetRootRef()},
+		Target:  collect,
+		Sources: []packcopy.Source{log},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes: func(ref *block.BlockRef, reason string) error {
+			return errors.Errorf("collect hole %s %s", ref.MarshalString(), reason)
+		},
+		Typer: typer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write the blocks to a measure cache, each without its refs.
+	cachePath := filepath.Join(dir, "measure.db")
+	cacheStore, err := store_kvtx_sqlite.Open(ctx, cachePath, "scratch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := cacheStore.GetDB()
+	if _, err := db.ExecContext(ctx, "CREATE TABLE cache (ref TEXT PRIMARY KEY, data BLOB NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	for ref, data := range log.blocks {
+		obj, err := block.EncodeBlockObject(data, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO cache (ref, data) VALUES (?, ?)", ref, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cacheStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Point the command at the cache, an empty source and a bucket.
+	sourceIndex := filepath.Join(dir, "source-index.db")
+	if err := os.WriteFile(sourceIndex, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s3, objects := s3test.New(t)
+	t.Setenv(keyIDEnv, "key")
+	t.Setenv(keyEnv, "secret")
+	holes := filepath.Join(dir, "holes.txt")
+	newArgs := func(scratch string, w *World) *Args {
+		return &Args{
+			Scratch:      filepath.Join(dir, scratch),
+			StoreID:      "hyperline-world",
+			SourceIndex:  sourceIndex,
+			TargetIndex:  filepath.Join(dir, scratch+"-index.db"),
+			Width:        2,
+			SourceBucket: s3test.BucketName,
+			SourcePrefix: "source/",
+			SourceRate:   100,
+			MeasureCache: cachePath,
+			Bucket:       s3test.BucketName,
+			Endpoint:     s3.URL(),
+			TargetPrefix: scratch + "/",
+			Holes:        holes,
+			Store:        "hyperline-world",
+			Reads:        4,
+			Uploads:      2,
+			World:        w,
+		}
+	}
+	heads := func(context.Context) ([]*bucket.ObjectRef, error) { return []*bucket.ObjectRef{head}, nil }
+
+	// Without the World, the head is the only hole and nothing under it is
+	// copied.
+	bare := newArgs("bare", nil)
+	bare.Roots = *cli.NewStringSlice(head.GetRootRef().MarshalString())
+	if err := bare.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || !bytes.HasSuffix(list, []byte(" refs-unknown\n")) || bytes.Count(list, []byte("\n")) != 1 {
+		t.Fatalf("holes list without the World: %q, %v", list, err)
+	}
+
+	// With the World but no root types, the World's own tree is copied and
+	// each object's root is a hole.
+	untyped := newArgs("untyped", &World{Heads: heads})
+	if err := untyped.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || bytes.Count(list, []byte(" refs-unknown\n")) != len(written) {
+		t.Fatalf("holes list without root types: %q, %v", list, err)
+	}
+
+	// With them, the copy has no hole.
+	typed := newArgs("typed", &World{Heads: heads, RootTypes: rootTypes})
+	if err := typed.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("typed holes list: %q, %v", list, err)
+	}
+
+	// The target alone opens the World and reads back every object's blob.
+	targetIndex, err := store_kvtx_sqlite.OpenWithPragmas(ctx, typed.TargetIndex, defaultIndexTable, store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer targetIndex.Close()
+	target := block_store_s3.NewPackStore(le, objects, s3test.BucketName, typed.TargetPrefix, &block_store_s3.PackStoreOptions{
+		KeepPacks:  true,
+		Index:      kvtx_prefixer.NewPrefixer(targetIndex, block_store_s3.PackIndexPrefix(typed.StoreID)),
+		SoleWriter: true,
+	})
+	defer target.Close()
+	snap, err := world_block.OpenSnapshot(ctx, le, packcopy.NewSourceStore([]packcopy.Source{target}), head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snap.Close()
+	tx, err := snap.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for objKey, data := range written {
+		obj, found, err := tx.GetObject(ctx, objKey)
+		if err != nil || !found {
+			t.Fatalf("object %s: found=%t %v", objKey, found, err)
+		}
+		_, _, err = world.AccessObjectState(ctx, obj, false, func(bcs *block.Cursor) error {
+			got, err := blob.FetchToBytes(ctx, bcs)
+			if err == nil && !bytes.Equal(got, data) {
+				t.Fatalf("object %s read back %d bytes that differ", objKey, len(got))
+			}
+			return err
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatalf("read object %s from the copy: %v", objKey, err)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 //go:build !js && !wasip1
 
-package main
+package packcopy_cli
 
 import (
 	"bytes"
