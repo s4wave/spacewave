@@ -113,6 +113,10 @@ type Log struct {
 	spare *pack
 	// packs indexes every rotated or finalized pack by sequence.
 	packs map[uint64]*pack
+	// packSlots maps compact location.packSlot indices to live packs.
+	packSlots []*pack
+	// freeSlots recycles slot indices released when packs are unlinked or dropped.
+	freeSlots []uint32
 	// rotated queues packs that can still finalize, oldest first.
 	rotated list.List
 	// finals holds finalized packs, oldest first.
@@ -216,7 +220,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 		case openExt:
 			err = l.recoverPack(seq, filepath.Join(dir, ent.Name()))
 		case packExt:
-			err = l.loadPack(reads.take(nextFinal))
+			err = l.loadPack(reads.take(nextFinal), len(finals)-nextFinal)
 			nextFinal++
 		}
 		if err != nil {
@@ -231,6 +235,7 @@ func Open(ctx context.Context, dir string, opts Options) (*Log, error) {
 	}
 	l.nextSeq++
 	p.state = packOpen
+	l.assignSlotLocked(p)
 	l.open = p
 
 	// Start the maintainer.
@@ -305,8 +310,9 @@ func (l *Log) recoverPack(seq uint64, path string) error {
 		return err
 	}
 	l.applyFinal(p, fin)
+	l.assignSlotLocked(p)
 	for _, e := range entries {
-		l.table[tailOf(e.key)] = location{p: p, off: uint32(e.off), size: uint32(e.size)} //nolint:gosec // bounded by the pack size.
+		l.table[tailOf(e.key)] = makeLocation(p, uint32(e.off), uint32(e.size)) //nolint:gosec // bounded by the pack size.
 	}
 	p.entries = nil
 	return nil
@@ -314,18 +320,51 @@ func (l *Log) recoverPack(seq uint64, path string) error {
 
 // loadPack locates a finalized pack's values from its index, which
 // readPacksAhead read, and tracks the pack. It runs before the Log is shared.
-func (l *Log) loadPack(pr packRead) error {
+func (l *Log) loadPack(pr packRead, remainingFinals int) error {
 	// Fail on a pack the read could not open.
 	if pr.err != nil {
 		return pr.err
 	}
 
+	// Pre-size the table on the first finalized pack to avoid startup rehash spikes.
+	if len(l.table) == 0 && remainingFinals > 1 && len(pr.index) > 0 {
+		l.table = make(map[keyTail]location, len(pr.index)*remainingFinals)
+	}
+
 	// Locate the values and track the pack.
+	l.assignSlotLocked(pr.p)
 	for _, e := range pr.index {
-		l.table[tailOf(e.GetKey())] = location{p: pr.p, off: uint32(e.GetOffset()), size: uint32(e.GetSize())} //nolint:gosec // bounded by the pack size.
+		l.table[tailOf(e.GetKey())] = makeLocation(pr.p, uint32(e.GetOffset()), uint32(e.GetSize())) //nolint:gosec // bounded by the pack size.
 	}
 	l.trackFinal(pr.p)
 	return nil
+}
+
+// assignSlotLocked assigns a compact packSlots index to p. The caller holds
+// bcast, or runs during single-threaded Open.
+func (l *Log) assignSlotLocked(p *pack) {
+	if n := len(l.freeSlots); n != 0 {
+		p.slot = l.freeSlots[n-1]
+		l.freeSlots = l.freeSlots[:n-1]
+		l.packSlots[p.slot] = p
+		return
+	}
+	p.slot = uint32(len(l.packSlots)) //nolint:gosec // pack count is bounded by open file descriptors.
+	l.packSlots = append(l.packSlots, p)
+}
+
+// releaseSlotLocked clears p's slot after all of p's table entries are gone.
+// The caller holds bcast.
+func (l *Log) releaseSlotLocked(p *pack) {
+	if int(p.slot) < len(l.packSlots) && l.packSlots[p.slot] == p {
+		l.packSlots[p.slot] = nil
+		l.freeSlots = append(l.freeSlots, p.slot)
+	}
+}
+
+// packOf returns the live pack referenced by loc. The caller holds bcast.
+func (l *Log) packOf(loc location) *pack {
+	return l.packSlots[loc.packSlot]
 }
 
 // createPack creates pack seq's file and syncs it into the directory, so a
@@ -568,11 +607,12 @@ func (l *Log) planBatchLocked(p *pack, blocks []Block, replace *pack, addWait fu
 	var entryBytes, data, keyBytes int64
 	for plan.consumed < len(blocks) {
 		b := blocks[plan.consumed]
-		if t := tailOf(b.Key); l.holdsLocked(t) && (replace == nil || l.table[t].p != replace) {
+		if t := tailOf(b.Key); l.holdsLocked(t) && (replace == nil || l.packOf(l.table[t]) != replace) {
 			loc := l.table[t]
-			loc.p.revive(t)
-			if loc.p.state != packFinal {
-				addWait(loc.p, loc.end())
+			lp := l.packOf(loc)
+			lp.revive(t)
+			if lp.state != packFinal {
+				addWait(lp, loc.end())
 			}
 			plan.consumed++
 			continue
@@ -600,13 +640,17 @@ func (l *Log) planBatchLocked(p *pack, blocks []Block, replace *pack, addWait fu
 // skip writing. The caller holds bcast.
 func (l *Log) holdsLocked(t keyTail) bool {
 	loc, ok := l.table[t]
-	return ok && (loc.p.state == packFinal || loc.p.err == nil)
+	if !ok {
+		return false
+	}
+	p := l.packOf(loc)
+	return p.state == packFinal || p.err == nil
 }
 
 // dropLocationLocked forgets the table's current location for t. The caller
 // holds bcast and fences decoded reads before releasing it.
 func (l *Log) dropLocationLocked(t keyTail, loc location) {
-	loc.p.revive(t)
+	l.packOf(loc).revive(t)
 	delete(l.table, t)
 }
 
@@ -654,7 +698,7 @@ func (l *Log) writeBatch(p *pack, batch []Block) (int64, error) {
 				block.InvalidateRemovedBlockStripe(e.stripe)
 				l.dropLocationLocked(t, loc)
 			}
-			l.table[t] = location{p: p, off: uint32(e.off), size: uint32(e.size)} //nolint:gosec // bounded by the pack size.
+			l.table[t] = makeLocation(p, uint32(e.off), uint32(e.size)) //nolint:gosec // bounded by the pack size.
 		}
 	})
 	if werr != nil {
@@ -789,6 +833,7 @@ func (l *Log) rotate() error {
 
 		// Open the spare with a kept buffer.
 		spare.state = packOpen
+		l.assignSlotLocked(spare)
 		if n := len(l.bufs); n != 0 {
 			spare.buf, l.bufs = l.bufs[n-1], l.bufs[:n-1]
 		}
@@ -815,6 +860,7 @@ func (l *Log) GetDurable(key []byte) ([]byte, bool, bool, error) {
 		return nil, false, false, ErrKeyTooShort
 	}
 	var loc location
+	var locPack *pack
 	var found, durable bool
 	var buf []byte
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
@@ -824,14 +870,15 @@ func (l *Log) GetDurable(key []byte) ([]byte, bool, bool, error) {
 		if !found {
 			return
 		}
-		if !loc.read {
-			loc.read = true
+		if !loc.read() {
+			loc = loc.withRead()
 			l.table[t] = loc
 		}
-		durable = loc.synced()
-		if loc.p.buf != nil {
-			buf = loc.p.buf[loc.off:loc.end()]
-			loc.p.bufReaders.Add(1)
+		locPack = l.packOf(loc)
+		durable = loc.synced(locPack)
+		if locPack.buf != nil {
+			buf = locPack.buf[loc.off:loc.end()]
+			locPack.bufReaders.Add(1)
 		}
 	})
 	if !found {
@@ -842,22 +889,22 @@ func (l *Log) GetDurable(key []byte) ([]byte, bool, bool, error) {
 	// buffer leaves that buffer out of the reuse pool at finalization.
 	if buf != nil {
 		out := slices.Clone(buf)
-		loc.p.bufReaders.Add(-1)
+		locPack.bufReaders.Add(-1)
 		return out, true, durable, nil
 	}
 
 	// Read it from the pack file. A pack evicted since the lookup no longer
 	// holds the value, which the remote holds instead.
-	out := make([]byte, loc.size)
-	if err := readAtFull(loc.p.f, out, int64(loc.off)); err != nil {
+	out := make([]byte, loc.size())
+	if err := readAtFull(locPack.f, out, int64(loc.off)); err != nil {
 		var gone bool
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-			gone = loc.p.state == packGone
+			gone = locPack.state == packGone
 		})
 		if gone {
 			return nil, false, false, nil
 		}
-		return nil, false, false, errors.Wrapf(err, "read pack %s", seqText(loc.p.seq))
+		return nil, false, false, errors.Wrapf(err, "read pack %s", seqText(locPack.seq))
 	}
 	return out, true, durable, nil
 }
@@ -877,11 +924,10 @@ func (l *Log) MarkRead(keys [][]byte) int {
 			}
 			t := tailOf(key)
 			loc, ok := l.table[t]
-			if !ok || loc.p.removed[t] != nil {
+			if !ok || l.packOf(loc).removed[t] != nil {
 				continue
 			}
-			loc.read = true
-			l.table[t] = loc
+			l.table[t] = loc.withRead()
 			marked++
 		}
 	})
@@ -913,9 +959,12 @@ func (l *Log) HasDurable(key []byte) bool {
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		t := tailOf(key)
 		loc, ok := l.table[t]
-		if ok && !loc.p.poisoned {
-			_, removed := loc.p.removed[t]
-			durable = !removed && loc.synced()
+		if ok {
+			p := l.packOf(loc)
+			if !p.poisoned {
+				_, removed := p.removed[t]
+				durable = !removed && loc.synced(p)
+			}
 		}
 	})
 	return durable
@@ -947,14 +996,15 @@ func (l *Log) Remove(key []byte) {
 		}
 
 		// An uploaded pack can release its location now.
-		if loc.p.uploaded {
+		p := l.packOf(loc)
+		if p.uploaded {
 			block.InvalidateRemovedBlockStripe(stripe)
 			l.dropLocationLocked(t, loc)
 			return
 		}
 
 		// Remember the deferred removal in the pack that holds it.
-		loc.p.deferRemoval(t, stripe)
+		p.deferRemoval(t, stripe)
 	})
 }
 
@@ -1255,7 +1305,7 @@ func (l *Log) dropDamagedEntriesLocked(p *pack, damaged []entry) {
 	var removals block.BlockRemovalBatch
 	for _, e := range damaged {
 		t := tailOf(e.key)
-		if loc, ok := l.table[t]; ok && loc.p == p && int64(loc.off) == e.off {
+		if loc, ok := l.table[t]; ok && l.packOf(loc) == p && int64(loc.off) == e.off {
 			removals.Add(e.stripe)
 			l.dropLocationLocked(t, loc)
 		}
@@ -1291,8 +1341,8 @@ func (l *Log) forgetUnsynced(p *pack) {
 func (l *Log) locateRecoveredLocked(p *pack, entries []entry) {
 	for _, e := range entries {
 		t := tailOf(e.key)
-		if loc, ok := l.table[t]; !ok || loc.p == p {
-			l.table[t] = location{p: p, off: uint32(e.off), size: uint32(e.size)} //nolint:gosec // bounded by the pack size.
+		if loc, ok := l.table[t]; !ok || l.packOf(loc) == p {
+			l.table[t] = makeLocation(p, uint32(e.off), uint32(e.size)) //nolint:gosec // bounded by the pack size.
 		}
 	}
 }
@@ -1317,6 +1367,7 @@ func (l *Log) dropEmpty(p *pack) error {
 	l.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		l.forgetRotated(p)
 		p.state, p.buf, p.entries = packGone, nil, nil
+		l.releaseSlotLocked(p)
 		broadcast()
 	})
 	return nil

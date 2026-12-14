@@ -585,14 +585,16 @@ func checkRecoveryKeepsAcknowledgedBatches(t *testing.T, damage, recovery string
 
 	// Damage the middle batch on disk. The other batches remain intact.
 	var loc location
+	var locPack *pack
 	l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		loc = l.table[tailOf(bad.Key)]
+		locPack = l.packOf(loc)
 	})
 	at, replacement := int64(loc.off), ^bad.Value[0]
 	if damage == "header" {
 		at, replacement = int64(recordLen([]Block{prefix})+len(prefix.Value)), 0
 	}
-	if _, err := loc.p.f.WriteAt([]byte{replacement}, at); err != nil {
+	if _, err := locPack.f.WriteAt([]byte{replacement}, at); err != nil {
 		t.Fatal(err)
 	}
 

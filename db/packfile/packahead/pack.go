@@ -37,6 +37,8 @@ const indexTrailerReserve = 64
 type pack struct {
 	// seq orders the pack among the Log's packs.
 	seq uint64
+	// slot indexes Log.packSlots while the pack can be referenced by Log.table.
+	slot uint32
 	// path is the pack's current file name.
 	path string
 	// f is the pack file, open for the pack's life in the Log, so a rename

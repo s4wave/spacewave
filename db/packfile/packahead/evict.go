@@ -64,8 +64,8 @@ func (l *Log) EvictCarry(ctx context.Context, seq uint64, carryBytes int64) (int
 			for _, e := range batch {
 				t := tailOf(e.GetKey())
 				loc, ok := l.table[t]
-				if ok && loc.p == p && loc.read && p.removed[t] == nil && int64(loc.size) <= carryBytes {
-					carryBytes -= int64(loc.size)
+				if ok && l.packOf(loc) == p && loc.read() && p.removed[t] == nil && int64(loc.size()) <= carryBytes {
+					carryBytes -= int64(loc.size())
 					carry = append(carry, carried{key: e.GetKey(), loc: loc})
 				}
 			}
@@ -85,7 +85,7 @@ func (l *Log) EvictCarry(ctx context.Context, seq uint64, carryBytes int64) (int
 		return err
 	}
 	for _, c := range carry {
-		value := make([]byte, c.loc.size)
+		value := make([]byte, c.loc.size())
 		if err := readAtFull(p.f, value, int64(c.loc.off)); err != nil {
 			return 0, errors.Wrapf(err, "read pack %s", seqText(seq))
 		}
@@ -179,7 +179,7 @@ func (l *Log) unlink(p *pack, index []*kvfile.IndexEntry) error {
 		l.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			for _, e := range batch {
 				tail := tailOf(e.GetKey())
-				if loc, ok := l.table[tail]; ok && loc.p == p {
+				if loc, ok := l.table[tail]; ok && l.packOf(loc) == p {
 					delete(l.table, tail)
 				}
 			}
@@ -195,6 +195,7 @@ func (l *Log) unlink(p *pack, index []*kvfile.IndexEntry) error {
 		l.finalBytes -= p.written
 		l.finalVersion++
 		p.state = packGone
+		l.releaseSlotLocked(p)
 
 		// A pack never marked uploaded also leaves the upload and held queues.
 		if p.pending != nil {
@@ -283,7 +284,7 @@ func (l *Log) dropRemovedLocked(p *pack) {
 	var removals block.BlockRemovalBatch
 	for range min(locationBatchSize, p.removals.Len()) {
 		e := p.removals.Front().Value.(deferredRemoval)
-		if loc, ok := l.table[e.tail]; ok && loc.p == p {
+		if loc, ok := l.table[e.tail]; ok && l.packOf(loc) == p {
 			delete(l.table, e.tail)
 			removals.Add(e.stripe)
 		}
