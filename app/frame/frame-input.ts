@@ -14,13 +14,25 @@ interface PendingInput {
   motionButtons?: number
 }
 
+/**
+ * maxScrollDelta bounds coalesced scroll deltas to match frametrack validation.
+ */
+const maxScrollDelta = 10000
+
+/**
+ * clampScroll clamps a summed scroll delta into [-maxScrollDelta, maxScrollDelta].
+ */
+function clampScroll(delta: number): number {
+  return Math.max(-maxScrollDelta, Math.min(maxScrollDelta, delta))
+}
+
 /** FrameInput is the input stream for one connection attempt. */
 export class FrameInput implements AsyncIterable<Input> {
   private readonly pending: PendingInput[] = []
   private wake: (() => void) | undefined
   private ended: { detail?: Error } | undefined
 
-  /** push preserves key and button order and coalesces successive motion. */
+  /** push preserves key and button order and coalesces successive motion and scroll. */
   public push(input: Input, motionButtons?: number): void {
     // Only motion with the same button state can replace an earlier position.
     if (this.ended) return
@@ -31,6 +43,26 @@ export class FrameInput implements AsyncIterable<Input> {
       last.motionButtons === motionButtons
     ) {
       last.input = input
+      return
+    }
+
+    // Coalesce consecutive scroll events by summing their deltas so smooth
+    // trackpad gestures never overflow maxPendingInputs.
+    if (
+      last?.input.event?.case === 'scroll' &&
+      input.event?.case === 'scroll'
+    ) {
+      const prev = last.input.event.value
+      const next = input.event.value
+      last.input = {
+        event: {
+          case: 'scroll',
+          value: {
+            deltaX: clampScroll((prev.deltaX ?? 0) + (next.deltaX ?? 0)),
+            deltaY: clampScroll((prev.deltaY ?? 0) + (next.deltaY ?? 0)),
+          },
+        },
+      }
       return
     }
 

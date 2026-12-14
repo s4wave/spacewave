@@ -108,13 +108,14 @@ func (x *PictureFormat) GetDecoderDescription() []byte {
 // Input is one event sent on an admitted display's subscription stream.
 type Input struct {
 	unknownFields []byte
-	// Event is the pointer, key, pacing ACK, or display resize event in delivery order.
+	// Event is the pointer, key, scroll, pacing ACK, or display resize event in delivery order.
 	//
 	// Types that are assignable to Event:
 	//	*Input_Pointer
 	//	*Input_Key
 	//	*Input_Ack
 	//	*Input_Resize
+	//	*Input_Scroll
 	Event isInput_Event `protobuf_oneof:"event"`
 }
 
@@ -159,6 +160,13 @@ func (x *Input) GetResize() *DisplayResize {
 	return nil
 }
 
+func (x *Input) GetScroll() *ScrollInput {
+	if x, ok := x.GetEvent().(*Input_Scroll); ok {
+		return x.Scroll
+	}
+	return nil
+}
+
 type isInput_Event interface {
 	isInput_Event()
 }
@@ -185,6 +193,11 @@ type Input_Resize struct {
 	Resize *DisplayResize `protobuf:"bytes,4,opt,name=resize,proto3,oneof"`
 }
 
+type Input_Scroll struct {
+	// Scroll reports a mouse wheel or trackpad scroll gesture.
+	Scroll *ScrollInput `protobuf:"bytes,5,opt,name=scroll,proto3,oneof"`
+}
+
 func (*Input_Pointer) isInput_Event() {}
 
 func (*Input_Key) isInput_Event() {}
@@ -192,6 +205,8 @@ func (*Input_Key) isInput_Event() {}
 func (*Input_Ack) isInput_Event() {}
 
 func (*Input_Resize) isInput_Event() {}
+
+func (*Input_Scroll) isInput_Event() {}
 
 // PointerInput describes a position and button state in the displayed picture.
 type PointerInput struct {
@@ -366,6 +381,35 @@ func (x *DisplayResize) GetScaleMilli() uint32 {
 	return 0
 }
 
+// ScrollInput describes a mouse wheel or trackpad scroll gesture in CSS pixels.
+type ScrollInput struct {
+	unknownFields []byte
+	// DeltaX is the horizontal scroll delta in CSS pixels (positive scrolls right).
+	DeltaX float32 `protobuf:"fixed32,1,opt,name=delta_x,json=deltaX,proto3" json:"deltaX,omitempty"`
+	// DeltaY is the vertical scroll delta in CSS pixels (positive scrolls down).
+	DeltaY float32 `protobuf:"fixed32,2,opt,name=delta_y,json=deltaY,proto3" json:"deltaY,omitempty"`
+}
+
+func (x *ScrollInput) Reset() {
+	*x = ScrollInput{}
+}
+
+func (*ScrollInput) ProtoMessage() {}
+
+func (x *ScrollInput) GetDeltaX() float32 {
+	if x != nil {
+		return x.DeltaX
+	}
+	return 0
+}
+
+func (x *ScrollInput) GetDeltaY() float32 {
+	if x != nil {
+		return x.DeltaY
+	}
+	return 0
+}
+
 // CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
 // guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
 // without baking it into the video stream.
@@ -442,15 +486,56 @@ func (x *CursorImage) GetSystemDefault() bool {
 	return false
 }
 
-// FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
+// AudioFrame carries one interleaved signed 16-bit little-endian PCM audio chunk
+// from the virtual display's audio output.
+type AudioFrame struct {
+	unknownFields []byte
+	// SampleRate is the PCM sample rate in Hz (for example, 48000).
+	SampleRate uint32 `protobuf:"varint,1,opt,name=sample_rate,json=sampleRate,proto3" json:"sampleRate,omitempty"`
+	// Channels is the interleaved channel count (1 for mono, 2 for stereo).
+	Channels uint32 `protobuf:"varint,2,opt,name=channels,proto3" json:"channels,omitempty"`
+	// PcmS16le holds interleaved signed 16-bit little-endian PCM samples
+	// (sample_frames * channels * 2 bytes).
+	PcmS16Le []byte `protobuf:"bytes,3,opt,name=pcm_s16le,json=pcmS16le,proto3" json:"pcmS16le,omitempty"`
+}
+
+func (x *AudioFrame) Reset() {
+	*x = AudioFrame{}
+}
+
+func (*AudioFrame) ProtoMessage() {}
+
+func (x *AudioFrame) GetSampleRate() uint32 {
+	if x != nil {
+		return x.SampleRate
+	}
+	return 0
+}
+
+func (x *AudioFrame) GetChannels() uint32 {
+	if x != nil {
+		return x.Channels
+	}
+	return 0
+}
+
+func (x *AudioFrame) GetPcmS16Le() []byte {
+	if x != nil {
+		return x.PcmS16Le
+	}
+	return nil
+}
+
+// FrameEvent relays an open subscription, coded pictures, cursor updates, and live audio.
 type FrameEvent struct {
 	unknownFields []byte
-	// State reports the accepted subscription, next coded picture, or cursor change.
+	// State reports the accepted subscription, next coded picture, cursor change, or audio chunk.
 	//
 	// Types that are assignable to State:
 	//	*FrameEvent_Opened
 	//	*FrameEvent_Frame
 	//	*FrameEvent_Cursor
+	//	*FrameEvent_Audio
 	State isFrameEvent_State `protobuf_oneof:"state"`
 }
 
@@ -488,6 +573,13 @@ func (x *FrameEvent) GetCursor() *CursorImage {
 	return nil
 }
 
+func (x *FrameEvent) GetAudio() *AudioFrame {
+	if x, ok := x.GetState().(*FrameEvent_Audio); ok {
+		return x.Audio
+	}
+	return nil
+}
+
 type isFrameEvent_State interface {
 	isFrameEvent_State()
 }
@@ -507,11 +599,18 @@ type FrameEvent_Cursor struct {
 	Cursor *CursorImage `protobuf:"bytes,3,opt,name=cursor,proto3,oneof"`
 }
 
+type FrameEvent_Audio struct {
+	// Audio carries one low-latency PCM audio chunk from the virtual display.
+	Audio *AudioFrame `protobuf:"bytes,4,opt,name=audio,proto3,oneof"`
+}
+
 func (*FrameEvent_Opened) isFrameEvent_State() {}
 
 func (*FrameEvent_Frame) isFrameEvent_State() {}
 
 func (*FrameEvent_Cursor) isFrameEvent_State() {}
+
+func (*FrameEvent_Audio) isFrameEvent_State() {}
 
 // FramePacket carries one coded picture from the current group.
 type FramePacket struct {
@@ -661,6 +760,19 @@ func (m *Input_Resize) CloneOneofVT() isInput_Event {
 	return m.CloneVT()
 }
 
+func (m *Input_Scroll) CloneVT() *Input_Scroll {
+	if m == nil {
+		return (*Input_Scroll)(nil)
+	}
+	r := new(Input_Scroll)
+	r.Scroll = protobuf_go_lite.CloneVTValue(m.Scroll)
+	return r
+}
+
+func (m *Input_Scroll) CloneOneofVT() isInput_Event {
+	return m.CloneVT()
+}
+
 func (m *PointerInput) CloneVT() *PointerInput {
 	if m == nil {
 		return (*PointerInput)(nil)
@@ -735,6 +847,23 @@ func (m *DisplayResize) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *ScrollInput) CloneVT() *ScrollInput {
+	if m == nil {
+		return (*ScrollInput)(nil)
+	}
+	r := new(ScrollInput)
+	r.DeltaX = m.DeltaX
+	r.DeltaY = m.DeltaY
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ScrollInput) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *CursorImage) CloneVT() *CursorImage {
 	if m == nil {
 		return (*CursorImage)(nil)
@@ -754,6 +883,24 @@ func (m *CursorImage) CloneVT() *CursorImage {
 }
 
 func (m *CursorImage) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *AudioFrame) CloneVT() *AudioFrame {
+	if m == nil {
+		return (*AudioFrame)(nil)
+	}
+	r := new(AudioFrame)
+	r.SampleRate = m.SampleRate
+	r.Channels = m.Channels
+	r.PcmS16Le = protobuf_go_lite.CloneBytes(m.PcmS16Le)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AudioFrame) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -811,6 +958,19 @@ func (m *FrameEvent_Cursor) CloneVT() *FrameEvent_Cursor {
 }
 
 func (m *FrameEvent_Cursor) CloneOneofVT() isFrameEvent_State {
+	return m.CloneVT()
+}
+
+func (m *FrameEvent_Audio) CloneVT() *FrameEvent_Audio {
+	if m == nil {
+		return (*FrameEvent_Audio)(nil)
+	}
+	r := new(FrameEvent_Audio)
+	r.Audio = protobuf_go_lite.CloneVTValue(m.Audio)
+	return r
+}
+
+func (m *FrameEvent_Audio) CloneOneofVT() isFrameEvent_State {
 	return m.CloneVT()
 }
 
@@ -958,6 +1118,23 @@ func (this *Input_Resize) EqualVT(thatIface isInput_Event) bool {
 	return true
 }
 
+func (this *Input_Scroll) EqualVT(thatIface isInput_Event) bool {
+	that, ok := thatIface.(*Input_Scroll)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Scroll, that.Scroll, func() *ScrollInput { return &ScrollInput{} }) {
+		return false
+	}
+	return true
+}
+
 func (this *PointerInput) EqualVT(that *PointerInput) bool {
 	if this == that {
 		return true
@@ -1068,6 +1245,29 @@ func (this *DisplayResize) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *ScrollInput) EqualVT(that *ScrollInput) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.DeltaX != that.DeltaX {
+		return false
+	}
+	if this.DeltaY != that.DeltaY {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ScrollInput) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ScrollInput)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *CursorImage) EqualVT(that *CursorImage) bool {
 	if this == that {
 		return true
@@ -1100,6 +1300,32 @@ func (this *CursorImage) EqualVT(that *CursorImage) bool {
 
 func (this *CursorImage) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*CursorImage)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AudioFrame) EqualVT(that *AudioFrame) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SampleRate != that.SampleRate {
+		return false
+	}
+	if this.Channels != that.Channels {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytes(this.PcmS16Le, that.PcmS16Le) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AudioFrame) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AudioFrame)
 	if !ok {
 		return false
 	}
@@ -1179,6 +1405,23 @@ func (this *FrameEvent_Cursor) EqualVT(thatIface isFrameEvent_State) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTImplicit(this.Cursor, that.Cursor, func() *CursorImage { return &CursorImage{} }) {
+		return false
+	}
+	return true
+}
+
+func (this *FrameEvent_Audio) EqualVT(thatIface isFrameEvent_State) bool {
+	that, ok := thatIface.(*FrameEvent_Audio)
+	if !ok {
+		return false
+	}
+	if this == that {
+		return true
+	}
+	if this == nil && that != nil || this != nil && that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTImplicit(this.Audio, that.Audio, func() *AudioFrame { return &AudioFrame{} }) {
 		return false
 	}
 	return true
@@ -1348,6 +1591,10 @@ func (x *Input) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("resize")
 			ov.Resize.MarshalProtoJSON(s.WithField("resize"))
+		case *Input_Scroll:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("scroll")
+			ov.Scroll.MarshalProtoJSON(s.WithField("scroll"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -1403,6 +1650,15 @@ func (x *Input) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Resize = &DisplayResize{}
 			ov.Resize.UnmarshalProtoJSON(s.WithField("resize", true))
+		case "scroll":
+			ov := &Input_Scroll{}
+			x.Event = ov
+			if s.ReadNil() {
+				ov.Scroll = nil
+				return
+			}
+			ov.Scroll = &ScrollInput{}
+			ov.Scroll.UnmarshalProtoJSON(s.WithField("scroll", true))
 		}
 	})
 }
@@ -1660,6 +1916,56 @@ func (x *DisplayResize) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the ScrollInput message to JSON.
+func (x *ScrollInput) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.DeltaX != 0 || s.HasField("deltaX") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deltaX")
+		s.WriteFloat32(x.DeltaX)
+	}
+	if x.DeltaY != 0 || s.HasField("deltaY") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("deltaY")
+		s.WriteFloat32(x.DeltaY)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ScrollInput to JSON.
+func (x *ScrollInput) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ScrollInput message from JSON.
+func (x *ScrollInput) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "delta_x", "deltaX":
+			s.AddField("delta_x")
+			x.DeltaX = s.ReadFloat32()
+		case "delta_y", "deltaY":
+			s.AddField("delta_y")
+			x.DeltaY = s.ReadFloat32()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ScrollInput from JSON.
+func (x *ScrollInput) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the CursorImage message to JSON.
 func (x *CursorImage) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1750,6 +2056,64 @@ func (x *CursorImage) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the AudioFrame message to JSON.
+func (x *AudioFrame) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SampleRate != 0 || s.HasField("sampleRate") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sampleRate")
+		s.WriteUint32(x.SampleRate)
+	}
+	if x.Channels != 0 || s.HasField("channels") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("channels")
+		s.WriteUint32(x.Channels)
+	}
+	if len(x.PcmS16Le) > 0 || s.HasField("pcmS16le") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pcmS16le")
+		s.WriteBytes(x.PcmS16Le)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AudioFrame to JSON.
+func (x *AudioFrame) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AudioFrame message from JSON.
+func (x *AudioFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "sample_rate", "sampleRate":
+			s.AddField("sample_rate")
+			x.SampleRate = s.ReadUint32()
+		case "channels":
+			s.AddField("channels")
+			x.Channels = s.ReadUint32()
+		case "pcm_s16le", "pcmS16le":
+			s.AddField("pcm_s16le")
+			x.PcmS16Le = s.ReadBytes()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AudioFrame from JSON.
+func (x *AudioFrame) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the FrameEvent message to JSON.
 func (x *FrameEvent) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1772,6 +2136,10 @@ func (x *FrameEvent) MarshalProtoJSON(s *json.MarshalState) {
 			s.WriteMoreIf(&wroteField)
 			s.WriteObjectField("cursor")
 			ov.Cursor.MarshalProtoJSON(s.WithField("cursor"))
+		case *FrameEvent_Audio:
+			s.WriteMoreIf(&wroteField)
+			s.WriteObjectField("audio")
+			ov.Audio.MarshalProtoJSON(s.WithField("audio"))
 		}
 	}
 	s.WriteObjectEnd()
@@ -1818,6 +2186,15 @@ func (x *FrameEvent) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			ov.Cursor = &CursorImage{}
 			ov.Cursor.UnmarshalProtoJSON(s.WithField("cursor", true))
+		case "audio":
+			ov := &FrameEvent_Audio{}
+			x.State = ov
+			if s.ReadNil() {
+				ov.Audio = nil
+				return
+			}
+			ov.Audio = &AudioFrame{}
+			ov.Audio.UnmarshalProtoJSON(s.WithField("audio", true))
 		}
 	})
 }
@@ -2098,6 +2475,30 @@ func (m *Input_Resize) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *Input_Scroll) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *Input_Scroll) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Scroll != nil {
+		size, err := m.Scroll.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x2a
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x2a
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PointerInput) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2296,6 +2697,48 @@ func (m *DisplayResize) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *ScrollInput) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ScrollInput) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ScrollInput) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.DeltaY != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.DeltaY))))
+		i--
+		dAtA[i] = 0x15
+	}
+	if m.DeltaX != 0 {
+		i = protobuf_go_lite.EncodeFixed32(dAtA, i, uint32(math.Float32bits(float32(m.DeltaX))))
+		i--
+		dAtA[i] = 0xd
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *CursorImage) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2357,6 +2800,53 @@ func (m *CursorImage) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if m.Width != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Width))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AudioFrame) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AudioFrame) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AudioFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.PcmS16Le) > 0 {
+		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.PcmS16Le)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Channels != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Channels))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.SampleRate != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SampleRate))
 		i--
 		dAtA[i] = 0x8
 	}
@@ -2472,6 +2962,30 @@ func (m *FrameEvent_Cursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
 		i--
 		dAtA[i] = 0x1a
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *FrameEvent_Audio) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *FrameEvent_Audio) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	if m.Audio != nil {
+		size, err := m.Audio.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	} else {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, 0)
+		i--
+		dAtA[i] = 0x22
 	}
 	return len(dAtA) - i, nil
 }
@@ -2630,6 +3144,21 @@ func (m *Input_Resize) SizeVT() (n int) {
 	return n
 }
 
+func (m *Input_Scroll) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Scroll != nil {
+		l = m.Scroll.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
 func (m *PointerInput) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2684,6 +3213,18 @@ func (m *DisplayResize) SizeVT() (n int) {
 	return n
 }
 
+func (m *ScrollInput) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.DeltaX)
+	n += protobuf_go_lite.SizeFixed32NonZero(1, m.DeltaY)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *CursorImage) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2697,6 +3238,19 @@ func (m *CursorImage) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Rgba)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Hidden)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.SystemDefault)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *AudioFrame) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SampleRate)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Channels)
+	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.PcmS16Le)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2752,6 +3306,21 @@ func (m *FrameEvent_Cursor) SizeVT() (n int) {
 	_ = l
 	if m.Cursor != nil {
 		l = m.Cursor.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	} else {
+		n += 2
+	}
+	return n
+}
+
+func (m *FrameEvent_Audio) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.Audio != nil {
+		l = m.Audio.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	} else {
 		n += 2
@@ -2847,6 +3416,13 @@ func (x *Input) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &DisplayResize{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Resize)
+		}
+	case *Input_Scroll:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "scroll")
+		if body.Scroll == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &ScrollInput{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Scroll)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -2964,6 +3540,27 @@ func (x *DisplayResize) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *ScrollInput) MarshalProtoText() string {
+	if x == nil {
+		return "ScrollInput {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ScrollInput")
+	if x.DeltaX != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delta_x")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.DeltaX)
+	}
+	if x.DeltaY != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "delta_y")
+		protobuf_go_lite.TextWriteFloat32(&sb, x.DeltaY)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ScrollInput) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *CursorImage) MarshalProtoText() string {
 	if x == nil {
 		return "CursorImage {}"
@@ -3005,6 +3602,31 @@ func (x *CursorImage) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *AudioFrame) MarshalProtoText() string {
+	if x == nil {
+		return "AudioFrame {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AudioFrame")
+	if x.SampleRate != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sample_rate")
+		protobuf_go_lite.TextWriteUint(&sb, x.SampleRate)
+	}
+	if x.Channels != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "channels")
+		protobuf_go_lite.TextWriteUint(&sb, x.Channels)
+	}
+	if len(x.PcmS16Le) != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pcm_s16le")
+		protobuf_go_lite.TextWriteBytes(&sb, x.PcmS16Le)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AudioFrame) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *FrameEvent) MarshalProtoText() string {
 	if x == nil {
 		return "FrameEvent {}"
@@ -3032,6 +3654,13 @@ func (x *FrameEvent) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, &CursorImage{})
 		} else {
 			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Cursor)
+		}
+	case *FrameEvent_Audio:
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "audio")
+		if body.Audio == nil {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, &AudioFrame{})
+		} else {
+			protobuf_go_lite.TextWriteTextMarshaler(&sb, body.Audio)
 		}
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
@@ -3252,6 +3881,26 @@ func (m *Input) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.Event = &Input_Resize{Resize: v}
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Scroll", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.Event.(*Input_Scroll); ok {
+				if err := oneof.Scroll.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &ScrollInput{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.Event = &Input_Scroll{Scroll: v}
 			}
 			iNdEx = postIndex
 		default:
@@ -3586,6 +4235,73 @@ func (m *DisplayResize) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *ScrollInput) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ScrollInput: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ScrollInput: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeltaX", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.DeltaX = float32(math.Float32frombits(v))
+		case 2:
+			if wireType != 5 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DeltaY", wireType)
+			}
+			var v uint32
+			var _v32 uint32
+			_v32, iNdEx, err = protobuf_go_lite.DecodeFixed32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			v = uint32(_v32)
+			m.DeltaY = float32(math.Float32frombits(v))
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *CursorImage) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -3693,6 +4409,75 @@ func (m *CursorImage) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *AudioFrame) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AudioFrame: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AudioFrame: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SampleRate", wireType)
+			}
+			m.SampleRate = 0
+			m.SampleRate, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Channels", wireType)
+			}
+			m.Channels = 0
+			m.Channels, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PcmS16Le", wireType)
+			}
+			m.PcmS16Le, iNdEx, err = protobuf_go_lite.DecodeBytesAppend(m.PcmS16Le, dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *FrameEvent) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -3771,6 +4556,26 @@ func (m *FrameEvent) UnmarshalVT(dAtA []byte) error {
 					return err
 				}
 				m.State = &FrameEvent_Cursor{Cursor: v}
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Audio", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if oneof, ok := m.State.(*FrameEvent_Audio); ok {
+				if err := oneof.Audio.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+			} else {
+				v := &AudioFrame{}
+				if err := v.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+					return err
+				}
+				m.State = &FrameEvent_Audio{Audio: v}
 			}
 			iNdEx = postIndex
 		default:

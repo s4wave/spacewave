@@ -1,4 +1,5 @@
 import {
+  type AudioFrame,
   Codec,
   type CursorImage,
   type FrameEvent,
@@ -49,9 +50,10 @@ interface FrameAckReport {
   dropped: boolean
 }
 
-// PlayFramesCallbacks wires optional cursor-plane and closed-loop ACK handlers.
+// PlayFramesCallbacks wires optional cursor-plane, live audio, and closed-loop ACK handlers.
 export interface PlayFramesCallbacks {
   onCursor?: (cursor: CursorImage) => void
+  onAudio?: (audio: AudioFrame) => void
   onAck?: (ack: FrameAckReport) => void
 }
 
@@ -323,6 +325,10 @@ export function playFrames(
         }
         if (event.state?.case === 'cursor') {
           callbacks?.onCursor?.(event.state.value)
+          continue
+        }
+        if (event.state?.case === 'audio') {
+          callbacks?.onAudio?.(event.state.value)
           continue
         }
         if (event.state?.case !== 'frame') continue

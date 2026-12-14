@@ -136,12 +136,17 @@ func BuildLaunchPlan(
 	dbusDisplaySock := ""
 	dbusRenderNode := ""
 	vaapiEncoderPath := ""
+	dbusAudio := false
 	if req.Spec.GetCapabilities().GetGuiWayland() {
 		if renderNode, encoderPath, ok := detectDBusVAAPI(); ok {
 			dbusDisplaySock = filepath.Join(runtimeDir, "display-dbus.sock")
 			dbusRenderNode = renderNode
 			vaapiEncoderPath = encoderPath
+			dbusAudio = detectDBusAudio()
 			displayArg = "dbus,addr=unix:path=" + dbusDisplaySock + ",gl=on"
+			if dbusAudio {
+				displayArg += ",audiodev=snd0"
+			}
 			gpuDevice = "virtio-gpu-gl-pci,xres=2560,yres=1440"
 		} else if renderNode := detectVirglRenderNode(); renderNode != "" {
 			displayArg = "egl-headless,rendernode=" + renderNode
@@ -175,6 +180,12 @@ func BuildLaunchPlan(
 			"-device", "virtio-tablet-pci",
 			"-device", "virtio-keyboard-pci",
 		)
+		if dbusAudio {
+			args = append(args,
+				"-audiodev", "dbus,id=snd0",
+				"-device", "AC97,audiodev=snd0",
+			)
+		}
 	}
 
 	// Attach kernel, initramfs, and virtio disks when configured.
@@ -309,6 +320,23 @@ func BuildLaunchPlan(
 // detectDBusVAAPI reports whether the host supports zero-copy QEMU D-Bus
 // DMA-BUF capture with host VA-API encoding. Tests may override this hook.
 var detectDBusVAAPI = defaultDetectDBusVAAPI
+
+// detectDBusAudio reports whether the host QEMU installation includes
+// audio-dbus.so for low-latency D-Bus audio streaming. Tests may override it.
+var detectDBusAudio = defaultDetectDBusAudio
+
+// defaultDetectDBusAudio checks for QEMU's audio-dbus.so module.
+func defaultDetectDBusAudio() bool {
+	if strings.TrimSpace(os.Getenv("SPACEWAVE_DISABLE_DBUS_AUDIO")) == "1" {
+		return false
+	}
+	for _, dir := range []string{"/usr/lib/x86_64-linux-gnu/qemu", "/usr/lib/aarch64-linux-gnu/qemu", "/usr/lib/qemu"} {
+		if _, err := os.Stat(filepath.Join(dir, "audio-dbus.so")); err == nil {
+			return true
+		}
+	}
+	return false
+}
 
 // defaultDetectDBusVAAPI checks for QEMU ui-dbus.so + hw-display-virtio-gpu-gl.so,
 // accessible /dev/dri/renderD128, dbus-daemon, and spacewave-vaapi-encoder.

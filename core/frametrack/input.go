@@ -2,6 +2,7 @@ package frametrack
 
 import (
 	"io"
+	"math"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/track"
@@ -60,7 +61,10 @@ func WriteInput(control io.ReadWriteCloser, input *Input) error {
 	return NewInputStream(control).Write(input)
 }
 
-// Validate checks that the event carries a valid pointer, key, frame ack, or resize.
+// maxScrollDelta bounds one scroll event's horizontal or vertical CSS pixel delta.
+const maxScrollDelta = 10000
+
+// Validate checks that the event carries a valid pointer, key, scroll, frame ack, or resize.
 func (i *Input) Validate() error {
 	switch event := i.GetEvent().(type) {
 	case *Input_Pointer:
@@ -83,7 +87,19 @@ func (i *Input) Validate() error {
 			return nil
 		}
 		return errors.New("display resize requires positive dimensions")
+	case *Input_Scroll:
+		if sc := event.Scroll; sc != nil &&
+			isFiniteBounded(float64(sc.DeltaX), maxScrollDelta) &&
+			isFiniteBounded(float64(sc.DeltaY), maxScrollDelta) {
+			return nil
+		}
+		return errors.New("display scroll delta is out of range")
 	default:
 		return errors.New("display input is missing its event")
 	}
+}
+
+// isFiniteBounded reports whether v is finite and within [-limit, limit].
+func isFiniteBounded(v, limit float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Abs(v) <= limit
 }

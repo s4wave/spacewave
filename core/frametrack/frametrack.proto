@@ -31,7 +31,7 @@ message PictureFormat {
 
 // Input is one event sent on an admitted display's subscription stream.
 message Input {
-  // Event is the pointer, key, pacing ACK, or display resize event in delivery order.
+  // Event is the pointer, key, scroll, pacing ACK, or display resize event in delivery order.
   oneof event {
     // Pointer reports the current pointer position and buttons.
     PointerInput pointer = 1;
@@ -43,6 +43,8 @@ message Input {
     // Resize requests the virtual display output to match the viewer pane's
     // physical pixel dimensions and HiDPI scale.
     DisplayResize resize = 4;
+    // Scroll reports a mouse wheel or trackpad scroll gesture.
+    ScrollInput scroll = 5;
   }
 }
 
@@ -93,6 +95,14 @@ message DisplayResize {
   uint32 scale_milli = 3;
 }
 
+// ScrollInput describes a mouse wheel or trackpad scroll gesture in CSS pixels.
+message ScrollInput {
+  // DeltaX is the horizontal scroll delta in CSS pixels (positive scrolls right).
+  float delta_x = 1;
+  // DeltaY is the vertical scroll delta in CSS pixels (positive scrolls down).
+  float delta_y = 2;
+}
+
 // CursorImage carries a separate cursor-plane bitmap and hotspot whenever the
 // guest cursor shape changes, so viewers render the cursor locally at 0 ms lag
 // without baking it into the video stream.
@@ -113,9 +123,21 @@ message CursorImage {
   bool system_default = 7;
 }
 
-// FrameEvent relays an open subscription, coded pictures, and cursor-plane updates.
+// AudioFrame carries one interleaved signed 16-bit little-endian PCM audio chunk
+// from the virtual display's audio output.
+message AudioFrame {
+  // SampleRate is the PCM sample rate in Hz (for example, 48000).
+  uint32 sample_rate = 1;
+  // Channels is the interleaved channel count (1 for mono, 2 for stereo).
+  uint32 channels = 2;
+  // PcmS16le holds interleaved signed 16-bit little-endian PCM samples
+  // (sample_frames * channels * 2 bytes).
+  bytes pcm_s16le = 3;
+}
+
+// FrameEvent relays an open subscription, coded pictures, cursor updates, and live audio.
 message FrameEvent {
-  // State reports the accepted subscription, next coded picture, or cursor change.
+  // State reports the accepted subscription, next coded picture, cursor change, or audio chunk.
   oneof state {
     // Opened reports that the Device accepted the subscription.
     .s4wave.track.Opened opened = 1;
@@ -123,6 +145,8 @@ message FrameEvent {
     FramePacket frame = 2;
     // Cursor updates the viewer's local cursor plane without re-encoding video.
     CursorImage cursor = 3;
+    // Audio carries one low-latency PCM audio chunk from the virtual display.
+    AudioFrame audio = 4;
   }
 }
 
