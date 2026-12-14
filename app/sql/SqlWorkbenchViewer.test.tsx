@@ -13,7 +13,9 @@ class FakeWorkbench {
   getWorkbench(): Promise<{ workbench: unknown }> {
     return Promise.resolve({ workbench: this.state })
   }
+  public removeError: Error | null = null
   removePin(key: string): Promise<void> {
+    if (this.removeError) return Promise.reject(this.removeError)
     this.removed.push(key)
     return Promise.resolve()
   }
@@ -129,11 +131,38 @@ describe('SqlWorkbenchViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    await waitFor(() => expect(screen.getByText('1')).toBeTruthy())
-    await user.click(screen.getByLabelText('Unpin query'))
+    await waitFor(() =>
+      expect(screen.getByTitle('sql/db/query/1')).toBeTruthy(),
+    )
+    await user.click(screen.getByLabelText('Unpin 1'))
     await waitFor(() =>
       expect(fakeWorkbench.removed).toEqual(['sql/db/query/1']),
     )
+  })
+
+  it('shows a failed change as an alert notice', async () => {
+    fakeWorkbench = new FakeWorkbench({
+      targetDbObjectKey: 'sql/db',
+      pinnedQueryObjectKeys: ['sql/db/query/1'],
+      openTabs: [],
+      layout: {},
+    })
+    fakeWorkbench.removeError = new Error('permission denied')
+    const user = userEvent.setup()
+    renderViewer()
+
+    await waitFor(() =>
+      expect(screen.getByTitle('sql/db/query/1')).toBeTruthy(),
+    )
+    await user.click(screen.getByLabelText('Unpin 1'))
+    await waitFor(() =>
+      expect(screen.getByTestId('sql-workbench-error').textContent).toBe(
+        "Your change to the workbench didn't save: permission denied",
+      ),
+    )
+    expect(
+      screen.getByRole('heading', { name: /Pinned queries/ }).textContent,
+    ).toBe('Pinned queries1')
   })
 
   it('opens a pinned query as a persisted tab', async () => {
@@ -146,8 +175,10 @@ describe('SqlWorkbenchViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    await waitFor(() => expect(screen.getByText('1')).toBeTruthy())
-    await user.click(screen.getByText('1'))
+    await waitFor(() =>
+      expect(screen.getByTitle('sql/db/query/1')).toBeTruthy(),
+    )
+    await user.click(screen.getByTitle('sql/db/query/1'))
     await waitFor(() => expect(fakeWorkbench.layouts.length).toBeGreaterThan(0))
   })
 })

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import type { SqlValue } from '@go/github.com/s4wave/spacewave/db/sql/sql.pb.js'
 
@@ -48,6 +49,36 @@ describe('SqlResultGrid', () => {
         }}
       />,
     )
-    expect(screen.getByText(/truncated/)).toBeTruthy()
+    expect(screen.getByTestId('sql-grid-truncated').textContent).toBe(
+      'Stopped at the row limit',
+    )
+    expect(screen.getByTestId('sql-grid-range').textContent).toBe('1 row')
+  })
+
+  it('names the rows on each page and pages in plain words', async () => {
+    const user = userEvent.setup()
+    render(
+      <SqlResultGrid
+        data={{
+          columns: [{ name: 'n' }],
+          rows: Array.from({ length: 150 }, (_, i) => ({
+            values: [strVal(String(i))],
+          })),
+          truncated: false,
+        }}
+        csvFileName="result.csv"
+      />,
+    )
+    expect(screen.getByTestId('sql-grid-range').textContent).toBe(
+      'Rows 1–100 of 150',
+    )
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+    expect(screen.getByText('Download CSV')).toBeTruthy()
+
+    await user.click(screen.getByText('Next'))
+    expect(screen.getByTestId('sql-grid-range').textContent).toBe(
+      'Rows 101–150 of 150',
+    )
+    expect(screen.getByText<HTMLButtonElement>('Previous').disabled).toBe(false)
   })
 })

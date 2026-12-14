@@ -20,8 +20,10 @@ import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
-import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
-import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
+import {
+  ViewerNotice,
+  ViewerSectionHeading,
+} from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 
 import type { SqlValue } from '@go/github.com/s4wave/spacewave/db/sql/sql.pb.js'
@@ -43,6 +45,43 @@ interface ParamRow {
   id: number
   kind: SqlParamKind
   text: string
+}
+
+// QueryAction is the editor press in flight or the one that last failed.
+type QueryAction = 'save' | 'run'
+
+// QueryActionError is a failed save or run and the error's own words.
+interface QueryActionError {
+  action: QueryAction
+  message: string
+}
+
+// queryActionErrorText leads a failed save or run with what didn't happen.
+function queryActionErrorText(err: QueryActionError): string {
+  const lead =
+    err.action === 'save' ? "Your changes didn't save" : "The query didn't run"
+  return `${lead}: ${err.message}`
+}
+
+// PARAM_KIND_LABELS names each parameter type for the type picker.
+const PARAM_KIND_LABELS: Record<SqlParamKind, string> = {
+  text: 'Text',
+  int: 'Whole number',
+  float: 'Number',
+  blob: 'Bytes (hex)',
+  null: 'Empty (NULL)',
+}
+
+// PARAM_KINDS orders the parameter types in the type picker.
+const PARAM_KINDS: SqlParamKind[] = ['text', 'int', 'float', 'blob', 'null']
+
+// PARAM_PLACEHOLDERS shows the shape each parameter type expects.
+const PARAM_PLACEHOLDERS: Record<SqlParamKind, string> = {
+  text: '',
+  int: 'Like 42',
+  float: 'Like 3.5',
+  blob: 'Like 0x0a0b',
+  null: 'NULL',
 }
 
 interface TargetResolution {
@@ -70,7 +109,7 @@ function resolveTargetDb(
     return {
       loading: false,
       targetDbObjectKey: '',
-      hint: `Could not resolve a default database target: ${String(databaseKeysResource.error)}`,
+      hint: `Couldn't look for a database in this Space: ${databaseKeysResource.error.message}`,
     }
   }
   const databaseKeys = databaseKeysResource.value ?? []
@@ -86,8 +125,8 @@ function resolveTargetDb(
   }
   const hint =
     databaseKeys.length === 0
-      ? 'No SQL database is available in this Space. Create or open a database before running this query.'
-      : 'Multiple SQL databases are available. Choose a target database before running.'
+      ? 'This Space has no SQL database yet. Create one, then enter its key under Database to run this query.'
+      : 'This Space has more than one SQL database. Enter the key of the one this query runs against under Database.'
   return { loading: false, targetDbObjectKey: '', hint }
 }
 
@@ -176,14 +215,12 @@ function SqlQueryBody({
     return <ViewerStatus state="waiting" what="the query's database" />
   }
   return (
-    <div className="viewer-inset">
-      <ResolvedSqlQueryEditor
-        objectKey={objectKey}
-        handle={handle}
-        loaded={loaded}
-        targetResolution={targetResolution}
-      />
-    </div>
+    <ResolvedSqlQueryEditor
+      objectKey={objectKey}
+      handle={handle}
+      loaded={loaded}
+      targetResolution={targetResolution}
+    />
   )
 }
 
@@ -262,8 +299,9 @@ function SqlQueryEditor({
     paramRowsFromValues(savedParameters),
   )
   /* eslint-enable react-doctor/no-derived-useState */
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState<QueryAction | null>(null)
+  const [error, setError] = useState<QueryActionError | null>(null)
+  const busy = pending !== null
 
   const textDirty =
     sql !== savedSql ||
@@ -280,14 +318,18 @@ function SqlQueryEditor({
     }
   }, [buildParams, savedParameters])
 
+  // paramError names the first parameter whose draft doesn't parse.
   const paramError = useMemo(() => {
-    try {
-      buildParams()
-      return null
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err)
+    for (const [index, row] of params.entries()) {
+      try {
+        buildParam(row.kind, row.text)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        return `Parameter ${index + 1}: ${message}`
+      }
     }
-  }, [buildParams])
+    return null
+  }, [params])
 
   const persist = useCallback(
     async (query: SqlQuery): Promise<void> => {
@@ -304,35 +346,50 @@ function SqlQueryEditor({
   const handleSave = useCallback(async () => {
     const query = handle.value
     if (!query || paramError) return
-    setBusy(true)
+    setPending('save')
     setError(null)
     try {
       await persist(query)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError({
+        action: 'save',
+        message: err instanceof Error ? err.message : String(err),
+      })
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }, [handle.value, paramError, persist])
 
   const handleRun = useCallback(async () => {
     const query = handle.value
     if (!query || paramError || !targetDb.trim()) return
-    setBusy(true)
+    setPending('run')
     setError(null)
     try {
       await persist(query)
+    } catch (err) {
+      setError({
+        action: 'save',
+        message: err instanceof Error ? err.message : String(err),
+      })
+      setPending(null)
+      return
+    }
+    try {
       const resp = await query.run(0)
       if (resp.error) {
-        setError(resp.error)
+        setError({ action: 'run', message: resp.error })
       }
       if (resp.resultObjectKey) {
         onResult?.(resp.resultObjectKey)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError({
+        action: 'run',
+        message: err instanceof Error ? err.message : String(err),
+      })
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }, [handle.value, onResult, paramError, persist, targetDb])
 
@@ -363,67 +420,106 @@ function SqlQueryEditor({
     !busy && paramError == null && !!sql.trim() && !!targetDb.trim()
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-4">
-      <QueryToolbar
-        busy={busy}
-        canRun={canRun}
-        canSave={!busy && paramError == null && (textDirty || paramsDirty)}
-        canDiscard={!busy && (textDirty || paramsDirty)}
-        onRun={() => void handleRun()}
-        onSave={() => void handleSave()}
-        onDiscard={handleDiscard}
+    <>
+      <QueryNotices
+        error={error}
+        paramError={paramError}
+        targetHint={targetDb.trim() ? '' : targetDbHint}
       />
+      <div className="viewer-inset">
+        <div className="mx-auto flex max-w-4xl min-w-0 flex-col gap-4">
+          <QueryToolbar
+            pending={pending}
+            canRun={canRun}
+            canSave={!busy && paramError == null && (textDirty || paramsDirty)}
+            canDiscard={!busy && (textDirty || paramsDirty)}
+            onRun={() => void handleRun()}
+            onSave={() => void handleSave()}
+            onDiscard={handleDiscard}
+          />
 
-      <label className="flex flex-col gap-1">
-        <span className="text-foreground-alt/70 text-xs font-medium">SQL</span>
-        <textarea
-          aria-label="SQL text"
-          value={sql}
-          onChange={(e) => setSql(e.target.value)}
-          disabled={busy}
-          spellCheck={false}
-          rows={10}
-          className={cn(
-            'border-foreground/10 bg-background-primary text-foreground rounded-md border px-3 py-2 font-mono text-xs',
-            'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none',
-          )}
-        />
-      </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-foreground-alt/70 text-xs font-medium">
+              Query
+            </span>
+            <textarea
+              aria-label="Query text"
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              disabled={busy}
+              spellCheck={false}
+              rows={10}
+              className={cn(
+                'border-foreground/10 bg-background-primary text-foreground w-full min-w-0 rounded-md border px-3 py-2 font-mono text-xs',
+                'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none',
+              )}
+            />
+          </label>
 
-      <QueryTargetFields
-        dialect={dialect}
-        targetDb={targetDb}
-        busy={busy}
-        onDialectChange={setDialect}
-        onTargetDbChange={setTargetDb}
-        onOpenTargetDb={onOpenTargetDb}
-      />
+          <QueryTargetFields
+            dialect={dialect}
+            targetDb={targetDb}
+            busy={busy}
+            onDialectChange={setDialect}
+            onTargetDbChange={setTargetDb}
+            onOpenTargetDb={onOpenTargetDb}
+          />
 
-      <ParametersPanel
-        params={params}
-        busy={busy}
-        onAdd={addParam}
-        onChange={updateParam}
-        onRemove={removeParam}
-      />
+          <ParametersPanel
+            params={params}
+            busy={busy}
+            onAdd={addParam}
+            onChange={updateParam}
+            onRemove={removeParam}
+          />
+        </div>
+      </div>
+    </>
+  )
+}
 
-      {paramError ? <ErrorState variant="inline" message={paramError} /> : null}
-      {!targetDb.trim() && targetDbHint ? (
-        <ErrorState
-          variant="inline"
-          title="Target database required"
-          message={targetDbHint}
-        />
-      ) : null}
+interface QueryNoticesProps {
+  error: QueryActionError | null
+  paramError: string | null
+  targetHint: string
+}
+
+/**
+ * QueryNotices draws the editor's notices under the bar: a failed save or run,
+ * a parameter it can't read, and a missing database.
+ */
+function QueryNotices({ error, paramError, targetHint }: QueryNoticesProps) {
+  return (
+    <>
       {error ? (
-        <ErrorState variant="inline" title="Run failed" message={error} />
+        <ViewerNotice testId="sql-query-error" role="alert" tone="alert">
+          {queryActionErrorText(error)}
+        </ViewerNotice>
       ) : null}
-    </div>
+      {paramError ? (
+        <ViewerNotice
+          testId="sql-query-param-error"
+          role="alert"
+          tone="warning"
+        >
+          {paramError}
+        </ViewerNotice>
+      ) : null}
+      {targetHint ? (
+        <ViewerNotice
+          testId="sql-query-target-hint"
+          role="status"
+          tone="warning"
+        >
+          {targetHint}
+        </ViewerNotice>
+      ) : null}
+    </>
   )
 }
 
 interface QueryToolbarProps {
-  busy: boolean
+  pending: QueryAction | null
   canRun: boolean
   canSave: boolean
   canDiscard: boolean
@@ -432,9 +528,12 @@ interface QueryToolbarProps {
   onDiscard: () => void
 }
 
-/** QueryToolbar renders the run, save, and discard actions of the query editor. */
+/**
+ * QueryToolbar renders the run, save and discard actions of the query editor,
+ * naming the press at work while it works. The presses wrap in a narrow pane.
+ */
 function QueryToolbar({
-  busy,
+  pending,
   canRun,
   canSave,
   canDiscard,
@@ -443,7 +542,7 @@ function QueryToolbar({
   onDiscard,
 }: QueryToolbarProps) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Button
         variant="default"
         onClick={onRun}
@@ -451,7 +550,7 @@ function QueryToolbar({
         size="toolbar"
       >
         <LuPlay className="size-3.5" />
-        Run
+        {pending === 'run' ? 'Running…' : 'Run'}
       </Button>
       <Button
         variant="outline"
@@ -460,7 +559,7 @@ function QueryToolbar({
         size="toolbar"
       >
         <LuSave className="size-3.5" />
-        Save
+        {pending === 'save' ? 'Saving…' : 'Save'}
       </Button>
       <Button
         variant="ghost"
@@ -471,7 +570,6 @@ function QueryToolbar({
         <LuUndo2 className="size-3.5" />
         Discard
       </Button>
-      {busy ? <LoadingInline label="Running" tone="muted" /> : null}
     </div>
   )
 }
@@ -485,7 +583,10 @@ interface QueryTargetFieldsProps {
   onOpenTargetDb?: (targetDbObjectKey: string) => void
 }
 
-/** QueryTargetFields edits the dialect hint and the target database key. */
+/**
+ * QueryTargetFields edits the dialect hint and the key of the database the
+ * query runs against. The fields stack in a narrow pane.
+ */
 function QueryTargetFields({
   dialect,
   targetDb,
@@ -498,24 +599,25 @@ function QueryTargetFields({
     <div className="grid gap-4 md:grid-cols-2">
       <label className="flex flex-col gap-1">
         <span className="text-foreground-alt/70 text-xs font-medium">
-          Dialect Hint
+          Dialect
         </span>
         <input
-          aria-label="Dialect hint"
+          aria-label="Dialect"
+          placeholder="Like mysql"
           value={dialect}
           onChange={(e) => onDialectChange(e.target.value)}
           disabled={busy}
           spellCheck={false}
-          className="border-foreground/10 bg-background-primary text-foreground focus-visible:ring-ring rounded-md border px-3 py-1.5 font-mono text-xs focus-visible:ring-1 focus-visible:outline-none"
+          className="border-foreground/10 bg-background-primary text-foreground focus-visible:ring-ring w-full min-w-0 rounded-md border px-3 py-1.5 font-mono text-xs focus-visible:ring-1 focus-visible:outline-none"
         />
       </label>
       <div className="flex flex-col gap-1">
         <span className="text-foreground-alt/70 text-xs font-medium">
-          Target Database
+          Database
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <input
-            aria-label="Target database object key"
+            aria-label="Database key"
             value={targetDb}
             onChange={(e) => onTargetDbChange(e.target.value)}
             disabled={busy}
@@ -529,7 +631,7 @@ function QueryTargetFields({
               className="shrink-0"
               size="toolbarText"
             >
-              Open
+              Open database
             </Button>
           ) : null}
         </div>
@@ -546,7 +648,10 @@ interface ParametersPanelProps {
   onRemove: (id: number) => void
 }
 
-/** ParametersPanel lists the typed bind parameters and adds new ones. */
+/**
+ * ParametersPanel lists the values the query's ? placeholders take, in order,
+ * and adds new ones.
+ */
 function ParametersPanel({
   params,
   busy,
@@ -555,17 +660,20 @@ function ParametersPanel({
   onRemove,
 }: ParametersPanelProps) {
   return (
-    <div className="border-foreground/8 rounded-lg border">
-      <div className="border-foreground/8 flex items-center justify-between border-b px-3 py-2">
-        <span className="text-foreground text-xs font-medium">Parameters</span>
+    <section className="border-foreground/8 min-w-0 rounded-lg border">
+      <div className="border-foreground/8 flex items-center justify-between gap-2 border-b pr-1.5">
+        <ViewerSectionHeading inset="table" ruled={false} count={params.length}>
+          Parameters
+        </ViewerSectionHeading>
         <Button variant="ghost" onClick={onAdd} disabled={busy} size="xs">
           <LuPlus className="size-3" />
-          Add
+          Add parameter
         </Button>
       </div>
       {params.length === 0 ? (
-        <div className="text-foreground-alt/40 p-3 text-xs">
-          No bind parameters. Use positional placeholders in the SQL.
+        <div className="text-foreground-alt/60 px-3.5 py-3 text-xs">
+          No parameters. Write ? in the query for each value it takes, then
+          press Add parameter for each one, in order.
         </div>
       ) : (
         <div className="divide-foreground/8 divide-y">
@@ -581,7 +689,7 @@ function ParametersPanel({
           ))}
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -673,7 +781,7 @@ function ParamEditorRow({
   onRemove,
 }: ParamEditorRowProps) {
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5">
+    <div className="flex min-w-0 items-center gap-2 px-3 py-1.5">
       <span className="text-foreground-alt/50 w-6 shrink-0 text-right text-xs tabular-nums">
         {index + 1}
       </span>
@@ -684,13 +792,13 @@ function ParamEditorRow({
           onChange(row.id, { kind: paramKindFromInput(e.target.value) })
         }
         disabled={disabled}
-        className="border-foreground/10 bg-background-primary text-foreground shrink-0 rounded border px-2 py-1 text-xs"
+        className="border-foreground/10 bg-background-primary text-foreground w-28 shrink-0 rounded border px-1.5 py-1 text-xs"
       >
-        <option value="text">text</option>
-        <option value="int">int</option>
-        <option value="float">float</option>
-        <option value="blob">blob</option>
-        <option value="null">null</option>
+        {PARAM_KINDS.map((kind) => (
+          <option key={kind} value={kind}>
+            {PARAM_KIND_LABELS[kind]}
+          </option>
+        ))}
       </select>
       <input
         aria-label={`Parameter ${index + 1} value`}
@@ -698,10 +806,12 @@ function ParamEditorRow({
         onChange={(e) => onChange(row.id, { text: e.target.value })}
         disabled={disabled || row.kind === 'null'}
         spellCheck={false}
-        placeholder={row.kind === 'null' ? 'NULL' : ''}
+        placeholder={PARAM_PLACEHOLDERS[row.kind]}
         className="border-foreground/10 bg-background-primary text-foreground focus-visible:ring-ring min-w-0 flex-1 rounded border px-2 py-1 font-mono text-xs focus-visible:ring-1 focus-visible:outline-none disabled:opacity-50"
       />
       <Button
+        aria-label={`Remove parameter ${index + 1}`}
+        title={`Remove parameter ${index + 1}`}
         onClick={() => onRemove(row.id)}
         disabled={disabled}
         variant="dangerGhost"

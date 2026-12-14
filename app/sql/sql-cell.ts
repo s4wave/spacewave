@@ -67,7 +67,9 @@ function blobToHex(bytes: Uint8Array): string {
 function blobFromHex(text: string): Uint8Array {
   const hex = text.trim().replace(/^0x/i, '')
   if (hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) {
-    throw new Error(`invalid blob parameter: ${text}`)
+    throw new Error(
+      'Bytes need an even number of hex digits, using only 0-9 and a-f, like 0x0a0b.',
+    )
   }
   const bytes = new Uint8Array(hex.length / 2)
   for (let i = 0; i < bytes.length; i++) {
@@ -146,6 +148,12 @@ export function paramText(value: SqlValue | undefined): string {
   }
 }
 
+// quoteDraft quotes a parameter draft for an error, naming an empty draft.
+function quoteDraft(text: string): string {
+  const trimmed = text.trim()
+  return trimmed ? `"${trimmed}"` : 'An empty value'
+}
+
 // buildParam constructs a SqlValue from an editable kind and text, throwing on a
 // malformed numeric or blob literal so the editor can surface the parse error.
 export function buildParam(kind: SqlParamKind, text: string): SqlValue {
@@ -157,14 +165,14 @@ export function buildParam(kind: SqlParamKind, text: string): SqlValue {
     case 'int': {
       const trimmed = text.trim()
       if (!/^[+-]?\d+$/.test(trimmed)) {
-        throw new Error(`invalid integer parameter: ${text}`)
+        throw new Error(`${quoteDraft(text)} isn't a whole number.`)
       }
       return { value: { case: 'intValue', value: BigInt(trimmed) } }
     }
     case 'float': {
       const parsed = Number(text.trim())
       if (text.trim() === '' || Number.isNaN(parsed)) {
-        throw new Error(`invalid float parameter: ${text}`)
+        throw new Error(`${quoteDraft(text)} isn't a number.`)
       }
       return { value: { case: 'floatValue', value: parsed } }
     }

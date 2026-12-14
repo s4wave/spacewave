@@ -27,6 +27,14 @@ interface SqlResultGridProps {
   csvFileName?: string
 }
 
+// rangeLabel counts the rows the grid holds and names the ones on this page.
+function rangeLabel(total: number, first: number, last: number): string {
+  if (total === 0) return 'No rows'
+  if (total === 1) return '1 row'
+  if (first === 1 && last === total) return `${total} rows`
+  return `Rows ${first}–${last} of ${total}`
+}
+
 // SqlResultGrid renders a typed SQL result as a paged table, styling NULL cells
 // distinctly and offering a client-side CSV export of the visible result. Rows
 // are buffered by the caller, so paging is local navigation, not a server
@@ -78,26 +86,34 @@ export function SqlResultGrid({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-foreground/8 flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-        <span className="text-foreground-alt/60 text-xs tabular-nums">
-          {data.rows.length === 0
-            ? '0 rows'
-            : `${firstRow}–${lastRow} of ${data.rows.length}`}
-          {data.truncated ? ' (truncated)' : ''}
+      <div className="border-foreground/8 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5">
+        <span
+          data-testid="sql-grid-range"
+          className="text-foreground-alt/60 min-w-0 text-xs tabular-nums"
+        >
+          {rangeLabel(data.rows.length, firstRow, lastRow)}
         </span>
-        <div className="flex-1" />
+        {data.truncated ? (
+          <span
+            data-testid="sql-grid-truncated"
+            title="The query returned more rows than the result keeps."
+            className="text-warning min-w-0 text-xs"
+          >
+            Stopped at the row limit
+          </span>
+        ) : null}
         {pageCount > 1 ? (
-          <div className="flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
               onClick={handlePrev}
               disabled={safePage === 0}
               size="toolbarSm"
             >
-              Prev
+              Previous
             </Button>
-            <span className="text-foreground-alt/60 text-xs tabular-nums">
-              {safePage + 1}/{pageCount}
+            <span className="text-foreground-alt/60 text-xs whitespace-nowrap tabular-nums">
+              Page {safePage + 1} of {pageCount}
             </span>
             <Button
               variant="ghost"
@@ -115,9 +131,10 @@ export function SqlResultGrid({
             onClick={handleExport}
             disabled={data.rows.length === 0}
             size="xs"
+            className={cn(pageCount <= 1 && 'ml-auto')}
           >
             <LuDownload className="size-3" />
-            CSV
+            Download CSV
           </Button>
         ) : null}
       </div>

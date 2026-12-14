@@ -149,11 +149,11 @@ describe('SqlQueryViewer', () => {
     fakeQuery = new FakeQuery('SELECT 1', 'mysql', 'sql/db')
     renderViewer()
     await waitFor(() =>
-      expect(screen.getByLabelText<HTMLTextAreaElement>('SQL text').value).toBe(
-        'SELECT 1',
-      ),
+      expect(
+        screen.getByLabelText<HTMLTextAreaElement>('Query text').value,
+      ).toBe('SELECT 1'),
     )
-    expect(screen.getByLabelText<HTMLInputElement>('Dialect hint').value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>('Dialect').value).toBe(
       'mysql',
     )
   })
@@ -215,10 +215,10 @@ describe('SqlQueryViewer', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByLabelText<HTMLTextAreaElement>('SQL text'),
+        screen.getByLabelText<HTMLTextAreaElement>('Query text'),
       ).toBeTruthy(),
     )
-    const textarea = screen.getByLabelText<HTMLTextAreaElement>('SQL text')
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Query text')
     await user.clear(textarea)
     await user.type(textarea, 'SELECT 2')
 
@@ -236,8 +236,7 @@ describe('SqlQueryViewer', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByLabelText<HTMLInputElement>('Target database object key')
-          .value,
+        screen.getByLabelText<HTMLInputElement>('Database key').value,
       ).toBe('sql/db'),
     )
     await user.click(screen.getByText<HTMLButtonElement>('Run'))
@@ -254,8 +253,7 @@ describe('SqlQueryViewer', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByLabelText<HTMLInputElement>('Target database object key')
-          .value,
+        screen.getByLabelText<HTMLInputElement>('Database key').value,
       ).toBe('sql/db'),
     )
     await user.click(screen.getByText<HTMLButtonElement>('Run'))
@@ -270,9 +268,10 @@ describe('SqlQueryViewer', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Multiple SQL databases are available/),
+        screen.getByText(/This Space has more than one SQL database/),
       ).toBeTruthy(),
     )
+    expect(screen.getByTestId('sql-query-target-hint')).toBeTruthy()
     expect(screen.getByText<HTMLButtonElement>('Run').disabled).toBe(true)
   })
 
@@ -281,8 +280,8 @@ describe('SqlQueryViewer', () => {
     const user = userEvent.setup()
     renderViewer()
 
-    await waitFor(() => expect(screen.getByText('Add')).toBeTruthy())
-    await user.click(screen.getByText('Add'))
+    await waitFor(() => expect(screen.getByText('Add parameter')).toBeTruthy())
+    await user.click(screen.getByText('Add parameter'))
     await user.selectOptions(
       screen.getByLabelText<HTMLSelectElement>('Parameter 1 type'),
       'int',
@@ -293,6 +292,41 @@ describe('SqlQueryViewer', () => {
     )
 
     expect(screen.getByText<HTMLButtonElement>('Run').disabled).toBe(true)
-    expect(screen.getByText(/invalid integer/)).toBeTruthy()
+    expect(screen.getByTestId('sql-query-param-error').textContent).toBe(
+      'Parameter 1: "abc" isn\'t a whole number.',
+    )
+  })
+
+  it('names a failed run apart from a failed save', async () => {
+    fakeQuery = new FakeQuery('SELCT 1', 'mysql', 'sql/db')
+    fakeQuery.runResult = {
+      resultObjectKey: '',
+      error: 'syntax error near SELCT',
+    }
+    const user = userEvent.setup()
+    renderViewer()
+
+    await waitFor(() => expect(screen.getByText('Run')).toBeTruthy())
+    await user.click(screen.getByText<HTMLButtonElement>('Run'))
+
+    await waitFor(() =>
+      expect(screen.getByTestId('sql-query-error').textContent).toBe(
+        "The query didn't run: syntax error near SELCT",
+      ),
+    )
+    expect(screen.getByRole('alert').textContent).toContain('SELCT')
+    expect(navigateToObjects).not.toHaveBeenCalled()
+  })
+
+  it('explains an empty parameter list in plain words', async () => {
+    fakeQuery = new FakeQuery('SELECT 1', 'mysql', 'sql/db')
+    renderViewer()
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(/No parameters\. Write \? in the query/),
+      ).toBeTruthy(),
+    )
+    expect(screen.getByRole('heading', { name: /Parameters/ })).toBeTruthy()
   })
 })

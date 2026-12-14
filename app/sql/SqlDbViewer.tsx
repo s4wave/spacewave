@@ -18,7 +18,8 @@ import {
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
 import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
-import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
+import { Button } from '@s4wave/web/ui/button.js'
 import { LoadingInline } from '@s4wave/web/ui/loading/LoadingInline.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
@@ -87,7 +88,7 @@ export function SqlDbViewer({
       state: 'empty',
       icon: <LuDatabase />,
       message: container
-        ? 'This database has no schemas yet. Open the Query Editor and run CREATE DATABASE to add one.'
+        ? 'This database has no schemas yet. Press Query Editor and run CREATE DATABASE to add one.'
         : 'This database has no schemas yet.',
     }
   }
@@ -114,13 +115,9 @@ export function SqlDbViewer({
       />
 
       {createError ? (
-        <div className="viewer-inset-x pt-3">
-          <ErrorState
-            variant="inline"
-            title="Could not open query editor"
-            message={createError}
-          />
-        </div>
+        <ViewerNotice testId="sql-db-create-error" role="alert" tone="alert">
+          {`The query editor didn't open: ${createError}`}
+        </ViewerNotice>
       ) : null}
 
       {status ? (
@@ -181,7 +178,10 @@ function SchemaTreeNode({ handle, schema }: SchemaTreeNodeProps) {
           <LuChevronRight className="text-foreground-alt/60 size-3.5 shrink-0" />
         )}
         <LuDatabase className="text-foreground-alt/70 size-3.5 shrink-0" />
-        <span className="text-foreground min-w-0 flex-1 truncate font-mono text-xs">
+        <span
+          title={schema}
+          className="text-foreground min-w-0 flex-1 truncate font-mono text-xs"
+        >
           {schema}
         </span>
       </button>
@@ -193,17 +193,28 @@ function SchemaTreeNode({ handle, schema }: SchemaTreeNodeProps) {
             </div>
           ) : null}
           {tablesResource.error ? (
-            <ErrorState
-              variant="inline"
-              message={String(tablesResource.error)}
-              onRetry={tablesResource.retry}
-            />
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 text-xs"
+            >
+              <span className="text-destructive min-w-0 flex-1 basis-40 break-words">
+                {`Couldn't load this schema's tables: ${tablesResource.error.message}`}
+              </span>
+              <Button
+                variant="ghost"
+                size="toolbarText"
+                onClick={tablesResource.retry}
+                className="ml-auto"
+              >
+                Retry
+              </Button>
+            </div>
           ) : null}
           {!tablesResource.loading &&
           !tablesResource.error &&
           tables.length === 0 ? (
-            <div className="text-foreground-alt/40 px-2 py-1 text-xs">
-              No tables
+            <div className="text-foreground-alt/60 px-2 py-1 text-xs">
+              No tables in this schema yet.
             </div>
           ) : null}
           {tables.map((table) => (

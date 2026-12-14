@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { LuListFilter, LuRefreshCw } from 'react-icons/lu'
 
 import {
@@ -102,30 +103,51 @@ export function SqlTableViewViewer({
   )
 }
 
-/** TableViewFilterBar summarizes the projected columns, filter, and row limit of a table view. */
+/**
+ * TableViewFilterBar summarizes the columns, filter and row limit of a table
+ * view. Each fact wraps on its own, breaking a long column list or filter
+ * inside the pane.
+ */
 function TableViewFilterBar({ view }: { view: TableView }) {
   const projected = view.projectedColumns ?? []
   return (
-    <div className="border-foreground/8 text-foreground-alt/70 viewer-inset-x flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b py-1.5 text-xs">
-      <span>
-        columns:{' '}
-        <span className="text-foreground font-mono">
-          {projected.length ? projected.join(', ') : '*'}
-        </span>
-      </span>
+    <dl
+      data-testid="sql-table-view-filters"
+      className="border-foreground/8 text-foreground-alt/70 viewer-inset-x flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-1 border-b py-1.5 text-xs"
+    >
+      <TableViewFact label="Columns">
+        {projected.length ? (
+          <span className="font-mono">{projected.join(', ')}</span>
+        ) : (
+          'All'
+        )}
+      </TableViewFact>
       {view.whereExpression ? (
-        <span>
-          where:{' '}
-          <span className="text-foreground font-mono">
-            {view.whereExpression}
-          </span>
-        </span>
+        <TableViewFact label="Only rows where">
+          <span className="font-mono">{view.whereExpression}</span>
+        </TableViewFact>
       ) : null}
       {view.rowLimit ? (
-        <span>
-          limit: <span className="text-foreground">{view.rowLimit}</span>
-        </span>
+        <TableViewFact label="Shows up to">
+          {view.rowLimit === 1 ? '1 row' : `${view.rowLimit} rows`}
+        </TableViewFact>
       ) : null}
+    </dl>
+  )
+}
+
+/** TableViewFact is one labelled fact of a table view's filter bar. */
+function TableViewFact({
+  label,
+  children,
+}: {
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-1">
+      <dt className="shrink-0">{label}</dt>
+      <dd className="text-foreground min-w-0 break-all">{children}</dd>
     </div>
   )
 }

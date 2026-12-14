@@ -111,6 +111,11 @@ describe('SqlTableViewViewer', () => {
     await waitFor(() => expect(screen.getByText('ada')).toBeTruthy())
     expect(screen.getByText('role = ?')).toBeTruthy()
     expect(screen.getByText('name', { selector: 'span' })).toBeTruthy()
+    // The filter bar labels each fact in plain words.
+    const filters = screen.getByTestId('sql-table-view-filters')
+    expect(filters.textContent).toBe(
+      'ColumnsnameOnly rows whererole = ?Shows up to100 rows',
+    )
   })
 
   it('keeps arrived rows under a failed metadata read', async () => {

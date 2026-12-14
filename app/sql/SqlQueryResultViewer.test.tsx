@@ -93,9 +93,10 @@ describe('SqlQueryResultViewer', () => {
     renderViewer()
 
     await waitFor(() => expect(screen.getByText('ada')).toBeTruthy())
-    expect(screen.getByText('1 rows')).toBeTruthy()
+    // The bar and the grid toolbar both count the row.
+    expect(screen.getAllByText('1 row').length).toBe(2)
 
-    await user.click(screen.getByText('Query'))
+    await user.click(screen.getByText('Open query'))
     expect(navigateToObjects).toHaveBeenCalledWith(['sql/db/query/1'])
   })
 
@@ -108,7 +109,7 @@ describe('SqlQueryResultViewer', () => {
     renderViewer()
     await waitFor(() =>
       expect(
-        screen.getByText('The query failed: syntax error near SELCT'),
+        screen.getByText("The query didn't finish: syntax error near SELCT"),
       ).toBeTruthy(),
     )
     // Reading the result again returns the same failure, so no Retry button

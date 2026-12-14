@@ -128,4 +128,33 @@ describe('SqlDbViewer', () => {
     const [keys] = navigateToObjects.mock.calls[0]
     expect(keys[0]).toContain('sql/db/query/')
   })
+
+  it('shows a failed query editor open as an alert notice', async () => {
+    fakeDb = new FakeDb(['main'])
+    createObject.mockRejectedValueOnce(new Error('world is read-only'))
+    const user = userEvent.setup()
+    renderViewer()
+
+    await waitFor(() => expect(screen.getByText('main')).toBeTruthy())
+    await user.click(screen.getByText('Query Editor'))
+
+    await waitFor(() =>
+      expect(screen.getByTestId('sql-db-create-error').textContent).toBe(
+        "The query editor didn't open: world is read-only",
+      ),
+    )
+    expect(navigateToObjects).not.toHaveBeenCalled()
+  })
+
+  it('says a schema has no tables yet in plain words', async () => {
+    fakeDb = new FakeDb(['main'], { main: [] })
+    const user = userEvent.setup()
+    renderViewer()
+
+    await waitFor(() => expect(screen.getByText('main')).toBeTruthy())
+    await user.click(screen.getByText('main'))
+    await waitFor(() =>
+      expect(screen.getByText('No tables in this schema yet.')).toBeTruthy(),
+    )
+  })
 })

@@ -529,10 +529,6 @@
     height: var(--system-status-height);
   }
 
-  .sql-sidebar-width {
-    width: var(--sql-sidebar-width);
-  }
-
   .docs-sidebar-width {
     width: var(--docs-sidebar-width);
     min-width: var(--docs-sidebar-width);

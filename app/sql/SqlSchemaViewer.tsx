@@ -12,7 +12,7 @@ import {
   type ViewerStatusProps,
 } from '@s4wave/web/object/ViewerStatus.js'
 import { resourceStatus } from '@s4wave/web/object/viewer-status.js'
-import { ErrorState } from '@s4wave/web/ui/ErrorState.js'
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
 import { createWorldObject } from '@s4wave/sdk/world/utils.js'
 import { setObjectType } from '@s4wave/sdk/world/types/types.js'
@@ -106,7 +106,7 @@ export function SqlSchemaViewer({
       state: 'empty',
       icon: <LuTable />,
       message:
-        'This schema has no tables yet. Run CREATE TABLE in the Query Editor of its database to add one.',
+        'This schema has no tables yet. Open its database, press Query Editor and run CREATE TABLE to add one.',
     }
   }
   const schemaName = schema?.metadata?.schemaName ?? ''
@@ -120,13 +120,9 @@ export function SqlSchemaViewer({
       />
 
       {openError ? (
-        <div className="viewer-inset-x pt-3">
-          <ErrorState
-            variant="inline"
-            title="Could not open table"
-            message={openError}
-          />
-        </div>
+        <ViewerNotice testId="sql-schema-open-error" role="alert" tone="alert">
+          {`The table didn't open: ${openError}`}
+        </ViewerNotice>
       ) : null}
 
       {status ? (
@@ -203,17 +199,23 @@ function TableRow({
       type="button"
       onClick={handleOpen}
       disabled={!canOpen}
-      className="hover:bg-foreground/5 flex w-full items-center gap-2 px-3 py-2 text-left transition-colors disabled:cursor-default"
+      title={canOpen ? `Open ${tableName || 'this table'}` : undefined}
+      className="hover:bg-foreground/5 flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors disabled:cursor-default"
     >
       <LuTable className="text-foreground-alt/60 size-3.5 shrink-0" />
       <span className="text-foreground min-w-0 flex-1 truncate font-mono text-xs">
         {tableName || 'Unnamed table'}
       </span>
       {countResource.loading && count == null ? (
-        <span className="text-foreground-alt/40 micro-text">…</span>
+        <span
+          aria-label="Counting rows"
+          className="text-foreground-alt/40 micro-text shrink-0"
+        >
+          …
+        </span>
       ) : count != null ? (
-        <span className="text-foreground-alt/50 shrink-0 text-xs tabular-nums">
-          {count.toString()} rows
+        <span className="text-foreground-alt/50 shrink-0 text-xs whitespace-nowrap tabular-nums">
+          {count === 1n ? '1 row' : `${count.toString()} rows`}
         </span>
       ) : null}
     </button>

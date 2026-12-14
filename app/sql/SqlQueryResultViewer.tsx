@@ -33,7 +33,7 @@ function QueryResultBody({
     return (
       <ViewerStatus
         state="failed"
-        message={`Could not read the query result: ${gridResource.error.message}`}
+        message={`Couldn't load this result: ${gridResource.error.message}`}
         retry={gridResource.retry}
       />
     )
@@ -46,7 +46,7 @@ function QueryResultBody({
     return (
       <ViewerStatus
         state="failed"
-        message={`The query failed: ${grid.error.message}`}
+        message={`The query didn't finish: ${grid.error.message}`}
       />
     )
   }
@@ -61,6 +61,11 @@ function QueryResultBody({
       emptyDescription="The query completed without returning rows."
     />
   )
+}
+
+// rowCountLabel counts a result's rows for the bar.
+function rowCountLabel(count: bigint): string {
+  return count === 1n ? '1 row' : `${count.toString()} rows`
 }
 
 // SqlQueryResultViewer is the full sql/query-result viewer: a typed result grid
@@ -100,16 +105,14 @@ export function SqlQueryResultViewer({
         icon={<LuTableProperties />}
         title="Query Result"
         description={
-          grid?.rowCount != null
-            ? `${grid.rowCount.toString()} rows`
-            : undefined
+          grid?.rowCount != null ? rowCountLabel(grid.rowCount) : undefined
         }
         actions={[
           ...(container && grid?.sourceQueryObjectKey
             ? [
                 {
                   id: 'query',
-                  label: 'Query',
+                  label: 'Open query',
                   icon: <LuExternalLink />,
                   onClick: () => navigate(grid.sourceQueryObjectKey),
                 },
@@ -119,7 +122,7 @@ export function SqlQueryResultViewer({
             ? [
                 {
                   id: 'database',
-                  label: 'Database',
+                  label: 'Open database',
                   icon: <LuExternalLink />,
                   onClick: () => navigate(grid.targetDbObjectKey),
                 },
