@@ -11,6 +11,8 @@ import {
   ExecRequest,
   InjectInputRequest,
   InjectInputResponse,
+  InputStreamControl,
+  InputStreamEvent,
   PingRequest,
   PingResponse,
   ReadAccessibilityTreeRequest,
@@ -367,6 +369,19 @@ export const GuestUIInspectionServiceDefinition = {
       O: DisplayFrame,
       kind: MethodKind.ServerStreaming,
     },
+    /**
+     * StreamInput opens a persistent bidirectional stream for atomic pointer,
+     * keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+     * server-to-client cursor shape notifications on the fallback path.
+     *
+     * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamInput
+     */
+    StreamInput: {
+      name: 'StreamInput',
+      I: InputStreamEvent,
+      O: InputStreamControl,
+      kind: MethodKind.BiDiStreaming,
+    },
   },
 } as const
 
@@ -440,6 +455,18 @@ export interface GuestUIInspectionService {
     request: StreamDisplayRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<DisplayFrame>
+
+  /**
+   * StreamInput opens a persistent bidirectional stream for atomic pointer,
+   * keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+   * server-to-client cursor shape notifications on the fallback path.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamInput
+   */
+  StreamInput(
+    request: MessageStream<InputStreamEvent>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<InputStreamControl>
 }
 
 /**
@@ -518,6 +545,19 @@ export interface GuestUIInspectionServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): MessageStream<DisplayFrame>
+
+  /**
+   * StreamInput opens a persistent bidirectional stream for atomic pointer,
+   * keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+   * server-to-client cursor shape notifications on the fallback path.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamInput
+   */
+  StreamInput(
+    request: MessageStream<InputStreamEvent>,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<InputStreamControl>
 }
 
 export const GuestUIInspectionServiceServiceName =
@@ -535,6 +575,7 @@ export class GuestUIInspectionServiceClient implements GuestUIInspectionService 
     this.InjectInput = this.InjectInput.bind(this)
     this.ReleaseAllInput = this.ReleaseAllInput.bind(this)
     this.StreamDisplay = this.StreamDisplay.bind(this)
+    this.StreamInput = this.StreamInput.bind(this)
   }
   /**
    * CaptureRegion returns a raw lossless PNG of the full screen or cropped Rect.
@@ -650,5 +691,25 @@ export class GuestUIInspectionServiceClient implements GuestUIInspectionService 
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(DisplayFrame)(result)
+  }
+
+  /**
+   * StreamInput opens a persistent bidirectional stream for atomic pointer,
+   * keyboard, and encoder control events (RequestKeyframe, SetBitrate) plus
+   * server-to-client cursor shape notifications on the fallback path.
+   *
+   * @generated from rpc os.guestbridge.GuestUIInspectionService.StreamInput
+   */
+  StreamInput(
+    request: MessageStream<InputStreamEvent>,
+    abortSignal?: AbortSignal,
+  ): MessageStream<InputStreamControl> {
+    const result = this.rpc.bidirectionalStreamingRequest(
+      this.service,
+      GuestUIInspectionServiceDefinition.methods.StreamInput.name,
+      buildEncodeMessageTransform(InputStreamEvent)(request),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(InputStreamControl)(result)
   }
 }

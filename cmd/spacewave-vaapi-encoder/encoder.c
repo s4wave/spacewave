@@ -93,18 +93,12 @@ static enum AVPixelFormat fourcc_to_sw_pixfmt(uint32_t fourcc) {
     }
 }
 
-static void release_dmabuf_surface(VaapiEncoder *enc) {
+static void release_dmabuf_frames(VaapiEncoder *enc) {
     if (enc->va_frame) {
         av_frame_free(&enc->va_frame);
     }
     if (enc->drm_frame) {
         av_frame_free(&enc->drm_frame);
-    }
-    if (enc->in_va_frames_ctx) {
-        av_buffer_unref(&enc->in_va_frames_ctx);
-    }
-    if (enc->drm_frames_ctx) {
-        av_buffer_unref(&enc->drm_frames_ctx);
     }
     for (int i = 0; i < 4; i++) {
         if (enc->dmabuf_fds[i] >= 0) {
@@ -113,6 +107,16 @@ static void release_dmabuf_surface(VaapiEncoder *enc) {
         }
     }
     enc->dmabuf_num_planes = 0;
+}
+
+static void release_dmabuf_surface(VaapiEncoder *enc) {
+    release_dmabuf_frames(enc);
+    if (enc->in_va_frames_ctx) {
+        av_buffer_unref(&enc->in_va_frames_ctx);
+    }
+    if (enc->drm_frames_ctx) {
+        av_buffer_unref(&enc->drm_frames_ctx);
+    }
 }
 
 static void release_pipeline(VaapiEncoder *enc) {
@@ -374,6 +378,8 @@ int vaapi_encoder_set_dmabuf(
 
     int need_rebuild = (enc->graph == NULL) ||
                        (enc->codec_ctx == NULL) ||
+                       (enc->drm_frames_ctx == NULL) ||
+                       (enc->in_va_frames_ctx == NULL) ||
                        (enc->width != width) ||
                        (enc->height != height) ||
                        (enc->backing_w != backing_w) ||
@@ -381,20 +387,24 @@ int vaapi_encoder_set_dmabuf(
                        (enc->fourcc != fourcc) ||
                        (enc->y0_top != y0_top);
 
-    release_dmabuf_surface(enc);
+    if (need_rebuild) {
+        release_dmabuf_surface(enc);
+    } else {
+        release_dmabuf_frames(enc);
+    }
 
     // Dup every incoming DMA-BUF fd so this surface owns its lifetime cleanly.
     for (int i = 0; i < num_planes; i++) {
         enc->dmabuf_fds[i] = fcntl(fds[i], F_DUPFD_CLOEXEC, 0);
         if (enc->dmabuf_fds[i] < 0) {
-            release_dmabuf_surface(enc);
+            release_dmabuf_frames(enc);
             set_err(errbuf, errlen, "dup dmabuf fd", 0);
             return -1;
         }
     }
     enc->dmabuf_num_planes = num_planes;
 
-    // Build AVDRMFrameDescriptor describing QEMU's ScanoutDMABUF2 planes.
+    // Build AVDRMFrameDescriptor describing QEMU's ScanoutDMABUF planes.
     memset(&enc->drm_desc, 0, sizeof(enc->drm_desc));
     enc->drm_desc.nb_objects = num_planes;
     for (int i = 0; i < num_planes; i++) {
@@ -411,38 +421,41 @@ int vaapi_encoder_set_dmabuf(
         enc->drm_desc.layers[0].planes[i].pitch = strides[i];
     }
 
-    // Create a DRM hw_frames_ctx and derive a VA-API frames context from it so
-    // av_hwframe_map maps the DMA-BUF fds via VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2.
-    enc->drm_frames_ctx = av_hwframe_ctx_alloc(enc->drm_dev_ctx);
-    if (!enc->drm_frames_ctx) {
-        release_dmabuf_surface(enc);
-        set_err(errbuf, errlen, "alloc input drm hw_frames_ctx", 0);
-        return -1;
-    }
-    AVHWFramesContext *dctx = (AVHWFramesContext *)enc->drm_frames_ctx->data;
-    dctx->format = AV_PIX_FMT_DRM_PRIME;
-    dctx->sw_format = fourcc_to_sw_pixfmt(fourcc);
-    dctx->width = (int)backing_w;
-    dctx->height = (int)backing_h;
-    int ret = av_hwframe_ctx_init(enc->drm_frames_ctx);
-    if (ret < 0) {
-        release_dmabuf_surface(enc);
-        set_err(errbuf, errlen, "init input drm hw_frames_ctx", ret);
-        return -1;
-    }
+    int ret = 0;
+    if (need_rebuild) {
+        // Create a DRM hw_frames_ctx and derive a VA-API frames context from it so
+        // av_hwframe_map maps the DMA-BUF fds via VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2.
+        enc->drm_frames_ctx = av_hwframe_ctx_alloc(enc->drm_dev_ctx);
+        if (!enc->drm_frames_ctx) {
+            release_dmabuf_surface(enc);
+            set_err(errbuf, errlen, "alloc input drm hw_frames_ctx", 0);
+            return -1;
+        }
+        AVHWFramesContext *dctx = (AVHWFramesContext *)enc->drm_frames_ctx->data;
+        dctx->format = AV_PIX_FMT_DRM_PRIME;
+        dctx->sw_format = fourcc_to_sw_pixfmt(fourcc);
+        dctx->width = (int)backing_w;
+        dctx->height = (int)backing_h;
+        ret = av_hwframe_ctx_init(enc->drm_frames_ctx);
+        if (ret < 0) {
+            release_dmabuf_surface(enc);
+            set_err(errbuf, errlen, "init input drm hw_frames_ctx", ret);
+            return -1;
+        }
 
-    ret = av_hwframe_ctx_create_derived(
-        &enc->in_va_frames_ctx, AV_PIX_FMT_VAAPI, enc->va_dev_ctx, enc->drm_frames_ctx, 0);
-    if (ret < 0) {
-        release_dmabuf_surface(enc);
-        set_err(errbuf, errlen, "derive input vaapi hw_frames_ctx", ret);
-        return -1;
+        ret = av_hwframe_ctx_create_derived(
+            &enc->in_va_frames_ctx, AV_PIX_FMT_VAAPI, enc->va_dev_ctx, enc->drm_frames_ctx, 0);
+        if (ret < 0) {
+            release_dmabuf_surface(enc);
+            set_err(errbuf, errlen, "derive input vaapi hw_frames_ctx", ret);
+            return -1;
+        }
     }
 
     enc->drm_frame = av_frame_alloc();
     enc->va_frame = av_frame_alloc();
     if (!enc->drm_frame || !enc->va_frame) {
-        release_dmabuf_surface(enc);
+        release_dmabuf_frames(enc);
         set_err(errbuf, errlen, "alloc drm/va frames", 0);
         return -1;
     }
@@ -458,7 +471,7 @@ int vaapi_encoder_set_dmabuf(
     enc->va_frame->hw_frames_ctx = av_buffer_ref(enc->in_va_frames_ctx);
     ret = av_hwframe_map(enc->va_frame, enc->drm_frame, AV_HWFRAME_MAP_READ);
     if (ret < 0) {
-        release_dmabuf_surface(enc);
+        release_dmabuf_frames(enc);
         set_err(errbuf, errlen, "av_hwframe_map(DRM_PRIME->VAAPI)", ret);
         return -1;
     }
@@ -472,9 +485,9 @@ int vaapi_encoder_set_dmabuf(
     enc->fourcc = fourcc;
     enc->y0_top = y0_top;
 
-    // Always rebuild the filter graph when input hw_frames_ctx changed so
-    // buffersrc references the freshly initialized VA-API surface context.
-    (void)need_rebuild;
+    if (!need_rebuild) {
+        return 0;
+    }
     return rebuild_pipeline(enc, bitrate_kbps ? bitrate_kbps : enc->bitrate_kbps, errbuf, errlen);
 }
 
