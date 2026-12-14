@@ -1720,7 +1720,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/frametrack": {
-          "hash": "b1d7874035741ae9dae088eef5758019a5704e675788d0fd970317d984126477",
+          "hash": "33fc5a590cd1840f0f548bcdabf9105c221877883838055ee5f467ccf6f70653",
           "generatedFiles": [
             "core/frametrack/frametrack.pb.go",
             "core/frametrack/frametrack.pb.ts"
@@ -2248,7 +2248,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/track": {
-          "hash": "7b610130afee2242b9d94b22696b92dff84edabd5d096b98c47b6fb240fa0fdd",
+          "hash": "ea7b44554dc7a80834aa05786ea8e6ac620f4432f0fd61b6c8f9ac16dffe1884",
           "generatedFiles": [
             "core/track/track.pb.go",
             "core/track/track.pb.ts"
@@ -4268,7 +4268,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/guestbridge": {
-          "hash": "e1c7e2b2f5081d75c3c480508ba68b6c7baa61c667e0c2e33391efcc280b3f14",
+          "hash": "cfbddfae0429ed973f03f8460538551a5802360da67764a7ce0cbcfcf7eddb8f",
           "generatedFiles": [
             "os/guestbridge/guestbridge.pb.go",
             "os/guestbridge/guestbridge.pb.ts",

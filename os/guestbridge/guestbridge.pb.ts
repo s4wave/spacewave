@@ -921,6 +921,16 @@ export interface DisplayFrame {
    * CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
    */
   capturedAtUnixMs?: bigint
+  /**
+   * CapturedAtUs is the optional capture timestamp in Unix microseconds for
+   * per-stage latency telemetry. Zero omits telemetry.
+   */
+  capturedAtUs?: bigint
+  /**
+   * EncodedAtUs is the optional encode-completion timestamp in Unix
+   * microseconds for per-stage latency telemetry. Zero omits telemetry.
+   */
+  encodedAtUs?: bigint
 }
 
 export const DisplayFrame: MessageType<DisplayFrame> =
@@ -934,5 +944,7 @@ export const DisplayFrame: MessageType<DisplayFrame> =
       [5, 'decoder_description', 12],
       [6, 'data', 12],
       [7, 'captured_at_unix_ms', 3],
+      [8, 'captured_at_us', 3],
+      [9, 'encoded_at_us', 3],
     ],
   )

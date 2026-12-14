@@ -166,7 +166,14 @@ func (c *Client) streamIntoSource(
 		if frame.GetCapturedAtUnixMs() == 0 {
 			capturedAt = time.Now()
 		}
-		source.PushEncodedFrame(lastFmt, frame.GetData(), frame.GetKeyframe(), capturedAt)
+		source.PushEncodedFrameTimed(
+			lastFmt,
+			frame.GetData(),
+			frame.GetKeyframe(),
+			capturedAt,
+			frame.GetCapturedAtUs(),
+			frame.GetEncodedAtUs(),
+		)
 		received = true
 	}
 }

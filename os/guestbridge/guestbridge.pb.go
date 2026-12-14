@@ -1211,6 +1211,12 @@ type DisplayFrame struct {
 	Data []byte `protobuf:"bytes,6,opt,name=data,proto3" json:"data,omitempty"`
 	// CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
 	CapturedAtUnixMs int64 `protobuf:"varint,7,opt,name=captured_at_unix_ms,json=capturedAtUnixMs,proto3" json:"capturedAtUnixMs,omitempty"`
+	// CapturedAtUs is the optional capture timestamp in Unix microseconds for
+	// per-stage latency telemetry. Zero omits telemetry.
+	CapturedAtUs int64 `protobuf:"varint,8,opt,name=captured_at_us,json=capturedAtUs,proto3" json:"capturedAtUs,omitempty"`
+	// EncodedAtUs is the optional encode-completion timestamp in Unix
+	// microseconds for per-stage latency telemetry. Zero omits telemetry.
+	EncodedAtUs int64 `protobuf:"varint,9,opt,name=encoded_at_us,json=encodedAtUs,proto3" json:"encodedAtUs,omitempty"`
 }
 
 func (x *DisplayFrame) Reset() {
@@ -1264,6 +1270,20 @@ func (x *DisplayFrame) GetData() []byte {
 func (x *DisplayFrame) GetCapturedAtUnixMs() int64 {
 	if x != nil {
 		return x.CapturedAtUnixMs
+	}
+	return 0
+}
+
+func (x *DisplayFrame) GetCapturedAtUs() int64 {
+	if x != nil {
+		return x.CapturedAtUs
+	}
+	return 0
+}
+
+func (x *DisplayFrame) GetEncodedAtUs() int64 {
+	if x != nil {
+		return x.EncodedAtUs
 	}
 	return 0
 }
@@ -1766,6 +1786,8 @@ func (m *DisplayFrame) CloneVT() *DisplayFrame {
 	r.Height = m.Height
 	r.Keyframe = m.Keyframe
 	r.CapturedAtUnixMs = m.CapturedAtUnixMs
+	r.CapturedAtUs = m.CapturedAtUs
+	r.EncodedAtUs = m.EncodedAtUs
 	r.DecoderDescription = protobuf_go_lite.CloneBytes(m.DecoderDescription)
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	if len(m.unknownFields) > 0 {
@@ -2460,6 +2482,12 @@ func (this *DisplayFrame) EqualVT(that *DisplayFrame) bool {
 		return false
 	}
 	if this.CapturedAtUnixMs != that.CapturedAtUnixMs {
+		return false
+	}
+	if this.CapturedAtUs != that.CapturedAtUs {
+		return false
+	}
+	if this.EncodedAtUs != that.EncodedAtUs {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4200,6 +4228,16 @@ func (x *DisplayFrame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("capturedAtUnixMs")
 		s.WriteInt64(x.CapturedAtUnixMs)
 	}
+	if x.CapturedAtUs != 0 || s.HasField("capturedAtUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capturedAtUs")
+		s.WriteInt64(x.CapturedAtUs)
+	}
+	if x.EncodedAtUs != 0 || s.HasField("encodedAtUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("encodedAtUs")
+		s.WriteInt64(x.EncodedAtUs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4238,6 +4276,12 @@ func (x *DisplayFrame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "captured_at_unix_ms", "capturedAtUnixMs":
 			s.AddField("captured_at_unix_ms")
 			x.CapturedAtUnixMs = s.ReadInt64()
+		case "captured_at_us", "capturedAtUs":
+			s.AddField("captured_at_us")
+			x.CapturedAtUs = s.ReadInt64()
+		case "encoded_at_us", "encodedAtUs":
+			s.AddField("encoded_at_us")
+			x.EncodedAtUs = s.ReadInt64()
 		}
 	})
 }
@@ -5457,6 +5501,16 @@ func (m *DisplayFrame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.EncodedAtUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EncodedAtUs))
+		i--
+		dAtA[i] = 0x48
+	}
+	if m.CapturedAtUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CapturedAtUs))
+		i--
+		dAtA[i] = 0x40
+	}
 	if m.CapturedAtUnixMs != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CapturedAtUnixMs))
 		i--
@@ -5860,6 +5914,8 @@ func (m *DisplayFrame) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.DecoderDescription)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.CapturedAtUnixMs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CapturedAtUs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.EncodedAtUs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6593,6 +6649,14 @@ func (x *DisplayFrame) MarshalProtoText() string {
 	if x.CapturedAtUnixMs != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "captured_at_unix_ms")
 		protobuf_go_lite.TextWriteInt(&sb, x.CapturedAtUnixMs)
+	}
+	if x.CapturedAtUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "captured_at_us")
+		protobuf_go_lite.TextWriteInt(&sb, x.CapturedAtUs)
+	}
+	if x.EncodedAtUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "encoded_at_us")
+		protobuf_go_lite.TextWriteInt(&sb, x.EncodedAtUs)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -8469,6 +8533,24 @@ func (m *DisplayFrame) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CapturedAtUnixMs = 0
 			m.CapturedAtUnixMs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 8:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapturedAtUs", wireType)
+			}
+			m.CapturedAtUs = 0
+			m.CapturedAtUs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 9:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EncodedAtUs", wireType)
+			}
+			m.EncodedAtUs = 0
+			m.EncodedAtUs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

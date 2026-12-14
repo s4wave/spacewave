@@ -374,4 +374,10 @@ message DisplayFrame {
   bytes data = 6;
   // CapturedAtUnixMs is the capture timestamp in milliseconds since Unix epoch.
   int64 captured_at_unix_ms = 7;
+  // CapturedAtUs is the optional capture timestamp in Unix microseconds for
+  // per-stage latency telemetry. Zero omits telemetry.
+  int64 captured_at_us = 8;
+  // EncodedAtUs is the optional encode-completion timestamp in Unix
+  // microseconds for per-stage latency telemetry. Zero omits telemetry.
+  int64 encoded_at_us = 9;
 }
