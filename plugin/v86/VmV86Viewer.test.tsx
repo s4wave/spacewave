@@ -231,7 +231,9 @@ describe('VmV86Viewer', () => {
       />,
     )
 
-    expect(await screen.findByText('Runtime error')).toBeDefined()
+    expect(
+      await screen.findByText('The virtual machine stopped with an error.'),
+    ).toBeDefined()
     expect(screen.getByText('missing V86 BIOS image')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
 
@@ -316,7 +318,11 @@ describe('VmV86Viewer', () => {
     )
 
     fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
-    expect(await screen.findByText('Operation error')).toBeDefined()
+    expect(
+      await screen.findByText(
+        "Your change to the virtual machine didn't go through.",
+      ),
+    ).toBeDefined()
     expect(screen.getByText('state request failed')).toBeDefined()
     expect(screen.getAllByText('Stopped')).not.toHaveLength(0)
   })

@@ -168,13 +168,57 @@ describe('PairCodePage', () => {
     }
 
     render(<PairCodePage session={session as never} />)
-    fireEvent.change(screen.getByPlaceholderText('Paste offer payload here…'), {
-      target: { value: 'offer-payload' },
-    })
+    fireEvent.change(
+      screen.getByPlaceholderText('Paste the offer from the other device…'),
+      { target: { value: 'offer-payload' } },
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Accept offer' }))
 
     expect(await screen.findByText('Pairing failed')).toBeDefined()
     expect(screen.getByText('unsupported cross-NAT topology')).toBeDefined()
     expect(screen.queryByText('Waiting for other device')).toBeNull()
+  })
+
+  it('leads a refused offer in plain words before the error', async () => {
+    const session = {
+      acceptLocalPairingOffer: vi.fn(() =>
+        Promise.reject(new Error('offer signature mismatch')),
+      ),
+    }
+
+    render(<PairCodePage session={session as never} />)
+    fireEvent.change(screen.getByLabelText('Offer from the other device'), {
+      target: { value: 'offer-payload' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept offer' }))
+
+    const notice = await screen.findByRole('alert')
+    expect(notice.getAttribute('data-tone')).toBe('alert')
+    expect(
+      screen.getByText("Couldn't accept the offer from the other device."),
+    ).toBeDefined()
+    expect(screen.getByText('offer signature mismatch')).toBeDefined()
+    expect(screen.queryByText('Failed to accept offer')).toBeNull()
+  })
+
+  it('draws a rejected code as an alert notice', async () => {
+    mockUseParams.mockReturnValue({ code: '' })
+    const session = {
+      completePairing: vi.fn(() =>
+        Promise.reject(new Error('Failed to fetch')),
+      ),
+    }
+
+    render(<PairCodePage session={session as never} />)
+    fireEvent.change(screen.getByPlaceholderText('XXXX XXXX'), {
+      target: { value: 'AAAA AAAA' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    const notice = await screen.findByRole('alert')
+    expect(notice.getAttribute('data-testid')).toBe('pair-error')
+    expect(notice.textContent).toBe(
+      'Could not reach the pairing service. Check your connection and try again.',
+    )
   })
 })

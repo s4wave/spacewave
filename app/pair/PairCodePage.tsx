@@ -9,6 +9,7 @@ import {
   LuX,
 } from 'react-icons/lu'
 
+import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { useNavigate, useParams } from '@s4wave/web/router/router-context.js'
@@ -17,6 +18,12 @@ import type { RegisterCleanup } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { useResourceValue } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { preparePairingSession } from './prepare-session.js'
 import { resolvedPairingPeer } from './pairing-peer.js'
+import {
+  PAIR_ACCEPT_FAILED,
+  PAIR_CONNECTION_LOST,
+  pairFailure,
+  type PairFailure,
+} from './pair-copy.js'
 import { PairingVerificationStep } from '@s4wave/app/session/setup/PairingVerificationStep.js'
 import { LinkDeviceDoneStep } from '@s4wave/app/session/setup/LinkDeviceDoneStep.js'
 import type { SessionListEntry } from '@s4wave/core/session/session.pb.js'
@@ -71,6 +78,24 @@ function normalizePairCode(value: string): string {
     .replace(/[^A-Za-z0-9]/g, '')
     .toUpperCase()
     .slice(0, 8)
+}
+
+// PairErrorNotice states a pairing failure as an alert ViewerNotice that
+// wraps inside the narrow pairing card.
+function PairErrorNotice({ failure }: { failure: PairFailure }) {
+  return (
+    <div className="overflow-hidden rounded-md">
+      <ViewerNotice testId="pair-error" role="alert" tone="alert">
+        <span className="font-medium">{failure.lead}</span>
+        {failure.detail ? (
+          <>
+            {' '}
+            <span className="text-foreground-alt">{failure.detail}</span>
+          </>
+        ) : null}
+      </ViewerNotice>
+    </div>
+  )
 }
 
 interface PairBackButtonProps {
@@ -175,7 +200,7 @@ function PairCodeEnterStep({
         />
       </div>
 
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
+      {error && <PairErrorNotice failure={{ lead: error }} />}
 
       <div className="flex gap-2">
         <PairBackButton onClick={onBack} />
@@ -303,8 +328,8 @@ export function PairCodePage(props: PairCodePageProps) {
   )
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 items-center justify-center p-4">
-      <div className="border-foreground/20 bg-background-get-started w-full max-w-sm rounded-lg border p-6 shadow-lg backdrop-blur-sm">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 items-center justify-center p-4">
+      <div className="border-foreground/20 bg-background-get-started w-full max-w-sm min-w-0 rounded-lg border p-4 shadow-lg backdrop-blur-sm sm:p-6">
         <div className="p-0">
           {step === 'enter' && (
             <PairCodeEnterStep
@@ -400,9 +425,8 @@ function PairDirectStep({
   const [offerInput, setOfferInput] = useState(initialOfferPayload ?? '')
   const [answerPayload, setAnswerPayload] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<PairFailure | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [copied, setCopied] = useState(false)
   const sessionRef = useRef<Session | null>(session)
 
   useEffect(() => {
@@ -442,7 +466,7 @@ function PairDirectStep({
         )
         setAnswerPayload(resp.answerPayload ?? null)
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to accept offer')
+        setError(pairFailure(PAIR_ACCEPT_FAILED, err))
       } finally {
         setLoading(false)
       }
@@ -473,13 +497,6 @@ function PairDirectStep({
     [handleAcceptOffer],
   )
 
-  const handleCopy = useCallback(() => {
-    if (!answerPayload) return
-    void navigator.clipboard.writeText(answerPayload)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }, [answerPayload])
-
   // Watch pairing status for peer connection after the answer is shared.
   useEffect(() => {
     const sess = sessionRef.current
@@ -495,7 +512,7 @@ function PairDirectStep({
       }
     })().catch((err) => {
       if (controller.signal.aborted) return
-      setError(err instanceof Error ? err.message : 'Direct connection failed')
+      setError(pairFailure(PAIR_CONNECTION_LOST, err))
     })
     return () => controller.abort()
   }, [answerPayload, onRemotePeerResolved])
@@ -514,7 +531,7 @@ function PairDirectStep({
           <LuWifi className="text-brand size-5" />
         </div>
         <h2 className="text-foreground text-sm font-medium">
-          {answerPayload ? 'Share this response' : 'Direct pairing'}
+          {answerPayload ? 'Share this response' : 'Pair directly'}
         </h2>
         <p className="text-foreground-alt mt-1 text-xs leading-relaxed">
           {answerPayload
@@ -526,10 +543,10 @@ function PairDirectStep({
       {!answerPayload && (
         <>
           <textarea
-            aria-label="Offer payload"
+            aria-label="Offer from the other device"
             value={offerInput}
             onChange={(e) => setOfferInput(e.target.value)}
-            placeholder="Paste offer payload here…"
+            placeholder="Paste the offer from the other device…"
             rows={3}
             className={cn(
               'border-foreground/20 bg-foreground/5 text-foreground w-full resize-none rounded-md border px-2 py-1.5 font-mono text-xs',
@@ -552,47 +569,9 @@ function PairDirectStep({
         </>
       )}
 
-      {answerPayload && (
-        <div className="space-y-2">
-          <div className="flex w-full items-center gap-2">
-            <input
-              readOnly
-              aria-label="Answer payload"
-              value={answerPayload}
-              className={cn(
-                'border-foreground/20 bg-foreground/5 text-foreground flex-1 rounded-md border px-2 py-1.5 font-mono text-xs',
-                'select-all focus:outline-none',
-              )}
-              onClick={(e) => (e.target as HTMLInputElement).select()}
-            />
-            <button
-              type="button"
-              aria-label="Copy to clipboard"
-              onClick={handleCopy}
-              className={cn(
-                'rounded-md border px-2 py-1.5 transition-all duration-300',
-                'border-foreground/20 hover:border-foreground/40',
-              )}
-              title="Copy to clipboard"
-            >
-              <LuCopy
-                className={cn(
-                  'size-4',
-                  copied ? 'text-brand' : 'text-foreground-alt',
-                )}
-              />
-            </button>
-          </div>
-          <div className="flex items-center justify-center gap-2">
-            <span className="bg-brand inline-block size-2 animate-pulse rounded-full" />
-            <span className="text-foreground-alt text-xs">
-              Waiting for connection…
-            </span>
-          </div>
-        </div>
-      )}
+      {answerPayload && <PairDirectAnswer answerPayload={answerPayload} />}
 
-      {error && <p className="text-destructive text-center text-xs">{error}</p>}
+      {error && <PairErrorNotice failure={error} />}
 
       <div className="flex gap-2">
         <PairBackButton onClick={onBack} />
@@ -618,6 +597,64 @@ function PairDirectStep({
             )}
           </button>
         )}
+      </div>
+    </div>
+  )
+}
+
+// PairDirectAnswerProps configures the response shown to the offerer.
+interface PairDirectAnswerProps {
+  answerPayload: string
+}
+
+// PairDirectAnswer shows the response for the other device with a copy press,
+// the field shrinking in a narrow card so the press stays inside it.
+function PairDirectAnswer({ answerPayload }: PairDirectAnswerProps) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopy = useCallback(() => {
+    void navigator.clipboard.writeText(answerPayload)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }, [answerPayload])
+
+  const copyLabel = copied ? 'Copied' : 'Copy response'
+  return (
+    <div className="space-y-2">
+      <div className="flex w-full items-center gap-2">
+        <input
+          readOnly
+          aria-label="Your response"
+          value={answerPayload}
+          className={cn(
+            'border-foreground/20 bg-foreground/5 text-foreground min-w-0 flex-1 rounded-md border px-2 py-1.5 font-mono text-xs',
+            'select-all focus:outline-none',
+          )}
+          onClick={(e) => (e.target as HTMLInputElement).select()}
+        />
+        <button
+          type="button"
+          aria-label={copyLabel}
+          onClick={handleCopy}
+          className={cn(
+            'shrink-0 rounded-md border px-2 py-1.5 transition-all duration-300',
+            'border-foreground/20 hover:border-foreground/40',
+          )}
+          title={copyLabel}
+        >
+          <LuCopy
+            className={cn(
+              'size-4',
+              copied ? 'text-brand' : 'text-foreground-alt',
+            )}
+          />
+        </button>
+      </div>
+      <div className="flex items-center justify-center gap-2">
+        <span className="bg-brand inline-block size-2 animate-pulse rounded-full" />
+        <span className="text-foreground-alt text-xs">
+          Waiting for connection…
+        </span>
       </div>
     </div>
   )
@@ -660,17 +697,17 @@ function PairDirectQRScanner({
   }, [onScanned])
 
   return (
-    <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm">
+    <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
       <div className="border-foreground/20 bg-background w-full max-w-sm rounded-lg border p-4 shadow-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-foreground text-sm font-medium">
-            Scan direct pairing QR
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="text-foreground min-w-0 text-sm font-medium">
+            Scan the other device's QR code
           </h3>
           <button
             type="button"
             aria-label="Close scanner"
             onClick={onClose}
-            className="text-foreground-alt hover:text-foreground"
+            className="text-foreground-alt hover:text-foreground shrink-0"
           >
             <LuX className="size-4" />
           </button>

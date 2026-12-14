@@ -91,14 +91,9 @@ export function VmMachineCard({
             </div>
           </div>
 
-          {failed && (
-            <VmErrorBanner
-              title="Runtime error"
-              message={errorMessage || 'The VM stopped with an error.'}
-            />
-          )}
+          {failed && <VmErrorBanner kind="runtime" message={errorMessage} />}
           {operationError && (
-            <VmErrorBanner title="Operation error" message={operationError} />
+            <VmErrorBanner kind="request" message={operationError} />
           )}
 
           {/* Configuration */}

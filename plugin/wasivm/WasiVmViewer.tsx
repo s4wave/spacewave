@@ -476,9 +476,7 @@ export default function WasiVmViewer({
         />
       </VmHeader>
       {operationError && active && (
-        <div className="shrink-0 p-3">
-          <VmErrorBanner title="Operation error" message={operationError} />
-        </div>
+        <VmErrorBanner kind="request" message={operationError} />
       )}
       {running ? (
         <WasiVmRunningBody

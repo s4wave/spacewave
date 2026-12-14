@@ -19,15 +19,21 @@ export interface VmHeaderProps {
 // VmHeader is the 28px toolbar above a VM: its state and activity, then its
 // controls. The tab displays the VM name, so the strip does not. The strip is a
 // container, so controls can collapse their labels in a narrow panel, and it
-// positions the activity's progress line along its bottom edge.
+// positions the activity's progress line along its bottom edge. When even the
+// collapsed controls do not fit, they wrap to a second row at the right edge
+// rather than pushing past the pane.
 export function VmHeader({ state, activity, children }: VmHeaderProps) {
   return (
-    <div className="border-foreground/8 @container relative flex h-7 shrink-0 items-center gap-1.5 border-b px-2">
+    <div className="border-foreground/8 @container relative flex min-h-7 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b px-2 py-0.5">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 select-none">
         <VmStateBadge state={state} />
         {activity}
       </div>
-      {children}
+      {children ? (
+        <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5">
+          {children}
+        </div>
+      ) : null}
     </div>
   )
 }

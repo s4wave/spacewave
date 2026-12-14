@@ -415,7 +415,7 @@ func waitForV86ObjectRoute(t testing.TB, page playwright.Page) string {
 	// viewer card can show while the plugin backend registers its viewer.
 	if _, err := page.WaitForFunction(`() => {
 		const body = document.body?.innerText || ''
-		if (/Runtime error/.test(body)) {
+		if (/stopped with an error/.test(body)) {
 			throw new Error(body.slice(0, 2000))
 		}
 		return /\bV86\b/.test(body) && /Start/.test(body)
@@ -459,7 +459,7 @@ func waitForV86SerialOutput(t testing.TB, page playwright.Page) string {
 		const text = globalThis.__v86SmokeSerial?.text || ''
 		if (text.length > 0) return text
 		const body = document.body?.innerText || ''
-		if (/Runtime error/.test(body)) throw new Error(body.slice(0, 2000))
+		if (/stopped with an error/.test(body)) throw new Error(body.slice(0, 2000))
 		return ''
 	}`, nil, playwright.PageWaitForFunctionOptions{
 		Timeout: playwright.Float(v86SmokeStageTimeoutMS),
@@ -479,7 +479,7 @@ func waitForV86SerialOutput(t testing.TB, page playwright.Page) string {
 			return text
 		}
 		const body = document.body?.innerText || ''
-		if (/Runtime error/.test(body)) throw new Error(body.slice(0, 2000))
+		if (/stopped with an error/.test(body)) throw new Error(body.slice(0, 2000))
 		return ''
 	}`, nil, playwright.PageWaitForFunctionOptions{
 		Timeout: playwright.Float(v86SmokeStageTimeoutMS),

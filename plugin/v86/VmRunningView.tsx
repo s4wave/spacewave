@@ -51,9 +51,7 @@ export function VmRunningView({
         />
       </VmHeader>
       {operationError && (
-        <div className="shrink-0 p-3">
-          <VmErrorBanner title="Operation error" message={operationError} />
-        </div>
+        <VmErrorBanner kind="request" message={operationError} />
       )}
       <div ref={panelRef} className="flex min-h-0 flex-1 flex-col bg-black">
         <VmScreen objectKey={objectKey} hidden={view !== 'screen'} />
