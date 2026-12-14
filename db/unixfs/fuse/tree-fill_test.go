@@ -300,7 +300,7 @@ func fillGoroutines() int {
 
 	// Count the stacks in the fill.
 	var n int
-	for _, g := range strings.Split(stacks, "\n\n") {
+	for g := range strings.SplitSeq(stacks, "\n\n") {
 		if strings.Contains(g, "unixfs/fuse.runTreeFill") || strings.Contains(g, "unixfs/fuse.holdTreeFill") {
 			n++
 		}
