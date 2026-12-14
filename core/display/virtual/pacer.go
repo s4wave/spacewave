@@ -2,13 +2,14 @@ package virtual
 
 import (
 	"sync"
+	"time"
 
 	"github.com/s4wave/spacewave/core/frametrack"
 )
 
 const (
-	// defaultTargetBitrateKbps is the baseline H.264 bitrate for crisp desktop text.
-	defaultTargetBitrateKbps uint32 = 8000
+	// defaultTargetBitrateKbps is the baseline H.264 bitrate for crisp 1440p desktop text.
+	defaultTargetBitrateKbps uint32 = 12000
 	// minTargetBitrateKbps is the floor bitrate under severe viewer backpressure.
 	minTargetBitrateKbps uint32 = 1200
 	// maxTargetBitrateKbps caps adaptive H.264 bitrate on high-DPI displays.
@@ -22,6 +23,9 @@ const (
 	// maxInFlightFrames caps unacknowledged frames before closed-loop pacing
 	// seals the group and asks the encoder to recover with a fresh IDR.
 	maxInFlightFrames uint64 = 2
+	// ackLivenessWindow expires closed-loop pacing when no viewer ACK has
+	// arrived recently (for example after a viewer disconnects).
+	ackLivenessWindow = 2 * time.Second
 )
 
 // FramePacer implements closed-loop frame-ACK pacing inspired by low-latency
@@ -49,6 +53,8 @@ type FramePacer struct {
 	totalAcks uint64
 	// droppedAcks counts ACKs marked dropped by the viewer.
 	droppedAcks uint64
+	// lastAckAt records when the most recent FrameAck arrived.
+	lastAckAt time.Time
 	// onTargetChange optionally notifies the active encoder when adaptive
 	// bitrate or FPS targets change.
 	onTargetChange func(bitrateKbps, fps uint32)
@@ -96,12 +102,15 @@ func (p *FramePacer) ResetInFlight() {
 	p.mtx.Unlock()
 }
 
-// ShouldPaceBack reports whether an ACK-capable viewer has reached the
-// in-flight frame credit limit. View-only tracks with zero ACKs never stall.
+// ShouldPaceBack reports whether an actively acknowledging viewer has reached
+// the in-flight frame credit limit. Detached or view-only tracks never stall.
 func (p *FramePacer) ShouldPaceBack() bool {
 	p.mtx.Lock()
 	defer p.mtx.Unlock()
-	return p.totalAcks > 0 && p.lastSentSeq > p.lastAckedSeq && (p.lastSentSeq-p.lastAckedSeq) >= maxInFlightFrames
+	if p.totalAcks == 0 || p.lastAckAt.IsZero() || time.Since(p.lastAckAt) > ackLivenessWindow {
+		return false
+	}
+	return p.lastSentSeq > p.lastAckedSeq && (p.lastSentSeq-p.lastAckedSeq) >= maxInFlightFrames
 }
 
 // RecordAck incorporates one viewer FrameAck and adjusts target bitrate and FPS
@@ -113,9 +122,13 @@ func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
 	}
 	p.mtx.Lock()
 	if seq := ack.GetFrameSequence(); seq > p.lastAckedSeq {
+		if seq > p.lastSentSeq {
+			seq = p.lastSentSeq
+		}
 		p.lastAckedSeq = seq
 	}
 	p.totalAcks++
+	p.lastAckAt = time.Now()
 	p.lastViewerWaitUs = ack.GetViewerWaitUs()
 	if ack.GetDropped() {
 		p.droppedAcks++

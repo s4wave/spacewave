@@ -305,7 +305,7 @@ func (s *VirtualDisplaySource) ReadFrame(ctx context.Context) (*frametrack.Pictu
 			qf := s.latest
 			s.latest = nil
 			s.mtx.Unlock()
-			s.pacer.NextFrameSequence()
+			qf.frame.FrameIndex = s.pacer.NextFrameSequence()
 			return qf.format, qf.frame, nil
 		}
 		if s.closed {

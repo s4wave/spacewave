@@ -1,5 +1,5 @@
 /** LatencySummary summarizes percentiles (in milliseconds) over recorded samples. */
-export interface LatencySummary {
+interface LatencySummary {
   count: number
   p50: number
   p95: number
@@ -24,7 +24,7 @@ export interface FrameLatencySnapshot {
 }
 
 /** FrameLatencyDebugHandle is exposed on globalThis for scripted latency probes. */
-export interface FrameLatencyDebugHandle {
+interface FrameLatencyDebugHandle {
   snapshot: () => FrameLatencySnapshot
   reset: () => void
 }

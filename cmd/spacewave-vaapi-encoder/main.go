@@ -109,6 +109,7 @@ func serveLoop(enc *C.VaapiEncoder) error {
 		oobBuf  [128]byte
 		errBuf  [256]C.char
 		conv    vaapiwire.AnnexBConverter
+		fw      vaapiwire.FrameWriter
 		curW    uint32
 		curH    uint32
 		curRate uint32 = 12000
@@ -202,14 +203,14 @@ func serveLoop(enc *C.VaapiEncoder) error {
 			}
 			encodedUs := time.Now().UnixMicro()
 			rawBytes := unsafe.Slice((*byte)(unsafe.Pointer(outPtr)), int(outLen))
-			payload, avcC, keyframe := conv.Convert(rawBytes)
+			payload, avcC, keyframe := conv.ConvertReuse(rawBytes)
 			if len(payload) == 0 {
 				continue
 			}
 			if isKey != 0 {
 				keyframe = true
 			}
-			err = vaapiwire.WriteEncodedFrame(os.Stdout, &vaapiwire.EncodedFrame{
+			err = fw.WriteEncodedFrame(os.Stdout, &vaapiwire.EncodedFrame{
 				Keyframe:     keyframe,
 				Width:        curW,
 				Height:       curH,

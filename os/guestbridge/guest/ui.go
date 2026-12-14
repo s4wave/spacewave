@@ -528,7 +528,22 @@ func (s *Server) StreamInput(stream guestbridge.SRPCGuestUIInspectionService_Str
 		}
 	}()
 
-	// Receive and dispatch atomic input and encoder control frames until EOF.
+	// Receive and dispatch atomic input and encoder control frames until EOF,
+	// caching the active session sink and reusing input containers per stream.
+	var (
+		cachedSID     string
+		cachedSink    *display_virtual.VirtualInputSink
+		cachedButtons uint32
+		reusedInput   frametrack.Input
+		reusedPtr     frametrack.Input_Pointer
+		reusedPtrVal  frametrack.PointerInput
+		reusedKey     frametrack.Input_Key
+		reusedKeyVal  frametrack.KeyInput
+	)
+	reusedPtr.Pointer = &reusedPtrVal
+	reusedKey.Key = &reusedKeyVal
+
+	// Read frames until stream EOF or cancellation, reusing the cached session sink.
 	for {
 		ev, err := stream.Recv()
 		if err != nil {
@@ -538,18 +553,43 @@ func (s *Server) StreamInput(stream guestbridge.SRPCGuestUIInspectionService_Str
 			return err
 		}
 		sid := ev.GetSessionId()
-		if strings.TrimSpace(sid) == "" {
+		if sid == "" {
 			sid = "default"
+		} else if sid != cachedSID {
+			sid = strings.TrimSpace(sid)
+			if sid == "" {
+				sid = "default"
+			}
 		}
-		seenSessions[sid] = struct{}{}
-		if err := s.applyStreamInputEvent(ctx, sid, ev); err != nil {
+		if sid != cachedSID || cachedSink == nil {
+			seenSessions[sid] = struct{}{}
+			cachedSID = sid
+			cachedSink = s.ui.getOrCreateSink(sid)
+			cachedButtons = s.ui.currentButtonMask(sid)
+		}
+		if err := s.applyStreamInputEvent(
+			ctx, sid, cachedSink, &cachedButtons, &reusedInput, &reusedPtr, &reusedKey, ev,
+		); err != nil {
 			return err
+		}
+		if ev.GetReleaseAll() {
+			cachedSink = nil
+			cachedButtons = 0
 		}
 	}
 }
 
 // applyStreamInputEvent applies one decoded InputStreamEvent to the guest UI backend.
-func (s *Server) applyStreamInputEvent(ctx context.Context, sid string, ev *guestbridge.InputStreamEvent) error {
+func (s *Server) applyStreamInputEvent(
+	ctx context.Context,
+	sid string,
+	sink *display_virtual.VirtualInputSink,
+	buttons *uint32,
+	reusedInput *frametrack.Input,
+	reusedPtr *frametrack.Input_Pointer,
+	reusedKey *frametrack.Input_Key,
+	ev *guestbridge.InputStreamEvent,
+) error {
 	// Handle encoder control and session release frames before input events.
 	switch p := ev.GetPayload().(type) {
 	case *guestbridge.InputStreamEvent_ReleaseAll:
@@ -570,23 +610,16 @@ func (s *Server) applyStreamInputEvent(ctx context.Context, sid string, ev *gues
 		return nil
 	}
 
-	// Translate pointer and key payloads into one validated frametrack.Input.
-	sink := s.ui.getOrCreateSink(sid)
-	var event *frametrack.Input
+	// Populate the reusable frametrack.Input container with zero per-event heap alloc.
 	switch p := ev.GetPayload().(type) {
 	case *guestbridge.InputStreamEvent_PointerMove:
 		if p.PointerMove == nil {
 			return nil
 		}
-		event = &frametrack.Input{
-			Event: &frametrack.Input_Pointer{
-				Pointer: &frametrack.PointerInput{
-					X:       p.PointerMove.GetX(),
-					Y:       p.PointerMove.GetY(),
-					Buttons: s.ui.currentButtonMask(sid),
-				},
-			},
-		}
+		reusedPtr.Pointer.X = p.PointerMove.GetX()
+		reusedPtr.Pointer.Y = p.PointerMove.GetY()
+		reusedPtr.Pointer.Buttons = *buttons
+		reusedInput.Event = reusedPtr
 	case *guestbridge.InputStreamEvent_PointerButton:
 		if p.PointerButton == nil {
 			return nil
@@ -595,38 +628,28 @@ func (s *Server) applyStreamInputEvent(ctx context.Context, sid string, ev *gues
 		if !ok {
 			return errors.Errorf("guestbridge: unsupported pointer button code 0x%x", p.PointerButton.GetButton())
 		}
-		buttons := s.ui.updateButtonMask(sid, bit, p.PointerButton.GetPressed())
-		event = &frametrack.Input{
-			Event: &frametrack.Input_Pointer{
-				Pointer: &frametrack.PointerInput{
-					X:       p.PointerButton.GetX(),
-					Y:       p.PointerButton.GetY(),
-					Buttons: buttons,
-				},
-			},
-		}
+		*buttons = s.ui.updateButtonMask(sid, bit, p.PointerButton.GetPressed())
+		reusedPtr.Pointer.X = p.PointerButton.GetX()
+		reusedPtr.Pointer.Y = p.PointerButton.GetY()
+		reusedPtr.Pointer.Buttons = *buttons
+		reusedInput.Event = reusedPtr
 	case *guestbridge.InputStreamEvent_Key:
 		if p.Key == nil || strings.TrimSpace(p.Key.GetKeyCode()) == "" {
 			return nil
 		}
-		event = &frametrack.Input{
-			Event: &frametrack.Input_Key{
-				Key: &frametrack.KeyInput{
-					Code:    p.Key.GetKeyCode(),
-					Key:     p.Key.GetKey(),
-					Pressed: p.Key.GetPressed(),
-				},
-			},
-		}
+		reusedKey.Key.Code = p.Key.GetKeyCode()
+		reusedKey.Key.Key = p.Key.GetKey()
+		reusedKey.Key.Pressed = p.Key.GetPressed()
+		reusedInput.Event = reusedKey
 	default:
 		return nil
 	}
 
-	// Validate and dispatch the event through the refcounted VirtualInputSink.
-	if err := event.Validate(); err != nil {
+	// Validate and dispatch the event through the cached VirtualInputSink.
+	if err := reusedInput.Validate(); err != nil {
 		return err
 	}
-	return sink.Send(ctx, event)
+	return sink.Send(ctx, reusedInput)
 }
 
 // PruneAccessibilityTree copies root up to maxNodes total nodes and maxDepth

@@ -3,6 +3,8 @@
 package sandbox_kvmqemu
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -39,9 +41,10 @@ const (
 	// defaultDBusDisplayWidth / Height match virtio-gpu-gl-pci xres/yres.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
-	// minEncodeInterval caps DMA-BUF encode rate to 125 Hz safety ceiling so
-	// 60 Hz KWin DRM pageflips encode immediately with 0 ms artificial wait.
-	minEncodeInterval = 8 * time.Millisecond
+	// minEncodeInterval suppresses back-to-back ScanoutDMABUF + UpdateDMABUF
+	// double-encodes for one 60 Hz DRM pageflip (16.67 ms) while letting every
+	// genuine 60 Hz frame fire with 0 ms wait.
+	minEncodeInterval = 14 * time.Millisecond
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
@@ -115,6 +118,8 @@ type dbusDisplayBridge struct {
 	pendingIDR atomic.Bool
 	// targetKbps stores the latest FramePacer target bitrate in kbps.
 	targetKbps atomic.Uint32
+	// targetFPS stores the latest FramePacer target frame rate in Hz.
+	targetFPS atomic.Uint32
 	// lastUpdateUs records the latest UpdateDMABUF monotonic/wall timestamp.
 	lastUpdateUs atomic.Int64
 	// closeOnce ensures Close is idempotent.
@@ -164,6 +169,7 @@ func openDBusDisplayAttachment(
 		dirtyCh:    make(chan struct{}, 1),
 	}
 	bridge.targetKbps.Store(12000)
+	bridge.targetFPS.Store(display_virtual.DefaultRefreshHz)
 	bridge.pendingIDR.Store(true)
 
 	// Wire VirtualDisplaySession with direct D-Bus input, keyframe, and bitrate callbacks.
@@ -181,11 +187,14 @@ func openDBusDisplayAttachment(
 	)
 	bridge.session = session
 	bridge.source = session.Source()
-	bridge.source.Pacer().SetTargetCallback(func(bitrateKbps, _ uint32) {
+	bridge.source.Pacer().SetTargetCallback(func(bitrateKbps, fps uint32) {
 		if bitrateKbps < 1000 {
 			bitrateKbps = 1000
 		}
 		bridge.targetKbps.Store(bitrateKbps)
+		if fps >= 15 {
+			bridge.targetFPS.Store(fps)
+		}
 	})
 
 	// Register our p2p D-Bus listener with QEMU Console_0 before starting loops.
@@ -401,10 +410,21 @@ func (b *dbusDisplayBridge) signalDirty() {
 }
 
 // encodeLoop reacts immediately to DMA-BUF damage or keyframe requests while
-// pacing continuous motion to 60 Hz so the VA-API VCN engine never backs up.
+// honoring FramePacer's targetFPS and suppressing Scanout+Update double-encodes.
 func (b *dbusDisplayBridge) encodeLoop() {
+	// Initialize pacing state and a reusable timer to avoid per-frame allocations.
 	defer b.wg.Done()
 	var lastEncode time.Time
+	paceTimer := time.NewTimer(time.Hour) //gostyle:timer pacing
+	if !paceTimer.Stop() {
+		select {
+		case <-paceTimer.C:
+		default:
+		}
+	}
+	defer paceTimer.Stop()
+
+	// Wait for scanout damage or keyframe triggers and encode each update.
 	for {
 		select {
 		case <-b.ctx.Done():
@@ -415,16 +435,21 @@ func (b *dbusDisplayBridge) encodeLoop() {
 			continue
 		}
 
-		// Pace sustained 60 Hz updates while letting idle->active fire in 0 ms.
+		// Compute the pacing floor from FramePacer targetFPS (14 ms at 60 Hz,
+		// longer when congested) so 60 Hz flips fire in 0 ms without double-encoding.
+		interval := minEncodeInterval
+		if fps := b.targetFPS.Load(); fps > 0 && fps < display_virtual.DefaultRefreshHz {
+			if target := time.Second/time.Duration(fps) - 2*time.Millisecond; target > interval {
+				interval = target
+			}
+		}
 		if !lastEncode.IsZero() {
-			if wait := minEncodeInterval - time.Since(lastEncode); wait > 0 && !b.pendingIDR.Load() {
-				//gostyle:timer pacing
-				timer := time.NewTimer(wait)
+			if wait := interval - time.Since(lastEncode); wait > 0 && !b.pendingIDR.Load() {
+				paceTimer.Reset(wait)
 				select {
 				case <-b.ctx.Done():
-					timer.Stop()
 					return
-				case <-timer.C:
+				case <-paceTimer.C:
 				}
 			}
 		}
@@ -454,13 +479,16 @@ func (b *dbusDisplayBridge) encodeLoop() {
 // and hands ownership straight to VirtualDisplaySource with zero extra copies.
 func (b *dbusDisplayBridge) readFramesLoop() {
 	defer b.wg.Done()
+	reader := bufio.NewReaderSize(b.encStdout, 256*1024)
 	var cachedFormat *frametrack.PictureFormat
 	for {
-		frame, err := vaapiwire.ReadEncodedFrame(b.encStdout)
+		frame, err := vaapiwire.ReadEncodedFrame(reader)
 		if err != nil {
 			return
 		}
-		if len(frame.AVCCDesc) > 0 || cachedFormat == nil ||
+		avccChanged := len(frame.AVCCDesc) > 0 &&
+			(cachedFormat == nil || !bytes.Equal(cachedFormat.GetDecoderDescription(), frame.AVCCDesc))
+		if cachedFormat == nil || avccChanged ||
 			cachedFormat.GetWidth() != frame.Width || cachedFormat.GetHeight() != frame.Height {
 			desc := frame.AVCCDesc
 			if len(desc) == 0 && cachedFormat != nil {
@@ -489,7 +517,7 @@ func (b *dbusDisplayBridge) readFramesLoop() {
 }
 
 // installDMABUF forwards QEMU's DMA-BUF fds to spacewave-vaapi-encoder over
-// SCM_RIGHTS and triggers an immediate IDR encode.
+// SCM_RIGHTS and triggers an immediate IDR encode on initial scanout or resize.
 func (b *dbusDisplayBridge) installDMABUF(msg vaapiwire.SetDMABUFMsg, fds []int) error {
 	// Send SetDMABUF metadata and DMA-BUF file descriptors atomically.
 	raw := msg.Marshal()
@@ -501,12 +529,12 @@ func (b *dbusDisplayBridge) installDMABUF(msg vaapiwire.SetDMABUFMsg, fds []int)
 		return err
 	}
 
-	// Mark the scanout active and request an IDR only on the initial scanout
-	// or a geometry change (not on routine DRM double/triple-buffered pageflips).
-	firstOrResized := !b.hasDMABUF.Swap(true) ||
-		b.lastWidth.Swap(msg.Width) != msg.Width ||
-		b.lastHeight.Swap(msg.Height) != msg.Height
-	if firstOrResized {
+	// Evaluate all three atomic swaps eagerly so initial setup updates width and
+	// height on frame 1 instead of triggering 3 back-to-back startup IDRs.
+	hadDMABUF := b.hasDMABUF.Swap(true)
+	prevW := b.lastWidth.Swap(msg.Width)
+	prevH := b.lastHeight.Swap(msg.Height)
+	if !hadDMABUF || prevW != msg.Width || prevH != msg.Height {
 		b.pendingIDR.Store(true)
 	}
 	b.lastUpdateUs.Store(time.Now().UnixMicro())
