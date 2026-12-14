@@ -13,6 +13,43 @@ import (
 // ErrMessageTooLarge reports a frame rejected before allocating its payload.
 var ErrMessageTooLarge = errors.New("packet message too large")
 
+// maxPooledPacketBytes caps pooled send/recv scratch buffers so one-off giant
+// payloads are not retained indefinitely in packetBufPool.
+const maxPooledPacketBytes = 512 << 10
+
+// packetBufPool reuses packet serialization and read scratch buffers across
+// SendMsgs and RecvMsg calls so high-rate streams avoid per-frame allocations.
+var packetBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 64<<10)
+		return &b
+	},
+}
+
+// getPacketBuf borrows a byte slice of length n from packetBufPool.
+func getPacketBuf(n int) (*[]byte, []byte) {
+	// Reuse a pooled buffer or grow capacity to fit n bytes.
+	bp, _ := packetBufPool.Get().(*[]byte)
+	if bp == nil {
+		b := make([]byte, n)
+		return &b, b
+	}
+	if cap(*bp) < n {
+		*bp = make([]byte, n)
+	}
+	buf := (*bp)[:n]
+	return bp, buf
+}
+
+// putPacketBuf returns bp to packetBufPool when within maxPooledPacketBytes.
+func putPacketBuf(bp *[]byte) {
+	if bp == nil || cap(*bp) > maxPooledPacketBytes {
+		return
+	}
+	*bp = (*bp)[:0]
+	packetBufPool.Put(bp)
+}
+
 // Session wraps a stream in a session.
 type Session struct {
 	io.ReadWriteCloser
@@ -40,19 +77,25 @@ func (s *Session) SendMsg(msg protobuf_go_lite.Message) error {
 // SendMsgs sends messages in order with one write, so a stream whose writes
 // each wait for its transport pays that wait once per batch.
 func (s *Session) SendMsgs(msgs ...protobuf_go_lite.Message) error {
-	// Measure and bound each serialized message.
-	sizes := make([]int, len(msgs))
+	// Measure and bound each serialized message using stack storage for small batches.
+	var stackSizes [4]int
+	sizes := stackSizes[:0]
+	if len(msgs) > len(stackSizes) {
+		sizes = make([]int, 0, len(msgs))
+	}
 	total := 0
-	for i, msg := range msgs {
-		sizes[i] = msg.SizeVT()
-		if sizes[i] > math.MaxInt32 {
+	for _, msg := range msgs {
+		sz := msg.SizeVT()
+		if sz > math.MaxInt32 {
 			return errors.New("message too large: exceeds maximum uint32 value")
 		}
-		total += sizes[i] + 4
+		sizes = append(sizes, sz)
+		total += sz + 4
 	}
 
-	// Allocate the length-prefixed packets and marshal each payload.
-	pktBuf := make([]byte, total)
+	// Borrow a pooled packet buffer and marshal each length-prefixed payload.
+	bp, pktBuf := getPacketBuf(total)
+	defer putPacketBuf(bp)
 	off := 0
 	for i, msg := range msgs {
 		size := sizes[i]
@@ -94,8 +137,9 @@ func (s *Session) RecvMsg(msg protobuf_go_lite.Message) error {
 			return errors.Wrapf(ErrMessageTooLarge, "message length %d exceeds limit %d", messageLen, s.maxMessageSize)
 		}
 
-		// Read and decode the payload bytes.
-		data := make([]byte, messageLen)
+		// Read into a pooled scratch buffer and decode the protobuf payload.
+		bp, data := getPacketBuf(int(messageLen))
+		defer putPacketBuf(bp)
 		if _, err := io.ReadFull(s.ReadWriteCloser, data); err != nil {
 			return err
 		}

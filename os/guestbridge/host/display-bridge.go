@@ -242,7 +242,11 @@ type bridgeInputDispatcher struct {
 	lastY float32
 	// movePending reports whether lastX/lastY have not yet been sent.
 	movePending bool
-	// moveCh wakes the coalescing pointer pump goroutine without blocking callers.
+	// pendingIDR requests an asynchronous IDR over StreamInput without blocking callers.
+	pendingIDR bool
+	// pendingBitrate holds the latest coalesced FramePacer bitrate target (0 if none).
+	pendingBitrate uint32
+	// moveCh wakes the coalescing pointer/control pump goroutine without blocking callers.
 	moveCh chan struct{}
 }
 
@@ -296,32 +300,38 @@ func (d *bridgeInputDispatcher) runControlReader(ctx context.Context, sess *disp
 	}
 }
 
-// requestKeyframe sends an immediate IDR request over StreamInput when active.
+// requestKeyframe queues a non-blocking IDR request for the background pump so
+// VirtualDisplaySource callers never block on vsock I/O.
 func (d *bridgeInputDispatcher) requestKeyframe() {
-	_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
-		SessionId: d.sessionID,
-		Payload: &guestbridge.InputStreamEvent_RequestKeyframe{
-			RequestKeyframe: true,
-		},
-	})
+	d.mtx.Lock()
+	d.pendingIDR = true
+	d.mtx.Unlock()
+	select {
+	case d.moveCh <- struct{}{}:
+	default:
+	}
 }
 
-// setBitrateKbps forwards FramePacer bitrate updates over StreamInput when active.
+// setBitrateKbps queues a coalesced FramePacer bitrate update asynchronously so
+// FrameAck processing never blocks on StreamInput I/O.
 func (d *bridgeInputDispatcher) setBitrateKbps(bitrateKbps uint32) {
+	// Record the latest bitrate target and wake the background pump without blocking.
 	if bitrateKbps == 0 {
 		return
 	}
-	_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
-		SessionId: d.sessionID,
-		Payload: &guestbridge.InputStreamEvent_SetBitrateKbps{
-			SetBitrateKbps: bitrateKbps,
-		},
-	})
+	d.mtx.Lock()
+	d.pendingBitrate = bitrateKbps
+	d.mtx.Unlock()
+	select {
+	case d.moveCh <- struct{}{}:
+	default:
+	}
 }
 
-// runPointerPump drains coalesced pointer moves over GuestBridge until ctx ends.
+// runPointerPump drains coalesced pointer moves and encoder control signals
+// over GuestBridge until ctx ends.
 func (d *bridgeInputDispatcher) runPointerPump(ctx context.Context) {
-	// Wake on each signal and send only the latest pointer coordinates.
+	// Wake on each signal and flush pending IDR, bitrate, and latest pointer coords.
 	for {
 		select {
 		case <-ctx.Done():
@@ -334,13 +344,34 @@ func (d *bridgeInputDispatcher) runPointerPump(ctx context.Context) {
 			return
 		case <-d.moveCh:
 			d.mtx.Lock()
-			if !d.movePending {
-				d.mtx.Unlock()
-				continue
-			}
+			sendIDR := d.pendingIDR
+			d.pendingIDR = false
+			bitrate := d.pendingBitrate
+			d.pendingBitrate = 0
+			hasMove := d.movePending
 			nx, ny := d.lastX, d.lastY
 			d.movePending = false
 			d.mtx.Unlock()
+
+			if sendIDR {
+				_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
+					SessionId: d.sessionID,
+					Payload: &guestbridge.InputStreamEvent_RequestKeyframe{
+						RequestKeyframe: true,
+					},
+				})
+			}
+			if bitrate > 0 {
+				_ = d.sendStreamEvent(&guestbridge.InputStreamEvent{
+					SessionId: d.sessionID,
+					Payload: &guestbridge.InputStreamEvent_SetBitrateKbps{
+						SetBitrateKbps: bitrate,
+					},
+				})
+			}
+			if !hasMove {
+				continue
+			}
 
 			// Prefer persistent StreamInput; fall back to unary InjectInput.
 			if d.sendStreamEvent(&guestbridge.InputStreamEvent{

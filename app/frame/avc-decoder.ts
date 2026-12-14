@@ -50,23 +50,28 @@ export class AvcDecoder {
     private readonly fail: (error: DOMException) => void,
   ) {}
 
-  /** push accepts the next access unit, waiting for a keyframe after a gap. */
-  public push(group: PictureGroup, frame: Frame): void {
+  /** push accepts the next access unit, waiting for a keyframe after a gap.
+   * Returns true when submitted to WebCodecs, false when dropped. */
+  public push(
+    group: PictureGroup,
+    frame: Frame,
+    timestampUs?: number,
+  ): boolean {
     // Discard frames from older groups and detect new group boundaries.
     const sequence = group.sequence
-    if (sequence < this.group) return
+    if (sequence < this.group) return false
     const groupChanged = sequence > this.group
     if (groupChanged) {
       this.group = sequence
       if (!frame.keyframe) {
         // A new group arrived without its leading keyframe; drop until IDR.
         this.needsKeyframe = true
-        return
+        return false
       }
     }
 
     // Never feed a delta while waiting for a keyframe after a cut or error.
-    if (this.needsKeyframe && !frame.keyframe) return
+    if (this.needsKeyframe && !frame.keyframe) return false
 
     // Reuse the warm hardware VideoDecoder when format is unchanged and queue
     // has headroom; reopen only on format change, closed state, or queue bloat.
@@ -84,29 +89,35 @@ export class AvcDecoder {
       }
       this.needsKeyframe = false
     }
-    if (!decoder || decoder.state !== 'configured') return
+    if (!decoder || decoder.state !== 'configured') return false
 
     // A full queue cuts this group. Deltas after the cut need the lost frame.
     const data = frame.data
     if (!data?.byteLength || decoder.decodeQueueSize >= decodeWindow) {
       this.close()
-      return
+      return false
     }
 
-    // Decode this picture with its source timestamp in microseconds.
+    // Decode this picture with its caller-assigned correlation token or source timestamp.
+    const timestamp =
+      timestampUs ??
+      (Number(frame.capturedAtUs ?? 0n) ||
+        (frame.capturedAt?.getTime() ?? 0) * 1000)
     try {
       decoder.decode(
         new EncodedVideoChunk({
           type: frame.keyframe ? 'key' : 'delta',
-          timestamp: (frame.capturedAt?.getTime() ?? 0) * 1000,
+          timestamp,
           data: data as BufferSource,
         }),
       )
+      return true
     } catch (error) {
       this.close()
       if (!(error instanceof DOMException) || error.name !== 'DataError') {
         throw error
       }
+      return false
     }
   }
 

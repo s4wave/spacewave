@@ -97,10 +97,14 @@ export function playFrames(
 
   // shown is the picture on the canvas, kept to redraw on a resize.
   // JPEG keeps at most one waiting picture while createImageBitmap runs.
+  // AVC correlates async VideoDecoder outputs to arrival metadata via unique
+  // EncodedVideoChunk timestamps stored in pendingAvcMeta (bounded <= 16).
   let shown: ImageBitmap | VideoFrame | null = null
   let picturePending = false
   let pendingAck: FrameTimingMeta | undefined
-  let latestFrameMeta: FrameTimingMeta | undefined
+  let nextChunkToken = 0
+  const maxPendingAvcMeta = 16
+  const pendingAvcMeta = new Map<number, FrameTimingMeta>()
   const latencyRing = new FrameLatencyRing()
   const prevDebugHandle = globalThis.__spacewaveFrameLatency
   const debugHandle = {
@@ -115,6 +119,23 @@ export function playFrames(
   let ratio = window.devicePixelRatio || 1
   let frame = 0
   let stall = 0
+  let lastPaintedAtMs = 0
+
+  // armStallWatch schedules at most one active stall timer (re-arming only
+  // when it fires) instead of creating/canceling 60 timers per second.
+  const armStallWatch = (delayMs: number) => {
+    if (stall || abort.signal.aborted) return
+    stall = window.setTimeout(() => {
+      stall = 0
+      if (abort.signal.aborted) return
+      const elapsed = performance.now() - lastPaintedAtMs
+      if (elapsed >= stallMs) {
+        report({ kind: 'stall' })
+      } else {
+        armStallWatch(Math.max(16, Math.ceil(stallMs - elapsed)))
+      }
+    }, delayMs)
+  }
 
   const emitAck = (
     meta: { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number },
@@ -187,8 +208,9 @@ export function playFrames(
     // Only a new picture enables live input, records latency, and renews stall.
     if (picturePending) {
       picturePending = false
+      const presentedMs = performance.now()
+      lastPaintedAtMs = presentedMs
       if (pendingAck) {
-        const presentedMs = performance.now()
         const decodeMs = Math.max(
           0,
           pendingAck.decodeDoneMs - pendingAck.arrivedAtMs,
@@ -208,8 +230,7 @@ export function playFrames(
         pendingAck = undefined
       }
       report({ kind: 'drawn' })
-      clearTimeout(stall)
-      stall = window.setTimeout(() => report({ kind: 'stall' }), stallMs)
+      armStallWatch(stallMs)
     }
   }
 
@@ -230,7 +251,14 @@ export function playFrames(
     shown?.close()
     shown = picture
     picturePending = true
-    const target = meta ?? latestFrameMeta
+    let target = meta
+    if (!target && 'timestamp' in picture) {
+      const token = picture.timestamp
+      target = pendingAvcMeta.get(token)
+      if (target) {
+        pendingAvcMeta.delete(token)
+      }
+    }
     if (target) {
       target.decodeDoneMs = performance.now()
     }
@@ -317,7 +345,7 @@ export function playFrames(
         const ipcMs = rxUs > 0 ? Math.max(0, (nowUs - rxUs) / 1000) : -1
         const encodeMs =
           capUs > 0 && encUs >= capUs ? (encUs - capUs) / 1000 : -1
-        const meta = {
+        const meta: FrameTimingMeta = {
           groupSequence: group.sequence,
           frameSequence: frameSequence ?? 0n,
           arrivedAtMs,
@@ -326,13 +354,13 @@ export function playFrames(
           encodeMs,
           keyframe: Boolean(frame.keyframe),
         }
-        latestFrameMeta = meta
 
         // Forward the picture to the decoder selected by the keyframe.
         codec = group.format.codec ?? Codec.UNKNOWN
         switch (codec) {
           case Codec.JPEG:
             avc.close()
+            pendingAvcMeta.clear()
             if (pendingJPEG && pendingJPEGMeta) {
               emitAck(pendingJPEGMeta, true)
             }
@@ -340,11 +368,24 @@ export function playFrames(
             pendingJPEGMeta = meta
             void decodeJPEG()
             break
-          case Codec.H264_AVC:
+          case Codec.H264_AVC: {
             pendingJPEG = undefined
             pendingJPEGMeta = undefined
-            avc.push(group, frame)
+            const token = ++nextChunkToken
+            if (pendingAvcMeta.size >= maxPendingAvcMeta) {
+              const oldest = pendingAvcMeta.entries().next().value
+              if (oldest) {
+                pendingAvcMeta.delete(oldest[0])
+                emitAck(oldest[1], true)
+              }
+            }
+            pendingAvcMeta.set(token, meta)
+            if (!avc.push(group, frame, token)) {
+              pendingAvcMeta.delete(token)
+              emitAck(meta, true)
+            }
             break
+          }
           default:
             throw new Error(
               'The Device sent pictures in an unsupported format.',

@@ -45,15 +45,25 @@ type Pictures struct {
 // Packet returns the picture packet for the relay's next frame, or nil to drop
 // the frame.
 func (p *Pictures) Packet(packet *track.Packet) *FramePacket {
+	// Echo the source's monotonic FrameIndex when present so reconnecting
+	// viewers align 1:1 with the host FramePacer sequence namespace.
+	nextSeq := func() uint64 {
+		if idx := packet.Frame.GetFrameIndex(); idx != 0 {
+			p.frameSeq = idx
+			return idx
+		}
+		p.frameSeq++
+		return p.frameSeq
+	}
+
 	// A continuation frame belongs to the last keyframe's group, if valid.
 	if !packet.Frame.GetKeyframe() {
 		if p.codec == Codec_CODEC_UNKNOWN {
 			return nil
 		}
-		p.frameSeq++
 		return &FramePacket{
 			Frame:         packet.Frame,
-			FrameSequence: p.frameSeq,
+			FrameSequence: nextSeq(),
 		}
 	}
 
@@ -64,11 +74,10 @@ func (p *Pictures) Packet(packet *track.Packet) *FramePacket {
 		return nil
 	}
 	p.codec = format.GetCodec()
-	p.frameSeq++
 	return &FramePacket{
 		Format:        format,
 		Frame:         packet.Frame,
 		GroupSequence: packet.Header.GetGroupSequence(),
-		FrameSequence: p.frameSeq,
+		FrameSequence: nextSeq(),
 	}
 }

@@ -142,9 +142,16 @@ type EncodedFrame struct {
 	Payload      []byte
 }
 
-// WriteEncodedFrame writes header, optional avcC description, and AVCC NALs to w.
-func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
-	// Bound avcC and frame payload sizes before writing the header.
+// FrameWriter packs FrameHeaderSize + avcC + payload into a reusable scratch
+// buffer so every encoded frame emits in one contiguous write(2) syscall.
+type FrameWriter struct {
+	buf []byte
+}
+
+// WriteEncodedFrame writes header, optional avcC description, and AVCC NALs
+// to w in a single contiguous Write call, reusing fw's internal buffer.
+func (fw *FrameWriter) WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
+	// Bound avcC and frame payload sizes before packing the packet.
 	if len(f.AVCCDesc) > MaxAVCCBytes {
 		return errors.Errorf("avcC description too large: %d", len(f.AVCCDesc))
 	}
@@ -152,8 +159,17 @@ func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 		return errors.Errorf("frame payload too large: %d", len(f.Payload))
 	}
 
-	// Marshal the fixed 32-byte little-endian header fields.
-	var hdr [FrameHeaderSize]byte
+	// Grow scratch capacity as needed for header + avcC + payload.
+	total := FrameHeaderSize + len(f.AVCCDesc) + len(f.Payload)
+	if cap(fw.buf) < total {
+		fw.buf = make([]byte, total)
+	} else {
+		fw.buf = fw.buf[:total]
+	}
+
+	// Marshal the fixed 32-byte little-endian header into the front of fw.buf.
+	hdr := fw.buf[:FrameHeaderSize]
+	clear(hdr)
 	binary.LittleEndian.PutUint32(hdr[0:4], FrameMagic)
 	if f.Keyframe {
 		hdr[4] = FrameFlagKeyframe
@@ -163,7 +179,7 @@ func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 	binary.LittleEndian.PutUint32(hdr[12:16], f.Height)
 	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(f.Payload))) //nolint:gosec // checked <= MaxFramePayloadBytes (16 MiB) above
 
-	// Store capture timestamp and microsecond encode delta in the header tail.
+	// Pack capture timestamp and microsecond encode latency delta in the header tail.
 	binary.LittleEndian.PutUint64(hdr[20:28], uint64(f.CapturedAtUs)) //nolint:gosec // Unix microsecond timestamp wire encoding
 	encodeDelta := f.EncodedAtUs - f.CapturedAtUs
 	if encodeDelta < 0 {
@@ -171,21 +187,18 @@ func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
 	}
 	binary.LittleEndian.PutUint32(hdr[28:32], uint32(encodeDelta)) //nolint:gosec // bounded encode latency delta in microseconds
 
-	// Write header, optional avcC record, and AVCC NAL payload sequentially.
-	if _, err := w.Write(hdr[:]); err != nil {
-		return err
-	}
-	if len(f.AVCCDesc) > 0 {
-		if _, err := w.Write(f.AVCCDesc); err != nil {
-			return err
-		}
-	}
-	if len(f.Payload) > 0 {
-		if _, err := w.Write(f.Payload); err != nil {
-			return err
-		}
-	}
-	return nil
+	// Copy avcC and AVCC NAL bytes into fw.buf and emit in one contiguous Write call.
+	off := FrameHeaderSize
+	off += copy(fw.buf[off:], f.AVCCDesc)
+	copy(fw.buf[off:], f.Payload)
+	_, err := w.Write(fw.buf)
+	return err
+}
+
+// WriteEncodedFrame writes header, optional avcC description, and AVCC NALs to w.
+func WriteEncodedFrame(w io.Writer, f *EncodedFrame) error {
+	var fw FrameWriter
+	return fw.WriteEncodedFrame(w, f)
 }
 
 // ReadEncodedFrame reads one EncodedFrame from r, allocating exact owned slices
@@ -238,21 +251,39 @@ type AnnexBConverter struct {
 	sps  []byte
 	pps  []byte
 	avcC []byte
+	nals [][]byte
+	out  []byte
 }
 
-// Convert converts one Annex-B encoded access unit into 4-byte length-prefixed
-// AVCC bytes, returning whether it is a keyframe and the avcC description when
-// keyframe is true.
+// Convert converts one Annex-B encoded access unit into a newly allocated
+// 4-byte length-prefixed AVCC slice, returning whether it is a keyframe and the
+// avcC description when keyframe is true.
 func (c *AnnexBConverter) Convert(annexB []byte) (payload []byte, avcC []byte, keyframe bool) {
-	// Split Annex-B start codes (00 00 01 or 00 00 00 01) into NAL units.
-	nals := splitAnnexBNALs(annexB)
-	if len(nals) == 0 {
+	// Convert into scratch buffers and clone owned slices for callers that retain them.
+	reused, reusedAVCC, isKey := c.ConvertReuse(annexB)
+	if len(reused) == 0 {
+		return nil, nil, false
+	}
+	payload = append([]byte(nil), reused...)
+	if len(reusedAVCC) > 0 {
+		avcC = append([]byte(nil), reusedAVCC...)
+	}
+	return payload, avcC, isKey
+}
+
+// ConvertReuse converts one Annex-B encoded access unit into 4-byte
+// length-prefixed AVCC bytes backed by c's reusable scratch slices. Returned
+// slices remain valid only until the next Convert/ConvertReuse call.
+func (c *AnnexBConverter) ConvertReuse(annexB []byte) (payload []byte, avcC []byte, keyframe bool) {
+	// Split Annex-B start codes (00 00 01 or 00 00 00 01) into reusable c.nals.
+	c.nals = splitAnnexBNALsInto(annexB, c.nals[:0])
+	if len(c.nals) == 0 {
 		return nil, nil, false
 	}
 
 	// Compute output byte length for VCL + SEI NALs while updating SPS/PPS.
 	outLen := 0
-	for _, nal := range nals {
+	for _, nal := range c.nals {
 		if len(nal) == 0 {
 			continue
 		}
@@ -280,10 +311,14 @@ func (c *AnnexBConverter) Convert(annexB []byte) (payload []byte, avcC []byte, k
 		return nil, nil, false
 	}
 
-	// Pack length-prefixed NALs into one contiguous AVCC payload slice.
-	out := make([]byte, 0, outLen)
+	// Pack length-prefixed NALs into c.out without per-frame heap allocation.
+	if cap(c.out) < outLen {
+		c.out = make([]byte, 0, outLen)
+	} else {
+		c.out = c.out[:0]
+	}
 	var lenBuf [4]byte
-	for _, nal := range nals {
+	for _, nal := range c.nals {
 		if len(nal) == 0 {
 			continue
 		}
@@ -292,13 +327,13 @@ func (c *AnnexBConverter) Convert(annexB []byte) (payload []byte, avcC []byte, k
 			continue
 		}
 		binary.BigEndian.PutUint32(lenBuf[:], uint32(len(nal))) //nolint:gosec // single H.264 NAL slice fits uint32
-		out = append(out, lenBuf[:]...)
-		out = append(out, nal...)
+		c.out = append(c.out, lenBuf[:]...)
+		c.out = append(c.out, nal...)
 	}
 	if keyframe && len(c.avcC) > 0 {
-		avcC = append([]byte(nil), c.avcC...)
+		avcC = c.avcC
 	}
-	return out, avcC, keyframe
+	return c.out, avcC, keyframe
 }
 
 // BuildAVCCRecord constructs an ISO 14496-15 AVCDecoderConfigurationRecord
@@ -329,10 +364,10 @@ func BuildAVCCRecord(sps, pps []byte) []byte {
 	return rec
 }
 
-// splitAnnexBNALs returns sub-slices for every NAL unit in an Annex-B buffer.
-func splitAnnexBNALs(data []byte) [][]byte {
-	// Scan for 3-byte (00 00 01) and 4-byte (00 00 00 01) start codes.
-	var out [][]byte
+// splitAnnexBNALsInto appends sub-slices for every NAL unit in an Annex-B buffer into dst.
+func splitAnnexBNALsInto(data []byte, dst [][]byte) [][]byte {
+	// Scan for 3-byte (00 00 01) and 4-byte (00 00 00 1) start codes.
+	out := dst
 	n := len(data)
 	i := 0
 	nalStart := -1

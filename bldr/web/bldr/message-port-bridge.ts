@@ -19,6 +19,62 @@ export interface MessagePortBridge<I, O = I> {
   close: () => void
 }
 
+// collectStandaloneBuffers gathers standalone ArrayBuffers for zero-copy
+// MessagePort transfers inside the renderer without detaching shared views.
+function collectStandaloneBuffers(
+  value: unknown,
+  out: Transferable[],
+  seen: Set<ArrayBuffer>,
+): void {
+  if (!value || typeof value !== 'object') return
+  if (value instanceof ArrayBuffer) {
+    if (!seen.has(value)) {
+      seen.add(value)
+      out.push(value)
+    }
+    return
+  }
+  if (ArrayBuffer.isView(value)) {
+    const buf = value.buffer
+    if (
+      buf instanceof ArrayBuffer &&
+      value.byteOffset === 0 &&
+      value.byteLength === buf.byteLength &&
+      !seen.has(buf)
+    ) {
+      seen.add(buf)
+      out.push(buf)
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectStandaloneBuffers(item, out, seen)
+    }
+    return
+  }
+  for (const field of Object.values(value as Record<string, unknown>)) {
+    if (field && typeof field === 'object') {
+      collectStandaloneBuffers(field, out, seen)
+    }
+  }
+}
+
+// postWithTransfers transfers standalone ArrayBuffers alongside any MessagePorts.
+function postWithTransfers(
+  port: MessagePort,
+  data: unknown,
+  ports?: MessagePort[],
+): void {
+  const transfer: Transferable[] = ports ? [...ports] : []
+  collectStandaloneBuffers(data, transfer, new Set())
+  if (transfer.length > 0) {
+    port.postMessage(data, transfer)
+  } else {
+    port.postMessage(data)
+  }
+}
+
 // messagePortBridgeToMessagePort converts a MessagePortBridge into a MessagePort.
 export function messagePortBridgeToMessagePort<T>(
   bridge: MessagePortBridge<T>,
@@ -31,9 +87,9 @@ export function messagePortBridgeToMessagePort<T>(
       const bridgePorts = ports.map((port) =>
         messagePortBridgeToMessagePort(port),
       )
-      bridgePort.postMessage(data, bridgePorts)
+      postWithTransfers(bridgePort, data, bridgePorts)
     } else {
-      bridgePort.postMessage(data)
+      postWithTransfers(bridgePort, data)
     }
   })
   bridgePort.onmessage = (ev) => {
@@ -74,9 +130,9 @@ export function messagePortToMessagePortBridge<T>(
         const bridgePorts = ports.map((port) =>
           messagePortBridgeToMessagePort(port),
         )
-        port.postMessage(data, bridgePorts)
+        postWithTransfers(port, data, bridgePorts)
       } else {
-        port.postMessage(data)
+        postWithTransfers(port, data)
       }
     },
     close: () => {

@@ -66,6 +66,9 @@ func TestFrameCryptEncryptOnceBlindRelayAndRotation(t *testing.T) {
 			if !bytes.Equal(out.Frame.GetData(), plaintexts[i]) {
 				t.Fatalf("viewer %d frame %d plaintext mismatch", viewerIdx, i)
 			}
+			if out.Frame.GetCapturedAtUs() != int64(1000+i) || out.Frame.GetEncodedAtUs() != int64(2000+i) {
+				t.Fatalf("viewer %d frame %d telemetry lost: cap=%d enc=%d", viewerIdx, i, out.Frame.GetCapturedAtUs(), out.Frame.GetEncodedAtUs())
+			}
 		}
 	}
 
@@ -164,7 +167,12 @@ func (s *scriptedSource) ReadFrame(context.Context) (*track.GroupHeader, *track.
 	if sf.keyframe {
 		hdr = &track.GroupHeader{Format: []byte("jpeg")}
 	}
-	return hdr, &track.Frame{Keyframe: sf.keyframe, Data: sf.data}, nil
+	return hdr, &track.Frame{
+		Keyframe:     sf.keyframe,
+		Data:         sf.data,
+		CapturedAtUs: int64(1000 + s.index - 1),
+		EncodedAtUs:  int64(2000 + s.index - 1),
+	}, nil
 }
 
 // Close is a no-op.

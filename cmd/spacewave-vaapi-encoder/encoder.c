@@ -56,7 +56,10 @@ struct VaapiEncoder {
     AVFrame *vpp_out_frame;
     AVPacket *pkt;
     int64_t pts;
+    int64_t last_reopen_us;
 };
+
+static int64_t monotonic_us(void);
 
 static void noop_buffer_free(void *opaque, uint8_t *data) {
     (void)opaque;
@@ -505,18 +508,26 @@ int vaapi_encoder_encode_current(
         return -1;
     }
 
-    // Reopen codec on significant adaptive bitrate shifts (>= 20%) so CBR
-    // targets track FramePacer deterministically across Mesa versions.
-    if (bitrate_kbps >= 500 && enc->bitrate_kbps > 0) {
+    // Update bitrate smoothly in place for routine FramePacer adjustments so
+    // congestion backoff never stalls the encoder or triggers a 250 KiB IDR.
+    // Only reopen the codec on severe (>= 50%) shifts at most once every 5 s.
+    if (bitrate_kbps >= 500 && enc->bitrate_kbps > 0 && bitrate_kbps != enc->bitrate_kbps) {
         int64_t diff = (int64_t)bitrate_kbps - (int64_t)enc->bitrate_kbps;
         if (diff < 0) {
             diff = -diff;
         }
-        if (diff * 5 >= (int64_t)enc->bitrate_kbps) {
+        int64_t now_us = monotonic_us();
+        if (diff * 2 >= (int64_t)enc->bitrate_kbps &&
+            (enc->last_reopen_us == 0 || (now_us - enc->last_reopen_us) >= 5000000LL)) {
             if (open_codec(enc, bitrate_kbps, errbuf, errlen) < 0) {
                 return -1;
             }
+            enc->last_reopen_us = now_us;
             force_idr = 1;
+        } else {
+            enc->bitrate_kbps = bitrate_kbps;
+            enc->codec_ctx->bit_rate = (int64_t)bitrate_kbps * 1000LL;
+            enc->codec_ctx->rc_max_rate = enc->codec_ctx->bit_rate;
         }
     }
 

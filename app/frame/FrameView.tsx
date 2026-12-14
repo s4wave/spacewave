@@ -119,15 +119,41 @@ export interface FrameViewProps {
 // while the picture is live and the pointer is still or gone. A controlled
 // display floats nothing, so every point of the picture takes input.
 export function FrameView({ source, label, device }: FrameViewProps) {
-  // Hold the elements and the track's state.
+  // Hold the elements, cached canvas geometry, and the track's state.
   const paneRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const canvasRectRef = useRef<DOMRect | null>(null)
   const inputRef = useRef<FrameInput | null>(null)
   const [state, dispatch] = useReducer(frameViewReducer, {
     attempt: 0,
     track: { kind: 'connecting' },
   })
   const { attempt, track } = state
+
+  // Cache canvas bounds across resizes and scrolls so pointermove never forces
+  // synchronous layout reads on the 120 Hz input path.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const pane = paneRef.current
+    if (!canvas || !pane) return
+    const invalidate = () => {
+      canvasRectRef.current = null
+    }
+    const ro = new ResizeObserver(invalidate)
+    ro.observe(canvas)
+    ro.observe(pane)
+    window.addEventListener('resize', invalidate, { passive: true })
+    window.addEventListener('scroll', invalidate, {
+      passive: true,
+      capture: true,
+    })
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', invalidate)
+      window.removeEventListener('scroll', invalidate, true)
+      canvasRectRef.current = null
+    }
+  }, [attempt])
 
   // Play the track on the canvas for each attempt.
   useEffect(() => {
@@ -196,9 +222,15 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   const control = source?.kind === 'control'
   const interactive = control && track.kind === 'live'
   const sendPointer = (event: PointerEvent<HTMLCanvasElement>) => {
-    // Use the picture's rectangle, which excludes the letterbox around it.
+    // Use the cached picture rectangle on pointermove; refresh on entry/down or resize.
     const canvas = event.currentTarget
-    const bounds = canvas.getBoundingClientRect()
+    let bounds = canvasRectRef.current
+    if (!bounds || event.type === 'pointerdown') {
+      bounds = canvas.getBoundingClientRect()
+      if (bounds.width && bounds.height) {
+        canvasRectRef.current = bounds
+      }
+    }
     if (!bounds.width || !bounds.height) return
     const x = Math.min(
       1,
@@ -244,6 +276,12 @@ export function FrameView({ source, label, device }: FrameViewProps) {
   // A live display takes focus, the pointer and keys.
   const inputProps = {
     tabIndex: 0,
+    onPointerEnter: (event: PointerEvent<HTMLCanvasElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      if (rect.width && rect.height) {
+        canvasRectRef.current = rect
+      }
+    },
     onPointerMove: sendPointer,
     onPointerDown: sendPointer,
     onPointerUp: sendPointer,
