@@ -1,0 +1,102 @@
+[
+  {
+    "name": "Plan scans the source before reading its revision",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ pv' = [pv EXCEPT !.sRev = srcRev]\n  /\\ st' = \"seqD\"",
+        "  /\\ pv' = [pv EXCEPT !.sCon = srcRev]\n  /\\ st' = \"seqD\""
+      ],
+      [
+        "  /\\ pv' = [pv EXCEPT !.sCon = srcRev]\n  /\\ st' = \"scanD\"",
+        "  /\\ pv' = [pv EXCEPT !.sRev = srcRev]\n  /\\ st' = \"scanD\""
+      ]
+    ],
+    "expect": "JournalFresh"
+  },
+  {
+    "name": "VerifyFresh skips the source revision",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "IF vS = pv.sRev /\\ vD = pv.dRev /\\ pv.dig",
+        "IF vD = pv.dRev /\\ pv.dig"
+      ]
+    ],
+    "expect": "JournalFresh"
+  },
+  {
+    "name": "VerifyFresh skips the destination revision",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "IF vS = pv.sRev /\\ vD = pv.dRev /\\ pv.dig",
+        "IF vS = pv.sRev /\\ pv.dig"
+      ]
+    ],
+    "expect": "JournalFresh"
+  },
+  {
+    "name": "the journal binds a blocked preview",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ IF pv.dig /\\ ~pv.blocked\n",
+        "  /\\ IF pv.dig\n"
+      ]
+    ],
+    "expect": "JournalReady"
+  },
+  {
+    "name": "the journal skips the digest",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ IF pv.dig /\\ ~pv.blocked\n",
+        "  /\\ IF ~pv.blocked\n"
+      ]
+    ],
+    "expect": "JournalReady"
+  },
+  {
+    "name": "Plan writes its rewrites into the destination",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ st' = \"planned\"\n  /\\ UNCHANGED <<req, vS, vD, srcRev, dstRev, wS, wD, journal, tries>>",
+        "  /\\ st' = \"planned\"\n  /\\ dstRev' = IF dstRev < MaxRev THEN dstRev + 1 ELSE dstRev\n  /\\ UNCHANGED <<req, vS, vD, srcRev, wS, wD, journal, tries>>"
+      ]
+    ],
+    "expect": "PlannerWritesNothing"
+  },
+  {
+    "name": "Plan accepts equal Space IDs",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ IF req.src = req.dst\n",
+        "  /\\ IF FALSE\n"
+      ]
+    ],
+    "expect": "JournalDistinct"
+  },
+  {
+    "name": "a stale preview is re-planned without bound",
+    "config": "MigrationPreview.cfg",
+    "replace": [
+      [
+        "  /\\ IF tries < MaxTries\n",
+        "  /\\ IF TRUE\n"
+      ],
+      [
+        "  /\\ tries \\in 0..MaxTries",
+        "  /\\ tries \\in Nat"
+      ],
+      [
+        "            /\\ tries' = tries + 1\n",
+        "            /\\ tries' = tries\n"
+      ]
+    ],
+    "expect": "Finishes"
+  }
+]

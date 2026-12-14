@@ -1,0 +1,109 @@
+[
+  {
+    "name": "the lock mode is replaced in two transactions",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "SetModeWrite ==\n  /\\ mw # \"none\"\n  /\\ files' = [files EXCEPT ![1] = mw]\n  /\\ mw' = \"none\"\n",
+        "SetModeWrite ==\n  /\\ mw # \"none\" /\\ files[1] # \"none\"\n  /\\ files' = [files EXCEPT ![1] = \"none\"]\n  /\\ UNCHANGED mw\n  /\\ UNCHANGED <<reg, fresh, tk, key, pinned, holders, pre, pend, lockedRec, rs, mig, mc, hand, crashes>>\n\nSetModeFinish ==\n  /\\ mw # \"none\" /\\ files[1] = \"none\"\n  /\\ files' = [files EXCEPT ![1] = mw]\n  /\\ mw' = \"none\"\n"
+      ],
+      [
+        "InFlight == PreDeliver \\/ PreDone \\/ ResetRestart \\/ ResetDone \\/ SetModeWrite",
+        "InFlight == PreDeliver \\/ PreDone \\/ ResetRestart \\/ ResetDone \\/ SetModeWrite \\/ SetModeFinish"
+      ]
+    ],
+    "expect": "RegisteredHasCredential"
+  },
+  {
+    "name": "the handoff registers before seeding the credential",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "HandRegister ==\n  /\\ hand = \"mounted\"",
+        "HandRegister ==\n  /\\ hand \\in {\"idle\", \"seeded\", \"mounted\"}"
+      ]
+    ],
+    "expect": "RegisteredHasCredential"
+  },
+  {
+    "name": "the handoff mounts before seeding the credential",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "HandMount ==\n  /\\ hand = \"seeded\"",
+        "HandMount ==\n  /\\ hand \\in {\"idle\", \"seeded\"}"
+      ]
+    ],
+    "expect": "NoFreshIdentity"
+  },
+  {
+    "name": "the migration transitions before copying the credential",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "MigTransition ==\n  /\\ mig = \"copied\"",
+        "MigTransition ==\n  /\\ mig \\in {\"idle\", \"read\", \"copied\"}"
+      ]
+    ],
+    "expect": "RegisteredHasCredential"
+  },
+  {
+    "name": "the pre-mount unlock ignores the held locked Session",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "  /\\ IF lockedRec\n",
+        "  /\\ IF FALSE\n"
+      ]
+    ],
+    "expect": "PinUnlockLands"
+  },
+  {
+    "name": "a tracker exit keeps the locked record",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "  /\\ tk' = \"down\" /\\ key' = FALSE /\\ pend' = FALSE /\\ lockedRec' = FALSE\n",
+        "  /\\ tk' = \"down\" /\\ key' = FALSE /\\ pend' = FALSE /\\ lockedRec' = lockedRec\n"
+      ],
+      [
+        "  /\\ Refs = 0 /\\ (tk # \"down\" \\/ pend \\/ lockedRec)",
+        "  /\\ Refs = 0 /\\ (tk # \"down\" \\/ pend)"
+      ]
+    ],
+    "expect": "PinUnlockLands"
+  },
+  {
+    "name": "LockSession keeps the key in memory",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "  /\\ tk' = \"locked\" /\\ key' = FALSE /\\ pinned' = FALSE",
+        "  /\\ tk' = \"locked\" /\\ key' = key /\\ pinned' = FALSE"
+      ]
+    ],
+    "expect": "KeyOnlyWhenUnlocked"
+  },
+  {
+    "name": "LockSession keeps its pinned reference",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "  /\\ tk' = \"locked\" /\\ key' = FALSE /\\ pinned' = FALSE",
+        "  /\\ tk' = \"locked\" /\\ key' = FALSE /\\ pinned' = pinned"
+      ]
+    ],
+    "expect": "PinnedOnlyWhenUnlocked"
+  },
+  {
+    "name": "the PIN reset restarts the tracker without rewriting the key",
+    "config": "SessionLock.cfg",
+    "replace": [
+      [
+        "  /\\ files' = [files EXCEPT ![1] = \"auto\"]\n  /\\ rs' = \"wrote\"\n  /\\ UNCHANGED <<reg,",
+        "  /\\ rs' = \"wrote\"\n  /\\ UNCHANGED <<files, reg,"
+      ]
+    ],
+    "expect": "ResetNotStranded"
+  }
+]

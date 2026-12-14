@@ -2,6 +2,7 @@ package space_migration_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	space_migration "github.com/s4wave/spacewave/core/space/migration"
@@ -65,5 +66,40 @@ func TestMigrationJournalRoundTripRetainsCompletePreview(t *testing.T) {
 	}
 	if decoded.GetSourceBlockStoreId() == "" || decoded.GetDestinationBlockStoreId() == "" {
 		t.Fatal("journal omitted derived block-store identities")
+	}
+}
+
+func TestMigrationJournalRefusesBlockedPreview(t *testing.T) {
+	// Open source and destination Worlds for a blocked preview.
+	ctx := context.Background()
+	source, err := world_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Release()
+	destination, err := world_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer destination.Release()
+
+	// Plan a preview that an unclassified ObjectType blocks.
+	setObject(t, ctx, source.WorldState, "journal-blocked", "journal/unclassified-type")
+	registry, err := space_migration.BuiltInRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := space_migration.NewPlanner(registry).Plan(ctx, &space_migration.PlannerInput{
+		SourceSpaceID: "journal-source", DestinationSpaceID: "journal-destination",
+		Source: source.WorldState, Destination: destination.WorldState,
+		SelectedObjectKeys: []string{"journal-blocked"},
+	})
+	if !errors.Is(err, space_migration.ErrPlanBlocked) || preview == nil {
+		t.Fatalf("blocked plan = %v, %v; want a blocked preview", preview, err)
+	}
+
+	// Refuse a journal, the durable operation record, for the blocked preview.
+	if journal, err := space_migration.NewMigrationJournal("journal-op", preview, 123); !errors.Is(err, space_migration.ErrPlanBlocked) || journal != nil {
+		t.Fatalf("journal for blocked preview = %v, %v; want ErrPlanBlocked", journal, err)
 	}
 }

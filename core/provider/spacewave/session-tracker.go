@@ -3,6 +3,7 @@ package provider_spacewave
 import (
 	"context"
 	"crypto/rand"
+	"slices"
 	"sync"
 
 	"github.com/aperturerobotics/util/keyed"
@@ -33,7 +34,13 @@ type sessionTracker struct {
 	// sessionProm is the session promise container.
 	sessionProm *promise.PromiseContainer[*Session]
 	// unlockProm is set when PIN-locked. Unblocks when UnlockSession is called.
+	// LockSession replaces it under lockedMtx.
 	unlockProm *promise.PromiseContainer[[]byte]
+	// lockedMtx guards locked and the LockSession replacement of unlockProm.
+	lockedMtx sync.Mutex
+	// locked is the running Session LockSession locked. Other mounts can keep
+	// it alive past its unlock wait, so a pre-mount unlock installs the key on it.
+	locked *Session
 	// pinnedRefMtx guards releasePinnedRefFn.
 	pinnedRefMtx sync.Mutex
 	// releasePinnedRefFn drops the self-ref that keeps the tracker alive.
@@ -45,6 +52,41 @@ func (t *sessionTracker) setPinnedRef(release func()) {
 	t.pinnedRefMtx.Lock()
 	t.releasePinnedRefFn = release
 	t.pinnedRefMtx.Unlock()
+}
+
+// markLocked records a running Session that LockSession locked and arms a
+// fresh unlock wait for the tracker's next run.
+func (t *sessionTracker) markLocked(s *Session) {
+	// Swap the unlock wait and record the locked Session under one guard.
+	t.lockedMtx.Lock()
+	t.unlockProm = promise.NewPromiseContainer[[]byte]()
+	t.locked = s
+	t.lockedMtx.Unlock()
+}
+
+// clearLocked forgets s as the locked running Session once it unlocks or stops.
+func (t *sessionTracker) clearLocked(s *Session) {
+	// Clear the record only if it still names this Session.
+	t.lockedMtx.Lock()
+	if t.locked == s {
+		t.locked = nil
+	}
+	t.lockedMtx.Unlock()
+}
+
+// deliverUnlock hands a PIN-unlocked key to the tracker run waiting for it, or
+// returns the running locked Session that must install the key instead.
+func (t *sessionTracker) deliverUnlock(privPEM []byte) *Session {
+	// Prefer the running locked Session, which no longer awaits unlockProm.
+	t.lockedMtx.Lock()
+	defer t.lockedMtx.Unlock()
+	if t.locked != nil {
+		return t.locked
+	}
+
+	// Resolve the unlock wait of the tracker's next run.
+	t.unlockProm.SetResult(slices.Clone(privPEM), nil)
+	return nil
 }
 
 // releasePinnedRef drops the current self-ref, if any.
@@ -264,6 +306,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	t.sessionProm.SetResult(so, nil)
 	defer t.sessionProm.SetPromise(nil)
 	defer t.releasePinnedRef()
+	defer t.clearLocked(so)
 
 	// Watch account transitions until the Session stops.
 	defer t.a.StopSessionTransportComposition(t.id)

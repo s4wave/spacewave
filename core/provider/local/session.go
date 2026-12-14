@@ -230,6 +230,31 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	}
 	defer scrub.Scrub(privPEM)
 
+	// Install the unlocked identity on this running Session.
+	return s.installUnlockedKey(ctx, privPEM)
+}
+
+// unlockWithPEM installs a key UnlockPINSession already opened with the PIN on
+// this running Session, which LockSession locked while another mount kept its
+// tracker alive. No-op if the Session is already unlocked.
+func (s *Session) unlockWithPEM(ctx context.Context, privPEM []byte) error {
+	// Hold the lock transition until the key is installed.
+	release, err := s.lockTransition.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Install the key unless a concurrent unlock already restored it.
+	if s.sessionPriv != nil {
+		return nil
+	}
+	return s.installUnlockedKey(ctx, privPEM)
+}
+
+// installUnlockedKey parses a PIN-unlocked identity and republishes this
+// Session as unlocked. The caller holds lockTransition.
+func (s *Session) installUnlockedKey(ctx context.Context, privPEM []byte) error {
 	// Parse the unlocked session identity (signing key + optional KEM key/bundle).
 	privKey, kemKey, bundle, err := keypem.ParseIdentityPem(privPEM)
 	if err != nil {
@@ -249,6 +274,7 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	})
 
 	// Pin the session, publish it, and start its account-transition watcher.
+	s.tkr.clearLocked(s)
 	selfRef, _, _ := s.tkr.a.sessions.AddKeyRef(s.tkr.id)
 	s.tkr.setPinnedRef(selfRef.Release)
 	s.tkr.sessionProm.SetResult(s, nil)
@@ -310,9 +336,10 @@ func (s *Session) LockSession(ctx context.Context) error {
 		s.sessionKemPriv = nil
 	})
 
-	// Invalidate the session so new mounts trigger a tracker restart.
+	// Invalidate the session so new mounts trigger a tracker restart, and
+	// record it so a pre-mount unlock reaches it while other mounts hold it.
 	s.tkr.sessionProm.SetPromise(nil)
-	s.tkr.unlockProm = promise.NewPromiseContainer[[]byte]()
+	s.tkr.markLocked(s)
 	s.tkr.releasePinnedRef()
 
 	// Broadcast locked=true so WatchLockState emits.
@@ -452,7 +479,13 @@ type sessionTracker struct {
 	// sessionProm is the session promise container.
 	sessionProm *promise.PromiseContainer[*Session]
 	// unlockProm is set when PIN-locked. Unblocks when UnlockSession is called.
+	// LockSession replaces it under lockedMtx.
 	unlockProm *promise.PromiseContainer[[]byte]
+	// lockedMtx guards locked and the LockSession replacement of unlockProm.
+	lockedMtx sync.Mutex
+	// locked is the running Session LockSession locked. Other mounts can keep
+	// it alive past its unlock wait, so a pre-mount unlock installs the key on it.
+	locked *Session
 	// pinnedRefMtx guards the reference retaining this unlocked Session.
 	pinnedRefMtx       sync.Mutex
 	releasePinnedRefFn func()
@@ -468,6 +501,41 @@ func (t *sessionTracker) setPinnedRef(release func()) {
 	if previous != nil {
 		previous()
 	}
+}
+
+// markLocked records a running Session that LockSession locked and arms a
+// fresh unlock wait for the tracker's next run.
+func (t *sessionTracker) markLocked(s *Session) {
+	// Swap the unlock wait and record the locked Session under one guard.
+	t.lockedMtx.Lock()
+	t.unlockProm = promise.NewPromiseContainer[[]byte]()
+	t.locked = s
+	t.lockedMtx.Unlock()
+}
+
+// clearLocked forgets s as the locked running Session once it unlocks or stops.
+func (t *sessionTracker) clearLocked(s *Session) {
+	// Clear the record only if it still names this Session.
+	t.lockedMtx.Lock()
+	if t.locked == s {
+		t.locked = nil
+	}
+	t.lockedMtx.Unlock()
+}
+
+// deliverUnlock hands a PIN-unlocked key to the tracker run waiting for it, or
+// returns the running locked Session that must install the key instead.
+func (t *sessionTracker) deliverUnlock(privPEM []byte) *Session {
+	// Prefer the running locked Session, which no longer awaits unlockProm.
+	t.lockedMtx.Lock()
+	defer t.lockedMtx.Unlock()
+	if t.locked != nil {
+		return t.locked
+	}
+
+	// Resolve the unlock wait of the tracker's next run.
+	t.unlockProm.SetResult(slices.Clone(privPEM), nil)
+	return nil
 }
 
 // releasePinnedRef releases the unlocked lifetime outside the reference guard.
@@ -775,6 +843,7 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 	t.setPinnedRef(selfRef.Release)
 	defer t.releasePinnedRef()
 	defer t.sessionProm.SetPromise(nil)
+	defer t.clearLocked(so)
 	t.a.setLinkedCloudAccountID(t.cloudAccountID)
 
 	// Transport and background replication belong to the account. A temporary
@@ -848,12 +917,17 @@ func (a *ProviderAccount) UnlockPINSession(ctx context.Context, ref *session.Ses
 		return err
 	}
 
-	// Unblock the tracker waiting on unlockProm.
+	// Unblock the tracker waiting on unlockProm, or install the key on the
+	// locked Session that other mounts keep running past that wait.
 	defer scrub.Scrub(privPEM)
 	tkrRef, tkr, _ := a.sessions.AddKeyRef(sessionID)
 	defer tkrRef.Release()
 	tkr.ref.SetResult(ref, nil)
-	tkr.unlockProm.SetResult(slices.Clone(privPEM), nil)
+	if held := tkr.deliverUnlock(privPEM); held != nil {
+		if err := held.unlockWithPEM(ctx, privPEM); err != nil {
+			return err
+		}
+	}
 
 	// Retain the unlock until the Session has installed its own lifetime pin.
 	_, err = tkr.sessionProm.Await(ctx)

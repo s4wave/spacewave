@@ -16,6 +16,9 @@ func NewMigrationJournal(operationID string, preview *MigrationPreview, retentio
 	if preview.Digest == "" || preview.Digest != digestPreview(preview) {
 		return nil, errors.New("migration journal preview digest is invalid")
 	}
+	if preview.GetResult().GetState() != MigrationTerminalState_MIGRATION_TERMINAL_STATE_PREVIEW_READY || len(preview.GetBlockers()) != 0 {
+		return nil, errors.Wrap(ErrPlanBlocked, "migration journal requires a ready preview")
+	}
 
 	// Clone the preview identity mappings for journal ownership.
 	mappings := make([]*MigrationIdentityMapping, 0, len(preview.IdentityMappings))

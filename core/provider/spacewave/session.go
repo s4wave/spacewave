@@ -2,13 +2,11 @@ package provider_spacewave
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/csync"
-	"github.com/aperturerobotics/util/promise"
 	"github.com/aperturerobotics/util/routine"
 	"github.com/aperturerobotics/util/scrub"
 	"github.com/pkg/errors"
@@ -245,15 +243,43 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 		return errors.New("PIN lock files not found")
 	}
 
-	// Decrypt and parse the session private key.
+	// Decrypt the session private key and scrub its plaintext after install.
 	privPEM, err := session_lock.UnlockPIN(encPriv, encSymKey, config, pin)
 	if err != nil {
 		return err
 	}
+	defer scrub.Scrub(privPEM)
 
-	// Parse the unlocked identity before scrubbing its serialized plaintext.
+	// Install the unlocked identity on this running Session.
+	return s.installUnlockedKey(privPEM)
+}
+
+// unlockWithPEM installs a key UnlockPINSession already opened with the PIN on
+// this running Session, which LockSession locked while another mount kept its
+// tracker alive. No-op if the Session is already unlocked.
+func (s *Session) unlockWithPEM(ctx context.Context, privPEM []byte) error {
+	// Serialize the install with startup and other lock transitions.
+	release, err := s.lockTransition.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Install the key unless the Session stopped or a concurrent unlock won.
+	if err := s.lifecycleCtx.Err(); err != nil {
+		return err
+	}
+	if s.sessionPriv != nil {
+		return nil
+	}
+	return s.installUnlockedKey(privPEM)
+}
+
+// installUnlockedKey parses a PIN-unlocked identity and republishes this
+// Session with a new credential generation. The caller holds lockTransition.
+func (s *Session) installUnlockedKey(privPEM []byte) error {
+	// Parse the unlocked identity; the caller scrubs its serialized plaintext.
 	privKey, kemKey, bundle, err := keypem.ParseIdentityPem(privPEM)
-	scrub.Scrub(privPEM)
 	if err != nil {
 		return errors.Wrap(err, "parse unlocked key")
 	}
@@ -273,6 +299,7 @@ func (s *Session) UnlockSession(ctx context.Context, pin []byte) error {
 	s.tkr.a.maybeSetSessionClient(s.tkr.id, credential, s.sessionPid)
 
 	// Republish the retained Session and its unlocked transition lifetime.
+	s.tkr.clearLocked(s)
 	selfRef, _, _ := s.tkr.a.sessions.AddKeyRef(s.tkr.id)
 	s.tkr.setPinnedRef(selfRef.Release)
 	s.tkr.sessionProm.SetResult(s, nil)
@@ -311,9 +338,10 @@ func (s *Session) LockSession(ctx context.Context) error {
 		s.transitionWatcher.ClearContext()
 	}
 
-	// Invalidate future mounts and release the unlocked lifetime pin.
+	// Invalidate future mounts, record the locked Session so a pre-mount
+	// unlock reaches it while other mounts hold it, and release the pin.
 	s.tkr.sessionProm.SetPromise(nil)
-	s.tkr.unlockProm = promise.NewPromiseContainer[[]byte]()
+	s.tkr.markLocked(s)
 	s.tkr.releasePinnedRef()
 
 	// Publish the locked session state.
@@ -513,12 +541,17 @@ func (a *ProviderAccount) UnlockPINSession(ctx context.Context, ref *session.Ses
 		return err
 	}
 
-	// Unblock the tracker waiting on unlockProm.
+	// Unblock the tracker waiting on unlockProm, or install the key on the
+	// locked Session that other mounts keep running past that wait.
 	defer scrub.Scrub(privPEM)
 	tkrRef, tkr, _ := a.sessions.AddKeyRef(sessionID)
 	defer tkrRef.Release()
 	tkr.ref.SetResult(ref, nil)
-	tkr.unlockProm.SetResult(slices.Clone(privPEM), nil)
+	if held := tkr.deliverUnlock(privPEM); held != nil {
+		if err := held.unlockWithPEM(ctx, privPEM); err != nil {
+			return err
+		}
+	}
 
 	// Retain the unlock until the Session has installed its own lifetime pin.
 	_, err = tkr.sessionProm.Await(ctx)
