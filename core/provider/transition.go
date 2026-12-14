@@ -49,12 +49,10 @@ func (t *AccountTransition) Validate() error {
 	}
 	seenBundles := make(map[string]struct{}, len(t.GetSessionKeyBundles()))
 	for _, bundle := range t.GetSessionKeyBundles() {
-		if _, _, err := bundle.Verify(); err != nil {
-			return errors.Wrap(err, "account transition session key bundle")
-		}
+		// IDFromBundle verifies the bundle signature before hashing it.
 		bundleID, err := peer.IDFromBundle(bundle)
 		if err != nil {
-			return errors.Wrap(err, "account transition session key bundle peer ID")
+			return errors.Wrap(err, "account transition session key bundle")
 		}
 		if _, ok := sessionSet[bundleID.String()]; !ok {
 			return errors.Errorf("account transition key bundle %s is not in session_peer_ids", bundleID.String())
