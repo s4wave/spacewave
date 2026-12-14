@@ -645,8 +645,11 @@ func (f *FrontendService) serveRoutedBootstrap(rw http.ResponseWriter, req *http
 			"injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;\n}\n")
 	case "boot.mjs":
 		entry := "/entrypoint.mjs"
-		if req.URL.Query().Get("entry") == "./entrypoint.mjs" {
+		switch req.URL.Query().Get("entry") {
+		case "./entrypoint.mjs":
 			entry = "./entrypoint.mjs"
+		case "/boot.mjs", "./boot.mjs":
+			entry = "/boot.mjs"
 		}
 		routePrefix := env.result.GetSession().GetRoutePrefix()
 		basePrefix := strings.TrimSuffix(routePrefix, env.result.GetSession().GetId()+"/")
