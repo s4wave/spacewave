@@ -20,9 +20,9 @@ import (
 // labels and Worker capacity, including failed admission, without polling.
 // Each watched revision scans typed graphs in bounded pages. Eligibility reads
 // stay off the World writer. Only matching candidates enter a claim transaction.
-func (r *Reconciler) claimRequirements(ctx context.Context, reads *world.ReadSet, declaration *s4wave_device.ForgeWorkerDeclaration) error {
+func (r *Reconciler) claimRequirements(ctx context.Context, declaration *s4wave_device.ForgeWorkerDeclaration) error {
 	// Keep orphan cleanup working even after the forge-worker node is removed.
-	if err := r.releaseRemovedPlacements(ctx, reads); err != nil {
+	if err := r.releaseRemovedPlacements(ctx); err != nil {
 		return err
 	}
 	if declaration == nil {
@@ -30,12 +30,11 @@ func (r *Reconciler) claimRequirements(ctx context.Context, reads *world.ReadSet
 	}
 
 	// Stream bounded pages from the type index while tracking every candidate body.
-	tx, err := r.engine.NewTransaction(ctx, false)
+	ws, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
 		return err
 	}
-	defer tx.Discard()
-	ws := reads.Track(tx)
+	defer ws.Discard()
 
 	// Read eligibility once so mismatches and exhausted requests never take the writer.
 	device, err := world.LookupObjectBody[s4wave_device.Device](ctx, ws, r.deviceKey)
@@ -87,7 +86,7 @@ func (r *Reconciler) claimRequirements(ctx context.Context, reads *world.ReadSet
 				if !overfull && !claim {
 					continue
 				}
-				if err := r.claimNode(ctx, reads, graphKey, nodeID, declaration); err != nil {
+				if err := r.claimNode(ctx, graphKey, nodeID, declaration); err != nil {
 					return err
 				}
 			}
@@ -103,10 +102,9 @@ func (r *Reconciler) claimRequirements(ctx context.Context, reads *world.ReadSet
 // writer and reserves on this Device's live Worker claim. A competing commit
 // invalidates this transaction. The retry reads the winner's edge and leaves
 // the losing Worker without a debit.
-func (r *Reconciler) claimNode(ctx context.Context, reads *world.ReadSet, graphKey, nodeID string, declaration *s4wave_device.ForgeWorkerDeclaration) error {
-	return world.ExecTransaction(ctx, r.engine, true, func(ctx context.Context, tx world.WorldState) error {
+func (r *Reconciler) claimNode(ctx context.Context, graphKey, nodeID string, declaration *s4wave_device.ForgeWorkerDeclaration) error {
+	return world.ExecTransaction(ctx, r.engine, true, func(ctx context.Context, ws world.WorldState) error {
 		// Re-read the node inside the claim transaction.
-		ws := reads.Track(tx)
 		snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, graphKey)
 		if errors.Is(err, world.ErrObjectNotFound) {
 			return nil
@@ -245,14 +243,13 @@ func hostsWorker(placed []*s4wave_flowgraph.PlacedFlowgraphNode, workerKey strin
 // releaseRemovedPlacements uses the Device's indexed reservation edges to find
 // raw edge or object removals. SDK node edits already release grants in their
 // own write.
-func (r *Reconciler) releaseRemovedPlacements(ctx context.Context, reads *world.ReadSet) error {
+func (r *Reconciler) releaseRemovedPlacements(ctx context.Context) error {
 	// Query only live placement grants belonging to this Device.
-	tx, err := r.engine.NewTransaction(ctx, false)
+	ws, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
 		return err
 	}
-	defer tx.Discard()
-	ws := reads.Track(tx)
+	defer ws.Discard()
 	edges, err := ws.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", forge_runtime.PlacementReservationPredicate, r.deviceKey, ""), 0)
 	if err != nil {
 		return err

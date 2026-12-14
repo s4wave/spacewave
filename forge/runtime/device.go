@@ -109,48 +109,37 @@ func LookupForgeWorkerAvailability(
 
 // WatchDeviceAvailability emits the initial availability and each changed
 // derivation until cancellation or a callback error. ws must be a live World
-// state, not a fixed read transaction. World changes wake the watch. The only
-// clock is a deadline timer at the current owner lease expiry. It writes
-// nothing.
+// state, not a fixed read transaction. It runs as a World view: only a change
+// to the Device or its Worker's capacity record reruns it, and the only clock
+// is a rerun at the current owner lease expiry. It writes nothing.
 func WatchDeviceAvailability(ctx context.Context, ws world.WorldState, deviceObjectKey string, cb func(DeviceAvailability) error) error {
-	// Retain the previous derivation so unrelated World changes emit no update.
+	// Retain the previous derivation so a rerun that derives the same
+	// availability emits nothing.
 	var previous DeviceAvailability
 	initial := true
-	for {
-		// Capture the sequence before reading so concurrent writes cannot be missed.
-		seqno, err := ws.GetSeqno(ctx)
-		if err != nil {
-			return err
-		}
+
+	// Derive on the first evaluation and each change to the records it read.
+	return world.WatchView(ctx, ws, func(ctx context.Context, ws world.WorldState) error {
+		// Read the Device and claim, and rerun at the claim's known expiry,
+		// which a callback may already have crossed.
 		availability, err := LookupDeviceAvailability(ctx, ws, deviceObjectKey)
 		if err != nil {
 			return err
 		}
-		if initial || availability != previous {
-			if err := cb(availability); err != nil {
-				return err
-			}
-			previous = availability
-			initial = false
+		if availability.State != DeviceUnavailable {
+			world.RerunAt(ctx, availability.ExpiresAt)
 		}
 
-		// Wait for a write or the known expiry, replacing the deadline
-		// on renewal. A callback may cross the expiry. A past deadline
-		// must still wake the watch.
-		waitCtx := ctx
-		cancel := func() {}
-		if availability.State != DeviceUnavailable {
-			waitCtx, cancel = context.WithDeadline(ctx, availability.ExpiresAt)
+		// Emit only a changed derivation.
+		if !initial && availability == previous {
+			return nil
 		}
-		_, err = ws.WaitSeqno(waitCtx, seqno+1)
-		cancel()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		if err := cb(availability); err != nil {
 			return err
 		}
-	}
+		previous, initial = availability, false
+		return nil
+	})
 }
 
 // SelectForgeWorkerCapability resolves one enrolled Device to its selectable

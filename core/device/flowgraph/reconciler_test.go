@@ -1235,6 +1235,8 @@ type countingEngine struct {
 	// watching is one more than the seqno a running WatchChanges watches
 	// after, or zero while none runs.
 	watching uint64
+	// delivered lists the seqnos the change feed passed to the Reconciler.
+	delivered []uint64
 }
 
 // NewTransaction counts and opens a transaction.
@@ -1245,9 +1247,30 @@ func (e *countingEngine) NewTransaction(ctx context.Context, write bool) (world.
 
 // WatchChanges watches the World's change feed, showing the watch to waitIdle.
 func (e *countingEngine) WatchChanges(ctx context.Context, afterSeqno uint64, touches world.ChangeFilter, cb func(uint64, *world.ChangeSet) error) error {
+	// Show the watch to waitIdle until it returns.
 	e.setWatching(afterSeqno + 1)
 	defer e.setWatching(0)
-	return e.Engine.WatchChanges(ctx, afterSeqno, touches, cb)
+
+	// Record each change the filter lets through to the Reconciler.
+	return e.Engine.WatchChanges(ctx, afterSeqno, touches, func(seqno uint64, changes *world.ChangeSet) error {
+		e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+			e.delivered = append(e.delivered, seqno)
+		})
+		return cb(seqno, changes)
+	})
+}
+
+// deliveredIn returns the delivered seqnos within [from, to].
+func (e *countingEngine) deliveredIn(from, to uint64) []uint64 {
+	var out []uint64
+	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		for _, seqno := range e.delivered {
+			if seqno >= from && seqno <= to {
+				out = append(out, seqno)
+			}
+		}
+	})
+	return out
 }
 
 // setWatching records the watch and wakes waitIdle.
@@ -1286,7 +1309,8 @@ func (e *countingEngine) waitIdle(t *testing.T, ctx context.Context) {
 // reconcileChangeInOneSpace runs one Device's Reconcilers in n Spaces, waits
 // for each to run its TCP Port, removes the placement in the first Space and
 // returns the transactions the first Space's World opened until its Device
-// dropped the node. It fails the test if any other Space's World opened one.
+// dropped the node. It fails the test if any other Space's World opened one,
+// or if unrelated commits in the first Space reached its Reconciler.
 func reconcileChangeInOneSpace(t *testing.T, n int) int32 {
 	// Bound the run, since a missed change would wait forever.
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
@@ -1399,6 +1423,26 @@ func reconcileChangeInOneSpace(t *testing.T, n int) int32 {
 		engine.waitIdle(t, ctx)
 		engine.txs.Store(0)
 	}
+
+	// Commit objects the Reconciler never reads in the first Space; none may
+	// reach its change watch or open a transaction there.
+	unrelatedFrom, err := engines[0].GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		commit(t, ctx, engines[0].Engine, func(tx world.Tx) error {
+			obj, err := tx.CreateObject(ctx, "unrelated/"+strconv.Itoa(i), nil)
+			world.ReleaseObjectState(obj)
+			return err
+		})
+	}
+	unrelatedTo, err := engines[0].GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove the placement, which the Reconciler must still see promptly.
 	commit(t, ctx, engines[0].Engine, func(tx world.Tx) error {
 		_, err := s4wave_flowgraph.UpdateFlowgraph(ctx, tx, testFlowgraphKey, &s4wave_flowgraph.UpdateFlowgraphRequest{RemovePlacementNodeIds: []string{"tcp-self"}})
 		return err
@@ -1413,6 +1457,9 @@ func reconcileChangeInOneSpace(t *testing.T, n int) int32 {
 		if txs := engine.txs.Load(); txs != 0 {
 			t.Fatalf("a change in Space 0 of %d opened %d transactions in Space %d", n, txs, i+1)
 		}
+	}
+	if seqnos := engines[0].deliveredIn(unrelatedFrom+1, unrelatedTo); len(seqnos) != 0 {
+		t.Fatalf("unrelated commits %d..%d reached the Reconciler: %v", unrelatedFrom+1, unrelatedTo, seqnos)
 	}
 	return engines[0].txs.Load()
 }

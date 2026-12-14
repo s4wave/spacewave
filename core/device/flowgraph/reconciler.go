@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
@@ -23,10 +24,11 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// Reconciler runs the Flowgraph nodes placed on one Device. It watches the
-// World state each pass read and the DevicePolicy for the allowed node types,
-// compiles each allowed node through its node type, applies the compiled
-// entries as one ConfigSet on the Device Session's bus, and writes each node's
+// Reconciler runs the Flowgraph nodes placed on one Device. It runs each pass
+// as a World view, rerun when a change touches the World state the pass read
+// or when the DevicePolicy for the allowed node types or another outside
+// source changes. It compiles each allowed node through its node type, applies
+// the compiled entries as one ConfigSet on the Device Session's bus, and writes each node's
 // state into the Device object. A node that fails shows as rejected with its
 // error while the other nodes keep running. Device reports preserve independently
 // written labels.
@@ -36,7 +38,8 @@ type Reconciler struct {
 	// b is the root bus node types resolve on. The ConfigSet applies on the Device
 	// Session's bus, which the Session transport looked up on b publishes.
 	b bus.Bus
-	// engine is the World engine of the Space holding the Device.
+	// engine is the World engine of the Space holding the Device, wrapped so
+	// every transaction a pass opens records its reads into the pass's view.
 	engine world.Engine
 	// engineID is the ID of engine on the bus.
 	engineID string
@@ -70,10 +73,11 @@ type Reconciler struct {
 	// pass read.
 	statusWaits []<-chan struct{}
 
-	// wake holds a pending reconcile. Every watched source sets it.
-	wake chan struct{}
-	// watchErr holds the error that ended a World watch.
-	watchErr chan error
+	// mtx guards endWake.
+	mtx sync.Mutex
+	// endWake ends the running pass's wake context, rerunning the view, or is
+	// nil before the first pass.
+	endWake context.CancelFunc
 	// types holds the lookup of each node type in use.
 	types *nodeTypes
 	// applier applies the compiled entries.
@@ -106,7 +110,7 @@ func NewReconciler(
 		},
 		le:          le,
 		b:           b,
-		engine:      engine,
+		engine:      world.NewReadTrackingEngine(engine),
 		engineID:    engineID,
 		spaceID:     spaceID,
 		policy:      policy,
@@ -114,8 +118,6 @@ func NewReconciler(
 		deviceKey:   deviceKey,
 		peerID:      peerID,
 		hold:        hold,
-		wake:        make(chan struct{}, 1),
-		watchErr:    make(chan error, 1),
 	}
 	r.types = newNodeTypes(b, engineID, r.notify)
 	r.applier = newConfigApplier(b, r.notify)
@@ -143,7 +145,6 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	}
 
 	// Watch the policy and any configured desktop lock file, reconciling on change.
-	r.notify()
 	eg, egCtx := errgroup.WithContext(ctx)
 	eg.Go(func() error { return r.watchPolicy(egCtx) })
 	eg.Go(func() error { return r.watchDesktopLockFile(egCtx) })
@@ -154,117 +155,103 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	return nil
 }
 
-// reconcileLoop reconciles after each wake, then watches the World state the
-// pass read, so only a change to that state wakes the next pass.
+// reconcileLoop runs each pass as a World view. The view reruns when a change
+// touches the World state the pass read, or when an outside source ends the
+// pass's wake: the policy, the desktop lock file, the node types, the applied
+// configs, a node status the pass read, or its earliest lease deadline.
 func (r *Reconciler) reconcileLoop(ctx context.Context) error {
-	stop := func() {}
-	defer func() { stop() }()
-	for {
-		// Wait for a wake, then stop watching the previous pass's reads.
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-r.watchErr:
-			return err
-		case <-r.wake:
-		}
-		stop()
+	// End the last pass's outside watches when the loop exits.
+	defer r.endPass()
+
+	// Reconcile on the first evaluation and each relevant rerun.
+	return world.WatchView(ctx, r.engine, func(viewCtx context.Context, _ world.WorldState) error {
+		// Start the pass's wake before reading, so an outside change from
+		// here on reruns the view, and stop the last pass's watches.
+		wake, end := r.beginPass(ctx)
+		world.RerunOn(viewCtx, wake)
 		r.nextExpiry = time.Time{}
 		r.statusWaits = nil
 
-		// Reconcile, recording the World state the pass reads.
-		seqno, err := r.engine.GetSeqno(ctx)
+		// Reconcile, recording every transaction the pass opens.
+		seqno, err := r.engine.GetSeqno(viewCtx)
 		if err != nil {
 			return err
 		}
-		reads := world.NewReadSet()
-		err = r.reconcile(ctx, reads)
+		err = r.reconcile(viewCtx)
 		switch {
 		case err == nil || ctx.Err() != nil:
 		case errors.Is(err, world.ErrObjectNotFound):
 			// The Device object arrives with a later World change.
 			r.le.WithError(err).Debug("device object not available for flowgraph nodes")
 		default:
-			// Retry after any World change, since the pass may
-			// have stopped before reading what would fix the
-			// reconciliation error.
+			// Retry after any World change, since the pass may have
+			// stopped before reading what would fix the error.
 			r.le.WithError(err).Warn("failed to reconcile flowgraph nodes")
-			reads = nil
+			go func() {
+				if _, err := r.engine.WaitSeqno(wake, seqno+1); err == nil {
+					end()
+				}
+			}()
 		}
-		stopWatch := r.watchReads(ctx, seqno, reads)
-		stopStatus := r.watchStatus(ctx, r.statusWaits)
-		stopTimer := func() {}
+
+		// Rerun when a node status the pass read changes or its earliest
+		// lease deadline passes.
+		if len(r.statusWaits) != 0 {
+			waits := r.statusWaits
+			go func() {
+				if broadcast.WaitAny(wake, waits...) == nil {
+					end()
+				}
+			}()
+		}
 		if !r.nextExpiry.IsZero() {
-			stopTimer = r.atFunc(r.nextExpiry, r.notify)
+			stopTimer := r.atFunc(r.nextExpiry, end)
+			context.AfterFunc(wake, stopTimer)
 		}
-		stop = func() {
-			stopTimer()
-			stopStatus()
-			stopWatch()
-		}
+		return nil
+	})
+}
+
+// beginPass ends the last pass's wake and starts the next one. The returned
+// context ends when an outside source or the pass's own watches rerun the
+// view, or when the next pass begins.
+func (r *Reconciler) beginPass(ctx context.Context) (context.Context, context.CancelFunc) {
+	// Publish the new wake so notify ends it from now on.
+	wake, end := context.WithCancel(ctx)
+	r.mtx.Lock()
+	prev := r.endWake
+	r.endWake = end
+	r.mtx.Unlock()
+
+	// Stop the last pass's status, lease and retry watches.
+	if prev != nil {
+		prev()
+	}
+	return wake, end
+}
+
+// endPass ends the running pass's wake and its watches.
+func (r *Reconciler) endPass() {
+	// Take the wake so a late notify finds none.
+	r.mtx.Lock()
+	end := r.endWake
+	r.endWake = nil
+	r.mtx.Unlock()
+
+	// Stop the pass's status, lease and retry watches.
+	if end != nil {
+		end()
 	}
 }
 
-// watchReads schedules a reconcile for the first World change after seqno that
-// touches reads, or for any change when reads is nil. It returns a function
-// that stops the watch and waits for it to exit.
-func (r *Reconciler) watchReads(ctx context.Context, seqno uint64, reads *world.ReadSet) func() {
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		// Wait for the change, then wake the loop or report the failure.
-		defer close(done)
-		var err error
-		if reads != nil {
-			_, err = reads.WaitChange(ctx, r.engine, seqno)
-		} else {
-			_, err = r.engine.WaitSeqno(ctx, seqno+1)
-		}
-		switch {
-		case err == nil:
-			r.notify()
-		case ctx.Err() == nil:
-			select {
-			case r.watchErr <- err:
-			default:
-			}
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
-// watchStatus schedules a reconcile for the first change of the node statuses
-// whose change channels are waits. It returns a function that stops the watch
-// and waits for it to exit.
-func (r *Reconciler) watchStatus(ctx context.Context, waits []<-chan struct{}) func() {
-	// Watch nothing when no node shows a status.
-	if len(waits) == 0 {
-		return func() {}
-	}
-
-	// Wake the loop at the first change.
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if broadcast.WaitAny(ctx, waits...) == nil {
-			r.notify()
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
-// notify schedules a reconcile.
+// notify reruns the view for a change outside the World. A notify before the
+// first pass needs nothing, since that pass reads the current state.
 func (r *Reconciler) notify() {
-	select {
-	case r.wake <- struct{}{}:
-	default:
+	r.mtx.Lock()
+	end := r.endWake
+	r.mtx.Unlock()
+	if end != nil {
+		end()
 	}
 }
 
@@ -283,10 +270,10 @@ func (r *Reconciler) watchPolicy(ctx context.Context) error {
 }
 
 // reconcile brings the running nodes and the Device object to the placed nodes
-// the policy allows. It records the World state it reads in reads.
-func (r *Reconciler) reconcile(ctx context.Context, reads *world.ReadSet) error {
+// the policy allows. Run in a view, it records the World state it reads there.
+func (r *Reconciler) reconcile(ctx context.Context) error {
 	// Compile the placed nodes, then run every accepted node's entries together.
-	entries, reports, err := r.compilePlaced(ctx, reads)
+	entries, reports, err := r.compilePlaced(ctx)
 	if err != nil {
 		// Even when the Space is unreachable, restore any expired local trial.
 		if restored := r.trials.RollbackExpired(r.now()); len(restored) > 0 {
@@ -305,23 +292,22 @@ func (r *Reconciler) reconcile(ctx context.Context, reads *world.ReadSet) error 
 	r.forgeWorker.Set(r.engineID, r.deviceKey, acceptedForgeWorker(reports))
 
 	// Publish the observed node states before claiming eligible standing work.
-	if err := r.project(ctx, reads, reports); err != nil {
+	if err := r.project(ctx, reports); err != nil {
 		return err
 	}
-	return r.claimRequirements(ctx, reads, acceptedForgeWorker(reports))
+	return r.claimRequirements(ctx, acceptedForgeWorker(reports))
 }
 
 // compilePlaced compiles each node placed on this Device from one World
-// snapshot, recording its reads in reads. It returns the entries of the
+// snapshot. It returns the entries of the
 // accepted nodes by ConfigSet key and a report for every node.
-func (r *Reconciler) compilePlaced(ctx context.Context, reads *world.ReadSet) (map[string]config.Config, []*nodeReport, error) {
+func (r *Reconciler) compilePlaced(ctx context.Context) (map[string]config.Config, []*nodeReport, error) {
 	// Read the nodes placed on this Device.
-	tx, err := r.engine.NewTransaction(ctx, false)
+	ws, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "new transaction")
 	}
-	defer tx.Discard()
-	ws := reads.Track(tx)
+	defer ws.Discard()
 	placed, err := readPlacedNodes(ctx, ws, r.engineID, r.spaceID, r.deviceKey, r.peerID)
 	if err != nil {
 		return nil, nil, err
@@ -407,10 +393,10 @@ func (r *Reconciler) setHeld(held bool) {
 // readiness into the Device object, replacing Flowgraph node capabilities while
 // preserving every other capability and status field. It opens a write
 // transaction only when the Device differs.
-func (r *Reconciler) project(ctx context.Context, reads *world.ReadSet, reports []*nodeReport) error {
+func (r *Reconciler) project(ctx context.Context, reports []*nodeReport) error {
 	// Compare against the current Device first, since most wakes change nothing.
 	policy := r.policy.Snapshot()
-	current, activeDepth, err := r.readDeviceProjectionInputs(ctx, reads, policy, reports)
+	current, activeDepth, err := r.readDeviceProjectionInputs(ctx, policy, reports)
 	if err != nil {
 		return err
 	}
@@ -496,11 +482,10 @@ func (r *Reconciler) nextFillReadiness(
 // enabled, its O(1) WorkerCapacity active reservation count inside one read tx.
 func (r *Reconciler) readDeviceProjectionInputs(
 	ctx context.Context,
-	reads *world.ReadSet,
 	policy *device_policy.DevicePolicy,
 	reports []*nodeReport,
 ) (*s4wave_device.Device, uint32, error) {
-	// Open a discarded read transaction tracked by reads.
+	// Open a discarded read transaction, tracked by the running view.
 	tx, err := r.engine.NewTransaction(ctx, false)
 	if err != nil {
 		return nil, 0, errors.Wrap(err, "new transaction")
@@ -508,13 +493,12 @@ func (r *Reconciler) readDeviceProjectionInputs(
 	defer tx.Discard()
 
 	// Load the Device and O(1) active runtime reservation count from the tracked snapshot.
-	ws := reads.Track(tx)
-	obj, device, err := r.loadDevice(ctx, ws)
+	obj, device, err := r.loadDevice(ctx, tx)
 	world.ReleaseObjectState(obj)
 	if err != nil {
 		return nil, 0, err
 	}
-	depth, err := r.readActiveWorkerDepth(ctx, ws, policy, device, reports)
+	depth, err := r.readActiveWorkerDepth(ctx, tx, policy, device, reports)
 	return device, depth, err
 }
 

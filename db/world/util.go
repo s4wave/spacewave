@@ -203,9 +203,12 @@ func LookupObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (*
 }
 
 // readObjectBodyEntry reads one object's body entry through its own World
-// storage cursor, reporting a lost root block as MissingRoot.
+// storage cursor, reporting a lost root block as MissingRoot. The cursor is
+// opened untracked: the object lookup through ws records the key, and the
+// root block it fetches by ref is immutable, so a tracking view waits only on
+// that object rather than on every commit.
 func readObjectBodyEntry(ctx context.Context, ws WorldState, objKey string) (out *ObjectBody, err error) {
-	err = ws.AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
+	err = Untracked(ws).AccessWorldState(ctx, nil, func(root *bucket_lookup.Cursor) error {
 		out, err = lookupObjectBodyFrom(ctx, ws, root, objKey)
 		return err
 	})

@@ -380,6 +380,72 @@ func TestWatchViewSharedReads(t *testing.T) {
 	}
 }
 
+// TestWatchViewBodyReadIgnoresUnrelated checks that a view reading an object
+// body by key reruns for a change to that object and not for unrelated commits.
+func TestWatchViewBodyReadIgnoresUnrelated(t *testing.T) {
+	// Seed the object whose body the view reads.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tb := world_testbed.MustDefault(t, ctx)
+	createViewObject(t, ctx, tb.Engine, "view/body")
+
+	// Report whether each run finds the body.
+	runs := make(chan bool, 4)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- world.WatchView(ctx, tb.Engine, func(ctx context.Context, ws world.WorldState) error {
+			// Treat a missing object as a result rather than a view error.
+			_, found, err := world.LookupObjectBodyBytes(ctx, ws, "view/body")
+			if errors.Is(err, world.ErrObjectNotFound) || (err == nil && !found) {
+				runs <- false
+				return nil
+			}
+			runs <- err == nil
+			return err
+		})
+	}()
+	if found := waitViewRun(t, ctx, runs); !found {
+		t.Fatal("first run did not find the body")
+	}
+
+	// Unrelated commits must not rerun the view.
+	for i := range 3 {
+		createViewObject(t, ctx, tb.Engine, fmt.Sprintf("view/unrelated-%d", i))
+	}
+	select {
+	case <-runs:
+		t.Fatal("body read reran for an unrelated commit")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Deleting the read object reruns it.
+	deleteViewObject(t, ctx, tb.Engine, "view/body")
+	if found := waitViewRun(t, ctx, runs); found {
+		t.Fatal("rerun still found the deleted body")
+	}
+	cancel()
+	<-errCh
+}
+
+// deleteViewObject removes one key through the production Engine interface.
+func deleteViewObject(t *testing.T, ctx context.Context, engine world.Engine, key string) {
+	// Keep the write transaction scoped to this helper.
+	t.Helper()
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+
+	// Commit the removal so the view sees the change.
+	if _, err := tx.DeleteObject(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestWatchViewAfterSeqno checks that a starting seqno skips the first run.
 func TestWatchViewAfterSeqno(t *testing.T) {
 	// Start the view at the seqno the caller already holds.

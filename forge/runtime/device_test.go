@@ -2,9 +2,12 @@ package forge_runtime
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -270,6 +273,149 @@ func TestDeviceAvailabilityCallbackCrossesExpiry(t *testing.T) {
 	if !errors.Is(err, stop) {
 		t.Fatalf("watch did not deliver expiry after callback: %v", err)
 	}
+}
+
+// TestDeviceAvailabilityIgnoresUnrelatedCommits proves the watch reruns only
+// for a change to the Device or its Worker claim: commits to other objects
+// never reach its wait, and a claim renewal emits at once.
+func TestDeviceAvailabilityIgnoresUnrelatedCommits(t *testing.T) {
+	// Give the Device a live Worker claim.
+	ctx, eng, _ := newTestbed(t)
+	publishAvailabilityTestDevice(t, ctx, eng, availabilityTestDevice())
+	admission := NewWorldRuntimeAdmission(eng, nil, 0, time.Minute)
+	if _, err := admission.ClaimWorkerCapacity(ctx, "worker/a", selfRef); err != nil {
+		t.Fatal(err)
+	}
+
+	// Watch it through a probe of the World's change feed, and wait until the
+	// first evaluation waits for later changes.
+	probe := &feedProbeEngine{Engine: eng}
+	updates := watchAvailabilityForTest(t, ctx, world.NewEngineWorldState(probe, false))
+	if got := nextAvailabilityForTest(t, updates); got.State != DeviceAvailable {
+		t.Fatalf("initial claim = %+v", got)
+	}
+	base, err := eng.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.waitWatching(t, ctx, base)
+
+	// Commit objects the watch never read.
+	const unrelated = 20
+	for i := range unrelated {
+		err := world.ExecTransaction(ctx, eng, true, func(ctx context.Context, ws world.WorldState) error {
+			obj, _, err := world.CreateWorldObject(ctx, ws, "unrelated/"+strconv.Itoa(i), func(cursor *block.Cursor) error {
+				cursor.SetBlock(&s4wave_device.Device{Label: "unrelated"}, true)
+				return nil
+			})
+			world.ReleaseObjectState(obj)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	unrelatedEnd, err := eng.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Renew the claim, which the watch read, and require the new deadline.
+	renewalTime := time.Now().Add(time.Second)
+	admission.SetTimeNow(func() time.Time { return renewalTime })
+	renewal, err := admission.RenewWorkerClaim(ctx, "worker/a", selfRef)
+	admission.SetTimeNow(time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed := nextAvailabilityForTest(t, updates)
+	if renewed.State != DeviceAvailable || !renewed.ExpiresAt.Equal(renewal.OwnerLeaseExpiresAt.AsTime()) {
+		t.Fatalf("renewed claim = %+v", renewed)
+	}
+
+	// The renewal was the only change delivered to the watch, and it ran
+	// once for it: two waits in all.
+	renewedSeqno, err := eng.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.waitWatching(t, ctx, renewedSeqno)
+	waits, delivered := probe.snapshot()
+	if slices.ContainsFunc(delivered, func(seqno uint64) bool { return seqno <= unrelatedEnd }) {
+		t.Fatalf("unrelated commits %d..%d reached the watch: delivered %v", base+1, unrelatedEnd, delivered)
+	}
+	if waits != 2 {
+		t.Fatalf("watch waited %d times for %d unrelated commits and one renewal, want 2", waits, unrelated)
+	}
+}
+
+// feedProbeEngine records the waits a World view starts on the change feed
+// and the seqnos the feed delivers to them.
+type feedProbeEngine struct {
+	// Engine is the probed World.
+	world.Engine
+	// bcast guards the fields below and wakes waitWatching on each change.
+	bcast broadcast.Broadcast
+	// waits counts the change feed subscriptions started.
+	waits int
+	// watching is one more than the seqno the running subscription watches
+	// after, or zero while none runs.
+	watching uint64
+	// delivered lists the seqnos delivered to the subscriptions.
+	delivered []uint64
+}
+
+// WatchChanges records the subscription and each change it delivers.
+func (e *feedProbeEngine) WatchChanges(ctx context.Context, afterSeqno uint64, touches world.ChangeFilter, cb func(uint64, *world.ChangeSet) error) error {
+	// Show the subscription to waitWatching while it runs.
+	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		e.waits++
+		e.watching = afterSeqno + 1
+		broadcast()
+	})
+	defer e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		e.watching = 0
+		broadcast()
+	})
+
+	// Record each delivered change before the view sees it.
+	return e.Engine.WatchChanges(ctx, afterSeqno, touches, func(seqno uint64, changes *world.ChangeSet) error {
+		e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			e.delivered = append(e.delivered, seqno)
+			broadcast()
+		})
+		return cb(seqno, changes)
+	})
+}
+
+// waitWatching waits until a subscription watches for changes after seqno.
+func (e *feedProbeEngine) waitWatching(t *testing.T, ctx context.Context, seqno uint64) {
+	t.Helper()
+	for {
+		var watching uint64
+		var waitCh <-chan struct{}
+		e.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			watching, waitCh = e.watching, getWaitCh()
+		})
+		if watching > seqno {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("view never waited after seqno %d: %v", seqno, ctx.Err())
+		case <-waitCh:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("view never waited after seqno %d", seqno)
+		}
+	}
+}
+
+// snapshot returns the subscriptions started and the seqnos delivered.
+func (e *feedProbeEngine) snapshot() (waits int, delivered []uint64) {
+	e.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		waits, delivered = e.waits, slices.Clone(e.delivered)
+	})
+	return waits, delivered
 }
 
 // availabilityTestDevice declares a Worker whose projected state remains available.

@@ -99,7 +99,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if seqAfter, err := tb.Engine.GetSeqno(ctx); err != nil || seqAfter != seqBefore {
@@ -137,7 +137,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if err := store.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	dev := readDevice()
@@ -151,7 +151,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	// Interactive lock blocks fill; a second transient runtime job hits cap 2/2;
 	// releasing the first runtime job brings depth back down to 1/2.
 	locked = true
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, reason := readDevice().FillEligible(); ok || !strings.Contains(reason, "interactive") {
@@ -161,7 +161,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if _, err := admission.Reserve(ctx, workerKey, "exec/fill-2", req); err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, reason := readDevice().FillEligible(); ok || !strings.Contains(reason, "queue depth") {
@@ -170,7 +170,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if _, err := admission.StopAndRelease(ctx, ref, claimed.OwnerEpoch, res1.ObjectKey(), res1.Generation); err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, reason := readDevice().FillEligible(); !ok {
@@ -187,7 +187,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if err := store.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !readDevice().GetLastStatus().GetFillReadiness().IsEmpty() {
@@ -197,7 +197,7 @@ func TestReconcilerProjectsDeviceFillReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.project(ctx, world.NewReadSet(), nil); err != nil {
+	if err := reconciler.project(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if seqAfterDisabled, err := tb.Engine.GetSeqno(ctx); err != nil || seqAfterDisabled != seqDisabled {
