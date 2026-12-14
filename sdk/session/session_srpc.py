@@ -413,6 +413,20 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             True,
         ),
         MethodDescriptor(
+            "SetKeepLinkedCopies",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "WatchKeepLinkedCopies",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse,
+            False,
+            True,
+        ),
+        MethodDescriptor(
             "WatchSpaceStorage",
             _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageRequest,
             _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageResponse,
@@ -1663,6 +1677,51 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def set_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse
+    ):
+        call = await self._client.open_call(
+            self._service,
+            "SetKeepLinkedCopies",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def watch_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse
+    ]:
+        call = await self._client.open_call(
+            self._service,
+            "WatchKeepLinkedCopies",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            while True:
+                data = await call.receive()
+                if data is None:
+                    return
+                response = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse()
+                response.ParseFromString(data)
+                yield response
+        finally:
+            await call.aclose()
+
     async def watch_space_storage(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageRequest,
@@ -2127,6 +2186,18 @@ class SessionResourceServiceServer(Protocol):
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest,
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList
+    ]: ...
+    async def set_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse
+    ): ...
+    def watch_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse
     ]: ...
     def watch_space_storage(
         self,
@@ -2846,6 +2917,30 @@ def register_session_resource_service(
             await call.send(response.SerializeToString(deterministic=True))
 
     registry.register(service, "WatchSpaceBackups", watch_space_backups_handler)
+
+    async def set_keep_linked_copies_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest()
+        request.ParseFromString(first)
+        response = await implementation.set_keep_linked_copies(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "SetKeepLinkedCopies", set_keep_linked_copies_handler)
+
+    async def watch_keep_linked_copies_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest()
+        request.ParseFromString(first)
+        async for response in implementation.watch_keep_linked_copies(request):
+            await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(
+        service, "WatchKeepLinkedCopies", watch_keep_linked_copies_handler
+    )
 
     async def watch_space_storage_handler(call: Call) -> None:
         first = await call.receive()

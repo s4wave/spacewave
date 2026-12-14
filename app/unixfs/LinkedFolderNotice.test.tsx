@@ -19,6 +19,14 @@ import type { LinkedFolder } from './useLinkedFolder.js'
 const h = vi.hoisted(() => ({
   linked: null as LinkedFolder | null,
   toastError: vi.fn(),
+  keepProps: [] as Array<{ providerId: string; linker: boolean }>,
+}))
+
+vi.mock('./KeepFullCopy.js', () => ({
+  DriveKeepFullCopy: (props: { providerId: string; linker: boolean }) => {
+    h.keepProps.push(props)
+    return <div data-testid="drive-keep-full-copy" />
+  },
 }))
 
 vi.mock('./useLinkedFolder.js', () => ({
@@ -135,9 +143,11 @@ describe('DriveLinkedFolderNotice', () => {
     h.linked = {
       folder: '/Users/me/Photos',
       dest: 'photos',
+      providerId: 'local',
       observation: observe({ node: { kind: 'rejected' } }),
     }
     h.toastError.mockReset()
+    h.keepProps = []
     resetFolderRoot.mockReset()
   })
 
@@ -187,19 +197,42 @@ describe('DriveLinkedFolderNotice', () => {
     })
   })
 
-  it('hides the notice away from the linked folder', () => {
+  it('hides the notice and the switch away from the linked folder', () => {
     renderNotice('/docs')
     expect(screen.queryByTestId('linked-folder-notice')).toBeNull()
+    expect(screen.queryByTestId('drive-keep-full-copy')).toBeNull()
+  })
+
+  it('draws the switch below the notice with the session and linker', () => {
+    renderNotice('/photos')
+    expect(screen.queryByTestId('linked-folder-notice')).not.toBeNull()
+    expect(screen.queryByTestId('drive-keep-full-copy')).not.toBeNull()
+    expect(h.keepProps.at(-1)).toEqual({ providerId: 'local', linker: true })
+  })
+
+  it("draws the switch for a served member's Device with no notice", () => {
+    h.linked = {
+      folder: '/Users/me/Photos',
+      dest: 'photos',
+      providerId: 'local',
+      observation: observe({ linker: false }),
+    }
+    renderNotice('/photos')
+    expect(screen.queryByTestId('linked-folder-notice')).toBeNull()
+    expect(screen.queryByTestId('drive-keep-full-copy')).not.toBeNull()
+    expect(h.keepProps.at(-1)).toEqual({ providerId: 'local', linker: false })
   })
 
   it('draws nothing for an unlinked Drive or a served member', () => {
     h.linked = null
     renderNotice('/')
     expect(screen.queryByTestId('linked-folder-notice')).toBeNull()
+    expect(screen.queryByTestId('drive-keep-full-copy')).toBeNull()
     cleanup()
     h.linked = {
       folder: '/Users/me/Photos',
       dest: 'photos',
+      providerId: 'local',
       observation: observe({ linker: false }),
     }
     renderNotice('/photos')

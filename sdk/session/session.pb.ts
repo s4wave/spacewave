@@ -3713,6 +3713,85 @@ export const WatchSpaceBackupsRequest: MessageType<WatchSpaceBackupsRequest> =
   )
 
 /**
+ * SetKeepLinkedCopiesRequest is the request for SetKeepLinkedCopies.
+ *
+ * @generated from message s4wave.session.SetKeepLinkedCopiesRequest
+ */
+export interface SetKeepLinkedCopiesRequest {
+  /**
+   * Keep keeps a full copy on this Device when true.
+   */
+  keep?: boolean
+}
+
+export const SetKeepLinkedCopiesRequest: MessageType<SetKeepLinkedCopiesRequest> =
+  /* @__PURE__ */ createMessageType<SetKeepLinkedCopiesRequest>(
+    's4wave.session.SetKeepLinkedCopiesRequest',
+    () => [[1, 'keep', 8]],
+  )
+
+/**
+ * SetKeepLinkedCopiesResponse acknowledges SetKeepLinkedCopies once the
+ * setting is stored.
+ *
+ * @generated from message s4wave.session.SetKeepLinkedCopiesResponse
+ */
+export interface SetKeepLinkedCopiesResponse {
+  /**
+   * Revision counts the setting's changes on this Device up to and including
+   * this one, since the provider account started. A watched value at this
+   * revision or above reflects this write or a later one.
+   */
+  revision?: bigint
+}
+
+export const SetKeepLinkedCopiesResponse: MessageType<SetKeepLinkedCopiesResponse> =
+  /* @__PURE__ */ createMessageType<SetKeepLinkedCopiesResponse>(
+    's4wave.session.SetKeepLinkedCopiesResponse',
+    () => [[1, 'revision', 4]],
+  )
+
+/**
+ * WatchKeepLinkedCopiesRequest is the request for WatchKeepLinkedCopies.
+ *
+ * @generated from message s4wave.session.WatchKeepLinkedCopiesRequest
+ */
+export interface WatchKeepLinkedCopiesRequest {}
+
+export const WatchKeepLinkedCopiesRequest: MessageType<WatchKeepLinkedCopiesRequest> =
+  /* @__PURE__ */ createMessageType<WatchKeepLinkedCopiesRequest>(
+    's4wave.session.WatchKeepLinkedCopiesRequest',
+    () => [],
+  )
+
+/**
+ * WatchKeepLinkedCopiesResponse reports this Device's stored keep-full-copy
+ * setting.
+ *
+ * @generated from message s4wave.session.WatchKeepLinkedCopiesResponse
+ */
+export interface WatchKeepLinkedCopiesResponse {
+  /**
+   * Keep is true when this Device keeps a full copy.
+   */
+  keep?: boolean
+  /**
+   * Revision counts the setting's changes this value reflects, since the
+   * provider account started.
+   */
+  revision?: bigint
+}
+
+export const WatchKeepLinkedCopiesResponse: MessageType<WatchKeepLinkedCopiesResponse> =
+  /* @__PURE__ */ createMessageType<WatchKeepLinkedCopiesResponse>(
+    's4wave.session.WatchKeepLinkedCopiesResponse',
+    () => [
+      [1, 'keep', 8],
+      [2, 'revision', 4],
+    ],
+  )
+
+/**
  * WatchSpaceStorageRequest is the request for WatchSpaceStorage.
  *
  * @generated from message s4wave.session.WatchSpaceStorageRequest

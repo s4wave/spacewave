@@ -86,6 +86,8 @@ import {
   SetDirectP2PEnabledResponse,
   SetDisplayNameRequest,
   SetDisplayNameResponse,
+  SetKeepLinkedCopiesRequest,
+  SetKeepLinkedCopiesResponse,
   SetLockModeRequest,
   SetLockModeResponse,
   SetPluginApprovalRequest,
@@ -102,6 +104,8 @@ import {
   UnlockSessionResponse,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
+  WatchKeepLinkedCopiesRequest,
+  WatchKeepLinkedCopiesResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
   WatchPairingStatusRequest,
@@ -702,6 +706,31 @@ export const SessionResourceServiceDefinition = {
       kind: MethodKind.ServerStreaming,
     },
     /**
+     * SetKeepLinkedCopies stores whether this Device keeps a full copy of the
+     * account's Spaces, including the chunks a linked file on another Device
+     * holds. Supported by local provider accounts.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.SetKeepLinkedCopies
+     */
+    SetKeepLinkedCopies: {
+      name: 'SetKeepLinkedCopies',
+      I: SetKeepLinkedCopiesRequest,
+      O: SetKeepLinkedCopiesResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * WatchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+     * each change, including changes another session makes.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.WatchKeepLinkedCopies
+     */
+    WatchKeepLinkedCopies: {
+      name: 'WatchKeepLinkedCopies',
+      I: WatchKeepLinkedCopiesRequest,
+      O: WatchKeepLinkedCopiesResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
      * WatchSpaceStorage streams where a Space's blocks are stored and the
      * progress of their upload.
      *
@@ -1298,6 +1327,29 @@ export interface SessionResourceService {
     request: WatchSpaceBackupsRequest,
     abortSignal?: AbortSignal,
   ): MessageStream<SpaceBackupList>
+
+  /**
+   * SetKeepLinkedCopies stores whether this Device keeps a full copy of the
+   * account's Spaces, including the chunks a linked file on another Device
+   * holds. Supported by local provider accounts.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetKeepLinkedCopies
+   */
+  SetKeepLinkedCopies(
+    request: SetKeepLinkedCopiesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetKeepLinkedCopiesResponse>
+
+  /**
+   * WatchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+   * each change, including changes another session makes.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchKeepLinkedCopies
+   */
+  WatchKeepLinkedCopies(
+    request: WatchKeepLinkedCopiesRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchKeepLinkedCopiesResponse>
 
   /**
    * WatchSpaceStorage streams where a Space's blocks are stored and the
@@ -1944,6 +1996,31 @@ export interface SessionResourceServiceHandler {
   ): MessageStream<SpaceBackupList>
 
   /**
+   * SetKeepLinkedCopies stores whether this Device keeps a full copy of the
+   * account's Spaces, including the chunks a linked file on another Device
+   * holds. Supported by local provider accounts.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetKeepLinkedCopies
+   */
+  SetKeepLinkedCopies(
+    request: SetKeepLinkedCopiesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<SetKeepLinkedCopiesResponse>
+
+  /**
+   * WatchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+   * each change, including changes another session makes.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchKeepLinkedCopies
+   */
+  WatchKeepLinkedCopies(
+    request: WatchKeepLinkedCopiesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchKeepLinkedCopiesResponse>
+
+  /**
    * WatchSpaceStorage streams where a Space's blocks are stored and the
    * progress of their upload.
    *
@@ -2105,6 +2182,8 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.SetSpaceBackup = this.SetSpaceBackup.bind(this)
     this.RunSpaceBackup = this.RunSpaceBackup.bind(this)
     this.WatchSpaceBackups = this.WatchSpaceBackups.bind(this)
+    this.SetKeepLinkedCopies = this.SetKeepLinkedCopies.bind(this)
+    this.WatchKeepLinkedCopies = this.WatchKeepLinkedCopies.bind(this)
     this.WatchSpaceStorage = this.WatchSpaceStorage.bind(this)
     this.MoveSpaceStorage = this.MoveSpaceStorage.bind(this)
     this.SetDisplayName = this.SetDisplayName.bind(this)
@@ -3111,6 +3190,47 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return buildDecodeMessageTransform(SpaceBackupList)(result)
+  }
+
+  /**
+   * SetKeepLinkedCopies stores whether this Device keeps a full copy of the
+   * account's Spaces, including the chunks a linked file on another Device
+   * holds. Supported by local provider accounts.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.SetKeepLinkedCopies
+   */
+  async SetKeepLinkedCopies(
+    request: SetKeepLinkedCopiesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<SetKeepLinkedCopiesResponse> {
+    const requestMsg = SetKeepLinkedCopiesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.SetKeepLinkedCopies.name,
+      SetKeepLinkedCopiesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return SetKeepLinkedCopiesResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+   * each change, including changes another session makes.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.WatchKeepLinkedCopies
+   */
+  WatchKeepLinkedCopies(
+    request: WatchKeepLinkedCopiesRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchKeepLinkedCopiesResponse> {
+    const requestMsg = WatchKeepLinkedCopiesRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      SessionResourceServiceDefinition.methods.WatchKeepLinkedCopies.name,
+      WatchKeepLinkedCopiesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchKeepLinkedCopiesResponse)(result)
   }
 
   /**

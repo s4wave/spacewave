@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   linked: null as null | {
     folder: string
     dest: string
+    providerId: string
     observation: {
       linker: boolean
       online: boolean
@@ -67,6 +68,10 @@ vi.mock('./useLinkedFolder.js', () => ({
     h.linkedArgs = { driveKey }
     return h.linked
   },
+}))
+
+vi.mock('./KeepFullCopy.js', () => ({
+  DriveKeepFullCopy: () => null,
 }))
 
 vi.mock('./UnixFSBrowser.js', () => ({
@@ -295,6 +300,7 @@ describe('DriveViewer', () => {
     h.linked = {
       folder: '/Users/me/Photos',
       dest: 'photos',
+      providerId: 'spacewave',
       observation: {
         linker: true,
         online: true,

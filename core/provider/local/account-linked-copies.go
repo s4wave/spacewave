@@ -52,12 +52,14 @@ func (a *ProviderAccount) KeepLinkedCopies(ctx context.Context) (bool, error) {
 // SetKeepLinkedCopies stores this Device's keep-full-copy setting, then wakes
 // each account replica copy, which copies its newest head again under the new
 // setting: turned on, the copy rechecks every block and fetches the linked
-// chunks it skipped.
-func (a *ProviderAccount) SetKeepLinkedCopies(ctx context.Context, keep bool) error {
+// chunks it skipped. It returns the setting's revision after this change: a
+// value WatchKeepLinkedCopies reports at that revision or above reflects this
+// write or a later one.
+func (a *ProviderAccount) SetKeepLinkedCopies(ctx context.Context, keep bool) (uint64, error) {
 	// Open the account object store.
 	objStore, release, err := a.buildSoObjectStore(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer release()
 
@@ -71,10 +73,38 @@ func (a *ProviderAccount) SetKeepLinkedCopies(ctx context.Context, keep bool) er
 		return tx.Set(ctx, linkedCopiesKey, []byte{data})
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	a.linkedCopiesGen.SwapValue(func(gen uint64) uint64 { return gen + 1 })
-	return nil
+	return a.linkedCopiesGen.SwapValue(func(gen uint64) uint64 { return gen + 1 }), nil
+}
+
+// WatchKeepLinkedCopies calls emit with this Device's keep-full-copy setting
+// and the revision it reflects, then again each time a session of the account
+// changes it. The setting is read after its revision, so it reflects every
+// change up to that revision.
+func (a *ProviderAccount) WatchKeepLinkedCopies(ctx context.Context, emit func(keep bool, revision uint64) error) error {
+	// Emit each changed setting, read after the change counter it follows.
+	gen := a.linkedCopiesGen.GetValue()
+	var prev *bool
+	for {
+		// Read the stored setting and emit it when it changed.
+		keep, err := a.KeepLinkedCopies(ctx)
+		if err != nil {
+			return err
+		}
+		if prev == nil || *prev != keep {
+			if err := emit(keep, gen); err != nil {
+				return err
+			}
+			prev = &keep
+		}
+
+		// Wait for the next change of the setting.
+		gen, err = a.linkedCopiesGen.WaitValueChange(ctx, gen, nil)
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // linkedCopy is how one account replica walk treats the chunks a linked file

@@ -37,11 +37,13 @@ import {
   MoveSpaceStorageResponse,
   RevokeSpaceInviteResponse,
   SetDisplayNameResponse,
+  SetKeepLinkedCopiesResponse,
   StartNearbyPairingRequest,
   StartNearbyPairingResponse,
   StartTransferRequest,
   WatchDisplayNameRequest,
   WatchDisplayNameResponse,
+  WatchKeepLinkedCopiesResponse,
   WatchLockStateRequest,
   WatchLockStateResponse,
   WatchPairingStatusResponse,
@@ -626,6 +628,28 @@ export class Session extends Resource {
     abortSignal?: AbortSignal,
   ): AsyncIterable<WatchDisplayNameResponse> {
     return this.service.WatchDisplayName(request, abortSignal)
+  }
+
+  // setKeepLinkedCopies stores whether this Device keeps a full copy of the
+  // account's Spaces, including the chunks a linked file on another Device
+  // holds. Resolves once the setting is stored.
+  public async setKeepLinkedCopies(
+    keep: boolean,
+    abortSignal?: AbortSignal,
+  ): Promise<SetKeepLinkedCopiesResponse> {
+    return await this.service.SetKeepLinkedCopies({ keep }, abortSignal)
+  }
+
+  // watchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+  // each change any session of the account makes. Watches share one stream.
+  public watchKeepLinkedCopies(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchKeepLinkedCopiesResponse> {
+    return this.streams.watch(
+      'keep-linked-copies',
+      (signal) => this.service.WatchKeepLinkedCopies({}, signal),
+      abortSignal,
+    )
   }
 
   // previewSpaceLink verifies a signed SpaceLink ticket without consuming its nonce.

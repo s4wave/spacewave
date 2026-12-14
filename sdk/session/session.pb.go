@@ -4455,6 +4455,91 @@ func (x *WatchSpaceBackupsRequest) Reset() {
 
 func (*WatchSpaceBackupsRequest) ProtoMessage() {}
 
+// SetKeepLinkedCopiesRequest is the request for SetKeepLinkedCopies.
+type SetKeepLinkedCopiesRequest struct {
+	unknownFields []byte
+	// Keep keeps a full copy on this Device when true.
+	Keep bool `protobuf:"varint,1,opt,name=keep,proto3" json:"keep,omitempty"`
+}
+
+func (x *SetKeepLinkedCopiesRequest) Reset() {
+	*x = SetKeepLinkedCopiesRequest{}
+}
+
+func (*SetKeepLinkedCopiesRequest) ProtoMessage() {}
+
+func (x *SetKeepLinkedCopiesRequest) GetKeep() bool {
+	if x != nil {
+		return x.Keep
+	}
+	return false
+}
+
+// SetKeepLinkedCopiesResponse acknowledges SetKeepLinkedCopies once the
+// setting is stored.
+type SetKeepLinkedCopiesResponse struct {
+	unknownFields []byte
+	// Revision counts the setting's changes on this Device up to and including
+	// this one, since the provider account started. A watched value at this
+	// revision or above reflects this write or a later one.
+	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
+}
+
+func (x *SetKeepLinkedCopiesResponse) Reset() {
+	*x = SetKeepLinkedCopiesResponse{}
+}
+
+func (*SetKeepLinkedCopiesResponse) ProtoMessage() {}
+
+func (x *SetKeepLinkedCopiesResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+// WatchKeepLinkedCopiesRequest is the request for WatchKeepLinkedCopies.
+type WatchKeepLinkedCopiesRequest struct {
+	unknownFields []byte
+}
+
+func (x *WatchKeepLinkedCopiesRequest) Reset() {
+	*x = WatchKeepLinkedCopiesRequest{}
+}
+
+func (*WatchKeepLinkedCopiesRequest) ProtoMessage() {}
+
+// WatchKeepLinkedCopiesResponse reports this Device's stored keep-full-copy
+// setting.
+type WatchKeepLinkedCopiesResponse struct {
+	unknownFields []byte
+	// Keep is true when this Device keeps a full copy.
+	Keep bool `protobuf:"varint,1,opt,name=keep,proto3" json:"keep,omitempty"`
+	// Revision counts the setting's changes this value reflects, since the
+	// provider account started.
+	Revision uint64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+}
+
+func (x *WatchKeepLinkedCopiesResponse) Reset() {
+	*x = WatchKeepLinkedCopiesResponse{}
+}
+
+func (*WatchKeepLinkedCopiesResponse) ProtoMessage() {}
+
+func (x *WatchKeepLinkedCopiesResponse) GetKeep() bool {
+	if x != nil {
+		return x.Keep
+	}
+	return false
+}
+
+func (x *WatchKeepLinkedCopiesResponse) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
 // WatchSpaceStorageRequest is the request for WatchSpaceStorage.
 type WatchSpaceStorageRequest struct {
 	unknownFields []byte
@@ -7125,6 +7210,70 @@ func (m *WatchSpaceBackupsRequest) CloneVT() *WatchSpaceBackupsRequest {
 }
 
 func (m *WatchSpaceBackupsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SetKeepLinkedCopiesRequest) CloneVT() *SetKeepLinkedCopiesRequest {
+	if m == nil {
+		return (*SetKeepLinkedCopiesRequest)(nil)
+	}
+	r := new(SetKeepLinkedCopiesRequest)
+	r.Keep = m.Keep
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SetKeepLinkedCopiesRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SetKeepLinkedCopiesResponse) CloneVT() *SetKeepLinkedCopiesResponse {
+	if m == nil {
+		return (*SetKeepLinkedCopiesResponse)(nil)
+	}
+	r := new(SetKeepLinkedCopiesResponse)
+	r.Revision = m.Revision
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SetKeepLinkedCopiesResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchKeepLinkedCopiesRequest) CloneVT() *WatchKeepLinkedCopiesRequest {
+	if m == nil {
+		return (*WatchKeepLinkedCopiesRequest)(nil)
+	}
+	r := new(WatchKeepLinkedCopiesRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchKeepLinkedCopiesRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchKeepLinkedCopiesResponse) CloneVT() *WatchKeepLinkedCopiesResponse {
+	if m == nil {
+		return (*WatchKeepLinkedCopiesResponse)(nil)
+	}
+	r := new(WatchKeepLinkedCopiesResponse)
+	r.Keep = m.Keep
+	r.Revision = m.Revision
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchKeepLinkedCopiesResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -10292,6 +10441,86 @@ func (this *WatchSpaceBackupsRequest) EqualVT(that *WatchSpaceBackupsRequest) bo
 
 func (this *WatchSpaceBackupsRequest) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*WatchSpaceBackupsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SetKeepLinkedCopiesRequest) EqualVT(that *SetKeepLinkedCopiesRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Keep != that.Keep {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SetKeepLinkedCopiesRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SetKeepLinkedCopiesRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SetKeepLinkedCopiesResponse) EqualVT(that *SetKeepLinkedCopiesResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Revision != that.Revision {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SetKeepLinkedCopiesResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SetKeepLinkedCopiesResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchKeepLinkedCopiesRequest) EqualVT(that *WatchKeepLinkedCopiesRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchKeepLinkedCopiesRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchKeepLinkedCopiesRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchKeepLinkedCopiesResponse) EqualVT(that *WatchKeepLinkedCopiesResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Keep != that.Keep {
+		return false
+	}
+	if this.Revision != that.Revision {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchKeepLinkedCopiesResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchKeepLinkedCopiesResponse)
 	if !ok {
 		return false
 	}
@@ -17826,6 +18055,170 @@ func (x *WatchSpaceBackupsRequest) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SetKeepLinkedCopiesRequest message to JSON.
+func (x *SetKeepLinkedCopiesRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Keep || s.HasField("keep") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keep")
+		s.WriteBool(x.Keep)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SetKeepLinkedCopiesRequest to JSON.
+func (x *SetKeepLinkedCopiesRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SetKeepLinkedCopiesRequest message from JSON.
+func (x *SetKeepLinkedCopiesRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "keep":
+			s.AddField("keep")
+			x.Keep = s.ReadBool()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SetKeepLinkedCopiesRequest from JSON.
+func (x *SetKeepLinkedCopiesRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SetKeepLinkedCopiesResponse message to JSON.
+func (x *SetKeepLinkedCopiesResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Revision != 0 || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		s.WriteUint64(x.Revision)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SetKeepLinkedCopiesResponse to JSON.
+func (x *SetKeepLinkedCopiesResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SetKeepLinkedCopiesResponse message from JSON.
+func (x *SetKeepLinkedCopiesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "revision":
+			s.AddField("revision")
+			x.Revision = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SetKeepLinkedCopiesResponse from JSON.
+func (x *SetKeepLinkedCopiesResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchKeepLinkedCopiesRequest message to JSON.
+func (x *WatchKeepLinkedCopiesRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchKeepLinkedCopiesRequest to JSON.
+func (x *WatchKeepLinkedCopiesRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchKeepLinkedCopiesRequest message from JSON.
+func (x *WatchKeepLinkedCopiesRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchKeepLinkedCopiesRequest from JSON.
+func (x *WatchKeepLinkedCopiesRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchKeepLinkedCopiesResponse message to JSON.
+func (x *WatchKeepLinkedCopiesResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Keep || s.HasField("keep") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keep")
+		s.WriteBool(x.Keep)
+	}
+	if x.Revision != 0 || s.HasField("revision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("revision")
+		s.WriteUint64(x.Revision)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchKeepLinkedCopiesResponse to JSON.
+func (x *WatchKeepLinkedCopiesResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchKeepLinkedCopiesResponse message from JSON.
+func (x *WatchKeepLinkedCopiesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "keep":
+			s.AddField("keep")
+			x.Keep = s.ReadBool()
+		case "revision":
+			s.AddField("revision")
+			x.Revision = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchKeepLinkedCopiesResponse from JSON.
+func (x *WatchKeepLinkedCopiesResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the WatchSpaceStorageRequest message to JSON.
 func (x *WatchSpaceStorageRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -24264,6 +24657,154 @@ func (m *WatchSpaceBackupsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *SetKeepLinkedCopiesRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SetKeepLinkedCopiesRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetKeepLinkedCopiesRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Keep {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Keep)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SetKeepLinkedCopiesResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SetKeepLinkedCopiesResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SetKeepLinkedCopiesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Revision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Revision))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchKeepLinkedCopiesRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchKeepLinkedCopiesRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchKeepLinkedCopiesRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchKeepLinkedCopiesResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchKeepLinkedCopiesResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchKeepLinkedCopiesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Revision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Revision))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Keep {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Keep)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *WatchSpaceStorageRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -26614,6 +27155,50 @@ func (m *WatchSpaceBackupsRequest) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SetKeepLinkedCopiesRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keep)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SetKeepLinkedCopiesResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Revision)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchKeepLinkedCopiesRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchKeepLinkedCopiesResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keep)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Revision)
 	n += len(m.unknownFields)
 	return n
 }
@@ -29702,6 +30287,74 @@ func (x *WatchSpaceBackupsRequest) MarshalProtoText() string {
 }
 
 func (x *WatchSpaceBackupsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SetKeepLinkedCopiesRequest) MarshalProtoText() string {
+	if x == nil {
+		return "SetKeepLinkedCopiesRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SetKeepLinkedCopiesRequest")
+	if x.Keep != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keep")
+		protobuf_go_lite.TextWriteBool(&sb, x.Keep)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SetKeepLinkedCopiesRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SetKeepLinkedCopiesResponse) MarshalProtoText() string {
+	if x == nil {
+		return "SetKeepLinkedCopiesResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SetKeepLinkedCopiesResponse")
+	if x.Revision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.Revision)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SetKeepLinkedCopiesResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchKeepLinkedCopiesRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WatchKeepLinkedCopiesRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "WatchKeepLinkedCopiesRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchKeepLinkedCopiesRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchKeepLinkedCopiesResponse) MarshalProtoText() string {
+	if x == nil {
+		return "WatchKeepLinkedCopiesResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchKeepLinkedCopiesResponse")
+	if x.Keep != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keep")
+		protobuf_go_lite.TextWriteBool(&sb, x.Keep)
+	}
+	if x.Revision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.Revision)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchKeepLinkedCopiesResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -38216,6 +38869,216 @@ func (m *WatchSpaceBackupsRequest) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: WatchSpaceBackupsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SetKeepLinkedCopiesRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SetKeepLinkedCopiesRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SetKeepLinkedCopiesRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Keep", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Keep = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SetKeepLinkedCopiesResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SetKeepLinkedCopiesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SetKeepLinkedCopiesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			m.Revision = 0
+			m.Revision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchKeepLinkedCopiesRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchKeepLinkedCopiesRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchKeepLinkedCopiesRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchKeepLinkedCopiesResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchKeepLinkedCopiesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchKeepLinkedCopiesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Keep", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Keep = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Revision", wireType)
+			}
+			m.Revision = 0
+			m.Revision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

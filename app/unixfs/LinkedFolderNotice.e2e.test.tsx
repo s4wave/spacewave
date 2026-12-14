@@ -33,6 +33,10 @@ vi.mock('./useLinkedFolder.js', () => ({
   useLinkedFolder: () => h.linked,
 }))
 
+vi.mock('./KeepFullCopy.js', () => ({
+  DriveKeepFullCopy: () => null,
+}))
+
 vi.mock('@s4wave/app/session/session-sync-status-context.js', async () => {
   const actual = await vi.importActual<
     typeof import('@s4wave/app/session/session-sync-status-context.js')
@@ -160,6 +164,7 @@ describe('linked folder notice at 360px', () => {
     h.linked = {
       folder: '/Users/me/Pictures/Photos Library',
       dest: 'photos',
+      providerId: 'spacewave',
       observation: state.observation,
     }
     await render(<DriveColumn />)

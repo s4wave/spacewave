@@ -16,6 +16,7 @@ import {
   pathShowsLink,
   type LinkedFolderNotice as Notice,
 } from './linked-folder-status.js'
+import { DriveKeepFullCopy } from './KeepFullCopy.js'
 import { useLinkedFolder } from './useLinkedFolder.js'
 
 // LinkedFolderNoticeView draws one linked-folder notice as a ViewerNotice
@@ -88,7 +89,8 @@ function noticeIcon(notice: Notice) {
 }
 
 // DriveLinkedFolderNotice draws the linked folder's notice above a Drive
-// whose current path shows the folder, from the linked folder's live state.
+// whose current path shows the folder, from the linked folder's live state,
+// and below it this Device's "Keep a full copy" switch where it applies.
 export function DriveLinkedFolderNotice({
   worldState,
   driveKey,
@@ -118,12 +120,19 @@ export function DriveLinkedFolderNotice({
 
   if (!linked || !pathShowsLink(currentPath, linked.dest)) return null
   const notice = linkedFolderNotice(linked.observation)
-  if (!notice) return null
   return (
-    <LinkedFolderNoticeView
-      notice={notice}
-      onReset={space && folder ? () => void reset() : undefined}
-      resetting={resetting}
-    />
+    <>
+      {notice ? (
+        <LinkedFolderNoticeView
+          notice={notice}
+          onReset={space && folder ? () => void reset() : undefined}
+          resetting={resetting}
+        />
+      ) : null}
+      <DriveKeepFullCopy
+        providerId={linked.providerId}
+        linker={linked.observation.linker}
+      />
+    </>
   )
 }

@@ -306,6 +306,18 @@ class SessionResourceServiceClient:
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList
     ]: ...
+    async def set_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse
+    ): ...
+    def watch_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse
+    ]: ...
     def watch_space_storage(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceStorageRequest,
@@ -641,6 +653,18 @@ class SessionResourceServiceServer(Protocol):
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchSpaceBackupsRequest,
     ) -> AsyncIterator[
         _github_com_s4wave_spacewave_core_account_settings_settings_pb2.SpaceBackupList
+    ]: ...
+    async def set_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.SetKeepLinkedCopiesResponse
+    ): ...
+    def watch_keep_linked_copies(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesRequest,
+    ) -> AsyncIterator[
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.WatchKeepLinkedCopiesResponse
     ]: ...
     def watch_space_storage(
         self,

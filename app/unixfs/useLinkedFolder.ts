@@ -44,6 +44,9 @@ export interface LinkedFolder {
   dest: string
   // observation is what this session observes of the folder.
   observation: LinkedFolderObservation
+  // providerId is this session's provider, which decides whether this
+  // Device keeps account replica copies the keep-full-copy switch drives.
+  providerId: string
 }
 
 // NodeRef names a node of a Flowgraph.
@@ -153,6 +156,7 @@ export function useLinkedFolder(
     return {
       folder,
       dest,
+      providerId: info.providerId,
       observation: {
         linker,
         online,
@@ -174,5 +178,6 @@ export function useLinkedFolder(
     hold,
     deviceName,
     cloud,
+    info.providerId,
   ])
 }

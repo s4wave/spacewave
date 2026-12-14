@@ -1230,6 +1230,30 @@ class WatchSpaceBackupsRequest(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class SetKeepLinkedCopiesRequest(_message.Message):
+    __slots__ = ("keep",)
+    KEEP_FIELD_NUMBER: _ClassVar[int]
+    keep: bool
+    def __init__(self, keep: _Optional[bool] = ...) -> None: ...
+
+class SetKeepLinkedCopiesResponse(_message.Message):
+    __slots__ = ("revision",)
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    revision: int
+    def __init__(self, revision: _Optional[int] = ...) -> None: ...
+
+class WatchKeepLinkedCopiesRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class WatchKeepLinkedCopiesResponse(_message.Message):
+    __slots__ = ("keep", "revision")
+    KEEP_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    keep: bool
+    revision: int
+    def __init__(self, keep: _Optional[bool] = ..., revision: _Optional[int] = ...) -> None: ...
+
 class WatchSpaceStorageRequest(_message.Message):
     __slots__ = ("shared_object_id",)
     SHARED_OBJECT_ID_FIELD_NUMBER: _ClassVar[int]

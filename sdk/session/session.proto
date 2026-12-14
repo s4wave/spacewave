@@ -101,6 +101,13 @@ service SessionResourceService {
   rpc RunSpaceBackup(RunSpaceBackupRequest) returns (stream .account.settings.SpaceBackupState);
   // WatchSpaceBackups streams the state of every backup on this device.
   rpc WatchSpaceBackups(WatchSpaceBackupsRequest) returns (stream .account.settings.SpaceBackupList);
+  // SetKeepLinkedCopies stores whether this Device keeps a full copy of the
+  // account's Spaces, including the chunks a linked file on another Device
+  // holds. Supported by local provider accounts.
+  rpc SetKeepLinkedCopies(SetKeepLinkedCopiesRequest) returns (SetKeepLinkedCopiesResponse);
+  // WatchKeepLinkedCopies streams this Device's keep-full-copy setting, then
+  // each change, including changes another session makes.
+  rpc WatchKeepLinkedCopies(WatchKeepLinkedCopiesRequest) returns (stream WatchKeepLinkedCopiesResponse);
   // WatchSpaceStorage streams where a Space's blocks are stored and the
   // progress of their upload.
   rpc WatchSpaceStorage(WatchSpaceStorageRequest) returns (stream WatchSpaceStorageResponse);
@@ -1348,6 +1355,34 @@ message RunSpaceBackupRequest {
 
 // WatchSpaceBackupsRequest is the request for WatchSpaceBackups.
 message WatchSpaceBackupsRequest {}
+
+// SetKeepLinkedCopiesRequest is the request for SetKeepLinkedCopies.
+message SetKeepLinkedCopiesRequest {
+  // Keep keeps a full copy on this Device when true.
+  bool keep = 1;
+}
+
+// SetKeepLinkedCopiesResponse acknowledges SetKeepLinkedCopies once the
+// setting is stored.
+message SetKeepLinkedCopiesResponse {
+  // Revision counts the setting's changes on this Device up to and including
+  // this one, since the provider account started. A watched value at this
+  // revision or above reflects this write or a later one.
+  uint64 revision = 1;
+}
+
+// WatchKeepLinkedCopiesRequest is the request for WatchKeepLinkedCopies.
+message WatchKeepLinkedCopiesRequest {}
+
+// WatchKeepLinkedCopiesResponse reports this Device's stored keep-full-copy
+// setting.
+message WatchKeepLinkedCopiesResponse {
+  // Keep is true when this Device keeps a full copy.
+  bool keep = 1;
+  // Revision counts the setting's changes this value reflects, since the
+  // provider account started.
+  uint64 revision = 2;
+}
 
 // WatchSpaceStorageRequest is the request for WatchSpaceStorage.
 message WatchSpaceStorageRequest {

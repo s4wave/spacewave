@@ -181,6 +181,7 @@ describe('useLinkedFolder', () => {
     expect(result.current).toEqual({
       folder: '/Users/me/Photos',
       dest: 'photos',
+      providerId: 'spacewave',
       observation: {
         linker: true,
         online: true,
