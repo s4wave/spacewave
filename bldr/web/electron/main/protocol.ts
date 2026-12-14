@@ -202,13 +202,22 @@ async function patchElectronIndexForLiveFrontend(
       }
     }
   }
-  const bootSrc =
+  const bootEntrySrc =
+    nativeFrontendBootstrapPrefix + '__bldr-bootstrap/boot.mjs?entry=/boot.mjs'
+  const entrypointSrc =
     nativeFrontendBootstrapPrefix +
     '__bldr-bootstrap/boot.mjs?entry=./entrypoint.mjs'
-  html = html.replace(
-    /src=(["'])(?:\.\/|\/)entrypoint\.mjs\1/,
-    `src="${bootSrc}"`,
-  )
+  if (/src=(["'])(?:\.\/|\/)boot\.mjs\1/.test(html)) {
+    html = html.replace(
+      /src=(["'])(?:\.\/|\/)boot\.mjs\1/,
+      `src="${bootEntrySrc}"`,
+    )
+  } else {
+    html = html.replace(
+      /src=(["'])(?:\.\/|\/)entrypoint\.mjs\1/,
+      `src="${entrypointSrc}"`,
+    )
+  }
   return new Response(html, {
     status: fileResp.status,
     statusText: fileResp.statusText,
