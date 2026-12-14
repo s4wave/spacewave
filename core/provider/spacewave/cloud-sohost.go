@@ -790,12 +790,14 @@ func (h *cloudSOHost) verifyPulledState(state *sobject.SOState) error {
 			held = h.stateCtr.GetValue()
 		}
 	})
-	return h.verifyStateAgainst(state, held)
+	return h.verifyStateAgainst(state, held, true)
 }
 
 // verifyStateAgainst binds signatures and checkpoint progression to the given
-// origin.
-func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState) error {
+// origin. pulled is true for state the Cloud produced, which must be within
+// the pending byte caps, and false for state holding this replica's own
+// writes, which the caps never refuse (sobject.SOState.Validate).
+func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState, pulled bool) error {
 	// Snapshot the trusted head before comparing the response.
 	var lastConfigHash []byte
 	var trustedConfig *sobject.SharedObjectConfig
@@ -840,7 +842,11 @@ func (h *cloudSOHost) verifyStateAgainst(state, held *sobject.SOState) error {
 	// Every signature verifies, and the verified participants authorize each
 	// checkpoint and grant this host has not adopted yet. Replay authorizes
 	// operations under the config each references.
-	if err := state.Validate(h.soID); err != nil {
+	validate := state.ValidateStored
+	if pulled {
+		validate = state.Validate
+	}
+	if err := validate(h.soID); err != nil {
 		return err
 	}
 	cfg := state.GetConfig()
@@ -1068,7 +1074,7 @@ func (h *cloudSOHost) acceptLocalWrite(ctx context.Context, base, written *sobje
 	if h.configDeparts && len(added.GetOperations()) != 0 {
 		return errLocalDeparting
 	}
-	if err := h.verifyStateAgainst(next, current); err != nil {
+	if err := h.verifyStateAgainst(next, current, false); err != nil {
 		return err
 	}
 
@@ -1079,7 +1085,8 @@ func (h *cloudSOHost) acceptLocalWrite(ctx context.Context, base, written *sobje
 
 // rebaseLocalWrite applies the changes a local write made from base to
 // written onto current. It returns the rebased state and the operations and
-// control messages the write added.
+// control messages the write added. The added operations are this replica's
+// own writes, which the pending byte caps never refuse.
 func rebaseLocalWrite(sharedObjectID string, base, written, current *sobject.SOState) (*sobject.SOState, *api.PendingSOPublication, error) {
 	// Index the base records by body, retaining variants for exact equality.
 	baseOps := make(map[string][]*sobject.SOOperation, len(base.GetOps()))
@@ -1117,7 +1124,7 @@ func rebaseLocalWrite(sharedObjectID string, base, written, current *sobject.SOS
 		}
 	}
 	for _, op := range added.GetOperations() {
-		if _, err := next.AddOperation(sharedObjectID, op); err != nil {
+		if _, err := next.AddAcceptedOperation(sharedObjectID, op); err != nil {
 			return nil, nil, err
 		}
 	}

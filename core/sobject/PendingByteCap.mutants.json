@@ -1,0 +1,65 @@
+[
+  {
+    "name": "local writes are byte capped",
+    "replace": [
+      [
+        "LocalAdmits == TRUE",
+        "LocalAdmits == local - ck < Cap"
+      ]
+    ],
+    "expect": "NoLostWrite"
+  },
+  {
+    "name": "cloud holds a batch over its caps",
+    "replace": [
+      [
+        "rHi' = IF Admits(hi, rCk) THEN hi ELSE rHi",
+        "rHi' = hi"
+      ]
+    ],
+    "expect": "RemoteCap"
+  },
+  {
+    "name": "device checks its own pending writes with the pulled state",
+    "replace": [
+      [
+        "/\\ seen < rHi\n         /\\ Admits(rHi, rCk)",
+        "/\\ seen < rHi\n         /\\ Admits(local, rCk)"
+      ]
+    ],
+    "expect": "AllPublished"
+  },
+  {
+    "name": "peer merge is all or nothing",
+    "replace": [
+      [
+        "/\\ rCk' = c\n                       /\\ rHi' = Merged(c)",
+        "/\\ rCk' = IF Admits(local, c) THEN c ELSE rCk\n                       /\\ rHi' = IF Admits(local, c) THEN local ELSE rHi"
+      ]
+    ],
+    "expect": "AllPublished",
+    "config": "PendingByteCap-p2p.cfg"
+  },
+  {
+    "name": "peer merge takes operations over its caps",
+    "replace": [
+      [
+        "ok == {h \\in base..local : Admits(h, c)}",
+        "ok == {local}"
+      ]
+    ],
+    "expect": "RemoteCap",
+    "config": "PendingByteCap-p2p.cfg"
+  },
+  {
+    "name": "peer total cap counts its own writes",
+    "replace": [
+      [
+        "OthersPending == 0",
+        "OthersPending == POwn"
+      ]
+    ],
+    "expect": "AllPublished",
+    "config": "PendingByteCap-p2p.cfg"
+  }
+]

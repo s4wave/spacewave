@@ -366,9 +366,12 @@ func (h *cloudSOHost) acceptCloudSnapshot(ctx context.Context, cloud *sobject.SO
 	}
 
 	// Union the operation sets, the sequences and the control messages.
-	// Whatever the selected checkpoint and config close drops out.
+	// Whatever the selected checkpoint and config close drops out. Both
+	// states are already accepted: the cloud state was checked against the
+	// byte caps, and the held state keeps this replica's own writes, which
+	// the caps never refuse.
 	for _, op := range other.GetOps() {
-		if _, err := next.AddOperation(h.soID, op); err != nil {
+		if _, err := next.AddAcceptedOperation(h.soID, op); err != nil {
 			return errors.Wrap(err, "merge operation")
 		}
 	}

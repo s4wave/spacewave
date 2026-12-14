@@ -881,7 +881,10 @@ message ImportSneakernetPackResponse {
   .sobject.SOSneakernetPackManifest manifest = 1;
   // BlocksImported is the number of verified blocks staged from the pack.
   uint64 blocks_imported = 2;
-  // OpsInState is the number of operations in the accepted Space state.
+  // OpsInState is the number of the pack's operations the Space now holds or
+  // a checkpoint covers. It is below manifest.op_count when the pending byte
+  // caps took only a prefix of an author's operations; the source keeps the
+  // rest for a later pack.
   uint64 ops_in_state = 3;
 }
 

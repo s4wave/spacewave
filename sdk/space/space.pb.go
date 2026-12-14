@@ -2592,7 +2592,10 @@ type ImportSneakernetPackResponse struct {
 	Manifest *sobject.SOSneakernetPackManifest `protobuf:"bytes,1,opt,name=manifest,proto3" json:"manifest,omitempty"`
 	// BlocksImported is the number of verified blocks staged from the pack.
 	BlocksImported uint64 `protobuf:"varint,2,opt,name=blocks_imported,json=blocksImported,proto3" json:"blocksImported,omitempty"`
-	// OpsInState is the number of operations in the accepted Space state.
+	// OpsInState is the number of the pack's operations the Space now holds or
+	// a checkpoint covers. It is below manifest.op_count when the pending byte
+	// caps took only a prefix of an author's operations; the source keeps the
+	// rest for a later pack.
 	OpsInState uint64 `protobuf:"varint,3,opt,name=ops_in_state,json=opsInState,proto3" json:"opsInState,omitempty"`
 }
 

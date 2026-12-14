@@ -18,14 +18,20 @@ const (
 
 	// MaxPendingBytes bounds the total encoded bytes of pending operations
 	// above the checkpoint for one shared object, matching Spacewave Cloud.
-	// Enforced on AddOperation (local writes and peer snapshot merges) and
-	// remote/peer/Cloud Validate, but skipped by ValidateStored on local load
-	// so pre-existing over-cap Spaces still open and can checkpoint down.
+	// It bounds only what a replica accepts from others: Validate on pulled
+	// Cloud state and invitations, AddOperation on Cloud change log entries,
+	// and the peer snapshot merge, which takes each author's longest nonce
+	// prefix within the caps and does not count the replica's own
+	// operations. A peer's sync snapshot carries at most MaxPeerPendingBytes
+	// of each author (PeerSnapshot). A local write (AddAcceptedOperation) is never
+	// refused for it, since a refused write is lost; the Cloud's refusal of a
+	// published batch keeps the batch pending until a checkpoint frees room
+	// (PendingByteCap.tla).
 	MaxPendingBytes = 16 << 20
 
 	// MaxPeerPendingBytes bounds the encoded bytes of pending operations above
 	// the checkpoint for one author, matching Spacewave Cloud. Enforced on the
-	// same boundaries as MaxPendingBytes and skipped by ValidateStored.
+	// same boundaries as MaxPendingBytes.
 	MaxPeerPendingBytes = MaxPendingBytes / 4
 
 	// MaxCheckpointBytes is the one size limit of a checkpoint: Verify refuses

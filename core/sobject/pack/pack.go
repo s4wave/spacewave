@@ -88,7 +88,12 @@ type ImportOptions struct {
 type ImportResult struct {
 	Manifest       *sobject.SOSneakernetPackManifest
 	BlocksImported uint64
-	OpsInState     uint64
+	// OpsInState is the number of the pack's operations the receiver holds
+	// or its checkpoint covers after the import. The import takes at most
+	// the pending byte caps of each author, so it can be below the
+	// manifest's OpCount; the exporting device keeps the rest for a later
+	// pack once a checkpoint covers the taken prefix.
+	OpsInState uint64
 }
 
 // ExportPack streams missing encrypted blocks, config-chain suffix entries, and
@@ -321,11 +326,53 @@ func ImportPack(
 		return nil, errors.Wrap(err, "import verified sneakernet snapshot")
 	}
 
+	// Count the pack's operations the receiver took.
+	taken, err := countTakenOps(ctx, dst, candidateState)
+	if err != nil {
+		return nil, err
+	}
 	return &ImportResult{
 		Manifest:       manifest,
 		BlocksImported: blockCount,
-		OpsInState:     uint64(len(candidateState.GetOps())),
+		OpsInState:     taken,
 	}, nil
+}
+
+// countTakenOps returns how many of candidate's operations dst's state holds
+// or its checkpoint covers. It reads dst's operations once and parses the
+// body of each candidate operation dst does not hold.
+func countTakenOps(ctx context.Context, dst PackTarget, candidate *sobject.SOState) (uint64, error) {
+	// Index the receiver's held operations and checkpoint.
+	state, err := dst.SOHost().GetHostState(ctx)
+	if err != nil {
+		return 0, err
+	}
+	checkpoint, err := state.GetCheckpointInner()
+	if err != nil {
+		return 0, err
+	}
+	covered := sobject.NewSOOperationSet(dst.SharedObjectID(), checkpoint)
+	held := make(map[string]struct{}, len(state.GetOps()))
+	for _, op := range state.GetOps() {
+		held[string(op.GetInner())] = struct{}{}
+	}
+
+	// Count each candidate operation held or covered.
+	var taken uint64
+	for _, op := range candidate.GetOps() {
+		if _, ok := held[string(op.GetInner())]; ok {
+			taken++
+			continue
+		}
+		inner, err := op.UnmarshalInner()
+		if err != nil {
+			return 0, err
+		}
+		if covered.Covers(inner.GetPeerId(), inner.GetNonce()) {
+			taken++
+		}
+	}
+	return taken, nil
 }
 
 // InspectResult holds the manifest and sorted hex block keys of a sneakernet pack.

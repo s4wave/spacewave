@@ -2,6 +2,7 @@ package sobject
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"slices"
 
@@ -383,12 +384,14 @@ func (s *SOHost) mergePeerSnapshot(
 	// Merge the candidate into the held state. Invitations stay locally
 	// administered.
 	next := previous.Clone()
-	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate); err != nil {
+	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate, localPeer.String()); err != nil {
 		return err
 	}
 
-	// Check the merged state, reusing previously verified operations and sequences.
-	if err := s.verifier.Validate(next); err != nil {
+	// Check the merged state, reusing previously verified operations and
+	// sequences. mergeSnapshotOps enforced the byte caps on each operation it
+	// took, and the held state may keep this replica's own writes above them.
+	if err := s.verifier.ValidateStored(next); err != nil {
 		return errors.Wrap(err, "peer snapshot state")
 	}
 	if validateAccess != nil {
@@ -412,7 +415,9 @@ func (s *SOHost) mergePeerSnapshot(
 // mergeSnapshot adopts the config and checkpoint of a candidate whose config
 // the caller authenticated, then merges its grants, operations, sequence and
 // control messages. The state keeps its own operations and invitations.
-func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, candidate *SOState) error {
+// localPeer is this replica's peer ID, whose own writes do not count against
+// the byte caps of the merged operations, or empty to count every author.
+func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, candidate *SOState, localPeer string) error {
 	// Adopt the verified config and any newer candidate checkpoint.
 	s.Config = candidate.GetConfig().CloneVT()
 	s.pruneControlMessages()
@@ -432,7 +437,7 @@ func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, c
 	if err := s.MergeKeyEpochs(sharedObjectID, candidate.GetKeyEpochs()); err != nil {
 		return errors.Wrap(err, "peer snapshot key epochs")
 	}
-	if err := s.mergeSnapshotOps(sharedObjectID, candidate.GetOps()); err != nil {
+	if err := s.mergeSnapshotOps(sharedObjectID, candidate.GetOps(), localPeer); err != nil {
 		return err
 	}
 	if err := s.mergeSnapshotSequence(sharedObjectID, candidate.GetSequence()); err != nil {
@@ -444,23 +449,90 @@ func (s *SOState) mergeSnapshot(sharedObjectID string, v *SOOperationVerifier, c
 
 // mergeSnapshotOps adds only operations from candidateOps not already held by s,
 // avoiding O(N log N) SHA-256 re-hashing on unchanged or delta peer snapshots.
-func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOperation) error {
+//
+// The byte caps admit a prefix of each author's new operations: the new
+// operations are added in author and nonce order, and an author's first
+// refusal skips the rest of its operations, so the state never holds an
+// operation without its author's earlier ones. The operations of localPeer,
+// this replica's own writes, count toward neither cap and are never refused.
+// MaxOperations stops the merge at the first operation it refuses. A refusal
+// does not fail the merge: the source keeps the refused operations, and its
+// next snapshot carries them once a checkpoint frees room
+// (PendingByteCap.tla MergeSnapshot), so a writer whose unordered operations
+// exceed the caps still has them ordered one prefix at a time. The total cap
+// can still hold back an operation that links to another author's refused
+// one until a checkpoint frees room; admitting operations parent first would
+// remove that stall. Each call reads every held and candidate operation once,
+// and parses each new one's author and nonce once.
+func (s *SOState) mergeSnapshotOps(sharedObjectID string, candidateOps []*SOOperation, localPeer string) error {
 	// Fast path: identical sorted slices need no hashing or merging.
 	if len(candidateOps) == 0 || slices.EqualFunc(s.Ops, candidateOps, (*SOOperation).EqualVT) {
 		return nil
 	}
 
-	// Index held operations by their signed body bytes, which uniquely determine Hash().
+	// Index held operations by their signed body bytes, which uniquely
+	// determine Hash(), and count their pending bytes once.
 	held := make(map[string]struct{}, len(s.Ops))
 	for _, op := range s.Ops {
 		held[string(op.GetInner())] = struct{}{}
 	}
+	tally, err := newPendingTally(s.Ops, localPeer)
+	if err != nil {
+		return err
+	}
+
+	// Collect the new operations the checkpoint does not cover in author and
+	// nonce order, refusing the snapshot when an operation body does not
+	// parse.
+	checkpoint, err := s.GetCheckpointInner()
+	if err != nil {
+		return err
+	}
+	covered := NewSOOperationSet(sharedObjectID, checkpoint)
+	type newOp struct {
+		op     *SOOperation
+		author string
+		nonce  uint64
+	}
+	var added []newOp
 	for _, op := range candidateOps {
 		if _, ok := held[string(op.GetInner())]; ok {
 			continue
 		}
-		if _, err := s.AddOperation(sharedObjectID, op); err != nil {
+		inner := &SOOperationInner{}
+		if err := inner.UnmarshalVT(op.GetInner()); err != nil {
 			return errors.Wrap(err, "peer snapshot operation")
+		}
+		if covered.Covers(inner.GetPeerId(), inner.GetNonce()) {
+			continue
+		}
+		added = append(added, newOp{op: op, author: inner.GetPeerId(), nonce: inner.GetNonce()})
+	}
+	slices.SortStableFunc(added, func(a, b newOp) int {
+		return cmp.Or(cmp.Compare(a.author, b.author), cmp.Compare(a.nonce, b.nonce))
+	})
+
+	// Add each author's operations until the caps refuse one, and stop at
+	// the operation count limit.
+	var refused string
+	for _, n := range added {
+		if refused != "" && n.author == refused {
+			continue
+		}
+		size := operationByteSize(n.op)
+		if err := tally.check(n.author, size); err != nil {
+			refused = n.author
+			continue
+		}
+		ok, err := s.AddAcceptedOperation(sharedObjectID, n.op)
+		if errors.Is(err, ErrMaxCountExceeded) {
+			return nil
+		}
+		if err != nil {
+			return errors.Wrap(err, "peer snapshot operation")
+		}
+		if ok {
+			tally.add(n.author, size)
 		}
 	}
 	return nil
@@ -569,7 +641,7 @@ func (s *SOHost) mergeInvitation(held, candidate *SOState, lineage []*SOConfigCh
 
 	// Merge the invitation into a copy of the held state.
 	next := held.Clone()
-	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate); err != nil {
+	if err := next.mergeSnapshot(s.sharedObjectID, s.verifier, candidate, ""); err != nil {
 		return nil, err
 	}
 
@@ -587,8 +659,11 @@ func (s *SOHost) mergeInvitation(held, candidate *SOState, lineage []*SOConfigCh
 		next.Invites = append(next.Invites, invite)
 	}
 
-	// Check the merged state.
-	if err := next.Validate(s.sharedObjectID); err != nil {
+	// Check the merged state. writeInviteSnapshot checked the invitation
+	// against the byte caps, and mergeSnapshotOps capped each operation it
+	// took, while the held state may keep this replica's own writes above
+	// them.
+	if err := next.ValidateStored(s.sharedObjectID); err != nil {
 		return nil, errors.Wrap(err, "invitation state")
 	}
 	return next, nil
@@ -755,7 +830,11 @@ func (s *SOHost) AddLocalOperationWithReceipt(
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := next.AddOperation(s.sharedObjectID, op); err != nil {
+
+	// A local write is never refused for the byte caps: nothing has ordered
+	// it yet, and the World turn pipeline drops a refused write. The caps
+	// apply where another replica accepts it.
+	if _, err := next.AddAcceptedOperation(s.sharedObjectID, op); err != nil {
 		return "", nil, err
 	}
 

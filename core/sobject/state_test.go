@@ -506,11 +506,11 @@ func TestPendingByteLimitsTotal(t *testing.T) {
 	}
 }
 
-// TestAddLocalOperationPendingByteLimit checks that SOHost.AddLocalOperation
-// refuses a local write that would exceed MaxPeerPendingBytes with
-// ErrPendingOperationsLimit without modifying the stored state, and accepts
-// writes again after a checkpoint.
-func TestAddLocalOperationPendingByteLimit(t *testing.T) {
+// TestAddLocalOperationOverPendingByteCaps checks that SOHost.AddLocalOperation
+// keeps a local write while its author already holds MaxPeerPendingBytes:
+// nothing has ordered the write, and a refused write would be lost
+// (PendingByteCap.tla NoLostWrite).
+func TestAddLocalOperationOverPendingByteCaps(t *testing.T) {
 	// Fill author 0 to MaxPeerPendingBytes and mount the state in a host.
 	peers := createMockPeers(t, 2)
 	keys := mustPrivKeys(t, peers)
@@ -519,64 +519,13 @@ func TestAddLocalOperationPendingByteLimit(t *testing.T) {
 	host, current := newTestSOHost(t.Context(), state)
 	le := logrus.New().WithField("test", t.Name())
 
-	// Author 0's local write is refused with ErrPendingOperationsLimit.
+	// Author 0's local write is kept.
 	beforeOps := len((*current).GetOps())
-	if _, _, err := host.AddLocalOperation(t.Context(), le, testStepFactorySet(), keys[0], []byte("blocked")); !errors.Is(err, ErrPendingOperationsLimit) {
-		t.Fatalf("AddLocalOperation over author cap: err %v; want ErrPendingOperationsLimit", err)
+	if _, _, err := host.AddLocalOperation(t.Context(), le, testStepFactorySet(), keys[0], []byte("over the cap")); err != nil {
+		t.Fatalf("AddLocalOperation over author cap: %v", err)
 	}
-	if len((*current).GetOps()) != beforeOps {
-		t.Fatalf("refused local write mutated stored Ops: got %d, want %d", len((*current).GetOps()), beforeOps)
-	}
-
-	// After a checkpoint drops the held ops, local writes succeed again.
-	advanceTestCheckpoint(t, *current, keys[0])
-	if _, _, err := host.AddLocalOperation(t.Context(), le, testStepFactorySet(), keys[0], []byte("after checkpoint")); err != nil {
-		t.Fatalf("AddLocalOperation after checkpoint: %v", err)
-	}
-}
-
-// TestImportPeerSnapshotPendingByteLimits checks that peer snapshot merges
-// through SOHost.ImportPeerSnapshot refuse incoming operations that would push
-// pending bytes over MaxPeerPendingBytes or MaxPendingBytes without mutating
-// the held state.
-func TestImportPeerSnapshotPendingByteLimits(t *testing.T) {
-	// Build a host with author 0 at MaxPeerPendingBytes.
-	peers := createMockPeers(t, 5)
-	keys := mustPrivKeys(t, peers)
-	localPeerID, err := peer.IDFromPrivateKey(keys[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, _ := newTestSOState(t, peers)
-	nonce0, prev0 := fillAuthorPendingBytes(t, state, keys[0], 0, nil, MaxPeerPendingBytes)
-	host, current := newTestSOHost(t.Context(), state)
-	beforeOps := len((*current).GetOps())
-
-	// A peer snapshot carrying one more operation from author 0 is refused.
-	overAuthor := state.CloneVT()
-	extra0 := buildSizedTestOp(t, state, keys[0], nonce0+1, prev0, 1024)
-	overAuthor.Ops = insertOpSorted(overAuthor.Ops, extra0)
-	if err := host.ImportPeerSnapshot(t.Context(), overAuthor, nil, localPeerID, nil); !errors.Is(err, ErrPendingOperationsLimit) {
-		t.Fatalf("ImportPeerSnapshot over author cap: err %v; want ErrPendingOperationsLimit", err)
-	}
-	if len((*current).GetOps()) != beforeOps {
-		t.Fatalf("refused peer snapshot mutated stored Ops: got %d, want %d", len((*current).GetOps()), beforeOps)
-	}
-
-	// Fill authors 1..3 so total pending bytes reach MaxPendingBytes, then
-	// verify a peer snapshot carrying a fresh author 4 op is refused.
-	for i := 1; i < 4; i++ {
-		fillAuthorPendingBytes(t, *current, keys[i], 0, nil, MaxPeerPendingBytes)
-	}
-	beforeTotalOps := len((*current).GetOps())
-	overTotal := (*current).CloneVT()
-	extra4 := buildSizedTestOp(t, *current, keys[4], 1, nil, 1024)
-	overTotal.Ops = insertOpSorted(overTotal.Ops, extra4)
-	if err := host.ImportPeerSnapshot(t.Context(), overTotal, nil, localPeerID, nil); !errors.Is(err, ErrPendingOperationsLimit) {
-		t.Fatalf("ImportPeerSnapshot over total cap: err %v; want ErrPendingOperationsLimit", err)
-	}
-	if len((*current).GetOps()) != beforeTotalOps {
-		t.Fatalf("refused total-cap peer snapshot mutated stored Ops: got %d, want %d", len((*current).GetOps()), beforeTotalOps)
+	if len((*current).GetOps()) != beforeOps+1 {
+		t.Fatalf("local write over the cap holds %d operations, want %d", len((*current).GetOps()), beforeOps+1)
 	}
 }
 

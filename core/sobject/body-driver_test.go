@@ -2,6 +2,8 @@ package sobject
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -16,8 +18,10 @@ import (
 var errTestBodyBlock = errors.New("block not available")
 
 // testBody is a Body whose state is the data of the applied operations joined
-// in order. It refuses "solo" unless it is the first operation applied above
-// the checkpoint, and fails "missing" while missing is set.
+// in order, or with hashed the hex SHA-256 of the previous state and the data,
+// which keeps each state small for long chains. It refuses "solo" unless it is
+// the first operation applied above the checkpoint, and fails "missing" while
+// missing is set.
 type testBody struct {
 	// base is the state of the installed checkpoint.
 	base string
@@ -36,6 +40,8 @@ type testBody struct {
 	storeGate chan struct{}
 	// storeErr fails each store Root returns, when set.
 	storeErr error
+	// hashed chains each state as a hash instead of joining the data.
+	hashed bool
 }
 
 // stateAt returns the state after the first n operations.
@@ -88,7 +94,10 @@ func (b *testBody) Apply(_ context.Context, index int, op *OrderedOperation) (st
 		reason = "solo follows another operation"
 	}
 	next := prev
-	if reason == "" {
+	if reason == "" && b.hashed {
+		sum := sha256.Sum256([]byte(prev + data))
+		next = hex.EncodeToString(sum[:])
+	} else if reason == "" {
 		next = prev + data
 	}
 	b.states = append(b.states, next)

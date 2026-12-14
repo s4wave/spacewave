@@ -21,24 +21,25 @@ const operationPeerIDField protowire.Number = 1
 // the checkpoint or grant is adopted, so a signer's later departure leaves the
 // checkpoint and grants valid.
 //
-// Invariant: remote, peer, invite, and Cloud state validation call Validate so
-// no incoming state above the pending operation byte caps is accepted. Local
-// storage load paths call ValidateStored instead.
+// Invariant: the byte caps bound only what a replica accepts from others.
+// State that another replica produced alone, such as a pulled Cloud state or
+// an invitation, is checked with Validate. State that holds this replica's own
+// unordered writes is checked with ValidateStored, because a local write is
+// never refused for the caps: nothing has ordered it yet, and a refused write
+// is lost (PendingByteCap.tla NoLostWrite).
 func (s *SOState) Validate(sharedObjectID string) error {
 	return s.validate(sharedObjectID, nil, true)
 }
 
-// ValidateStored checks an already-stored local SOState on load. It performs
-// every structural, signature, coverage, count, ordering, and control-message
-// check that Validate performs, except it skips the pending operation byte
-// caps (MaxPendingBytes and MaxPeerPendingBytes).
+// ValidateStored checks state that holds this replica's own writes. It
+// performs every structural, signature, coverage, count, ordering, and
+// control-message check that Validate performs, except it skips the pending
+// operation byte caps (MaxPendingBytes and MaxPeerPendingBytes).
 //
-// Invariant: local Spaces written before the byte caps existed (or left with an
-// uncheckpointed burst after a shutdown or stalled checkpoint) may already hold
-// more pending bytes than the caps. Refusing them on load would brick those
-// Spaces on mount because the BodyDriver needs the loaded state to replay and
-// checkpoint down. New local writes and peer snapshot merges still enforce the
-// caps in AddOperation, and peer/Cloud validation enforces them in Validate.
+// Invariant: local writes are not byte capped, so a local state may hold more
+// pending bytes than the caps until a checkpoint covers them, including on
+// load after a restart. Operations from other replicas reach the state only
+// through AddOperation or the peer snapshot merge, which enforce the caps.
 func (s *SOState) ValidateStored(sharedObjectID string) error {
 	return s.validate(sharedObjectID, nil, false)
 }
@@ -314,12 +315,30 @@ func (s *SOState) GetOperation(peerID, localID string) (*SOOperation, error) {
 	return nil, nil
 }
 
-// AddOperation verifies op and adds it to the set. It reports false when the
-// state already holds op or the checkpoint covers it. A held operation is not
-// verified again: the hash identifies its signed body, which was verified when
-// it was added, so a peer resending the set costs no signature checks.
-// Authorization is decided by replay under the config op references.
+// AddOperation verifies op from another replica and adds it to the set,
+// refusing it with ErrPendingOperationsLimit when it would raise the pending
+// operations above MaxPendingBytes overall or MaxPeerPendingBytes for its
+// author, as the Cloud does. It reports false when the state already holds op
+// or the checkpoint covers it. A held operation is not verified again: the
+// hash identifies its signed body, which was verified when it was added, so a
+// peer resending the set costs no signature checks. Authorization is decided
+// by replay under the config op references.
 func (s *SOState) AddOperation(sharedObjectID string, op *SOOperation) (bool, error) {
+	return s.addOperation(sharedObjectID, op, true)
+}
+
+// AddAcceptedOperation adds op as AddOperation does without the byte caps.
+// It adds this replica's own write, or merges two states this replica already
+// accepted. Only MaxOperations still refuses op.
+func (s *SOState) AddAcceptedOperation(sharedObjectID string, op *SOOperation) (bool, error) {
+	return s.addOperation(sharedObjectID, op, false)
+}
+
+// addOperation verifies op and inserts it in hash order. With capped, it
+// enforces MaxPendingBytes and MaxPeerPendingBytes. Each call reads every
+// held operation's encoded size and author once when capped, and the binary
+// search otherwise.
+func (s *SOState) addOperation(sharedObjectID string, op *SOOperation, capped bool) (bool, error) {
 	// Find op's place in hash order, unless held. Hashing may suspend under
 	// GoScript, but slices callbacks do not allow suspension, so search
 	// with a plain loop.
@@ -351,47 +370,166 @@ func (s *SOState) AddOperation(sharedObjectID string, op *SOOperation) (bool, er
 		return false, nil
 	}
 
-	// Enforce pending count and byte limits before inserting op. This covers
-	// both local writes (SOHost.AddLocalOperation) and peer snapshot merges
-	// (mergeSnapshotOps), preventing new pending operations from exceeding the
-	// caps even when an older stored local state loaded above them.
+	// Enforce the pending count and, for another replica's operation, the
+	// byte caps before inserting op.
 	if len(s.Ops) >= MaxOperations {
 		return false, errors.Wrap(ErrMaxCountExceeded, "operations")
 	}
-	if err := s.checkPendingByteLimits(inner.GetPeerId(), operationByteSize(op)); err != nil {
-		return false, err
+	if capped {
+		tally, err := newPendingTally(s.Ops, "")
+		if err != nil {
+			return false, err
+		}
+		if err := tally.check(inner.GetPeerId(), operationByteSize(op)); err != nil {
+			return false, err
+		}
 	}
 	s.Ops = slices.Insert(s.Ops, i, op)
 	return true, nil
 }
 
-// checkPendingByteLimits refuses adding an operation of addBytes by author if
-// it would raise pending operations above MaxPendingBytes overall or
-// MaxPeerPendingBytes for author.
-func (s *SOState) checkPendingByteLimits(author string, addBytes uint64) error {
-	// Sum the encoded sizes of held operations overall and for author.
-	totalBytes := addBytes
-	authorBytes := addBytes
-	for _, held := range s.Ops {
-		size := operationByteSize(held)
-		totalBytes += size
-		peerID, err := operationPeerID(held)
+// pendingTally holds the encoded bytes of a state's pending operations,
+// overall and per author, leaving out the operations of one exempt author.
+// A merge builds it once and adds each operation it takes, so admitting k
+// operations into n held ones reads the held ones once instead of k times.
+type pendingTally struct {
+	// exempt is the author whose operations count toward neither cap, or "".
+	exempt string
+	// total is the bytes of every counted author.
+	total uint64
+	// authors is the bytes of each counted author.
+	authors map[string]uint64
+}
+
+// newPendingTally sums the encoded sizes of ops, leaving out those of exempt
+// when set. It reads each operation's author and size once.
+func newPendingTally(ops []*SOOperation, exempt string) (*pendingTally, error) {
+	t := &pendingTally{exempt: exempt, authors: make(map[string]uint64)}
+	for _, op := range ops {
+		peerID, err := operationPeerID(op)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if string(peerID) == author {
-			authorBytes += size
-		}
+		t.add(string(peerID), operationByteSize(op))
+	}
+	return t, nil
+}
+
+// check refuses with ErrPendingOperationsLimit an operation of size bytes by
+// author that would raise the pending operations above MaxPendingBytes
+// overall or MaxPeerPendingBytes for author. It never refuses exempt.
+func (t *pendingTally) check(author string, size uint64) error {
+	// The exempt replica's own writes are not capped.
+	if t.exempt != "" && author == t.exempt {
+		return nil
 	}
 
 	// Enforce the total cap before the per-author cap, matching Cloud.
-	if totalBytes > MaxPendingBytes {
+	if t.total+size > MaxPendingBytes {
 		return errors.Wrap(ErrPendingOperationsLimit, "total pending operation bytes")
 	}
-	if authorBytes > MaxPeerPendingBytes {
+	if t.authors[author]+size > MaxPeerPendingBytes {
 		return errors.Wrap(ErrPendingOperationsLimit, "author pending operation bytes")
 	}
 	return nil
+}
+
+// add counts an operation of size bytes by author, unless author is exempt.
+func (t *pendingTally) add(author string, size uint64) {
+	if t.exempt != "" && author == t.exempt {
+		return
+	}
+	t.total += size
+	t.authors[author] += size
+}
+
+// overAuthorCap returns the authors whose counted bytes exceed
+// MaxPeerPendingBytes, each mapped to the whole cap as its budget.
+func (t *pendingTally) overAuthorCap() map[string]uint64 {
+	budget := make(map[string]uint64)
+	for author, size := range t.authors {
+		if size > MaxPeerPendingBytes {
+			budget[author] = MaxPeerPendingBytes
+		}
+	}
+	return budget
+}
+
+// PeerSnapshot returns the state a peer sync advertises: s itself when no
+// author's pending operations exceed MaxPeerPendingBytes, otherwise a copy
+// that keeps each such author's longest nonce prefix within it. A receiver
+// takes no more than that from one author (mergeSnapshotOps), so the rest
+// would only grow the snapshot: an offline writer's unordered operations are
+// not byte capped, and the whole state must fit one sync frame or
+// MaxStateBytes. The copy shares every other field and every kept operation
+// with s. The sender keeps the trimmed operations, and its next snapshot
+// carries them once a checkpoint covers the prefix. Each call reads
+// every operation's author and size once; only over the cap does it parse the
+// nonces of the authors above it and copy the state.
+func (s *SOState) PeerSnapshot() (*SOState, error) {
+	// Find the authors above the per author cap. budget holds each such
+	// author's bytes left within the cap, and tracks only those authors.
+	tally, err := newPendingTally(s.GetOps(), "")
+	if err != nil {
+		return nil, err
+	}
+	budget := tally.overAuthorCap()
+	if len(budget) == 0 {
+		return s, nil
+	}
+
+	// Order the operations of those authors by nonce.
+	type authorOp struct {
+		index  int
+		author string
+		nonce  uint64
+	}
+	var capped []authorOp
+	for i, op := range s.GetOps() {
+		peerID, err := operationPeerID(op)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := budget[string(peerID)]; !ok {
+			continue
+		}
+		inner, err := op.UnmarshalInner()
+		if err != nil {
+			return nil, err
+		}
+		capped = append(capped, authorOp{index: i, author: inner.GetPeerId(), nonce: inner.GetNonce()})
+	}
+	slices.SortStableFunc(capped, func(a, b authorOp) int {
+		return cmp.Or(cmp.Compare(a.author, b.author), cmp.Compare(a.nonce, b.nonce))
+	})
+
+	// Drop each author's operations after its prefix within the cap. An
+	// author's first operation over its budget empties the budget, so every
+	// later one of that author is dropped too.
+	drop := make([]bool, len(s.GetOps()))
+	dropped := 0
+	for _, n := range capped {
+		size := operationByteSize(s.Ops[n.index])
+		left := budget[n.author]
+		if size > left {
+			budget[n.author] = 0
+			drop[n.index] = true
+			dropped++
+			continue
+		}
+		budget[n.author] = left - size
+	}
+
+	// Copy the state around the kept operations, in hash order. The copy
+	// shares every other field with s, which is immutable once accepted.
+	next := *s
+	next.Ops = make([]*SOOperation, 0, len(s.GetOps())-dropped)
+	for i, op := range s.GetOps() {
+		if !drop[i] {
+			next.Ops = append(next.Ops, op)
+		}
+	}
+	return &next, nil
 }
 
 // operationByteSize returns the encoded byte size of op counted against

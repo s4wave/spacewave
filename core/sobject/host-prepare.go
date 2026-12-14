@@ -183,17 +183,33 @@ func (s *SOHost) prepareCapturedPeer(
 }
 
 // GetSyncSnapshot returns accepted immutable state paired with the durability
-// position captured by its commit. A mounted provider retains only its current
-// pair; the sync exchange owns the pinned pair until acknowledgment.
+// position captured by its commit, trimmed to what a peer takes
+// (SOState.PeerSnapshot). A mounted provider retains only its current pair;
+// the sync exchange owns the pinned pair until acknowledgment.
 func (s *SOHost) GetSyncSnapshot(ctx context.Context) (*SOState, kvtx.DurabilityPosition, error) {
+	// Capture the accepted state with its durability position.
+	var state *SOState
+	var position kvtx.DurabilityPosition
 	if s.syncFuncs.Capture != nil {
 		capture, err := s.syncFuncs.Capture(ctx, s.sharedObjectID)
 		if err != nil {
 			return nil, kvtx.DurabilityPosition{}, err
 		}
 		defer capture.Release()
-		return capture.State, capture.Durability, nil
+		state, position = capture.State, capture.Durability
+	} else {
+		var err error
+		state, err = s.GetHostState(ctx)
+		if err != nil {
+			return nil, kvtx.DurabilityPosition{}, err
+		}
+		position = kvtx.NewDurabilityPosition(s.WaitDurable)
 	}
-	state, err := s.GetHostState(ctx)
-	return state, kvtx.NewDurabilityPosition(s.WaitDurable), err
+
+	// Trim each author's pending operations to what a peer takes.
+	state, err := state.PeerSnapshot()
+	if err != nil {
+		return nil, kvtx.DurabilityPosition{}, err
+	}
+	return state, position, nil
 }

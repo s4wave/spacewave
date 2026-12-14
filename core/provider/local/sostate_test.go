@@ -445,9 +445,8 @@ func TestPeerImportStarvedByLocalWrites(t *testing.T) {
 // TestStoredLocalStateOverPendingByteCapsLoads checks that a stored local
 // SOState whose pending operations exceed both MaxPeerPendingBytes and
 // MaxPendingBytes (such as a Space written before the caps) still loads
-// cleanly through soStateEntry.execute, while Validate refuses it, new local
-// writes are blocked until a checkpoint trims the pending set, and writes
-// succeed again once checkpointed down.
+// cleanly through soStateEntry.execute, while Validate refuses it, and new
+// local writes are still kept: the caps never refuse a local write.
 func TestStoredLocalStateOverPendingByteCapsLoads(t *testing.T) {
 	// Seed a genesis state and append signed ops exceeding both pending caps.
 	ctx := t.Context()
@@ -519,14 +518,14 @@ func TestStoredLocalStateOverPendingByteCapsLoads(t *testing.T) {
 		t.Fatalf("loaded state ops = %d, want %d", len(loaded.GetOps()), len(state.GetOps()))
 	}
 
-	// Mount a host over the over-cap store: reading succeeds, new writes are
-	// refused until a checkpoint trims pending ops, and writes succeed after.
+	// Mount a host over the over-cap store: new writes are kept over the
+	// caps and after a checkpoint.
 	watch, lock, syncFuncs := NewObjectStoreSOStateFuncs(ctx, store, "", &SOStateRuns{Reload: func() {}}, stateLayout)
 	host := sobject.NewSOHost(ctx, watch, lock, testSharedObjectID, syncFuncs)
 	t.Cleanup(host.ClearContext)
 	le := logrus.NewEntry(logrus.New())
-	if _, _, err := host.AddLocalOperation(ctx, le, testStepFactorySet(), owner, []byte("blocked while over cap")); !errors.Is(err, sobject.ErrPendingOperationsLimit) {
-		t.Fatalf("AddLocalOperation while over cap: err %v; want ErrPendingOperationsLimit", err)
+	if _, _, err := host.AddLocalOperation(ctx, le, testStepFactorySet(), owner, []byte("kept while over cap")); err != nil {
+		t.Fatalf("AddLocalOperation while over cap: %v", err)
 	}
 	if err := host.UpdateSOState(ctx, func(next *sobject.SOState) error {
 		cp, err := next.BuildNextCheckpoint(testSharedObjectID, owner, nil)

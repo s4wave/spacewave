@@ -2111,7 +2111,10 @@ export interface ImportSneakernetPackResponse {
    */
   blocksImported?: bigint
   /**
-   * OpsInState is the number of operations in the accepted Space state.
+   * OpsInState is the number of the pack's operations the Space now holds or
+   * a checkpoint covers. It is below manifest.op_count when the pending byte
+   * caps took only a prefix of an author's operations; the source keeps the
+   * rest for a later pack.
    */
   opsInState?: bigint
 }

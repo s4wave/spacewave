@@ -888,6 +888,8 @@ func printPackExportSummary(
 }
 
 // printPackImportSummary writes the standard one-line pack import summary.
+// It fails when the Space took fewer operations than the pack carries, so a
+// partial import exits nonzero and the source is kept for a later pack.
 func printPackImportSummary(
 	w io.Writer,
 	spaceID string,
@@ -896,17 +898,32 @@ func printPackImportSummary(
 	blocksImported uint64,
 	opsInState uint64,
 ) error {
+	// Print the summary.
 	_, err := fmt.Fprintf(
 		w,
-		"imported Space %s from %s (blocks=%d ops=%d seqno=%d head=%s)\n",
+		"imported Space %s from %s (blocks=%d ops=%d of %d seqno=%d head=%s)\n",
 		spaceID,
 		inPath,
 		blocksImported,
 		opsInState,
+		manifest.GetOpCount(),
 		manifest.GetHeadConfigSeqno(),
 		hex.EncodeToString(manifest.GetHeadConfigHash()),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Refuse to report a partial import as done.
+	if opsInState < manifest.GetOpCount() {
+		return errors.Errorf(
+			"imported %d of %d operations: the pending byte caps took a prefix; "+
+				"keep the source and import a new pack after this Space checkpoints",
+			opsInState,
+			manifest.GetOpCount(),
+		)
+	}
+	return nil
 }
 
 // printPackStatusSummary writes the standard pack status summary and frontier line.
