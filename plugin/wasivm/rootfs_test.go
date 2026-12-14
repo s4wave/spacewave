@@ -50,7 +50,7 @@ func TestImageRootfs(t *testing.T) {
 	}
 
 	// The VM resolves the image's rootfs in the same World.
-	src, err := resolveRootfs(ctx, wtb.Logger, nil, ws, vmKey)
+	src, err := resolveRootfs(ctx, wtb.Logger, nil, nil, ws, vmKey)
 	if err != nil {
 		t.Fatal(err)
 	}

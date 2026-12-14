@@ -55,6 +55,7 @@ func (h *handler) InvokeObjectType(
 	vm := &vmResource{
 		le:        h.le.WithField("object-key", req.GetObjectKey()),
 		b:         h.b,
+		mounts:    defaultCdnMounts,
 		objectKey: req.GetObjectKey(),
 		ws:        world.NewEngineWorldState(engine, true),
 		consoles:  h.consoles,

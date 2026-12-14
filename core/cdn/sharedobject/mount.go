@@ -36,12 +36,25 @@ func MountWorld(
 	b bus.Bus,
 	baseURL, spaceID string,
 ) (*MountedWorld, error) {
-	// Own the CDN transport until the mounted World is released.
-	store, err := cdn_bstore.NewCdnBlockStore(cdn_bstore.Options{
+	return MountWorldWithOptions(ctx, le, b, cdn_bstore.Options{
 		CdnBaseURL: baseURL,
 		SpaceID:    spaceID,
 		PointerTTL: -1,
 	})
+}
+
+// MountWorldWithOptions opens a read-only World over the published head of
+// the CDN Space opts.SpaceID through a CDN transport built from opts, as
+// MountWorld does. Set PointerTTL to -1 to keep the mounted head.
+func MountWorldWithOptions(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	opts cdn_bstore.Options,
+) (*MountedWorld, error) {
+	// Own the CDN transport until the mounted World is released.
+	spaceID := opts.SpaceID
+	store, err := cdn_bstore.NewCdnBlockStore(opts)
 	if err != nil {
 		return nil, errors.Wrap(err, "build cdn block store")
 	}

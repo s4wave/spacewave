@@ -2,12 +2,10 @@ package wasivm_plugin
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/core/cdn"
-	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
-	cdn_sharedobject "github.com/s4wave/spacewave/core/cdn/sharedobject"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
@@ -21,20 +19,23 @@ type rootfsSource struct {
 	ws world.WorldState
 	// key is the object key.
 	key string
-	// store is the CDN transport of the mounted CDN Space, or nil when the
-	// object lives in the VM's own Space.
-	store *cdn_bstore.CdnBlockStore
-	// release closes the CDN Space mounted to read the object, if any.
+	// mount is the shared mount of the CDN Space holding the object, or nil
+	// when the object lives in the VM's own Space.
+	mount *cdnMount
+	// release drops the hold on the CDN Space mounted to read the object, if
+	// any.
 	release func()
 }
 
 // resolveRootfs finds the root filesystem of the VM vmKey in ws: the
 // wasivm/rootfs edge when set, else the root filesystem of the image linked by
-// wasivm/image, which the run reads lazily.
+// wasivm/image, which the run reads lazily. A published image is read
+// through the shared mount of its CDN Space in mounts.
 func resolveRootfs(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
+	mounts *cdnMounts,
 	ws world.WorldState,
 	vmKey string,
 ) (*rootfsSource, error) {
@@ -55,17 +56,18 @@ func resolveRootfs(
 	if !ok {
 		return nil, errors.New("the VM has no root filesystem or image")
 	}
-	return resolveImageRootfs(ctx, le, b, ws, imageKey)
+	return resolveImageRootfs(ctx, le, b, mounts, ws, imageKey)
 }
 
 // resolveImageRootfs finds the root filesystem of the image imageKey in ws: its
 // wasivmimage/rootfs edge, else that edge on the published image referenced by
-// its cdn_source, whose CDN Space stays mounted until the source is released or
-// ctx ends.
+// its cdn_source, whose CDN Space stays mounted in mounts until the source is
+// released.
 func resolveImageRootfs(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
+	mounts *cdnMounts,
 	ws world.WorldState,
 	imageKey string,
 ) (*rootfsSource, error) {
@@ -87,21 +89,23 @@ func resolveImageRootfs(
 		return nil, errors.Errorf("image %s has no root filesystem", imageKey)
 	}
 
-	// Mount the CDN Space and find the published image's filesystem in it.
-	baseURL := cdn.BaseURL()
-	cdnWS, err := cdn_sharedobject.MountWorld(ctx, le, b, baseURL, src.GetSpaceId())
+	// Hold the shared mount of the CDN Space and find the published image's
+	// filesystem in it.
+	mount, err := mounts.acquire(ctx, le, b, src.GetSpaceId())
 	if err != nil {
-		return nil, errors.Wrapf(err, "mount the CDN Space %s from %s", src.GetSpaceId(), baseURL)
-	}
-	key, ok, err = world.LookupGraphObjectKey(ctx, cdnWS, src.GetObjectKey(), string(s4wave_vm.PredWasiVmImageRootfs))
-	if err == nil && !ok {
-		err = errors.Errorf("%s publishes no root filesystem for image %s/%s", baseURL, src.GetSpaceId(), src.GetObjectKey())
-	}
-	if err != nil {
-		cdnWS.Release()
 		return nil, err
 	}
-	return &rootfsSource{ws: cdnWS, key: key, store: cdnWS.Store, release: cdnWS.Release}, nil
+	key, ok, err = world.LookupGraphObjectKey(ctx, mount.world, src.GetObjectKey(), string(s4wave_vm.PredWasiVmImageRootfs))
+	if err == nil && !ok {
+		err = errors.Errorf("the CDN Space publishes no root filesystem for image %s/%s", src.GetSpaceId(), src.GetObjectKey())
+	}
+	if err != nil {
+		mounts.release(mount)
+		return nil, err
+	}
+	var once sync.Once
+	release := func() { once.Do(func() { mounts.release(mount) }) }
+	return &rootfsSource{ws: mount.world, key: key, mount: mount, release: release}, nil
 }
 
 // readImageCdnSource reads the cdn_source of the WasiVmImage at imageKey.

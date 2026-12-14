@@ -17,7 +17,9 @@ import (
 type vmResource struct {
 	le *logrus.Entry
 	// b mounts the CDN Space of a published image.
-	b         bus.Bus
+	b bus.Bus
+	// mounts shares the CDN mounts of published images among the VMs.
+	mounts    *cdnMounts
 	objectKey string
 	ws        world.WorldState
 	consoles  *consoleTable
@@ -31,12 +33,19 @@ type run struct {
 	cancel context.CancelFunc
 	// unpublish removes the console from the console table.
 	unpublish func()
+	// fillDone is closed once the run's hold on the background fill of its
+	// root filesystem is released. Nil when the run holds no fill.
+	fillDone <-chan struct{}
 }
 
-// stop removes the console and stops the kernel.
+// stop removes the console, stops the kernel and waits for the run to release
+// its hold on the root filesystem fill.
 func (r *run) stop() {
 	r.unpublish()
 	r.cancel()
+	if r.fillDone != nil {
+		<-r.fillDone
+	}
 }
 
 // Execute reconciles the desired state of the VM with a kernel booted in this
@@ -174,7 +183,7 @@ func readVm(ctx context.Context, objState world.ObjectState) (*s4wave_vm.WasiVm,
 func (r *vmResource) startRun(ctx context.Context, generation uint64, config *s4wave_vm.WasiVmConfig) (*run, error) {
 	// Find the root filesystem of the VM for the length of the run.
 	runCtx, cancel := context.WithCancel(ctx)
-	rootfs, err := resolveRootfs(runCtx, r.le, r.b, r.ws, r.objectKey)
+	rootfs, err := resolveRootfs(runCtx, r.le, r.b, r.mounts, r.ws, r.objectKey)
 	if err != nil {
 		cancel()
 		return nil, errors.Wrap(err, "find the root filesystem")
@@ -190,7 +199,15 @@ func (r *vmResource) startRun(ctx context.Context, generation uint64, config *s4
 		cancel()
 		return nil, err
 	}
-	return &run{generation: generation, cancel: cancel, unpublish: r.consoles.publish(r.objectKey, console)}, nil
+
+	// Fill the root filesystem in the background while the run lasts.
+	fillDone := startRootfsFill(runCtx, r.le, r.b, r.mounts, rootfs)
+	return &run{
+		generation: generation,
+		cancel:     cancel,
+		unpublish:  r.consoles.publish(r.objectKey, console),
+		fillDone:   fillDone,
+	}, nil
 }
 
 // finishRun commits the end of a run: a new run generation when the system

@@ -36,7 +36,7 @@ type RunConfig struct {
 // Space stays mounted until the run ends. Canceling ctx stops the run.
 func Run(ctx context.Context, le *logrus.Entry, b bus.Bus, ws world.WorldState, imageKey string, conf *RunConfig) (int, error) {
 	// Open the image's root filesystem and the WebAssembly runtime.
-	src, err := resolveImageRootfs(ctx, le, b, ws, imageKey)
+	src, err := resolveImageRootfs(ctx, le, b, defaultCdnMounts, ws, imageKey)
 	if err != nil {
 		return 0, err
 	}

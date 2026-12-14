@@ -3,41 +3,31 @@ package wasivm_plugin
 import (
 	"context"
 
-	"github.com/aperturerobotics/util/broadcast"
-	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
 	s4wave_vm "github.com/s4wave/spacewave/sdk/vm"
 )
 
 // downloads watches the reads a run makes from the CDN for its root
 // filesystem.
+//
+// A published image's CDN mount is shared by every VM on it and by its
+// background fill, so the counts cover the reads of all of them.
 type downloads struct {
-	// store is the CDN transport of the root filesystem, or nil when the root
-	// filesystem lives in the Space.
-	store *cdn_bstore.CdnBlockStore
-	// bcast wakes watchers when the store's stats change.
-	bcast broadcast.Broadcast
+	// mount is the shared mount of the root filesystem's CDN Space, or nil
+	// when the root filesystem lives in the Space.
+	mount *cdnMount
 }
 
-// newDownloads watches the reads of store, which may be nil. It takes the
-// store's one stats callback for the life of the run.
-func newDownloads(store *cdn_bstore.CdnBlockStore) *downloads {
-	d := &downloads{store: store}
-	if store != nil {
-		store.SetStatsChangedCallback(func() {
-			d.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-				broadcast()
-			})
-		})
-	}
-	return d
+// newDownloads watches the reads of mount, which may be nil.
+func newDownloads(mount *cdnMount) *downloads {
+	return &downloads{mount: mount}
 }
 
 // snapshot returns the run's downloads so far.
 func (d *downloads) snapshot() *s4wave_vm.WasiVmDownloads {
-	if d.store == nil {
+	if d.mount == nil {
 		return &s4wave_vm.WasiVmDownloads{}
 	}
-	stats := d.store.SnapshotStats()
+	stats := d.mount.world.Store.SnapshotStats()
 	return &s4wave_vm.WasiVmDownloads{
 		Remote:   true,
 		InFlight: uint32(stats.InFlightFetches),                                      //nolint:gosec // counts are never negative.
@@ -48,18 +38,26 @@ func (d *downloads) snapshot() *s4wave_vm.WasiVmDownloads {
 // watch sends the run's downloads, then again each time they change, until
 // ctx ends. Changes made while send blocks are folded into the next message.
 func (d *downloads) watch(ctx context.Context, send func(*s4wave_vm.WasiVmDownloads) error) error {
+	// Send each changed snapshot, then wait for the mount's next stats change.
 	var sent *s4wave_vm.WasiVmDownloads
 	for {
+		// Take the wait channel before the snapshot so no change is missed.
 		var waitCh <-chan struct{}
-		d.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
-			waitCh = getWaitCh()
-		})
+		if d.mount != nil {
+			d.mount.stats.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+				waitCh = getWaitCh()
+			})
+		}
+
+		// Send the snapshot when it changed.
 		if next := d.snapshot(); !next.EqualVT(sent) {
 			if err := send(next); err != nil {
 				return err
 			}
 			sent = next
 		}
+
+		// Wait for a change or the end of the watch.
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
