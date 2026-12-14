@@ -19,6 +19,7 @@ import (
 	handoff "github.com/s4wave/spacewave/core/session/handoff"
 	sobject "github.com/s4wave/spacewave/core/sobject"
 	packfile "github.com/s4wave/spacewave/db/packfile"
+	peer "github.com/s4wave/spacewave/net/peer"
 	spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
@@ -752,6 +753,12 @@ type AccountDepartureRequest struct {
 	DestinationPeerId string `protobuf:"bytes,2,opt,name=destination_peer_id,json=destinationPeerId,proto3" json:"destinationPeerId,omitempty"`
 	// DestinationSignature signs the same migration domain and binary Transition.
 	DestinationSignature []byte `protobuf:"bytes,3,opt,name=destination_signature,json=destinationSignature,proto3" json:"destinationSignature,omitempty"`
+	// DestinationKeyBundle is the self-signed PeerKeyBundle of a post-quantum
+	// destination_peer_id, whose peer ID is the hash of the bundle and does not
+	// embed its signing key. The receiver verifies destination_signature with
+	// the bundle's signing key after checking that the bundle hashes to
+	// destination_peer_id. Empty for a peer ID that embeds its key.
+	DestinationKeyBundle *peer.PeerKeyBundle `protobuf:"bytes,4,opt,name=destination_key_bundle,json=destinationKeyBundle,proto3" json:"destinationKeyBundle,omitempty"`
 }
 
 func (x *AccountDepartureRequest) Reset() {
@@ -777,6 +784,13 @@ func (x *AccountDepartureRequest) GetDestinationPeerId() string {
 func (x *AccountDepartureRequest) GetDestinationSignature() []byte {
 	if x != nil {
 		return x.DestinationSignature
+	}
+	return nil
+}
+
+func (x *AccountDepartureRequest) GetDestinationKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.DestinationKeyBundle
 	}
 	return nil
 }
@@ -10772,6 +10786,7 @@ func (m *AccountDepartureRequest) CloneVT() *AccountDepartureRequest {
 	r.DestinationPeerId = m.DestinationPeerId
 	r.Transition = protobuf_go_lite.CloneVTValue(m.Transition)
 	r.DestinationSignature = protobuf_go_lite.CloneBytes(m.DestinationSignature)
+	r.DestinationKeyBundle = protobuf_go_lite.CloneVTValue(m.DestinationKeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -16140,6 +16155,9 @@ func (this *AccountDepartureRequest) EqualVT(that *AccountDepartureRequest) bool
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.DestinationSignature, that.DestinationSignature) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.DestinationKeyBundle, that.DestinationKeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -24190,6 +24208,11 @@ func (x *AccountDepartureRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("destinationSignature")
 		s.WriteBytes(x.DestinationSignature)
 	}
+	if x.DestinationKeyBundle != nil || s.HasField("destinationKeyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("destinationKeyBundle")
+		x.DestinationKeyBundle.MarshalProtoJSON(s.WithField("destinationKeyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -24220,6 +24243,13 @@ func (x *AccountDepartureRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "destination_signature", "destinationSignature":
 			s.AddField("destination_signature")
 			x.DestinationSignature = s.ReadBytes()
+		case "destination_key_bundle", "destinationKeyBundle":
+			if s.ReadNil() {
+				x.DestinationKeyBundle = nil
+				return
+			}
+			x.DestinationKeyBundle = &peer.PeerKeyBundle{}
+			x.DestinationKeyBundle.UnmarshalProtoJSON(s.WithField("destination_key_bundle", true))
 		}
 	})
 }
@@ -40388,6 +40418,16 @@ func (m *AccountDepartureRequest) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.DestinationKeyBundle != nil {
+		size, err := m.DestinationKeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.DestinationSignature) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.DestinationSignature)
 		i--
@@ -53782,6 +53822,10 @@ func (m *AccountDepartureRequest) SizeVT() (n int) {
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.DestinationPeerId)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.DestinationSignature)
+	if m.DestinationKeyBundle != nil {
+		l = m.DestinationKeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -58213,6 +58257,10 @@ func (x *AccountDepartureRequest) MarshalProtoText() string {
 	if len(x.DestinationSignature) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "destination_signature")
 		protobuf_go_lite.TextWriteBytes(&sb, x.DestinationSignature)
+	}
+	if x.DestinationKeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "destination_key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.DestinationKeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -65622,6 +65670,21 @@ func (m *AccountDepartureRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DestinationKeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.DestinationKeyBundle == nil {
+				m.DestinationKeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.DestinationKeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

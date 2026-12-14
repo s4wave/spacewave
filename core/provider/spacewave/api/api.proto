@@ -120,6 +120,12 @@ message AccountDepartureRequest {
   string destination_peer_id = 2;
   // DestinationSignature signs the same migration domain and binary Transition.
   bytes destination_signature = 3;
+  // DestinationKeyBundle is the self-signed PeerKeyBundle of a post-quantum
+  // destination_peer_id, whose peer ID is the hash of the bundle and does not
+  // embed its signing key. The receiver verifies destination_signature with
+  // the bundle's signing key after checking that the bundle hashes to
+  // destination_peer_id. Empty for a peer ID that embeds its key.
+  .peer.PeerKeyBundle destination_key_bundle = 4;
 }
 
 // ErrorResponse is a standard error response.

@@ -8,6 +8,7 @@ import { EntityKeypair, SessionType_Enum } from '../../../session/session.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { AccountTransition } from '../../provider.pb.js'
+import { PeerKeyBundle } from '../../../../net/peer/peer.pb.js'
 import {
   SharedObjectConfig,
   SharedObjectList,
@@ -663,6 +664,14 @@ export interface AccountDepartureRequest {
    * DestinationSignature signs the same migration domain and binary Transition.
    */
   destinationSignature?: Uint8Array
+  /**
+   * DestinationKeyBundle is the self-signed PeerKeyBundle of a post-quantum
+   * destination_peer_id, whose peer ID is the hash of the bundle and does not
+   * embed its signing key. The receiver verifies destination_signature with
+   * the bundle's signing key after checking that the bundle hashes to
+   * destination_peer_id. Empty for a peer ID that embeds its key.
+   */
+  destinationKeyBundle?: PeerKeyBundle
 }
 
 export const AccountDepartureRequest: MessageType<AccountDepartureRequest> =
@@ -672,6 +681,7 @@ export const AccountDepartureRequest: MessageType<AccountDepartureRequest> =
       [1, 'transition', 11, 0, AccountTransition.codec],
       [2, 'destination_peer_id', 9],
       [3, 'destination_signature', 12],
+      [4, 'destination_key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 
