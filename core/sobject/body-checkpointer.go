@@ -29,16 +29,16 @@ type BodyCheckpointer struct {
 	sfs *block_transform.StepFactorySet
 	// deadline is how long the first stable operation above the checkpoint
 	// waits before a checkpoint below MinCheckpointOperations, or zero to
-	// checkpoint at MinCheckpointOperations only.
+	// checkpoint at MinCheckpointOperations or CheckpointBytes only.
 	deadline time.Duration
 }
 
 // NewBodyCheckpointer returns the checkpointer that signs, through host as
 // privKey, the checkpoints a device owes: as the checkpointer of an
 // owner-controlled Space, a checkpoint over the stable prefix once
-// MinCheckpointOperations operations are stable, or once the first stable one
-// has waited deadline. A zero deadline checkpoints at MinCheckpointOperations
-// only. The body's Root holds the state each one carries. sfs builds the key
+// MinCheckpointOperations operations or CheckpointBytes are stable, or once
+// the first stable one has waited deadline. A zero deadline checkpoints at
+// MinCheckpointOperations or CheckpointBytes only. The body's Root holds the state each one carries. sfs builds the key
 // epoch transforms that encrypt it.
 func NewBodyCheckpointer(host *SOHost, privKey crypto.PrivKey, sfs *block_transform.StepFactorySet, deadline time.Duration) *BodyCheckpointer {
 	return &BodyCheckpointer{host: host, privKey: privKey, sfs: sfs, deadline: deadline}

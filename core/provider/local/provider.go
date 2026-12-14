@@ -152,8 +152,9 @@ func (p *Provider) SetPackDir(dir string, divert []string) {
 }
 
 // SetCheckpointCountOnly has SharedObjects mounted after the call checkpoint
-// only at sobject.MinCheckpointOperations stable operations, with no
-// deadline, as Config.CheckpointCountOnly describes.
+// only at sobject.MinCheckpointOperations stable operations or
+// sobject.CheckpointBytes, with no deadline, as Config.CheckpointCountOnly
+// describes.
 func (p *Provider) SetCheckpointCountOnly(countOnly bool) {
 	p.checkpointDeadline = sobject.CheckpointDeadline
 	if countOnly {

@@ -136,10 +136,10 @@ export interface Config {
   packDivertStoreIds?: string[]
   /**
    * CheckpointCountOnly has this device checkpoint the Spaces it checkpoints
-   * only once 32 operations are stable, with no deadline. It suits a backend
-   * that writes steadily with no person waiting on its pages, since a
-   * deadline would store a World every few operations. Unset, a quiet Space
-   * checkpoints 2 seconds after its first stable operation.
+   * only once 32 operations or 1 MiB of them are stable, with no deadline. It
+   * suits a backend that writes steadily with no person waiting on its pages,
+   * since a deadline would store a World every few operations. Unset, a quiet
+   * Space checkpoints 2 seconds after its first stable operation.
    */
   checkpointCountOnly?: boolean
 }

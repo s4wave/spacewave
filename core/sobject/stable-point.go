@@ -15,8 +15,19 @@ import (
 const AcknowledgmentLag = 64
 
 // MinCheckpointOperations is the number of stable operations an owner waits
-// for before it signs a checkpoint below them.
+// for before it signs a checkpoint below them, unless they reach
+// CheckpointBytes first.
 const MinCheckpointOperations = 32
+
+// CheckpointBytes is the encoded size of the stable operations above the
+// checkpoint at which an owner signs a checkpoint below them without waiting
+// for MinCheckpointOperations. AddOperation refuses an author's write past
+// MaxPeerPendingBytes, so a count alone would refuse every run of operations
+// averaging more than MaxPeerPendingBytes / MinCheckpointOperations bytes
+// before the checkpoint that clears them could start. A quarter of the cap
+// starts it early enough that the writes made while it stores fit beneath
+// the cap.
+const CheckpointBytes = MaxPeerPendingBytes / 4
 
 // CheckpointDeadline is how long the checkpointer of a Space a person edits
 // lets its first stable operation above the checkpoint wait before it
@@ -39,6 +50,24 @@ func (s *SOOperationSet) Size() int {
 		size += inner.SizeVT()
 	}
 	return size
+}
+
+// checkpointReady reports whether prefix, a stable prefix of the set's order,
+// is enough to checkpoint below: MinCheckpointOperations operations, or
+// CheckpointBytes encoded bytes. The sum stops at CheckpointBytes, so it
+// reads at most MinCheckpointOperations operations.
+func (s *SOOperationSet) checkpointReady(prefix [][]byte) bool {
+	if len(prefix) >= MinCheckpointOperations {
+		return true
+	}
+	var size int
+	for _, h := range prefix {
+		size += s.Get(h).SizeVT()
+		if size >= CheckpointBytes {
+			return true
+		}
+	}
+	return false
 }
 
 // StablePoint returns the stable prefix of Order. While the sequence is open

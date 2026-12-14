@@ -501,6 +501,46 @@ func TestBodyDriverCheckpoints(t *testing.T) {
 	mustPrevAuthors(t, g.ctr.GetValue(), first)
 }
 
+// TestBodyDriverCheckpointsLargeOperations checks that an owner's driver with
+// no deadline signs a checkpoint once its stable operations reach
+// CheckpointBytes, well before MinCheckpointOperations, so a run of large
+// writes is checkpointed before AddOperation refuses the author at
+// MaxPeerPendingBytes.
+func TestBodyDriverCheckpointsLargeOperations(t *testing.T) {
+	// Host a Space whose only writer is the owner.
+	peers := createMockPeers(t, 1)
+	keys := mustPrivKeys(t, peers)
+	state, _ := newTestSOState(t, peers)
+	g := newGroupHost(t.Context(), state)
+	body := &testBody{}
+	so := &testDriverSharedObject{peerID: peers[0].GetPeerID()}
+	le := logrus.New().WithField("test", t.Name())
+	d := NewBodyDriver(le, so, body, nil, NewBodyCheckpointer(g.host, keys[0], testStepFactorySet(), 0))
+
+	// Each operation is an eighth of CheckpointBytes: below it the driver
+	// signs nothing, and the eighth stable operation is due.
+	data := strings.Repeat("l", CheckpointBytes/8)
+	for i := range 8 {
+		held := g.ctr.GetValue().Clone()
+		writeTestOp(t, held, keys[0], data)
+		g.ctr.SetValue(held)
+		if err := d.Step(t.Context(), testHandle(t, g.ctr.GetValue(), keys[0])); err != nil {
+			t.Fatal(err)
+		}
+		if i < 7 && d.storing {
+			t.Fatalf("checkpointing after %d operations below CheckpointBytes", i+1)
+		}
+	}
+	if _, err := g.ctr.WaitValueWithValidator(t.Context(), func(state *SOState) (bool, error) {
+		return mustHeight(t, state) == 1, nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(g.ctr.GetValue().GetOps()); n != 0 {
+		t.Fatalf("the byte checkpoint left %d operations", n)
+	}
+}
+
 // mustPrevAuthors checks that state's checkpoint records prev, the Authors of
 // the checkpoint before it, as its PrevAuthors, present even when empty, and
 // returns its own Authors.

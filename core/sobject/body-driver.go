@@ -388,15 +388,16 @@ func (d *BodyDriver) checkpoint(ctx context.Context, ev *OrderEvent) error {
 }
 
 // checkpointDue reports whether c owes a checkpoint over ev's stable prefix:
-// MinCheckpointOperations operations are stable, or the first stable one has
-// waited c's deadline. Before the deadline it arms the step's wake for it.
+// MinCheckpointOperations operations or CheckpointBytes are stable, or the
+// first stable one has waited c's deadline. Before the deadline it arms the
+// step's wake for it.
 func (d *BodyDriver) checkpointDue(c *BodyCheckpointer, ev *OrderEvent) bool {
 	// Nothing is stable above the checkpoint.
 	if ev.Stable == 0 {
 		d.stableSince = time.Time{}
 		return false
 	}
-	if ev.Stable >= MinCheckpointOperations {
+	if ev.Set.checkpointReady(ev.Order[:ev.Stable]) {
 		return true
 	}
 
@@ -450,8 +451,8 @@ func (d *BodyDriver) storeCheckpoint(ctx context.Context, c *BodyCheckpointer, s
 
 // ProposeCheckpoint returns the checkpoint after the one state holds over its
 // stable prefix, with the body's state there, or nil while fewer than
-// MinCheckpointOperations operations are stable or the body has not applied
-// them in that order. The driver of a group voter answers for it.
+// MinCheckpointOperations operations and CheckpointBytes are stable or the
+// body has not applied them in that order. The driver of a group voter answers for it.
 func (d *BodyDriver) ProposeCheckpoint(ctx context.Context, state *SOState) (*SOCheckpointInner, error) {
 	// Hold the body. A driver without a signer proposes nothing.
 	d.mtx.Lock()
@@ -462,8 +463,8 @@ func (d *BodyDriver) ProposeCheckpoint(ctx context.Context, state *SOState) (*SO
 
 	// Find the stable prefix the body applied above the held checkpoint.
 	soID := d.so.GetSharedObjectID()
-	set, prefix, ok, err := d.stablePrefix(state, MinCheckpointOperations)
-	if err != nil || !ok {
+	set, prefix, ok, err := d.stablePrefix(state, 1)
+	if err != nil || !ok || !set.checkpointReady(prefix) {
 		return nil, err
 	}
 

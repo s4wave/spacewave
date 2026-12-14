@@ -138,10 +138,10 @@ type Config struct {
 	// config overrides both fields.
 	PackDivertStoreIds []string `protobuf:"bytes,7,rep,name=pack_divert_store_ids,json=packDivertStoreIds,proto3" json:"packDivertStoreIds,omitempty"`
 	// CheckpointCountOnly has this device checkpoint the Spaces it checkpoints
-	// only once 32 operations are stable, with no deadline. It suits a backend
-	// that writes steadily with no person waiting on its pages, since a
-	// deadline would store a World every few operations. Unset, a quiet Space
-	// checkpoints 2 seconds after its first stable operation.
+	// only once 32 operations or 1 MiB of them are stable, with no deadline. It
+	// suits a backend that writes steadily with no person waiting on its pages,
+	// since a deadline would store a World every few operations. Unset, a quiet
+	// Space checkpoints 2 seconds after its first stable operation.
 	CheckpointCountOnly bool `protobuf:"varint,8,opt,name=checkpoint_count_only,json=checkpointCountOnly,proto3" json:"checkpointCountOnly,omitempty"`
 }
 

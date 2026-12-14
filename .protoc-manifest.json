@@ -1824,7 +1824,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/local": {
-          "hash": "35c49396a58a2b67fccffa88cfcf2764df139f75de0394612669e142816b0a16",
+          "hash": "4c650a9b49de87156809136a28ca5f7ccd459e16b7902bb6162c38f226afb827",
           "generatedFiles": [
             "core/provider/local/local.pb.go",
             "core/provider/local/local.pb.ts",
