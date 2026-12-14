@@ -133,8 +133,8 @@ async function renderChannel() {
 }
 
 describe('Chat channel at 360px', () => {
-  afterEach(() => {
-    cleanup()
+  afterEach(async () => {
+    await cleanup()
     mocks.sendMessage.mockReset()
   })
 

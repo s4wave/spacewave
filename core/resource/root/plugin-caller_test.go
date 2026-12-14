@@ -467,6 +467,7 @@ var pluginCallerAllowed = map[string][]string{
 		"GetChannelInfo", "WatchChannelInfo", "GetState", "GetMessage",
 		"ListMessages", "ListThreads", "WatchMessages", "SendMessage",
 		"AttachEnvelope", "GetReadPositions", "UpdateReadPosition",
+		"WatchReadPositions",
 	},
 	s4wave_command_registry.SRPCCommandRegistryResourceServiceServiceID: {
 		"RegisterCommand", "SetActive", "SetEnabled", "WatchCommands", "GetSubItems",
@@ -569,6 +570,7 @@ var pluginCallerAllowed = map[string][]string{
 		"ListSpaceParticipants", "WithdrawSpaceJoinRequest",
 		"EnsureDeveloperSpace", "WatchPluginApprovals", "WatchStorageBackends",
 		"CheckStorageBackend", "WatchSpaceStorage", "WatchSpaceBackups",
+		"WatchKeepLinkedCopies",
 		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
 	},
 	s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID: {
@@ -666,6 +668,7 @@ var pluginCallerAllowed = map[string][]string{
 		"BuildStorageCursor", "AccessWorldState", "StageWorldState",
 		"OpenNestedWorld", "OpenOuterWorld", "CreateObject", "GetObject",
 		"IterateObjects", "ListObjects", "RenameObject", "DeleteObject",
+		"DeleteObjectsBatch",
 		"SetGraphQuad", "DeleteGraphQuad", "LookupGraphQuads",
 		"LookupGraphQuadsBatch", "ListGraphEdgeBuckets", "ListObjectsWithType",
 		"GetObjectRootRefsBatch", "GetObjectMetadataBatch", "GetObjectBodiesBatch",

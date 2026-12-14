@@ -143,6 +143,7 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "RunSpaceBackup"):           {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "MoveSpaceStorage"):         {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetDirectP2PEnabled"):      {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "SetKeepLinkedCopies"):      {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "LinkFolder"):                   {},
 	webMethod(s4wave_space.SRPCSpaceResourceServiceServiceID, "ResetFolderRoot"):              {},
 

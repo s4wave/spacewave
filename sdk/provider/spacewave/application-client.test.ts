@@ -148,7 +148,12 @@ function makeBundleClient(
 ): { client: ApplicationOperatorClient; captured: CapturedRequest[] } {
   const captured: CapturedRequest[] = []
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.toString()
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url
     captured.push({ url, init: init!, body: init!.body as Uint8Array })
     return respond(new URL(url).pathname)
   }

@@ -115,8 +115,9 @@ func testArchivePeerServes(t *testing.T, format string) {
 	go func() { served <- args.serve(serveCtx, le) }()
 
 	// The parent reads with its child ref, the leaf with its refs unknown.
+	// Wait for the peer session to connect on the first read.
 	store := dex_solicit.NewStore(exchange)
-	got, err := store.GetStoredBlock(ctx, parentRef)
+	got, err := store.GetStoredBlock(block.WithWaitingRead(ctx), parentRef)
 	if err != nil {
 		t.Fatal(err)
 	}
