@@ -16,7 +16,6 @@ import (
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/client"
-	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/bucket"
 	git_world "github.com/s4wave/spacewave/db/git/world"
@@ -331,6 +330,11 @@ func (h *Helper) pushAt(ctx context.Context, cmds []pushCommand, prevRef *bucket
 		return nil, false, err
 	}
 
+	// Release its pack handles; the reads are done when pushAt returns.
+	if closer, ok := local.Storer.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
+	}
+
 	// Stage the Repo update until the adopting transaction returns.
 	stage, err := h.engine.StageWorldState(ctx)
 	if err != nil {
@@ -401,7 +405,7 @@ func (h *Helper) pushOne(ctx context.Context, local, repo *git.Repository, remot
 		RemoteName:    localRemoteName,
 		RefSpecs:      []config.RefSpec{config.RefSpec(spec)},
 		Tags:          git.NoTags,
-		ClientOptions: localClient(h.gitDir, local),
+		ClientOptions: localClient(local),
 	})
 	switch {
 	case err == nil || errors.Is(err, git.NoErrAlreadyUpToDate):
@@ -453,9 +457,10 @@ func localRemote(repo *git.Repository, gitDir string) *git.Remote {
 
 // localClient routes the local remote's transfers to the open local
 // repository's storage, which the file transport's own loader cannot find in a
-// linked worktree's Git directory.
-func localClient(gitDir string, local *git.Repository) []client.Option {
-	return []client.Option{client.WithLoader(transport.MapLoader{gitDir: local.Storer})}
+// linked worktree's Git directory. LocalTransport reuses stored deltas instead
+// of resolving every object, keeping push memory near the stored delta size.
+func localClient(local *git.Repository) []client.Option {
+	return []client.Option{client.WithTransport("file", NewLocalTransport(NewDeltaReuseStorer(local.Storer)))}
 }
 
 // readRepo opens the Repo read-only in one World read transaction.
