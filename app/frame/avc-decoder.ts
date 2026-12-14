@@ -9,8 +9,9 @@ export interface PictureGroup {
   format: PictureFormat
 }
 
-// decodeWindow caps the frames waiting for the browser's decoder.
-const decodeWindow = 2
+// decodeWindow caps the frames waiting for the browser's decoder while
+// tolerating brief 2-frame QUIC bursts without tearing down VideoToolbox.
+const decodeWindow = 3
 
 /** sameFormat reports whether two AVC PictureFormats share codec, size, and avcC bytes. */
 function sameFormat(
