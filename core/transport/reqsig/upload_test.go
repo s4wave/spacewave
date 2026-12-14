@@ -2,8 +2,12 @@ package reqsig
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pkg/errors"
@@ -117,5 +121,77 @@ func TestKeyUploaderCancelledHolderReleases(t *testing.T) {
 	}
 	if u.Generation() != 1 {
 		t.Fatalf("generation = %d, want 1", u.Generation())
+	}
+}
+
+// TestKeyUploaderSharesUnauthorizedRefusal checks that requests waiting on
+// an upload refused with 401 each get the refusal, with its body, rather
+// than uploading again, and that a request sent after the refusal uploads
+// afresh, as it must once the Session registers again.
+func TestKeyUploaderSharesUnauthorizedRefusal(t *testing.T) {
+	// The server refuses uploads with unknown_session until registered is set.
+	var uploads atomic.Int32
+	var registered atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		uploads.Add(1)
+		if registered.Load() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		data, _ := (&api.ErrorResponse{Code: "unknown_session"}).MarshalJSON()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	priv, _, _ := newTestBundleKey(t)
+	upload := KeyBundleUploadFunc(srv.Client(), srv.URL, priv, func(*http.Request, []byte) error { return nil })
+
+	// Every request misses before any upload runs.
+	const requests = 5
+	var u KeyUploader
+	var sent sync.WaitGroup
+	sent.Add(requests)
+	send := func() (*http.Response, error) {
+		sent.Done()
+		sent.Wait()
+		return testResponse(http.StatusUnauthorized, CodePeerKeyRequired), nil
+	}
+	var done sync.WaitGroup
+	for range requests {
+		done.Go(func() {
+			resp, err := DoWithKeyUpload(t.Context(), &u, send, upload)
+			if err != nil {
+				t.Errorf("DoWithKeyUpload: %v", err)
+				return
+			}
+			data, err := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(data), "unknown_session") {
+				t.Errorf("refusal: status %d, body %q, err %v", resp.StatusCode, data, err)
+			}
+		})
+	}
+	done.Wait()
+	if n := uploads.Load(); n != 1 {
+		t.Fatalf("uploads = %d, want 1", n)
+	}
+
+	// A request sent after the refusal uploads again and succeeds.
+	registered.Store(true)
+	sends := 0
+	resp, err := DoWithKeyUpload(t.Context(), &u, func() (*http.Response, error) {
+		sends++
+		if sends == 1 {
+			return testResponse(http.StatusUnauthorized, CodePeerKeyRequired), nil
+		}
+		return testResponse(http.StatusOK, ""), nil
+	}, upload)
+	if err != nil {
+		t.Fatalf("after refusal: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || uploads.Load() != 2 {
+		t.Fatalf("after refusal: status %d, uploads %d; want 200, 2", resp.StatusCode, uploads.Load())
 	}
 }

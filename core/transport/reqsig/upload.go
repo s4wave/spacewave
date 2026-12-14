@@ -22,15 +22,28 @@ var ErrPeerKeyUploadRefused = errors.New("peer key bundle upload refused")
 
 // unauthorizedUpload is an upload the server refused with 401, such as
 // unknown_session for a peer that is not a registered Session. It holds the
-// refusal's response with its body buffered. The caller's own request would
-// meet the same refusal if the server held its key, so DoWithKeyUpload
-// returns this response to the caller, whose handling of a refused
-// credential, such as a Session registering again, is the repair.
+// refusal's response and buffered body, and is not modified once built, so
+// a KeyUploader shares it among the requests waiting on the upload. The
+// caller's own request would meet the same refusal if the server held its
+// key, so DoWithKeyUpload returns the refusal to the caller, whose handling
+// of a refused credential, such as a Session registering again, is the
+// repair.
 type unauthorizedUpload struct {
-	// resp is the refusal, whose body reads the buffered body.
+	// resp is the refusal, whose body was read into body and closed.
 	resp *http.Response
+	// body is the refusal's body.
+	body []byte
 	// code and message are the server's error code and message.
 	code, message string
+}
+
+// response returns a copy of the refusal that reads its own copy of the
+// body, so each caller sharing the refusal owns its response.
+func (e *unauthorizedUpload) response() *http.Response {
+	resp := *e.resp
+	resp.Header = e.resp.Header.Clone()
+	resp.Body = io.NopCloser(bytes.NewReader(e.body))
+	return &resp
 }
 
 // Error describes the refusal.
@@ -53,19 +66,23 @@ const (
 // KeyUploader shares one signer's PeerKeyBundle uploads among the requests
 // that miss a server's key cache. A request reads Generation before it is
 // sent. On peer_key_required it calls Upload with that generation, which
-// skips the upload when another one completed since, so a burst of misses
-// after a server restart costs one upload. One upload runs at a time. The
-// zero value is ready, and a nil KeyUploader shares nothing.
+// shares the outcome of an upload completed since, so a burst of misses
+// after a server restart costs one upload: an accepted upload lets the
+// request send again, and a 401 refusal refuses it too. One upload runs at a
+// time. The zero value is ready, and a nil KeyUploader shares nothing.
 type KeyUploader struct {
 	// once creates sem.
 	once sync.Once
-	// sem holds a token while an upload runs.
+	// sem holds a token while an upload runs or its outcome is read.
 	sem chan struct{}
-	// gen counts completed uploads.
+	// gen counts uploads that were accepted or refused with 401.
 	gen atomic.Uint64
+	// refused is the 401 refusal of the last counted upload, or nil when it
+	// was accepted. It is read and written only while holding sem.
+	refused *unauthorizedUpload
 }
 
-// Generation returns the number of completed uploads.
+// Generation returns the number of uploads accepted or refused with 401.
 func (u *KeyUploader) Generation() uint64 {
 	if u == nil {
 		return 0
@@ -73,9 +90,12 @@ func (u *KeyUploader) Generation() uint64 {
 	return u.gen.Load()
 }
 
-// Upload runs upload unless an upload completed after gen was read, and
-// reports whether it ran it. A caller waiting for a running upload returns
-// when its context ends.
+// Upload runs upload unless an upload was accepted or refused with 401 after
+// gen was read, and reports whether it ran it. A skipped caller gets the
+// later upload's 401 refusal, if it was refused, so the requests waiting on
+// a refused upload do not each upload again. Any other failure is not
+// counted, so a waiting caller runs its own upload. A caller waiting for a
+// running upload returns when its context ends.
 func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(context.Context) error) (bool, error) {
 	// A nil KeyUploader uploads without sharing.
 	if u == nil {
@@ -91,15 +111,23 @@ func (u *KeyUploader) Upload(ctx context.Context, gen uint64, upload func(contex
 	}
 	defer func() { <-u.sem }()
 
-	// Skip the upload when one completed since the caller's request was sent.
+	// Share the outcome of an upload counted since the request was sent.
 	if u.gen.Load() != gen {
+		if u.refused != nil {
+			return false, u.refused
+		}
 		return false, nil
 	}
-	if err := upload(ctx); err != nil {
+
+	// Upload, counting an acceptance or a 401 refusal.
+	err := upload(ctx)
+	refused := (*unauthorizedUpload)(nil)
+	if err != nil && !errors.As(err, &refused) {
 		return true, err
 	}
+	u.refused = refused
 	u.gen.Add(1)
-	return true, nil
+	return true, err
 }
 
 // KeyBundleUploadFunc returns the upload DoWithKeyUpload runs for priv: a
@@ -154,8 +182,7 @@ func KeyBundleUploadFunc(
 			// Wait out a short retryable rate limit, else report the refusal.
 			ce := clouderror.ParseResponse(resp, respBody)
 			if resp.StatusCode == http.StatusUnauthorized {
-				resp.Body = io.NopCloser(bytes.NewReader(respBody))
-				return &unauthorizedUpload{resp: resp, code: ce.Code, message: ce.Message}
+				return &unauthorizedUpload{resp: resp, body: respBody, code: ce.Code, message: ce.Message}
 			}
 			delay := time.Duration(ce.RetryAfterSeconds) * time.Second
 			if resp.StatusCode != http.StatusTooManyRequests || !ce.Retryable ||
@@ -216,7 +243,7 @@ func DoWithKeyUpload(
 		// Upload the key bundle, or share one completed since the send.
 		ran, err := u.Upload(ctx, gen, upload)
 		if refused := (*unauthorizedUpload)(nil); errors.As(err, &refused) {
-			return refused.resp, nil
+			return refused.response(), nil
 		}
 		if err != nil {
 			return nil, err
