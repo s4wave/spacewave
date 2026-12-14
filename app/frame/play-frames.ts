@@ -133,76 +133,96 @@ export function playFrames(
     })
   }
 
-  // draw fits the canvas to the pane and draws the shown picture on the
-  // next animation frame, once however many changes arrive before it.
-  const draw = () => {
+  // Cache pane dimensions and 2D context so active frame paints never force
+  // synchronous DOM layout reads or style mutations on every frame.
+  let paneWidth = pane.clientWidth
+  let paneHeight = pane.clientHeight
+  let lastCssWidth = ''
+  let lastCssHeight = ''
+  let ctx: CanvasRenderingContext2D | null =
+    canvas.getContext('2d', { desynchronized: true }) ?? canvas.getContext('2d')
+
+  // paintNow fits the canvas only when dimensions or DPR changed and draws the
+  // current picture immediately without waiting for requestAnimationFrame.
+  const paintNow = () => {
+    if (!shown) return
+    const [pictureWidth, pictureHeight] =
+      'displayWidth' in shown
+        ? [shown.displayWidth, shown.displayHeight]
+        : [shown.width, shown.height]
+    if (!paneWidth || !paneHeight) {
+      paneWidth = pane.clientWidth
+      paneHeight = pane.clientHeight
+    }
+    const fit = Math.min(paneWidth / pictureWidth, paneHeight / pictureHeight)
+    const width = pictureWidth * fit
+    const height = pictureHeight * fit
+    if (!width || !height) return
+
+    const cssWidth = `${width}px`
+    const cssHeight = `${height}px`
+    if (cssWidth !== lastCssWidth) {
+      canvas.style.width = cssWidth
+      lastCssWidth = cssWidth
+    }
+    if (cssHeight !== lastCssHeight) {
+      canvas.style.height = cssHeight
+      lastCssHeight = cssHeight
+    }
+    const targetWidth = Math.round(width * ratio)
+    const targetHeight = Math.round(height * ratio)
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth
+      canvas.height = targetHeight
+    }
+    ctx ??=
+      canvas.getContext('2d', { desynchronized: true }) ??
+      canvas.getContext('2d')
+    if (ctx) {
+      ctx.imageSmoothingEnabled =
+        targetWidth !== pictureWidth || targetHeight !== pictureHeight
+      ctx.drawImage(shown, 0, 0, targetWidth, targetHeight)
+    }
+
+    // Only a new picture enables live input, records latency, and renews stall.
+    if (picturePending) {
+      picturePending = false
+      if (pendingAck) {
+        const presentedMs = performance.now()
+        const decodeMs = Math.max(
+          0,
+          pendingAck.decodeDoneMs - pendingAck.arrivedAtMs,
+        )
+        const presentMs = Math.max(0, presentedMs - pendingAck.decodeDoneMs)
+        const viewerTotalMs = Math.max(0, presentedMs - pendingAck.arrivedAtMs)
+        latencyRing.record(
+          pendingAck.ipcMs,
+          pendingAck.encodeMs,
+          decodeMs,
+          presentMs,
+          viewerTotalMs,
+          presentedMs,
+          pendingAck.keyframe,
+        )
+        emitAck(pendingAck, false)
+        pendingAck = undefined
+      }
+      report({ kind: 'drawn' })
+      clearTimeout(stall)
+      stall = window.setTimeout(() => report({ kind: 'stall' }), stallMs)
+    }
+  }
+
+  // scheduleRedraw coalesces resize and DPR-change repaints onto the next rAF.
+  const scheduleRedraw = () => {
     if (frame) return
     frame = requestAnimationFrame(() => {
-      // Fit the picture's aspect inside the pane.
       frame = 0
-      if (!shown) return
-      const [pictureWidth, pictureHeight] =
-        'displayWidth' in shown
-          ? [shown.displayWidth, shown.displayHeight]
-          : [shown.width, shown.height]
-      const fit = Math.min(
-        pane.clientWidth / pictureWidth,
-        pane.clientHeight / pictureHeight,
-      )
-      const width = pictureWidth * fit
-      const height = pictureHeight * fit
-      if (!width || !height) return
-
-      // Size the backing store in device pixels and draw without per-frame reallocation.
-      canvas.style.width = `${width}px`
-      canvas.style.height = `${height}px`
-      const targetWidth = Math.round(width * ratio)
-      const targetHeight = Math.round(height * ratio)
-      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-        canvas.width = targetWidth
-        canvas.height = targetHeight
-      }
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        ctx.imageSmoothingEnabled =
-          targetWidth !== pictureWidth || targetHeight !== pictureHeight
-        ctx.drawImage(shown, 0, 0, targetWidth, targetHeight)
-      }
-
-      // Only a new picture enables live input and renews the stall deadline.
-      if (picturePending) {
-        picturePending = false
-        if (pendingAck) {
-          const presentedMs = performance.now()
-          const decodeMs = Math.max(
-            0,
-            pendingAck.decodeDoneMs - pendingAck.arrivedAtMs,
-          )
-          const presentMs = Math.max(0, presentedMs - pendingAck.decodeDoneMs)
-          const viewerTotalMs = Math.max(
-            0,
-            presentedMs - pendingAck.arrivedAtMs,
-          )
-          latencyRing.record(
-            pendingAck.ipcMs,
-            pendingAck.encodeMs,
-            decodeMs,
-            presentMs,
-            viewerTotalMs,
-            presentedMs,
-            pendingAck.keyframe,
-          )
-          emitAck(pendingAck, false)
-          pendingAck = undefined
-        }
-        report({ kind: 'drawn' })
-        clearTimeout(stall)
-        stall = window.setTimeout(() => report({ kind: 'stall' }), stallMs)
-      }
+      paintNow()
     })
   }
 
-  // Retain the new picture for the next canvas paint.
+  // Paint the newly decoded picture immediately inside VideoDecoder.output.
   const show = (picture: ImageBitmap | VideoFrame, meta?: FrameTimingMeta) => {
     if (picturePending && pendingAck) {
       emitAck(pendingAck, true)
@@ -215,7 +235,7 @@ export function playFrames(
       target.decodeDoneMs = performance.now()
     }
     pendingAck = target
-    draw()
+    paintNow()
   }
 
   // Decode independent JPEGs one at a time, dropping superseded inputs.
@@ -244,12 +264,22 @@ export function playFrames(
     abort.abort()
   })
 
-  // Refit on a pane resize or a pixel ratio change.
-  const observer = new ResizeObserver(draw)
+  // Refit on a pane resize or a pixel ratio change using cached dimensions.
+  const observer = new ResizeObserver((entries) => {
+    const rect = entries[0]?.contentRect
+    if (rect) {
+      paneWidth = rect.width
+      paneHeight = rect.height
+    } else {
+      paneWidth = pane.clientWidth
+      paneHeight = pane.clientHeight
+    }
+    scheduleRedraw()
+  })
   observer.observe(pane)
   const stopRatio = watchPixelRatio((next) => {
     ratio = next
-    draw()
+    scheduleRedraw()
   })
 
   // Read the track until it ends or fails.

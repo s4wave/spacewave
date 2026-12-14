@@ -172,7 +172,8 @@ func (s *VirtualDisplaySource) PushEncodedFrame(
 }
 
 // PushEncodedFrameTimed publishes one encoded frame along with optional Unix
-// microsecond capture and encode-completion timestamps for latency telemetry.
+// microsecond capture and encode-completion timestamps for latency telemetry,
+// cloning data so the caller can reuse its buffer.
 func (s *VirtualDisplaySource) PushEncodedFrameTimed(
 	format *frametrack.PictureFormat,
 	data []byte,
@@ -180,7 +181,22 @@ func (s *VirtualDisplaySource) PushEncodedFrameTimed(
 	capturedAt time.Time,
 	capturedAtUs, encodedAtUs int64,
 ) bool {
-	// Clone the frame bytes and default the capture timestamp outside the lock.
+	if len(data) == 0 {
+		return false
+	}
+	return s.PushOwnedEncodedFrameTimed(format, slices.Clone(data), keyframe, capturedAt, capturedAtUs, encodedAtUs)
+}
+
+// PushOwnedEncodedFrameTimed publishes one encoded frame whose byte slice is
+// already exclusively owned and immutable, avoiding a per-frame copy.
+func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
+	format *frametrack.PictureFormat,
+	data []byte,
+	keyframe bool,
+	capturedAt time.Time,
+	capturedAtUs, encodedAtUs int64,
+) bool {
+	// Default the capture timestamp outside the lock.
 	if len(data) == 0 {
 		return false
 	}
@@ -192,7 +208,7 @@ func (s *VirtualDisplaySource) PushEncodedFrameTimed(
 		frame: &track.Frame{
 			CapturedAt:   timestamp.New(capturedAt),
 			Keyframe:     keyframe,
-			Data:         slices.Clone(data),
+			Data:         data,
 			CapturedAtUs: capturedAtUs,
 			EncodedAtUs:  encodedAtUs,
 		},

@@ -33,9 +33,11 @@ func ServeInput(le *logrus.Entry, sinks func() InputSink) func(context.Context, 
 			}
 		}()
 
-		// Apply only complete input events from the live subscription.
+		// Apply only complete input events from the live subscription using one
+		// reused packet framing session.
+		inputs := NewInputStream(control)
 		for {
-			input, err := ReadInput(control)
+			input, err := inputs.Read()
 			if err != nil || ctx.Err() != nil {
 				return
 			}
