@@ -34,6 +34,8 @@ type Controller struct {
 	mountedCtr *ccontainer.CContainer[*fuse.RootFS]
 	// handle is the fs handle.
 	handle *unixfs.FSHandle
+	// fill is the whole-tree fill of a read-only mount, or nil.
+	fill *fuse.TreeFill
 }
 
 // NewController constructs a new forwarding controller.
@@ -68,6 +70,13 @@ func (c *Controller) InitUnixFSMountController(
 ) error {
 	c.handle = handle
 	return c.conf.Validate()
+}
+
+// SetTreeFill sets the whole-tree fill a read-only mount registers after its
+// ordered prefetch list. Call it before Execute. The bus must carry the
+// background controller factory. A writable mount ignores the fill.
+func (c *Controller) SetTreeFill(fill *fuse.TreeFill) {
+	c.fill = fill
 }
 
 // WaitUnixFSMounted waits for the FS to be mounted or ctx canceled.
@@ -118,6 +127,22 @@ func (c *Controller) Execute(ctx context.Context) error {
 	// Publish the mount while it is served.
 	c.mountedCtr.SetValue(rfs)
 	defer c.mountedCtr.SetValue(nil)
+
+	// Fill a read-only tree in the background after its prefetch list, without
+	// delaying the mount, and release the fill before unmounting.
+	if c.fill != nil && !c.conf.GetReadOnly() {
+		le.Warn("ignoring the whole-tree fill of a writable mount")
+	}
+	if c.fill != nil && c.conf.GetReadOnly() {
+		fillCtx, fillCancel := context.WithCancel(ctx)
+		fillDone := fuse.StartTreeFill(fillCtx, le, c.bus, c.fill)
+		defer func() {
+			fillCancel()
+			if fillDone != nil {
+				<-fillDone
+			}
+		}()
+	}
 
 	// Serve requests until the controller stops or the server fails.
 	errCh := make(chan error, 1)
