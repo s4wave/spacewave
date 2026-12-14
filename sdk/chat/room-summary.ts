@@ -86,7 +86,7 @@ const unreadEventTypes = new Set([
 // isReadableMessage reports whether a message is something a person reads in
 // the timeline: text, an encrypted body, or a message event. Removed
 // messages, edits, reactions, state changes and redactions aren't.
-function isReadableMessage(message: ChatMessageInfo): boolean {
+export function isReadableMessage(message: ChatMessageInfo): boolean {
   if (message.redactedByKey) return false
   const content = message.content?.content
   switch (content?.case) {
@@ -121,7 +121,7 @@ export function countsTowardUnread(
 
 // messageTimeline returns the timeline key a message belongs to: its thread
 // root for a thread reply, or the empty key for the main timeline.
-function messageTimeline(message: ChatMessageInfo): string {
+export function messageTimeline(message: ChatMessageInfo): string {
   const content = message.content?.content
   const relation =
     content?.case === 'event' || content?.case === 'ciphertext'
@@ -145,7 +145,7 @@ export function isMessageRead(
 
 // personReadPosition returns the position of the person a read-position
 // watch reads for, undefined when the person has none or is anonymous.
-function personReadPosition(
+export function personReadPosition(
   receipts: WatchReadPositionsResponse | null | undefined,
 ): ChatReadPosition | undefined {
   const personId = receipts?.personId ?? ''
