@@ -34,6 +34,7 @@ func NewSession(
 	// opt into DisplayResize via EnableResize so pointer coordinates stay 1:1.
 	n := compositor.Normalize()
 	source := NewVirtualDisplaySource(encoder, onKeyframeRequest)
+	source.Pacer().SetBaseFPS(n.RefreshHz)
 	input := NewInputSession(ctx, n.Width, n.Height, dispatcher)
 	input.SetFeedbackHooks(func(ack *frametrack.FrameAck) {
 		source.RecordFrameAck(ack)

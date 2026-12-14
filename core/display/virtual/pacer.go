@@ -97,6 +97,21 @@ func (p *FramePacer) SetTargetCallback(cb func(bitrateKbps, fps uint32)) {
 	p.mtx.Unlock()
 }
 
+// SetBaseFPS configures the steady-state maximum FPS target for this pacer
+// (for example 60 Hz on hardware VA-API displays vs 30 Hz default).
+func (p *FramePacer) SetBaseFPS(fps uint32) {
+	// Update the steady-state FPS ceiling and raise the active target to match.
+	if fps == 0 {
+		return
+	}
+	p.mtx.Lock()
+	p.baseFPS = fps
+	if p.targetFPS < fps {
+		p.targetFPS = fps
+	}
+	p.mtx.Unlock()
+}
+
 // ResetInFlight aligns lastAckedSeq with lastSentSeq when a new keyframe or
 // viewer opens so prior unacknowledged frames do not starve recovery.
 func (p *FramePacer) ResetInFlight() {

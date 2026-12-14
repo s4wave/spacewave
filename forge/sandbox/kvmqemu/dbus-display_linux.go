@@ -38,12 +38,16 @@ const (
 	qemuIfaceListener      = "org.qemu.Display1.Listener"
 	qemuIfaceDMABUF2       = "org.qemu.Display1.Listener.Unix.ScanoutDMABUF2"
 
-	// defaultDBusDisplayWidth / Height match virtio-gpu-gl-pci xres/yres.
+	// defaultDBusDisplayWidth / Height / FPS match virtio-gpu-gl-pci 1440p@60Hz.
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
+	defaultDBusDisplayFPS    = 60
 	// minEncodeInterval caps DMA-BUF encode rate to a 125 Hz safety ceiling so
-	// genuine 60 Hz (16.67 ms) UpdateDMABUF commits encode with 0 ms wait.
+	// genuine 60 Hz (16.67 ms) DRM pageflips encode with 0 ms wait.
 	minEncodeInterval = 8 * time.Millisecond
+	// scanoutUpdateDedupUs suppresses a redundant UpdateDMABUF fired by QEMU
+	// right after ScanoutDMABUF for the same DRM pageflip (< 4 ms apart).
+	scanoutUpdateDedupUs = 4000
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening
@@ -119,7 +123,9 @@ type dbusDisplayBridge struct {
 	targetKbps atomic.Uint32
 	// targetFPS stores the latest FramePacer target frame rate in Hz.
 	targetFPS atomic.Uint32
-	// lastUpdateUs records the latest UpdateDMABUF monotonic/wall timestamp.
+	// lastScanoutUs records the latest ScanoutDMABUF timestamp for UpdateDMABUF dedup.
+	lastScanoutUs atomic.Int64
+	// lastUpdateUs records the latest Scanout/UpdateDMABUF capture timestamp.
 	lastUpdateUs atomic.Int64
 	// closeOnce ensures Close is idempotent.
 	closeOnce sync.Once
@@ -168,7 +174,7 @@ func openDBusDisplayAttachment(
 		dirtyCh:    make(chan struct{}, 1),
 	}
 	bridge.targetKbps.Store(12000)
-	bridge.targetFPS.Store(display_virtual.DefaultRefreshHz)
+	bridge.targetFPS.Store(defaultDBusDisplayFPS)
 	bridge.pendingIDR.Store(true)
 
 	// Wire VirtualDisplaySession with direct D-Bus input, keyframe, and bitrate callbacks.
@@ -178,6 +184,7 @@ func openDBusDisplayAttachment(
 			Kind:            display_virtual.CompositorWlrootsHeadless,
 			Width:           defaultDBusDisplayWidth,
 			Height:          defaultDBusDisplayHeight,
+			RefreshHz:       defaultDBusDisplayFPS,
 			GPUCardReserved: true,
 		},
 		display_virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true),
@@ -434,10 +441,10 @@ func (b *dbusDisplayBridge) encodeLoop() {
 			continue
 		}
 
-		// Compute the pacing floor from FramePacer targetFPS (14 ms at 60 Hz,
-		// longer when congested) so 60 Hz flips fire in 0 ms without double-encoding.
+		// Compute the pacing floor from FramePacer targetFPS (8 ms ceiling at 60 Hz
+		// so 16.67 ms flips fire in 0 ms; longer only when congested below 60 Hz).
 		interval := minEncodeInterval
-		if fps := b.targetFPS.Load(); fps > 0 && fps < display_virtual.DefaultRefreshHz {
+		if fps := b.targetFPS.Load(); fps > 0 && fps < defaultDBusDisplayFPS {
 			if target := time.Second/time.Duration(fps) - 2*time.Millisecond; target > interval {
 				interval = target
 			}
@@ -530,16 +537,18 @@ func (b *dbusDisplayBridge) installDMABUF(msg vaapiwire.SetDMABUFMsg, fds []int)
 
 	// Evaluate all three atomic swaps eagerly so initial setup updates width and
 	// height on frame 1 instead of triggering 3 back-to-back startup IDRs.
-	// Only signal dirtyCh on initial scanout or resize; steady-state DRM pageflips
-	// are immediately followed by QEMU's UpdateDMABUF commit, avoiding double encodes.
 	hadDMABUF := b.hasDMABUF.Swap(true)
 	prevW := b.lastWidth.Swap(msg.Width)
 	prevH := b.lastHeight.Swap(msg.Height)
 	if !hadDMABUF || prevW != msg.Width || prevH != msg.Height {
 		b.pendingIDR.Store(true)
-		b.lastUpdateUs.Store(time.Now().UnixMicro())
-		b.signalDirty()
 	}
+
+	// Signal dirtyCh on every DRM pageflip so 60 Hz KWin flips encode immediately.
+	nowUs := time.Now().UnixMicro()
+	b.lastScanoutUs.Store(nowUs)
+	b.lastUpdateUs.Store(nowUs)
+	b.signalDirty()
 	return nil
 }
 
@@ -700,9 +709,15 @@ func (l *qemuDisplayListener) ScanoutDMABUF(
 }
 
 // UpdateDMABUF notifies the bridge that the guest committed a damaged region
-// to the active DMA-BUF scanout.
+// to the active DMA-BUF scanout, skipping duplicate commits immediately
+// following a ScanoutDMABUF pageflip.
 func (l *qemuDisplayListener) UpdateDMABUF(_, _, _, _ int32) *dbus.Error {
-	l.bridge.lastUpdateUs.Store(time.Now().UnixMicro())
+	// Skip redundant UpdateDMABUF ticks paired with a ScanoutDMABUF flip.
+	nowUs := time.Now().UnixMicro()
+	if nowUs-l.bridge.lastScanoutUs.Load() < scanoutUpdateDedupUs {
+		return nil
+	}
+	l.bridge.lastUpdateUs.Store(nowUs)
 	l.bridge.signalDirty()
 	return nil
 }
