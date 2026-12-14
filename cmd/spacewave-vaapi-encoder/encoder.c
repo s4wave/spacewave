@@ -259,7 +259,9 @@ static int rebuild_pipeline(VaapiEncoder *enc, uint32_t bitrate_kbps, char *errb
     }
 
     char filter_desc[256];
-    if (!enc->y0_top) {
+    // QEMU virtio-gpu-gl-pci sets y0_top=0 for VirGL scanouts whose VA-API
+    // DMA-BUF row 0 is already top-down; flip vertically only when y0_top!=0.
+    if (enc->y0_top) {
         snprintf(filter_desc, sizeof(filter_desc),
                  "transpose_vaapi=dir=vflip,scale_vaapi=w=%u:h=%u:format=nv12:mode=fast",
                  enc->width, enc->height);
@@ -560,9 +562,14 @@ int vaapi_encoder_encode_current(
     }
 
     enc->vpp_out_frame->pict_type = force_idr ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+    if (force_idr) {
+        enc->vpp_out_frame->flags |= AV_FRAME_FLAG_KEY;
+    } else {
+        enc->vpp_out_frame->flags &= ~AV_FRAME_FLAG_KEY;
+    }
     ret = avcodec_send_frame(enc->codec_ctx, enc->vpp_out_frame);
-    av_frame_unref(enc->vpp_out_frame);
     if (ret < 0) {
+        av_frame_unref(enc->vpp_out_frame);
         set_err(errbuf, errlen, "avcodec_send_frame", ret);
         return -1;
     }
@@ -570,9 +577,36 @@ int vaapi_encoder_encode_current(
     av_packet_unref(enc->pkt);
     ret = avcodec_receive_packet(enc->codec_ctx, enc->pkt);
     if (ret < 0) {
+        av_frame_unref(enc->vpp_out_frame);
         set_err(errbuf, errlen, "avcodec_receive_packet", ret);
         return -1;
     }
+
+    // Guarantee on-demand IDR recovery: if the VA-API driver emitted a non-IDR
+    // frame despite AV_PICTURE_TYPE_I + AV_FRAME_FLAG_KEY, reopen h264_vaapi
+    // and re-encode the already-filtered NV12 surface so SPS+PPS+IDR is emitted.
+    if (force_idr && !(enc->pkt->flags & AV_PKT_FLAG_KEY)) {
+        if (open_codec(enc, enc->bitrate_kbps, errbuf, errlen) < 0) {
+            av_frame_unref(enc->vpp_out_frame);
+            return -1;
+        }
+        enc->vpp_out_frame->pict_type = AV_PICTURE_TYPE_I;
+        enc->vpp_out_frame->flags |= AV_FRAME_FLAG_KEY;
+        ret = avcodec_send_frame(enc->codec_ctx, enc->vpp_out_frame);
+        if (ret < 0) {
+            av_frame_unref(enc->vpp_out_frame);
+            set_err(errbuf, errlen, "avcodec_send_frame (forced idr)", ret);
+            return -1;
+        }
+        av_packet_unref(enc->pkt);
+        ret = avcodec_receive_packet(enc->codec_ctx, enc->pkt);
+        if (ret < 0) {
+            av_frame_unref(enc->vpp_out_frame);
+            set_err(errbuf, errlen, "avcodec_receive_packet (forced idr)", ret);
+            return -1;
+        }
+    }
+    av_frame_unref(enc->vpp_out_frame);
 
     *out_data = enc->pkt->data;
     *out_len = (size_t)enc->pkt->size;
@@ -666,11 +700,17 @@ int vaapi_encoder_bench(
         const uint8_t *data = NULL;
         size_t len = 0;
         int is_key = 0;
+        int want_idr = (i == 0 || (n_frames >= 10 && i == n_frames / 2));
         int64_t t0 = monotonic_us();
-        rc = vaapi_encoder_encode_current(enc, i == 0, 12000, &data, &len, &is_key, errbuf, errlen);
+        rc = vaapi_encoder_encode_current(enc, want_idr, 12000, &data, &len, &is_key, errbuf, errlen);
         int64_t t1 = monotonic_us();
         if (rc < 0) {
             vaDestroySurfaces(va_ctx->display, &surf, 1);
+            return -1;
+        }
+        if (want_idr && !is_key) {
+            vaDestroySurfaces(va_ctx->display, &surf, 1);
+            set_err(errbuf, errlen, "forced IDR did not produce keyframe", 0);
             return -1;
         }
         out_us[i] = t1 - t0;

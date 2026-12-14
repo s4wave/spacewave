@@ -22,7 +22,9 @@ const (
 	lowViewerWaitUs uint32 = 12_000
 	// maxInFlightFrames caps unacknowledged frames before closed-loop pacing
 	// seals the group and asks the encoder to recover with a fresh IDR.
-	maxInFlightFrames uint64 = 2
+	// At 60 fps (16.67 ms/frame), 6 frames (~100 ms) absorbs normal LAN tail
+	// jitter without spurious IDR hiccups while still bounding true stalls.
+	maxInFlightFrames uint64 = 6
 	// ackLivenessWindow expires closed-loop pacing when no viewer ACK has
 	// arrived recently (for example after a viewer disconnects).
 	ackLivenessWindow = 2 * time.Second
@@ -91,6 +93,21 @@ func (p *FramePacer) NextFrameSequence() uint64 {
 func (p *FramePacer) SetTargetCallback(cb func(bitrateKbps, fps uint32)) {
 	p.mtx.Lock()
 	p.onTargetChange = cb
+	p.mtx.Unlock()
+}
+
+// SetBaseFPS configures the steady-state maximum FPS target for this pacer
+// (for example 60 Hz on hardware VA-API displays vs 30 Hz default).
+func (p *FramePacer) SetBaseFPS(fps uint32) {
+	// Update the steady-state FPS ceiling and raise the active target to match.
+	if fps == 0 {
+		return
+	}
+	p.mtx.Lock()
+	p.baseFPS = fps
+	if p.targetFPS < fps {
+		p.targetFPS = fps
+	}
 	p.mtx.Unlock()
 }
 

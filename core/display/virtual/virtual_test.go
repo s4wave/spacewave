@@ -449,8 +449,8 @@ func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
 		t.Fatal("expected SetTargetCallback to fire on high viewer wait")
 	}
 
-	// Push and read two unacknowledged deltas (sequences 2 and 3 -> 2 in flight).
-	for range 2 {
+	// Push and read six unacknowledged deltas (sequences 2..7 -> 6 in flight).
+	for range 6 {
 		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
 			t.Fatal("expected delta under credit limit to be accepted")
 		}
@@ -461,7 +461,7 @@ func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
 
 	// Next delta must be gated by ShouldPaceBack and request a recovery IDR.
 	if sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
-		t.Fatal("expected delta over 2-frame credit limit to be dropped")
+		t.Fatal("expected delta over 6-frame credit limit to be dropped")
 	}
 	if idrRequests != 1 {
 		t.Fatalf("idrRequests = %d, want 1", idrRequests)
@@ -558,5 +558,37 @@ func TestVirtualDisplayReconnectSequenceAlignment(t *testing.T) {
 	}
 	if snap := sess.Source().Pacer().Snapshot(); snap.InFlightFrames != 0 {
 		t.Fatalf("expected 0 in-flight frames after viewer2 ACKs, got %+v", snap)
+	}
+}
+
+// TestVirtualDisplayDroppedAckTriggersRecoveryIDR verifies that when a viewer
+// reports a dropped frame (which closes WebCodecs H.264 until the next keyframe),
+// RecordFrameAck triggers a rate-limited recovery IDR so playback never hangs.
+func TestVirtualDisplayDroppedAckTriggersRecoveryIDR(t *testing.T) {
+	ctx := t.Context()
+	var idrRequests int
+	sel := virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true)
+	sess := virtual.NewSession(ctx, virtual.CompositorConfig{Width: 1280, Height: 720, RefreshHz: 60}, sel, nil, func() {
+		idrRequests++
+	})
+	defer func() { _ = sess.Close() }()
+	sink := sess.NewInput()
+	defer func() { _ = sink.Close() }()
+
+	// A dropped FrameAck must trigger one recovery IDR; an immediate burst is coalesced.
+	for i := range 3 {
+		if err := sink.Send(ctx, &frametrack.Input{
+			Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+				GroupSequence: 1,
+				FrameSequence: uint64(i + 1),
+				ViewerWaitUs:  2000,
+				Dropped:       true,
+			}},
+		}); err != nil {
+			t.Fatalf("Send(dropped ack %d): %v", i, err)
+		}
+	}
+	if idrRequests != 1 {
+		t.Fatalf("expected 1 coalesced recovery IDR on dropped FrameAck burst, got %d", idrRequests)
 	}
 }
