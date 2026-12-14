@@ -287,6 +287,8 @@ func forwardInput(
 	recv func() (*frametrack.Input, error),
 	cancel context.CancelCauseFunc,
 ) {
+	// Reuse one packet framing session across the control stream lifetime.
+	inputs := frametrack.NewInputStream(control)
 	for {
 		// A viewer may stop sending input and keep reading its picture.
 		input, err := recv()
@@ -299,7 +301,7 @@ func forwardInput(
 		}
 
 		// Forward only while the same admitted control stream is live.
-		if err := frametrack.WriteInput(control, input); err != nil {
+		if err := inputs.Write(input); err != nil {
 			cancel(err)
 			return
 		}

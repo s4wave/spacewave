@@ -155,18 +155,25 @@ func (c *Client) streamIntoSource(
 			codec = frametrack.Codec_CODEC_H264_AVC
 		}
 		if frame.GetKeyframe() || lastFmt == nil {
-			lastFmt = &frametrack.PictureFormat{
-				Codec:              codec,
-				Width:              frame.GetWidth(),
-				Height:             frame.GetHeight(),
-				DecoderDescription: frame.GetDecoderDescription(),
+			desc := frame.GetDecoderDescription()
+			if lastFmt == nil ||
+				lastFmt.GetCodec() != codec ||
+				lastFmt.GetWidth() != frame.GetWidth() ||
+				lastFmt.GetHeight() != frame.GetHeight() ||
+				!bytes.Equal(lastFmt.GetDecoderDescription(), desc) {
+				lastFmt = &frametrack.PictureFormat{
+					Codec:              codec,
+					Width:              frame.GetWidth(),
+					Height:             frame.GetHeight(),
+					DecoderDescription: desc,
+				}
 			}
 		}
 		capturedAt := time.UnixMilli(frame.GetCapturedAtUnixMs())
 		if frame.GetCapturedAtUnixMs() == 0 {
 			capturedAt = time.Now()
 		}
-		source.PushEncodedFrameTimed(
+		source.PushOwnedEncodedFrameTimed(
 			lastFmt,
 			frame.GetData(),
 			frame.GetKeyframe(),

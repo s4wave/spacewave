@@ -25,6 +25,20 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if s.ending.Load() || s.ctx.Err() != nil {
+		return context.Canceled
+	}
+
+	// Forward closed-loop viewer FrameAck telemetry without acquiring s.mtx so
+	// pointer or key RPCs never delay pacing feedback.
+	if ack := event.GetAck(); ack != nil {
+		if fn := s.onAck.Load(); fn != nil && *fn != nil {
+			(*fn)(ack)
+		}
+		return nil
+	}
+
+	// Serialize pointer, key, and resize transitions under the session lock.
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
 	if s.ending.Load() || s.ctx.Err() != nil {
@@ -52,14 +66,6 @@ func (v *VirtualInputSink) Send(ctx context.Context, event *frametrack.Input) er
 	if key := event.GetKey(); key != nil && !key.GetRepeat() {
 		if code := evdevKeycodes[key.GetCode()]; code != 0 {
 			return v.setPressedLocked(ctx, inputCode{code: code}, key.GetPressed())
-		}
-		return nil
-	}
-
-	// Forward closed-loop viewer FrameAck pacing telemetry.
-	if ack := event.GetAck(); ack != nil {
-		if s.onAck != nil {
-			s.onAck(ack)
 		}
 		return nil
 	}
