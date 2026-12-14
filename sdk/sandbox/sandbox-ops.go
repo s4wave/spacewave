@@ -286,6 +286,21 @@ func (o *RecordSandboxObservationOp) ApplyWorldOp(
 		sb.RunGeneration = o.GetRunGeneration()
 		sb.ErrorMessage = o.GetErrorMessage()
 		sb.UpdatedAt = o.GetTimestamp()
+
+		// Settle one-shot SNAPSHOTTING and RESTORING requests once the runtime
+		// records a terminal or running observation so the reconciler does not
+		// re-run the transition on every subsequent World seqno advance.
+		switch sb.DesiredState {
+		case SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_SNAPSHOTTING,
+			SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RESTORING:
+			switch o.GetObservedState() {
+			case SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_RUNNING,
+				SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_DORMANT,
+				SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_FAILED,
+				SandboxLifecycleState_SANDBOX_LIFECYCLE_STATE_ABI_MISMATCH:
+				sb.DesiredState = o.GetObservedState()
+			}
+		}
 		if o.GetBackendId() != "" {
 			sb.BackendId = o.GetBackendId()
 		}
