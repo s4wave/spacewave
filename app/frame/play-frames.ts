@@ -6,6 +6,7 @@ import {
 } from '@s4wave/core/frametrack/frametrack.pb.js'
 
 import { AvcDecoder, type PictureGroup } from './avc-decoder.js'
+import { FrameLatencyRing, unixNowUs } from './latency-stats.js'
 
 // OpenFrameTrack yields the Device's opened event and pictures until canceled.
 export type OpenFrameTrack = (signal: AbortSignal) => AsyncIterable<FrameEvent>
@@ -28,6 +29,17 @@ export type FramePlayEvent =
   | { kind: 'drawn' }
   | { kind: 'stall' }
   | { kind: 'failed'; detail: string }
+
+// FrameTimingMeta carries arrival, decode, and per-stage timestamps for one frame.
+interface FrameTimingMeta {
+  groupSequence: bigint
+  frameSequence: bigint
+  arrivedAtMs: number
+  decodeDoneMs: number
+  ipcMs: number
+  encodeMs: number
+  keyframe: boolean
+}
 
 // FrameAckReport carries viewer draw/drop timing for closed-loop FrameAck pacing.
 interface FrameAckReport {
@@ -87,16 +99,17 @@ export function playFrames(
   // JPEG keeps at most one waiting picture while createImageBitmap runs.
   let shown: ImageBitmap | VideoFrame | null = null
   let picturePending = false
-  let pendingAck:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
-  let latestFrameMeta:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
+  let pendingAck: FrameTimingMeta | undefined
+  let latestFrameMeta: FrameTimingMeta | undefined
+  const latencyRing = new FrameLatencyRing()
+  const prevDebugHandle = globalThis.__spacewaveFrameLatency
+  const debugHandle = {
+    snapshot: () => latencyRing.snapshot(),
+    reset: () => latencyRing.reset(),
+  }
+  globalThis.__spacewaveFrameLatency = debugHandle
   let pendingJPEG: Uint8Array | undefined
-  let pendingJPEGMeta:
-    | { groupSequence: bigint; frameSequence: bigint; arrivedAtMs: number }
-    | undefined
+  let pendingJPEGMeta: FrameTimingMeta | undefined
   let decodingJPEG = false
   let codec = Codec.UNKNOWN
   let ratio = window.devicePixelRatio || 1
@@ -160,6 +173,25 @@ export function playFrames(
       if (picturePending) {
         picturePending = false
         if (pendingAck) {
+          const presentedMs = performance.now()
+          const decodeMs = Math.max(
+            0,
+            pendingAck.decodeDoneMs - pendingAck.arrivedAtMs,
+          )
+          const presentMs = Math.max(0, presentedMs - pendingAck.decodeDoneMs)
+          const viewerTotalMs = Math.max(
+            0,
+            presentedMs - pendingAck.arrivedAtMs,
+          )
+          latencyRing.record(
+            pendingAck.ipcMs,
+            pendingAck.encodeMs,
+            decodeMs,
+            presentMs,
+            viewerTotalMs,
+            presentedMs,
+            pendingAck.keyframe,
+          )
           emitAck(pendingAck, false)
           pendingAck = undefined
         }
@@ -171,21 +203,18 @@ export function playFrames(
   }
 
   // Retain the new picture for the next canvas paint.
-  const show = (
-    picture: ImageBitmap | VideoFrame,
-    meta?: {
-      groupSequence: bigint
-      frameSequence: bigint
-      arrivedAtMs: number
-    },
-  ) => {
+  const show = (picture: ImageBitmap | VideoFrame, meta?: FrameTimingMeta) => {
     if (picturePending && pendingAck) {
       emitAck(pendingAck, true)
     }
     shown?.close()
     shown = picture
     picturePending = true
-    pendingAck = meta ?? latestFrameMeta
+    const target = meta ?? latestFrameMeta
+    if (target) {
+      target.decodeDoneMs = performance.now()
+    }
+    pendingAck = target
     draw()
   }
 
@@ -239,7 +268,7 @@ export function playFrames(
           continue
         }
         if (event.state?.case !== 'frame') continue
-        const { format, frame, groupSequence, frameSequence } =
+        const { format, frame, groupSequence, frameSequence, receivedAtUs } =
           event.state.value
         if (!frame) {
           throw new Error('The Device sent an incomplete picture.')
@@ -250,10 +279,22 @@ export function playFrames(
         }
         if (!group) continue
 
+        const arrivedAtMs = performance.now()
+        const nowUs = unixNowUs()
+        const rxUs = Number(receivedAtUs ?? 0n)
+        const capUs = Number(frame.capturedAtUs ?? 0n)
+        const encUs = Number(frame.encodedAtUs ?? 0n)
+        const ipcMs = rxUs > 0 ? Math.max(0, (nowUs - rxUs) / 1000) : -1
+        const encodeMs =
+          capUs > 0 && encUs >= capUs ? (encUs - capUs) / 1000 : -1
         const meta = {
           groupSequence: group.sequence,
           frameSequence: frameSequence ?? 0n,
-          arrivedAtMs: performance.now(),
+          arrivedAtMs,
+          decodeDoneMs: arrivedAtMs,
+          ipcMs,
+          encodeMs,
+          keyframe: Boolean(frame.keyframe),
         }
         latestFrameMeta = meta
 
@@ -302,5 +343,8 @@ export function playFrames(
     clearTimeout(stall)
     shown?.close()
     shown = null
+    if (globalThis.__spacewaveFrameLatency === debugHandle) {
+      globalThis.__spacewaveFrameLatency = prevDebugHandle
+    }
   }
 }

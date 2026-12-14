@@ -120,6 +120,12 @@ type Frame struct {
 	// FrameIndex is a monotonically increasing source-assigned counter per epoch
 	// used in the AEAD nonce and associated data when key_epoch is non-zero.
 	FrameIndex uint64 `protobuf:"varint,4,opt,name=frame_index,json=frameIndex,proto3" json:"frameIndex,omitempty"`
+	// CapturedAtUs is the optional source capture timestamp in Unix microseconds
+	// for per-stage latency telemetry. Zero omits telemetry.
+	CapturedAtUs int64 `protobuf:"varint,5,opt,name=captured_at_us,json=capturedAtUs,proto3" json:"capturedAtUs,omitempty"`
+	// EncodedAtUs is the optional encode-completion timestamp in Unix
+	// microseconds for per-stage latency telemetry. Zero omits telemetry.
+	EncodedAtUs int64 `protobuf:"varint,6,opt,name=encoded_at_us,json=encodedAtUs,proto3" json:"encodedAtUs,omitempty"`
 }
 
 func (x *Frame) Reset() {
@@ -152,6 +158,20 @@ func (x *Frame) GetData() []byte {
 func (x *Frame) GetFrameIndex() uint64 {
 	if x != nil {
 		return x.FrameIndex
+	}
+	return 0
+}
+
+func (x *Frame) GetCapturedAtUs() int64 {
+	if x != nil {
+		return x.CapturedAtUs
+	}
+	return 0
+}
+
+func (x *Frame) GetEncodedAtUs() int64 {
+	if x != nil {
+		return x.EncodedAtUs
 	}
 	return 0
 }
@@ -214,6 +234,8 @@ func (m *Frame) CloneVT() *Frame {
 	r := new(Frame)
 	r.Keyframe = m.Keyframe
 	r.FrameIndex = m.FrameIndex
+	r.CapturedAtUs = m.CapturedAtUs
+	r.EncodedAtUs = m.EncodedAtUs
 	r.CapturedAt = protobuf_go_lite.CloneVTValue(m.CapturedAt)
 	r.Data = protobuf_go_lite.CloneBytes(m.Data)
 	if len(m.unknownFields) > 0 {
@@ -311,6 +333,12 @@ func (this *Frame) EqualVT(that *Frame) bool {
 		return false
 	}
 	if this.FrameIndex != that.FrameIndex {
+		return false
+	}
+	if this.CapturedAtUs != that.CapturedAtUs {
+		return false
+	}
+	if this.EncodedAtUs != that.EncodedAtUs {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -498,6 +526,16 @@ func (x *Frame) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("frameIndex")
 		s.WriteUint64(x.FrameIndex)
 	}
+	if x.CapturedAtUs != 0 || s.HasField("capturedAtUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capturedAtUs")
+		s.WriteInt64(x.CapturedAtUs)
+	}
+	if x.EncodedAtUs != 0 || s.HasField("encodedAtUs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("encodedAtUs")
+		s.WriteInt64(x.EncodedAtUs)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -531,6 +569,12 @@ func (x *Frame) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "frame_index", "frameIndex":
 			s.AddField("frame_index")
 			x.FrameIndex = s.ReadUint64()
+		case "captured_at_us", "capturedAtUs":
+			s.AddField("captured_at_us")
+			x.CapturedAtUs = s.ReadInt64()
+		case "encoded_at_us", "encodedAtUs":
+			s.AddField("encoded_at_us")
+			x.EncodedAtUs = s.ReadInt64()
 		}
 	})
 }
@@ -695,6 +739,16 @@ func (m *Frame) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.EncodedAtUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.EncodedAtUs))
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.CapturedAtUs != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CapturedAtUs))
+		i--
+		dAtA[i] = 0x28
+	}
 	if m.FrameIndex != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.FrameIndex))
 		i--
@@ -772,6 +826,8 @@ func (m *Frame) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.Keyframe)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Data)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.FrameIndex)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CapturedAtUs)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.EncodedAtUs)
 	n += len(m.unknownFields)
 	return n
 }
@@ -860,6 +916,14 @@ func (x *Frame) MarshalProtoText() string {
 	if x.FrameIndex != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "frame_index")
 		protobuf_go_lite.TextWriteUint(&sb, x.FrameIndex)
+	}
+	if x.CapturedAtUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "captured_at_us")
+		protobuf_go_lite.TextWriteInt(&sb, x.CapturedAtUs)
+	}
+	if x.EncodedAtUs != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "encoded_at_us")
+		protobuf_go_lite.TextWriteInt(&sb, x.EncodedAtUs)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1111,6 +1175,24 @@ func (m *Frame) UnmarshalVT(dAtA []byte) error {
 			}
 			m.FrameIndex = 0
 			m.FrameIndex, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapturedAtUs", wireType)
+			}
+			m.CapturedAtUs = 0
+			m.CapturedAtUs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EncodedAtUs", wireType)
+			}
+			m.EncodedAtUs = 0
+			m.EncodedAtUs, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
 			if err != nil {
 				return err
 			}

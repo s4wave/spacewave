@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
@@ -145,11 +146,12 @@ func SubscribePictures(
 			return errors.Wrap(err, "reject track frame")
 		}
 
-		// Forward each picture of a decodable group.
+		// Forward each picture of a decodable group with local receive time.
 		picture := pictures.Packet(packet)
 		if picture == nil {
 			return nil
 		}
+		picture.ReceivedAtUs = time.Now().UnixMicro()
 		return send(picture)
 	})
 }

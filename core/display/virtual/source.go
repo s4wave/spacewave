@@ -168,6 +168,18 @@ func (s *VirtualDisplaySource) PushEncodedFrame(
 	keyframe bool,
 	capturedAt time.Time,
 ) bool {
+	return s.PushEncodedFrameTimed(format, data, keyframe, capturedAt, 0, 0)
+}
+
+// PushEncodedFrameTimed publishes one encoded frame along with optional Unix
+// microsecond capture and encode-completion timestamps for latency telemetry.
+func (s *VirtualDisplaySource) PushEncodedFrameTimed(
+	format *frametrack.PictureFormat,
+	data []byte,
+	keyframe bool,
+	capturedAt time.Time,
+	capturedAtUs, encodedAtUs int64,
+) bool {
 	// Clone the frame bytes and default the capture timestamp outside the lock.
 	if len(data) == 0 {
 		return false
@@ -178,9 +190,11 @@ func (s *VirtualDisplaySource) PushEncodedFrame(
 	qf := &queuedFrame{
 		format: format,
 		frame: &track.Frame{
-			CapturedAt: timestamp.New(capturedAt),
-			Keyframe:   keyframe,
-			Data:       slices.Clone(data),
+			CapturedAt:   timestamp.New(capturedAt),
+			Keyframe:     keyframe,
+			Data:         slices.Clone(data),
+			CapturedAtUs: capturedAtUs,
+			EncodedAtUs:  encodedAtUs,
 		},
 	}
 

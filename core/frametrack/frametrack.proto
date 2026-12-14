@@ -137,4 +137,8 @@ message FramePacket {
   uint64 group_sequence = 3;
   // FrameSequence monotonically identifies this frame for closed-loop FrameAck pacing.
   uint64 frame_sequence = 4;
+  // ReceivedAtUs is the optional local Unix microsecond timestamp stamped when
+  // sdk/frametrack receives this packet from Bifrost, enabling clock-skew-free
+  // local IPC latency measurement in the viewer. Zero omits telemetry.
+  int64 received_at_us = 5;
 }

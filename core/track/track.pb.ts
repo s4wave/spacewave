@@ -104,6 +104,16 @@ export interface Frame {
    * used in the AEAD nonce and associated data when key_epoch is non-zero.
    */
   frameIndex?: bigint
+  /**
+   * CapturedAtUs is the optional source capture timestamp in Unix microseconds
+   * for per-stage latency telemetry. Zero omits telemetry.
+   */
+  capturedAtUs?: bigint
+  /**
+   * EncodedAtUs is the optional encode-completion timestamp in Unix
+   * microseconds for per-stage latency telemetry. Zero omits telemetry.
+   */
+  encodedAtUs?: bigint
 }
 
 export const Frame: MessageType<Frame> =
@@ -112,4 +122,6 @@ export const Frame: MessageType<Frame> =
     [2, 'keyframe', 8],
     [3, 'data', 12],
     [4, 'frame_index', 4],
+    [5, 'captured_at_us', 3],
+    [6, 'encoded_at_us', 3],
   ])

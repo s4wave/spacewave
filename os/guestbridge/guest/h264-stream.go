@@ -108,13 +108,16 @@ func streamAnnexBAsAVCC(
 		}
 
 		// Emit the DisplayFrame and reset the per-AU accumulators.
+		now := time.Now()
 		frame := &guestbridge.DisplayFrame{
 			Codec:            "h264",
 			Width:            width,
 			Height:           height,
 			Keyframe:         auKey,
 			Data:             out.Bytes(),
-			CapturedAtUnixMs: time.Now().UnixMilli(),
+			CapturedAtUnixMs: now.UnixMilli(),
+			CapturedAtUs:     now.UnixMicro(),
+			EncodedAtUs:      now.UnixMicro(),
 		}
 		if auKey {
 			frame.DecoderDescription = append([]byte(nil), avcC...)
