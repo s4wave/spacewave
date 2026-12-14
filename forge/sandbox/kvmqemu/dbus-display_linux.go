@@ -42,12 +42,13 @@ const (
 	defaultDBusDisplayWidth  = 2560
 	defaultDBusDisplayHeight = 1440
 	defaultDBusDisplayFPS    = 60
-	// minEncodeInterval caps DMA-BUF encode rate to a 125 Hz safety ceiling so
-	// genuine 60 Hz (16.67 ms) DRM pageflips encode with 0 ms wait.
-	minEncodeInterval = 8 * time.Millisecond
+	// minEncodeInterval caps DMA-BUF encode rate to 66.7 Hz so genuine 60 Hz
+	// (16.67 ms) DRM pageflips encode with 0 ms wait while preventing 120 Hz
+	// double-encodes that exhaust Sender/FramePacer credit windows.
+	minEncodeInterval = 15 * time.Millisecond
 	// scanoutUpdateDedupUs suppresses a redundant UpdateDMABUF fired by QEMU
-	// right after ScanoutDMABUF for the same DRM pageflip (< 4 ms apart).
-	scanoutUpdateDedupUs = 4000
+	// after ScanoutDMABUF for the same 60 Hz DRM pageflip (< 12 ms apart).
+	scanoutUpdateDedupUs = 12000
 )
 
 // startPrivateDBusDaemon spawns a per-sandbox private dbus-daemon listening

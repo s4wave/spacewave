@@ -259,7 +259,9 @@ static int rebuild_pipeline(VaapiEncoder *enc, uint32_t bitrate_kbps, char *errb
     }
 
     char filter_desc[256];
-    if (!enc->y0_top) {
+    // QEMU virtio-gpu-gl-pci sets y0_top=0 for VirGL scanouts whose VA-API
+    // DMA-BUF row 0 is already top-down; flip vertically only when y0_top!=0.
+    if (enc->y0_top) {
         snprintf(filter_desc, sizeof(filter_desc),
                  "transpose_vaapi=dir=vflip,scale_vaapi=w=%u:h=%u:format=nv12:mode=fast",
                  enc->width, enc->height);
