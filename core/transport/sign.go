@@ -102,8 +102,8 @@ func doSignedHTTPRequestAt(
 		return signHTTPRequestAt(r, b, priv, pid, envPfx, now())
 	}
 	return reqsig.DoWithKeyUpload(req.Context(), uploads, func() (*http.Response, error) {
-		// Sign and send req with a fresh copy of body.
-		req.Body = http.NoBody
+		// Sign and send req with a fresh copy of body. A request without a
+		// body keeps its nil Body.
 		if body != nil {
 			req.Body = io.NopCloser(bytes.NewReader(body))
 			req.GetBody = func() (io.ReadCloser, error) {
