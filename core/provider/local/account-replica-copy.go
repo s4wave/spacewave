@@ -290,9 +290,12 @@ func (a *ProviderAccount) copyAccountWorldHead(
 	var logged, rewalked bool
 	for {
 		// Take the known-absent generation first so a peer session starting
-		// during the copy still wakes the wait.
+		// during the copy still wakes the wait. The walk reads with
+		// block.WithWaitingRead: a block a member that is away may hold waits
+		// for the member, within the peer read bound, rather than failing at
+		// once as a foreground read does.
 		gen := absent.generation()
-		err := a.copyAndPersistAccountWorld(ctx, so, state, local, cur.head, absent)
+		err := a.copyAndPersistAccountWorld(block.WithWaitingRead(ctx), so, state, local, cur.head, absent)
 
 		// A block this Volume hides until it is put again, as a park while
 		// the collector settles leaves it, is no peer's to serve: walk again
@@ -326,7 +329,7 @@ func (a *ProviderAccount) copyAccountWorldHead(
 			}()
 		}
 		if exchange != nil || !replicaRewalk {
-			err = waitWorldHoles(waitCtx, so.GetBlockStore(), absent, gen, holes)
+			err = waitWorldHoles(block.WithWaitingRead(waitCtx), so.GetBlockStore(), absent, gen, holes)
 		} else {
 			<-waitCtx.Done()
 		}

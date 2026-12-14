@@ -24,7 +24,8 @@ import (
 )
 
 // sessionPeers is a peer store that, like the solicit store, waits for a
-// session while none is open, or fails at once under block.WithoutPeerWait.
+// session while none is open under block.WithWaitingRead, and otherwise
+// reports the block unavailable at once.
 // With one open, each read fails with an exchange error and closes the
 // session, as a dropped link does.
 type sessionPeers struct {
@@ -41,13 +42,12 @@ func (p *sessionPeers) HasPeerSession() bool { return p.connected.Load() }
 // GetStoredBlock waits for a session while none is open, and otherwise drops
 // the open one and fails.
 func (p *sessionPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	// Count the read and wait for a session while none is open, unless the
-	// read may not wait.
+	// Count the read and, while no session is open, report a foreground
+	// read unavailable and hold a waiting read until it ends.
 	p.reads.Add(1)
 	if !p.connected.Swap(false) {
-		if wait := block.GetPeerWait(ctx); wait != nil {
-			wait.Skip(ref)
-			return nil, fmt.Errorf("%w: %w", block.ErrUnavailable, dex_solicit.ErrNoPeerSession)
+		if !block.IsWaitingRead(ctx) {
+			return nil, &block.UnavailableError{Ref: ref, Cause: dex_solicit.ErrNoPeerSession}
 		}
 		<-ctx.Done()
 		return nil, fmt.Errorf("%w: %w", dex_solicit.ErrNoPeerSession, ctx.Err())
@@ -67,14 +67,14 @@ func newSessionPeerLog(peers *sessionPeers) *peerMissLog {
 	}
 }
 
-// TestFlushAbsentRootSkipsPeerWait checks the invariant beside
+// TestFlushAbsentRootReturnsAtOnce checks the invariant beside
 // PendingStore.Flush: a pin waits for no peer to connect. A World install
 // flushes a payload root that no store holds yet before it takes the lock
 // that holds every World writer, and a peer tier with no session open used to
 // hold that flush for the whole peer read bound. The flush returns within
 // 100 ms with the root in unavailable, as it did after the bound, and in absent
 // when the read path has no peer tier at all.
-func TestFlushAbsentRootSkipsPeerWait(t *testing.T) {
+func TestFlushAbsentRootReturnsAtOnce(t *testing.T) {
 	// Bound peer reads far past the check, so a waiting pin fails it.
 	SetPeerReadWait(10 * time.Second)
 	defer SetPeerReadWait(0)
@@ -145,12 +145,12 @@ func TestFlushAbsentRootSkipsPeerWait(t *testing.T) {
 	}
 }
 
-// TestPeerReadWithoutPeerWait checks that a peer read under
-// block.WithoutPeerWait fails at once with no session, also while P2P sync
-// restarts, and ends once the session drops rather than asking again until the
-// bound, while a read without the mark still waits the bound for a session to
+// TestPeerReadForegroundReturnsAtOnce checks that a foreground peer read fails
+// at once with no session, naming the block, also while P2P sync restarts,
+// and ends once the session drops rather than asking again until the bound,
+// while a block.WithWaitingRead read still waits the bound for a session to
 // return.
-func TestPeerReadWithoutPeerWait(t *testing.T) {
+func TestPeerReadForegroundReturnsAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Bound peer reads, and find a block no peer serves.
 		SetPeerReadWait(10 * time.Second)
@@ -163,51 +163,48 @@ func TestPeerReadWithoutPeerWait(t *testing.T) {
 		peers := &sessionPeers{}
 		log := newSessionPeerLog(peers)
 
-		// With no session, a marked read asks once, fails at once and records
-		// the block as skipped.
-		noWait, wait := block.WithoutPeerWait(ctx)
+		// With no session, a foreground read asks once and fails at once,
+		// naming the block.
 		start := time.Now()
-		if _, err := log.GetStoredBlock(noWait, ref); !errors.Is(err, block.ErrUnavailable) {
-			t.Fatalf("marked read with no session = %v, want unavailable", err)
+		_, err = log.GetStoredBlock(ctx, ref)
+		if !errors.Is(err, block.ErrUnavailable) || !block.UnavailableRef(err).EqualsRef(ref) {
+			t.Fatalf("foreground read with no session = %v, want unavailable %v", err, ref)
 		}
 		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed != 0 || n != 1 {
-			t.Fatalf("marked read with no session took %v and asked %d times, want 0s and 1", elapsed, n)
-		}
-		if !wait.GetRef().EqualsRef(ref) {
-			t.Fatalf("skipped ref = %v, want %v", wait.GetRef(), ref)
+			t.Fatalf("foreground read with no session took %v and asked %d times, want 0s and 1", elapsed, n)
 		}
 
-		// While P2P sync restarts, a marked read fails at once rather than
-		// waiting for the next lifecycle.
+		// While P2P sync restarts, a foreground read fails at once rather
+		// than waiting for the next lifecycle.
 		restarting := newSessionPeerLog(&sessionPeers{})
 		restarting.StoreOps = &returningPeers{wait: func(ctx context.Context) block.StoreOps {
 			<-ctx.Done()
 			return nil
 		}}
 		start = time.Now()
-		if _, err := restarting.GetStoredBlock(noWait, ref); !errors.Is(err, block.ErrUnavailable) || time.Since(start) != 0 {
-			t.Fatalf("marked read during a restart = %v after %v, want unavailable at once", err, time.Since(start))
+		if _, err := restarting.GetStoredBlock(ctx, ref); !errors.Is(err, block.ErrUnavailable) || time.Since(start) != 0 {
+			t.Fatalf("foreground read during a restart = %v after %v, want unavailable at once", err, time.Since(start))
 		}
 
-		// A marked read whose session drops ends after that one attempt.
-		peers.connected.Store(true)
-		start = time.Now()
-		if _, err := log.GetStoredBlock(noWait, ref); !errors.Is(err, block.ErrUnavailable) {
-			t.Fatalf("marked read after the drop = %v, want unavailable", err)
-		}
-		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed != 0 || n != 2 {
-			t.Fatalf("marked read after the drop took %v and asked %d times in all, want 0s and 2", elapsed, n)
-		}
-
-		// An unmarked read asks again after the drop and waits the bound for
-		// a session.
+		// A foreground read whose session drops ends after that one attempt.
 		peers.connected.Store(true)
 		start = time.Now()
 		if _, err := log.GetStoredBlock(ctx, ref); !errors.Is(err, block.ErrUnavailable) {
-			t.Fatalf("unmarked read after the drop = %v, want unavailable", err)
+			t.Fatalf("foreground read after the drop = %v, want unavailable", err)
+		}
+		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed != 0 || n != 2 {
+			t.Fatalf("foreground read after the drop took %v and asked %d times in all, want 0s and 2", elapsed, n)
+		}
+
+		// A waiting read asks again after the drop and waits the bound for a
+		// session.
+		peers.connected.Store(true)
+		start = time.Now()
+		if _, err := log.GetStoredBlock(block.WithWaitingRead(ctx), ref); !errors.Is(err, block.ErrUnavailable) {
+			t.Fatalf("waiting read after the drop = %v, want unavailable", err)
 		}
 		if elapsed, n := time.Since(start), peers.reads.Load(); elapsed < 10*time.Second || n != 4 {
-			t.Fatalf("unmarked read took %v and asked %d times in all, want the 10s bound and 4", elapsed, n)
+			t.Fatalf("waiting read took %v and asked %d times in all, want the 10s bound and 4", elapsed, n)
 		}
 	})
 }

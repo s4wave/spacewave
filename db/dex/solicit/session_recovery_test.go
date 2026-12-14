@@ -50,8 +50,9 @@ func TestSessionRecoversAfterRepeatedLoss(t *testing.T) {
 // the lower peer while the link and the lower peer's session stay up, as when
 // the lower peer never observes the end. If the higher peer waits for the
 // lower peer to renew, the lower peer never renews, so the higher peer has no
-// session until the link remounts. A read that may not wait for peers, issued
-// right after the loss, waits for the recovery instead of failing.
+// session until the link remounts. A foreground read issued right after the
+// loss reports the block unavailable at once, and a waiting read hurries the
+// recovery and returns the block once the session is restored.
 func TestHigherPeerRecoversOneSidedLoss(t *testing.T) {
 	// Link two nodes and order them by peer ID.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -83,11 +84,15 @@ func TestHigherPeerRecoversOneSidedLoss(t *testing.T) {
 		t.Fatal("lower peer lost its session too")
 	}
 
-	// A read that does not wait for peers gets the block once the session
-	// is restored.
-	readCtx, _ := block.WithoutPeerWait(ctx)
+	// A foreground read reports the block unavailable without waiting.
+	store := NewStore(higher.dex)
+	if stored, err := store.GetStoredBlock(ctx, ref); stored != nil || !block.UnavailableRef(err).EqualsRef(ref) {
+		t.Fatalf("foreground read after one-sided loss = %v, %v; want unavailable", stored, err)
+	}
+
+	// A waiting read gets the block once the session is restored.
 	start := time.Now()
-	stored, err := NewStore(higher.dex).GetStoredBlock(readCtx, ref)
+	stored, err := store.GetStoredBlock(block.WithWaitingRead(ctx), ref)
 	if err != nil {
 		t.Fatalf("read after one-sided loss: %v", err)
 	}

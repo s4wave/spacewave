@@ -40,9 +40,9 @@ const salvageConcurrency = 32
 // for each readable leaf entry and hole for each page that reads as not found
 // or unavailable, then continues past it. Either callback may be nil, and
 // either may return false to stop the walk. Any other read error stops the
-// walk. An empty low or high leaves that side unbounded. A caller that must
-// not wait for peers to serve pages it lacks reads under
-// block.WithoutPeerWait, which reports those pages unavailable.
+// walk. An empty low or high leaves that side unbounded. A page a member of
+// the block group may hold but did not serve reads as unavailable at once,
+// unless the caller reads under block.WithWaitingRead.
 //
 // Nothing is retained between callbacks: the walk holds only the pages on
 // the path to the current one, so it runs in memory bounded by the tree's

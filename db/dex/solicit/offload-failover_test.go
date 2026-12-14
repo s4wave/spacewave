@@ -297,12 +297,15 @@ func testOffloadTransfer(t *testing.T, dropMidTransfer bool) {
 	}
 
 	// Read every block through the reader's DEX store in the background, so
-	// the UDP link can drop mid-transfer.
+	// the UDP link can drop mid-transfer. The reads are waiting reads, as a
+	// replica copy's are, so a read whose session closed asks again on the
+	// fallback session.
 	readErr := make(chan error, 1)
 	go func() {
 		readerStore := NewStore(reader.dex)
+		readCtx := block.WithWaitingRead(ctx)
 		for _, ref := range refs {
-			stored, err := readerStore.GetStoredBlock(ctx, ref)
+			stored, err := readerStore.GetStoredBlock(readCtx, ref)
 			if err != nil {
 				readErr <- err
 				return

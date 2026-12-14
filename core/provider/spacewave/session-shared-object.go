@@ -186,17 +186,18 @@ func (b *BlockStore) newSessionBlockStore(
 // sessionDirectStore is a Session's DEX read view that asks Cloud for a block
 // no peer served.
 //
-// Invariant: a block read never waits for a peer to connect. DEX reads run
-// under block.WithoutPeerWait, so with no peer session the solicit store
-// reports block.ErrUnavailable at once, or once a peer whose session just
-// ended is restored or its replace window ends. A read a departed peer could
-// not serve fails the same way, and a peer exchange that failed outright, or
+// Invariant: a foreground block read never waits for a peer to connect. With
+// no peer session, or a member that holds the block offline or whose session
+// closed, the solicit store reports a block.UnavailableError at once. A peer
+// exchange that failed outright, or
 // served bytes that failed verification, does not hide Cloud either. Each way
 // the block is then read from Cloud, and the two answers combine as
 // combineDirectMiss describes: a Cloud hit serves the read, and a Cloud miss
 // returns the DEX error rather than a miss, because no peer answered for the
 // block. With a peer session, peers are asked first and a miss they confirm
-// falls through to Cloud as before.
+// falls through to Cloud as before. Only a block.WithWaitingRead read that
+// neither served, with Cloud answering a miss, then asks the peers again and
+// waits for a member that may hold the block to connect.
 // A block a peer served is marked StoredBlock.Peer, so the Session's cache
 // fill queues it for upload and the attest gate stays closed until the cloud
 // holds it.
@@ -230,16 +231,14 @@ func (s *sessionDirectStore) GetBlock(ctx context.Context, ref *block.BlockRef) 
 }
 
 // GetStoredBlock asks the peers without waiting for one, then Cloud when no
-// peer served the block and none confirmed a miss.
+// peer served the block and none confirmed a miss, then, for a waiting read
+// Cloud missed, the peers again waiting for a member to connect.
 func (s *sessionDirectStore) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
 	// Ask the connected peers, marking a block one served. A confirmed miss
 	// falls through to Cloud below this store, and an ended read stops.
-	dexCtx, skipped := block.WithoutPeerWait(ctx)
-	stored, err := s.StoreOps.GetStoredBlock(dexCtx, ref)
+	stored, err := s.StoreOps.GetStoredBlock(block.WithoutWaitingRead(ctx), ref)
 	if stored != nil {
-		served := *stored
-		served.Peer = true
-		return &served, nil
+		return markPeerServed(stored), nil
 	}
 	if err == nil || ctx.Err() != nil {
 		return nil, err
@@ -253,10 +252,23 @@ func (s *sessionDirectStore) GetStoredBlock(ctx context.Context, ref *block.Bloc
 	if ctx.Err() != nil {
 		return nil, cloudErr
 	}
-	if wait := block.GetPeerWait(ctx); wait != nil && skipped.GetRef() != nil && cloudErr == nil {
-		wait.Skip(ref)
+	if cloudErr != nil || !block.IsWaitingRead(ctx) || !errors.Is(err, block.ErrUnavailable) {
+		return nil, combineDirectMiss(err, cloudErr)
 	}
-	return nil, combineDirectMiss(err, cloudErr)
+
+	// Wait for a member that may hold the block Cloud lacks.
+	stored, err = s.StoreOps.GetStoredBlock(ctx, ref)
+	if stored != nil {
+		return markPeerServed(stored), nil
+	}
+	return nil, err
+}
+
+// markPeerServed returns a copy of stored marked as served by a peer.
+func markPeerServed(stored *block.StoredBlock) *block.StoredBlock {
+	served := *stored
+	served.Peer = true
+	return &served
 }
 
 // combineDirectMiss returns the outcome of a read neither DEX nor Cloud served,

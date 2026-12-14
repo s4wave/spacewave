@@ -89,10 +89,6 @@ type BufferedStore struct {
 	written map[string]*writtenBlock
 	// wrote records that the store wrote a block to inner.
 	wrote bool
-
-	// withoutPeerWait makes inner reads report ErrUnavailable instead of
-	// waiting for a peer to connect.
-	withoutPeerWait bool
 }
 
 // writtenBlock is a block the store wrote to its inner store.
@@ -121,7 +117,6 @@ func NewBufferedStoreWithSettings(
 		maxPendingMetadataBytes: settings.MaxPendingMetadataBytes,
 		maxPendingBlocks:        settings.MaxPendingEntries,
 		drainBatchEntries:       settings.DrainBatchEntries,
-		withoutPeerWait:         settings.WithoutPeerWait,
 	}
 	if settings.RecordWrites {
 		s.written = make(map[string]*writtenBlock)
@@ -434,7 +429,7 @@ func (s *BufferedStore) GetBlock(ctx context.Context, ref *BlockRef) ([]byte, bo
 	if written {
 		MarkStagedRead(ctx)
 	}
-	return s.inner.GetBlock(s.innerReadContext(ctx), ref)
+	return s.inner.GetBlock(ctx, ref)
 }
 
 // GetStoredBlock gets a block and its references, preferring pending writes.
@@ -458,15 +453,7 @@ func (s *BufferedStore) GetStoredBlock(ctx context.Context, ref *BlockRef) (*Sto
 			RefsSource: AssertedIf(pending.refsKnown),
 		}, nil
 	}
-	return s.inner.GetStoredBlock(s.innerReadContext(ctx), ref)
-}
-
-// innerReadContext returns the context for a read of the inner store.
-func (s *BufferedStore) innerReadContext(ctx context.Context) context.Context {
-	if s.withoutPeerWait {
-		ctx, _ = WithoutPeerWait(ctx)
-	}
-	return ctx
+	return s.inner.GetStoredBlock(ctx, ref)
 }
 
 // GetBlockExists checks if a block exists.

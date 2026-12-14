@@ -70,10 +70,11 @@ const peerMissReport = time.Minute
 // peerReadWait to serve it. A read racing a paused backend, as racingBackend
 // reports, reaches it before the backend answered: it reports nothing, and
 // asks no peer while none is connected, since the chain asks the peers again
-// once the backend missed. A read under block.WithoutPeerWait, such as a
-// PendingStore.Flush pin, asks the peer store once, which answers at once with
-// no session to ask, and asks again only while a session stays open. It serves
-// reads only and never asks peers about existence.
+// once the backend missed. A foreground read, such as a PendingStore.Flush pin,
+// asks the peer store once, which reports the block unavailable at once with
+// no session to ask, and asks again only while a session stays open; only a
+// block.WithWaitingRead read waits for peers to connect. It serves reads only
+// and never asks peers about existence.
 type peerMissLog struct {
 	// StoreOps is the peer store.
 	block.StoreOps
@@ -165,14 +166,14 @@ func (p startingPeers) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byt
 	return nil, false, err
 }
 
-// GetStoredBlock reports the block unavailable, recording it as skipped for a
-// read under block.WithoutPeerWait.
+// GetStoredBlock reports the block unavailable, naming it for a reader that
+// stopped at it.
 func (startingPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	if wait := block.GetPeerWait(ctx); wait != nil {
-		wait.Skip(ref)
-	}
-	return nil, fmt.Errorf("%w: P2P sync is starting to ask for block %s", block.ErrUnavailable, ref.MarshalString())
+	return nil, &block.UnavailableError{Ref: ref, Cause: errP2PStarting}
 }
+
+// errP2PStarting is the cause of a read startingPeers reports unavailable.
+var errP2PStarting = errors.New("P2P sync is starting")
 
 // GetStoredBlockBatch reports each block unavailable.
 func (p startingPeers) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
@@ -216,15 +217,13 @@ func (p *returningPeers) GetBlock(ctx context.Context, ref *block.BlockRef) ([]b
 
 // GetStoredBlock waits for the peers, then reads the block and its refs. A
 // wait that ends with ctx fails with dex_solicit.ErrNoPeerSession, and a wait
-// that ends because auto-start found P2P sync unneeded misses. A read
-// under block.WithoutPeerWait waits for no lifecycle: it records ref as
-// skipped and fails with block.ErrUnavailable at once, as the solicit store
-// does with no session.
+// that ends because auto-start found P2P sync unneeded misses. Only a
+// block.WithWaitingRead read waits for a lifecycle: any other read reports
+// the block unavailable at once, as the solicit store does with no session.
 func (p *returningPeers) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
-	// Skip a read that may not wait for the peers to return.
-	if wait := block.GetPeerWait(ctx); wait != nil {
-		wait.Skip(ref)
-		return nil, fmt.Errorf("%w: %w to ask for block %s", block.ErrUnavailable, dex_solicit.ErrNoPeerSession, ref.MarshalString())
+	// Report a foreground read unavailable without waiting for the peers.
+	if !block.IsWaitingRead(ctx) {
+		return nil, &block.UnavailableError{Ref: ref, Cause: dex_solicit.ErrNoPeerSession}
 	}
 
 	// Wait for the next lifecycle's store and read from it.
@@ -370,10 +369,10 @@ func readPeers(
 			return blk, peerReadErr(ctx, readCtx, ref, err)
 		}
 
-		// A read under block.WithoutPeerWait ends once no session is open,
-		// since the next attempt would wait the bound for one. The peer
-		// store itself waited for a session that just ended to recover.
-		if block.GetPeerWait(ctx) != nil && !peersConnected(store) {
+		// A foreground read ends once no session is open, since the peer
+		// store would report the block unavailable again at once. Only a
+		// block.WithWaitingRead read asks again for a peer to connect.
+		if !block.IsWaitingRead(ctx) && !peersConnected(store) {
 			return nil, peerReadErr(ctx, readCtx, ref, err)
 		}
 

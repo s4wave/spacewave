@@ -617,16 +617,16 @@ func TestWatchChangesPeerBase(t *testing.T) {
 	base := f.engine.GetRootRef().GetRootRef()
 
 	// Supersede the head through another engine so f.engine records no
-	// ChangeSet for it, and leave the base only on an absent peer: a pin that
-	// may wait for the peer blocks, and one that may not fails.
+	// ChangeSet for it, and leave the base only on an absent peer: a waiting
+	// pin blocks, and a foreground pin reports the block unavailable.
 	commitExternalObject(t, ctx, f, "peer/second")
 	store := f.engine.writeBlockStore
 	setPin(f.engine, func(ctx context.Context, ref *block.BlockRef) (func(), error) {
 		if !ref.EqualsRef(base) {
 			return block.PinRoot(ctx, store, ref)
 		}
-		if block.GetPeerWait(ctx) != nil {
-			return nil, block.ErrUnavailable
+		if !block.IsWaitingRead(ctx) {
+			return nil, &block.UnavailableError{Ref: ref}
 		}
 		<-ctx.Done()
 		return nil, context.Cause(ctx)
@@ -897,8 +897,8 @@ func TestWatchChangesCatchUpMissingBlockNoPeer(t *testing.T) {
 }
 
 // setPeerOnlyBlock replaces the engine's write store so that, once armed,
-// ref is held only by an absent peer: a read that may wait for the peer
-// blocks until its context ends, and one that may not reports ErrUnavailable.
+// ref is held only by an absent peer: a waiting read blocks until its context
+// ends, and a foreground read reports the block unavailable at once.
 // waiting closes when the first read starts blocking.
 func setPeerOnlyBlock(t *testing.T, e *Engine, ref *block.BlockRef) (armed *atomic.Bool, waiting <-chan struct{}) {
 	// Join the Authority watch before replacing an engine-lifetime store.
@@ -923,9 +923,9 @@ func setPeerOnlyBlock(t *testing.T, e *Engine, ref *block.BlockRef) (armed *atom
 			return store.GetBlock(ctx, got)
 		}
 
-		// Fail a read that may not wait, and block one that may.
-		if block.GetPeerWait(ctx) != nil {
-			return nil, false, block.ErrUnavailable
+		// Fail a foreground read, and block a waiting read.
+		if !block.IsWaitingRead(ctx) {
+			return nil, false, &block.UnavailableError{Ref: got}
 		}
 		blockedOnce.Do(func() { close(blocked) })
 		<-ctx.Done()

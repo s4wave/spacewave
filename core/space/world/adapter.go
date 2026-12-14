@@ -108,6 +108,9 @@ type Adapter struct {
 	replayState *sobject.SOReplayState
 	// handlerWait belongs to the body driver and waits for a replay handler.
 	handlerWait *handlerWait
+	// gapFetch belongs to the body driver and fetches the block replay
+	// stopped at.
+	gapFetch *gapFetch
 	// runCtx ends every background store when Execute's run ends.
 	runCtx context.Context
 	// cursorSaving reports that a cursor save runs in the background.
@@ -363,11 +366,11 @@ func (a *Adapter) Apply(ctx context.Context, index int, op *sobject.OrderedOpera
 		upgrade := &sobject.SOReplayWait{State: &sobject.SOReplayWait_Upgrade{Upgrade: &sobject.SOReplayWaitUpgrade{}}}
 		return "", &sobject.BodyWait{Wait: upgrade, Wake: neverWakes, Err: err}
 	case err != nil && !a.opts.transient && ctx.Err() == nil && isReplayGap(err):
-		gap := &sobject.SOReplayWait{State: &sobject.SOReplayWait_Gap{Gap: &sobject.SOReplayWaitGap{}}}
-		return "", &sobject.BodyWait{Wait: gap, Err: err}
+		return "", a.waitForGap(err)
 	case err != nil:
 		return "", err
 	}
+	a.endGapFetch()
 	r.positions = append(r.positions, pos)
 	delete(a.missing, string(op.Hash))
 

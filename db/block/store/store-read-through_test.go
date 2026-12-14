@@ -2,7 +2,6 @@ package block_store_test
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -165,13 +164,13 @@ func TestStoreReadThroughByteOnlySourceSkipsFill(t *testing.T) {
 	}
 }
 
-// TestStoreReadThroughAbsentLowerIsUnavailable tests that a primary miss while
-// the lower source resolves to nil reports the block unavailable to a read
-// that may not wait for a peer, recording the block, and a miss to any other
-// read.
-func TestStoreReadThroughAbsentLowerIsUnavailable(t *testing.T) {
-	// A pipeline whose lower source is down, reading a block the primary
-	// lacks.
+// TestStoreReadThroughAbsentLowerIsMiss tests that a primary miss while the
+// lower source resolves to nil is a miss for every read, a waiting read
+// included: a nil source has no store to ask, and a source that has not
+// started reports the block unavailable through a store of its own.
+func TestStoreReadThroughAbsentLowerIsMiss(t *testing.T) {
+	// A pipeline whose lower source serves no store, reading a block the
+	// primary lacks.
 	ctx := t.Context()
 	primary := newRefsTestStore()
 	store := block_store.NewStoreReadThrough(
@@ -179,28 +178,18 @@ func TestStoreReadThroughAbsentLowerIsUnavailable(t *testing.T) {
 		func() block.StoreOps { return nil },
 		block_store.CacheFill,
 	)
-	ref, err := block.BuildBlockRef([]byte("held by a peer"), nil)
+	ref, err := block.BuildBlockRef([]byte("held by no source"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// A read that may wait reports a miss, as before.
-	if _, found, err := store.GetBlock(ctx, ref); err != nil || found {
-		t.Fatalf("GetBlock found=%v err=%v, want a miss", found, err)
-	}
-	if stored, err := store.GetStoredBlock(ctx, ref); err != nil || stored != nil {
-		t.Fatalf("GetStoredBlock = %v/%v, want a miss", stored, err)
-	}
-
-	// A read that may not wait reports the block unavailable and records it.
-	noWait, peerWait := block.WithoutPeerWait(ctx)
-	if _, _, err := store.GetBlock(noWait, ref); !errors.Is(err, block.ErrUnavailable) {
-		t.Fatalf("GetBlock err=%v, want ErrUnavailable", err)
-	}
-	if _, err := store.GetStoredBlock(noWait, ref); !errors.Is(err, block.ErrUnavailable) {
-		t.Fatalf("GetStoredBlock err=%v, want ErrUnavailable", err)
-	}
-	if !peerWait.GetRef().EqualsRef(ref) {
-		t.Fatalf("recorded %v, want %v", peerWait.GetRef(), ref)
+	// A foreground read and a waiting read both report a miss at once.
+	for _, readCtx := range []context.Context{ctx, block.WithWaitingRead(ctx)} {
+		if _, found, err := store.GetBlock(readCtx, ref); err != nil || found {
+			t.Fatalf("GetBlock found=%v err=%v, want a miss", found, err)
+		}
+		if stored, err := store.GetStoredBlock(readCtx, ref); err != nil || stored != nil {
+			t.Fatalf("GetStoredBlock = %v/%v, want a miss", stored, err)
+		}
 	}
 }

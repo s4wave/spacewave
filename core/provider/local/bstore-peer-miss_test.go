@@ -15,10 +15,11 @@ import (
 
 // TestPeerReadsWaitAcrossRestart checks a placed store's peer source: before
 // the bucket ever had peers, while P2P sync has not started, a read is
-// unavailable at once. Once the bucket had peers, a
-// read while P2P sync restarts waits for the next lifecycle and reads the block
-// from it, and a restart that does not return within the peer read bound
-// reports the block unavailable, not missing.
+// unavailable at once. Once the bucket had peers, a foreground read while P2P
+// sync restarts reports the block unavailable at once, a block.WithWaitingRead
+// read waits for the next lifecycle and reads the block from it, and a restart
+// that does not return within the peer read bound reports the block
+// unavailable, not missing.
 func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Build an account and the peer source of one bucket.
@@ -78,10 +79,15 @@ func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 		}
 		stop()
 
-		// A read during the restart waits for the next lifecycle.
+		// A foreground read during the restart is unavailable at once.
+		if _, _, err := source().GetBlock(ctx, ref); !block.UnavailableRef(err).EqualsRef(ref) {
+			t.Fatalf("a foreground read during the restart = %v, want unavailable %v", err, ref)
+		}
+
+		// A waiting read during the restart waits for the next lifecycle.
 		read := make(chan error, 1)
 		go func() {
-			data, found, err := source().GetBlock(ctx, ref)
+			data, found, err := source().GetBlock(block.WithWaitingRead(ctx), ref)
 			if err == nil && (!found || string(data) != "peer block") {
 				err = errors.New("read the wrong block")
 			}
@@ -100,7 +106,7 @@ func TestPeerReadsWaitAcrossRestart(t *testing.T) {
 
 		// A restart that does not return within the bound is unavailable.
 		stop()
-		if _, _, err := source().GetBlock(ctx, ref); !errors.Is(err, block.ErrUnavailable) {
+		if _, _, err := source().GetBlock(block.WithWaitingRead(ctx), ref); !errors.Is(err, block.ErrUnavailable) {
 			t.Fatalf("a read past the restart bound = %v, want unavailable", err)
 		}
 	})

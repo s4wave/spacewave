@@ -40,14 +40,6 @@ const DexProtocolID = protocol.ID("hydra/dex")
 // KiB).
 const maxMessageSize = 10 * 1024 * 1024
 
-// maxSessionRetries bounds how often one block fanout is asked again after a
-// peer session closed under it.
-const maxSessionRetries = 3
-
-// sessionReplaceWait bounds the wait for an open session after a session
-// closed under a fanout. A peer replacing its link reconnects within seconds.
-const sessionReplaceWait = 10 * time.Second
-
 // renewGrace is how long the side with the higher peer ID waits after its
 // last session with a peer ended before it offers the protocol again itself.
 // The lower side offers again at once, and its stream normally arrives well
@@ -114,6 +106,12 @@ type Controller struct {
 	// settled reports that the solicitation has delivered a session for every
 	// peer it matched, guarded by bcast.
 	settled bool
+	// holders holds the peers that may hold the blocks, keyed by peer ID, or
+	// nil when they are unknown, guarded by bcast. See SetHolders.
+	holders map[string]struct{}
+	// links counts the links each holder proved its identity over, keyed by
+	// transport peer ID and then holder peer ID, guarded by bcast.
+	links map[string]map[string]int
 	// transfer counts block payloads that actually crossed a peer stream.
 	transfer      TransferSnapshot
 	peerTransfers map[string]PeerTransferSnapshot
@@ -468,38 +466,17 @@ func (c *Controller) stopRecoveries() {
 	}
 }
 
-// waitRecovery waits for a peer session while a peer whose last session ended
-// within sessionReplaceWait is being recovered, asking each recovery to renew
-// at once. It returns no sessions and no error when no recovery is that
-// recent or none restored a session within sessionReplaceWait, so a read
-// that may not wait for peers is held only while a lost session is expected
-// back.
-func (c *Controller) waitRecovery(ctx context.Context) ([]*peerSession, error) {
-	// Find the latest end of the recent recoveries and hurry them.
-	var deadline time.Time
+// kickRecoveries asks each recovery waiting before its next renewal to renew
+// at once, so a waiting read whose holder lost its session hurries it back.
+func (c *Controller) kickRecoveries() {
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		for _, rec := range c.recoveries {
-			if d := rec.lostAt.Add(sessionReplaceWait); d.After(deadline) {
-				deadline = d
-			}
 			select {
 			case rec.kick <- struct{}{}:
 			default:
 			}
 		}
 	})
-	if !time.Now().Before(deadline) {
-		return nil, nil
-	}
-
-	// Wait for a session until then.
-	waitCtx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	sessions, err := c.waitSessions(waitCtx, nil, true)
-	if err != nil && ctx.Err() == nil {
-		return nil, nil
-	}
-	return sessions, err
 }
 
 // renewSolicitation offers the protocol to remotePeer again under a new
@@ -575,87 +552,71 @@ func (c *Controller) removeSession(remotePeer string, sess *peerSession) bool {
 	return last
 }
 
-// fetchBlock requests a block from the settled peer sessions, first waiting for a
-// peer session when wantPeer is set and ctx allows waiting. Returns nil when
-// every peer answered that it does not have the block, and an error when the
-// exchange failed or no peer was there to ask, which wraps ErrNoPeerSession.
-// linked admits the peers that may answer linked (peerBlockFanout).
-func (c *Controller) fetchBlock(ctx context.Context, ref *block.BlockRef, wantPeer bool, linked func(peer.ID) bool) (*DexMessage, error) {
-	// Settle the peer sessions, waiting for one only when ctx allows it.
-	peerWait := block.GetPeerWait(ctx)
-	skipWait := wantPeer && peerWait != nil
-	sessions, err := c.waitSessions(ctx, nil, wantPeer && !skipWait)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNoPeerSession, err)
-	}
-	if skipWait && len(sessions) == 0 {
-		// A peer whose session just ended is expected back within seconds,
-		// so wait for its recovery rather than report the block unavailable.
-		sessions, err = c.waitRecovery(ctx)
+// fetchBlock requests a block from the settled peer sessions. It never waits
+// for a peer to connect. A read, with read set, returns the holders' verdict:
+// the block, nil when each holder answered that it lacks the block, or a
+// *block.UnavailableError naming the block and the holders that did not
+// answer. With unknown holders a read that no peer session was there to ask
+// is unavailable too. An existence check returns what the connected peers
+// answered, so with no peer connected it reports the block missing. A read
+// under block.WithWaitingRead that finds the block unavailable hurries the
+// peer recoveries, waits for the sessions or the holders to change, and asks
+// again until a verdict, or until ctx ends. linked admits the peers that may
+// answer linked (peerBlockFanout).
+func (c *Controller) fetchBlock(ctx context.Context, ref *block.BlockRef, read bool, linked func(peer.ID) bool) (*DexMessage, error) {
+	waiting := read && block.IsWaitingRead(ctx)
+	for {
+		// Settle the peer sessions, keeping the wait channel a change to
+		// them or to the holders closes.
+		sessions, changed, err := c.waitSessions(ctx, nil)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrNoPeerSession, err)
 		}
-	}
-	if skipWait && len(sessions) == 0 {
-		peerWait.Skip(ref)
-		return nil, fmt.Errorf("%w: %w to ask for block %s", block.ErrUnavailable, ErrNoPeerSession, ref.MarshalString())
-	}
 
-	// Ask the settled peer sessions for the block.
-	f := peerBlockFanout{sessions: sessions, ref: ref, hops: c.cc.GetMaxForwardHops(), linked: linked}
-	found, _, err := c.askPeers(ctx, f, nil)
-	if err != nil {
-		if p := getReadProgress(ctx); p != nil && peerRefused(err) {
+		// Ask the settled peer sessions for the block and judge the answers.
+		f := peerBlockFanout{sessions: sessions, ref: ref, hops: c.cc.GetMaxForwardHops(), linked: linked}
+		answers := f.run(ctx)
+		var found *DexMessage
+		if read {
+			found, err = c.verdict(ref, answers, true)
+		} else {
+			found, err = answers.result(ref)
+		}
+		if p := getReadProgress(ctx); p != nil && err != nil && peerRefused(err) {
 			p.refuse()
 		}
-		return nil, err
-	}
 
-	// Log a miss with the number of peers asked.
-	if found == nil {
-		c.le.
-			WithField("session-count", len(sessions)).
-			WithField("ref", ref.String()).
-			Debug("dex block unavailable")
+		// Return the verdict unless a waiting read can expect a change.
+		if !waiting || err == nil || !errors.Is(err, block.ErrUnavailable) || ctx.Err() != nil {
+			if found == nil && err == nil {
+				c.le.
+					WithField("session-count", len(sessions)).
+					WithField("ref", ref.String()).
+					Debug("dex block unavailable")
+			}
+			return found, err
+		}
+
+		// Hurry the peer recoveries and wait for the next change.
+		c.kickRecoveries()
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%w: %w", err, context.Cause(ctx))
+		case <-changed:
+		}
 	}
-	return found, nil
 }
 
 // forwardToPeers forwards a block request to other connected peers,
-// excluding the session that originated the request. It returns what
-// peerBlockFanout.run returns.
+// excluding the session that originated the request. It returns what the
+// connected peers answered, not the holders' verdict: the origin, which it
+// does not ask, answers for itself.
 func (c *Controller) forwardToPeers(ctx context.Context, ref *block.BlockRef, hops uint32, exclude *peerSession) (*DexMessage, error) {
-	sessions, err := c.waitSessions(ctx, exclude, false)
+	sessions, _, err := c.waitSessions(ctx, exclude)
 	if err != nil {
 		return nil, err
 	}
-	found, _, err := c.askPeers(ctx, peerBlockFanout{sessions: sessions, ref: ref, hops: hops}, exclude)
-	return found, err
-}
-
-// askPeers runs fanout f. A peer that replaces its link
-// closes the session a request went out on while its new session comes up, so
-// a fanout that failed on a closed session waits up to sessionReplaceWait for
-// open sessions and asks again, at most maxSessionRetries times. The fanout
-// keeps every peer's failure, so it asks again when any peer's session closed,
-// whatever the other peers answered and in whatever order. Only a session
-// close is retried: a fanout whose failures include no close returns at once,
-// as does a miss or ctx ending. A retry asks the open sessions other than the
-// peer of exclude.
-func (c *Controller) askPeers(ctx context.Context, f peerBlockFanout, exclude *peerSession) (*DexMessage, []*block.PutBatchEntry, error) {
-	found, blocks, err := f.run(ctx)
-	for attempt := 0; attempt < maxSessionRetries && errors.Is(err, errSessionClosed) && ctx.Err() == nil; attempt++ {
-		waitCtx, waitCancel := context.WithTimeout(ctx, sessionReplaceWait)
-		next, waitErr := c.waitSessions(waitCtx, exclude, true)
-		waitCancel()
-		if waitErr != nil {
-			return nil, nil, err
-		}
-		c.le.WithField("ref", f.ref.String()).WithField("attempt", attempt+1).Debug("dex block request retried after session close")
-		f.sessions = next
-		found, blocks, err = f.run(ctx)
-	}
-	return found, blocks, err
+	return peerBlockFanout{sessions: sessions, ref: ref, hops: hops}.run(ctx).result(ref)
 }
 
 // hasOpenSession reports whether any peer has an open session now.
@@ -675,19 +636,24 @@ func (c *Controller) hasOpenSession() bool {
 }
 
 // waitSessions waits until the solicitation has settled and returns the
-// session pickSession picks with each peer other than the peer of exclude. A peer the
-// solicitation is still negotiating with may hold the block, so a read must
-// not report a miss before then.
-//
-// When wantPeer is set it also waits until at least one such session exists.
-// The solicitation settles while no link is up, and a miss that no peer was
-// asked about is not a miss: a read waits for a peer to connect instead.
-func (c *Controller) waitSessions(ctx context.Context, exclude *peerSession, wantPeer bool) ([]*peerSession, error) {
+// session pickSession picks with each peer other than the peer of exclude,
+// with the broadcast wait channel taken with them, which the next change to
+// the sessions, the holders or their links closes. A peer the solicitation is
+// still negotiating with may hold the block, so a read must not report a miss
+// before then. It never waits for a peer to connect.
+func (c *Controller) waitSessions(ctx context.Context, exclude *peerSession) ([]*peerSession, <-chan struct{}, error) {
+	// Snapshot the open sessions and the wait channel under one lock once
+	// the solicitation settled.
 	var sessions []*peerSession
-	err := c.bcast.Wait(ctx, func(_ func(), _ func() <-chan struct{}) (bool, error) {
+	var changed <-chan struct{}
+	err := c.bcast.Wait(ctx, func(_ func(), getWaitCh func() <-chan struct{}) (bool, error) {
+		// Hold the read until the solicitation settled.
 		if !c.settled {
 			return false, nil
 		}
+
+		// Pick one open session with each peer, taking the wait channel
+		// with the snapshot.
 		sessions = sessions[:0]
 		for _, peerSessions := range c.sessions {
 			if slices.Contains(peerSessions, exclude) {
@@ -699,7 +665,8 @@ func (c *Controller) waitSessions(ctx context.Context, exclude *peerSession, wan
 				sessions = append(sessions, peerSession)
 			}
 		}
-		return !wantPeer || len(sessions) != 0, nil
+		changed = getWaitCh()
+		return true, nil
 	})
 
 	// Report why ctx ended: the broadcast wait reports context.Canceled even
@@ -708,7 +675,7 @@ func (c *Controller) waitSessions(ctx context.Context, exclude *peerSession, wan
 	if err != nil && ctx.Err() != nil {
 		err = context.Cause(ctx)
 	}
-	return sessions, err
+	return sessions, changed, err
 }
 
 // HandleDirective asks if the handler can resolve the directive.
@@ -758,12 +725,14 @@ type lookupResolver struct {
 func (r *lookupResolver) Resolve(ctx context.Context, handler directive.ResolverHandler) error {
 	// Ask the settled peer sessions for the block. The resolver does not wait
 	// for a peer, so a lookup that ends at idle still completes offline.
-	sessions, err := r.c.waitSessions(ctx, nil, false)
+	sessions, _, err := r.c.waitSessions(ctx, nil)
 	if err != nil {
 		return err
 	}
 	f := peerBlockFanout{sessions: sessions, ref: r.ref, hops: r.c.cc.GetMaxForwardHops(), subtree: r.subtree}
-	found, blocks, err := r.c.askPeers(ctx, f, nil)
+	answers := f.run(ctx)
+	found, err := r.c.verdict(r.ref, answers, false)
+	blocks := answers.blocks
 
 	// Emit the result, including a miss or a failed exchange.
 	switch {
@@ -797,6 +766,7 @@ type peerBlockFanout struct {
 
 // fanoutResult is one peer's answer to a fanout request.
 type fanoutResult struct {
+	remote string
 	resp   *DexMessage
 	blocks []*block.PutBatchEntry
 	err    error
@@ -805,19 +775,51 @@ type fanoutResult struct {
 	claimed bool
 }
 
+// fanoutAnswers is what the sessions of one fanout answered.
+type fanoutAnswers struct {
+	// asked counts the sessions asked.
+	asked int
+	// found is the verified response returned, or nil when no peer served
+	// the block.
+	found *DexMessage
+	// blocks are the subtree blocks streamed with found.
+	blocks []*block.PutBatchEntry
+	// missed lists the remote peers that answered that they lack the block.
+	missed []string
+	// failed lists the remote peers whose request failed, sorted.
+	failed []string
+	// err joins every failed request, or is nil when every request was
+	// answered.
+	err error
+}
+
+// result returns what the asked peers answered: the block, a
+// *block.UnavailableError naming the peers whose request failed when no peer
+// served it and a request failed, so a dropped link or a timeout is never
+// mistaken for a missing block, and nil when every asked peer answered that
+// it lacks the block.
+func (a fanoutAnswers) result(ref *block.BlockRef) (*DexMessage, error) {
+	if a.found != nil {
+		return a.found, nil
+	}
+	if a.err != nil {
+		return nil, &block.UnavailableError{Ref: ref, Unanswered: a.failed, Cause: a.err}
+	}
+	return nil, nil
+}
+
 // run requests the block from every session and waits until each answers,
 // its session closes, or ctx ends. It returns the first verified response,
 // or, once a peer claimed the subtree, that peer's response and blocks, and
 // cancels the other requests, which tells their peers to stop serving them.
 // Should the claiming peer fail, it returns another peer's verified response.
-// It returns nil and no error only when every peer answered that it does not
-// have the block. When no peer had the block and a request failed, it returns
-// an error wrapping block.ErrUnavailable and each peer's failure, so a dropped link or a timeout is
-// never mistaken for a missing block.
-func (f peerBlockFanout) run(ctx context.Context) (*DexMessage, []*block.PutBatchEntry, error) {
+// Without a response it returns which peers answered a miss and every
+// peer's failure, so the caller can tell why each one did not serve it.
+func (f peerBlockFanout) run(ctx context.Context) fanoutAnswers {
 	// Scope the peer requests to this fanout.
+	answers := fanoutAnswers{asked: len(f.sessions)}
 	if len(f.sessions) == 0 {
-		return nil, nil, nil
+		return answers
 	}
 	reqCtx, reqCancel := context.WithCancel(ctx)
 	defer reqCancel()
@@ -829,7 +831,8 @@ func (f peerBlockFanout) run(ctx context.Context) (*DexMessage, []*block.PutBatc
 		go func() {
 			// Let this peer stream the subtree only if no other peer
 			// claimed it first.
-			linkedOK := f.linked != nil && f.linked(sess.ms.GetPeerID())
+			remote := sess.ms.GetPeerID()
+			linkedOK := f.linked != nil && f.linked(remote)
 			claimed, sub := f.subtree == nil, f.subtree
 			if sub != nil {
 				ask := *sub
@@ -845,39 +848,38 @@ func (f peerBlockFanout) run(ctx context.Context) (*DexMessage, []*block.PutBatc
 			if err != nil {
 				sess.le.WithError(err).Debug("dex block request failed")
 			}
-			results <- fanoutResult{resp: resp, blocks: blocks, err: err, claimed: claimed}
+			results <- fanoutResult{remote: remote.String(), resp: resp, blocks: blocks, err: err, claimed: claimed}
 		}()
 	}
 
 	// Return the claiming peer's response, or the first while no peer
-	// claimed the subtree, keeping every peer's failure so the caller can
-	// tell why each one did not serve it.
+	// claimed the subtree, recording the misses and every failure.
 	var errs []error
 	var fallback *DexMessage
 	for range f.sessions {
 		res := <-results
-		if res.resp != nil {
-			if res.claimed || !subtreeClaimed.Load() {
-				return res.resp, res.blocks, nil
-			}
+		switch {
+		case res.resp != nil && (res.claimed || !subtreeClaimed.Load()):
+			answers.found, answers.blocks = res.resp, res.blocks
+			return answers
+		case res.resp != nil:
 			fallback = res.resp
-			continue
-		}
-		if res.err != nil {
+		case res.err == nil:
+			answers.missed = append(answers.missed, res.remote)
+		default:
+			answers.failed = append(answers.failed, res.remote)
 			errs = append(errs, res.err)
 		}
 	}
 
-	// Report another peer's answer, a failed exchange, or a miss every peer
-	// confirmed.
-	switch {
-	case fallback != nil:
-		return fallback, nil, nil
-	case len(errs) != 0:
-		return nil, nil, fmt.Errorf("%w: no peer served block %s: %w", block.ErrUnavailable, f.ref.MarshalString(), stderrors.Join(errs...))
-	default:
-		return nil, nil, nil
+	// Report another peer's answer, or the misses and failures.
+	if fallback != nil {
+		answers.found = fallback
+		return answers
 	}
+	slices.Sort(answers.failed)
+	answers.err = stderrors.Join(errs...)
+	return answers
 }
 
 // GetControllerInfo returns information about the controller.

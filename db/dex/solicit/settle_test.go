@@ -106,7 +106,7 @@ func TestWaitSessionsReportsDeadline(t *testing.T) {
 	c := &Controller{}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	_, err := c.waitSessions(ctx, nil, true)
+	_, _, err := c.waitSessions(ctx, nil)
 
 	// The wait reports the deadline, not a cancellation.
 	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

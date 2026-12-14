@@ -366,9 +366,11 @@ func NewEngine(
 	e.direct = &world.Head{Root: e.head.root.GetRef().GetRootRef().Clone(), Seqno: e.durableSeqno, Durable: true}
 
 	// Follow the heads other writers commit for the engine's lifetime.
-	// Constructor cancellation does not end it.
+	// Constructor cancellation does not end it. Catching up to another
+	// writer's head is background work, so its reads wait for a block a
+	// member did not serve and ask again on each change of the members.
 	if authority != nil {
-		release, err := authority.WatchHead(context.WithoutCancel(ctx), e.followHead)
+		release, err := authority.WatchHead(block.WithWaitingRead(context.WithoutCancel(ctx)), e.followHead)
 		if err != nil {
 			_ = e.Close()
 			return nil, err
@@ -559,7 +561,11 @@ func (e *Engine) SetRootRef(ctx context.Context, ref *bucket.ObjectRef) error {
 func (e *Engine) followHead(head world.Head) {
 	// Read under closing: Close joins this call through the watch's release
 	// after canceling closing, so a read waiting on a missing block ends.
+	// The reads before the Engine lock wait for a block a member did not
+	// serve, as catch-up is background work; the install under the lock
+	// decodes nothing and never waits.
 	ctx := e.closing
+	waitCtx := block.WithWaitingRead(ctx)
 
 	// Skip an empty head and the published one, which ends a direct head the
 	// watch now reports.
@@ -585,7 +591,7 @@ func (e *Engine) followHead(head world.Head) {
 		switch {
 		case head.Seqno > direct.Seqno:
 		case head.Seqno == direct.Seqno:
-			current, err := e.authority.Head(ctx)
+			current, err := e.authority.Head(waitCtx)
 			if err != nil || !current.Root.EqualsRef(head.Root) {
 				return
 			}
@@ -597,7 +603,7 @@ func (e *Engine) followHead(head world.Head) {
 	// Decode the head's World root before taking the Engine lock.
 	ref := p.cloneRef()
 	ref.RootRef = head.Root.Clone()
-	rootBlock, err := e.decodeRoot(ctx, ref, store)
+	rootBlock, err := e.decodeRoot(waitCtx, ref, store)
 	if err != nil {
 		if ctx.Err() == nil {
 			e.le.WithError(err).Warn("unable to read the World head the authority reported")
@@ -1170,9 +1176,9 @@ func (e *Engine) discardSnapshot(tx *EngineTx) {
 }
 
 // ForkBlockTransaction forks the transaction at the current state. The caller
-// of a write fork serializes writers, so the fork's reads report
-// block.ErrUnavailable for a block no connected peer holds instead of waiting
-// for a peer to connect.
+// of a write fork serializes writers, so the fork never reads under
+// block.WithWaitingRead: a block a member did not serve fails the write at once
+// with a *block.UnavailableError naming it.
 func (e *Engine) ForkBlockTransaction(ctx context.Context, write bool) (*Tx, error) {
 	// Trace the fork.
 	ctx, task := trace.NewTask(ctx, "hydra/world-block/engine/fork-block-transaction")
@@ -1202,8 +1208,7 @@ func (e *Engine) ForkBlockTransaction(ctx context.Context, write bool) (*Tx, err
 		}
 		releaseStage = rel
 		buffered = block.NewBufferedStoreWithSettings(ctx, staged, &block.BufferedStoreSettings{
-			RecordWrites:    true,
-			WithoutPeerWait: true,
+			RecordWrites: true,
 		})
 		store = buffered
 	}

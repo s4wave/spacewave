@@ -338,7 +338,7 @@ func (e *Engine) runChangeWatch(w *engineChangeWatch) {
 				keys = []string{}
 			}
 		}
-		compareCtx, _ := block.WithoutPeerWait(block.WithReadClass(w.ctx, block.ReadUrgent))
+		compareCtx := block.WithReadClass(w.ctx, block.ReadUrgent)
 		if changes.Unknown {
 			keys, _ = e.compareWatchedObjectKeys(compareCtx, w, w.base, next)
 		}

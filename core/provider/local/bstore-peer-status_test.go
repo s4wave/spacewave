@@ -179,13 +179,9 @@ func TestPeerSourceStartingIsUnavailable(t *testing.T) {
 	}
 	chain.requireUnavailable(ctx, t, ref)
 
-	// A read under block.WithoutPeerWait records the block it skipped.
-	waitCtx, skipped := block.WithoutPeerWait(ctx)
-	if _, _, err := chain.reads.GetBlock(waitCtx, ref); !errors.Is(err, block.ErrUnavailable) {
-		t.Fatalf("GetBlock without peer wait = %v, want unavailable", err)
-	}
-	if skipped.GetRef().MarshalString() != ref.MarshalString() {
-		t.Fatalf("skipped ref = %v, want %v", skipped.GetRef(), ref)
+	// The unavailable read names the block it stopped at.
+	if _, _, err := chain.reads.GetBlock(ctx, ref); !block.UnavailableRef(err).EqualsRef(ref) {
+		t.Fatalf("GetBlock while starting = %v, want unavailable %v", err, ref)
 	}
 }
 
@@ -262,8 +258,8 @@ func TestPeerSourceRunning(t *testing.T) {
 	other.requireNotFound(ctx, t, absent)
 }
 
-// TestPeerSourceRestartWakesOnNotNeeded checks that a read waiting for the
-// next generation, after the bucket had peers, wakes when auto-start records
+// TestPeerSourceRestartWakesOnNotNeeded checks that a block.WithWaitingRead
+// read waiting for the next generation, after the bucket had peers, wakes when auto-start records
 // P2P sync not needed and reports the block missing, with no timer.
 func TestPeerSourceRestartWakesOnNotNeeded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -275,14 +271,14 @@ func TestPeerSourceRestartWakesOnNotNeeded(t *testing.T) {
 		chain.requireNotFound(ctx, t, ref)
 		chain.clearGeneration()
 
-		// A read during the restart waits for the next generation.
+		// A waiting read during the restart waits for the next generation.
 		type answer struct {
 			found bool
 			err   error
 		}
 		read := make(chan answer, 1)
 		go func() {
-			_, found, err := chain.reads.GetBlock(ctx, ref)
+			_, found, err := chain.reads.GetBlock(block.WithWaitingRead(ctx), ref)
 			read <- answer{found, err}
 		}()
 		synctest.Wait()

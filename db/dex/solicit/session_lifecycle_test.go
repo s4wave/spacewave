@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,7 +268,7 @@ func TestPeerBlockFanoutCancelsLosersAfterFirstSuccess(t *testing.T) {
 	}()
 
 	// Verify the first successful fanout response cancels the slow request.
-	found, _, err := peerBlockFanout{sessions: []*peerSession{slow, fast}, ref: ref}.run(ctx)
+	found, err := peerBlockFanout{sessions: []*peerSession{slow, fast}, ref: ref}.run(ctx).result(ref)
 	if err != nil || found == nil {
 		t.Fatalf("fanout did not return first successful response: %v", err)
 	}
@@ -324,7 +325,7 @@ func TestPeerBlockFanoutDeadlineClearsPendingRequests(t *testing.T) {
 
 	// Verify the caller deadline ends fanout with an error rather than a miss
 	// that keeps each peer's cause, and clears its pending request.
-	found, _, err := peerBlockFanout{sessions: []*peerSession{slow, failing}, ref: ref}.run(ctx)
+	found, err := peerBlockFanout{sessions: []*peerSession{slow, failing}, ref: ref}.run(ctx).result(ref)
 	if found != nil {
 		t.Fatalf("fanout returned data after caller deadline: %q", found.GetData())
 	}
@@ -493,9 +494,9 @@ func TestLookupResolverReturnsPeerDataWithoutWritingStorage(t *testing.T) {
 }
 
 // TestStoreReadWaitsForPeerSession proves a read on a settled solicitation
-// with no peer waits for a peer session instead of reporting a miss nobody was
-// asked about, while an existence check and a read that may not wait for a
-// peer answer at once.
+// with no peer reports the block unavailable at once instead of a miss nobody
+// was asked about, an existence check reports a miss at once, and only a
+// waiting read waits for a peer session and wakes when the peer connects.
 func TestStoreReadWaitsForPeerSession(t *testing.T) {
 	// Keep the peer session within the test lifetime.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -514,16 +515,12 @@ func TestStoreReadWaitsForPeerSession(t *testing.T) {
 		t.Fatal("existence check found a block with no peer connected")
 	}
 
-	// Read without waiting for a peer.
-	noWaitCtx, peerWait := block.WithoutPeerWait(ctx)
-	if _, found, err := store.GetBlock(noWaitCtx, ref); found || !errors.Is(err, block.ErrUnavailable) {
-		t.Fatalf("read without a peer wait = found %v, %v; want %v", found, err, block.ErrUnavailable)
-	}
-	if !peerWait.GetRef().EqualsRef(ref) {
-		t.Fatalf("read without a peer wait recorded %v; want %s", peerWait.GetRef(), ref.MarshalString())
+	// Read in the foreground, which reports the block unavailable at once.
+	if _, found, err := store.GetBlock(ctx, ref); found || !errors.Is(err, ErrNoPeerSession) || !block.UnavailableRef(err).EqualsRef(ref) {
+		t.Fatalf("foreground read with no peer = found %v, %v; want unavailable %s", found, err, ref.MarshalString())
 	}
 
-	// Start a read, which must wait while no peer is connected.
+	// Start a waiting read, which must wait while no peer is connected.
 	type readResult struct {
 		data  []byte
 		found bool
@@ -531,7 +528,7 @@ func TestStoreReadWaitsForPeerSession(t *testing.T) {
 	}
 	reads := make(chan readResult, 1)
 	go func() {
-		data, found, err := store.GetBlock(ctx, ref)
+		data, found, err := store.GetBlock(block.WithWaitingRead(ctx), ref)
 		reads <- readResult{data: data, found: found, err: err}
 	}()
 	assertNoTestDexValue(t, reads, "read before a peer connected")
@@ -927,8 +924,11 @@ func assertNoTestDexValue[T any](t *testing.T, ch <-chan T, name string) {
 	}
 }
 
-func TestControllerForwardToPeersRetriesReplacedSession(t *testing.T) {
-	// Keep the peer sessions within the test lifetime.
+// TestControllerForwardToPeersReportsClosedSession proves a forwarded request
+// whose session closes under it reports that peer unanswered at once instead
+// of waiting for the peer's replacement session.
+func TestControllerForwardToPeersReportsClosedSession(t *testing.T) {
+	// Keep the peer session within the test lifetime.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
@@ -943,43 +943,30 @@ func TestControllerForwardToPeersRetriesReplacedSession(t *testing.T) {
 		broadcast()
 	})
 
-	// Close the old session once its request arrives, then bring up the
-	// replacement session that serves the block.
-	next, nextRemote, nextCleanup := newTestPeerSessionPair(c, peer.ID("peer"))
-	defer nextCleanup()
-	replaced := make(chan error, 1)
+	// Close the session once its request arrives.
+	closed := make(chan error, 1)
 	go func() {
+		// Wait for the forwarded request on the peer's end.
 		var req DexMessage
-		if err := oldRemote.RecvMsg(&req); err != nil {
-			replaced <- err
-			return
-		}
+		err := oldRemote.RecvMsg(&req)
+
+		// End the session under the pending request.
 		old.close()
 		c.removeSession("peer", old)
-		next.start(ctx)
-		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-			c.sessions["peer"] = append(c.sessions["peer"], next)
-			broadcast()
-		})
-		if err := nextRemote.RecvMsg(&req); err != nil {
-			replaced <- err
-			return
-		}
-		replaced <- nextRemote.SendMsg(&DexMessage{
-			RequestId:  req.GetRequestId(),
-			IsResponse: true,
-			Found:      true,
-			Data:       []byte("replaced-data"),
-		})
+		closed <- err
 	}()
 
-	// Require the request to follow the peer to its replacement session.
+	// Require the request to report the peer unanswered.
 	found, err := c.forwardToPeers(ctx, ref, 0, nil)
-	if err != nil || found == nil || string(found.GetData()) != "replaced-data" {
-		t.Fatalf("forwardToPeers after session replacement = %v, %v", found, err)
+	var unavailable *block.UnavailableError
+	if found != nil || !errors.As(err, &unavailable) || !errors.Is(err, ErrNoPeerSession) {
+		t.Fatalf("forwardToPeers after session close = %v, %v; want unavailable", found, err)
 	}
-	if err := recvTestDexValue(t, replaced, "replacement responder result"); err != nil {
-		t.Fatalf("replacement responder: %v", err)
+	if !unavailable.Ref.EqualsRef(ref) || !slices.Equal(unavailable.Unanswered, []string{peer.ID("peer").String()}) {
+		t.Fatalf("unavailable = %s %v; want the closed peer", unavailable.Ref.MarshalString(), unavailable.Unanswered)
+	}
+	if err := recvTestDexValue(t, closed, "closed request"); err != nil {
+		t.Fatalf("closed request: %v", err)
 	}
 }
 
@@ -997,7 +984,7 @@ func TestControllerWaitSessionsSkipsClosedSession(t *testing.T) {
 	})
 
 	// Require the open session to be the one asked.
-	sessions, err := c.waitSessions(t.Context(), nil, false)
+	sessions, _, err := c.waitSessions(t.Context(), nil)
 	if err != nil || len(sessions) != 1 || sessions[0] != open {
 		t.Fatalf("waitSessions = %v, %v", sessions, err)
 	}

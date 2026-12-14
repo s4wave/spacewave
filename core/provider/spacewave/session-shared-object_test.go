@@ -30,9 +30,9 @@ type sessionLookupTestLower struct {
 	writable bool
 	// refsKnown serves blocks as leaves from GetStoredBlock, as DEX does.
 	refsKnown bool
-	// noPeer reads as the DEX store does with no peer session: a read that
-	// may wait for a peer waits until ctx ends, and a read under
-	// block.WithoutPeerWait records the block and reports ErrUnavailable.
+	// noPeer reads as the DEX store does with no peer session: a foreground
+	// read reports the block unavailable at once, and a block.WithWaitingRead
+	// read waits until ctx ends.
 	noPeer bool
 	// getErr fails every read after recording it, as a broken source does.
 	getErr    error
@@ -112,11 +112,10 @@ func (s *sessionLookupTestLower) GetBlock(ctx context.Context, ref *block.BlockR
 		return nil, false, s.getErr
 	}
 
-	// Wait for a peer that never connects, unless the read may not wait.
+	// Wait for a peer that never connects only under a waiting read.
 	if s.noPeer {
-		if wait := block.GetPeerWait(ctx); wait != nil {
-			wait.Skip(ref)
-			return nil, false, block.ErrUnavailable
+		if !block.IsWaitingRead(ctx) {
+			return nil, false, &block.UnavailableError{Ref: ref, Cause: errors.New("no peer session")}
 		}
 		<-ctx.Done()
 		return nil, false, ctx.Err()
@@ -389,13 +388,18 @@ func TestSessionReadWithoutPeerAsksCloud(t *testing.T) {
 		t.Fatalf("no-peer read calls = dex %d/cloud %d, want 1/1", direct.getCalls.Load(), cloud.getCalls.Load())
 	}
 
-	// A block Cloud lacks is unavailable, and recorded for a non-waiting read.
-	waitCtx, wait := block.WithoutPeerWait(ctx)
-	if _, found, err := store.GetBlock(waitCtx, refAbsent); found || !errors.Is(err, block.ErrUnavailable) {
-		t.Fatalf("no-peer read of an absent block = %v/%v, want %v", found, err, block.ErrUnavailable)
+	// A block Cloud lacks is unavailable at once, naming the block.
+	_, found, err = store.GetBlock(ctx, refAbsent)
+	if found || !errors.Is(err, block.ErrUnavailable) || !block.UnavailableRef(err).EqualsRef(refAbsent) {
+		t.Fatalf("no-peer read of an absent block = %v/%v, want unavailable %v", found, err, refAbsent)
 	}
-	if !wait.GetRef().EqualsRef(refAbsent) {
-		t.Fatalf("skipped block = %v, want %v", wait.GetRef(), refAbsent)
+
+	// A waiting read of a block Cloud lacks waits for a peer until it ends.
+	waitCtx, waitCancel := context.WithTimeout(block.WithWaitingRead(ctx), 50*time.Millisecond)
+	_, found, err = store.GetBlock(waitCtx, refAbsent)
+	waitCancel()
+	if found || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting no-peer read of an absent block = %v/%v, want the read's deadline", found, err)
 	}
 	if ctx.Err() != nil {
 		t.Fatal("no-peer reads waited for the test deadline")

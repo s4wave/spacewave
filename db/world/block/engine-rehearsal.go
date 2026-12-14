@@ -61,8 +61,7 @@ func (e *Engine) NewRehearsalTransaction(ctx context.Context) (world.Tx, error) 
 		return nil, err
 	}
 	buffered := block.NewBufferedStoreWithSettings(ctx, staged, &block.BufferedStoreSettings{
-		RecordWrites:    true,
-		WithoutPeerWait: true,
+		RecordWrites: true,
 	})
 
 	// Hold the published head, the private base and the stage until Discard.

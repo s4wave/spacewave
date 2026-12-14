@@ -30,13 +30,13 @@ func linkedAnswers(ctx context.Context) func(peer.ID) bool {
 }
 
 // Store is a read-only block store view owned by a solicitation Controller.
-// Reads wait for the solicitation to settle and for at least one peer session,
-// then fan out to the controller's peer sessions. A read under a context from
-// block.WithoutPeerWait does not wait for a peer to connect: with no peer
-// connected it records the block and reports block.ErrUnavailable, unless a
-// peer's session ended within sessionReplaceWait, when it waits that long for
-// the session to be restored. Existence checks do not wait for a
-// peer: with none connected they report the block missing.
+// Reads wait for the solicitation to settle, then fan out to the controller's
+// peer sessions, and never wait for a peer to connect. A read reports a block
+// missing only when each holder answered that it lacks it (SetHolders), and
+// otherwise a *block.UnavailableError naming the block and the holders that
+// did not answer. A read under block.WithWaitingRead waits for the sessions
+// or the holders to change instead and asks again. Existence checks report
+// what the connected peers answered: with none connected the block is missing.
 type Store struct {
 	controller *Controller
 }
