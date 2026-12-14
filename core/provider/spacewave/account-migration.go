@@ -147,11 +147,7 @@ func (a *ProviderAccount) CommitAccountTransition(ctx context.Context, transitio
 	}
 
 	// Publish the local destination's signed receipt from the source account.
-	signer, signature, err := signAccountTransition(transition, destination)
-	if err != nil {
-		return err
-	}
-	body, err := (&api.AccountDepartureRequest{Transition: transition, DestinationPeerId: signer, DestinationSignature: signature}).MarshalVT()
+	body, err := departureRequest(transition, destination)
 	if err != nil {
 		return err
 	}
@@ -160,6 +156,27 @@ func (a *ProviderAccount) CommitAccountTransition(ctx context.Context, transitio
 	}
 	a.BumpLocalEpoch()
 	return nil
+}
+
+// departureRequest encodes the destination's signed receipt of transition. A
+// post-quantum destination sends its bundle, since its peer ID is the
+// bundle's hash and embeds no key.
+func departureRequest(transition *provider.AccountTransition, destination crypto.PrivKey) ([]byte, error) {
+	// Sign the transition and attach the destination's bundle when it has one.
+	signer, signature, err := signAccountTransition(transition, destination)
+	if err != nil {
+		return nil, err
+	}
+	var bundle *peer.PeerKeyBundle
+	if bpk, ok := destination.(peer.BundlePrivKey); ok {
+		bundle = bpk.GetKeyBundle()
+	}
+	return (&api.AccountDepartureRequest{
+		Transition:           transition,
+		DestinationPeerId:    signer,
+		DestinationSignature: signature,
+		DestinationKeyBundle: bundle,
+	}).MarshalVT()
 }
 
 // signAccountTransition signs the transition under the migration domain.
