@@ -2,7 +2,10 @@ package refwalk
 
 import (
 	"reflect"
+	"strconv"
+	"strings"
 
+	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -62,46 +65,114 @@ func encodedSize(blk block.Block) (int, error) {
 const unknownFieldsName = "unknownFields"
 
 // hasUnknownFields reports whether any message reachable from v keeps unknown
-// fields. Decoded messages form a tree, so the walk needs no visited set. It
-// reads unexported fields only through Len, which reflect allows.
+// fields.
 func hasUnknownFields(v reflect.Value) bool {
+	return !walkUnknownFields(v, nil, func([]protowire.Number, []byte) bool { return false })
+}
+
+// WalkUnknownFields calls visit with each message reachable from msg that
+// keeps fields its type does not declare: the field numbers from msg down to
+// that message, empty for msg itself, and the encoded fields it kept. It
+// visits fields in declaration order and map values in no fixed order. visit
+// must copy the path to keep it. The walk stops when visit returns false, and
+// WalkUnknownFields then returns false.
+func WalkUnknownFields(msg any, visit func(path []protowire.Number, fields []byte) bool) bool {
+	return walkUnknownFields(reflect.ValueOf(msg), &[]protowire.Number{}, visit)
+}
+
+// walkUnknownFields visits the messages reachable from v that keep unknown
+// fields, as WalkUnknownFields does. path, when not nil, holds the field
+// numbers down to v; a nil path skips reading the struct tags. Decoded
+// messages form a tree, so the walk needs no visited set. It reads the
+// unexported unknown fields only through Len and Bytes, which reflect allows.
+func walkUnknownFields(v reflect.Value, path *[]protowire.Number, visit func([]protowire.Number, []byte) bool) bool {
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Interface:
-		return !v.IsNil() && hasUnknownFields(v.Elem())
+		return v.IsNil() || walkUnknownFields(v.Elem(), path, visit)
 	case reflect.Struct:
+		// Visit the message's own unknown fields, then descend into each
+		// field under its protobuf field number.
 		t := v.Type()
 		for i := range t.NumField() {
-			f := v.Field(i)
-			if t.Field(i).Name == unknownFieldsName && f.Kind() == reflect.Slice {
-				if f.Len() != 0 {
-					return true
+			f, sf := v.Field(i), t.Field(i)
+			if sf.Name == unknownFieldsName && f.Kind() == reflect.Slice {
+				if f.Len() != 0 && !visitUnknownFields(path, f.Bytes(), visit) {
+					return false
 				}
 				continue
 			}
-			if hasUnknownFields(f) {
-				return true
+			if !walkFieldUnknownFields(f, sf, path, visit) {
+				return false
 			}
 		}
 	case reflect.Slice, reflect.Array:
 		if !holdsMessages(v.Type().Elem()) {
-			return false
+			return true
 		}
 		for i := range v.Len() {
-			if hasUnknownFields(v.Index(i)) {
-				return true
+			if !walkUnknownFields(v.Index(i), path, visit) {
+				return false
 			}
 		}
 	case reflect.Map:
 		if !holdsMessages(v.Type().Elem()) {
-			return false
+			return true
 		}
 		for it := v.MapRange(); it.Next(); {
-			if hasUnknownFields(it.Value()) {
-				return true
+			if !walkUnknownFields(it.Value(), path, visit) {
+				return false
 			}
 		}
 	}
-	return false
+	return true
+}
+
+// visitUnknownFields calls visit with the unknown fields of the message at
+// path, or a nil path when the walk tracks none.
+func visitUnknownFields(path *[]protowire.Number, fields []byte, visit func([]protowire.Number, []byte) bool) bool {
+	if path == nil {
+		return visit(nil, fields)
+	}
+	return visit(*path, fields)
+}
+
+// walkFieldUnknownFields walks the struct field f, declared as sf, with its
+// protobuf field number appended to path while the walk is below it. A field
+// without a number, such as a oneof interface, adds nothing: its wrapper
+// struct's field carries the number.
+func walkFieldUnknownFields(f reflect.Value, sf reflect.StructField, path *[]protowire.Number, visit func([]protowire.Number, []byte) bool) bool {
+	// Walk without a path when the walk tracks none or the field has no
+	// number.
+	if path == nil {
+		return walkUnknownFields(f, nil, visit)
+	}
+	num, ok := protobufFieldNumber(sf)
+	if !ok {
+		return walkUnknownFields(f, path, visit)
+	}
+
+	// Walk below the field's number and restore the path after.
+	*path = append(*path, num)
+	cont := walkUnknownFields(f, path, visit)
+	*path = (*path)[:len(*path)-1]
+	return cont
+}
+
+// protobufFieldNumber returns the field number in sf's protobuf struct tag,
+// such as 2 in "bytes,2,opt,name=tx", or false when sf has none.
+func protobufFieldNumber(sf reflect.StructField) (protowire.Number, bool) {
+	// Read the tag, whose second element is the number.
+	tag, ok := sf.Tag.Lookup("protobuf")
+	if !ok {
+		return 0, false
+	}
+	_, rest, _ := strings.Cut(tag, ",")
+	numStr, _, _ := strings.Cut(rest, ",")
+	num, err := strconv.ParseUint(numStr, 10, 32)
+	if err != nil || num == 0 {
+		return 0, false
+	}
+	return protowire.Number(num), true //nolint:gosec // a parsed field number.
 }
 
 // holdsMessages reports whether values of type t can contain a message, so

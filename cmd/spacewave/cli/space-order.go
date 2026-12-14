@@ -135,6 +135,9 @@ func printOrderOperation(w io.Writer, op *space_world.OrderOperation) {
 			fields[i] = strconv.FormatUint(uint64(f), 10)
 		}
 		read = "unreadable fields=" + strings.Join(fields, ",")
+		if nested := r.Unreadable.GetNested(); len(nested) != 0 {
+			read += " nested=" + strings.Join(nested, ",")
+		}
 	case *space_world.OrderOperation_Empty:
 		read = "empty"
 	case *space_world.OrderOperation_Invalid:

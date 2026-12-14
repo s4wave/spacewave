@@ -2152,7 +2152,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world": {
-          "hash": "eed65b2e514ea56151e814eba0900024ca3660687721d724b3e3944e2c43b1a0",
+          "hash": "4e462b1d45399cd06222fae52a91b44752848fe486275cccd0e85bc803bfa447",
           "generatedFiles": [
             "core/space/world/world.pb.go",
             "core/space/world/world.pb.ts",

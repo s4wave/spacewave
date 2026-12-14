@@ -436,11 +436,16 @@ message OrderOperationBody {
   WorldOpKind kind = 1;
 }
 
-// OrderOperationUnreadable is an operation whose WorldOp decodes with no body
-// this build declares and with fields it skipped, as a newer build writes.
+// OrderOperationUnreadable is an operation whose WorldOp decodes with fields
+// this build skipped, at its top or nested in a body it reads, as a newer
+// build writes. Replay waits at it for a build that reads it.
 message OrderOperationUnreadable {
   // Fields are the numbers of the top-level fields this build skipped.
   repeated uint32 fields = 1;
+  // Nested are the paths of the fields this build skipped inside a message
+  // it reads, as dotted field numbers from the WorldOp, such as "1.1002" for
+  // field 1002 of InitWorld, sorted.
+  repeated string nested = 2;
 }
 
 // OrderOperationEmpty is an operation whose WorldOp has no fields.

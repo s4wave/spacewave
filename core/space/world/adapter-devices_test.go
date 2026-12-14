@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/aperturerobotics/util/ccontainer"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -811,7 +812,9 @@ func TestWriteWaitsThroughOpening(t *testing.T) {
 
 // TestInspectOrderReportsUndecodableOps has another device order a body this
 // build does not declare, data that does not decode, a known body beside an
-// unknown WorldOp field, the removed body field 3 and a transaction, and
+// unknown WorldOp field, the removed body field 3, a transaction, and a
+// transaction and an InitWorldOp each with an unknown field nested in its
+// body, and
 // checks that InspectOrder reports each operation with what this build reads
 // of it and the outcome the saved cursor records there, counts the order, and
 // writes nothing.
@@ -837,7 +840,12 @@ func TestInspectOrderReportsUndecodableOps(t *testing.T) {
 	remote.write(t, so, removedOp(), false, false)
 	remote.write(t, so, createOp(t, "after-object"), false, false)
 
-	// Wait for the state to order the five operations, then save a cursor
+	// It then orders a create and an init, each with a newer field nested
+	// in its body.
+	remote.write(t, so, nestedFieldOp(t, "nested-object"), false, false)
+	remote.write(t, so, nestedInitOp(), false, false)
+
+	// Wait for the state to order the seven operations, then save a cursor
 	// that refused the newer body as an unknown operation type.
 	ctr, rel, err := so.AccessSharedObjectState(ctx, nil)
 	if err != nil {
@@ -851,7 +859,7 @@ func TestInspectOrderReportsUndecodableOps(t *testing.T) {
 		}
 		var err error
 		ev, err = sobject.ReadOrder(ctx, snap)
-		return err == nil && ev.Set.CountAbove(remote.id.String(), 0) == 5, err
+		return err == nil && ev.Set.CountAbove(remote.id.String(), 0) == 7, err
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -892,11 +900,21 @@ func TestInspectOrderReportsUndecodableOps(t *testing.T) {
 
 	// Each undecodable operation is the other device's, and only the newer
 	// body carries the saved refusal. The known body beside a newer field
-	// is unreadable as replay reads it, reporting only the unknown field.
-	if len(unreadable) != 2 ||
+	// is unreadable as replay reads it, reporting only the unknown field, and
+	// so are the bodies with a nested unknown field, reporting its path.
+	if len(unreadable) != 4 ||
 		!slices.Equal(unreadable[0].GetUnreadable().GetFields(), []uint32{1000}) ||
-		!slices.Equal(unreadable[1].GetUnreadable().GetFields(), []uint32{1001}) {
+		!slices.Equal(unreadable[1].GetUnreadable().GetFields(), []uint32{1001}) ||
+		len(unreadable[0].GetUnreadable().GetNested()) != 0 ||
+		len(unreadable[1].GetUnreadable().GetNested()) != 0 {
 		t.Fatalf("unreadable operations = %v, want field 1000, then field 1001 beside a known body", unreadable)
+	}
+	for i, want := range []string{"2.1.4.1005", "1.1002"} {
+		op := unreadable[2+i]
+		if len(op.GetUnreadable().GetFields()) != 0 || !slices.Equal(op.GetUnreadable().GetNested(), []string{want}) ||
+			op.GetNonce() != uint64(6+i) || !op.Undecodable() || op.SavedUnknownType() {
+			t.Fatalf("nested-field operation = %v, want the other device's operation %d with nested field %s", op, 6+i, want)
+		}
 	}
 	if op := unreadable[0]; op.GetPeerId() != remote.id.String() || !op.SavedUnknownType() || !op.Undecodable() {
 		t.Fatalf("unreadable operation = %v, want the other device's, saved as an unknown operation type", op)
@@ -921,8 +939,8 @@ func TestInspectOrderReportsUndecodableOps(t *testing.T) {
 	if int(summary.GetOperations()) != len(ev.Order) || seen != len(ev.Order) {
 		t.Fatalf("summary counts %d operations and the walk %d, want %d", summary.GetOperations(), seen, len(ev.Order))
 	}
-	if summary.GetUnreadable() != 2 || summary.GetInvalid() != 1 || summary.GetRefused() == 0 || applyTx == 0 {
-		t.Fatalf("summary = %v, want two unreadable, one invalid, the removed refusal and the create", summary)
+	if summary.GetUnreadable() != 4 || summary.GetInvalid() != 1 || summary.GetRefused() == 0 || applyTx == 0 {
+		t.Fatalf("summary = %v, want four unreadable, one invalid, the removed refusal and the create", summary)
 	}
 	if summary.GetCursor().GetUnknownOperationType() != 1 {
 		t.Fatalf("saved cursor summary = %v, want one unknown operation type", summary.GetCursor())
@@ -952,6 +970,44 @@ func unreadableOp() []byte {
 func hiddenFieldOp(t *testing.T, key string) []byte {
 	field := "a field only a newer build reads"
 	return append(createOp(t, key), append([]byte{0xca, 0x3e, byte(len(field))}, field...)...)
+}
+
+// newerField encodes field num, which a newer build reads. num must stay
+// unassigned in the message that holds it.
+func newerField(num protowire.Number) []byte {
+	return protowire.AppendString(protowire.AppendTag(nil, num, protowire.BytesType), "a field only a newer build reads")
+}
+
+// nestedFieldOp encodes a World operation a newer build wrote: a transaction
+// that creates key, whose TxCreateObject holds field 1005. Field 1005 must
+// stay unassigned in TxCreateObject.
+func nestedFieldOp(t *testing.T, key string) []byte {
+	// Decode the create with the newer field, as this build keeps it.
+	t.Helper()
+	create := &world_block_tx.TxCreateObject{ObjectKey: key}
+	data, err := create.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := create.UnmarshalVT(append(data, newerField(1005)...)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Encode the transaction around it.
+	op, err := (&space_world.WorldOp{Body: &space_world.WorldOp_ApplyTxOp{ApplyTxOp: &space_world.ApplyTxOp{
+		Tx: &world_block_tx.Tx{TxType: world_block_tx.TxType_TxType_CREATE_OBJECT, TxCreateObject: create},
+	}}}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return op
+}
+
+// nestedInitOp encodes a World operation a newer build wrote: an InitWorldOp
+// whose only field is field 1002, such as a new World setting. Field 1002
+// must stay unassigned in InitWorldOp.
+func nestedInitOp() []byte {
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), newerField(1002))
 }
 
 // removedOp encodes a World operation with the removed body field 3, which
@@ -1094,6 +1150,26 @@ func TestReplayWaitsAtUnreadableOp(t *testing.T) {
 	remote.write(t, so, removedOp(), false, false)
 	remote.write(t, so, createOp(t, "final-object"), false, false)
 	waitObjects(ctx, t, eng, "final-object")
+
+	// A third device orders an InitWorldOp with a field nested in its body,
+	// which replay must not refuse as a second init, then a create: replay
+	// waits at the init, and ImportRoots cannot pass it.
+	third := addDevice(t, so)
+	third.write(t, so, nestedInitOp(), false, false)
+	third.write(t, so, createOp(t, "past-init-object"), false, false)
+	nestedInit := waitUpgrade(ctx, t, so, health, third)
+	if err := world.AccessEngine(ctx, eng, func(ctx context.Context, eng world.Engine) error {
+		return lacksObject(ctx, eng, "past-init-object")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := importRoots(); !errors.Is(err, space_world.ErrUnreadableOp) {
+		t.Fatalf("import roots at a nested init field = %v, want ErrUnreadableOp", err)
+	}
+
+	// The owner's skip of it applies the create after it.
+	skip(nestedInit)
+	waitObjects(ctx, t, eng, "final-object", "past-init-object")
 }
 
 // orderPosition returns the position of the operation at index i of the

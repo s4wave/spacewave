@@ -3,12 +3,15 @@ package space_world
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	"github.com/s4wave/spacewave/db/world/refwalk"
 	s4wave_worldop_registry "github.com/s4wave/spacewave/sdk/worldop/registry"
 	"github.com/sirupsen/logrus"
 )
@@ -134,37 +137,97 @@ const removedOpField protowire.Number = 3
 // reasonRemovedOp is the refusal of an operation with a removed body.
 const reasonRemovedOp = "removed operation"
 
+// unreadableOpError is ErrUnreadableOp with the fields this build does not
+// declare that make the operation unreadable.
+type unreadableOpError struct {
+	// fields are the numbers of the top-level WorldOp fields.
+	fields []uint32
+	// nested are the paths of the fields inside a message this build reads,
+	// as dotted field numbers from the WorldOp, such as "1.1002" for field
+	// 1002 of InitWorld, sorted.
+	nested []string
+}
+
+// Error returns the error message.
+func (e *unreadableOpError) Error() string {
+	// List the top-level field numbers, then the nested paths.
+	var parts []string
+	for _, f := range e.fields {
+		parts = append(parts, strconv.FormatUint(uint64(f), 10))
+	}
+	parts = append(parts, e.nested...)
+	return ErrUnreadableOp.Error() + ": unknown fields " + strings.Join(parts, ",")
+}
+
+// Is reports whether target is ErrUnreadableOp.
+func (e *unreadableOpError) Is(target error) bool {
+	return target == ErrUnreadableOp
+}
+
 // readUnknownFields decides a WorldOp by the fields this build does not
 // declare, before its body: the reason every replica refuses it with, an
-// error, or neither when it has no such field.
+// error, or neither when it has no such field. It is the one decision replay,
+// the payload hold and InspectOrder read an operation's unknown fields with.
 //
 // A removed body is refused: every build since its removal decodes it alike,
-// and no later build may read the field again. Any other unknown field,
-// beside a body or without one, fails with ErrUnreadableOp: a newer build may
-// read it as a body that changes the World, or as a field that changes how
-// the body applies, so replicas would diverge if this build applied the body
-// without it. Unknown fields nested inside a known body stay silent here
-// because the body's own message holds them.
+// and no later build may read the field again. Any other unknown field, at the
+// top of the WorldOp or nested in any message it holds, fails with an
+// unreadableOpError, which is ErrUnreadableOp: a newer build may read it as a
+// body that changes the World, or as a field that changes how the body
+// applies, such as a new InitWorldOp or transaction field, so replicas would
+// diverge if this build applied the body without it. The walk visits the
+// decoded tree once, which costs as much as the decode did.
 func readUnknownFields(wop *WorldOp) (string, error) {
-	fields := wop.unknownFields
-	if len(fields) == 0 {
+	// Refuse a removed body, whatever else the WorldOp holds.
+	if hasFieldNumber(wop.unknownFields, removedOpField) {
+		return reasonRemovedOp, nil
+	}
+
+	// Collect every unknown field of the decoded tree.
+	var unknown bool
+	unread := &unreadableOpError{}
+	refwalk.WalkUnknownFields(wop, func(path []protowire.Number, fields []byte) bool {
+		unknown = true
+		if len(path) == 0 {
+			unread.fields = fieldNumbers(fields)
+		} else {
+			unread.nested = append(unread.nested, nestedFieldPaths(path, fields)...)
+		}
+		return true
+	})
+	if !unknown {
 		return "", nil
 	}
-	for len(fields) != 0 {
-		num, typ, n := protowire.ConsumeTag(fields)
-		if n < 0 {
-			break
-		}
-		if num == removedOpField {
-			return reasonRemovedOp, nil
-		}
-		m := protowire.ConsumeFieldValue(num, typ, fields[n:])
-		if m < 0 {
-			break
-		}
-		fields = fields[n+m:]
+
+	// Order the nested paths, which a map in the tree visits in no fixed
+	// order.
+	slices.Sort(unread.nested)
+	unread.nested = slices.Compact(unread.nested)
+	return "", unread
+}
+
+// nestedFieldPaths returns the dotted paths of the encoded fields in data,
+// kept by the message at path below the WorldOp, such as "1.1002".
+func nestedFieldPaths(path []protowire.Number, data []byte) []string {
+	// Write the message's path once.
+	var prefix strings.Builder
+	for _, num := range path {
+		prefix.WriteString(strconv.FormatInt(int64(num), 10))
+		prefix.WriteByte('.')
 	}
-	return "", ErrUnreadableOp
+
+	// Append each field number to it.
+	var out []string
+	for _, num := range fieldNumbers(data) {
+		out = append(out, prefix.String()+strconv.FormatUint(uint64(num), 10))
+	}
+	return out
+}
+
+// hasFieldNumber reports whether the encoded fields in data hold field num,
+// stopping at the first malformed one.
+func hasFieldNumber(data []byte, num protowire.Number) bool {
+	return slices.Contains(fieldNumbers(data), uint32(num)) //nolint:gosec // a field number fits in 29 bits.
 }
 
 // isReplayGap reports whether err stops replay at its operation instead of

@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/aperturerobotics/protobuf-go-lite/encoding/protowire"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/sobject"
 )
 
@@ -122,7 +123,12 @@ func readOrderOperation(op *sobject.OrderedOperation) *OrderOperation {
 		return &OrderOperation{Read: &OrderOperation_Invalid{Invalid: &OrderOperationInvalid{Error: err.Error()}}}
 	}
 	if reason, err := readUnknownFields(wop); err != nil {
-		return &OrderOperation{Read: &OrderOperation_Unreadable{Unreadable: &OrderOperationUnreadable{Fields: fieldNumbers(wop.unknownFields)}}}
+		unread := &OrderOperationUnreadable{}
+		var fields *unreadableOpError
+		if errors.As(err, &fields) {
+			unread.Fields, unread.Nested = fields.fields, fields.nested
+		}
+		return &OrderOperation{Read: &OrderOperation_Unreadable{Unreadable: unread}}
 	} else if reason != "" {
 		return &OrderOperation{Read: &OrderOperation_Refused{Refused: &OrderOperationRefused{Reason: reason}}}
 	}

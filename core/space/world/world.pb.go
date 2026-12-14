@@ -1445,12 +1445,17 @@ func (x *OrderOperationBody) GetKind() WorldOpKind {
 	return WorldOpKind_WORLD_OP_KIND_UNKNOWN
 }
 
-// OrderOperationUnreadable is an operation whose WorldOp decodes with no body
-// this build declares and with fields it skipped, as a newer build writes.
+// OrderOperationUnreadable is an operation whose WorldOp decodes with fields
+// this build skipped, at its top or nested in a body it reads, as a newer
+// build writes. Replay waits at it for a build that reads it.
 type OrderOperationUnreadable struct {
 	unknownFields []byte
 	// Fields are the numbers of the top-level fields this build skipped.
 	Fields []uint32 `protobuf:"varint,1,rep,packed,name=fields,proto3" json:"fields,omitempty"`
+	// Nested are the paths of the fields this build skipped inside a message
+	// it reads, as dotted field numbers from the WorldOp, such as "1.1002" for
+	// field 1002 of InitWorld, sorted.
+	Nested []string `protobuf:"bytes,2,rep,name=nested,proto3" json:"nested,omitempty"`
 }
 
 func (x *OrderOperationUnreadable) Reset() {
@@ -1462,6 +1467,13 @@ func (*OrderOperationUnreadable) ProtoMessage() {}
 func (x *OrderOperationUnreadable) GetFields() []uint32 {
 	if x != nil {
 		return x.Fields
+	}
+	return nil
+}
+
+func (x *OrderOperationUnreadable) GetNested() []string {
+	if x != nil {
+		return x.Nested
 	}
 	return nil
 }
@@ -2425,6 +2437,7 @@ func (m *OrderOperationUnreadable) CloneVT() *OrderOperationUnreadable {
 	}
 	r := new(OrderOperationUnreadable)
 	r.Fields = protobuf_go_lite.CloneSlice(m.Fields)
+	r.Nested = protobuf_go_lite.CloneSlice(m.Nested)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -3556,6 +3569,9 @@ func (this *OrderOperationUnreadable) EqualVT(that *OrderOperationUnreadable) bo
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.Fields, that.Fields) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Nested, that.Nested) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -5975,6 +5991,11 @@ func (x *OrderOperationUnreadable) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("fields")
 		s.WriteUint32Array(x.Fields)
 	}
+	if len(x.Nested) > 0 || s.HasField("nested") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nested")
+		s.WriteStringArray(x.Nested)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -5999,6 +6020,13 @@ func (x *OrderOperationUnreadable) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.Fields = s.ReadUint32Array()
+		case "nested":
+			s.AddField("nested")
+			if s.ReadNil() {
+				x.Nested = nil
+				return
+			}
+			x.Nested = s.ReadStringArray()
 		}
 	})
 }
@@ -8270,6 +8298,13 @@ func (m *OrderOperationUnreadable) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.Nested) > 0 {
+		for iNdEx := len(m.Nested) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Nested[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
 	if len(m.Fields) > 0 {
 		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.Fields)
 		i--
@@ -9292,6 +9327,7 @@ func (m *OrderOperationUnreadable) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeVarintPacked(1, m.Fields)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Nested)
 	n += len(m.unknownFields)
 	return n
 }
@@ -10308,6 +10344,14 @@ func (x *OrderOperationUnreadable) MarshalProtoText() string {
 		for i, v := range x.Fields {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			protobuf_go_lite.TextWriteUint(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Nested) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "nested")
+		for i, v := range x.Nested {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
@@ -12905,6 +12949,16 @@ func (m *OrderOperationUnreadable) UnmarshalVT(dAtA []byte) error {
 			} else {
 				return fmt.Errorf("proto: wrong wireType = %d for field Fields", wireType)
 			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Nested", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Nested = append(m.Nested, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

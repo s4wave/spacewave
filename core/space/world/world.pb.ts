@@ -999,8 +999,9 @@ export const OrderOperationBody: MessageType<OrderOperationBody> =
   )
 
 /**
- * OrderOperationUnreadable is an operation whose WorldOp decodes with no body
- * this build declares and with fields it skipped, as a newer build writes.
+ * OrderOperationUnreadable is an operation whose WorldOp decodes with fields
+ * this build skipped, at its top or nested in a body it reads, as a newer
+ * build writes. Replay waits at it for a build that reads it.
  *
  * @generated from message space.world.OrderOperationUnreadable
  */
@@ -1009,12 +1010,21 @@ export interface OrderOperationUnreadable {
    * Fields are the numbers of the top-level fields this build skipped.
    */
   fields?: number[]
+  /**
+   * Nested are the paths of the fields this build skipped inside a message
+   * it reads, as dotted field numbers from the WorldOp, such as "1.1002" for
+   * field 1002 of InitWorld, sorted.
+   */
+  nested?: string[]
 }
 
 export const OrderOperationUnreadable: MessageType<OrderOperationUnreadable> =
   /* @__PURE__ */ createMessageType<OrderOperationUnreadable>(
     'space.world.OrderOperationUnreadable',
-    () => [[1, 'fields', 13, 3]],
+    () => [
+      [1, 'fields', 13, 3],
+      [2, 'nested', 9, 1],
+    ],
   )
 
 /**
