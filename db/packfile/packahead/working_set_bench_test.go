@@ -75,10 +75,7 @@ func TestPackAheadWorkingSetScaling(t *testing.T) {
 			gcPause := time.Since(gcStart)
 			var memAfter runtime.MemStats
 			runtime.ReadMemStats(&memAfter)
-			resident := int64(memAfter.HeapAlloc) - int64(memBefore.HeapAlloc)
-			if resident < 0 {
-				resident = 0
-			}
+			resident := max(int64(memAfter.HeapAlloc)-int64(memBefore.HeapAlloc), 0)
 			stats := reopened.GetStats()
 			bytesPerEntry := float64(resident) / float64(max(stats.Entries, 1))
 
