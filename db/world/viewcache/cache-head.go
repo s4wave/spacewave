@@ -11,8 +11,11 @@ import (
 
 // getAtHead returns the named value at the World's newest revision, for a
 // reader whose snapshot the cache has moved past. Every such reader then
-// shares one computation instead of each repeating it alone. The reads it
-// records make the reader's watch rerun at the newer revision.
+// shares one computation instead of each repeating it alone. The reader
+// holds the newest value from an older snapshot: its watch reruns when the
+// value's reads change or, for a view that waits on retirement, when the
+// cache stops keeping the value, and not merely because the World's revision
+// passed its snapshot's.
 func (c *Cache) getAtHead(ctx context.Context, name string, compute func(context.Context, world.WorldState) (any, error)) (any, error) {
 	head, err := c.engine.NewTransaction(ctx, false)
 	if err != nil {
