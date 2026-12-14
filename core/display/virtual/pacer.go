@@ -19,8 +19,9 @@ const (
 	// lowViewerWaitUs is the healthy viewer queue delay threshold (12 ms) under
 	// which the pacer ramps bitrate back toward baseTargetBitrateKbps.
 	lowViewerWaitUs uint32 = 12_000
-	// maxInFlightFrames caps unacknowledged frames before pacing slows capture.
-	maxInFlightFrames uint64 = 6
+	// maxInFlightFrames caps unacknowledged frames before closed-loop pacing
+	// seals the group and asks the encoder to recover with a fresh IDR.
+	maxInFlightFrames uint64 = 2
 )
 
 // FramePacer implements closed-loop frame-ACK pacing inspired by low-latency
@@ -48,6 +49,9 @@ type FramePacer struct {
 	totalAcks uint64
 	// droppedAcks counts ACKs marked dropped by the viewer.
 	droppedAcks uint64
+	// onTargetChange optionally notifies the active encoder when adaptive
+	// bitrate or FPS targets change.
+	onTargetChange func(bitrateKbps, fps uint32)
 }
 
 // NewFramePacer constructs a closed-loop FramePacer starting at baseBitrateKbps
@@ -76,12 +80,28 @@ func (p *FramePacer) NextFrameSequence() uint64 {
 	return p.lastSentSeq
 }
 
-// ShouldPaceBack reports whether unacknowledged frames have reached the
-// in-flight window limit.
+// SetTargetCallback registers a non-blocking callback invoked whenever adaptive
+// target bitrate or FPS changes.
+func (p *FramePacer) SetTargetCallback(cb func(bitrateKbps, fps uint32)) {
+	p.mtx.Lock()
+	p.onTargetChange = cb
+	p.mtx.Unlock()
+}
+
+// ResetInFlight aligns lastAckedSeq with lastSentSeq when a new keyframe or
+// viewer opens so prior unacknowledged frames do not starve recovery.
+func (p *FramePacer) ResetInFlight() {
+	p.mtx.Lock()
+	p.lastAckedSeq = p.lastSentSeq
+	p.mtx.Unlock()
+}
+
+// ShouldPaceBack reports whether an ACK-capable viewer has reached the
+// in-flight frame credit limit. View-only tracks with zero ACKs never stall.
 func (p *FramePacer) ShouldPaceBack() bool {
 	p.mtx.Lock()
 	defer p.mtx.Unlock()
-	return p.lastSentSeq > p.lastAckedSeq && (p.lastSentSeq-p.lastAckedSeq) >= maxInFlightFrames
+	return p.totalAcks > 0 && p.lastSentSeq > p.lastAckedSeq && (p.lastSentSeq-p.lastAckedSeq) >= maxInFlightFrames
 }
 
 // RecordAck incorporates one viewer FrameAck and adjusts target bitrate and FPS
@@ -92,7 +112,6 @@ func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
 		return p.Snapshot()
 	}
 	p.mtx.Lock()
-	defer p.mtx.Unlock()
 	if seq := ack.GetFrameSequence(); seq > p.lastAckedSeq {
 		p.lastAckedSeq = seq
 	}
@@ -103,6 +122,7 @@ func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
 	}
 
 	// Back off bitrate and FPS on dropped frames or high viewer wait; ramp back smoothly when healthy.
+	prevBitrate, prevFPS := p.targetBitrateKbps, p.targetFPS
 	if ack.GetDropped() || ack.GetViewerWaitUs() >= highViewerWaitUs {
 		nextBitrate := max((p.targetBitrateKbps*3)/4, minTargetBitrateKbps)
 		p.targetBitrateKbps = nextBitrate
@@ -116,7 +136,17 @@ func (p *FramePacer) RecordAck(ack *frametrack.FrameAck) PacerState {
 			p.targetFPS = min(p.baseFPS, p.targetFPS+5)
 		}
 	}
-	return p.snapshotLocked()
+	cb := p.onTargetChange
+	nextBitrate, nextFPS := p.targetBitrateKbps, p.targetFPS
+	changed := nextBitrate != prevBitrate || nextFPS != prevFPS
+	snap := p.snapshotLocked()
+	p.mtx.Unlock()
+
+	// Notify the encoder outside p.mtx so encoder I/O never blocks ACK intake.
+	if changed && cb != nil {
+		cb(nextBitrate, nextFPS)
+	}
+	return snap
 }
 
 // Snapshot returns a thread-safe copy of the current pacing state.

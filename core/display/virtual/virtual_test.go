@@ -402,3 +402,67 @@ func TestVirtualDisplayFixedResolutionIgnoresResizeForPointer(t *testing.T) {
 		t.Fatalf("expected pointer at (640, 360) for fixed 1280x720 display, got %+v", events)
 	}
 }
+
+// TestVirtualDisplaySessionCreditPacing verifies that NewSession wires FrameAck
+// hooks automatically and seals a backed-up delta GOP once 2 frames are in flight.
+func TestVirtualDisplaySessionCreditPacing(t *testing.T) {
+	// Create a live H.264 session and verify FrameAck updates its FramePacer.
+	ctx := t.Context()
+	var idrRequests int
+	var targetBitrates []uint32
+	sel := virtual.SelectEncoder(true, frametrack.Codec_CODEC_H264_AVC, true)
+	sess := virtual.NewSession(ctx, virtual.CompositorConfig{Width: 1280, Height: 720, RefreshHz: 60}, sel, nil, func() {
+		idrRequests++
+	})
+	defer func() { _ = sess.Close() }()
+	sess.Source().Pacer().SetTargetCallback(func(bitrateKbps, _ uint32) {
+		targetBitrates = append(targetBitrates, bitrateKbps)
+	})
+	sink := sess.NewInput()
+	defer func() { _ = sink.Close() }()
+
+	// Emit frame 1 (keyframe), acknowledge it to activate ACK pacing, then emit
+	// frames 2 and 3 without acknowledging them so 2 frames are in flight.
+	fmt := &frametrack.PictureFormat{
+		Codec:              frametrack.Codec_CODEC_H264_AVC,
+		Width:              1280,
+		Height:             720,
+		DecoderDescription: []byte{1, 0x42, 0x00, 0x1e, 0xff, 0xe1, 0x00, 0x01, 0x67, 0x01, 0x00, 0x01, 0x68},
+	}
+	now := time.Now()
+	sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x65}, true, now, 0, 0)
+	if _, _, err := sess.Source().ReadFrame(ctx); err != nil {
+		t.Fatalf("ReadFrame(1): %v", err)
+	}
+	if err := sink.Send(ctx, &frametrack.Input{
+		Event: &frametrack.Input_Ack{Ack: &frametrack.FrameAck{
+			GroupSequence: 1,
+			FrameSequence: 1,
+			ViewerWaitUs:  50_000,
+			Dropped:       false,
+		}},
+	}); err != nil {
+		t.Fatalf("Send(FrameAck 1): %v", err)
+	}
+	if len(targetBitrates) == 0 {
+		t.Fatal("expected SetTargetCallback to fire on high viewer wait")
+	}
+
+	// Push and read two unacknowledged deltas (sequences 2 and 3 -> 2 in flight).
+	for range 2 {
+		if !sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
+			t.Fatal("expected delta under credit limit to be accepted")
+		}
+		if _, _, err := sess.Source().ReadFrame(ctx); err != nil {
+			t.Fatalf("ReadFrame(delta): %v", err)
+		}
+	}
+
+	// Next delta must be gated by ShouldPaceBack and request a recovery IDR.
+	if sess.Source().PushOwnedEncodedFrameTimed(fmt, []byte{0, 0, 0, 1, 0x41}, false, now, 0, 0) {
+		t.Fatal("expected delta over 2-frame credit limit to be dropped")
+	}
+	if idrRequests != 1 {
+		t.Fatalf("idrRequests = %d, want 1", idrRequests)
+	}
+}

@@ -28,13 +28,29 @@ func NewSession(
 	dispatcher InputDispatcher,
 	onKeyframeRequest func(),
 ) *Session {
+	// Bind closed-loop FrameAck feedback by default; fixed-resolution sessions
+	// opt into DisplayResize via EnableResize so pointer coordinates stay 1:1.
 	n := compositor.Normalize()
+	source := NewVirtualDisplaySource(encoder, onKeyframeRequest)
+	input := NewInputSession(ctx, n.Width, n.Height, dispatcher)
+	input.SetFeedbackHooks(func(ack *frametrack.FrameAck) {
+		source.RecordFrameAck(ack)
+	}, nil)
 	return &Session{
-		source:     NewVirtualDisplaySource(encoder, onKeyframeRequest),
-		input:      NewInputSession(ctx, n.Width, n.Height, dispatcher),
+		source:     source,
+		input:      input,
 		compositor: n,
 		encoder:    encoder,
 	}
+}
+
+// EnableResize wires dynamic HiDPI DisplayResize requests from viewers through
+// VirtualDisplaySource and updates InputSession pointer bounds in lockstep.
+func (s *Session) EnableResize(cb func(width, height, scaleMilli uint32)) {
+	s.source.SetResizeCallback(cb)
+	s.input.SetFeedbackHooks(func(ack *frametrack.FrameAck) {
+		s.source.RecordFrameAck(ack)
+	}, s.source.ApplyResize)
 }
 
 // Source returns the frametrack.Source for this virtual display session.

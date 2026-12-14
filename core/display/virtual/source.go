@@ -102,6 +102,14 @@ func (s *VirtualDisplaySource) RecordFrameAck(ack *frametrack.FrameAck) PacerSta
 	return s.pacer.RecordAck(ack)
 }
 
+// SetKeyframeCallback updates the optional non-blocking callback invoked when
+// the source requests an on-demand IDR keyframe from its encoder.
+func (s *VirtualDisplaySource) SetKeyframeCallback(cb func()) {
+	s.mtx.Lock()
+	s.onKeyframeRequest = cb
+	s.mtx.Unlock()
+}
+
 // SetResizeCallback registers a hook invoked when a viewer sends DisplayResize.
 func (s *VirtualDisplaySource) SetResizeCallback(cb func(width, height, scaleMilli uint32)) {
 	s.mtx.Lock()
@@ -214,12 +222,26 @@ func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
 		},
 	}
 
-	// Store as the latest frame, dropping deltas while waiting for an IDR.
+	// Drop deltas early when closed-loop FramePacer credit gating sees a backed-up
+	// viewer, requesting a recovery IDR outside the source lock.
+	var idrCb func()
 	s.mtx.Lock()
 	if s.closed {
 		s.mtx.Unlock()
 		return false
 	}
+	if !keyframe && !s.waitingIDR && s.CanRequestKeyframe() && s.pacer.ShouldPaceBack() {
+		s.waitingIDR = true
+		s.dropped++
+		idrCb = s.onKeyframeRequest
+		s.mtx.Unlock()
+		if idrCb != nil {
+			idrCb()
+		}
+		return false
+	}
+
+	// Gate deltas while waiting for an IDR and publish the newest frame slot.
 	if s.waitingIDR {
 		if !keyframe {
 			s.dropped++
@@ -227,6 +249,9 @@ func (s *VirtualDisplaySource) PushOwnedEncodedFrameTimed(
 			return false
 		}
 		s.waitingIDR = false
+	}
+	if keyframe {
+		s.pacer.ResetInFlight()
 	}
 	if s.latest != nil {
 		s.dropped++
@@ -280,6 +305,7 @@ func (s *VirtualDisplaySource) ReadFrame(ctx context.Context) (*frametrack.Pictu
 			qf := s.latest
 			s.latest = nil
 			s.mtx.Unlock()
+			s.pacer.NextFrameSequence()
 			return qf.format, qf.frame, nil
 		}
 		if s.closed {
@@ -305,9 +331,10 @@ func (s *VirtualDisplaySource) RequestKeyframe() {
 	s.mtx.Lock()
 	alreadyWaiting := s.waitingIDR
 	s.waitingIDR = true
+	cb := s.onKeyframeRequest
 	s.mtx.Unlock()
-	if !alreadyWaiting && s.onKeyframeRequest != nil {
-		s.onKeyframeRequest()
+	if !alreadyWaiting && cb != nil {
+		cb()
 	}
 }
 

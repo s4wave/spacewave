@@ -103,7 +103,7 @@ func (c *Client) Play(
 		if c.requireEncrypted {
 			dec.RequireEncrypted()
 		}
-		return SubscribePictures(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 4, dec, onOpened, func(picture *frametrack.FramePacket) error {
+		return SubscribePictures(ctx, c.b, c.sessionPeer, targetPeer, targetProto, 2, dec, onOpened, func(picture *frametrack.FramePacket) error {
 			return send(&frametrack.FrameEvent{State: &frametrack.FrameEvent_Frame{Frame: picture}})
 		})
 	}

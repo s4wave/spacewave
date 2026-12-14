@@ -42,6 +42,15 @@ func TestPicturesHotPathScaling(t *testing.T) {
 		}) / float64(count)
 	}
 
+	// Verify monotonic FrameSequence across keyframes and deltas.
+	var seqPics Pictures
+	p1 := seqPics.Packet(keyPkt)
+	p2 := seqPics.Packet(deltaPkt)
+	p3 := seqPics.Packet(keyPkt)
+	if p1.GetFrameSequence() != 1 || p2.GetFrameSequence() != 2 || p3.GetFrameSequence() != 3 {
+		t.Fatalf("FrameSequence = [%d, %d, %d], want [1, 2, 3]", p1.GetFrameSequence(), p2.GetFrameSequence(), p3.GetFrameSequence())
+	}
+
 	// Assert flat per-frame allocations between n and 10n.
 	allocsN := measure(100)
 	allocs10N := measure(1000)

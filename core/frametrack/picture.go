@@ -38,6 +38,8 @@ func (f *PictureFormat) Validate() error {
 type Pictures struct {
 	// codec is the current group's codec, unknown while no valid group is open.
 	codec Codec
+	// frameSeq monotonically numbers every emitted picture for FrameAck pacing.
+	frameSeq uint64
 }
 
 // Packet returns the picture packet for the relay's next frame, or nil to drop
@@ -48,7 +50,11 @@ func (p *Pictures) Packet(packet *track.Packet) *FramePacket {
 		if p.codec == Codec_CODEC_UNKNOWN {
 			return nil
 		}
-		return &FramePacket{Frame: packet.Frame}
+		p.frameSeq++
+		return &FramePacket{
+			Frame:         packet.Frame,
+			FrameSequence: p.frameSeq,
+		}
 	}
 
 	// A keyframe opens a group whose format the viewer decodes by.
@@ -58,9 +64,11 @@ func (p *Pictures) Packet(packet *track.Packet) *FramePacket {
 		return nil
 	}
 	p.codec = format.GetCodec()
+	p.frameSeq++
 	return &FramePacket{
 		Format:        format,
 		Frame:         packet.Frame,
 		GroupSequence: packet.Header.GetGroupSequence(),
+		FrameSequence: p.frameSeq,
 	}
 }
