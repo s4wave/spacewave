@@ -30,6 +30,8 @@ const (
 	maxDisplayWidth  uint32 = 3840
 	minDisplayHeight uint32 = 240
 	maxDisplayHeight uint32 = 2400
+	// dropIDRCooldown rate-limits viewer-dropped FrameAck IDR recovery requests.
+	dropIDRCooldown = 250 * time.Millisecond
 )
 
 // NormalizeDisplayResize clamps a DisplayResize request to safe even H.264
@@ -66,6 +68,8 @@ type VirtualDisplaySource struct {
 	latest *queuedFrame
 	// waitingIDR drops delta frames until an independently decodable keyframe arrives.
 	waitingIDR bool
+	// lastDropIDR rate-limits recovery IDR requests triggered by dropped FrameAcks.
+	lastDropIDR time.Time
 	// closed marks the source permanently stopped.
 	closed bool
 	// dropped counts frames superseded before the reader consumed them.
@@ -97,9 +101,28 @@ func (s *VirtualDisplaySource) Pacer() *FramePacer {
 	return s.pacer
 }
 
-// RecordFrameAck feeds one viewer FrameAck into the closed-loop pacer.
+// RecordFrameAck feeds one viewer FrameAck into the closed-loop pacer and
+// triggers a rate-limited recovery IDR when the viewer reports a dropped frame
+// (which cuts WebCodecs H.264 decoding until the next keyframe).
 func (s *VirtualDisplaySource) RecordFrameAck(ack *frametrack.FrameAck) PacerState {
-	return s.pacer.RecordAck(ack)
+	// Update closed-loop bitrate/FPS pacing first.
+	state := s.pacer.RecordAck(ack)
+	if ack == nil || !ack.GetDropped() || !s.CanRequestKeyframe() {
+		return state
+	}
+
+	// Rate-limit drop-triggered recovery IDRs so a burst drop emits one IDR.
+	now := time.Now()
+	s.mtx.Lock()
+	due := s.lastDropIDR.IsZero() || now.Sub(s.lastDropIDR) >= dropIDRCooldown
+	if due {
+		s.lastDropIDR = now
+	}
+	s.mtx.Unlock()
+	if due {
+		s.RequestKeyframe()
+	}
+	return state
 }
 
 // SetKeyframeCallback updates the optional non-blocking callback invoked when
