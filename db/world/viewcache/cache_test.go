@@ -3,6 +3,7 @@ package viewcache
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"runtime"
 	"strconv"
@@ -1528,4 +1529,266 @@ func TestKeptValueReleasesCallerContext(t *testing.T) {
 		}
 	}
 	t.Fatal("a kept part holds the context of the caller that computed it")
+}
+
+// TestKeptValueReleaseAndCancellationEdgeCases verifies that caller context
+// release preserves cancellation across one departing waiter, last departure,
+// computation failure, late waiters and subsequent claims.
+func TestKeptValueReleaseAndCancellationEdgeCases(t *testing.T) {
+	// Open a snapshot shared across the lifecycle subcases.
+	store, engine := readsStore(t)
+	ctx := t.Context()
+	cache := &Cache{engine: engine}
+	seed(t, engine, "a")
+	tx, err := store.engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tx.Discard)
+
+	// Verify one departing waiter leaves the computation running and the
+	// finished entry releases the claimant's context.
+	releasedSuccess := make(chan struct{})
+	func() {
+		type callerKey struct{}
+		held := new([1 << 14]byte)
+		runtime.AddCleanup(held, func(ch chan struct{}) { close(ch) }, releasedSuccess)
+		claimCtx := context.WithValue(ctx, callerKey{}, held)
+		started := make(chan struct{})
+		proceed := make(chan struct{})
+		claimDone := make(chan error, 1)
+		go func() {
+			_, err := cache.Get(claimCtx, tx, "dep-waiter", func(ctx context.Context, _ world.WorldState) (any, error) {
+				close(started)
+				select {
+				case <-proceed:
+					return "ok", nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			})
+			claimDone <- err
+		}()
+		<-started
+
+		waiterCtx, cancelWaiter := context.WithCancel(ctx)
+		waiterDone := make(chan error, 1)
+		go func() {
+			_, err := cache.Get(waiterCtx, tx, "dep-waiter", func(context.Context, world.WorldState) (any, error) {
+				return nil, errors.New("waiter should not compute")
+			})
+			waiterDone <- err
+		}()
+
+		cache.mtx.Lock()
+		entry := cache.entries["dep-waiter"]
+		cache.mtx.Unlock()
+		deadline := time.After(5 * time.Second)
+		for entry.waiters.Load() < 2 {
+			select {
+			case <-deadline:
+				t.Fatal("waiter did not join dep-waiter")
+			case <-time.After(time.Millisecond):
+			}
+		}
+
+		cancelWaiter()
+		if err := <-waiterDone; !errors.Is(err, context.Canceled) {
+			t.Fatalf("departing waiter got %v, want context.Canceled", err)
+		}
+		close(proceed)
+		if err := <-claimDone; err != nil {
+			t.Fatalf("claimant failed after waiter left: %v", err)
+		}
+	}()
+	for range 20 {
+		runtime.GC()
+		select {
+		case <-releasedSuccess:
+			goto failureCase
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("dep-waiter retained claimant context after completion")
+
+failureCase:
+	// Verify a non-cancellation failure releases the claimant's context and
+	// allows a subsequent read to succeed.
+	releasedFail := make(chan struct{})
+	wantErr := errors.New("boom")
+	func() {
+		type callerKey struct{}
+		held := new([1 << 14]byte)
+		runtime.AddCleanup(held, func(ch chan struct{}) { close(ch) }, releasedFail)
+		failCtx := context.WithValue(ctx, callerKey{}, held)
+		_, err := cache.Get(failCtx, tx, "fail-then-ok", func(context.Context, world.WorldState) (any, error) {
+			return nil, wantErr
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("failed Get returned %v, want %v", err, wantErr)
+		}
+	}()
+	for range 20 {
+		runtime.GC()
+		select {
+		case <-releasedFail:
+			goto retryAfterFail
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("failed computation retained claimant context")
+
+retryAfterFail:
+	// Verify a subsequent read after failure succeeds and caches the value.
+	got, err := cache.Get(ctx, tx, "fail-then-ok", func(context.Context, world.WorldState) (any, error) {
+		return "recovered", nil
+	})
+	if err != nil || got != "recovered" {
+		t.Fatalf("subsequent read after failure got %v, %v", got, err)
+	}
+
+	// Verify a late waiter racing with completion sees no panic or race.
+	for range 32 {
+		key := fmt.Sprintf("late-waiter-%d", time.Now().UnixNano())
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, _ = cache.Get(ctx, tx, key, func(context.Context, world.WorldState) (any, error) {
+				return 42, nil
+			})
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = cache.Get(ctx, tx, key, func(context.Context, world.WorldState) (any, error) {
+				return 42, nil
+			})
+		}()
+		wg.Wait()
+	}
+}
+
+// TestViewCacheWatchesReleaseOldSnapshots exercises 1,000 and 2,000 watchers
+// over repeated writes, verifies that holding one old snapshot keeps it alive
+// while releasing it allows collection without flushing the cache, and leaves
+// only the current generation resident.
+func TestViewCacheWatchesReleaseOldSnapshots(t *testing.T) {
+	for _, watchCount := range []int{1000, 2000} {
+		t.Run(fmt.Sprintf("watches=%d", watchCount), func(t *testing.T) {
+			// Seed a World with a shared board object.
+			_, engine := readsStore(t)
+			ctx := t.Context()
+			cache := &Cache{engine: engine}
+			seed(t, engine, "board")
+			touchBoard := func() {
+				tx, err := engine.NewTransaction(ctx, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Discard()
+				if _, err := tx.DeleteObject(ctx, "board"); err != nil {
+					t.Fatal(err)
+				}
+				obj, err := tx.CreateObject(ctx, "board", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				world.ReleaseObjectState(obj)
+				if err := tx.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Track live board generations via cleanups.
+			type boardSnapshot struct {
+				seqno uint64
+			}
+			var live atomic.Int64
+			boardCompute := func(ctx context.Context, tx world.WorldState) (any, error) {
+				if _, err := tx.HasObject(ctx, "board"); err != nil {
+					return nil, err
+				}
+				seqno, err := tx.GetSeqno(ctx)
+				if err != nil {
+					return nil, err
+				}
+				snap := &boardSnapshot{seqno: seqno}
+				live.Add(1)
+				runtime.AddCleanup(snap, func(counter *atomic.Int64) { counter.Add(-1) }, &live)
+				return snap, nil
+			}
+
+			// Warm all watchers at the initial revision and pin one old snapshot.
+			var held *boardSnapshot
+			runWatches := func(rev int) {
+				tx, err := engine.NewTransaction(ctx, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer tx.Discard()
+				for w := range watchCount {
+					name := fmt.Sprintf("watch:%d", w)
+					val, err := cache.Get(ctx, tx, name, func(ctx context.Context, tx world.WorldState) (any, error) {
+						b, err := cache.Get(ctx, tx, "board", boardCompute)
+						if err != nil {
+							return nil, err
+						}
+						cache.Facet(ctx, "board", boardCompute, func(prev, next any) bool {
+							return prev.(*boardSnapshot).seqno != next.(*boardSnapshot).seqno
+						})
+						// Read a new per-revision part inside the composite so
+						// pre-fix abandon contexts would pin the old board.
+						partKey := fmt.Sprintf("player:%d:%d", rev, w%8)
+						if _, err := cache.Get(ctx, tx, partKey, func(context.Context, world.WorldState) (any, error) {
+							return partKey, nil
+						}); err != nil {
+							return nil, err
+						}
+						return b, nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if rev == 0 && w == 0 {
+						held = val.(*boardSnapshot)
+					}
+				}
+			}
+			runWatches(0)
+
+			// Advance the board across 12 writes while holding the rev-0 snapshot.
+			for rev := 1; rev <= 12; rev++ {
+				touchBoard()
+				runWatches(rev)
+			}
+
+			// While held is pinned, at most two generations stay live (held + current).
+			for range 20 {
+				runtime.GC()
+				if live.Load() <= 2 {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			if got := live.Load(); got > 2 {
+				t.Fatalf("with one held snapshot, %d generations remained live (want <= 2)", got)
+			}
+			runtime.KeepAlive(held)
+
+			// Release the held snapshot without flushing the cache and verify one
+			// generation remains.
+			held = nil
+			for range 20 {
+				runtime.GC()
+				if live.Load() == 1 {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			if got := live.Load(); got != 1 {
+				t.Fatalf("after releasing held snapshot, %d generations remained live (want 1)", got)
+			}
+			runtime.KeepAlive(cache)
+		})
+	}
 }
