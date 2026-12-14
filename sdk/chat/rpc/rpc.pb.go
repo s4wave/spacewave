@@ -779,6 +779,50 @@ func (x *GetReadPositionsResponse) GetPositions() map[string]*state.ChatReadPosi
 	return nil
 }
 
+// WatchReadPositionsRequest selects the mounted channel's shared receipt state
+// as a stream.
+type WatchReadPositionsRequest struct {
+	unknownFields []byte
+}
+
+func (x *WatchReadPositionsRequest) Reset() {
+	*x = WatchReadPositionsRequest{}
+}
+
+func (*WatchReadPositionsRequest) ProtoMessage() {}
+
+// WatchReadPositionsResponse reports the channel's read positions as of a
+// shared-state change.
+type WatchReadPositionsResponse struct {
+	unknownFields []byte
+	// Positions maps each accepted person, and each author reading for one, to its
+	// monotonic read position, keyed as in GetReadPositionsResponse.
+	Positions map[string]*state.ChatReadPosition `protobuf:"bytes,1,rep,name=positions,proto3" json:"positions,omitempty" protobuf_key:"bytes,1,opt,name=key,proto3" protobuf_val:"bytes,2,opt,name=value,proto3"`
+	// PersonId is the authenticated person the stream reads for, which keys that
+	// person's own position. Empty for an anonymous reader.
+	PersonId string `protobuf:"bytes,2,opt,name=person_id,json=personId,proto3" json:"personId,omitempty"`
+}
+
+func (x *WatchReadPositionsResponse) Reset() {
+	*x = WatchReadPositionsResponse{}
+}
+
+func (*WatchReadPositionsResponse) ProtoMessage() {}
+
+func (x *WatchReadPositionsResponse) GetPositions() map[string]*state.ChatReadPosition {
+	if x != nil {
+		return x.Positions
+	}
+	return nil
+}
+
+func (x *WatchReadPositionsResponse) GetPersonId() string {
+	if x != nil {
+		return x.PersonId
+	}
+	return ""
+}
+
 // UpdateReadPositionRequest advances the person already authenticated by the host.
 type UpdateReadPositionRequest struct {
 	unknownFields []byte
@@ -861,6 +905,32 @@ func (x *GetReadPositionsResponse_PositionsEntry) GetKey() string {
 }
 
 func (x *GetReadPositionsResponse_PositionsEntry) GetValue() *state.ChatReadPosition {
+	if x != nil {
+		return x.Value
+	}
+	return nil
+}
+
+type WatchReadPositionsResponse_PositionsEntry struct {
+	unknownFields []byte
+	Key           string                  `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         *state.ChatReadPosition `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *WatchReadPositionsResponse_PositionsEntry) Reset() {
+	*x = WatchReadPositionsResponse_PositionsEntry{}
+}
+
+func (*WatchReadPositionsResponse_PositionsEntry) ProtoMessage() {}
+
+func (x *WatchReadPositionsResponse_PositionsEntry) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *WatchReadPositionsResponse_PositionsEntry) GetValue() *state.ChatReadPosition {
 	if x != nil {
 		return x.Value
 	}
@@ -1248,6 +1318,38 @@ func (m *GetReadPositionsResponse) CloneVT() *GetReadPositionsResponse {
 }
 
 func (m *GetReadPositionsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchReadPositionsRequest) CloneVT() *WatchReadPositionsRequest {
+	if m == nil {
+		return (*WatchReadPositionsRequest)(nil)
+	}
+	r := new(WatchReadPositionsRequest)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchReadPositionsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WatchReadPositionsResponse) CloneVT() *WatchReadPositionsResponse {
+	if m == nil {
+		return (*WatchReadPositionsResponse)(nil)
+	}
+	r := new(WatchReadPositionsResponse)
+	r.PersonId = m.PersonId
+	r.Positions = protobuf_go_lite.CloneVTMap(m.Positions)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WatchReadPositionsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1815,6 +1917,46 @@ func (this *GetReadPositionsResponse) EqualVT(that *GetReadPositionsResponse) bo
 
 func (this *GetReadPositionsResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*GetReadPositionsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchReadPositionsRequest) EqualVT(that *WatchReadPositionsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchReadPositionsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchReadPositionsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WatchReadPositionsResponse) EqualVT(that *WatchReadPositionsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTMapImplicit(this.Positions, that.Positions, func() *state.ChatReadPosition { return &state.ChatReadPosition{} }) {
+		return false
+	}
+	if this.PersonId != that.PersonId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WatchReadPositionsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WatchReadPositionsResponse)
 	if !ok {
 		return false
 	}
@@ -3255,6 +3397,157 @@ func (x *GetReadPositionsResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the WatchReadPositionsRequest message to JSON.
+func (x *WatchReadPositionsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchReadPositionsRequest to JSON.
+func (x *WatchReadPositionsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchReadPositionsRequest message from JSON.
+func (x *WatchReadPositionsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		// no fields
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchReadPositionsRequest from JSON.
+func (x *WatchReadPositionsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchReadPositionsResponse_PositionsEntry message to JSON.
+func (x *WatchReadPositionsResponse_PositionsEntry) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != nil || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		x.Value.MarshalProtoJSON(s.WithField("value"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchReadPositionsResponse_PositionsEntry to JSON.
+func (x *WatchReadPositionsResponse_PositionsEntry) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchReadPositionsResponse_PositionsEntry message from JSON.
+func (x *WatchReadPositionsResponse_PositionsEntry) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			if s.ReadNil() {
+				x.Value = nil
+				return
+			}
+			x.Value = &state.ChatReadPosition{}
+			x.Value.UnmarshalProtoJSON(s.WithField("value", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchReadPositionsResponse_PositionsEntry from JSON.
+func (x *WatchReadPositionsResponse_PositionsEntry) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WatchReadPositionsResponse message to JSON.
+func (x *WatchReadPositionsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Positions != nil || s.HasField("positions") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("positions")
+		s.WriteObjectStart()
+		var wroteElement bool
+		for _, k := range slices.Sorted(maps.Keys(x.Positions)) {
+			v := x.Positions[k]
+			s.WriteMoreIf(&wroteElement)
+			s.WriteObjectStringField(k)
+			v.MarshalProtoJSON(s.WithField("positions"))
+		}
+		s.WriteObjectEnd()
+	}
+	if x.PersonId != "" || s.HasField("personId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("personId")
+		s.WriteString(x.PersonId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WatchReadPositionsResponse to JSON.
+func (x *WatchReadPositionsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WatchReadPositionsResponse message from JSON.
+func (x *WatchReadPositionsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "positions":
+			s.AddField("positions")
+			if s.ReadNil() {
+				x.Positions = nil
+				return
+			}
+			x.Positions = make(map[string]*state.ChatReadPosition)
+			s.ReadStringMap(func(key string) {
+				var v state.ChatReadPosition
+				v.UnmarshalProtoJSON(s)
+				x.Positions[key] = &v
+			})
+		case "person_id", "personId":
+			s.AddField("person_id")
+			x.PersonId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WatchReadPositionsResponse from JSON.
+func (x *WatchReadPositionsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the UpdateReadPositionRequest message to JSON.
 func (x *UpdateReadPositionRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -4441,6 +4734,95 @@ func (m *GetReadPositionsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	return len(dAtA) - i, nil
 }
 
+func (m *WatchReadPositionsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchReadPositionsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchReadPositionsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WatchReadPositionsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WatchReadPositionsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WatchReadPositionsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.PersonId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PersonId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Positions) > 0 {
+		for k := range m.Positions {
+			v := m.Positions[k]
+			baseI := i
+			size, err := v.MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+			i = protobuf_go_lite.EncodeString(dAtA, i, k)
+			i--
+			dAtA[i] = 0xa
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(baseI-i))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *UpdateReadPositionRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4857,6 +5239,37 @@ func (m *GetReadPositionsResponse) SizeVT() (n int) {
 		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchReadPositionsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WatchReadPositionsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for k, v := range m.Positions {
+		_ = k
+		_ = v
+		l = 0
+		if v != nil {
+			l = v.SizeVT()
+		}
+		mapEntrySize := protobuf_go_lite.SizeStringValue(1, k) + protobuf_go_lite.SizeMessage(1, l)
+		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PersonId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5451,6 +5864,72 @@ func (x *GetReadPositionsResponse) MarshalProtoText() string {
 }
 
 func (x *GetReadPositionsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchReadPositionsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "WatchReadPositionsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	protobuf_go_lite.TextStartMessage(&sb, "WatchReadPositionsRequest")
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchReadPositionsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchReadPositionsResponse_PositionsEntry) MarshalProtoText() string {
+	if x == nil {
+		return "PositionsEntry {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PositionsEntry")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchReadPositionsResponse_PositionsEntry) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WatchReadPositionsResponse) MarshalProtoText() string {
+	if x == nil {
+		return "WatchReadPositionsResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WatchReadPositionsResponse")
+	if len(x.Positions) > 0 {
+		protobuf_go_lite.TextWriteMapStart(&sb, initialLen, "positions")
+		for _, k := range slices.Sorted(maps.Keys(x.Positions)) {
+			v := x.Positions[k]
+			protobuf_go_lite.TextWriteMapEntryPrefix(&sb)
+			protobuf_go_lite.TextWriteString(&sb, k)
+			protobuf_go_lite.TextWriteMapKeyValueSeparator(&sb)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &state.ChatReadPosition{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteMapEnd(&sb)
+	}
+	if x.PersonId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "person_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PersonId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WatchReadPositionsResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -7060,6 +7539,149 @@ func (m *GetReadPositionsResponse) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Positions[mapkey] = mapvalue
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchReadPositionsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchReadPositionsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchReadPositionsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WatchReadPositionsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WatchReadPositionsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WatchReadPositionsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Positions", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			iNdEx = msgStart
+			if m.Positions == nil {
+				m.Positions = make(map[string]*state.ChatReadPosition)
+			}
+			var mapkey string
+			var mapvalue *state.ChatReadPosition
+			for iNdEx < postIndex {
+				entryPreIndex := iNdEx
+				var wire uint64
+				wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				fieldNum := int32(wire >> 3)
+				if fieldNum == 1 {
+					mapkey, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+				} else if fieldNum == 2 {
+					msgStartmapvalue, postmsgIndexmapvalue, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					mapvalue = &state.ChatReadPosition{}
+					if err := mapvalue.UnmarshalVT(dAtA[msgStartmapvalue:postmsgIndexmapvalue]); err != nil {
+						return err
+					}
+					iNdEx = postmsgIndexmapvalue
+				} else {
+					iNdEx = entryPreIndex
+					iNdEx, err = protobuf_go_lite.SkipWithin(dAtA, iNdEx, postIndex)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			m.Positions[mapkey] = mapvalue
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PersonId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PersonId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -1,6 +1,24 @@
 {
   "version": 3,
   "runs": {
+    "0e0112c61a2bee3000358e18fdf18877a763052681d1787400c57f947c635052": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/sdk/chat/rpc": {
+          "hash": "04c7fa4d8ea803ecb3c14519e17fbbc2421666237fe6ea8f55dc678722d8b3b4",
+          "generatedFiles": [
+            "sdk/chat/rpc/rpc.pb.go",
+            "sdk/chat/rpc/rpc.pb.ts",
+            "sdk/chat/rpc/rpc_srpc.pb.go",
+            "sdk/chat/rpc/rpc_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/chat/rpc/rpc.proto"
+          ]
+        }
+      }
+    },
     "1cee17e0b386712d176cc57f2c7e62776bd43685a301774e52b1a17331e3e2f6": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -4609,7 +4627,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/chat/rpc": {
-          "hash": "63aa88da16eb9eb8f1468208380ae4450bd8e5dc9536d6cf5f57533dc435c068",
+          "hash": "04c7fa4d8ea803ecb3c14519e17fbbc2421666237fe6ea8f55dc678722d8b3b4",
           "generatedFiles": [
             "sdk/chat/rpc/rpc.pb.go",
             "sdk/chat/rpc/rpc.pb.ts",

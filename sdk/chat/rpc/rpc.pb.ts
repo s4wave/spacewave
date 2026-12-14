@@ -619,6 +619,48 @@ export const GetReadPositionsResponse: MessageType<GetReadPositionsResponse> =
   )
 
 /**
+ * WatchReadPositionsRequest selects the mounted channel's shared receipt state
+ * as a stream.
+ *
+ * @generated from message spacewave.chat.rpc.WatchReadPositionsRequest
+ */
+export interface WatchReadPositionsRequest {}
+
+export const WatchReadPositionsRequest: MessageType<WatchReadPositionsRequest> =
+  /* @__PURE__ */ createMessageType<WatchReadPositionsRequest>(
+    'spacewave.chat.rpc.WatchReadPositionsRequest',
+    () => [],
+  )
+
+/**
+ * WatchReadPositionsResponse reports the channel's read positions as of a
+ * shared-state change.
+ *
+ * @generated from message spacewave.chat.rpc.WatchReadPositionsResponse
+ */
+export interface WatchReadPositionsResponse {
+  /**
+   * Positions maps each accepted person, and each author reading for one, to its
+   * monotonic read position, keyed as in GetReadPositionsResponse.
+   */
+  positions?: { [key: string]: ChatReadPosition }
+  /**
+   * PersonId is the authenticated person the stream reads for, which keys that
+   * person's own position. Empty for an anonymous reader.
+   */
+  personId?: string
+}
+
+export const WatchReadPositionsResponse: MessageType<WatchReadPositionsResponse> =
+  /* @__PURE__ */ createMessageType<WatchReadPositionsResponse>(
+    'spacewave.chat.rpc.WatchReadPositionsResponse',
+    () => [
+      [1, 'positions', 11, 584, ChatReadPosition.codec],
+      [2, 'person_id', 9],
+    ],
+  )
+
+/**
  * UpdateReadPositionRequest advances the person already authenticated by the host.
  *
  * @generated from message spacewave.chat.rpc.UpdateReadPositionRequest

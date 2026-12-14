@@ -956,6 +956,53 @@ func (r *ChatResource) GetReadPositions(ctx context.Context, _ *spacewave_chat_r
 	return &spacewave_chat_rpc.GetReadPositionsResponse{Positions: positions}, nil
 }
 
+// WatchReadPositions streams shared receipt state, then again after each
+// change to it.
+func (r *ChatResource) WatchReadPositions(
+	_ *spacewave_chat_rpc.WatchReadPositionsRequest,
+	strm spacewave_chat_rpc.SRPCChatResourceService_WatchReadPositionsStream,
+) error {
+	// Resolve the person the stream reads for once, as its identity is fixed.
+	ctx := strm.Context()
+	bound, err := r.operationResource(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Follow the channel's receipts until the client releases the stream.
+	var sent *spacewave_chat_rpc.WatchReadPositionsResponse
+	for {
+		// Read the channel root before its receipts, so a concurrent change
+		// ends the wait below.
+		seen, err := r.readChannelRoot(ctx)
+		if err != nil {
+			return err
+		}
+		positions, err := r.GetReadPositions(ctx, &spacewave_chat_rpc.GetReadPositionsRequest{})
+		if err != nil {
+			return err
+		}
+
+		// Send the receipts only when they differ from the last response, so
+		// a message append that moves no receipt sends nothing.
+		resp := &spacewave_chat_rpc.WatchReadPositionsResponse{
+			Positions: positions.GetPositions(),
+			PersonId:  bound.personID,
+		}
+		if !resp.EqualVT(sent) {
+			if err := strm.Send(resp); err != nil {
+				return err
+			}
+			sent = resp
+		}
+
+		// Resume when the channel changes or the client releases its stream.
+		if err := world.WaitObjectChange(ctx, r.ws, seen); err != nil {
+			return err
+		}
+	}
+}
+
 // UpdateReadPosition advances the authenticated person's position durably across devices.
 // Repeated or older positions return the current value without a World mutation.
 func (r *ChatResource) UpdateReadPosition(ctx context.Context, req *spacewave_chat_rpc.UpdateReadPositionRequest) (*spacewave_chat_rpc.UpdateReadPositionResponse, error) {

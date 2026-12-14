@@ -1,7 +1,10 @@
 package spacewave_chat
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/s4wave/spacewave/db/world"
 	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
@@ -190,5 +193,57 @@ func TestAuthorReadPositions(t *testing.T) {
 	// Reject an author that is not a DNS label.
 	if _, err := alice.UpdateReadPosition(ctx, &chat_rpc.UpdateReadPositionRequest{NextIndex: 1, Author: "Dead.Lock"}); err == nil {
 		t.Fatal("accepted an author that is not a DNS label")
+	}
+}
+
+// TestWatchReadPositionsFollowsReceipts streams receipts as they advance and
+// skips changes that move no receipt.
+func TestWatchReadPositionsFollowsReceipts(t *testing.T) {
+	// Build a channel with one message from Bob, read by Alice.
+	ctx := t.Context()
+	tb := world_testbed.MustDefault(t, ctx)
+	ws := world.NewEngineWorldState(tb.Engine, true)
+	createChatChannel(t, ctx, ws, GeneralChannelKey, "General")
+	alice := newChatResourceForPerson(t, ws, tb.Engine, GeneralChannelKey, "alice-device", "alice")
+	bob := newChatResourceForPerson(t, ws, tb.Engine, GeneralChannelKey, "bob-device", "bob")
+	if _, err := bob.SendMessage(ctx, &chat_rpc.SendMessageRequest{Text: "first"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The watch first sends the empty receipts with the person it reads for.
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream := newChatWatchStream[*chat_rpc.WatchReadPositionsResponse](watchCtx)
+	done := make(chan error, 1)
+	go func() {
+		done <- alice.WatchReadPositions(&chat_rpc.WatchReadPositionsRequest{}, stream)
+	}()
+	first := recvChatWatchValue(t, stream.sent)
+	if first.GetPersonId() != "alice" || len(first.GetPositions()) != 0 {
+		t.Fatalf("first receipts = %v, want none for alice", first)
+	}
+
+	// A message that moves no receipt sends nothing, and Alice's receipt
+	// advancing sends her new position.
+	if _, err := bob.SendMessage(ctx, &chat_rpc.SendMessageRequest{Text: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.UpdateReadPosition(ctx, &chat_rpc.UpdateReadPositionRequest{NextIndex: 2}); err != nil {
+		t.Fatal(err)
+	}
+	next := recvChatWatchValue(t, stream.sent)
+	if next.GetPositions()["alice"].GetNextIndex() != 2 {
+		t.Fatalf("advanced receipts = %v, want alice at 2", next)
+	}
+
+	// Cancel the watch and require stream termination.
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("WatchReadPositions returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for WatchReadPositions to stop")
 	}
 }

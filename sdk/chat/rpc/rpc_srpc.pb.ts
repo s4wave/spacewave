@@ -25,6 +25,8 @@ import {
   WatchChannelInfoResponse,
   WatchMessagesRequest,
   WatchMessagesResponse,
+  WatchReadPositionsRequest,
+  WatchReadPositionsResponse,
 } from './rpc.pb.js'
 import { MethodKind } from '@aptre/protobuf-es-lite'
 import {
@@ -154,6 +156,18 @@ export const ChatResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
+     * WatchReadPositions streams the channel's shared per-person read positions,
+     * then again after each change to them.
+     *
+     * @generated from rpc spacewave.chat.rpc.ChatResourceService.WatchReadPositions
+     */
+    WatchReadPositions: {
+      name: 'WatchReadPositions',
+      I: WatchReadPositionsRequest,
+      O: WatchReadPositionsResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
      * UpdateReadPosition advances only the authenticated person's read position.
      *
      * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateReadPosition
@@ -273,6 +287,17 @@ export interface ChatResourceService {
     request: GetReadPositionsRequest,
     abortSignal?: AbortSignal,
   ): Promise<GetReadPositionsResponse>
+
+  /**
+   * WatchReadPositions streams the channel's shared per-person read positions,
+   * then again after each change to them.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.WatchReadPositions
+   */
+  WatchReadPositions(
+    request: WatchReadPositionsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchReadPositionsResponse>
 
   /**
    * UpdateReadPosition advances only the authenticated person's read position.
@@ -403,6 +428,18 @@ export interface ChatResourceServiceHandler {
   ): Promise<GetReadPositionsResponse>
 
   /**
+   * WatchReadPositions streams the channel's shared per-person read positions,
+   * then again after each change to them.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.WatchReadPositions
+   */
+  WatchReadPositions(
+    request: WatchReadPositionsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): MessageStream<WatchReadPositionsResponse>
+
+  /**
    * UpdateReadPosition advances only the authenticated person's read position.
    *
    * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateReadPosition
@@ -433,6 +470,7 @@ export class ChatResourceServiceClient implements ChatResourceService {
     this.SendMessage = this.SendMessage.bind(this)
     this.AttachEnvelope = this.AttachEnvelope.bind(this)
     this.GetReadPositions = this.GetReadPositions.bind(this)
+    this.WatchReadPositions = this.WatchReadPositions.bind(this)
     this.UpdateReadPosition = this.UpdateReadPosition.bind(this)
   }
   /**
@@ -624,6 +662,26 @@ export class ChatResourceServiceClient implements ChatResourceService {
       abortSignal || undefined,
     )
     return GetReadPositionsResponse.fromBinary(result)
+  }
+
+  /**
+   * WatchReadPositions streams the channel's shared per-person read positions,
+   * then again after each change to them.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.WatchReadPositions
+   */
+  WatchReadPositions(
+    request: WatchReadPositionsRequest,
+    abortSignal?: AbortSignal,
+  ): MessageStream<WatchReadPositionsResponse> {
+    const requestMsg = WatchReadPositionsRequest.create(request)
+    const result = this.rpc.serverStreamingRequest(
+      this.service,
+      ChatResourceServiceDefinition.methods.WatchReadPositions.name,
+      WatchReadPositionsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return buildDecodeMessageTransform(WatchReadPositionsResponse)(result)
   }
 
   /**

@@ -8,6 +8,7 @@ import type {
   SendMessageResponse,
   WatchChannelInfoResponse,
   WatchMessagesResponse,
+  WatchReadPositionsResponse,
 } from './rpc/rpc.pb.js'
 
 // IChatHandle contains the ChatHandle interface.
@@ -34,6 +35,20 @@ export interface IChatHandle {
     limit?: number,
     abortSignal?: AbortSignal,
   ): Promise<ListMessagesResponse>
+
+  // listMessagesBefore returns up to limit messages below beforeIndex, in
+  // index order, for reading a channel's history back from its end.
+  listMessagesBefore(
+    beforeIndex: bigint,
+    limit?: number,
+    abortSignal?: AbortSignal,
+  ): Promise<ListMessagesResponse>
+
+  // watchReadPositions streams the channel's read positions with the person
+  // the stream reads for, then again after each change to them.
+  watchReadPositions(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchReadPositionsResponse>
 
   // release releases the resource.
   release(): void
@@ -97,6 +112,30 @@ export class ChatHandle extends Resource implements IChatHandle {
       { beforeKey: beforeKey ?? '', limit: limit ?? 0 },
       abortSignal,
     )
+  }
+
+  // listMessagesBefore returns up to limit messages below beforeIndex, in
+  // index order, for reading a channel's history back from its end.
+  public async listMessagesBefore(
+    beforeIndex: bigint,
+    limit?: number,
+    abortSignal?: AbortSignal,
+  ): Promise<ListMessagesResponse> {
+    return await this.service.ListMessages(
+      { beforeIndex, limit: limit ?? 0 },
+      abortSignal,
+    )
+  }
+
+  // watchReadPositions streams the channel's read positions with the person
+  // the stream reads for, then again after each change to them.
+  public async *watchReadPositions(
+    abortSignal?: AbortSignal,
+  ): AsyncIterable<WatchReadPositionsResponse> {
+    const stream = this.service.WatchReadPositions({}, abortSignal)
+    for await (const resp of stream as AsyncIterable<WatchReadPositionsResponse>) {
+      yield resp
+    }
   }
 }
 

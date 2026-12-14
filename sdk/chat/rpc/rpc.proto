@@ -30,6 +30,9 @@ service ChatResourceService {
   rpc AttachEnvelope(AttachEnvelopeRequest) returns (AttachEnvelopeResponse);
   // GetReadPositions returns the channel's shared per-person read positions.
   rpc GetReadPositions(GetReadPositionsRequest) returns (GetReadPositionsResponse);
+  // WatchReadPositions streams the channel's shared per-person read positions,
+  // then again after each change to them.
+  rpc WatchReadPositions(WatchReadPositionsRequest) returns (stream WatchReadPositionsResponse);
   // UpdateReadPosition advances only the authenticated person's read position.
   rpc UpdateReadPosition(UpdateReadPositionRequest) returns (UpdateReadPositionResponse);
 }
@@ -262,6 +265,22 @@ message GetReadPositionsResponse {
   // monotonic read position. The key is the person ID, followed by "." and the
   // author when there is one.
   map<string, .spacewave.chat.ChatReadPosition> positions = 1;
+}
+
+// WatchReadPositionsRequest selects the mounted channel's shared receipt state
+// as a stream.
+message WatchReadPositionsRequest {
+}
+
+// WatchReadPositionsResponse reports the channel's read positions as of a
+// shared-state change.
+message WatchReadPositionsResponse {
+  // Positions maps each accepted person, and each author reading for one, to its
+  // monotonic read position, keyed as in GetReadPositionsResponse.
+  map<string, .spacewave.chat.ChatReadPosition> positions = 1;
+  // PersonId is the authenticated person the stream reads for, which keys that
+  // person's own position. Empty for an anonymous reader.
+  string person_id = 2;
 }
 
 // UpdateReadPositionRequest advances the person already authenticated by the host.

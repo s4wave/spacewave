@@ -107,6 +107,12 @@ const LazyPairCodePage = lazy(async () => {
   return { default: PairCodePage }
 })
 
+const LazyChatRoomListPage = lazy(async () => {
+  const { ChatRoomListPage } =
+    await import('@s4wave/app/chat/ChatRoomListPage.js')
+  return { default: ChatRoomListPage }
+})
+
 const LazyLinkDeviceWizard = lazy(async () => {
   const { LinkDeviceWizard } = await import('./setup/LinkDeviceWizard.js')
   return { default: LinkDeviceWizard }
@@ -478,6 +484,9 @@ export function SessionContainer(props: SessionContainerProps) {
                       </Route>
                       <Route path="/settings/transfer">
                         <TransferWizard />
+                      </Route>
+                      <Route path="/chat">
+                        <LazyChatRoomListPage />
                       </Route>
                       <Route path="/join/:code">
                         <JoinSpacePage />

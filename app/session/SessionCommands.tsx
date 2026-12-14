@@ -139,6 +139,19 @@ export function SessionCommands() {
   })
 
   useCommand({
+    commandId: 'spacewave.nav.chat-rooms',
+    label: 'Go to Rooms',
+    description: 'List the chat rooms of every space, unread first',
+    menuPath: 'View/Go to Rooms',
+    menuGroup: 30,
+    menuOrder: 6,
+    active: isTabActive,
+    handler: useCallback(() => {
+      navigateSession({ path: 'chat' })
+    }, [navigateSession]),
+  })
+
+  useCommand({
     commandId: 'spacewave.nav.go-to-space',
     label: 'Go to Space',
     description: 'Navigate to a space in the current session',
