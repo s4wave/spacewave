@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -1474,4 +1475,57 @@ func TestWaiterLendsItsColdReadSlot(t *testing.T) {
 	if err := <-aDone; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestKeptValueReleasesCallerContext proves a value the cache keeps holds no
+// context of the caller that computed it. A part computed inside another
+// value's computation would otherwise keep that computation's context, with
+// every part it collected, for as long as the part stays cached: each kept
+// part pinned one generation of a large value read beside it.
+func TestKeptValueReleasesCallerContext(t *testing.T) {
+	// Compute a composite, and the part it reads, under a context that
+	// carries a value only the caller holds.
+	store, engine := readsStore(t)
+	cache := &Cache{engine: engine}
+	seed(t, engine, "a")
+	released := make(chan struct{})
+	computeUnder := func() {
+		type callerKey struct{}
+		held := new([1 << 16]byte)
+		runtime.AddCleanup(held, func(ch chan struct{}) { close(ch) }, released)
+		ctx := context.WithValue(t.Context(), callerKey{}, held)
+		tx, err := store.engine.NewTransaction(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Discard()
+		part := func(ctx context.Context, tx world.WorldState) (any, error) {
+			return tx.HasObject(ctx, "a")
+		}
+		composite := func(ctx context.Context, tx world.WorldState) (any, error) {
+			return cache.Get(ctx, tx, "part", part)
+		}
+		if _, err := cache.Get(ctx, tx, "composite", composite); err != nil {
+			t.Fatal(err)
+		}
+	}
+	computeUnder()
+
+	// Drop the composite. The part stays kept, and the caller's value goes.
+	cache.Forget("composite")
+	for range 20 {
+		runtime.GC()
+		select {
+		case <-released:
+			cache.mtx.Lock()
+			kept := cache.entries["part"] != nil
+			cache.mtx.Unlock()
+			if !kept {
+				t.Fatal("the part was not kept")
+			}
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("a kept part holds the context of the caller that computed it")
 }
