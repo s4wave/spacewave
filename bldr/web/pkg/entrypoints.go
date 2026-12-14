@@ -128,8 +128,9 @@ func resolveNodeModuleEntrypoints(
 	add(rootImport)
 	exports := v.Get("exports")
 	for _, ep := range entrypoints {
-		// Prefer the manifest export for the configured package subpath.
-		if exported := resolvePackageJSONSubpathExport(exports, ep.Path); exported != "" {
+		// Prefer the manifest export for the configured package subpath, skipping
+		// type-only or non-bundleable exports declared by package.json.
+		if exported, declared := resolvePackageJSONSubpathExport(exports, ep.Path); declared {
 			add(exported)
 			continue
 		}
@@ -214,30 +215,36 @@ func resolvePackageJSONRootExport(exports *fastjson.Value) string {
 }
 
 // resolvePackageJSONSubpathExport resolves an entrypoint subpath such as
-// "./langs" through a package.json exports map to its bundleable target. It
-// returns "" when the package does not export the subpath.
-func resolvePackageJSONSubpathExport(exports *fastjson.Value, subpath string) string {
+// "./langs" through a package.json exports map to its bundleable target.
+// declared is true when package.json explicitly declares the subpath, even if
+// the export is type-only (for example "./types": {"types": "./dist/types.d.mts"}).
+func resolvePackageJSONSubpathExport(exports *fastjson.Value, subpath string) (string, bool) {
 	// Normalize the requested package subpath before looking up its export.
 	if exports == nil {
-		return ""
+		return "", false
 	}
 	if subpath == "" || subpath == "." {
-		return resolvePackageJSONRootExport(exports)
+		root := resolvePackageJSONRootExport(exports)
+		return root, root != ""
 	}
 	if !strings.HasPrefix(subpath, "./") {
 		subpath = "./" + subpath
 	}
 
 	// Resolve the subpath export conditions to a bundleable import path.
-	resolved := resolveExportCondition(exports.Get(subpath))
+	entry := exports.Get(subpath)
+	if entry == nil {
+		return "", false
+	}
+	resolved := resolveExportCondition(entry)
 	if resolved == "" {
-		return ""
+		return "", true
 	}
 	importPath, ok := normalizeResolvedExport(resolved)
 	if !ok {
-		return ""
+		return "", true
 	}
-	return importPath
+	return importPath, true
 }
 
 // resolveExportCondition resolves a package.json export value to a file path.
