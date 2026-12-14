@@ -266,9 +266,33 @@ func peerKeyRequired(resp *http.Response) (bool, error) {
 		_ = resp.Body.Close()
 		return false, errors.Wrap(err, "read 401 response")
 	}
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+	resp.Body = &peekedBody{
+		r:    io.MultiReader(bytes.NewReader(body), resp.Body),
+		body: resp.Body,
+	}
 	return clouderror.Parse(resp.StatusCode, body).Code == CodePeerKeyRequired, nil
 }
+
+// peekedBody is a response body whose first bytes were read ahead. Read
+// returns the peeked bytes and then the unread rest; Close closes the
+// original body. Both methods are declared on the named type rather than
+// promoted from an anonymous struct of embedded interfaces, which the
+// GoScript runtime does not give a method set.
+type peekedBody struct {
+	// r reads the peeked bytes, then the rest of body.
+	r io.Reader
+	// body is the original response body that owns the connection.
+	body io.ReadCloser
+}
+
+// Read reads the peeked bytes, then the rest of the original body.
+func (b *peekedBody) Read(p []byte) (int, error) {
+	return b.r.Read(p)
+}
+
+// Close closes the original body.
+func (b *peekedBody) Close() error {
+	return b.body.Close()
+}
+
+var _ io.ReadCloser = (*peekedBody)(nil)
