@@ -172,7 +172,7 @@ func TestConnectDaemonFromContextUsesSocketPath(t *testing.T) {
 	})
 
 	// Dial the explicit socket and skip autostart.
-	sock := filepath.Join(t.TempDir(), "desktop.sock")
+	sock := filepath.Join(shortSocketTempDir(t), "desktop.sock")
 	var dialedSocket string
 	connectDaemonDial = func(ctx context.Context, sockPath string) (net.Conn, error) {
 		dialedSocket = sockPath
@@ -259,7 +259,7 @@ func TestConnectDaemonFromContextFallsBackToStatePath(t *testing.T) {
 	}
 
 	// Choose a state-path socket.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	want := filepath.Join(statePath, socketName)
 
 	// Declare the command state-path flags.
@@ -339,7 +339,7 @@ func TestConnectDaemonFromContextStartsStatePathDaemon(t *testing.T) {
 	}
 
 	// Choose a state path.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 
 	// Declare the command state-path flags.
 	var commandStatePath string

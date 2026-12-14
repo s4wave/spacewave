@@ -96,7 +96,7 @@ func TestDebugCommandsHonorGlobalSocketPath(t *testing.T) {
 
 	// Run each capture with the socket on the root and require that the
 	// capture dials that socket.
-	sock := filepath.Join(t.TempDir(), "spacewave.sock")
+	sock := filepath.Join(shortSocketTempDir(t), "spacewave.sock")
 	for _, name := range []string{"trace", "cpu-profile", "mem-profile", "goroutine-profile"} {
 		dialed = ""
 		app := &cli.App{
@@ -133,7 +133,7 @@ func TestConnectDebugTraceDaemonUsesSocketPathWithoutAutostart(t *testing.T) {
 	})
 
 	// Stub dial, client build, and start so only dial is used.
-	sock := filepath.Join(t.TempDir(), "spacewave-debug.sock")
+	sock := filepath.Join(shortSocketTempDir(t), "spacewave-debug.sock")
 	var dialed string
 	connectDaemonDial = func(ctx context.Context, sockPath string) (net.Conn, error) {
 		dialed = sockPath

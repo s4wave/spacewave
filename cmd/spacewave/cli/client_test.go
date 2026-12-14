@@ -121,7 +121,7 @@ func TestConnectDaemonWithAutostartDoesNotAutostartOverExistingSocketAfterTransi
 	})
 
 	// Create an existing socket file in the state directory.
-	statePath := t.TempDir()
+	statePath := shortSocketTempDir(t)
 	sockPath := filepath.Join(statePath, socketName)
 	if err := os.WriteFile(sockPath, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestConnectDaemonWithAutostartLeavesSocketCleanupToLeaseHolder(t *testing.T
 	})
 
 	// Create an existing socket file in the state directory.
-	statePath := t.TempDir()
+	statePath := shortSocketTempDir(t)
 	sockPath := filepath.Join(statePath, socketName)
 	if err := os.WriteFile(sockPath, nil, 0o600); err != nil {
 		t.Fatal(err)

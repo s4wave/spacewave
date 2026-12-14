@@ -117,7 +117,7 @@ func TestDeviceSetupUsesResolvedStatePathAndAutostart(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Encode a local Space link completion payload.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	var startedStatePath string
 	var dialed []string
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
@@ -165,7 +165,7 @@ func TestDeviceSetupUsesGlobalStatePathFlag(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "global")
+	statePath := filepath.Join(shortSocketTempDir(t), "global")
 	var dialed string
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		dialed = sockPath
@@ -203,7 +203,7 @@ func TestDeviceSetupUsesEnvStatePath(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "env")
+	statePath := filepath.Join(shortSocketTempDir(t), "env")
 	if err := os.Setenv(statePathEnvVars[0], statePath); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestDeviceSetupOutputsSignedDeviceTicketAndReusesIdentity(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -342,7 +342,7 @@ func TestDeviceCompleteImportsApprovalCompletionIntoSetupState(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -507,7 +507,7 @@ func TestDeviceCompletePersistsCompletionWhenSessionMountFails(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -634,7 +634,7 @@ func TestDeviceCompletePreservesCompletionWhenDeviceObjectUpsertFails(t *testing
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -705,7 +705,7 @@ func TestDeviceCompleteRecordsRetryableFailureAndSetupCanRegenerateTicket(t *tes
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -780,7 +780,7 @@ func TestDeviceCompleteRejectsMismatchedNonceWithoutChangingState(t *testing.T) 
 	clearSocketPathEnv(t)
 
 	// Stub the daemon dial and autostart hooks.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
@@ -851,8 +851,8 @@ func TestDeviceStatusUsesSocketOverrideWithoutAutostart(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Run device status through the CLI and check the output.
-	statePath := filepath.Join(t.TempDir(), "state")
-	socketPath := filepath.Join(t.TempDir(), "desktop.sock")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
+	socketPath := filepath.Join(shortSocketTempDir(t), "desktop.sock")
 	if err := (&deviceSetupRecord{SetupState: deviceSetupStateLocalReady}).write(statePath); err != nil {
 		t.Fatalf("write setup record: %v", err)
 	}
@@ -934,7 +934,7 @@ func TestDeviceStatusReportsNotConfiguredWhenSetupStateMissing(t *testing.T) {
 	clearSocketPathEnv(t)
 
 	// Run device status through the CLI and check the output.
-	statePath := filepath.Join(t.TempDir(), "state")
+	statePath := filepath.Join(shortSocketTempDir(t), "state")
 	withDeviceDaemonStub(t, func(sockPath string, call int) (net.Conn, error) {
 		return newTestDaemonConn(t), nil
 	}, func(_ context.Context, path string) error {
