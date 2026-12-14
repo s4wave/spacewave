@@ -11,22 +11,22 @@
     "config": "RequestKeyCache.cfg"
   },
   {
-    "name": "a header key is used and cached without the hash check",
+    "name": "a header key is used without the hash check",
     "replace": [
       [
         "  ELSE IF hk # None THEN (IF Owner[id] = hk THEN hk ELSE None)\n",
         "  ELSE IF hk # None THEN hk\n"
       ]
     ],
-    "expect": "CacheSound",
+    "expect": "NoForgery",
     "config": "RequestKeyCache.cfg"
   },
   {
     "name": "an identity id is cached from its header",
     "replace": [
       [
-        "  IF id \\in HashIds /\\ hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n",
-        "  IF hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n"
+        "CacheAfter(id, hk) == cache\n",
+        "CacheAfter(id, hk) ==\n  IF id \\notin HashIds /\\ hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n"
       ]
     ],
     "expect": "IdentityNeverCached",
@@ -48,10 +48,21 @@
     "replace": [
       [
         "  /\\ Upload(\"ic\", \"kc\", \"kc\")\n",
-        "  /\\ UNCHANGED cache\n"
+        "  /\\ UNCHANGED <<cache, filled>>\n"
       ]
     ],
     "expect": "FailOnlyAfterEviction",
+    "config": "RequestKeyCache.cfg"
+  },
+  {
+    "name": "a verified header key is cached",
+    "replace": [
+      [
+        "CacheAfter(id, hk) == cache\n",
+        "CacheAfter(id, hk) ==\n  IF id \\in HashIds /\\ hk # None THEN [cache EXCEPT ![id] = hk] ELSE cache\n"
+      ]
+    ],
+    "expect": "OnlyUploadsFill",
     "config": "RequestKeyCache.cfg"
   }
 ]

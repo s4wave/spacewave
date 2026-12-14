@@ -48,6 +48,35 @@ func TestKeyCacheResolvesUploadedBundleKey(t *testing.T) {
 	}
 }
 
+// TestKeyCacheSkipsHeaderKeys checks that a header bundle resolves its own
+// request's key without entering the cache, so only uploads fill it.
+func TestKeyCacheSkipsHeaderKeys(t *testing.T) {
+	// Resolve and admit a key from a matching header bundle.
+	priv, bundle, pid := newTestBundleKey(t)
+	bundleBytes, err := bundle.MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{}
+	h.Set(HeaderPeerKeyBundle, base64.StdEncoding.EncodeToString(bundleBytes))
+	cache := NewKeyCache(0)
+	key, err := cache.Resolve(h, pid)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if !key.PubKey().Equals(priv.GetPublic()) {
+		t.Fatal("resolved key is not the bundle's signing key")
+	}
+	if err := cache.Admit(key); err != nil {
+		t.Fatalf("Admit: %v", err)
+	}
+
+	// The peer ID alone still needs an upload.
+	if _, err := cache.Resolve(http.Header{}, pid); !errors.Is(err, ErrPeerKeyRequired) {
+		t.Fatalf("Resolve without headers: %v, want ErrPeerKeyRequired", err)
+	}
+}
+
 // TestKeyCacheRefusesForeignBundle checks that a bundle binds only the peer ID
 // it hashes to, so one peer cannot install its key under another's ID.
 func TestKeyCacheRefusesForeignBundle(t *testing.T) {

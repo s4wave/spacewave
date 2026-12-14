@@ -14,7 +14,7 @@ type RequestKey struct {
 	pid peer.ID
 	// pub is the signing key pid commits to.
 	pub crypto.PubKey
-	// cacheable is set for a key that arrived with a peer ID embedding none.
+	// cacheable is set only by BundleRequestKey, for an uploaded bundle.
 	cacheable bool
 }
 
@@ -35,16 +35,35 @@ func embedsKey(pid peer.ID) bool {
 	return !errors.Is(err, peer.ErrNoPublicKey)
 }
 
-// BundleRequestKey returns the key of bundle for pid, for a request that
-// carried bundle in its body. The bundle must verify and hash to pid.
+// BundleRequestKey returns the cacheable key of bundle for pid, for an upload
+// that carried bundle in its body. The bundle must hash to pid and verify.
+// It is the only constructor of a cacheable RequestKey, so the cache fills
+// only through the upload route and its rate limit.
 func BundleRequestKey(pid peer.ID, bundle *peer.PeerKeyBundle) (*RequestKey, error) {
-	// Verify the self-signature, then bind the bundle to pid.
+	pub, err := bundleKeyFor(pid, bundle)
+	if err != nil {
+		return nil, err
+	}
+	return &RequestKey{pid: pid, pub: pub, cacheable: true}, nil
+}
+
+// bundleKeyFor returns the signing key of bundle when bundle hashes to pid and
+// its self-signature verifies. It hashes first, so a mismatched bundle costs
+// one hash and a matching one a single signature verification.
+func bundleKeyFor(pid peer.ID, bundle *peer.PeerKeyBundle) (crypto.PubKey, error) {
+	// Bind the bundle to pid by its canonical hash.
+	bid, err := peer.BundleHashID(bundle)
+	if err != nil {
+		return nil, errors.Wrap(err, "hash peer key bundle")
+	}
+	if bid != pid {
+		return nil, ErrInvalidSignature
+	}
+
+	// Verify the self-signature over the bundle.
 	pub, _, err := bundle.Verify()
 	if err != nil {
 		return nil, errors.Wrap(err, "verify peer key bundle")
 	}
-	if !pid.MatchesBundle(bundle) {
-		return nil, ErrInvalidSignature
-	}
-	return &RequestKey{pid: pid, pub: pub, cacheable: true}, nil
+	return pub, nil
 }
