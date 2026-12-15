@@ -1,5 +1,6 @@
 import { GoogleCloudAuthPlugin } from '3d-tiles-renderer/core/plugins'
 
+import googleMapsLogo from './google-maps-logo.svg'
 import type { GlobeSession } from './scene-viewer-state.js'
 
 // GLOBE_ROOT is the provider's root tileset URL, the base every tile URI in
@@ -69,7 +70,8 @@ export function rootToken(tileset: Tileset): string {
 // collection, answers the root from the session instead of the network, and
 // reads each tile through the cloud's tile route with the ticket, never with
 // a provider key. After the session's expiresAt it reads nothing more, since
-// the cloud would refuse the ticket.
+// the cloud would refuse the ticket. Its attributions carry Google's "Google
+// Maps" logo, as the Map Tiles policies require.
 export class GlobeTilesPlugin extends GoogleCloudAuthPlugin {
   private readonly session: GlobeSession
   private readonly root: Tileset
@@ -77,7 +79,7 @@ export class GlobeTilesPlugin extends GoogleCloudAuthPlugin {
   private readonly now: () => number
 
   constructor(session: GlobeSession, now: () => number = Date.now) {
-    super({ apiToken: '' })
+    super({ apiToken: '', logoUrl: googleMapsLogo })
     this.session = session
     this.root = JSON.parse(new TextDecoder().decode(session.root)) as Tileset
     this.token = rootToken(this.root)

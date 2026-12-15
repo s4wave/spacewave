@@ -6,11 +6,7 @@ import {
   useFrame,
   useThree,
 } from '@react-three/fiber'
-import {
-  TilesAttributionOverlay,
-  TilesPlugin,
-  TilesRenderer,
-} from '3d-tiles-renderer/r3f'
+import { TilesPlugin, TilesRenderer } from '3d-tiles-renderer/r3f'
 import type { TilesRenderer as Tiles } from '3d-tiles-renderer/three'
 import { GaussianSplatPlugin } from '3d-tiles-rendererjs-3dgs-plugin'
 import { GaussianSplatRenderer } from 'gaussian-splat-lite'
@@ -39,6 +35,7 @@ import type { FramePose } from './frame-tree.js'
 import type { FrameView } from './live-poses.js'
 import { sceneProbe, type ProbeMarker } from './scene-probe.js'
 
+import { GlobeAttributionOverlay } from './GlobeAttribution.js'
 import { GLOBE_ROOT, GlobeTilesPlugin } from './globe-tiles.js'
 import { useGraph, type GraphLayer, type GraphProps } from './graph-view.js'
 import {
@@ -98,6 +95,10 @@ export interface SceneCanvasProps {
   // ground is the open globe session whose provider tiles draw the ground
   // around an anchored Scene, or null for the bare ellipsoid.
   ground: GlobeSession | null
+  // onAttribution reports the height of the ground's attribution at the
+  // canvas's bottom right, 0 when none shows, so the viewer keeps its overlay
+  // above it. It must be stable, such as a state setter.
+  onAttribution: (height: number) => void
   // markers are the placed frames, each at its matrix in the root frame.
   markers: readonly FrameMarker[]
   // live moves the markers of live frames between renders, or is null when
@@ -191,6 +192,7 @@ function SceneContent({
   onPose,
   anchor,
   ground,
+  onAttribution,
   markers,
   live,
   pending,
@@ -247,7 +249,10 @@ function SceneContent({
         />
       ) : null}
       {globe && ground
-        ? createPortal(<GroundTiles session={ground} />, globe)
+        ? createPortal(
+            <GroundTiles session={ground} onAttribution={onAttribution} />,
+            globe,
+          )
         : null}
     </>
   )
@@ -339,14 +344,21 @@ function SplatTiles({
 
 // GroundTiles draws the provider's ground through one globe session, in the
 // globe group's Earth-centered coordinates, with the provider's attributions
-// over the canvas. A new session is a new renderer, since its tile URLs carry
-// the session; the old one's tiles stay drawn until the new one replaces it.
-function GroundTiles({ session }: { session: GlobeSession }) {
+// over the canvas's bottom right. A new session is a new renderer, since its
+// tile URLs carry the session; the old one's tiles stay drawn until the new
+// one replaces it.
+function GroundTiles({
+  session,
+  onAttribution,
+}: {
+  session: GlobeSession
+  onAttribution: (height: number) => void
+}) {
   const args = useMemo<[GlobeSession]>(() => [session], [session])
   return (
     <TilesRenderer key={session.ticket} url={GLOBE_ROOT}>
       <TilesPlugin plugin={GlobeTilesPlugin} args={args} />
-      <TilesAttributionOverlay />
+      <GlobeAttributionOverlay onHeight={onAttribution} />
     </TilesRenderer>
   )
 }

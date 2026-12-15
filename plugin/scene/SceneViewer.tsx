@@ -439,6 +439,10 @@ export default function SceneViewer({
   const openObject = useOpenObject()
   const live = useLivePoses(worldState, frames.value)
 
+  // attribution is the height of the globe's attribution at the canvas's
+  // bottom right, which the overlay stays above.
+  const [attribution, setAttribution] = useState(0)
+
   // The stored history of the recorded tracks, read once the person reaches
   // for the time bar, and the clock that shows it.
   const recorders = useMemo(() => live.poses.recorders(), [live])
@@ -514,6 +518,7 @@ export default function SceneViewer({
           onPose={setPose}
           anchor={anchor}
           ground={groundSession(globe.ground)}
+          onAttribution={setAttribution}
           markers={placed.markers}
           live={placed.live}
           {...placingProps(place, gizmo)}
@@ -521,6 +526,7 @@ export default function SceneViewer({
         />
       ) : null}
       <SceneOverlay
+        bottom={attribution}
         view={view}
         worldState={worldState}
         sceneKey={sceneKey}
@@ -660,8 +666,10 @@ function placedNotes(unplaced: number, frameError?: string): string[] {
 
 // SceneOverlay is the line under the canvas: the time bar when a recorder
 // stores a track, what the person waits for, and the presses the current
-// state allows. A picker stays open only while its press is allowed.
+// state allows. A picker stays open only while its press is allowed. It sits
+// bottom pixels up, above the globe's attribution, which nothing may cover.
 function SceneOverlay({
+  bottom,
   view,
   worldState,
   sceneKey,
@@ -674,6 +682,7 @@ function SceneOverlay({
   onPlace,
   onOpen,
 }: {
+  bottom: number
   view: SceneView
   worldState: Resource<IWorldState>
   sceneKey: string
@@ -695,7 +704,10 @@ function SceneOverlay({
     else setMenu((was) => (was === button ? null : button))
   }
   return (
-    <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 p-3">
+    <div
+      className="bottom-attribution absolute inset-x-0 flex flex-col gap-1 p-3"
+      style={{ '--attribution': `${bottom}px` }}
+    >
       {timeBar}
       <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
         {view.hint ? (

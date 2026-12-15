@@ -389,6 +389,10 @@
   grid-template-columns: repeat(var(--gallery-columns), minmax(0, 1fr));
 }
 
+@utility bottom-attribution {
+  bottom: var(--attribution, 0px);
+}
+
 @utility grid-cols-device {
   grid-template-columns: minmax(8rem, 0.3fr) minmax(0, 1fr);
 }
