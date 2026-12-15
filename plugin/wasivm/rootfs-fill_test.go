@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_core "github.com/s4wave/spacewave/bldr/core"
 	cdn_bstore "github.com/s4wave/spacewave/core/cdn/bstore"
@@ -372,12 +373,36 @@ func (f *fillFixture) fillKey(t *testing.T) string {
 	return rootfsFillKey(writertest.Space, ref)
 }
 
-// jobState returns the first state of the job key that check accepts.
+// jobState returns the first state of the job key that check accepts. It
+// watches through a RunJob of its own, so it first waits for the fill to
+// register the key: equivalent RunJobs share the run of the first one added,
+// and a watcher added first would run its no-op in place of the fill.
 func (f *fillFixture) jobState(t *testing.T, key string, check func(*background.JobState) bool) *background.JobState {
-	// Reference the job until check accepts its state.
+	// Wait for the fill's own registration of the key: the bus offers the
+	// handler every existing directive and each one added after it.
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
+	registered := make(chan struct{})
+	var once sync.Once
+	removeHandler, err := f.b.AddHandler(directive.NewFuncHandler(func(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+		if d, ok := di.GetDirective().(background.RunJob); ok && d.RunJobKey() == key {
+			once.Do(func() { close(registered) })
+		}
+		return nil, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-registered:
+		removeHandler()
+	case <-ctx.Done():
+		removeHandler()
+		t.Fatalf("the fill registered no job under %s", key)
+	}
+
+	// Reference the job until check accepts its state.
 	noop := func(context.Context) error { return nil }
 	state, _, ref, err := bus.ExecWaitValue(ctx, f.b, background.NewRunJob(key, noop), nil, nil, func(s *background.JobState) (bool, error) {
 		return check(s), nil
