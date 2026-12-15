@@ -1048,7 +1048,11 @@ func TestLocalTransferHoldsWorldPastGrace(t *testing.T) {
 	collectVolume(ctx, t, tgtAcc)
 
 	// The unheld block is freed, the World reads, and the import root holds it.
-	if _, found, err := tgtBS.GetBlock(ctx, unheld); err != nil || found {
+	// Existence asks only the stores the placement holds: a read of a block
+	// the Volume lacks goes on to the peers, which report it unavailable
+	// rather than missing until auto-start decides whether the account needs
+	// P2P sync.
+	if found, err := tgtBS.GetBlockExists(ctx, unheld); err != nil || found {
 		t.Fatalf("collection kept a block nothing holds: found=%v err=%v", found, err)
 	}
 	if _, found, err := tgtBS.GetBlock(ctx, root); err != nil || !found {
