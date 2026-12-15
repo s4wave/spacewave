@@ -8,6 +8,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	trace "github.com/s4wave/spacewave/db/traceutil"
 )
 
@@ -119,6 +120,8 @@ func (i KVImplType) layout() KVImplType {
 		return KVImplType_KV_IMPL_TYPE_OKRA_INLINE
 	case KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL:
 		return KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		return KVImplType_KV_IMPL_TYPE_PAGE_TREE
 	}
 	return 0
 }
@@ -144,6 +147,10 @@ func (k *KeyValueStore) Validate() error {
 	case KVImplType_KV_IMPL_TYPE_OKRA, KVImplType_KV_IMPL_TYPE_OKRA_INLINE, KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL:
 		if err := k.GetOkraRoot().Validate(); err != nil {
 			return errors.Wrap(err, "okra_root")
+		}
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		if err := k.GetPageTreeRoot().Validate(); err != nil {
+			return errors.Wrap(err, "page_tree_root")
 		}
 	}
 	return nil
@@ -177,6 +184,13 @@ func (k *KeyValueStore) BuildKvTransaction(ctx context.Context, bcs *block.Curso
 			return okra.NewTxWithLevels(taskCtx, treeBcs, nil, write, rootChanged, okra.DefaultLevelsPerBlock)
 		}
 		return okra.NewTx(taskCtx, treeBcs, nil, write, rootChanged)
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		treeBcs := bcs.FollowSubBlock(4)
+		taskCtx, subtask := trace.NewTask(ctx, "hydra/kvtx-block/key-value-store/build-kv-transaction/page-tree-new-tx")
+		defer subtask.End()
+		return pagetree.NewTx(taskCtx, treeBcs, nil, write, func(ncs *block.Cursor) {
+			_ = ncs.SetAsSubBlock(4, bcs)
+		})
 	default:
 		return nil, NewErrUnknownImpl(impl)
 	}

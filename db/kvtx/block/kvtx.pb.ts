@@ -5,6 +5,7 @@
 import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import { Node } from './iavl/iavl.pb.js'
 import { Root } from './okra/okra.pb.js'
+import { Root as Root$1 } from './pagetree/pagetree.pb.js'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
@@ -63,6 +64,14 @@ export enum KVImplType {
    * hold several levels of pages, as its Root's levels_per_block records.
    */
   KV_IMPL_TYPE_OKRA_MULTI_LEVEL = 7,
+
+  /**
+   * KV_IMPL_TYPE_PAGE_TREE is the page tree: content-defined pages whose
+   * boundaries depend on keys alone, with prefix-compressed keys and inline
+   * values. Its pages are not Okra pages, so a reader without the page tree
+   * rejects the tag.
+   */
+  KV_IMPL_TYPE_PAGE_TREE = 8,
 }
 
 export const KVImplType_Enum = /* @__PURE__ */ createEnumType(
@@ -76,6 +85,7 @@ export const KVImplType_Enum = /* @__PURE__ */ createEnumType(
     [5, 'KV_IMPL_TYPE_IAVL_NODE_GRAPH'],
     [6, 'KV_IMPL_TYPE_OKRA_NODE_GRAPH'],
     [7, 'KV_IMPL_TYPE_OKRA_MULTI_LEVEL'],
+    [8, 'KV_IMPL_TYPE_PAGE_TREE'],
   ],
 )
 
@@ -100,6 +110,11 @@ export interface KeyValueStore {
    * KV_IMPL_TYPE_OKRA or KV_IMPL_TYPE_OKRA_INLINE
    */
   okraRoot?: Root
+  /**
+   * PageTreeRoot is the root metadata for the page tree.
+   * KV_IMPL_TYPE_PAGE_TREE
+   */
+  pageTreeRoot?: Root$1
 }
 
 export const KeyValueStore: MessageType<KeyValueStore> =
@@ -109,5 +124,6 @@ export const KeyValueStore: MessageType<KeyValueStore> =
       [1, 'impl_type', 14, 0, KVImplType_Enum],
       [2, 'iavl_root', 11, 0, Node.codec],
       [3, 'okra_root', 11, 0, Root.codec],
+      [4, 'page_tree_root', 11, 0, Root$1.codec],
     ],
   )

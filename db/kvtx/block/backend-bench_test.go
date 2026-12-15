@@ -740,6 +740,7 @@ func benchKVImpls() []KVImplType {
 		KVImplType_KV_IMPL_TYPE_OKRA,
 		KVImplType_KV_IMPL_TYPE_OKRA_INLINE,
 		KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL,
+		KVImplType_KV_IMPL_TYPE_PAGE_TREE,
 	}
 }
 
@@ -954,6 +955,8 @@ func measureBenchKVRoot(tb testing.TB, ctx context.Context, tree *benchKVTree) b
 		metrics.height = root.GetIavlRoot().GetHeight()
 	case KVImplType_KV_IMPL_TYPE_OKRA, KVImplType_KV_IMPL_TYPE_OKRA_INLINE, KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL:
 		metrics.height = root.GetOkraRoot().GetHeight()
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		metrics.height = root.GetPageTreeRoot().GetHeight()
 	}
 
 	// Walk the DAG, counting stored blocks, their bytes, and the depth.

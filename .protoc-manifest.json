@@ -2818,7 +2818,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/block": {
-          "hash": "8027362f3d1f2ec22ccf5f3e9c2760d303645574ed4c97703854a61046f88b37",
+          "hash": "5f930bbfb80302e5c1e8ccc6fc1dc5393d6bc06eccea0cfe7f06a9ca5f894259",
           "generatedFiles": [
             "db/kvtx/block/kvtx.pb.go",
             "db/kvtx/block/kvtx.pb.ts",
@@ -2847,6 +2847,16 @@
           ],
           "protoFiles": [
             "db/kvtx/block/okra/okra.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/db/kvtx/block/pagetree": {
+          "hash": "d19124395cf5a2781bad80b79f28e79dff091f4e288b33c1ed4ae30221a896d9",
+          "generatedFiles": [
+            "db/kvtx/block/pagetree/pagetree.pb.go",
+            "db/kvtx/block/pagetree/pagetree.pb.ts"
+          ],
+          "protoFiles": [
+            "db/kvtx/block/pagetree/pagetree.proto"
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/cayley/nodegraph": {

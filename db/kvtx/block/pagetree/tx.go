@@ -1,0 +1,469 @@
+package kvtx_block_pagetree
+
+import (
+	"context"
+	"sync/atomic"
+
+	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/kvtx"
+	trace "github.com/s4wave/spacewave/db/traceutil"
+)
+
+// Tx is a page tree k/v transaction.
+//
+// A write transaction holds its writes in a sorted buffer and applies them to
+// the tree in one pass, on Commit or when a caller takes the tree's root
+// cursor. Reads see the buffer over the stored tree. A read costs one page
+// per level, and a write costs nothing until it is applied.
+type Tx struct {
+	// write is whether the transaction accepts writes.
+	write bool
+	// bcs is the cursor at the tree's Root.
+	bcs *block.Cursor
+	// tx is the block transaction Commit writes, or nil when the tree's
+	// owner writes the transaction that holds bcs.
+	tx *block.Transaction
+	// rootChangedCb is called with bcs after the transaction replaces the
+	// Root block.
+	rootChangedCb func(*block.Cursor)
+	// commitOnce is set by the first Commit or Discard.
+	commitOnce atomic.Bool
+
+	// root is the stored tree the buffered writes apply to.
+	root *Root
+	// reader reads root's top page, or is nil for an empty tree.
+	reader *block.ReadCursor
+	// readSource lends readers the staging store once bcs is dirty.
+	readSource *block.Cursor
+	// buf holds the writes not yet applied to root.
+	buf writeBuffer
+	// flushErr is the error of a failed Flush. Flush returns it from then
+	// on, so no later read or Commit builds on a tree that was not applied.
+	flushErr error
+}
+
+// NewTx constructs a page tree transaction on the Root at bcs. Commit writes
+// btx when it is not nil, and otherwise the part of bcs's transaction under
+// bcs. rootChangedCb is called with bcs whenever the transaction replaces
+// the Root block.
+func NewTx(
+	ctx context.Context,
+	bcs *block.Cursor,
+	btx *block.Transaction,
+	write bool,
+	rootChangedCb func(*block.Cursor),
+) (*Tx, error) {
+	// Trace construction of the page tree transaction.
+	ctx, task := trace.NewTask(ctx, "hydra/kvtx-block-pagetree/new-tx")
+	defer task.End()
+
+	// Decode and check the Root at the cursor. A cursor at no block is the
+	// empty tree.
+	root, err := block.UnmarshalBlock[Root](ctx, bcs)
+	if err != nil {
+		return nil, err
+	}
+	if root == nil {
+		root = &Root{}
+	}
+	if err := root.Validate(); err != nil {
+		return nil, err
+	}
+
+	// Bind the tree to its cursor and open a reader at its top page.
+	t := &Tx{write: write, bcs: bcs, tx: btx, rootChangedCb: rootChangedCb, root: root}
+	t.reader = t.openReader(ctx, root.GetPageRef())
+	return t, nil
+}
+
+// GetCursor returns the cursor at the tree's Root, after applying the
+// buffered writes to it. When that fails, the Root stays as it was, and
+// Flush and Commit return the error.
+func (t *Tx) GetCursor() *block.Cursor {
+	_ = t.Flush(context.Background())
+	return t.bcs
+}
+
+// Buffered returns the number of keys with a write not yet applied.
+func (t *Tx) Buffered() int {
+	return t.buf.len()
+}
+
+// Flush applies the buffered writes to the tree in one pass from the leaves
+// up, and replaces the Root. A caller that reads the Root cursor, or the
+// block that holds it, flushes first. Commit flushes. A failed pass leaves
+// the Root as it was and its error sticks: this Flush and every later one
+// return it, and the caller discards the transaction.
+func (t *Tx) Flush(ctx context.Context) error {
+	// A failed pass ends the transaction's writes.
+	if t.flushErr != nil {
+		return t.flushErr
+	}
+
+	// A tree with no buffered write is current.
+	if t.buf.len() == 0 {
+		return nil
+	}
+
+	// Merge the writes into the stored tree and stage the new pages.
+	ctx, task := trace.NewTask(ctx, "hydra/kvtx-block-pagetree/flush")
+	defer task.End()
+	root, err := t.merge(ctx, t.buf.edits())
+	if err != nil {
+		t.flushErr = err
+		return err
+	}
+
+	// Read from the new tree and drop the applied writes.
+	t.replaceRoot(ctx, root)
+	t.buf.reset()
+	return nil
+}
+
+// replaceRoot makes root the stored tree and writes it to the Root block. The
+// Root holds its top page's reference, and the page itself is in the staging
+// store, so the cursor keeps no child.
+func (t *Tx) replaceRoot(ctx context.Context, root *Root) {
+	// Skip a Root that did not change, so its cursor stays clean.
+	if root.EqualVT(t.root) {
+		return
+	}
+
+	// Replace the Root block and tell the tree's owner.
+	t.root = root
+	t.bcs.ClearAllRefs()
+	t.bcs.SetBlock(root, true)
+	if t.rootChangedCb != nil {
+		t.rootChangedCb(t.bcs)
+	}
+
+	// Read the new tree. The cursor is dirty now, so the reader borrows the
+	// staging store.
+	t.reader = t.openReader(ctx, root.GetPageRef())
+}
+
+// Commit applies the buffered writes and writes the tree to storage.
+func (t *Tx) Commit(ctx context.Context) error {
+	// Apply the buffered writes of a live transaction.
+	if !t.commitOnce.Load() {
+		if err := t.Flush(ctx); err != nil {
+			return err
+		}
+	}
+
+	// Only the first Commit or Discard ends the transaction, and a read
+	// transaction has nothing to write.
+	if !t.commitOnce.CompareAndSwap(false, true) || !t.write {
+		return nil
+	}
+
+	// Write the block transaction the tree owns and point the Root cursor
+	// at the result.
+	if t.tx != nil {
+		ref, _, err := t.tx.Write(ctx, true)
+		if err != nil {
+			return err
+		}
+		if t.rootChangedCb != nil {
+			t.bcs.SetRefAtCursor(ref, true)
+			t.rootChangedCb(t.bcs)
+		}
+		return nil
+	}
+
+	// Write the tree's part of a block transaction it borrows.
+	if btx := t.bcs.GetTransaction(); btx != nil {
+		_, _, err := btx.WriteAtRoot(ctx, false, t.bcs)
+		return err
+	}
+	return nil
+}
+
+// Discard cancels the transaction and drops its buffered writes.
+//
+// Staged blocks belong to the block transaction. A tree that borrows its
+// cursor's transaction leaves them to that transaction's owner, which may
+// still publish blocks staged by other trees.
+func (t *Tx) Discard() {
+	t.buf.reset()
+	if t.commitOnce.CompareAndSwap(false, true) {
+		t.tx.DiscardStagedWrites()
+	}
+}
+
+// writable returns an error unless the transaction accepts a write to key.
+func (t *Tx) writable(ctx context.Context, key []byte) error {
+	switch {
+	case len(key) == 0:
+		return kvtx.ErrEmptyKey
+	case !t.write:
+		return kvtx.ErrNotWrite
+	case t.commitOnce.Load():
+		return kvtx.ErrDiscarded
+	default:
+		return ctx.Err()
+	}
+}
+
+// readable returns an error unless the transaction can read key.
+func readable(ctx context.Context, key []byte) error {
+	if len(key) == 0 {
+		return kvtx.ErrEmptyKey
+	}
+	return ctx.Err()
+}
+
+// find returns the stored leaf that covers key with its reader, the index of
+// the first entry not less than key, and whether that entry is key. It reads
+// one page per level and allocates nothing when the pages are cached. The
+// page is nil for an empty tree.
+func (t *Tx) find(ctx context.Context, key []byte) (block.ReadCursor, *Page, int, bool, error) {
+	// An empty tree holds no key.
+	if t.reader == nil {
+		return block.ReadCursor{}, nil, 0, false, nil
+	}
+
+	// Follow the child that covers the key down to a leaf.
+	reader := *t.reader
+	page, err := loadPage(ctx, reader)
+	for err == nil && page.level != 0 {
+		reader, page, err = loadChild(ctx, reader, page, page.childIndex(key))
+	}
+	if err != nil {
+		return block.ReadCursor{}, nil, 0, false, err
+	}
+
+	// Search the leaf in place.
+	i, found := page.search(key)
+	return reader, page, i, found, nil
+}
+
+// lookup returns the value of key as the transaction sees it: the buffered
+// write if there is one, and the stored tree's entry otherwise.
+func (t *Tx) lookup(ctx context.Context, key []byte) (valueAt, bool, error) {
+	// A buffered write hides the stored tree.
+	if p := t.buf.get(key); p != nil {
+		return valueAt{kind: p.kind, payload: p.payload}, !p.del, nil
+	}
+
+	// Read the stored tree.
+	reader, page, i, found, err := t.find(ctx, key)
+	if err != nil || !found {
+		return valueAt{}, false, err
+	}
+	return pageValue(reader, page, i), true, nil
+}
+
+// Size returns the number of keys in the tree. It looks up each buffered key
+// once to learn whether its write adds or removes a key, and applies no
+// write.
+func (t *Tx) Size(ctx context.Context) (uint64, error) {
+	// Learn whether the stored tree holds each key written since the last
+	// call.
+	for _, p := range t.buf.unresolved {
+		if p.stale {
+			continue
+		}
+		_, _, _, found, err := t.find(ctx, p.key)
+		if err != nil {
+			return 0, err
+		}
+		p.base = baseAbsent
+		if found {
+			p.base = basePresent
+		}
+		t.buf.delta += p.sizeDelta()
+	}
+	t.buf.unresolved = t.buf.unresolved[:0]
+
+	// Add the buffered change to the stored count.
+	return uint64(int64(t.root.GetSize()) + t.buf.delta), ctx.Err() //nolint:gosec // the buffer deletes only keys the tree holds
+}
+
+// Exists returns whether or not a key exists.
+func (t *Tx) Exists(ctx context.Context, key []byte) (bool, error) {
+	if err := readable(ctx, key); err != nil {
+		return false, err
+	}
+	_, found, err := t.lookup(ctx, key)
+	return found, err
+}
+
+// Get returns the value of the specified key if it exists.
+func (t *Tx) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
+	// Find the key in the buffer or the stored tree.
+	if err := readable(ctx, key); err != nil {
+		return nil, false, err
+	}
+	v, found, err := t.lookup(ctx, key)
+	if err != nil || !found {
+		return nil, false, err
+	}
+
+	// Read the value's bytes.
+	value, err := t.readValue(ctx, v)
+	return value, err == nil, err
+}
+
+// GetBatch returns values for multiple keys. Each key costs one lookup, and
+// the keys share the pages their paths have in common through the decoded
+// page cache.
+func (t *Tx) GetBatch(ctx context.Context, keys [][]byte) ([][]byte, []bool, error) {
+	values := make([][]byte, len(keys))
+	found := make([]bool, len(keys))
+	for i, key := range keys {
+		var err error
+		if values[i], found[i], err = t.Get(ctx, key); err != nil {
+			return nil, nil, err
+		}
+	}
+	return values, found, nil
+}
+
+// GetCursorAtKey returns the cursor at the specified key, if it exists.
+func (t *Tx) GetCursorAtKey(ctx context.Context, key []byte) (*block.Cursor, error) {
+	if err := readable(ctx, key); err != nil {
+		return nil, err
+	}
+	v, found, err := t.lookup(ctx, key)
+	if err != nil || !found {
+		return nil, err
+	}
+	return t.valueCursor(ctx, v), nil
+}
+
+// Set sets a key to a value. The write is buffered. A value longer than
+// InlineValueLimit is built as a Blob in the staging store now.
+func (t *Tx) Set(ctx context.Context, key, value []byte) error {
+	// Refuse a write the transaction cannot take.
+	if err := t.writable(ctx, key); err != nil {
+		return err
+	}
+
+	// Encode the value, building its Blob if it is long, and buffer it.
+	kind, payload, err := t.newValue(ctx, value)
+	if err != nil {
+		return err
+	}
+	t.put(key, kind, payload)
+	return nil
+}
+
+// SetCursorAtKey sets the key to the block at bcs. The write is buffered. A
+// dirty block is written to the staging store now.
+func (t *Tx) SetCursorAtKey(ctx context.Context, key []byte, bcs *block.Cursor, isBlob bool) error {
+	// Refuse a write the transaction cannot take.
+	if err := t.writable(ctx, key); err != nil {
+		return err
+	}
+
+	// Encode the block's inline bytes or its reference, and buffer it.
+	kind, payload, err := t.cursorValue(ctx, bcs, isBlob)
+	if err != nil {
+		return err
+	}
+	t.put(key, kind, payload)
+	return nil
+}
+
+// put buffers a write of an encoded value to key, which it copies.
+func (t *Tx) put(key []byte, kind valueKind, payload []byte) {
+	t.buf.set(&pending{edit: edit{entry: entry{key: append([]byte(nil), key...), kind: kind, payload: payload}}})
+}
+
+// Delete removes a key from the tree. The write is buffered.
+func (t *Tx) Delete(ctx context.Context, key []byte) error {
+	if err := t.writable(ctx, key); err != nil {
+		return err
+	}
+	t.buf.set(&pending{edit: edit{entry: entry{key: append([]byte(nil), key...)}, del: true}})
+	return nil
+}
+
+// DeleteCursorAtKey deletes the key and returns the cursor to the value.
+func (t *Tx) DeleteCursorAtKey(ctx context.Context, key []byte) (*block.Cursor, error) {
+	// Take the cursor of the value the key holds.
+	if err := t.writable(ctx, key); err != nil {
+		return nil, err
+	}
+	cursor, err := t.GetCursorAtKey(ctx, key)
+	if err != nil || cursor == nil {
+		return nil, err
+	}
+
+	// Buffer the removal.
+	return cursor, t.Delete(ctx, key)
+}
+
+// ApplyWriteBatch buffers replacements and deletions. The last entry for
+// each key wins. The batch reaches the tree with the transaction's other
+// writes, in the one pass of the next Flush or Commit.
+func (t *Tx) ApplyWriteBatch(ctx context.Context, entries []kvtx.WriteBatchEntry) error {
+	for i := range entries {
+		// Buffer a deletion.
+		e := &entries[i]
+		if e.Delete {
+			if err := t.Delete(ctx, e.Key); err != nil {
+				return err
+			}
+			continue
+		}
+
+		// Buffer a replacement.
+		if err := t.Set(ctx, e.Key, e.Value); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// ScanPrefix iterates over keys with a prefix.
+func (t *Tx) ScanPrefix(ctx context.Context, prefix []byte, cb func(key, val []byte) error) error {
+	// Open an iterator at the first key with the prefix.
+	it := NewIterator(ctx, t, prefix, false)
+	defer it.Close()
+
+	// Pass each entry to the callback.
+	for it.Next() {
+		value, err := it.Value()
+		if err != nil {
+			return err
+		}
+		if err := cb(it.Key(), value); err != nil {
+			return err
+		}
+	}
+	return it.Err()
+}
+
+// ScanPrefixKeys iterates over keys with a prefix.
+func (t *Tx) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
+	// Open an iterator at the first key with the prefix.
+	it := NewIterator(ctx, t, prefix, false)
+	defer it.Close()
+
+	// Pass each key to the callback.
+	for it.Next() {
+		if err := cb(it.Key()); err != nil {
+			return err
+		}
+	}
+	return it.Err()
+}
+
+// Iterate returns an iterator with a given key prefix.
+func (t *Tx) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
+	return NewIterator(ctx, t, prefix, reverse)
+}
+
+// BlockIterate returns the block iterator.
+func (t *Tx) BlockIterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.BlockIterator {
+	return NewIterator(ctx, t, prefix, reverse)
+}
+
+// _ is a type assertion
+var (
+	_ kvtx.BlockTx         = (*Tx)(nil)
+	_ kvtx.BatchTxOps      = (*Tx)(nil)
+	_ kvtx.WriteBatchTxOps = (*Tx)(nil)
+)

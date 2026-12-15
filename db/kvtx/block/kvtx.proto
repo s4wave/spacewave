@@ -3,6 +3,7 @@ package kvtx.block;
 
 import "github.com/s4wave/spacewave/db/kvtx/block/iavl/iavl.proto";
 import "github.com/s4wave/spacewave/db/kvtx/block/okra/okra.proto";
+import "github.com/s4wave/spacewave/db/kvtx/block/pagetree/pagetree.proto";
 import "github.com/aperturerobotics/common/typeid/typeid.proto";
 
 // KeyValueStore is the root of a Key-Value Transaction store.
@@ -20,6 +21,10 @@ message KeyValueStore {
   // OkraRoot is the root metadata for the Okra tree.
   // KV_IMPL_TYPE_OKRA or KV_IMPL_TYPE_OKRA_INLINE
   .kvtx.block.okra.Root okra_root = 3;
+
+  // PageTreeRoot is the root metadata for the page tree.
+  // KV_IMPL_TYPE_PAGE_TREE
+  .kvtx.block.pagetree.Root page_tree_root = 4;
 }
 
 // KVImplType is the key/value store implementation enum.
@@ -50,4 +55,9 @@ enum KVImplType {
   // KV_IMPL_TYPE_OKRA_MULTI_LEVEL is an inline Okra tree whose blocks each
   // hold several levels of pages, as its Root's levels_per_block records.
   KV_IMPL_TYPE_OKRA_MULTI_LEVEL = 7;
+  // KV_IMPL_TYPE_PAGE_TREE is the page tree: content-defined pages whose
+  // boundaries depend on keys alone, with prefix-compressed keys and inline
+  // values. Its pages are not Okra pages, so a reader without the page tree
+  // rejects the tag.
+  KV_IMPL_TYPE_PAGE_TREE = 8;
 }

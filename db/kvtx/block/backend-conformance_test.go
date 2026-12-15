@@ -301,6 +301,7 @@ func backendConformanceImpls() []KVImplType {
 		KVImplType_KV_IMPL_TYPE_IAVL,
 		KVImplType_KV_IMPL_TYPE_OKRA,
 		KVImplType_KV_IMPL_TYPE_OKRA_INLINE,
+		KVImplType_KV_IMPL_TYPE_PAGE_TREE,
 	}
 }
 

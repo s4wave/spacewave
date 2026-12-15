@@ -14,6 +14,7 @@ import (
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 )
 
 // KVImplType is the key/value store implementation enum.
@@ -46,6 +47,11 @@ const (
 	// KV_IMPL_TYPE_OKRA_MULTI_LEVEL is an inline Okra tree whose blocks each
 	// hold several levels of pages, as its Root's levels_per_block records.
 	KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL KVImplType = 7
+	// KV_IMPL_TYPE_PAGE_TREE is the page tree: content-defined pages whose
+	// boundaries depend on keys alone, with prefix-compressed keys and inline
+	// values. Its pages are not Okra pages, so a reader without the page tree
+	// rejects the tag.
+	KVImplType_KV_IMPL_TYPE_PAGE_TREE KVImplType = 8
 )
 
 // Enum value maps for KVImplType.
@@ -59,6 +65,7 @@ var (
 		5: "KV_IMPL_TYPE_IAVL_NODE_GRAPH",
 		6: "KV_IMPL_TYPE_OKRA_NODE_GRAPH",
 		7: "KV_IMPL_TYPE_OKRA_MULTI_LEVEL",
+		8: "KV_IMPL_TYPE_PAGE_TREE",
 	}
 	KVImplType_value = map[string]int32{
 		"KV_IMPL_TYPE_UNKNOWN":                0,
@@ -69,6 +76,7 @@ var (
 		"KV_IMPL_TYPE_IAVL_NODE_GRAPH":        5,
 		"KV_IMPL_TYPE_OKRA_NODE_GRAPH":        6,
 		"KV_IMPL_TYPE_OKRA_MULTI_LEVEL":       7,
+		"KV_IMPL_TYPE_PAGE_TREE":              8,
 	}
 )
 
@@ -98,6 +106,9 @@ type KeyValueStore struct {
 	// OkraRoot is the root metadata for the Okra tree.
 	// KV_IMPL_TYPE_OKRA or KV_IMPL_TYPE_OKRA_INLINE
 	OkraRoot *okra.Root `protobuf:"bytes,3,opt,name=okra_root,json=okraRoot,proto3" json:"okraRoot,omitempty"`
+	// PageTreeRoot is the root metadata for the page tree.
+	// KV_IMPL_TYPE_PAGE_TREE
+	PageTreeRoot *pagetree.Root `protobuf:"bytes,4,opt,name=page_tree_root,json=pageTreeRoot,proto3" json:"pageTreeRoot,omitempty"`
 }
 
 func (x *KeyValueStore) Reset() {
@@ -127,6 +138,13 @@ func (x *KeyValueStore) GetOkraRoot() *okra.Root {
 	return nil
 }
 
+func (x *KeyValueStore) GetPageTreeRoot() *pagetree.Root {
+	if x != nil {
+		return x.PageTreeRoot
+	}
+	return nil
+}
+
 func (m *KeyValueStore) CloneVT() *KeyValueStore {
 	if m == nil {
 		return (*KeyValueStore)(nil)
@@ -135,6 +153,7 @@ func (m *KeyValueStore) CloneVT() *KeyValueStore {
 	r.ImplType = m.ImplType
 	r.IavlRoot = protobuf_go_lite.CloneVTValue(m.IavlRoot)
 	r.OkraRoot = protobuf_go_lite.CloneVTValue(m.OkraRoot)
+	r.PageTreeRoot = protobuf_go_lite.CloneVTValue(m.PageTreeRoot)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -158,6 +177,9 @@ func (this *KeyValueStore) EqualVT(that *KeyValueStore) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.OkraRoot, that.OkraRoot) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.PageTreeRoot, that.PageTreeRoot) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -234,6 +256,11 @@ func (x *KeyValueStore) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("okraRoot")
 		x.OkraRoot.MarshalProtoJSON(s.WithField("okraRoot"))
 	}
+	if x.PageTreeRoot != nil || s.HasField("pageTreeRoot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pageTreeRoot")
+		x.PageTreeRoot.MarshalProtoJSON(s.WithField("pageTreeRoot"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -268,6 +295,13 @@ func (x *KeyValueStore) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.OkraRoot = &okra.Root{}
 			x.OkraRoot.UnmarshalProtoJSON(s.WithField("okra_root", true))
+		case "page_tree_root", "pageTreeRoot":
+			if s.ReadNil() {
+				x.PageTreeRoot = nil
+				return
+			}
+			x.PageTreeRoot = &pagetree.Root{}
+			x.PageTreeRoot.UnmarshalProtoJSON(s.WithField("page_tree_root", true))
 		}
 	})
 }
@@ -305,6 +339,16 @@ func (m *KeyValueStore) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.PageTreeRoot != nil {
+		size, err := m.PageTreeRoot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
 	}
 	if m.OkraRoot != nil {
 		size, err := m.OkraRoot.MarshalToSizedBufferVT(dAtA[:i])
@@ -349,6 +393,10 @@ func (m *KeyValueStore) SizeVT() (n int) {
 		l = m.OkraRoot.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.PageTreeRoot != nil {
+		l = m.PageTreeRoot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -374,6 +422,10 @@ func (x *KeyValueStore) MarshalProtoText() string {
 	if x.OkraRoot != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "okra_root")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.OkraRoot)
+	}
+	if x.PageTreeRoot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "page_tree_root")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.PageTreeRoot)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -440,6 +492,21 @@ func (m *KeyValueStore) UnmarshalVT(dAtA []byte) error {
 				m.OkraRoot = &okra.Root{}
 			}
 			if err := m.OkraRoot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PageTreeRoot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.PageTreeRoot == nil {
+				m.PageTreeRoot = &pagetree.Root{}
+			}
+			if err := m.PageTreeRoot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

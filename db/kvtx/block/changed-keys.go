@@ -10,6 +10,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -49,7 +50,8 @@ func PrefixKeyRange(prefix []byte) KeyRange {
 }
 
 // ChangedKeys compares immutable KV roots, skipping equal subtree references.
-// It reads tree metadata and inline values, never external value blocks.
+// It reads tree metadata and inline values, never external value blocks,
+// except a page tree value one tree holds inline and the other spilled.
 // Complete is false after maxKeys changes or 100,000 visited tree nodes,
 // so callers then reread.
 func ChangedKeys(ctx context.Context, before, after *block.Cursor, maxKeys int) (keys [][]byte, complete bool, err error) {
@@ -151,8 +153,18 @@ func changedKeys(
 			}
 		}
 
-		// Load the frontier nodes needed for the next comparison.
-		if err := loadDiffTreeNodes(ctx, []*diffTreeNode{a, b}); err != nil {
+		// Load the frontier nodes needed for the next comparison. A page
+		// tree page shorter than the other side's node waits unread: the
+		// taller node expands first, and may turn out to share the page.
+		load := []*diffTreeNode{a, b}
+		if a != nil && b != nil && a.kind == KVImplType_KV_IMPL_TYPE_PAGE_TREE && b.kind == a.kind && a.height != b.height {
+			if a.height < b.height {
+				load = load[1:]
+			} else {
+				load = load[:1]
+			}
+		}
+		if err := loadDiffTreeNodes(ctx, load); err != nil {
 			return false, err
 		}
 
@@ -207,7 +219,11 @@ func changedKeys(
 			changed, differs = a.key, true
 			left = left[:len(left)-1]
 		} else {
-			changed, differs = a.key, !bytes.Equal(a.value, b.value)
+			equal, err := equalLeafValues(ctx, a, b)
+			if err != nil {
+				return false, err
+			}
+			changed, differs = a.key, !equal
 			left, right = left[:len(left)-1], right[:len(right)-1]
 		}
 		if !differs {
@@ -360,21 +376,35 @@ func loadDiffTreeNodes(ctx context.Context, nodes []*diffTreeNode) error {
 type diffTreeNode struct {
 	cursor *block.Cursor
 	kind   KVImplType
-	// id names the subtree's contents, empty when unknown: a root page's or
-	// IAVL node's block ref digest, or an Okra child's entry hash, which
+	// id names the subtree's contents, empty when unknown: a root page's,
+	// page tree page's or IAVL node's block ref digest, or an Okra child's
+	// entry hash, which
 	// covers every key and value below it however the pages are packed into
 	// blocks. Two nodes of one kind with the same id hold the same entries.
 	id     string
 	loaded bool
 	leaf   bool
+	// height is the number of levels at and below the node, zero for a
+	// leaf. A page tree node knows it before it loads, any other once loaded.
 	height uint32
 	// lower is a lower bound of the keys under the node, and a leaf's key
 	// once loaded. Every key under a node sorts before the lower bound of the
 	// node below it on the frontier.
-	lower    []byte
-	key      []byte
-	value    []byte
+	lower []byte
+	key   []byte
+	value []byte
+	// entry is a page tree leaf's value, which is compared in its page
+	// rather than through value.
+	entry    pagetree.LeafValue
 	children []*diffTreeNode
+}
+
+// equalLeafValues reports whether two leaves of one key hold the same value.
+func equalLeafValues(ctx context.Context, a, b *diffTreeNode) (bool, error) {
+	if a.entry.Page != nil && b.entry.Page != nil {
+		return pagetree.EqualValues(ctx, a.entry, b.entry)
+	}
+	return bytes.Equal(a.value, b.value), nil
 }
 
 // newDiffTree opens only the root of the selected KV representation.
@@ -401,9 +431,59 @@ func newDiffTree(ctx context.Context, cursor *block.Cursor) ([]*diffTreeNode, er
 			kind:   kind,
 			id:     refID(okraRoot.GetRootPageRef()),
 		}}, nil
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		treeRoot := root.GetPageTreeRoot()
+		if treeRoot.GetSize() == 0 {
+			return nil, nil
+		}
+		return []*diffTreeNode{{
+			cursor: cursor.FollowSubBlock(4).FollowRef(1, treeRoot.GetPageRef()),
+			kind:   kind,
+			id:     refID(treeRoot.GetPageRef()),
+			height: treeRoot.GetHeight(),
+		}}, nil
 	default:
 		return nil, NewErrUnknownImpl(root.GetImplType())
 	}
+}
+
+// loadPageTree reads one page tree frontier page and exposes its leaf values
+// or its child pages in stack order, without reading the children.
+func (n *diffTreeNode) loadPageTree(ctx context.Context) error {
+	// Read the page, which decoding already validated.
+	page, err := block.UnmarshalBlock[pagetree.Page](ctx, n.cursor)
+	if err != nil {
+		return err
+	}
+	if page == nil {
+		return fmt.Errorf("page tree frontier page: %w", block.NotFoundError(n.cursor.GetRef()))
+	}
+
+	// Copy the page's keys into one buffer and build its children in key
+	// order. A child page starts at its entry's key.
+	n.height = uint32(page.Level()) + 1 //nolint:gosec // a level is one byte
+	nodes := make([]diffTreeNode, page.Len())
+	keys := make([]byte, 0, page.EncodedSize())
+	for i, key := range page.Keys() {
+		start := len(keys)
+		keys = append(keys, key...)
+		node := &nodes[i]
+		node.kind, node.lower = n.kind, keys[start:len(keys):len(keys)]
+		if page.Level() == 0 {
+			node.loaded, node.leaf, node.key = true, true, node.lower
+			node.entry = pagetree.LeafValue{Cursor: n.cursor, Page: page, Index: i}
+			continue
+		}
+		node.cursor, node.id = page.FollowChild(n.cursor, i), string(page.ChildID(i))
+		node.height = uint32(page.Level()) //nolint:gosec // a level is one byte
+	}
+
+	// Push the children so the first key is on top of the stack.
+	n.children = make([]*diffTreeNode, 0, len(nodes))
+	for i := range slices.Backward(nodes) {
+		n.children = append(n.children, &nodes[i])
+	}
+	return nil
 }
 
 // load reads one frontier node and exposes children without reading their blocks.
@@ -442,6 +522,11 @@ func (n *diffTreeNode) load(ctx context.Context) error {
 			{cursor: n.cursor.FollowRef(5, node.GetLeftChildRef()), kind: n.kind, id: refID(node.GetLeftChildRef()), lower: n.lower},
 		}
 		return nil
+	}
+
+	// Read a page tree frontier page.
+	if n.kind == KVImplType_KV_IMPL_TYPE_PAGE_TREE {
+		return n.loadPageTree(ctx)
 	}
 
 	// Read the Okra frontier page, which decoding already validated.

@@ -5,6 +5,7 @@ import (
 	"github.com/s4wave/spacewave/db/block/blob"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 )
 
 // TreeNode is a tree block that holds some of its tree's values by ref. The
@@ -70,4 +71,5 @@ func SubTreeValues(blk any, id uint32, values block.Ctor) block.Ctor {
 var (
 	_ TreeNode = (*iavl.Node)(nil)
 	_ TreeNode = (*okra.Page)(nil)
+	_ TreeNode = (*pagetree.Page)(nil)
 )

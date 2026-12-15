@@ -4,6 +4,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 )
 
 // DecodedBlockCacheTypeKey returns the decoded-block cache type key.
@@ -36,6 +37,12 @@ func (k *KeyValueStore) ApplySubBlock(id uint32, next block.SubBlock) error {
 			return block.ErrUnexpectedType
 		}
 		k.OkraRoot = v
+	case 4:
+		v, ok := next.(*pagetree.Root)
+		if !ok {
+			return block.ErrUnexpectedType
+		}
+		k.PageTreeRoot = v
 	}
 	return nil
 }
@@ -49,6 +56,8 @@ func (k *KeyValueStore) GetSubBlocks() map[uint32]block.SubBlock {
 		m[2] = k.GetIavlRoot()
 	case KVImplType_KV_IMPL_TYPE_OKRA, KVImplType_KV_IMPL_TYPE_OKRA_INLINE, KVImplType_KV_IMPL_TYPE_OKRA_MULTI_LEVEL:
 		m[3] = k.GetOkraRoot()
+	case KVImplType_KV_IMPL_TYPE_PAGE_TREE:
+		m[4] = k.GetPageTreeRoot()
 	}
 	return m
 }
@@ -71,6 +80,8 @@ func (k *KeyValueStore) GetSubBlockCtor(id uint32) block.SubBlockCtor {
 		}
 	case 3:
 		return okra.NewRootSubBlockCtor(&k.OkraRoot)
+	case 4:
+		return pagetree.NewRootSubBlockCtor(&k.PageTreeRoot)
 	}
 	return nil
 }
