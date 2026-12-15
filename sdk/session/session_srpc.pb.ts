@@ -19,6 +19,8 @@ import {
   CancelNearbyPairingResponse,
   CancelTransferRequest,
   CancelTransferResponse,
+  CheckSpaceLegacyGrantsRequest,
+  CheckSpaceLegacyGrantsResponse,
   CheckStorageBackendRequest,
   CheckStorageBackendResponse,
   CompletePairingRequest,
@@ -73,6 +75,8 @@ import {
   ResolveSpaceJoinRequestResponse,
   RevokeSpaceInviteRequest,
   RevokeSpaceInviteResponse,
+  RotateSpaceKeyRequest,
+  RotateSpaceKeyResponse,
   RunSpaceBackupRequest,
   SelectPairingAccountRequest,
   SelectPairingAccountResponse,
@@ -486,6 +490,30 @@ export const SessionResourceServiceDefinition = {
       name: 'RemoveSpaceParticipants',
       I: RemoveSpaceParticipantsRequest,
       O: RemoveSpaceParticipantsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+     * the session's grant opens only through the blake3legacy derivation.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
+     */
+    CheckSpaceLegacyGrants: {
+      name: 'CheckSpaceLegacyGrants',
+      I: CheckSpaceLegacyGrantsRequest,
+      O: CheckSpaceLegacyGrantsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
+     * RotateSpaceKey issues the next key epoch of a Space the session owns,
+     * with a current grant for every reader of its unchanged participants.
+     *
+     * @generated from rpc s4wave.session.SessionResourceService.RotateSpaceKey
+     */
+    RotateSpaceKey: {
+      name: 'RotateSpaceKey',
+      I: RotateSpaceKeyRequest,
+      O: RotateSpaceKeyResponse,
       kind: MethodKind.Unary,
     },
     /**
@@ -1130,6 +1158,28 @@ export interface SessionResourceService {
     request: RemoveSpaceParticipantsRequest,
     abortSignal?: AbortSignal,
   ): Promise<RemoveSpaceParticipantsResponse>
+
+  /**
+   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+   * the session's grant opens only through the blake3legacy derivation.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
+   */
+  CheckSpaceLegacyGrants(
+    request: CheckSpaceLegacyGrantsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckSpaceLegacyGrantsResponse>
+
+  /**
+   * RotateSpaceKey issues the next key epoch of a Space the session owns,
+   * with a current grant for every reader of its unchanged participants.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RotateSpaceKey
+   */
+  RotateSpaceKey(
+    request: RotateSpaceKeyRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RotateSpaceKeyResponse>
 
   /**
    * @generated from rpc s4wave.session.SessionResourceService.RevokeSpaceInvite
@@ -1779,6 +1829,30 @@ export interface SessionResourceServiceHandler {
   ): Promise<RemoveSpaceParticipantsResponse>
 
   /**
+   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+   * the session's grant opens only through the blake3legacy derivation.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
+   */
+  CheckSpaceLegacyGrants(
+    request: CheckSpaceLegacyGrantsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<CheckSpaceLegacyGrantsResponse>
+
+  /**
+   * RotateSpaceKey issues the next key epoch of a Space the session owns,
+   * with a current grant for every reader of its unchanged participants.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RotateSpaceKey
+   */
+  RotateSpaceKey(
+    request: RotateSpaceKeyRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<RotateSpaceKeyResponse>
+
+  /**
    * @generated from rpc s4wave.session.SessionResourceService.RevokeSpaceInvite
    */
   RevokeSpaceInvite(
@@ -2162,6 +2236,8 @@ export class SessionResourceServiceClient implements SessionResourceService {
     this.ListSpaceInvites = this.ListSpaceInvites.bind(this)
     this.ListSpaceParticipants = this.ListSpaceParticipants.bind(this)
     this.RemoveSpaceParticipants = this.RemoveSpaceParticipants.bind(this)
+    this.CheckSpaceLegacyGrants = this.CheckSpaceLegacyGrants.bind(this)
+    this.RotateSpaceKey = this.RotateSpaceKey.bind(this)
     this.RevokeSpaceInvite = this.RevokeSpaceInvite.bind(this)
     this.ResolveSpaceJoinRequest = this.ResolveSpaceJoinRequest.bind(this)
     this.WithdrawSpaceJoinRequest = this.WithdrawSpaceJoinRequest.bind(this)
@@ -2813,6 +2889,46 @@ export class SessionResourceServiceClient implements SessionResourceService {
       abortSignal || undefined,
     )
     return RemoveSpaceParticipantsResponse.fromBinary(result)
+  }
+
+  /**
+   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+   * the session's grant opens only through the blake3legacy derivation.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
+   */
+  async CheckSpaceLegacyGrants(
+    request: CheckSpaceLegacyGrantsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<CheckSpaceLegacyGrantsResponse> {
+    const requestMsg = CheckSpaceLegacyGrantsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.CheckSpaceLegacyGrants.name,
+      CheckSpaceLegacyGrantsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return CheckSpaceLegacyGrantsResponse.fromBinary(result)
+  }
+
+  /**
+   * RotateSpaceKey issues the next key epoch of a Space the session owns,
+   * with a current grant for every reader of its unchanged participants.
+   *
+   * @generated from rpc s4wave.session.SessionResourceService.RotateSpaceKey
+   */
+  async RotateSpaceKey(
+    request: RotateSpaceKeyRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<RotateSpaceKeyResponse> {
+    const requestMsg = RotateSpaceKeyRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      SessionResourceServiceDefinition.methods.RotateSpaceKey.name,
+      RotateSpaceKeyRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return RotateSpaceKeyResponse.fromBinary(result)
   }
 
   /**

@@ -22,15 +22,23 @@ const maxKeyringGrants = 64
 // checkpoint body it decoded, since the checkpoint changes only at a
 // checkpoint while the state changes with every operation. It is safe for
 // concurrent use.
+//
+// The keyring also notes the first grant that opens only through the
+// blake3legacy derivation, so its shared object reports a legacy grant once
+// (see TakeLegacyReport). Noting it changes nothing a reader opens.
 type SOGrantKeyring struct {
 	// sharedObjectID is the shared object the grants are bound to.
 	sharedObjectID string
-	// mtx guards inners and checkpoint.
+	// mtx guards inners, checkpoint and the legacy fields.
 	mtx sync.Mutex
 	// inners holds each decrypted grant by its encrypted inner data.
 	inners map[string]keyringGrant
 	// checkpoint is the last checkpoint body decoded, or empty.
 	checkpoint keyringCheckpoint
+	// legacySeen is set once a grant opened only through blake3legacy.
+	legacySeen bool
+	// legacyPending is set with legacySeen and cleared by TakeLegacyReport.
+	legacyPending bool
 }
 
 // keyringCheckpoint is a checkpoint body with its state data decoded.
@@ -49,6 +57,8 @@ type keyringGrant struct {
 	grant *SOGrant
 	// inner is the decrypted body of grant, which callers never modify.
 	inner *SOGrantInner
+	// legacy is set when grant opened only through blake3legacy.
+	legacy bool
 }
 
 // NewSOGrantKeyring returns a keyring for the grants of sharedObjectID.
@@ -66,24 +76,49 @@ func (k *SOGrantKeyring) Inner(grant *SOGrant, privKey crypto.PrivKey) (*SOGrant
 // KEM-sealed grants or privKey for legacy Curve25519 grants, caching the result.
 // The caller must not modify the result.
 func (k *SOGrantKeyring) InnerWithKem(grant *SOGrant, privKey crypto.PrivKey, kemPriv crypto.KemPrivKey) (*SOGrantInner, error) {
+	inner, _, err := k.OpenWithKem(grant, privKey, kemPriv)
+	return inner, err
+}
+
+// OpenWithKem returns the decrypted body of grant as InnerWithKem does, and
+// whether the grant opened only through the blake3legacy derivation. The
+// caller must not modify the result.
+func (k *SOGrantKeyring) OpenWithKem(grant *SOGrant, privKey crypto.PrivKey, kemPriv crypto.KemPrivKey) (*SOGrantInner, bool, error) {
 	// Reuse the body of a grant with the same bytes.
 	key := string(grant.GetInnerData())
 	k.mtx.Lock()
 	defer k.mtx.Unlock()
 	if held, ok := k.inners[key]; ok && held.grant.EqualVT(grant) {
-		return held.inner, nil
+		return held.inner, held.legacy, nil
 	}
 
 	// Decrypt the grant and remember its body.
-	inner, err := grant.DecryptInnerDataWithKem(privKey, kemPriv, k.sharedObjectID)
+	inner, legacy, err := grant.OpenInnerData(privKey, kemPriv, k.sharedObjectID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if k.inners == nil || len(k.inners) >= maxKeyringGrants {
 		k.inners = make(map[string]keyringGrant)
 	}
-	k.inners[key] = keyringGrant{grant: grant, inner: inner}
-	return inner, nil
+	k.inners[key] = keyringGrant{grant: grant, inner: inner, legacy: legacy}
+
+	// Note the shared object's first legacy grant for one report.
+	if legacy && !k.legacySeen {
+		k.legacySeen, k.legacyPending = true, true
+	}
+	return inner, legacy, nil
+}
+
+// TakeLegacyReport returns true exactly once for the keyring, after the first
+// grant that opened only through the blake3legacy derivation, so the caller
+// that takes it reports the shared object's legacy grant once.
+func (k *SOGrantKeyring) TakeLegacyReport() bool {
+	// Clear the pending report so no other caller takes it.
+	k.mtx.Lock()
+	defer k.mtx.Unlock()
+	pending := k.legacyPending
+	k.legacyPending = false
+	return pending
 }
 
 // Checkpoint returns the body of checkpoint with its state data decoded by

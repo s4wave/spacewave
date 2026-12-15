@@ -568,6 +568,7 @@ var pluginCallerAllowed = map[string][]string{
 		"GetTransferInventory", "WatchTransferProgress", "GetTransferStatus",
 		"WatchPairingStatus", "ListSpaceInvites",
 		"ListSpaceParticipants", "WithdrawSpaceJoinRequest",
+		"CheckSpaceLegacyGrants",
 		"EnsureDeveloperSpace", "WatchPluginApprovals", "WatchStorageBackends",
 		"CheckStorageBackend", "WatchSpaceStorage", "WatchSpaceBackups",
 		"WatchKeepLinkedCopies",

@@ -372,9 +372,17 @@ func (s *SOStateParticipantHandle) epochTransformConf(epoch uint64) (*block_tran
 	if grant == nil {
 		return nil, errors.Wrapf(ErrKeyEpochUnavailable, "epoch %d", epoch)
 	}
-	inner, err := s.keyring.Inner(grant, s.privKey)
+	inner, legacy, err := s.keyring.OpenWithKem(grant, s.privKey, nil)
 	if err != nil {
 		return nil, errors.Wrapf(ErrKeyEpochUnreadable, "epoch %d: %v", epoch, err)
+	}
+
+	// Report the shared object's first legacy grant once, so its owner can
+	// find the Space and rotate its key.
+	if legacy && s.keyring.TakeLegacyReport() && s.le != nil {
+		s.le.WithField("sobject-id", s.sharedObjectID).
+			WithField("key-epoch", epoch).
+			Warn("opened a grant through the blake3legacy fallback; the space owner should rotate the space key")
 	}
 	return inner.GetTransformConf(), nil
 }

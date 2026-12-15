@@ -920,6 +920,50 @@ class RemoveSpaceParticipantsResponse(_message.Message):
     cuts: _containers.RepeatedCompositeFieldContainer[SpaceParticipantCut]
     def __init__(self, removed_peer_ids: _Optional[_Iterable[str]] = ..., awaiting_group: _Optional[bool] = ..., cuts: _Optional[_Iterable[_Union[SpaceParticipantCut, _Mapping]]] = ...) -> None: ...
 
+class CheckSpaceLegacyGrantsRequest(_message.Message):
+    __slots__ = ("space_id",)
+    SPACE_ID_FIELD_NUMBER: _ClassVar[int]
+    space_id: str
+    def __init__(self, space_id: _Optional[str] = ...) -> None: ...
+
+class CheckSpaceLegacyGrantsResponse(_message.Message):
+    __slots__ = ("owner", "current_epoch", "epochs")
+    OWNER_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_EPOCH_FIELD_NUMBER: _ClassVar[int]
+    EPOCHS_FIELD_NUMBER: _ClassVar[int]
+    owner: bool
+    current_epoch: int
+    epochs: _containers.RepeatedCompositeFieldContainer[SpaceKeyEpochGrantCheck]
+    def __init__(self, owner: _Optional[bool] = ..., current_epoch: _Optional[int] = ..., epochs: _Optional[_Iterable[_Union[SpaceKeyEpochGrantCheck, _Mapping]]] = ...) -> None: ...
+
+class SpaceKeyEpochGrantCheck(_message.Message):
+    __slots__ = ("epoch", "held", "kem", "legacy", "error")
+    EPOCH_FIELD_NUMBER: _ClassVar[int]
+    HELD_FIELD_NUMBER: _ClassVar[int]
+    KEM_FIELD_NUMBER: _ClassVar[int]
+    LEGACY_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    epoch: int
+    held: bool
+    kem: bool
+    legacy: bool
+    error: str
+    def __init__(self, epoch: _Optional[int] = ..., held: _Optional[bool] = ..., kem: _Optional[bool] = ..., legacy: _Optional[bool] = ..., error: _Optional[str] = ...) -> None: ...
+
+class RotateSpaceKeyRequest(_message.Message):
+    __slots__ = ("space_id",)
+    SPACE_ID_FIELD_NUMBER: _ClassVar[int]
+    space_id: str
+    def __init__(self, space_id: _Optional[str] = ...) -> None: ...
+
+class RotateSpaceKeyResponse(_message.Message):
+    __slots__ = ("epoch", "granted_peer_ids")
+    EPOCH_FIELD_NUMBER: _ClassVar[int]
+    GRANTED_PEER_IDS_FIELD_NUMBER: _ClassVar[int]
+    epoch: int
+    granted_peer_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, epoch: _Optional[int] = ..., granted_peer_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
 class SpaceParticipantCut(_message.Message):
     __slots__ = ("peer_id", "admit_through", "head_nonce", "checkpoint_nonce", "cut_operations")
     PEER_ID_FIELD_NUMBER: _ClassVar[int]

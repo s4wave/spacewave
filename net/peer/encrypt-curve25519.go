@@ -185,15 +185,28 @@ func DecryptStoredWithEd25519(
 	context string,
 	ciphertext []byte,
 ) ([]byte, error) {
+	msg, _, err := OpenStoredWithEd25519(tPrivKey, context, ciphertext)
+	return msg, err
+}
+
+// OpenStoredWithEd25519 decrypts stored ciphertext as DecryptStoredWithEd25519
+// does and reports whether only the legacy derivation of GoScript v0.5.5
+// browser builds opened it (see blake3legacy). It accepts exactly the
+// ciphertexts DecryptStoredWithEd25519 accepts.
+func OpenStoredWithEd25519(
+	tPrivKey ed25519.PrivateKey,
+	context string,
+	ciphertext []byte,
+) (msg []byte, legacy bool, err error) {
 	// Open with BLAKE3 first, and fall back to the legacy derivation.
-	msg, err := decryptWithEd25519(tPrivKey, context, ciphertext, deriveKey)
+	msg, err = decryptWithEd25519(tPrivKey, context, ciphertext, deriveKey)
 	if err == nil {
-		return msg, nil
+		return msg, false, nil
 	}
-	if legacy, lerr := decryptWithEd25519(tPrivKey, context, ciphertext, deriveLegacyKey); lerr == nil {
-		return legacy, nil
+	if legacyMsg, lerr := decryptWithEd25519(tPrivKey, context, ciphertext, deriveLegacyKey); lerr == nil {
+		return legacyMsg, true, nil
 	}
-	return nil, err
+	return nil, false, err
 }
 
 // keyDeriver derives a 32-byte key from a context and the concatenation of

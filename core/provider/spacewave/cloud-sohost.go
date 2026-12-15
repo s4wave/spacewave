@@ -1691,6 +1691,27 @@ func (h *cloudSOHost) rotateKeyOnRevocation(ctx context.Context, cfg *sobject.Sh
 		h.le.WithError(err).Warn("failed to rotate transform key")
 		return
 	}
+
+	// Publish the epoch with its recovery envelopes.
+	if err := h.publishKeyEpoch(ctx, cfg, transformConf, epoch); err != nil {
+		if ctx.Err() == nil {
+			h.le.WithError(err).Warn("failed to publish rotated key epoch")
+		}
+		return
+	}
+	h.le.WithField("epoch", epoch.GetEpoch()).Info("key rotation complete after participant revocation")
+}
+
+// publishKeyEpoch posts epoch, which grants transformConf to the readers of
+// cfg, with its recovery envelopes, then applies it to the accepted state. The
+// server admits one epoch per number, so a refused post publishes nothing.
+func (h *cloudSOHost) publishKeyEpoch(
+	ctx context.Context,
+	cfg *sobject.SharedObjectConfig,
+	transformConf *block_transform.Config,
+	epoch *sobject.SOKeyEpoch,
+) error {
+	// Build the recovery envelopes for the epoch's key.
 	recoveryEnvelopes, err := buildSORecoveryEnvelopes(
 		ctx,
 		h.client,
@@ -1700,23 +1721,66 @@ func (h *cloudSOHost) rotateKeyOnRevocation(ctx context.Context, cfg *sobject.Sh
 		&sobject.SOGrantInner{TransformConf: transformConf},
 	)
 	if err != nil {
-		if ctx.Err() == nil {
-			h.le.WithError(err).Warn("failed to build recovery envelopes for key rotation")
-		}
-		return
+		return errors.Wrap(err, "build recovery envelopes")
 	}
 
 	// Post the new epoch to the server.
 	if err := h.client.PostKeyEpoch(ctx, h.soID, epoch, recoveryEnvelopes); err != nil {
-		if ctx.Err() == nil {
-			h.le.WithError(err).Warn("failed to post key epoch to server")
-		}
-		return
+		return errors.Wrap(err, "post key epoch")
 	}
 
 	// Project the successful rotation into the accepted local state.
 	h.applyKeyEpoch(ctx, epoch)
-	h.le.WithField("epoch", epoch.GetEpoch()).Info("key rotation complete after participant revocation")
+	return nil
+}
+
+// rotateOwnerKeyEpoch issues the key epoch after the held ones on the owner's
+// request, with a current grant for every reader of the config the server and
+// this host both hold. It changes no participant. See
+// sobject.PlanOwnerKeyRotation for the invariants.
+func (h *cloudSOHost) rotateOwnerKeyEpoch(ctx context.Context) (*sobject.SOKeyEpoch, error) {
+	// Read and verify the server's config chain.
+	resp, head, err := h.fetchConfigChain(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "fetch config chain")
+	}
+	entries := resp.GetConfigChanges()
+	if err := sobject.VerifyConfigChain(h.soID, entries); err != nil {
+		return nil, errors.Wrap(err, "verify config chain")
+	}
+
+	// Rotate only against the config this host accepted.
+	state, err := h.soHost.GetHostState(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "get shared object state")
+	}
+	if !bytes.Equal(head, state.GetConfig().GetConfigChainHash()) {
+		return nil, sobject.ErrKeyRotationRaced
+	}
+	cfg := entries[len(entries)-1].GetConfig()
+
+	// Register verified PeerKeyBundles so PQ participants get KEM grants.
+	resolver := peer.NewMemoryKeyResolver()
+	if err := sobject.RegisterConfigChainBundles(resolver, entries); err != nil {
+		return nil, errors.Wrap(err, "register config chain key bundles")
+	}
+
+	// Seal and check the epoch after the newest held one.
+	var currentEpoch uint64
+	if epochs := h.GetKeyEpochs(); len(epochs) != 0 {
+		currentEpoch = epochs[len(epochs)-1].GetEpoch()
+	}
+	transformConf, epoch, err := sobject.PlanOwnerKeyRotation(h.privKey, resolver, h.soID, cfg, currentEpoch)
+	if err != nil {
+		return nil, err
+	}
+
+	// Publish it.
+	if err := h.publishKeyEpoch(ctx, cfg, transformConf, epoch); err != nil {
+		return nil, err
+	}
+	h.le.WithField("epoch", epoch.GetEpoch()).Info("owner rotated the space key")
+	return epoch, nil
 }
 
 // GetKeyEpochs returns the current key epochs.

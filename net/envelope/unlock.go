@@ -30,8 +30,9 @@ func UnlockEnvelope(
 		return nil, nil, ErrNoKeypairs
 	}
 
-	// Verify context hash.
-	if !contextHashMatches(env.GetContextHash(), context) {
+	// Verify context hash, noting a hash only the legacy derivation matches.
+	ctxMatch, legacy := contextHashMatches(env.GetContextHash(), context)
+	if !ctxMatch {
 		return nil, nil, ErrContextMismatch
 	}
 
@@ -67,11 +68,12 @@ func UnlockEnvelope(
 			if !ok {
 				continue
 			}
-			dec, err := peer.DecryptStoredWithPrivKey(priv, encCtx, ciphertexts[ci])
+			dec, decLegacy, err := peer.OpenStoredWithPrivKey(priv, encCtx, ciphertexts[ci])
 			if err != nil {
 				continue
 			}
 			innerData = dec
+			legacy = legacy || decLegacy
 			break
 		}
 		if innerData == nil {
@@ -114,6 +116,7 @@ func UnlockEnvelope(
 		SharesAvailable:      uint32(len(collected)), //nolint:gosec // bounded by grant share count
 		SharesNeeded:         sharesNeeded,
 		UnlockedGrantIndexes: unlockedIndexes,
+		Legacy:               legacy,
 	}
 
 	// Return the envelope progress while recovered shares remain below the threshold.
@@ -133,35 +136,41 @@ func UnlockEnvelope(
 	defer scrub.Scrub(scalarBytes)
 
 	// Derive the encryption key and decrypt the payload.
-	payload, err := openPayload(scalarBytes, envelopeID, context, env.GetCiphertext())
+	payload, payloadLegacy, err := openPayload(scalarBytes, envelopeID, context, env.GetCiphertext())
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// Report successful envelope recovery with the decrypted payload.
 	result.Success = true
+	result.Legacy = result.Legacy || payloadLegacy
 	return payload, result, nil
 }
 
 // openPayload decrypts the envelope ciphertext with the key derived from the
 // recovered scalar. When that fails, it retries with the key GoScript v0.5.5
-// browser builds derived (see blake3legacy).
-func openPayload(scalarBytes []byte, envelopeID, context string, ct []byte) ([]byte, error) {
+// browser builds derived (see blake3legacy), and reports whether that key
+// opened it.
+func openPayload(scalarBytes []byte, envelopeID, context string, ct []byte) ([]byte, bool, error) {
 	// Open with the BLAKE3 key first.
 	encKey := deriveEncKeyFromScalar(scalarBytes, envelopeID, context)
 	payload, err := openWithKey(encKey, ct)
 	scrub.Scrub(encKey[:])
 	if err == nil {
-		return payload, nil
+		return payload, false, nil
 	}
 
 	// Retry with the legacy key.
 	var legacyKey [32]byte
 	defer scrub.Scrub(legacyKey[:])
 	if !blake3legacy.DeriveKey(buildKeyDerivationContext(envelopeID, context), scalarBytes, legacyKey[:]) {
-		return nil, ErrDecryptionFailed
+		return nil, false, ErrDecryptionFailed
 	}
-	return openWithKey(legacyKey, ct)
+	payload, err = openWithKey(legacyKey, ct)
+	if err != nil {
+		return nil, false, err
+	}
+	return payload, true, nil
 }
 
 // openWithKey authenticates and decrypts ct, a nonce followed by an

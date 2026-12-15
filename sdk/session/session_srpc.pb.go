@@ -89,6 +89,12 @@ type SRPCSessionResourceServiceClient interface {
 	ListSpaceParticipants(ctx context.Context, in *ListSpaceParticipantsRequest) (*ListSpaceParticipantsResponse, error)
 
 	RemoveSpaceParticipants(ctx context.Context, in *RemoveSpaceParticipantsRequest) (*RemoveSpaceParticipantsResponse, error)
+	// CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+	// the session's grant opens only through the blake3legacy derivation.
+	CheckSpaceLegacyGrants(ctx context.Context, in *CheckSpaceLegacyGrantsRequest) (*CheckSpaceLegacyGrantsResponse, error)
+	// RotateSpaceKey issues the next key epoch of a Space the session owns,
+	// with a current grant for every reader of its unchanged participants.
+	RotateSpaceKey(ctx context.Context, in *RotateSpaceKeyRequest) (*RotateSpaceKeyResponse, error)
 
 	RevokeSpaceInvite(ctx context.Context, in *RevokeSpaceInviteRequest) (*RevokeSpaceInviteResponse, error)
 
@@ -707,6 +713,24 @@ func (c *srpcSessionResourceServiceClient) RemoveSpaceParticipants(ctx context.C
 	return out, nil
 }
 
+func (c *srpcSessionResourceServiceClient) CheckSpaceLegacyGrants(ctx context.Context, in *CheckSpaceLegacyGrantsRequest) (*CheckSpaceLegacyGrantsResponse, error) {
+	out := new(CheckSpaceLegacyGrantsResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "CheckSpaceLegacyGrants", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *srpcSessionResourceServiceClient) RotateSpaceKey(ctx context.Context, in *RotateSpaceKeyRequest) (*RotateSpaceKeyResponse, error) {
+	out := new(RotateSpaceKeyResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "RotateSpaceKey", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *srpcSessionResourceServiceClient) RevokeSpaceInvite(ctx context.Context, in *RevokeSpaceInviteRequest) (*RevokeSpaceInviteResponse, error) {
 	out := new(RevokeSpaceInviteResponse)
 	err := c.cc.ExecCall(ctx, c.serviceID, "RevokeSpaceInvite", in, out)
@@ -1243,6 +1267,12 @@ type SRPCSessionResourceServiceServer interface {
 	ListSpaceParticipants(context.Context, *ListSpaceParticipantsRequest) (*ListSpaceParticipantsResponse, error)
 
 	RemoveSpaceParticipants(context.Context, *RemoveSpaceParticipantsRequest) (*RemoveSpaceParticipantsResponse, error)
+	// CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+	// the session's grant opens only through the blake3legacy derivation.
+	CheckSpaceLegacyGrants(context.Context, *CheckSpaceLegacyGrantsRequest) (*CheckSpaceLegacyGrantsResponse, error)
+	// RotateSpaceKey issues the next key epoch of a Space the session owns,
+	// with a current grant for every reader of its unchanged participants.
+	RotateSpaceKey(context.Context, *RotateSpaceKeyRequest) (*RotateSpaceKeyResponse, error)
 
 	RevokeSpaceInvite(context.Context, *RevokeSpaceInviteRequest) (*RevokeSpaceInviteResponse, error)
 
@@ -1389,6 +1419,8 @@ func (SRPCSessionResourceServiceHandler) GetMethodIDs() []string {
 		"ListSpaceInvites",
 		"ListSpaceParticipants",
 		"RemoveSpaceParticipants",
+		"CheckSpaceLegacyGrants",
+		"RotateSpaceKey",
 		"RevokeSpaceInvite",
 		"ResolveSpaceJoinRequest",
 		"WithdrawSpaceJoinRequest",
@@ -1503,6 +1535,10 @@ func (d *SRPCSessionResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_ListSpaceParticipants(d.impl, strm)
 	case "RemoveSpaceParticipants":
 		return true, d.InvokeMethod_RemoveSpaceParticipants(d.impl, strm)
+	case "CheckSpaceLegacyGrants":
+		return true, d.InvokeMethod_CheckSpaceLegacyGrants(d.impl, strm)
+	case "RotateSpaceKey":
+		return true, d.InvokeMethod_RotateSpaceKey(d.impl, strm)
 	case "RevokeSpaceInvite":
 		return true, d.InvokeMethod_RevokeSpaceInvite(d.impl, strm)
 	case "ResolveSpaceJoinRequest":
@@ -1970,6 +2006,30 @@ func (SRPCSessionResourceServiceHandler) InvokeMethod_RemoveSpaceParticipants(im
 		return err
 	}
 	out, err := impl.RemoveSpaceParticipants(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_CheckSpaceLegacyGrants(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(CheckSpaceLegacyGrantsRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.CheckSpaceLegacyGrants(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCSessionResourceServiceHandler) InvokeMethod_RotateSpaceKey(impl SRPCSessionResourceServiceServer, strm srpc.Stream) error {
+	req := new(RotateSpaceKeyRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.RotateSpaceKey(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -2717,6 +2777,22 @@ type SRPCSessionResourceService_RemoveSpaceParticipantsStream interface {
 }
 
 type srpcSessionResourceService_RemoveSpaceParticipantsStream struct {
+	srpc.Stream
+}
+
+type SRPCSessionResourceService_CheckSpaceLegacyGrantsStream interface {
+	srpc.Stream
+}
+
+type srpcSessionResourceService_CheckSpaceLegacyGrantsStream struct {
+	srpc.Stream
+}
+
+type SRPCSessionResourceService_RotateSpaceKeyStream interface {
+	srpc.Stream
+}
+
+type srpcSessionResourceService_RotateSpaceKeyStream struct {
 	srpc.Stream
 }
 

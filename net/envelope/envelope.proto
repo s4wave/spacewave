@@ -106,4 +106,7 @@ message EnvelopeUnlockResult {
   uint32 shares_needed = 3;
   // UnlockedGrantIndexes lists which grants were successfully decrypted.
   repeated uint32 unlocked_grant_indexes = 4;
+  // Legacy is true when the context hash, a grant or the payload opened only
+  // through the derivation of GoScript v0.5.5 browser builds (blake3legacy).
+  bool legacy = 5;
 }

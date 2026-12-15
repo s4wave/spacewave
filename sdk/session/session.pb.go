@@ -3348,6 +3348,172 @@ func (x *RemoveSpaceParticipantsResponse) GetCuts() []*SpaceParticipantCut {
 	return nil
 }
 
+// CheckSpaceLegacyGrantsRequest is the request for CheckSpaceLegacyGrants.
+type CheckSpaceLegacyGrantsRequest struct {
+	unknownFields []byte
+	// SpaceId is the shared object ULID for the space.
+	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+}
+
+func (x *CheckSpaceLegacyGrantsRequest) Reset() {
+	*x = CheckSpaceLegacyGrantsRequest{}
+}
+
+func (*CheckSpaceLegacyGrantsRequest) ProtoMessage() {}
+
+func (x *CheckSpaceLegacyGrantsRequest) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+// CheckSpaceLegacyGrantsResponse reports how the session's grant in each key
+// epoch of the Space opens.
+type CheckSpaceLegacyGrantsResponse struct {
+	unknownFields []byte
+	// Owner is true when the session's peer owns the Space and may rotate it.
+	Owner bool `protobuf:"varint,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	// CurrentEpoch is the newest key epoch of the Space.
+	CurrentEpoch uint64 `protobuf:"varint,2,opt,name=current_epoch,json=currentEpoch,proto3" json:"currentEpoch,omitempty"`
+	// Epochs reports each key epoch the Space holds, oldest first.
+	Epochs []*SpaceKeyEpochGrantCheck `protobuf:"bytes,3,rep,name=epochs,proto3" json:"epochs,omitempty"`
+}
+
+func (x *CheckSpaceLegacyGrantsResponse) Reset() {
+	*x = CheckSpaceLegacyGrantsResponse{}
+}
+
+func (*CheckSpaceLegacyGrantsResponse) ProtoMessage() {}
+
+func (x *CheckSpaceLegacyGrantsResponse) GetOwner() bool {
+	if x != nil {
+		return x.Owner
+	}
+	return false
+}
+
+func (x *CheckSpaceLegacyGrantsResponse) GetCurrentEpoch() uint64 {
+	if x != nil {
+		return x.CurrentEpoch
+	}
+	return 0
+}
+
+func (x *CheckSpaceLegacyGrantsResponse) GetEpochs() []*SpaceKeyEpochGrantCheck {
+	if x != nil {
+		return x.Epochs
+	}
+	return nil
+}
+
+// SpaceKeyEpochGrantCheck reports how the session's grant in one key epoch
+// opens.
+type SpaceKeyEpochGrantCheck struct {
+	unknownFields []byte
+	// Epoch is the key epoch number.
+	Epoch uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// Held is true when the epoch holds a grant for the session's peer.
+	Held bool `protobuf:"varint,2,opt,name=held,proto3" json:"held,omitempty"`
+	// Kem is true when the grant is sealed with a post-quantum KEM.
+	Kem bool `protobuf:"varint,3,opt,name=kem,proto3" json:"kem,omitempty"`
+	// Legacy is true when the grant opens only through the blake3legacy
+	// derivation of GoScript v0.5.5 browser builds.
+	Legacy bool `protobuf:"varint,4,opt,name=legacy,proto3" json:"legacy,omitempty"`
+	// Error describes why a held grant did not open, or is empty.
+	Error string `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+}
+
+func (x *SpaceKeyEpochGrantCheck) Reset() {
+	*x = SpaceKeyEpochGrantCheck{}
+}
+
+func (*SpaceKeyEpochGrantCheck) ProtoMessage() {}
+
+func (x *SpaceKeyEpochGrantCheck) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *SpaceKeyEpochGrantCheck) GetHeld() bool {
+	if x != nil {
+		return x.Held
+	}
+	return false
+}
+
+func (x *SpaceKeyEpochGrantCheck) GetKem() bool {
+	if x != nil {
+		return x.Kem
+	}
+	return false
+}
+
+func (x *SpaceKeyEpochGrantCheck) GetLegacy() bool {
+	if x != nil {
+		return x.Legacy
+	}
+	return false
+}
+
+func (x *SpaceKeyEpochGrantCheck) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+// RotateSpaceKeyRequest is the request for RotateSpaceKey.
+type RotateSpaceKeyRequest struct {
+	unknownFields []byte
+	// SpaceId is the shared object ULID for the space.
+	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+}
+
+func (x *RotateSpaceKeyRequest) Reset() {
+	*x = RotateSpaceKeyRequest{}
+}
+
+func (*RotateSpaceKeyRequest) ProtoMessage() {}
+
+func (x *RotateSpaceKeyRequest) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+// RotateSpaceKeyResponse reports the published key epoch.
+type RotateSpaceKeyResponse struct {
+	unknownFields []byte
+	// Epoch is the key epoch the rotation published.
+	Epoch uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// GrantedPeerIds are the readers the new epoch grants, in participant order.
+	GrantedPeerIds []string `protobuf:"bytes,2,rep,name=granted_peer_ids,json=grantedPeerIds,proto3" json:"grantedPeerIds,omitempty"`
+}
+
+func (x *RotateSpaceKeyResponse) Reset() {
+	*x = RotateSpaceKeyResponse{}
+}
+
+func (*RotateSpaceKeyResponse) ProtoMessage() {}
+
+func (x *RotateSpaceKeyResponse) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *RotateSpaceKeyResponse) GetGrantedPeerIds() []string {
+	if x != nil {
+		return x.GrantedPeerIds
+	}
+	return nil
+}
+
 // SpaceParticipantCut describes the operations a removal through a nonce stops
 // applying for one peer.
 type SpaceParticipantCut struct {
@@ -6473,6 +6639,93 @@ func (m *RemoveSpaceParticipantsResponse) CloneMessageVT() protobuf_go_lite.Clon
 	return m.CloneVT()
 }
 
+func (m *CheckSpaceLegacyGrantsRequest) CloneVT() *CheckSpaceLegacyGrantsRequest {
+	if m == nil {
+		return (*CheckSpaceLegacyGrantsRequest)(nil)
+	}
+	r := new(CheckSpaceLegacyGrantsRequest)
+	r.SpaceId = m.SpaceId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CheckSpaceLegacyGrantsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) CloneVT() *CheckSpaceLegacyGrantsResponse {
+	if m == nil {
+		return (*CheckSpaceLegacyGrantsResponse)(nil)
+	}
+	r := new(CheckSpaceLegacyGrantsResponse)
+	r.Owner = m.Owner
+	r.CurrentEpoch = m.CurrentEpoch
+	r.Epochs = protobuf_go_lite.CloneVTSlice(m.Epochs)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceKeyEpochGrantCheck) CloneVT() *SpaceKeyEpochGrantCheck {
+	if m == nil {
+		return (*SpaceKeyEpochGrantCheck)(nil)
+	}
+	r := new(SpaceKeyEpochGrantCheck)
+	r.Epoch = m.Epoch
+	r.Held = m.Held
+	r.Kem = m.Kem
+	r.Legacy = m.Legacy
+	r.Error = m.Error
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceKeyEpochGrantCheck) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RotateSpaceKeyRequest) CloneVT() *RotateSpaceKeyRequest {
+	if m == nil {
+		return (*RotateSpaceKeyRequest)(nil)
+	}
+	r := new(RotateSpaceKeyRequest)
+	r.SpaceId = m.SpaceId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RotateSpaceKeyRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *RotateSpaceKeyResponse) CloneVT() *RotateSpaceKeyResponse {
+	if m == nil {
+		return (*RotateSpaceKeyResponse)(nil)
+	}
+	r := new(RotateSpaceKeyResponse)
+	r.Epoch = m.Epoch
+	r.GrantedPeerIds = protobuf_go_lite.CloneSlice(m.GrantedPeerIds)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *RotateSpaceKeyResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *SpaceParticipantCut) CloneVT() *SpaceParticipantCut {
 	if m == nil {
 		return (*SpaceParticipantCut)(nil)
@@ -9481,6 +9734,127 @@ func (this *RemoveSpaceParticipantsResponse) EqualVT(that *RemoveSpaceParticipan
 
 func (this *RemoveSpaceParticipantsResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*RemoveSpaceParticipantsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CheckSpaceLegacyGrantsRequest) EqualVT(that *CheckSpaceLegacyGrantsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CheckSpaceLegacyGrantsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CheckSpaceLegacyGrantsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CheckSpaceLegacyGrantsResponse) EqualVT(that *CheckSpaceLegacyGrantsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Owner != that.Owner {
+		return false
+	}
+	if this.CurrentEpoch != that.CurrentEpoch {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Epochs, that.Epochs, func() *SpaceKeyEpochGrantCheck { return &SpaceKeyEpochGrantCheck{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CheckSpaceLegacyGrantsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CheckSpaceLegacyGrantsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceKeyEpochGrantCheck) EqualVT(that *SpaceKeyEpochGrantCheck) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Epoch != that.Epoch {
+		return false
+	}
+	if this.Held != that.Held {
+		return false
+	}
+	if this.Kem != that.Kem {
+		return false
+	}
+	if this.Legacy != that.Legacy {
+		return false
+	}
+	if this.Error != that.Error {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceKeyEpochGrantCheck) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceKeyEpochGrantCheck)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RotateSpaceKeyRequest) EqualVT(that *RotateSpaceKeyRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RotateSpaceKeyRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RotateSpaceKeyRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *RotateSpaceKeyResponse) EqualVT(that *RotateSpaceKeyResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Epoch != that.Epoch {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.GrantedPeerIds, that.GrantedPeerIds) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *RotateSpaceKeyResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*RotateSpaceKeyResponse)
 	if !ok {
 		return false
 	}
@@ -15939,6 +16313,297 @@ func (x *RemoveSpaceParticipantsResponse) UnmarshalProtoJSON(s *json.UnmarshalSt
 
 // UnmarshalJSON unmarshals the RemoveSpaceParticipantsResponse from JSON.
 func (x *RemoveSpaceParticipantsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CheckSpaceLegacyGrantsRequest message to JSON.
+func (x *CheckSpaceLegacyGrantsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CheckSpaceLegacyGrantsRequest to JSON.
+func (x *CheckSpaceLegacyGrantsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CheckSpaceLegacyGrantsRequest message from JSON.
+func (x *CheckSpaceLegacyGrantsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CheckSpaceLegacyGrantsRequest from JSON.
+func (x *CheckSpaceLegacyGrantsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CheckSpaceLegacyGrantsResponse message to JSON.
+func (x *CheckSpaceLegacyGrantsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Owner || s.HasField("owner") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("owner")
+		s.WriteBool(x.Owner)
+	}
+	if x.CurrentEpoch != 0 || s.HasField("currentEpoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("currentEpoch")
+		s.WriteUint64(x.CurrentEpoch)
+	}
+	if len(x.Epochs) > 0 || s.HasField("epochs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("epochs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Epochs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("epochs"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CheckSpaceLegacyGrantsResponse to JSON.
+func (x *CheckSpaceLegacyGrantsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CheckSpaceLegacyGrantsResponse message from JSON.
+func (x *CheckSpaceLegacyGrantsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "owner":
+			s.AddField("owner")
+			x.Owner = s.ReadBool()
+		case "current_epoch", "currentEpoch":
+			s.AddField("current_epoch")
+			x.CurrentEpoch = s.ReadUint64()
+		case "epochs":
+			s.AddField("epochs")
+			if s.ReadNil() {
+				x.Epochs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Epochs = append(x.Epochs, nil)
+					return
+				}
+				v := &SpaceKeyEpochGrantCheck{}
+				v.UnmarshalProtoJSON(s.WithField("epochs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Epochs = append(x.Epochs, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CheckSpaceLegacyGrantsResponse from JSON.
+func (x *CheckSpaceLegacyGrantsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SpaceKeyEpochGrantCheck message to JSON.
+func (x *SpaceKeyEpochGrantCheck) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Epoch != 0 || s.HasField("epoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("epoch")
+		s.WriteUint64(x.Epoch)
+	}
+	if x.Held || s.HasField("held") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("held")
+		s.WriteBool(x.Held)
+	}
+	if x.Kem || s.HasField("kem") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kem")
+		s.WriteBool(x.Kem)
+	}
+	if x.Legacy || s.HasField("legacy") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("legacy")
+		s.WriteBool(x.Legacy)
+	}
+	if x.Error != "" || s.HasField("error") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("error")
+		s.WriteString(x.Error)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceKeyEpochGrantCheck to JSON.
+func (x *SpaceKeyEpochGrantCheck) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceKeyEpochGrantCheck message from JSON.
+func (x *SpaceKeyEpochGrantCheck) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "epoch":
+			s.AddField("epoch")
+			x.Epoch = s.ReadUint64()
+		case "held":
+			s.AddField("held")
+			x.Held = s.ReadBool()
+		case "kem":
+			s.AddField("kem")
+			x.Kem = s.ReadBool()
+		case "legacy":
+			s.AddField("legacy")
+			x.Legacy = s.ReadBool()
+		case "error":
+			s.AddField("error")
+			x.Error = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceKeyEpochGrantCheck from JSON.
+func (x *SpaceKeyEpochGrantCheck) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RotateSpaceKeyRequest message to JSON.
+func (x *RotateSpaceKeyRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RotateSpaceKeyRequest to JSON.
+func (x *RotateSpaceKeyRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RotateSpaceKeyRequest message from JSON.
+func (x *RotateSpaceKeyRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the RotateSpaceKeyRequest from JSON.
+func (x *RotateSpaceKeyRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the RotateSpaceKeyResponse message to JSON.
+func (x *RotateSpaceKeyResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Epoch != 0 || s.HasField("epoch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("epoch")
+		s.WriteUint64(x.Epoch)
+	}
+	if len(x.GrantedPeerIds) > 0 || s.HasField("grantedPeerIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("grantedPeerIds")
+		s.WriteStringArray(x.GrantedPeerIds)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the RotateSpaceKeyResponse to JSON.
+func (x *RotateSpaceKeyResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the RotateSpaceKeyResponse message from JSON.
+func (x *RotateSpaceKeyResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "epoch":
+			s.AddField("epoch")
+			x.Epoch = s.ReadUint64()
+		case "granted_peer_ids", "grantedPeerIds":
+			s.AddField("granted_peer_ids")
+			if s.ReadNil() {
+				x.GrantedPeerIds = nil
+				return
+			}
+			x.GrantedPeerIds = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the RotateSpaceKeyResponse from JSON.
+func (x *RotateSpaceKeyResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -22801,6 +23466,235 @@ func (m *RemoveSpaceParticipantsResponse) MarshalToSizedBufferVT(dAtA []byte) (i
 	return len(dAtA) - i, nil
 }
 
+func (m *CheckSpaceLegacyGrantsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CheckSpaceLegacyGrantsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CheckSpaceLegacyGrantsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Epochs) > 0 {
+		for iNdEx := len(m.Epochs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Epochs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if m.CurrentEpoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.CurrentEpoch))
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Owner {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Owner)
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SpaceKeyEpochGrantCheck) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceKeyEpochGrantCheck) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceKeyEpochGrantCheck) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Error) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Error)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if m.Legacy {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Legacy)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.Kem {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Kem)
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Held {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Held)
+		i--
+		dAtA[i] = 0x10
+	}
+	if m.Epoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Epoch))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RotateSpaceKeyRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RotateSpaceKeyRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RotateSpaceKeyRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *RotateSpaceKeyResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *RotateSpaceKeyResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *RotateSpaceKeyResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.GrantedPeerIds) > 0 {
+		for iNdEx := len(m.GrantedPeerIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.GrantedPeerIds[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if m.Epoch != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Epoch))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SpaceParticipantCut) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -26593,6 +27487,71 @@ func (m *RemoveSpaceParticipantsResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *CheckSpaceLegacyGrantsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Owner)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.CurrentEpoch)
+	for _, e := range m.Epochs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceKeyEpochGrantCheck) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Epoch)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Held)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Kem)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Legacy)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Error)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RotateSpaceKeyRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *RotateSpaceKeyResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Epoch)
+	n += protobuf_go_lite.SizeStringSlice(1, m.GrantedPeerIds)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *SpaceParticipantCut) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -29418,6 +30377,131 @@ func (x *RemoveSpaceParticipantsResponse) MarshalProtoText() string {
 }
 
 func (x *RemoveSpaceParticipantsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CheckSpaceLegacyGrantsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "CheckSpaceLegacyGrantsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CheckSpaceLegacyGrantsRequest")
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CheckSpaceLegacyGrantsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CheckSpaceLegacyGrantsResponse) MarshalProtoText() string {
+	if x == nil {
+		return "CheckSpaceLegacyGrantsResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CheckSpaceLegacyGrantsResponse")
+	if x.Owner != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "owner")
+		protobuf_go_lite.TextWriteBool(&sb, x.Owner)
+	}
+	if x.CurrentEpoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "current_epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.CurrentEpoch)
+	}
+	if len(x.Epochs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "epochs")
+		for i, v := range x.Epochs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceKeyEpochGrantCheck{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CheckSpaceLegacyGrantsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceKeyEpochGrantCheck) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceKeyEpochGrantCheck {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceKeyEpochGrantCheck")
+	if x.Epoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.Epoch)
+	}
+	if x.Held != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "held")
+		protobuf_go_lite.TextWriteBool(&sb, x.Held)
+	}
+	if x.Kem != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kem")
+		protobuf_go_lite.TextWriteBool(&sb, x.Kem)
+	}
+	if x.Legacy != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "legacy")
+		protobuf_go_lite.TextWriteBool(&sb, x.Legacy)
+	}
+	if x.Error != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error")
+		protobuf_go_lite.TextWriteString(&sb, x.Error)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceKeyEpochGrantCheck) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RotateSpaceKeyRequest) MarshalProtoText() string {
+	if x == nil {
+		return "RotateSpaceKeyRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RotateSpaceKeyRequest")
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RotateSpaceKeyRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *RotateSpaceKeyResponse) MarshalProtoText() string {
+	if x == nil {
+		return "RotateSpaceKeyResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RotateSpaceKeyResponse")
+	if x.Epoch != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "epoch")
+		protobuf_go_lite.TextWriteUint(&sb, x.Epoch)
+	}
+	if len(x.GrantedPeerIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "granted_peer_ids")
+		for i, v := range x.GrantedPeerIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *RotateSpaceKeyResponse) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -36209,6 +37293,341 @@ func (m *RemoveSpaceParticipantsResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CheckSpaceLegacyGrantsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CheckSpaceLegacyGrantsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CheckSpaceLegacyGrantsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CheckSpaceLegacyGrantsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CheckSpaceLegacyGrantsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CheckSpaceLegacyGrantsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Owner", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Owner = bool(v)
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CurrentEpoch", wireType)
+			}
+			m.CurrentEpoch = 0
+			m.CurrentEpoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Epochs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Epochs = append(m.Epochs, &SpaceKeyEpochGrantCheck{})
+			if err := m.Epochs[len(m.Epochs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceKeyEpochGrantCheck) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceKeyEpochGrantCheck: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceKeyEpochGrantCheck: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Epoch", wireType)
+			}
+			m.Epoch = 0
+			m.Epoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Held", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Held = bool(v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kem", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Kem = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Legacy", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Legacy = bool(v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Error", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Error = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RotateSpaceKeyRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RotateSpaceKeyRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RotateSpaceKeyRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *RotateSpaceKeyResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: RotateSpaceKeyResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: RotateSpaceKeyResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Epoch", wireType)
+			}
+			m.Epoch = 0
+			m.Epoch, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GrantedPeerIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GrantedPeerIds = append(m.GrantedPeerIds, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

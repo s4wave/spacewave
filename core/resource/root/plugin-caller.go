@@ -66,10 +66,11 @@ var pluginCallerDenied = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID, "StartGlobeSession"): {},
 
 	// Membership: who belongs to a Space or an organization, who governs a
-	// Space, and how an organization is set up.
+	// Space, which key its members hold, and how an organization is set up.
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "CreateSpaceInvite"):                                       {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "RevokeSpaceInvite"):                                       {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "RemoveSpaceParticipants"):                                 {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "RotateSpaceKey"):                                          {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "ResolveSpaceJoinRequest"):                                 {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "JoinSpaceViaInvite"):                                      {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "LeaveSpace"):                                              {},

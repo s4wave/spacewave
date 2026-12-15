@@ -273,6 +273,20 @@ SESSIONRESOURCESERVICE_SERVICE = ServiceDescriptor(
             False,
         ),
         MethodDescriptor(
+            "CheckSpaceLegacyGrants",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
+            "RotateSpaceKey",
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest,
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse,
+            False,
+            False,
+        ),
+        MethodDescriptor(
             "RevokeSpaceInvite",
             _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteRequest,
             _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteResponse,
@@ -1249,6 +1263,48 @@ class SessionResourceServiceClient:
         finally:
             await call.aclose()
 
+    async def check_space_legacy_grants(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse:
+        call = await self._client.open_call(
+            self._service,
+            "CheckSpaceLegacyGrants",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
+    async def rotate_space_key(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse:
+        call = await self._client.open_call(
+            self._service,
+            "RotateSpaceKey",
+            request.SerializeToString(deterministic=True),
+        )
+        try:
+            data = await call.receive()
+            if data is None:
+                raise CallProtocolError("missing unary response")
+            response = _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse()
+            response.ParseFromString(data)
+            if await call.receive() is not None:
+                raise CallProtocolError("extra unary response")
+            return response
+        finally:
+            await call.aclose()
+
     async def revoke_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteRequest,
@@ -2085,6 +2141,16 @@ class SessionResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsResponse: ...
+    async def check_space_legacy_grants(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse: ...
+    async def rotate_space_key(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse
+    ): ...
     async def revoke_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteRequest,
@@ -2679,6 +2745,32 @@ def register_session_resource_service(
     registry.register(
         service, "RemoveSpaceParticipants", remove_space_participants_handler
     )
+
+    async def check_space_legacy_grants_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest()
+        request.ParseFromString(first)
+        response = await implementation.check_space_legacy_grants(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(
+        service, "CheckSpaceLegacyGrants", check_space_legacy_grants_handler
+    )
+
+    async def rotate_space_key_handler(call: Call) -> None:
+        first = await call.receive()
+        if first is None:
+            raise CallProtocolError("missing initial request")
+        request = (
+            _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest()
+        )
+        request.ParseFromString(first)
+        response = await implementation.rotate_space_key(request)
+        await call.send(response.SerializeToString(deterministic=True))
+
+    registry.register(service, "RotateSpaceKey", rotate_space_key_handler)
 
     async def revoke_space_invite_handler(call: Call) -> None:
         first = await call.receive()

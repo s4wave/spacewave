@@ -259,6 +259,11 @@ export interface EnvelopeUnlockResult {
    * UnlockedGrantIndexes lists which grants were successfully decrypted.
    */
   unlockedGrantIndexes?: number[]
+  /**
+   * Legacy is true when the context hash, a grant or the payload opened only
+   * through the derivation of GoScript v0.5.5 browser builds (blake3legacy).
+   */
+  legacy?: boolean
 }
 
 export const EnvelopeUnlockResult: MessageType<EnvelopeUnlockResult> =
@@ -269,5 +274,6 @@ export const EnvelopeUnlockResult: MessageType<EnvelopeUnlockResult> =
       [2, 'shares_available', 13],
       [3, 'shares_needed', 13],
       [4, 'unlocked_grant_indexes', 13, 3],
+      [5, 'legacy', 8],
     ],
   )

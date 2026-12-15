@@ -55,6 +55,9 @@ func TestBuildAndUnlockEnvelope(t *testing.T) {
 		if !result.GetSuccess() {
 			t.Fatal("expected success")
 		}
+		if result.GetLegacy() {
+			t.Fatal("current envelope reported legacy")
+		}
 		if !bytes.Equal(got, payload) {
 			t.Fatalf("payload mismatch: got %q, want %q", got, payload)
 		}
@@ -314,6 +317,7 @@ func TestBuildAndUnlockEnvelope(t *testing.T) {
 // whose hash was correct, and a longer one, whose hash was not. Both payload
 // keys and grant ciphertexts use the legacy derivation.
 func TestUnlockGoScriptV055Envelopes(t *testing.T) {
+	// Read the vectors with the contexts and plaintext they were built from.
 	data, err := os.ReadFile("testdata/goscript-v055-envelopes.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -326,6 +330,8 @@ func TestUnlockGoScriptV055Envelopes(t *testing.T) {
 	for i := range want {
 		want[i] = byte(i)*3 + 1
 	}
+
+	// Unlock each envelope, which must report the legacy derivation.
 	var priv crypto.PrivKey
 	var opened int
 	for line := range strings.Lines(string(data)) {
@@ -356,12 +362,17 @@ func TestUnlockGoScriptV055Envelopes(t *testing.T) {
 			if err != nil || !result.GetSuccess() || !bytes.Equal(got, want) {
 				t.Errorf("unlock with a %d-byte context: success %v, err %v", n, result.GetSuccess(), err)
 			}
+			if !result.GetLegacy() {
+				t.Errorf("unlock with a %d-byte context did not report legacy", n)
+			}
 			if _, _, err := UnlockEnvelope(context+"!", env, []crypto.PrivKey{priv}); !errors.Is(err, ErrContextMismatch) {
 				t.Errorf("unlock under another context: %v", err)
 			}
 			opened++
 		}
 	}
+
+	// Require every vector to have been read.
 	if opened != 2 {
 		t.Fatalf("read %d envelopes, want 2", opened)
 	}

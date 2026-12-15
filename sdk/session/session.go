@@ -100,6 +100,19 @@ func (s *Session) RemoveSpaceParticipants(ctx context.Context, sharedObjectID st
 	})
 }
 
+// CheckSpaceLegacyGrants reports, read only, how the session's grant in each
+// key epoch of the Space opens, including whether it opens only through the
+// blake3legacy fallback.
+func (s *Session) CheckSpaceLegacyGrants(ctx context.Context, sharedObjectID string) (*CheckSpaceLegacyGrantsResponse, error) {
+	return s.service.CheckSpaceLegacyGrants(ctx, &CheckSpaceLegacyGrantsRequest{SpaceId: sharedObjectID})
+}
+
+// RotateSpaceKey issues the next key epoch of a Space the session owns, with a
+// current grant for every reader of its unchanged participants.
+func (s *Session) RotateSpaceKey(ctx context.Context, sharedObjectID string) (*RotateSpaceKeyResponse, error) {
+	return s.service.RotateSpaceKey(ctx, &RotateSpaceKeyRequest{SpaceId: sharedObjectID})
+}
+
 // CutSpaceParticipants removes the participant peers from the Space in one
 // configuration change, admitting each peer admitThrough lists only through
 // the given nonce. With dryRun, CutSpaceParticipants reports the cuts without

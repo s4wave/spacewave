@@ -2738,6 +2738,140 @@ export const RemoveSpaceParticipantsResponse: MessageType<RemoveSpaceParticipant
   )
 
 /**
+ * CheckSpaceLegacyGrantsRequest is the request for CheckSpaceLegacyGrants.
+ *
+ * @generated from message s4wave.session.CheckSpaceLegacyGrantsRequest
+ */
+export interface CheckSpaceLegacyGrantsRequest {
+  /**
+   * SpaceId is the shared object ULID for the space.
+   */
+  spaceId?: string
+}
+
+export const CheckSpaceLegacyGrantsRequest: MessageType<CheckSpaceLegacyGrantsRequest> =
+  /* @__PURE__ */ createMessageType<CheckSpaceLegacyGrantsRequest>(
+    's4wave.session.CheckSpaceLegacyGrantsRequest',
+    () => [[1, 'space_id', 9]],
+  )
+
+/**
+ * CheckSpaceLegacyGrantsResponse reports how the session's grant in each key
+ * epoch of the Space opens.
+ *
+ * @generated from message s4wave.session.CheckSpaceLegacyGrantsResponse
+ */
+export interface CheckSpaceLegacyGrantsResponse {
+  /**
+   * Owner is true when the session's peer owns the Space and may rotate it.
+   */
+  owner?: boolean
+  /**
+   * CurrentEpoch is the newest key epoch of the Space.
+   */
+  currentEpoch?: bigint
+  /**
+   * Epochs reports each key epoch the Space holds, oldest first.
+   */
+  epochs?: SpaceKeyEpochGrantCheck[]
+}
+
+export const CheckSpaceLegacyGrantsResponse: MessageType<CheckSpaceLegacyGrantsResponse> =
+  /* @__PURE__ */ createMessageType<CheckSpaceLegacyGrantsResponse>(
+    's4wave.session.CheckSpaceLegacyGrantsResponse',
+    () => [
+      [1, 'owner', 8],
+      [2, 'current_epoch', 4],
+      [3, 'epochs', 11, 1, SpaceKeyEpochGrantCheck.codec],
+    ],
+  )
+
+/**
+ * SpaceKeyEpochGrantCheck reports how the session's grant in one key epoch
+ * opens.
+ *
+ * @generated from message s4wave.session.SpaceKeyEpochGrantCheck
+ */
+export interface SpaceKeyEpochGrantCheck {
+  /**
+   * Epoch is the key epoch number.
+   */
+  epoch?: bigint
+  /**
+   * Held is true when the epoch holds a grant for the session's peer.
+   */
+  held?: boolean
+  /**
+   * Kem is true when the grant is sealed with a post-quantum KEM.
+   */
+  kem?: boolean
+  /**
+   * Legacy is true when the grant opens only through the blake3legacy
+   * derivation of GoScript v0.5.5 browser builds.
+   */
+  legacy?: boolean
+  /**
+   * Error describes why a held grant did not open, or is empty.
+   */
+  error?: string
+}
+
+export const SpaceKeyEpochGrantCheck: MessageType<SpaceKeyEpochGrantCheck> =
+  /* @__PURE__ */ createMessageType<SpaceKeyEpochGrantCheck>(
+    's4wave.session.SpaceKeyEpochGrantCheck',
+    () => [
+      [1, 'epoch', 4],
+      [2, 'held', 8],
+      [3, 'kem', 8],
+      [4, 'legacy', 8],
+      [5, 'error', 9],
+    ],
+  )
+
+/**
+ * RotateSpaceKeyRequest is the request for RotateSpaceKey.
+ *
+ * @generated from message s4wave.session.RotateSpaceKeyRequest
+ */
+export interface RotateSpaceKeyRequest {
+  /**
+   * SpaceId is the shared object ULID for the space.
+   */
+  spaceId?: string
+}
+
+export const RotateSpaceKeyRequest: MessageType<RotateSpaceKeyRequest> =
+  /* @__PURE__ */ createMessageType<RotateSpaceKeyRequest>(
+    's4wave.session.RotateSpaceKeyRequest',
+    () => [[1, 'space_id', 9]],
+  )
+
+/**
+ * RotateSpaceKeyResponse reports the published key epoch.
+ *
+ * @generated from message s4wave.session.RotateSpaceKeyResponse
+ */
+export interface RotateSpaceKeyResponse {
+  /**
+   * Epoch is the key epoch the rotation published.
+   */
+  epoch?: bigint
+  /**
+   * GrantedPeerIds are the readers the new epoch grants, in participant order.
+   */
+  grantedPeerIds?: string[]
+}
+
+export const RotateSpaceKeyResponse: MessageType<RotateSpaceKeyResponse> =
+  /* @__PURE__ */ createMessageType<RotateSpaceKeyResponse>(
+    's4wave.session.RotateSpaceKeyResponse',
+    () => [
+      [1, 'epoch', 4],
+      [2, 'granted_peer_ids', 9, 1],
+    ],
+  )
+
+/**
  * SpaceParticipantCut describes the operations a removal through a nonce stops
  * applying for one peer.
  *

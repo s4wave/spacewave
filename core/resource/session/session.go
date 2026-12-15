@@ -1567,6 +1567,103 @@ func (r *SessionResource) RemoveSpaceParticipants(
 	return &s4wave_session.RemoveSpaceParticipantsResponse{RemovedPeerIds: removed, Cuts: cuts}, nil
 }
 
+// CheckSpaceLegacyGrants reports how the session's grant in each key epoch of
+// a Space opens, and warns once per Space whose grant opens only through the
+// blake3legacy fallback. It only reads: it writes no state and sends nothing.
+func (r *SessionResource) CheckSpaceLegacyGrants(
+	ctx context.Context,
+	req *s4wave_session.CheckSpaceLegacyGrantsRequest,
+) (*s4wave_session.CheckSpaceLegacyGrantsResponse, error) {
+	// Mount the Space's shared object and read its held state.
+	spaceID := req.GetSpaceId()
+	if spaceID == "" {
+		return nil, errors.New("space_id is required")
+	}
+	ih, rel, err := r.mountInviteHost(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rel()
+	state, err := ih.GetSOHost().GetHostState(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "get shared object state")
+	}
+
+	// Find the session's role in the Space.
+	priv := ih.GetPrivKey()
+	self, err := peer.IDFromPrivateKey(priv)
+	if err != nil {
+		return nil, err
+	}
+	resp := &s4wave_session.CheckSpaceLegacyGrantsResponse{
+		CurrentEpoch: state.CurrentKeyEpoch().GetEpoch(),
+	}
+	for _, p := range state.GetConfig().GetParticipants() {
+		if p.GetPeerId() == self.String() && sobject.IsOwner(p.GetRole()) {
+			resp.Owner = true
+		}
+	}
+
+	// Open the session's grant in each epoch through the Space's keyring.
+	keyring := ih.GetSOHost().GetGrantKeyring()
+	for _, check := range sobject.CheckLocalGrants(keyring, spaceID, state, priv, self.String()) {
+		out := &s4wave_session.SpaceKeyEpochGrantCheck{
+			Epoch:  check.Epoch,
+			Held:   check.Held,
+			Kem:    check.Kem,
+			Legacy: check.Legacy,
+		}
+		if check.Err != nil {
+			out.Error = check.Err.Error()
+		}
+		resp.Epochs = append(resp.Epochs, out)
+	}
+
+	// Warn once per Space whose grant opened only through the fallback.
+	if keyring.TakeLegacyReport() {
+		r.le.WithField("sobject-id", spaceID).
+			WithField("owner", resp.GetOwner()).
+			Warn("space grant opens through the blake3legacy fallback; the space owner should rotate the space key")
+	}
+	return resp, nil
+}
+
+// RotateSpaceKey issues the next key epoch of a Space the session owns, with
+// a current grant for every reader of its unchanged participants. A peer that
+// does not own the Space is refused.
+func (r *SessionResource) RotateSpaceKey(
+	ctx context.Context,
+	req *s4wave_session.RotateSpaceKeyRequest,
+) (*s4wave_session.RotateSpaceKeyResponse, error) {
+	// Mount the Space's shared object.
+	spaceID := req.GetSpaceId()
+	if spaceID == "" {
+		return nil, errors.New("space_id is required")
+	}
+	ih, rel, err := r.mountInviteHost(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rel()
+
+	// Rotate through the provider that hosts the Space.
+	rotator, ok := ih.(sobject.KeyEpochRotator)
+	if !ok {
+		return nil, errors.New("this space's provider cannot rotate its key")
+	}
+	epoch, err := rotator.RotateKeyEpoch(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "rotate space key")
+	}
+
+	// Report the epoch and the readers it grants.
+	resp := &s4wave_session.RotateSpaceKeyResponse{Epoch: epoch.GetEpoch()}
+	for _, grant := range epoch.GetGrants() {
+		resp.GrantedPeerIds = append(resp.GrantedPeerIds, grant.GetPeerId())
+	}
+	return resp, nil
+}
+
 // RevokeSpaceInvite revokes an invite on a space shared object.
 func (r *SessionResource) RevokeSpaceInvite(
 	ctx context.Context,

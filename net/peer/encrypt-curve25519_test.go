@@ -74,6 +74,9 @@ func TestDecryptStoredGoScriptV055(t *testing.T) {
 			} else if !bytes.Equal(got, want) {
 				t.Errorf("stored decrypt of %d bytes returned the wrong plaintext", n)
 			}
+			if _, legacy, err := OpenStoredWithPrivKey(priv, context, ct); err != nil || !legacy {
+				t.Errorf("open stored %d bytes: legacy=%v, err=%v", n, legacy, err)
+			}
 			if _, err := DecryptStoredWithPrivKey(priv, context+" other", ct); err == nil {
 				t.Errorf("stored decrypt of %d bytes opened under another context", n)
 			}
@@ -91,5 +94,8 @@ func TestDecryptStoredGoScriptV055(t *testing.T) {
 	}
 	if got, err := DecryptStoredWithPrivKey(priv, context, ct); err != nil || string(got) != "current" {
 		t.Fatalf("stored decrypt of a current ciphertext: %q, %v", got, err)
+	}
+	if got, legacy, err := OpenStoredWithPrivKey(priv, context, ct); err != nil || legacy || string(got) != "current" {
+		t.Fatalf("open stored current ciphertext: %q, legacy=%v, %v", got, legacy, err)
 	}
 }

@@ -75,22 +75,42 @@ func DecryptWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byt
 //
 // Supported types: Ed25519, and any key handle implementing Decrypter.
 func DecryptStoredWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byte) ([]byte, error) {
-	// Let a key handle decrypt with the key it holds.
+	msg, _, err := OpenStoredWithPrivKey(privKey, context, ciphertext)
+	return msg, err
+}
+
+// OpenStoredWithPrivKey decrypts stored ciphertext as DecryptStoredWithPrivKey
+// does and reports whether only the legacy derivation of GoScript v0.5.5
+// browser builds opened it (see blake3legacy). It accepts exactly the
+// ciphertexts DecryptStoredWithPrivKey accepts; legacy only reports which
+// derivation succeeded.
+//
+// Supported types: Ed25519, and any key handle implementing Decrypter.
+func OpenStoredWithPrivKey(privKey crypto.PrivKey, context string, ciphertext []byte) (msg []byte, legacy bool, err error) {
+	// Let a key handle decrypt with the key it holds: a live decrypt that
+	// fails while the stored decrypt opens means the legacy derivation did.
 	if d, ok := privKey.(Decrypter); ok {
-		return d.DecryptStored(context, ciphertext)
+		if msg, err := d.Decrypt(context, ciphertext); err == nil {
+			return msg, false, nil
+		}
+		msg, err := d.DecryptStored(context, ciphertext)
+		if err != nil {
+			return nil, false, err
+		}
+		return msg, true, nil
 	}
 
 	// Convert the private key to its standard representation.
 	spKey, err := crypto.PrivKeyToStdKey(privKey)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Dispatch decryption to the implementation for the key type.
 	switch t := spKey.(type) {
 	case *ed25519.PrivateKey:
-		return DecryptStoredWithEd25519(*t, context, ciphertext)
+		return OpenStoredWithEd25519(*t, context, ciphertext)
 	default:
-		return nil, errors.Errorf("unhandled private key type: %s", privKey.Type().String())
+		return nil, false, errors.Errorf("unhandled private key type: %s", privKey.Type().String())
 	}
 }

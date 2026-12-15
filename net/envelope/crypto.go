@@ -71,11 +71,17 @@ func hashContext(context string) []byte {
 
 // contextHashMatches reports whether hash is the hash of context, either the
 // BLAKE3 hash or the one GoScript v0.5.5 browser builds stored (see
-// blake3legacy).
-func contextHashMatches(hash []byte, context string) bool {
+// blake3legacy), and whether only the legacy hash matched.
+func contextHashMatches(hash []byte, context string) (match, legacy bool) {
+	// Match the BLAKE3 hash first.
 	if bytes.Equal(hash, hashContext(context)) {
-		return true
+		return true, false
 	}
-	legacy, ok := blake3legacy.Sum256([]byte(context))
-	return ok && bytes.Equal(hash, legacy[:])
+
+	// Fall back to the hash GoScript v0.5.5 browser builds stored.
+	legacyHash, ok := blake3legacy.Sum256([]byte(context))
+	if ok && bytes.Equal(hash, legacyHash[:]) {
+		return true, true
+	}
+	return false, false
 }

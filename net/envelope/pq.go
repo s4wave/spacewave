@@ -181,7 +181,8 @@ func UnlockEnvelopeWithKem(
 	if len(env.GetKeypairs()) == 0 {
 		return nil, nil, ErrNoKeypairs
 	}
-	if !contextHashMatches(env.GetContextHash(), context) {
+	ctxMatch, legacy := contextHashMatches(env.GetContextHash(), context)
+	if !ctxMatch {
 		return nil, nil, ErrContextMismatch
 	}
 
@@ -227,11 +228,12 @@ func UnlockEnvelopeWithKem(
 			if !ok {
 				continue
 			}
-			dec, decErr := peer.DecryptStoredWithPrivKey(priv, encCtx, ct)
+			dec, decLegacy, decErr := peer.OpenStoredWithPrivKey(priv, encCtx, ct)
 			if decErr != nil {
 				continue
 			}
 			innerData = dec
+			legacy = legacy || decLegacy
 			break
 		}
 		if innerData == nil {
@@ -271,6 +273,7 @@ func UnlockEnvelopeWithKem(
 		SharesAvailable:      sharesAvailable,
 		SharesNeeded:         sharesNeeded,
 		UnlockedGrantIndexes: unlockedIndexes,
+		Legacy:               legacy,
 	}
 	if sharesAvailable < sharesNeeded {
 		return nil, result, nil

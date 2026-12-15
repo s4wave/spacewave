@@ -57,6 +57,12 @@ service SessionResourceService {
   rpc ListSpaceInvites(ListSpaceInvitesRequest) returns (ListSpaceInvitesResponse);
   rpc ListSpaceParticipants(ListSpaceParticipantsRequest) returns (ListSpaceParticipantsResponse);
   rpc RemoveSpaceParticipants(RemoveSpaceParticipantsRequest) returns (RemoveSpaceParticipantsResponse);
+  // CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
+  // the session's grant opens only through the blake3legacy derivation.
+  rpc CheckSpaceLegacyGrants(CheckSpaceLegacyGrantsRequest) returns (CheckSpaceLegacyGrantsResponse);
+  // RotateSpaceKey issues the next key epoch of a Space the session owns,
+  // with a current grant for every reader of its unchanged participants.
+  rpc RotateSpaceKey(RotateSpaceKeyRequest) returns (RotateSpaceKeyResponse);
   rpc RevokeSpaceInvite(RevokeSpaceInviteRequest) returns (RevokeSpaceInviteResponse);
   rpc ResolveSpaceJoinRequest(ResolveSpaceJoinRequestRequest) returns (ResolveSpaceJoinRequestResponse);
   rpc WithdrawSpaceJoinRequest(WithdrawSpaceJoinRequestRequest) returns (WithdrawSpaceJoinRequestResponse);
@@ -1011,6 +1017,53 @@ message RemoveSpaceParticipantsResponse {
   bool awaiting_group = 2;
   // Cuts reports each peer AdmitThrough listed, in peer ID order.
   repeated SpaceParticipantCut cuts = 3;
+}
+
+// CheckSpaceLegacyGrantsRequest is the request for CheckSpaceLegacyGrants.
+message CheckSpaceLegacyGrantsRequest {
+  // SpaceId is the shared object ULID for the space.
+  string space_id = 1;
+}
+
+// CheckSpaceLegacyGrantsResponse reports how the session's grant in each key
+// epoch of the Space opens.
+message CheckSpaceLegacyGrantsResponse {
+  // Owner is true when the session's peer owns the Space and may rotate it.
+  bool owner = 1;
+  // CurrentEpoch is the newest key epoch of the Space.
+  uint64 current_epoch = 2;
+  // Epochs reports each key epoch the Space holds, oldest first.
+  repeated SpaceKeyEpochGrantCheck epochs = 3;
+}
+
+// SpaceKeyEpochGrantCheck reports how the session's grant in one key epoch
+// opens.
+message SpaceKeyEpochGrantCheck {
+  // Epoch is the key epoch number.
+  uint64 epoch = 1;
+  // Held is true when the epoch holds a grant for the session's peer.
+  bool held = 2;
+  // Kem is true when the grant is sealed with a post-quantum KEM.
+  bool kem = 3;
+  // Legacy is true when the grant opens only through the blake3legacy
+  // derivation of GoScript v0.5.5 browser builds.
+  bool legacy = 4;
+  // Error describes why a held grant did not open, or is empty.
+  string error = 5;
+}
+
+// RotateSpaceKeyRequest is the request for RotateSpaceKey.
+message RotateSpaceKeyRequest {
+  // SpaceId is the shared object ULID for the space.
+  string space_id = 1;
+}
+
+// RotateSpaceKeyResponse reports the published key epoch.
+message RotateSpaceKeyResponse {
+  // Epoch is the key epoch the rotation published.
+  uint64 epoch = 1;
+  // GrantedPeerIds are the readers the new epoch grants, in participant order.
+  repeated string granted_peer_ids = 2;
 }
 
 // SpaceParticipantCut describes the operations a removal through a nonce stops

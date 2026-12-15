@@ -204,6 +204,16 @@ class SessionResourceServiceClient:
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsResponse: ...
+    async def check_space_legacy_grants(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse: ...
+    async def rotate_space_key(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse
+    ): ...
     async def revoke_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteRequest,
@@ -552,6 +562,16 @@ class SessionResourceServiceServer(Protocol):
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsRequest,
     ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.RemoveSpaceParticipantsResponse: ...
+    async def check_space_legacy_grants(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsRequest,
+    ) -> _github_com_s4wave_spacewave_sdk_session_session_pb2.CheckSpaceLegacyGrantsResponse: ...
+    async def rotate_space_key(
+        self,
+        request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyRequest,
+    ) -> (
+        _github_com_s4wave_spacewave_sdk_session_session_pb2.RotateSpaceKeyResponse
+    ): ...
     async def revoke_space_invite(
         self,
         request: _github_com_s4wave_spacewave_sdk_session_session_pb2.RevokeSpaceInviteRequest,

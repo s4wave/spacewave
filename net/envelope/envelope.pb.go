@@ -321,6 +321,9 @@ type EnvelopeUnlockResult struct {
 	SharesNeeded uint32 `protobuf:"varint,3,opt,name=shares_needed,json=sharesNeeded,proto3" json:"sharesNeeded,omitempty"`
 	// UnlockedGrantIndexes lists which grants were successfully decrypted.
 	UnlockedGrantIndexes []uint32 `protobuf:"varint,4,rep,packed,name=unlocked_grant_indexes,json=unlockedGrantIndexes,proto3" json:"unlockedGrantIndexes,omitempty"`
+	// Legacy is true when the context hash, a grant or the payload opened only
+	// through the derivation of GoScript v0.5.5 browser builds (blake3legacy).
+	Legacy bool `protobuf:"varint,5,opt,name=legacy,proto3" json:"legacy,omitempty"`
 }
 
 func (x *EnvelopeUnlockResult) Reset() {
@@ -355,6 +358,13 @@ func (x *EnvelopeUnlockResult) GetUnlockedGrantIndexes() []uint32 {
 		return x.UnlockedGrantIndexes
 	}
 	return nil
+}
+
+func (x *EnvelopeUnlockResult) GetLegacy() bool {
+	if x != nil {
+		return x.Legacy
+	}
+	return false
 }
 
 func (m *Envelope) CloneVT() *Envelope {
@@ -492,6 +502,7 @@ func (m *EnvelopeUnlockResult) CloneVT() *EnvelopeUnlockResult {
 	r.Success = m.Success
 	r.SharesAvailable = m.SharesAvailable
 	r.SharesNeeded = m.SharesNeeded
+	r.Legacy = m.Legacy
 	r.UnlockedGrantIndexes = protobuf_go_lite.CloneSlice(m.UnlockedGrantIndexes)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -704,6 +715,9 @@ func (this *EnvelopeUnlockResult) EqualVT(that *EnvelopeUnlockResult) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.UnlockedGrantIndexes, that.UnlockedGrantIndexes) {
+		return false
+	}
+	if this.Legacy != that.Legacy {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1259,6 +1273,11 @@ func (x *EnvelopeUnlockResult) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("unlockedGrantIndexes")
 		s.WriteUint32Array(x.UnlockedGrantIndexes)
 	}
+	if x.Legacy || s.HasField("legacy") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("legacy")
+		s.WriteBool(x.Legacy)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1292,6 +1311,9 @@ func (x *EnvelopeUnlockResult) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.UnlockedGrantIndexes = s.ReadUint32Array()
+		case "legacy":
+			s.AddField("legacy")
+			x.Legacy = s.ReadBool()
 		}
 	})
 }
@@ -1699,6 +1721,11 @@ func (m *EnvelopeUnlockResult) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.Legacy {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.Legacy)
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.UnlockedGrantIndexes) > 0 {
 		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.UnlockedGrantIndexes)
 		i--
@@ -1839,6 +1866,7 @@ func (m *EnvelopeUnlockResult) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesAvailable)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SharesNeeded)
 	n += protobuf_go_lite.SizeVarintPacked(1, m.UnlockedGrantIndexes)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.Legacy)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2091,6 +2119,10 @@ func (x *EnvelopeUnlockResult) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteUint(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Legacy != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "legacy")
+		protobuf_go_lite.TextWriteBool(&sb, x.Legacy)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2737,6 +2769,16 @@ func (m *EnvelopeUnlockResult) UnmarshalVT(dAtA []byte) error {
 			} else {
 				return fmt.Errorf("proto: wrong wireType = %d for field UnlockedGrantIndexes", wireType)
 			}
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Legacy", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Legacy = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

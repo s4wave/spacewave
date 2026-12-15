@@ -3806,7 +3806,7 @@
           ]
         },
         "github.com/s4wave/spacewave/net/envelope": {
-          "hash": "20e001bcf6a0e7474893660fd1b5396b063716258e228d8570cdb8695cf4b59b",
+          "hash": "0ef724843a55127d6a098cd31f75e6cb89a1c1a92954c6a5c5016b19aa352936",
           "generatedFiles": [
             "net/envelope/envelope.pb.go",
             "net/envelope/envelope.pb.ts"
@@ -5126,7 +5126,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "62a9d9ae181912e4079dd102a5407e4f05cff17309989797eeccafdc30bae3e1",
+          "hash": "cc1e7829c907f830684f48ed1771093481a70e1fba9644ff20cc817a02e02a29",
           "generatedFiles": [
             "sdk/session/session.pb.go",
             "sdk/session/session.pb.ts",
@@ -5830,7 +5830,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/session": {
-          "hash": "5452e0c990f56f2966d86fd168d360f26a8a5dd4dbf202df4d9ba1b1ab75c8f2",
+          "hash": "eeb3689b32a30a3fef1b8dd894f6ec027ce150abdc1008b39b38cffcde7fbe36",
           "generatedFiles": [
             "sdk/session/session_pb2.py",
             "sdk/session/session_pb2.pyi",

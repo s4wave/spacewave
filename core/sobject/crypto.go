@@ -125,6 +125,16 @@ func (g *SOGrant) DecryptInnerData(privKey crypto.PrivKey, sharedObjectID string
 // DecryptInnerDataWithKem decrypts a SOGrant, using kemPriv for hybrid PQ
 // KEM-sealed grants and falling back to privKey for legacy Curve25519 grants.
 func (g *SOGrant) DecryptInnerDataWithKem(privKey crypto.PrivKey, kemPriv crypto.KemPrivKey, sharedObjectID string) (*SOGrantInner, error) {
+	inner, _, err := g.OpenInnerData(privKey, kemPriv, sharedObjectID)
+	return inner, err
+}
+
+// OpenInnerData decrypts a SOGrant as DecryptInnerDataWithKem does and reports
+// whether the grant opened only through the legacy derivation of GoScript
+// v0.5.5 browser builds (see blake3legacy). It opens exactly the grants
+// DecryptInnerDataWithKem opens: legacy only reports which derivation did. A
+// KEM-sealed grant is never legacy.
+func (g *SOGrant) OpenInnerData(privKey crypto.PrivKey, kemPriv crypto.KemPrivKey, sharedObjectID string) (*SOGrantInner, bool, error) {
 	// Resolve the KEM private key from a wrapped PQ identity when not supplied.
 	if kemPriv == nil {
 		if b, ok := privKey.(peer.BundlePrivKey); ok {
@@ -135,19 +145,21 @@ func (g *SOGrant) DecryptInnerDataWithKem(privKey crypto.PrivKey, kemPriv crypto
 	// Derive the decryption context bound to the grant's signer and recipient.
 	_, signer, err := g.GetSignature().Signer()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	encCtx := BuildSOGrantEncContext(sharedObjectID, signer.String(), g.GetPeerId())
 
-	// Dispatch by self-describing KEM header vs legacy Curve25519 ciphertext.
+	// Dispatch by self-describing KEM header vs Curve25519 ciphertext, which
+	// opens through the current derivation first and the legacy one second.
 	var innerDataDec []byte
+	var legacy bool
 	if peer.IsSealedKem(g.GetInnerData()) {
 		innerDataDec, err = peer.OpenWithKey(kemPriv, encCtx, g.GetInnerData())
 	} else {
-		innerDataDec, err = peer.DecryptStoredWithPrivKey(privKey, encCtx, g.GetInnerData())
+		innerDataDec, legacy, err = peer.OpenStoredWithPrivKey(privKey, encCtx, g.GetInnerData())
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// Decode the plaintext, then scrub it.
@@ -155,10 +167,9 @@ func (g *SOGrant) DecryptInnerDataWithKem(privKey crypto.PrivKey, kemPriv crypto
 	err = innerDataObj.UnmarshalVT(innerDataDec)
 	scrub.Scrub(innerDataDec)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-
-	return innerDataObj, nil
+	return innerDataObj, legacy, nil
 }
 
 // Verify authenticates the grant's signature and returns its signer. It does
