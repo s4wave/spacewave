@@ -514,10 +514,10 @@ func (ts *threads) hostCall(ctx context.Context, sus engine.Suspender, fn hostFu
 	// own thread continues in place, and another one takes over.
 	for event == threadParked {
 		next := ts.pick(ctx)
-		switch {
-		case next == nil:
+		if next == nil {
 			panic(context.Cause(ctx))
-		case next != t:
+		}
+		if next != t {
 			ts.chosen = next
 			ts.p.kernel.threadSwitches.Add(1)
 			sus.Suspend()
@@ -591,8 +591,14 @@ func (c *threadCall) park(wait func()) {
 // yield queues the call's thread behind the ready ones and hands the baton
 // back until its turn comes again.
 func (c *threadCall) yield() {
-	// Queue first, so threads that yield in turn run in turn.
+	// Let the calls whose waits ended queue their threads, which then run
+	// before this one. On the browser engine every goroutine shares one
+	// JavaScript thread, so such a call, a timer or a kill runs only once
+	// this goroutine yields: a thread that spins on yield would starve them.
 	ts := c.t.set
+	goruntime.Gosched()
+
+	// Queue behind them, so threads that yield in turn run in turn.
 	ts.queue(c.t)
 
 	// Hand the baton back and wait for it.

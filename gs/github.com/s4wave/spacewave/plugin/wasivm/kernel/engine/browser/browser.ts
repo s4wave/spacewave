@@ -9,17 +9,39 @@
 // results. A snapshot keeps the copied stack, so restoring it rewinds to the
 // same import again with other results, in the same instance or in a fork of
 // it.
+//
+// A task is a guest call a host call can suspend: the call returns to its
+// caller with the unwound stack kept aside. Resuming the task runs the host
+// function again while the guest is still unwound, and rewinds the guest only
+// once that call returns without suspending. The kernel switches between the
+// threads of a process this way.
 
 import * as $ from '@goscript/builtin/index.js'
 import * as context from '@goscript/context/index.js'
 
 import type * as engine from '@goscript/github.com/s4wave/spacewave/plugin/wasivm/kernel/engine/index.js'
 
-// pageSize is the size of a WebAssembly memory page.
-const pageSize = 65536
+import { Unwinder } from './unwinder.js'
 
-// unwindPages is the size in pages of the region holding an unwound stack.
-const unwindPages = 4
+// errSuspendedCapture is the error of a host call that both took a snapshot
+// and suspended its task. A capture rewinds at once, which a suspension
+// cannot.
+const errSuspendedCapture = $.newError(
+  'host call suspended its task after taking a snapshot',
+)
+
+// errTaskOver is the error of resuming a task whose call returned or failed.
+const errTaskOver = $.newError('resume of a task that is over')
+
+// errTaskNested is the error of resuming a task while another guest call of
+// its instance is in progress.
+const errTaskNested = $.newError('resume of a task inside another guest call')
+
+// errNotUnwound is the error of resuming from a capture whose guest call
+// failed before it unwound.
+const errNotUnwound = $.newError(
+  'resume of a snapshot the guest has not unwound to',
+)
 
 // frameKey is the context key of the Frame a host call runs in.
 const frameKey = Symbol('browser.frame')
@@ -64,6 +86,16 @@ export class Runtime {
       return null
     }
     return new Snapshotter(frame)
+  }
+
+  // Suspender returns the suspender of the host call running under ctx, or
+  // null when the call does not run directly in a task.
+  Suspender(ctx: context.Context | null): Suspender | null {
+    const frame = ctx?.Value(frameKey) as Frame | null | undefined
+    if (!frame?.task || !frame.inst.unwinder) {
+      return null
+    }
+    return new Suspender(frame)
   }
 
   // Close releases the runtime.
@@ -173,6 +205,16 @@ export class Instance {
     return global instanceof WebAssembly.Global ? new Global(global) : null
   }
 
+  // Task returns a task that calls the export name with args, or null when
+  // the guest does not export name or is not transformed with Asyncify.
+  Task(name: string, args: $.Slice<bigint>): Task | null {
+    if (!this.export(name) || !this.unwinder) {
+      return null
+    }
+    const frame = new Frame(this, name, [...$.asArray(args)], true)
+    return new Task(frame, null, [])
+  }
+
   // Close stops the instance.
   Close(_ctx: context.Context | null): $.GoError {
     return null
@@ -192,63 +234,115 @@ export class Function {
     ctx: context.Context | null,
     args: $.Slice<bigint>,
   ): Promise<[$.Slice<bigint>, $.GoError]> {
-    return callExport(this.inst, ctx, this.name, [...$.asArray(args)], null, [])
+    return callExport(this.inst, ctx, this.name, [...$.asArray(args)], null)
   }
 }
 
-// callExport runs the export name of inst with args as a new frame of inst. It
-// unwinds and rewinds the guest at each host call that awaits or takes a
-// snapshot, and at each snapshot restore that targets this call. When rewind
-// is set, the call first rewinds to that unwound stack, whose host import
-// then returns resume.
+// callExport runs the export name of inst with args as a new frame of inst,
+// until the guest returns. When start is set, the call first rewinds to that
+// unwound stack, whose host import then returns the start's results.
 async function callExport(
   inst: Instance,
   ctx: context.Context | null,
   name: string,
   args: bigint[],
-  rewind: Uint8Array | null,
-  resume: bigint[],
+  start: Rewind | null,
 ): Promise<[$.Slice<bigint>, $.GoError]> {
-  // Push the frame.
-  const exp = inst.export(name)
-  if (!exp) {
+  if (!inst.export(name)) {
     return [null, $.newError(`call of missing export ${name}`)]
   }
-  const frame = new Frame(inst, ctx, name, args)
-  const wasmArgs = args.map((arg, i) => toWasm(arg, exp.type.params[i]))
-  inst.frames.push(frame)
-  if (rewind) {
-    frame.resume = resume
-    inst.unwinder!.startRewind(rewind)
-  }
+  const frame = new Frame(inst, name, args, false)
+  const [results, , err] = await runFrame(frame, ctx, start)
+  return [results, err]
+}
 
+// Rewind is an unwound stack to rewind a guest call to and the results its
+// host import then returns.
+type Rewind = {
+  stack: Uint8Array
+  results: bigint[]
+}
+
+// runFrame pushes frame on its instance and calls its export until the guest
+// returns, reporting true, or a host call suspends the frame's task, reporting
+// false. It unwinds and rewinds the guest at each host call that awaits or
+// takes a snapshot, and at each snapshot restore that targets the frame. When
+// start is set, the call first rewinds to it. A frame held by a suspension
+// first runs the host call it was suspended in again.
+async function runFrame(
+  frame: Frame,
+  ctx: context.Context | null,
+  start: Rewind | null,
+): Promise<[$.Slice<bigint>, boolean, $.GoError]> {
+  // Push the frame.
+  const inst = frame.inst
+  const exp = inst.export(frame.name)
+  if (!exp) {
+    return [null, false, $.newError(`call of missing export ${frame.name}`)]
+  }
+  const wasmArgs = frame.args.map((arg, i) => toWasm(arg, exp.type.params[i]))
+  frame.enter(ctx)
+
+  // rewind is the stack the next call of the export rewinds to, and unwound
+  // the stack of the guest while its host call is pending.
+  let rewind = start
+  let unwound = frame.held
+  let again = unwound !== null
+  frame.held = null
   try {
     for (;;) {
       try {
-        // Run the guest until it returns or unwinds.
-        const result = exp.fn(...wasmArgs)
-        const capture = frame.unwound
-        if (!capture) {
-          return [fromWasmResults(result, exp.type.results), null]
+        // Run the host call of a held frame again, with the guest unwound.
+        if (again && unwound) {
+          again = false
+          frame.callAgain(unwound)
         }
-        frame.unwound = null
 
-        // Save the unwound stack, finish the host call, and rewind.
-        const unwinder = inst.unwinder!
-        capture.complete(unwinder.stopUnwind())
-        frame.resume = await frame.pending
-        unwinder.startRewind(capture.stack!)
+        // Run the guest until it returns or unwinds, and save the stack it
+        // unwound.
+        if (!unwound) {
+          if (rewind) {
+            const { stack, results } = rewind
+            rewind = null
+            frame.rewind(stack, results)
+          }
+          const result = exp.fn(...wasmArgs)
+          const capture = frame.unwound
+          if (!capture) {
+            return [fromWasmResults(result, exp.type.results), true, null]
+          }
+          frame.unwound = null
+          unwound = inst.unwinder!.stopUnwind()
+          capture.complete(unwound)
+        }
+
+        // Finish the host call. One that suspended the task leaves the
+        // guest unwound, and its stack with the frame.
+        const stack = unwound
+        unwound = null
+        const results = await frame.pending
+        if (frame.suspend) {
+          frame.suspend = false
+          if (frame.capture?.wanted) {
+            throw errSuspendedCapture
+          }
+          frame.held = stack
+          return [null, false, null]
+        }
+        frame.call = null
+        rewind = { stack, results }
       } catch (err) {
-        // A restore targeting this call rewinds to its snapshot.
+        // A restore targeting this call rewinds to its snapshot. Any other
+        // failure ends the call, with its host call left to finish alone.
         frame.abandon()
+        unwound = null
         if (!(err instanceof Restore) || err.frame !== frame) {
           if (err instanceof Restore && inst.frames.includes(err.frame)) {
             throw err
           }
-          return [null, callError(err)]
+          return [null, false, callError(err)]
         }
-        frame.resume = err.results
-        inst.unwinder!.startRewind(err.stack)
+        rewind = { stack: err.stack, results: err.results }
       }
     }
   } finally {
@@ -256,41 +350,118 @@ async function callExport(
   }
 }
 
-// Frame is one guest call in progress.
+// HostCall is a host call a frame can run again: its function, its
+// arguments and its result types.
+type HostCall = {
+  name: string
+  call: NonNullable<engine.HostFunction['Call']>
+  args: bigint[]
+  results: number[]
+}
+
+// Frame is one guest call in progress, or the call of a task between its
+// resumes.
 class Frame {
   // ctx is the call's context, through which its host calls find it.
-  readonly ctx: context.Context
+  ctx: context.Context | null = null
   // depth is the frame's index in the instance's frames.
-  readonly depth: number
+  depth = 0
   // capture is the state of the host call running in this frame.
   capture: Capture | null = null
   // unwound is the capture of a host call the guest is unwinding from.
   unwound: Capture | null = null
+  // call is the host call the guest unwound from, until it rewinds.
+  call: HostCall | null = null
   // pending settles to the stack of the host call the guest unwound from.
   pending: bigint[] | Promise<bigint[]> = []
-  // resume is the stack the rewound host import returns, or null when the
-  // guest is not rewinding.
-  resume: bigint[] | null = null
+  // rewinding records that the guest is rewinding to a host import, which
+  // then returns resume.
+  rewinding = false
+  resume: bigint[] = []
+  // suspend is set by a host call that suspends the frame's task.
+  suspend = false
+  // held is the unwound stack of a suspended task, or null.
+  held: Uint8Array | null = null
 
   constructor(
     readonly inst: Instance,
-    ctx: context.Context | null,
     // name and args are the export the call runs and its arguments.
-    // A fork resumes the call with name and args.
+    // A rewind and a fork call the export again.
     readonly name: string,
     readonly args: bigint[],
-  ) {
+    // task records whether the frame is the call of a task, which a host
+    // call can suspend.
+    readonly task: boolean,
+  ) {}
+
+  // enter pushes the frame on its instance as a guest call under ctx.
+  enter(ctx: context.Context | null): void {
     this.ctx = context.WithValue(ctx, frameKey, this)
-    this.depth = inst.frames.length
+    this.depth = this.inst.frames.length
+    this.inst.frames.push(this)
+  }
+
+  // rewind starts rewinding the guest to the host import of stack, which
+  // then returns results. The caller then calls the export again.
+  rewind(stack: Uint8Array, results: bigint[]): void {
+    this.inst.unwinder!.startRewind(stack)
+    this.rewinding = true
+    this.resume = results
+  }
+
+  // start runs the host call hc in the frame and returns its results, or a
+  // promise of them when the call awaits.
+  start(hc: HostCall): bigint[] | Promise<bigint[]> {
+    // Stop a guest whose call context ended. A blocked host call returns
+    // once the context ends, so the guest stops at its next host call.
+    const ctxErr = this.ctx!.Err()
+    if (ctxErr) {
+      throw ctxErr
+    }
+
+    // Run the call on a stack of its arguments.
+    const stack = Array.from(
+      { length: Math.max(hc.args.length, hc.results.length) },
+      (_, i) => hc.args[i] ?? 0n,
+    )
+    const err = hc.call(this.ctx, this.inst, stack) as
+      | $.GoError
+      | Promise<$.GoError>
+    if (isPromise(err)) {
+      return err.then((err) => {
+        if (err) {
+          throw err
+        }
+        return stack
+      })
+    }
+    if (err) {
+      throw err
+    }
+    return stack
+  }
+
+  // callAgain runs the host call a suspension held the frame in again. The
+  // guest stays unwound with stack, which a snapshot the call takes captures.
+  callAgain(stack: Uint8Array): void {
+    const capture = new Capture(this.depth, this.name, this.args)
+    capture.complete(stack)
+    this.capture = capture
+    this.pending = this.start(this.call!)
   }
 
   // abandon ends the captures of a guest call that failed, so a fork waiting
-  // to resume from one fails too.
+  // to resume from one fails too. A host call still pending finishes alone.
   abandon(): void {
     this.capture?.complete(null)
     this.unwound?.complete(null)
     this.capture = null
     this.unwound = null
+    this.call = null
+    this.suspend = false
+    this.rewinding = false
+    void Promise.resolve(this.pending).catch(() => {})
+    this.pending = []
   }
 }
 
@@ -338,74 +509,56 @@ function hostImport(
     // A rewinding guest re-enters the import it unwound from, which returns
     // the results of the finished host call.
     const frame = inst.frame()
-    if (frame.resume) {
+    if (frame.rewinding) {
       inst.unwinder!.stopRewind()
+      frame.rewinding = false
       const stack = frame.resume
-      frame.resume = null
+      frame.resume = []
       return toWasmResults(stack, results)
-    }
-
-    // Stop a guest whose call context ended. A blocked host call returns
-    // once the context ends, so the guest stops at its next host call.
-    const ctxErr = frame.ctx!.Err()
-    if (ctxErr) {
-      throw ctxErr
     }
 
     // Run the host call.
     if (!call) {
       throw $.newError(`${name} has no host function`)
     }
-    const stack = Array.from(
-      { length: Math.max(params.length, results.length) },
-      () => 0n,
-    )
-    args.forEach((arg, i) => {
-      stack[i] = fromWasm(arg, params[i])
-    })
+    const hc: HostCall = {
+      name,
+      call,
+      args: args.map((arg, i) => fromWasm(arg, params[i])),
+      results,
+    }
     const capture = new Capture(frame.depth, frame.name, frame.args)
     frame.capture = capture
-    const err = call(frame.ctx, inst, stack)
+    const stack = frame.start(hc)
 
-    // Unwind to await the call or to capture the stack for a snapshot.
-    if (isPromise(err)) {
-      frame.pending = err.then((err) => {
-        if (err) {
-          throw err
-        }
-        return stack
-      })
-      return unwind(inst, frame, capture, name, results)
-    }
-    if (err) {
-      throw err
-    }
-    if (capture.wanted) {
+    // Unwind to await the call, to capture the stack for a snapshot or to
+    // suspend the task.
+    if (isPromise(stack) || capture.wanted || frame.suspend) {
       frame.pending = stack
-      return unwind(inst, frame, capture, name, results)
+      return unwind(inst, frame, capture, hc)
     }
     return toWasmResults(stack, results)
   }
 }
 
-// unwind starts unwinding the guest from a host import and returns the
-// placeholder results the unwinding guest ignores.
+// unwind starts unwinding the guest from the host import of hc and returns
+// the placeholder results the unwinding guest ignores.
 function unwind(
   inst: Instance,
   frame: Frame,
   capture: Capture,
-  name: string,
-  results: number[],
+  hc: HostCall,
 ): WasmValue | WasmValue[] | undefined {
   if (!inst.unwinder) {
     void Promise.resolve(frame.pending).catch(() => {})
     throw $.newError(
-      `${name} must suspend the program, which needs wasm-opt --asyncify`,
+      `${hc.name} must suspend the program, which needs wasm-opt --asyncify`,
     )
   }
-  frame.unwound = capture
   inst.unwinder.startUnwind()
-  return toWasmResults([], results)
+  frame.unwound = capture
+  frame.call = hc
+  return toWasmResults([], hc.results)
 }
 
 // Snapshotter captures the state of the host call running in a frame.
@@ -454,10 +607,7 @@ class Snapshot {
     const capture = this.capture
     await capture.done
     if (!capture.stack) {
-      return [
-        null,
-        $.newError('resume of a snapshot the guest has not unwound to'),
-      ]
+      return [null, errNotUnwound]
     }
 
     // Rewind a new outermost frame of inst to the captured stack.
@@ -471,9 +621,92 @@ class Snapshot {
         $.newError("resume outside a fork of the snapshot's instance"),
       ]
     }
-    return callExport(inst, ctx, capture.name, capture.args, capture.stack, [
-      ...$.asArray(returnValues),
-    ])
+    return callExport(inst, ctx, capture.name, capture.args, {
+      stack: capture.stack,
+      results: [...$.asArray(returnValues)],
+    })
+  }
+
+  // Task returns a task of inst, a fork of the instance the capture was
+  // taken in, that runs the captured guest call from the capture.
+  Task(
+    inst: engine.Instance | null,
+    returnValues: $.Slice<bigint>,
+  ): [Task | null, $.GoError] {
+    // Find the captured export in the fork.
+    const capture = this.capture
+    if (!(inst instanceof Instance) || !inst.unwinder || capture.depth !== 0) {
+      return [
+        null,
+        $.newError("task outside a fork of the snapshot's instance"),
+      ]
+    }
+    if (!inst.export(capture.name)) {
+      return [null, $.newError(`task of missing export ${capture.name}`)]
+    }
+
+    // Start the task at the capture.
+    const frame = new Frame(inst, capture.name, capture.args, true)
+    return [new Task(frame, capture, [...$.asArray(returnValues)]), null]
+  }
+}
+
+// Task is a guest call that host calls can suspend. Its frame lives as long
+// as the call and is on its instance only while the task runs.
+class Task {
+  // over is set once the call returned or failed.
+  private over = false
+
+  constructor(
+    private readonly frame: Frame,
+    // start is the capture the first Resume rewinds to, whose host import
+    // then returns results. It is null for a task that starts at its export.
+    private start: Capture | null,
+    private readonly results: bigint[],
+  ) {}
+
+  // Resume runs the call until it returns or a host call suspends it, and
+  // reports true when it returned.
+  async Resume(
+    ctx: context.Context | null,
+  ): Promise<[$.Slice<bigint>, boolean, $.GoError]> {
+    // A task runs as the outermost guest call of its instance.
+    const frame = this.frame
+    if (this.over) {
+      return [null, false, errTaskOver]
+    }
+    if (frame.inst.frames.length !== 0) {
+      return [null, false, errTaskNested]
+    }
+
+    // Wait for the capture a fork's first resume rewinds to.
+    let rewind: Rewind | null = null
+    const capture = this.start
+    if (capture) {
+      this.start = null
+      await capture.done
+      if (!capture.stack) {
+        this.over = true
+        return [null, false, errNotUnwound]
+      }
+      rewind = { stack: capture.stack, results: this.results }
+    }
+
+    // Run the call.
+    const [results, done, err] = await runFrame(frame, ctx, rewind)
+    this.over = done || err !== null
+    return [results, done, err]
+  }
+}
+
+// Suspender suspends the task of the host call running in a frame.
+class Suspender {
+  constructor(private readonly frame: Frame) {}
+
+  // Suspend makes the task's Resume return once the running host call
+  // returns.
+  Suspend(): void {
+    this.frame.suspend = true
   }
 }
 
@@ -486,89 +719,14 @@ class Restore {
   ) {}
 }
 
-// Unwinder drives a guest's Asyncify exports. The unwound stack lives in a
-// region of guest memory reserved past the guest's own pages. Between unwind
-// and rewind, the stack is held as a copy, so a nested call can reuse the
-// region.
-class Unwinder {
-  private constructor(
-    private readonly asyncify: AsyncifyExports,
-    private readonly memory: WebAssembly.Memory,
-    private readonly base: number,
-  ) {}
-
-  // attach reserves the unwind region of an Asyncify guest, or returns null
-  // when the guest is not transformed with Asyncify.
-  static attach(
-    exports: WebAssembly.Exports,
-    memory: WebAssembly.Memory,
-  ): Unwinder | null {
-    if (typeof exports.asyncify_start_unwind !== 'function') {
-      return null
-    }
-    const base = memory.grow(unwindPages) * pageSize
-    const unwinder = new Unwinder(
-      exports as unknown as AsyncifyExports,
-      memory,
-      base,
-    )
-    unwinder.setHeader(0)
-    return unwinder
-  }
-
-  // startUnwind starts unwinding the guest from a host import.
-  startUnwind(): void {
-    this.asyncify.asyncify_start_unwind(this.base)
-  }
-
-  // stopUnwind ends the unwind once the export returned and returns a copy
-  // of the unwound stack.
-  stopUnwind(): Uint8Array {
-    this.asyncify.asyncify_stop_unwind()
-    const view = new DataView(this.memory.buffer)
-    const end = view.getUint32(this.base, true)
-    const stack = new Uint8Array(
-      this.memory.buffer,
-      this.base + 8,
-      end - this.base - 8,
-    ).slice()
-    this.setHeader(0)
-    return stack
-  }
-
-  // startRewind loads an unwound stack and starts rewinding to its import.
-  // The caller then calls the same export again.
-  startRewind(stack: Uint8Array): void {
-    new Uint8Array(this.memory.buffer, this.base + 8, stack.length).set(stack)
-    this.setHeader(stack.length)
-    this.asyncify.asyncify_start_rewind(this.base)
-  }
-
-  // stopRewind ends the rewind at the import the guest unwound from.
-  stopRewind(): void {
-    this.asyncify.asyncify_stop_rewind()
-  }
-
-  // setHeader writes the Asyncify data header for a stack of used bytes: the
-  // stack's current end and the region's end.
-  private setHeader(used: number): void {
-    const view = new DataView(this.memory.buffer)
-    view.setUint32(this.base, this.base + 8 + used, true)
-    view.setUint32(this.base + 4, this.base + unwindPages * pageSize, true)
-  }
-}
-
-// AsyncifyExports are the exports Asyncify adds to a guest.
-type AsyncifyExports = {
-  asyncify_start_unwind(data: number): void
-  asyncify_stop_unwind(): void
-  asyncify_start_rewind(data: number): void
-  asyncify_stop_rewind(): void
-}
-
 // Global is an exported guest global.
 class Global {
-  constructor(private readonly global: WebAssembly.Global) {}
+  // mutable records whether the guest can change the global.
+  private readonly mutable: boolean
+
+  constructor(private readonly global: WebAssembly.Global) {
+    this.mutable = isMutable(global)
+  }
 
   // Get returns the current value.
   Get(): bigint {
@@ -578,12 +736,32 @@ class Global {
       : BigInt(value >>> 0)
   }
 
-  // Set changes the value.
+  // Set changes the value. Set has no effect on an immutable global.
   Set(val: bigint): void {
+    if (!this.mutable) {
+      return
+    }
     this.global.value =
       typeof this.global.value === 'bigint'
         ? BigInt.asIntN(64, val)
         : Number(BigInt.asIntN(32, val))
+  }
+
+  // Mutable reports whether Set changes the value.
+  Mutable(): boolean {
+    return this.mutable
+  }
+}
+
+// isMutable reports whether global is mutable. WebAssembly.Global does not
+// say, but assigning to an immutable one throws.
+function isMutable(global: WebAssembly.Global): boolean {
+  try {
+    const value: unknown = global.value
+    global.value = value
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -785,7 +963,7 @@ function isGoError(value: unknown): value is Exclude<$.GoError, null> {
 }
 
 // isPromise reports whether value is a promise.
-function isPromise(value: unknown): value is Promise<$.GoError> {
+function isPromise<T>(value: T | Promise<T>): value is Promise<T> {
   return (
     typeof value === 'object' &&
     value !== null &&

@@ -1,4 +1,4 @@
-//go:build !js
+//go:build !js || goscript
 
 package kernel
 
@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-
-	"github.com/s4wave/spacewave/plugin/wasivm/kernel/engine/native"
 )
 
 // threadsWasm is the guest of the thread tests, which testdata/build.sh
@@ -41,6 +39,8 @@ type threadRun struct {
 	// their own goroutine and of threads unwound for another.
 	calls    uint64
 	switches uint64
+	// err is the error that ended the run when the guest did not exit.
+	err error
 }
 
 // markWriter collects the guest's output and closes seen once the output
@@ -97,7 +97,7 @@ func runThreadWasm(t *testing.T, wasm []byte, scenario, mark string) threadRun {
 	before := runtime.NumGoroutine()
 	ctx, cancel := context.WithTimeout(context.Background(), testTimeout(30*time.Second))
 	defer cancel()
-	rt := native.New(ctx)
+	rt := testRuntime(t, ctx)
 	out := &markWriter{mark: mark, seen: make(chan struct{})}
 	k, err := New(ctx, rt, &Config{Stdout: out, Stderr: out, Stdin: strings.NewReader(""), TerminalFD: -1})
 	if err != nil {
@@ -129,7 +129,7 @@ func runThreadWasm(t *testing.T, wasm []byte, scenario, mark string) threadRun {
 	case errors.As(err, &exitErr):
 		run.exit = exitErr.Code
 	case err != nil:
-		t.Fatalf("scenario %s: %v\n%s", scenario, err, out.String())
+		run.err = err
 	}
 	run.stdout = out.String()
 	run.calls, run.switches = k.threadCalls.Load(), k.threadSwitches.Load()
@@ -165,6 +165,9 @@ func (r threadRun) expect(t *testing.T, code int, want ...string) {
 	t.Helper()
 
 	// Check the exit code, which is 99 when the guest's own check failed.
+	if r.err != nil {
+		t.Fatalf("run failed: %v\n%s", r.err, r.stdout)
+	}
 	if r.exit != code {
 		t.Fatalf("exit code %d, want %d\n%s", r.exit, code, r.stdout)
 	}
@@ -325,8 +328,7 @@ func TestThreadExecDefers(t *testing.T) {
 	// Give a process without an instance a program to run. An exec that
 	// touched the instance would fail on it.
 	ctx := t.Context()
-	rt := native.New(ctx)
-	defer rt.Close(ctx)
+	rt := testRuntime(t, ctx)
 	k, err := New(ctx, rt, &Config{Stdin: strings.NewReader(""), TerminalFD: -1})
 	if err != nil {
 		t.Fatal(err)
@@ -461,7 +463,17 @@ func TestThreadSignal(t *testing.T) {
 func TestThreadUnsupported(t *testing.T) {
 	// EAGAIN is 6 and EINVAL 28 in the guest's numbering.
 	t.Run("noAsyncify", func(t *testing.T) {
+		// An engine that suspends the guest at every host call runs none
+		// of such a guest.
 		run := runThreadWasm(t, threadsPlainWasm, "plain", "")
+		if hostCallsSuspend {
+			if run.err == nil || !strings.Contains(run.err.Error(), "asyncify") {
+				t.Fatalf("a guest without Asyncify ran: exit %d, %v\n%s", run.exit, run.err, run.stdout)
+			}
+			return
+		}
+
+		// Any other engine runs it as one thread.
 		run.expect(t, 0, "create=-6", "create_tls=-6", "exiting")
 	})
 	t.Run("noGlobals", func(t *testing.T) {
