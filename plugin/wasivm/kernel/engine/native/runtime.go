@@ -3,6 +3,7 @@ package native
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/tetratelabs/wazero"
@@ -19,6 +20,29 @@ type Runtime struct {
 	r wazero.Runtime
 	// table maps each wazero module to its Instance.
 	table *instanceTable
+
+	// mu orders compilation and instantiation before Close: each holds the
+	// read lock and Close the write lock. wazero checks for a closed runtime
+	// only when a compile or instantiation starts, and one that finishes
+	// after Close panics, so a process still exec'ing when its kernel shuts
+	// down would crash the host.
+	mu sync.RWMutex
+	// closed is set by Close under the write lock.
+	closed bool
+}
+
+// ErrClosed is returned by Compile and Instantiate after Close.
+var ErrClosed = errors.New("runtime closed")
+
+// open runs fn unless the runtime is closed, holding off Close until fn
+// returns.
+func (r *Runtime) open(fn func() error) error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return ErrClosed
+	}
+	return fn()
 }
 
 // New creates a Runtime.
@@ -46,11 +70,16 @@ func (r *Runtime) Define(ctx context.Context, module string, fns map[string]engi
 
 // Compile compiles a WebAssembly binary into a reusable module.
 func (r *Runtime) Compile(ctx context.Context, wasm []byte) (engine.Module, error) {
-	compiled, err := r.r.CompileModule(ctx, wasm)
+	var compiled wazero.CompiledModule
+	err := r.open(func() error {
+		var err error
+		compiled, err = r.r.CompileModule(ctx, wasm)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	return &Module{r: r.r, compiled: compiled, table: r.table}, nil
+	return &Module{r: r, compiled: compiled, table: r.table}, nil
 }
 
 // Snapshotter returns the snapshotter of the host call running under ctx, or
@@ -63,8 +92,12 @@ func (r *Runtime) Snapshotter(ctx context.Context) engine.Snapshotter {
 	return snapshotter{fr: fr}
 }
 
-// Close releases the runtime and every module it compiled.
+// Close releases the runtime and every module it compiled. It waits for a
+// compile or instantiation in progress; later ones return ErrClosed.
 func (r *Runtime) Close(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
 	return r.r.Close(ctx)
 }
 

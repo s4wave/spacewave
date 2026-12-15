@@ -4,14 +4,15 @@ import (
 	"context"
 
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 
 	"github.com/s4wave/spacewave/plugin/wasivm/kernel/engine"
 )
 
 // Module is a compiled wazero module.
 type Module struct {
-	// r is the wazero runtime that compiled it.
-	r wazero.Runtime
+	// r is the runtime that compiled it.
+	r *Runtime
 	// compiled is the wazero module.
 	compiled wazero.CompiledModule
 	// table records the instances of the runtime.
@@ -23,7 +24,12 @@ type Module struct {
 func (m *Module) Instantiate(ctx context.Context, name string) (engine.Instance, error) {
 	// Instantiate the guest without running its start functions.
 	cfg := wazero.NewModuleConfig().WithName(name).WithStartFunctions()
-	mod, err := m.r.InstantiateModule(ctx, m.compiled, cfg)
+	var mod api.Module
+	err := m.r.open(func() error {
+		var err error
+		mod, err = m.r.r.InstantiateModule(ctx, m.compiled, cfg)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
