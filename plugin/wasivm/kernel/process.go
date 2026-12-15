@@ -18,10 +18,10 @@ type Process struct {
 
 	kernel *Kernel
 	inst   engine.Instance
-	// module is the compiled program inst runs, and globals are the export
-	// names of its mutable globals. A fork copies them into a new instance.
-	module  engine.Module
-	globals []string
+	// module holds the compiled program inst runs, from its start until inst
+	// closes. A fork instantiates it again and copies inst's memory and the
+	// module's mutable globals into the new instance.
+	module *moduleRef
 	// cancel ends the program. Exit and a terminating signal call it.
 	cancel context.CancelFunc
 	// started is when the process started, kept across exec.

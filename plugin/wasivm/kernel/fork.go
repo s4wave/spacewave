@@ -27,11 +27,11 @@ func (p *Process) posixFork(ctx context.Context) uint64 {
 
 	// Copy the instance.
 	pid := p.kernel.procs.allocPID()
-	inst, err := p.module.Instantiate(ctx, "proc-"+strconv.Itoa(pid))
+	inst, err := p.module.module().Instantiate(ctx, "proc-"+strconv.Itoa(pid))
 	if err != nil {
 		return negErrno(ENOMEM)
 	}
-	if !copyInstance(inst, p.inst, p.globals) {
+	if !copyInstance(inst, p.inst, p.module.globals()) {
 		_ = inst.Close(ctx)
 		return negErrno(ENOMEM)
 	}
@@ -80,8 +80,7 @@ func (p *Process) forkChild(pid int, inst engine.Instance) *Process {
 		procState: p.clone(),
 		kernel:    p.kernel,
 		inst:      inst,
-		module:    p.module,
-		globals:   p.globals,
+		module:    p.module.dup(),
 		jmpBufs:   p.jmpBufs.clone(),
 		exitCh:    make(chan struct{}),
 	}
@@ -116,7 +115,7 @@ func (p *Process) sysExecve(ctx context.Context, pathPtr, argvPtr, envpPtr uint3
 // the process exits for its replacement, which the caller waits on.
 func (p *Process) exec(ctx context.Context, path string, args []string, env map[string]string) uint64 {
 	// Read the program.
-	resolved, wasm, args, errno := p.loadProgram(path, args)
+	resolved, prog, args, errno := p.loadProgram(path, args)
 	if errno != 0 {
 		return errno
 	}
@@ -125,10 +124,32 @@ func (p *Process) exec(ctx context.Context, path string, args []string, env map[
 	p.execChild(args, env, resolved)
 	p.unmapAll()
 	_ = p.inst.Close(ctx)
+	p.releaseModule(ctx)
 	p.kernel.startChildProcess(context.WithoutCancel(ctx), p.selfExecProc, func(ctx context.Context) error {
-		return p.kernel.runProgram(ctx, p.selfExecProc, wasm)
+		return p.kernel.runProgram(ctx, p.selfExecProc, prog)
 	})
 	panic(&ProcessExitError{})
+}
+
+// cachedProgram returns a reference to the module the cache last compiled
+// from the root filesystem file at hostPath when the file still holds exactly
+// that binary, or nil. An empty hostPath, a file in memory, returns nil.
+func (k *Kernel) cachedProgram(hostPath string) *moduleRef {
+	// The index holds only root filesystem files.
+	if hostPath == "" {
+		return nil
+	}
+
+	// Find the entry last compiled from the file and compare the file with
+	// its binary.
+	e := k.modules.fileEntry(hostPath)
+	if e == nil {
+		return nil
+	}
+	if same, err := k.vfs.hostFileEquals(hostPath, e.image); err != nil || !same {
+		return nil
+	}
+	return k.modules.acquireEntry(e)
 }
 
 // maxInterpDepth is how many script interpreters an exec follows, as Linux
@@ -138,30 +159,39 @@ const maxInterpDepth = 4
 // loadProgram reads the WebAssembly program that exec runs for path and args,
 // returning its resolved path and arguments. A script that starts with "#!"
 // runs its interpreter with the script's path in place of args[0], as Linux
-// binfmt_script does.
-func (p *Process) loadProgram(path string, args []string) (string, []byte, []string, uint64) {
+// binfmt_script does. When a root filesystem file still holds the binary the
+// module cache last compiled from it, the program is that cached module, and
+// the file is compared, not read.
+func (p *Process) loadProgram(path string, args []string) (string, program, []string, uint64) {
 	for range maxInterpDepth + 1 {
-		// Read the file, which must be an executable regular file.
+		// Find the file, which must be an executable regular file.
 		resolved := resolvePath(p.cwd, p.fds, atFDCWD, path)
 		node := p.kernel.vfs.lookup(resolved)
 		if node == nil {
-			return "", nil, nil, negErrno(ENOENT)
+			return "", program{}, nil, negErrno(ENOENT)
 		}
 		if node.mode&sIFMT != sIFREG || node.mode&0o111 == 0 {
-			return "", nil, nil, negErrno(EACCES)
+			return "", program{}, nil, negErrno(EACCES)
 		}
+
+		// Take the cached module when the file is unchanged.
+		if ref := p.kernel.cachedProgram(node.hostPath); ref != nil {
+			return resolved, program{ref: ref}, args, 0
+		}
+
+		// Read the file.
 		data, err := p.kernel.vfs.readFile(node)
 		if err != nil {
-			return "", nil, nil, negErrno(EIO)
+			return "", program{}, nil, negErrno(EIO)
 		}
 		if bytes.HasPrefix(data, wasmMagic) {
-			return resolved, data, args, 0
+			return resolved, program{wasm: data, hostPath: node.hostPath}, args, 0
 		}
 
 		// Run a script's interpreter on it.
 		interp, arg, ok := parseInterpLine(data)
 		if !ok {
-			return "", nil, nil, negErrno(ENOEXEC)
+			return "", program{}, nil, negErrno(ENOEXEC)
 		}
 		next := []string{interp}
 		if arg != "" {
@@ -173,7 +203,7 @@ func (p *Process) loadProgram(path string, args []string) (string, []byte, []str
 		}
 		path, args = interp, next
 	}
-	return "", nil, nil, negErrno(ELOOP)
+	return "", program{}, nil, negErrno(ELOOP)
 }
 
 // interpLineMax is the most bytes of a script's "#!" line Linux reads.

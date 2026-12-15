@@ -3,10 +3,12 @@ package kernel
 import (
 	"bytes"
 	"cmp"
+	"io"
 	"os"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-git/go-billy/v6"
@@ -216,6 +218,41 @@ func (v *VFS) readFile(node *VNode) ([]byte, error) {
 		return util.ReadFile(v.host, node.hostPath)
 	}
 	return bytes.Clone(node.data), nil
+}
+
+// hostFileComparePool holds the buffers hostFileEquals streams files through.
+var hostFileComparePool = sync.Pool{New: func() any { return new([32 << 10]byte) }}
+
+// hostFileEquals reports whether the root filesystem file at hostPath holds
+// exactly want. It streams the file through a pooled 32 KiB buffer, so it
+// allocates nothing per call, and stops at the first differing chunk. The
+// answer holds for the bytes read; a write racing the read may land on
+// either side of it, as with a read of the whole file.
+func (v *VFS) hostFileEquals(hostPath string, want []byte) (bool, error) {
+	// Open the file and borrow a buffer.
+	f, err := v.host.Open(hostPath)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	buf := hostFileComparePool.Get().(*[32 << 10]byte)
+	defer hostFileComparePool.Put(buf)
+
+	// Compare chunk by chunk until EOF or the first difference.
+	off := 0
+	for {
+		n, err := f.Read(buf[:])
+		if n > len(want)-off || !bytes.Equal(buf[:n], want[off:off+n]) {
+			return false, nil
+		}
+		off += n
+		if err == io.EOF {
+			return off == len(want), nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 }
 
 // truncateHost resizes a root filesystem file.

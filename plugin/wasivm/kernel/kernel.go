@@ -30,6 +30,8 @@ type processContextKey struct{}
 type Kernel struct {
 	runtime engine.Runtime
 	vfs     *VFS
+	// modules holds the compiled programs processes run.
+	modules *moduleCache
 
 	// mu is the kernel lock. Each host call holds it except while it
 	// blocks, so processes change the kernel's state one at a time.
@@ -115,6 +117,7 @@ func New(ctx context.Context, rt engine.Runtime, cfg *Config) (*Kernel, error) {
 	}
 	k := &Kernel{
 		runtime:       rt,
+		modules:       newModuleCache(rt),
 		procs:         newProcessTable(),
 		debugSyscalls: cfg.DebugSyscalls,
 		termFD:        termFD,
@@ -193,7 +196,9 @@ func (k *Kernel) RunProcess(ctx context.Context, wasm []byte, args ...string) er
 
 	// Run it, then wait for the children it left running.
 	err := k.runProcess(ctx, p, func(ctx context.Context) error {
-		return k.runProgram(ctx, p, wasm)
+		// The module cache keeps the binary it compiles, so give it a copy
+		// the caller cannot change.
+		return k.runProgram(ctx, p, program{wasm: bytes.Clone(wasm)})
 	})
 	if err != nil {
 		return err
@@ -264,6 +269,7 @@ func (k *Kernel) runGuest(ctx context.Context, p *Process, run func(ctx context.
 		k.mu.Unlock()
 		_ = p.inst.Close(ctx)
 	}
+	p.releaseModule(ctx)
 	var exitErr *ProcessExitError
 	if !errors.As(err, &exitErr) {
 		return err
@@ -279,24 +285,46 @@ func (k *Kernel) runGuest(ctx context.Context, p *Process, run func(ctx context.
 	return nil
 }
 
-// runProgram compiles wasm as the process's program and runs it from its
-// entry point.
-func (k *Kernel) runProgram(ctx context.Context, p *Process, wasm []byte) error {
-	// Compile and instantiate the program.
-	wasm, globals, err := prepareGuest(wasm)
-	if err != nil {
-		return err
+// program is a guest program to run: a compiled module when exec found one
+// cached, else the binary read from hostPath, or from no file when hostPath is
+// empty.
+type program struct {
+	ref      *moduleRef
+	wasm     []byte
+	hostPath string
+}
+
+// runProgram instantiates prog as the process's program and runs it from its
+// entry point. The process takes prog's reference and releases it when its
+// instance closes.
+func (k *Kernel) runProgram(ctx context.Context, p *Process, prog program) error {
+	// Compile the program unless the cache had it.
+	ref := prog.ref
+	if ref == nil {
+		var err error
+		ref, err = k.modules.acquire(ctx, prog.hostPath, prog.wasm)
+		if err != nil {
+			return errors.Wrap(err, "compile")
+		}
 	}
-	compiled, err := k.runtime.Compile(ctx, wasm)
+
+	// Instantiate it.
+	inst, err := ref.module().Instantiate(ctx, "proc-"+strconv.Itoa(p.pid))
 	if err != nil {
-		return errors.Wrap(err, "compile")
-	}
-	inst, err := compiled.Instantiate(ctx, "proc-"+strconv.Itoa(p.pid))
-	if err != nil {
+		ref.release(ctx)
 		return errors.Wrap(err, "instantiate")
 	}
-	p.inst, p.module, p.globals = inst, compiled, globals
+	p.inst, p.module = inst, ref
 	return p.start(ctx)
+}
+
+// releaseModule releases the process's hold on its compiled program, once its
+// instance is closed.
+func (p *Process) releaseModule(ctx context.Context) {
+	if p.module != nil {
+		p.module.release(ctx)
+		p.module = nil
+	}
 }
 
 // wait waits for ch to close and reports true, or for ctx to end and reports
