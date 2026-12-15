@@ -57,8 +57,10 @@ service SessionResourceService {
   rpc ListSpaceInvites(ListSpaceInvitesRequest) returns (ListSpaceInvitesResponse);
   rpc ListSpaceParticipants(ListSpaceParticipantsRequest) returns (ListSpaceParticipantsResponse);
   rpc RemoveSpaceParticipants(RemoveSpaceParticipantsRequest) returns (RemoveSpaceParticipantsResponse);
-  // CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-  // the session's grant opens only through the blake3legacy derivation.
+  // CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+  // grant opens only through the blake3legacy derivation. It inspects the
+  // local grants and changes no key or membership; a Space not yet mounted
+  // is mounted to read its state, which may fetch and cache that state.
   rpc CheckSpaceLegacyGrants(CheckSpaceLegacyGrantsRequest) returns (CheckSpaceLegacyGrantsResponse);
   // RotateSpaceKey issues the next key epoch of a Space the session owns,
   // with a current grant for every reader of its unchanged participants.

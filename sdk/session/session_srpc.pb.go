@@ -89,8 +89,10 @@ type SRPCSessionResourceServiceClient interface {
 	ListSpaceParticipants(ctx context.Context, in *ListSpaceParticipantsRequest) (*ListSpaceParticipantsResponse, error)
 
 	RemoveSpaceParticipants(ctx context.Context, in *RemoveSpaceParticipantsRequest) (*RemoveSpaceParticipantsResponse, error)
-	// CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-	// the session's grant opens only through the blake3legacy derivation.
+	// CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+	// grant opens only through the blake3legacy derivation. It inspects the
+	// local grants and changes no key or membership; a Space not yet mounted
+	// is mounted to read its state, which may fetch and cache that state.
 	CheckSpaceLegacyGrants(ctx context.Context, in *CheckSpaceLegacyGrantsRequest) (*CheckSpaceLegacyGrantsResponse, error)
 	// RotateSpaceKey issues the next key epoch of a Space the session owns,
 	// with a current grant for every reader of its unchanged participants.
@@ -1267,8 +1269,10 @@ type SRPCSessionResourceServiceServer interface {
 	ListSpaceParticipants(context.Context, *ListSpaceParticipantsRequest) (*ListSpaceParticipantsResponse, error)
 
 	RemoveSpaceParticipants(context.Context, *RemoveSpaceParticipantsRequest) (*RemoveSpaceParticipantsResponse, error)
-	// CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-	// the session's grant opens only through the blake3legacy derivation.
+	// CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+	// grant opens only through the blake3legacy derivation. It inspects the
+	// local grants and changes no key or membership; a Space not yet mounted
+	// is mounted to read its state, which may fetch and cache that state.
 	CheckSpaceLegacyGrants(context.Context, *CheckSpaceLegacyGrantsRequest) (*CheckSpaceLegacyGrantsResponse, error)
 	// RotateSpaceKey issues the next key epoch of a Space the session owns,
 	// with a current grant for every reader of its unchanged participants.

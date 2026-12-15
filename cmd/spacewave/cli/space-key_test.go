@@ -25,6 +25,16 @@ func TestLegacyGrantResultStatus(t *testing.T) {
 		}
 		return resp
 	}
+	unheldAt := func(current uint64) *s4wave_session.CheckSpaceLegacyGrantsResponse {
+		resp := legacyAt(true, current)
+		resp.Epochs[current].Held = false
+		return resp
+	}
+	unreadableAt := func(current uint64, msg string) *s4wave_session.CheckSpaceLegacyGrantsResponse {
+		resp := legacyAt(true, current, current)
+		resp.Epochs[current].Error = msg
+		return resp
+	}
 	cases := []struct {
 		res  legacyGrantResult
 		want string
@@ -34,6 +44,13 @@ func TestLegacyGrantResultStatus(t *testing.T) {
 		{legacyGrantResult{resp: legacyAt(true, 1, 0)}, "current; older epochs legacy"},
 		{legacyGrantResult{resp: legacyAt(true, 1)}, "current"},
 		{legacyGrantResult{err: errors.New("not mounted")}, "error: not mounted"},
+		{legacyGrantResult{resp: &s4wave_session.CheckSpaceLegacyGrantsResponse{}}, "no key epoch"},
+		{legacyGrantResult{resp: unheldAt(1)}, "missing grant: no key for the current epoch"},
+		{legacyGrantResult{resp: &s4wave_session.CheckSpaceLegacyGrantsResponse{
+			CurrentEpoch: 2,
+			Epochs:       []*s4wave_session.SpaceKeyEpochGrantCheck{{Epoch: 1, Held: true}},
+		}}, "missing grant: no key for the current epoch"},
+		{legacyGrantResult{resp: unreadableAt(1, "bad seal")}, "unreadable: bad seal"},
 	}
 
 	// Each result reports its status in the table and the JSON output.

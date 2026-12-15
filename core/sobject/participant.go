@@ -378,11 +378,16 @@ func (s *SOStateParticipantHandle) epochTransformConf(epoch uint64) (*block_tran
 	}
 
 	// Report the shared object's first legacy grant once, so its owner can
-	// find the Space and rotate its key.
-	if legacy && s.keyring.TakeLegacyReport() && s.le != nil {
-		s.le.WithField("sobject-id", s.sharedObjectID).
-			WithField("key-epoch", epoch).
-			Warn("opened a grant through the blake3legacy fallback; the space owner should rotate the space key")
+	// find the Space and rotate its key. Only a logger takes the report, and
+	// only the current epoch asks for a rotation: a rotation leaves earlier
+	// epochs as they were.
+	if legacy && s.le != nil && s.keyring.TakeLegacyReport() {
+		le := s.le.WithField("sobject-id", s.sharedObjectID).WithField("key-epoch", epoch)
+		if epoch == s.state.CurrentKeyEpoch().GetEpoch() {
+			le.Warn("opened a grant through the blake3legacy fallback; the space owner should rotate the space key")
+		} else {
+			le.Warn("opened an earlier key epoch's grant through the blake3legacy fallback; reading that history needs the fallback")
+		}
 	}
 	return inner.GetTransformConf(), nil
 }

@@ -1569,7 +1569,10 @@ func (r *SessionResource) RemoveSpaceParticipants(
 
 // CheckSpaceLegacyGrants reports how the session's grant in each key epoch of
 // a Space opens, and warns once per Space whose grant opens only through the
-// blake3legacy fallback. It only reads: it writes no state and sends nothing.
+// blake3legacy fallback. It inspects the local grants and changes no key or
+// membership of the Space. A Space not yet mounted is mounted to read its
+// state, which may fetch and cache that state; the grant check itself,
+// sobject.CheckLocalGrants, only reads and decrypts.
 func (r *SessionResource) CheckSpaceLegacyGrants(
 	ctx context.Context,
 	req *s4wave_session.CheckSpaceLegacyGrantsRequest,
@@ -1619,11 +1622,20 @@ func (r *SessionResource) CheckSpaceLegacyGrants(
 		resp.Epochs = append(resp.Epochs, out)
 	}
 
-	// Warn once per Space whose grant opened only through the fallback.
+	// Warn once per Space whose grant opened only through the fallback, asking
+	// for a rotation only when the current epoch is legacy: a rotation leaves
+	// the earlier epochs as they were.
 	if keyring.TakeLegacyReport() {
-		r.le.WithField("sobject-id", spaceID).
-			WithField("owner", resp.GetOwner()).
-			Warn("space grant opens through the blake3legacy fallback; the space owner should rotate the space key")
+		currentLegacy := false
+		for _, check := range resp.GetEpochs() {
+			currentLegacy = currentLegacy || (check.GetLegacy() && check.GetEpoch() == resp.GetCurrentEpoch())
+		}
+		le := r.le.WithField("sobject-id", spaceID).WithField("owner", resp.GetOwner())
+		if currentLegacy {
+			le.Warn("space grant opens through the blake3legacy fallback; the space owner should rotate the space key")
+		} else {
+			le.Warn("earlier key epochs of the space open only through the blake3legacy fallback; reading that history needs the fallback")
+		}
 	}
 	return resp, nil
 }

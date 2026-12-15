@@ -362,21 +362,33 @@ func applyOwnerConfigChange(
 // loadConfigChainResolver builds a KeyResolver populated with every verified
 // PeerKeyBundle carried in host's config lineage up to state.
 func loadConfigChainResolver(ctx context.Context, host *SOHost, state *SOState) peer.KeyResolver {
+	resolver, _ := readConfigChainResolver(ctx, host, state)
+	return resolver
+}
+
+// readConfigChainResolver returns a resolver holding every verified
+// PeerKeyBundle in state's config lineage, or nil when the host keeps no
+// lineage. Unlike loadConfigChainResolver, it returns a failed read or an
+// invalid bundle, for callers that must not seal without the KEM keys.
+func readConfigChainResolver(ctx context.Context, host *SOHost, state *SOState) (peer.KeyResolver, error) {
 	// Skip lookup when no host or state is available.
 	if host == nil || state == nil {
-		return nil
+		return nil, nil
 	}
 
 	// Read the config chain lineage and register every verified PeerKeyBundle.
 	history, err := host.ReadConfigLineage(ctx, state.GetConfig().GetConfigChainHash())
-	if err != nil || len(history) == 0 {
-		return nil
+	if err != nil {
+		return nil, errors.Wrap(err, "read config lineage")
+	}
+	if len(history) == 0 {
+		return nil, nil
 	}
 	resolver := peer.NewMemoryKeyResolver()
 	if err := RegisterConfigChainBundles(resolver, history); err != nil {
-		return nil
+		return nil, errors.Wrap(err, "register config chain key bundles")
 	}
-	return resolver
+	return resolver, nil
 }
 
 // encryptGrantForPeerID seals inner for peerIDStr using hybrid PQ KEM when

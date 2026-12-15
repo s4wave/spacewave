@@ -23,9 +23,11 @@ func newSpaceCheckLegacyGrantsCommand(statePath *string, sessionIdx *uint) *cli.
 		Description: "Opens this session's key grant in every key epoch of each " +
 			"space, or of every space in the session when none is named, and " +
 			"reports the epochs whose grant opens only through the fallback for " +
-			"keys written by GoScript v0.5.5 browser builds. It only reads: it " +
-			"changes no space and sends nothing. An owner fixes a space whose " +
-			"current epoch is legacy with space rotate-key.",
+			"keys written by GoScript v0.5.5 browser builds. It inspects the " +
+			"local grants only and changes no key or membership of any space; " +
+			"a space not yet mounted is mounted to read its state, which may " +
+			"fetch and cache that state. An owner fixes a space whose current " +
+			"epoch is legacy with space rotate-key.",
 		Flags: []cli.Flag{outputFlag()},
 		Action: func(c *cli.Context) error {
 			ctx := c.Context
@@ -151,10 +153,22 @@ func (r legacyGrantResult) status() string {
 	if r.err != nil {
 		return "error: " + r.err.Error()
 	}
+
+	// Require a held, readable grant in the current epoch before judging it.
+	if len(r.resp.GetEpochs()) == 0 {
+		return "no key epoch"
+	}
+	var head *s4wave_session.SpaceKeyEpochGrantCheck
 	for _, check := range r.resp.GetEpochs() {
-		if check.GetError() != "" && check.GetEpoch() == r.resp.GetCurrentEpoch() {
-			return "unreadable: " + check.GetError()
+		if check.GetEpoch() == r.resp.GetCurrentEpoch() {
+			head = check
 		}
+	}
+	if !head.GetHeld() {
+		return "missing grant: no key for the current epoch"
+	}
+	if head.GetError() != "" {
+		return "unreadable: " + head.GetError()
 	}
 
 	// Name the fix for a legacy current epoch.

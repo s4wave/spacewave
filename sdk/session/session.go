@@ -100,9 +100,10 @@ func (s *Session) RemoveSpaceParticipants(ctx context.Context, sharedObjectID st
 	})
 }
 
-// CheckSpaceLegacyGrants reports, read only, how the session's grant in each
-// key epoch of the Space opens, including whether it opens only through the
-// blake3legacy fallback.
+// CheckSpaceLegacyGrants reports how the session's grant in each key epoch of
+// the Space opens, including whether it opens only through the blake3legacy
+// fallback. It changes no key or membership; a Space not yet mounted is
+// mounted to read its state.
 func (s *Session) CheckSpaceLegacyGrants(ctx context.Context, sharedObjectID string) (*CheckSpaceLegacyGrantsResponse, error) {
 	return s.service.CheckSpaceLegacyGrants(ctx, &CheckSpaceLegacyGrantsRequest{SpaceId: sharedObjectID})
 }

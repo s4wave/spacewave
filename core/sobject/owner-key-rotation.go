@@ -172,7 +172,10 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 		return nil, errors.Wrap(err, "get shared object state")
 	}
 	cfg := state.GetConfig()
-	resolver := loadConfigChainResolver(ctx, host, state)
+	resolver, err := readConfigChainResolver(ctx, host, state)
+	if err != nil {
+		return nil, err
+	}
 
 	// Refuse a Space where another peer could issue the same epoch number,
 	// since two keys under one number would split its readers.
@@ -191,6 +194,8 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 
 	// Seal and check the next epoch outside the host lock.
 	currentEpoch := state.CurrentKeyEpoch().GetEpoch()
+	heldEpoch := state.CurrentKeyEpoch() != nil
+	heldEpochs := len(state.GetKeyEpochs())
 	_, epoch, err := PlanOwnerKeyRotation(privKey, resolver, host.GetSharedObjectID(), cfg, currentEpoch)
 	if err != nil {
 		return nil, err
@@ -199,8 +204,11 @@ func RotateSOHostKeyEpoch(ctx context.Context, host *SOHost, privKey crypto.Priv
 	// Commit the epoch onto the planned state, keeping every grant of it.
 	soID := host.GetSharedObjectID()
 	err = host.UpdateSOState(ctx, func(next *SOState) error {
-		// Refuse a state another writer moved since planning.
+		// Refuse a state another writer moved since planning. Epoch 0 and no
+		// epoch read alike as number 0, so compare presence and count too.
 		if next.CurrentKeyEpoch().GetEpoch() != currentEpoch ||
+			(next.CurrentKeyEpoch() != nil) != heldEpoch ||
+			len(next.GetKeyEpochs()) != heldEpochs ||
 			!bytes.Equal(next.GetConfig().GetConfigChainHash(), cfg.GetConfigChainHash()) {
 			return ErrKeyRotationRaced
 		}

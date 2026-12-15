@@ -493,8 +493,10 @@ export const SessionResourceServiceDefinition = {
       kind: MethodKind.Unary,
     },
     /**
-     * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-     * the session's grant opens only through the blake3legacy derivation.
+     * CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+     * grant opens only through the blake3legacy derivation. It inspects the
+     * local grants and changes no key or membership; a Space not yet mounted
+     * is mounted to read its state, which may fetch and cache that state.
      *
      * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
      */
@@ -1160,8 +1162,10 @@ export interface SessionResourceService {
   ): Promise<RemoveSpaceParticipantsResponse>
 
   /**
-   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-   * the session's grant opens only through the blake3legacy derivation.
+   * CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+   * grant opens only through the blake3legacy derivation. It inspects the
+   * local grants and changes no key or membership; a Space not yet mounted
+   * is mounted to read its state, which may fetch and cache that state.
    *
    * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
    */
@@ -1829,8 +1833,10 @@ export interface SessionResourceServiceHandler {
   ): Promise<RemoveSpaceParticipantsResponse>
 
   /**
-   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-   * the session's grant opens only through the blake3legacy derivation.
+   * CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+   * grant opens only through the blake3legacy derivation. It inspects the
+   * local grants and changes no key or membership; a Space not yet mounted
+   * is mounted to read its state, which may fetch and cache that state.
    *
    * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
    */
@@ -2892,8 +2898,10 @@ export class SessionResourceServiceClient implements SessionResourceService {
   }
 
   /**
-   * CheckSpaceLegacyGrants reports, read only, which key epochs of a Space
-   * the session's grant opens only through the blake3legacy derivation.
+   * CheckSpaceLegacyGrants reports which key epochs of a Space the session's
+   * grant opens only through the blake3legacy derivation. It inspects the
+   * local grants and changes no key or membership; a Space not yet mounted
+   * is mounted to read its state, which may fetch and cache that state.
    *
    * @generated from rpc s4wave.session.SessionResourceService.CheckSpaceLegacyGrants
    */

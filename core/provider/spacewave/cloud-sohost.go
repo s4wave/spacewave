@@ -1757,7 +1757,29 @@ func (h *cloudSOHost) rotateOwnerKeyEpoch(ctx context.Context) (*sobject.SOKeyEp
 	if !bytes.Equal(head, state.GetConfig().GetConfigChainHash()) {
 		return nil, sobject.ErrKeyRotationRaced
 	}
-	cfg := entries[len(entries)-1].GetConfig()
+
+	// Apply the head entry's config stamped with its own hash and seqno, so
+	// the epoch and the recovery envelopes bind the verified head.
+	cfg, err := configWithConfigChangeHash(entries[len(entries)-1])
+	if err != nil {
+		return nil, errors.Wrap(err, "config chain head")
+	}
+	if !bytes.Equal(cfg.GetConfigChainHash(), head) {
+		return nil, sobject.ErrKeyRotationRaced
+	}
+
+	// Refuse when the server's newest key epoch differs from the accepted
+	// state's, or from the epochs this host verified with a config chain: a
+	// cold seed holds no verified epochs yet, so only held ones are compared.
+	// Another writer rotated since this host synced.
+	serverEpoch, serverHeld := newestKeyEpoch(resp.GetKeyEpochs())
+	stateEpoch, stateHeld := newestKeyEpoch(state.GetKeyEpochs())
+	if serverHeld != stateHeld || serverEpoch != stateEpoch {
+		return nil, sobject.ErrKeyRotationRaced
+	}
+	if hostEpoch, hostHeld := newestKeyEpoch(h.GetKeyEpochs()); hostHeld && hostEpoch != serverEpoch {
+		return nil, sobject.ErrKeyRotationRaced
+	}
 
 	// Register verified PeerKeyBundles so PQ participants get KEM grants.
 	resolver := peer.NewMemoryKeyResolver()
@@ -1765,12 +1787,8 @@ func (h *cloudSOHost) rotateOwnerKeyEpoch(ctx context.Context) (*sobject.SOKeyEp
 		return nil, errors.Wrap(err, "register config chain key bundles")
 	}
 
-	// Seal and check the epoch after the newest held one.
-	var currentEpoch uint64
-	if epochs := h.GetKeyEpochs(); len(epochs) != 0 {
-		currentEpoch = epochs[len(epochs)-1].GetEpoch()
-	}
-	transformConf, epoch, err := sobject.PlanOwnerKeyRotation(h.privKey, resolver, h.soID, cfg, currentEpoch)
+	// Seal and check the epoch after the server's newest one.
+	transformConf, epoch, err := sobject.PlanOwnerKeyRotation(h.privKey, resolver, h.soID, cfg, serverEpoch)
 	if err != nil {
 		return nil, err
 	}
@@ -1781,6 +1799,16 @@ func (h *cloudSOHost) rotateOwnerKeyEpoch(ctx context.Context) (*sobject.SOKeyEp
 	}
 	h.le.WithField("epoch", epoch.GetEpoch()).Info("owner rotated the space key")
 	return epoch, nil
+}
+
+// newestKeyEpoch returns the highest epoch number in epochs and whether
+// any epoch is present.
+func newestKeyEpoch(epochs []*sobject.SOKeyEpoch) (uint64, bool) {
+	var newest uint64
+	for _, epoch := range epochs {
+		newest = max(newest, epoch.GetEpoch())
+	}
+	return newest, len(epochs) != 0
 }
 
 // GetKeyEpochs returns the current key epochs.
