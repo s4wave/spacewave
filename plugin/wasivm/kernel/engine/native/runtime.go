@@ -46,10 +46,18 @@ func (r *Runtime) open(fn func() error) error {
 }
 
 // New creates a Runtime.
+//
+// DWARF is off. Every process exit panics through the guest, and wazero
+// builds a stack trace for each panic that unwinds guest frames before the
+// kernel sees the exit; with DWARF on, each frame's source line lookup scans
+// the debug entries from the start. Traps still name each frame from the
+// name section, without file and line, and compiled modules do not keep the
+// DWARF sections in memory.
 func New(ctx context.Context) *Runtime {
 	cfg := wazero.NewRuntimeConfig().
 		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).
-		WithCloseOnContextDone(true)
+		WithCloseOnContextDone(true).
+		WithDebugInfoEnabled(false)
 	return &Runtime{
 		r:     wazero.NewRuntimeWithConfig(ctx, cfg),
 		table: &instanceTable{instances: make(map[api.Module]*Instance)},
