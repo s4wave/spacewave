@@ -435,9 +435,16 @@ func (a *Args) runCopy(*cli.Context) error {
 	// a source serves without its refs is decoded rather than left a hole.
 	var typer packcopy.Typer
 	if a.World != nil {
-		if typer, err = packcopy_world.New(ctx, r.le, packcopy.NewSourceStore(sources), heads, a.World.RootTypes); err != nil {
+		wt, err := packcopy_world.New(ctx, r.le, packcopy.NewSourceStore(sources), heads, a.World.RootTypes)
+		if err != nil {
 			return errors.Wrap(err, "type the world")
 		}
+		// An object of a type that failed to list would become a hole
+		// before any pack is written; stop so a rerun can list it.
+		if failed := wt.FailedTypes(); len(failed) != 0 {
+			return errors.Errorf("listing %d of %d object types failed, first %s; nothing was copied", len(failed), len(a.World.RootTypes), failed[0])
+		}
+		typer = wt
 	}
 
 	// Preserve h/priv and so/ rows into the rebuilt SQLite account store.

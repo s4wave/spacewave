@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -213,6 +214,37 @@ func TestCommandTypesWorld(t *testing.T) {
 	}
 	if list, err := os.ReadFile(holes); err != nil || !bytes.HasSuffix(list, []byte(" refs-unknown\n")) || bytes.Count(list, []byte("\n")) != 1 {
 		t.Fatalf("holes list without the World: %q, %v", list, err)
+	}
+
+	// A cache holding only the World's root cannot list the object types, so
+	// the copy stops before it writes rather than holing every object.
+	starvedPath := filepath.Join(dir, "starved.db")
+	starvedStore, err := store_kvtx_sqlite.Open(ctx, starvedPath, "scratch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootObj, err := block.EncodeBlockObject(log.blocks[head.GetRootRef().MarshalString()], nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{sql: "CREATE TABLE cache (ref TEXT PRIMARY KEY, data BLOB NOT NULL)"},
+		{sql: "INSERT INTO cache (ref, data) VALUES (?, ?)", args: []any{head.GetRootRef().MarshalString(), rootObj}},
+	} {
+		if _, err := starvedStore.GetDB().ExecContext(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := starvedStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	starved := newArgs("starved", &World{Heads: heads, RootTypes: rootTypes})
+	starved.MeasureCache = starvedPath
+	if err := starved.runCopy(nil); err == nil || !strings.Contains(err.Error(), "object types failed") {
+		t.Fatalf("starved copy: %v, want the failed types", err)
 	}
 
 	// With the World but no root types, the World's own tree is copied and

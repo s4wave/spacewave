@@ -38,6 +38,9 @@ type Typer struct {
 	objects map[string]string
 	// roots maps object types to their root constructors.
 	roots RootTypes
+	// failed lists, sorted, the types whose listing failed in New. Their
+	// unlisted objects stay untyped.
+	failed []string
 
 	// mtx guards xfrms and untyped.
 	mtx sync.Mutex
@@ -155,7 +158,6 @@ func New(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*b
 	// List the objects of each type from the snapshot. A type whose listing
 	// meets a block no source holds keeps the objects it listed. The rest
 	// stay untyped, and the copy leaves their roots as holes.
-	var failed []string
 	for _, typeID := range slices.Sorted(maps.Keys(roots)) {
 		err := world_types.IterateObjectsWithType(ctx, tx, typeID, func(key string) (bool, error) {
 			t.objects[key] = typeID
@@ -166,11 +168,17 @@ func New(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*b
 				return nil, context.Cause(ctx)
 			}
 			le.WithError(err).WithField("type", typeID).Warn("list objects of type")
-			failed = append(failed, typeID)
+			t.failed = append(t.failed, typeID)
 		}
 	}
-	le.WithField("objects", len(t.objects)).WithField("types", len(roots)).WithField("types-failed", len(failed)).Info("read the world's object types")
+	le.WithField("objects", len(t.objects)).WithField("types", len(roots)).WithField("types-failed", len(t.failed)).Info("read the world's object types")
 	return t, nil
+}
+
+// FailedTypes returns the types whose listing failed, sorted. A copy that
+// must not hole a reachable object refuses to start while any failed.
+func (t *Typer) FailedTypes() []string {
+	return slices.Clone(t.failed)
 }
 
 // Untyped returns the counts of refs left untyped, by reason.
