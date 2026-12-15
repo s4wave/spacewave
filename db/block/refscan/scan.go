@@ -35,7 +35,8 @@ type Hit struct {
 	// Ref is the hash as a block ref.
 	Ref *block.BlockRef
 	// Path is the field numbers from the message down to the field holding
-	// the hash, joined by dots.
+	// the hash, joined by dots. In a page tree page it is "page." and the
+	// reference id of the entry holding the hash.
 	Path string
 }
 
@@ -44,12 +45,19 @@ type Hit struct {
 // bytes hold them, with the path of the first field holding it: each
 // length-delimited field whose bytes are exactly a block.BlockRef (field 1
 // holding a SHA-256 or BLAKE3 hash.Hash of a non-empty payload). Bare
-// hash.Hash fields (such as Git content hashes) do not match. It reports false
-// when data is not a well-formed message, as raw bytes are not.
+// hash.Hash fields (such as Git content hashes) do not match.
+//
+// Bytes that are not a message are read as a page tree page
+// (db/kvtx/block/pagetree), which holds its refs in its own binary layout:
+// Hits returns each ref of a well-formed page once, in entry order, with the
+// path "page." and the entry's reference id. It reports false when data is
+// neither a well-formed message nor a well-formed page of block-store
+// hashes, as raw bytes are not.
 //
 // The result holds every ref a typed decode of the same bytes extracts, as
-// long as the type encodes its refs as BlockRefs, and may hold more only if
-// another single-field submessage happens to share BlockRef's wire encoding.
+// long as the type encodes its refs as BlockRefs or is a page tree page, and
+// may hold more only if another single-field submessage happens to share
+// BlockRef's wire encoding.
 func Hits(data []byte) ([]Hit, bool) {
 	// Handle a top-level BlockRef message directly.
 	if typ, digest, ok := scanBlockRef(data); ok {
@@ -71,7 +79,8 @@ func Hits(data []byte) ([]Hit, bool) {
 		out = append(out, Hit{Ref: ref, Path: scanPath(path)})
 	})
 	if !ok {
-		return nil, false
+		// Bytes that are no message may be a page tree page.
+		return pageHits(data)
 	}
 	return out, true
 }
@@ -137,8 +146,16 @@ const scanShapeMax = 1200
 // Shape outlines data as the scan reads it, with no content: each field
 // as its number and wire type, a length-delimited field with its length, a
 // hash as H and its type, a nested message in braces, and "!" where the
-// bytes stop reading as a message. It says why a scan missed a ref.
+// bytes stop reading as a message. Bytes that are a page tree page outline
+// as "page" and each entry reference as its id and hash type. It says why a
+// scan missed a ref.
 func Shape(data []byte) string {
+	// Outline a page tree page by its references.
+	if shape, ok := pageShape(data); ok {
+		return shape
+	}
+
+	// Outline anything else as a message.
 	var b strings.Builder
 	scanShape(&b, data, scanDepth)
 	return b.String()
@@ -315,17 +332,25 @@ func scanHash(b []byte) (hash.HashType, []byte, bool) {
 	typ := hash.HashType(b[1])
 	digest := b[4:]
 
-	// Accept only block-store hash types of the type's digest length, and
-	// reject empty-payload digests since empty blocks are never stored. SHA-1
-	// is used only for Git object IDs (HashType_SHA1), never for Spacewave
-	// block refs.
+	// Accept only a hash a block store holds.
+	if !storeHash(typ, digest) {
+		return 0, nil, false
+	}
+	return typ, digest, true
+}
+
+// storeHash reports whether a hash names a stored block: a block-store hash
+// type with a digest of the type's length that is not an empty payload's,
+// since empty blocks are never stored. SHA-1 is used only for Git object IDs
+// (HashType_SHA1), never for Spacewave block refs.
+func storeHash(typ hash.HashType, digest []byte) bool {
 	switch typ {
 	case hash.HashType_HashType_SHA256:
-		return typ, digest, len(digest) == 32 && !bytes.Equal(digest, emptySHA256[:])
+		return len(digest) == 32 && !bytes.Equal(digest, emptySHA256[:])
 	case hash.HashType_HashType_BLAKE3:
-		return typ, digest, len(digest) == 32 && !bytes.Equal(digest, emptyBLAKE3[:])
+		return len(digest) == 32 && !bytes.Equal(digest, emptyBLAKE3[:])
 	default:
-		return 0, nil, false
+		return false
 	}
 }
 

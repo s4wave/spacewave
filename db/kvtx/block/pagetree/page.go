@@ -21,6 +21,10 @@ const pageHeaderSize = 2
 // holds them in uint32 fields on every platform.
 const maxPageBytes = math.MaxInt32>>kindBits - 1
 
+// minEntrySize is the least encoded size of an entry: one byte each for its
+// shared length, suffix length and tag, and a key suffix of one byte.
+const minEntrySize = 4
+
 // pageHeapSize is the heap size of a Page without its buffers.
 const pageHeapSize = 64
 
@@ -192,14 +196,22 @@ func (p *Page) childIndex(key []byte) int {
 // decodePage indexes and checks the encoded page in data, which the page
 // takes ownership of.
 func decodePage(data []byte) (*Page, error) {
-	// Read the fixed fields and locate the restart array.
+	// Read the fixed fields. A page holds at least one entry, and no more
+	// than its bytes have room for, so the count fits an int on every
+	// platform before it sizes the index.
 	if len(data) < pageFixedSize || len(data) > maxPageBytes || data[0] != pageFormat {
 		return nil, errors.Wrap(ErrMalformedPage, "header")
 	}
-	count := int(binary.LittleEndian.Uint32(data[len(data)-4:]))
+	rawCount := binary.LittleEndian.Uint32(data[len(data)-4:])
+	if rawCount == 0 || uint64(rawCount) > uint64(len(data)/minEntrySize) {
+		return nil, errors.Wrap(ErrMalformedPage, "entry count")
+	}
+
+	// Locate the restart array, which leaves room for every entry.
+	count := int(rawCount) //nolint:gosec // rawCount is at most len(data)
 	restarts := (count + restartInterval - 1) / restartInterval
 	end := len(data) - 4 - restarts*restartSize
-	if count > len(data) || end < pageHeaderSize {
+	if end-pageHeaderSize < count*minEntrySize {
 		return nil, errors.Wrap(ErrMalformedPage, "entry count")
 	}
 
@@ -215,17 +227,26 @@ func decodePage(data []byte) (*Page, error) {
 			return nil, errors.Wrapf(ErrMalformedPage, "entry %d restart offset", i)
 		}
 
-		// Read the entry's lengths and bound its suffix and payload.
+		// Read the entry's shared length, suffix length and tag. Each length
+		// is bounded by the page's size before it becomes an int, the tag's
+		// with its kind bits set aside.
 		var fields [3]uint64
 		for f := range fields {
 			v, n := binary.Uvarint(data[off:end])
-			if n <= 0 || n != uvarintLen(v) || v>>kindBits > uint64(len(data)) {
+			length := v
+			if f == 2 {
+				length = v >> kindBits
+			}
+			if n <= 0 || n != uvarintLen(v) || length > uint64(len(data)) {
 				return nil, errors.Wrapf(ErrMalformedPage, "entry %d lengths", i)
 			}
 			fields[f], off = v, off+n
 		}
-		shared, unshared, payloadLen := int(fields[0]), int(fields[1]), int(fields[2]>>kindBits) //nolint:gosec // each field is below maxPageBytes<<kindBits
-		if unshared+payloadLen > end-off {
+
+		// Bound the suffix and the payload one at a time, so their sum is
+		// never formed.
+		shared, unshared, payloadLen := int(fields[0]), int(fields[1]), int(fields[2]>>kindBits) //nolint:gosec // each length is at most len(data)
+		if unshared > end-off || payloadLen > end-off-unshared {
 			return nil, errors.Wrapf(ErrMalformedPage, "entry %d overruns page", i)
 		}
 		e := pageEntry{suffix: uint32(off), shared: uint32(shared), unshared: uint32(unshared), tag: uint32(fields[2])} //nolint:gosec // each field is below maxPageBytes<<kindBits
@@ -302,7 +323,7 @@ func validValue(level uint8, kind valueKind, payload []byte) bool {
 // MarshalVT returns the page's encoding.
 func (p *Page) MarshalVT() ([]byte, error) {
 	if len(p.data) == 0 {
-		return []byte{pageFormat, p.level, 0, 0, 0, 0}, nil
+		return nil, errors.Wrap(ErrMalformedPage, "no entry")
 	}
 	return bytes.Clone(p.data), nil
 }
@@ -381,6 +402,27 @@ func (p *Page) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 		}
 	}
 	return refs, nil
+}
+
+// PageRefs reads data as an encoded page and returns the references it
+// holds in entry order, each with its reference id, for a reader that has the
+// bytes of a block without its type. It checks data as a decode does and
+// returns ErrMalformedPage for bytes that are not exactly one page. The
+// references own their digests, and data is neither kept nor changed.
+func PageRefs(data []byte) (ids []uint32, refs []*block.BlockRef, err error) {
+	// Check the page in place.
+	p, err := decodePage(data)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Copy each reference out under its id.
+	for i := range p.index {
+		if ref := decodeRef(entryRef(p.kind(i), p.payload(i))); ref != nil {
+			ids, refs = append(ids, refID(i)), append(refs, ref)
+		}
+	}
+	return ids, refs, nil
 }
 
 // GetBlockRefCtor returns the constructor of the block the reference id

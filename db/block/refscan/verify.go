@@ -9,7 +9,7 @@ import (
 
 // Read decodes data with xfrm, when set, and scans the result with
 // Hits. It returns the decode error, and opaque for decoded bytes that are
-// not a message, which hold no refs a scan can read. A transformer may decode
+// neither a message nor a page tree page, which hold no refs a scan can read. A transformer may decode
 // in place, so a caller that keeps data passes a copy.
 func Read(xfrm block.Transformer, data []byte) (hits []Hit, opaque bool, err error) {
 	if xfrm != nil {
@@ -50,8 +50,9 @@ func Authenticates(xfrm block.Transformer) bool {
 // hash and leaves it owed on the front: a copy fetches the children its
 // list names, so it would try to fetch a hash that is not a ref.
 //
-// The scan finds every ref a type encodes as a BlockRef, as Hits
-// describes. A type that encodes a ref any other way would hide that child
+// The scan finds every ref a type encodes as a BlockRef, and every ref of a
+// page tree page, as Hits describes. A type that encodes a ref any other way
+// would hide that child
 // from the proof; debug ref-repair's scan reports such a miss as "typed refs
 // the scan missed".
 func Verify(

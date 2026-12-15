@@ -197,7 +197,7 @@ func (i *Iterator) Next() bool {
 }
 
 // Seek moves the iterator to the first key >= the provided key, or the last
-// key <= it in reverse mode. A nil key seeks the first entry in the
+// key <= it in reverse mode. A nil or empty key seeks the first entry in the
 // iterator's direction. A failed seek sets Err.
 func (i *Iterator) Seek(key []byte) error {
 	// A stopped iterator does not move.
@@ -215,7 +215,7 @@ func (i *Iterator) Seek(key []byte) error {
 		}
 		i.seekStored(key, false)
 		i.seekWrites(key, false)
-	case key != nil && (i.upper == nil || bytes.Compare(key, i.upper) < 0):
+	case len(key) != 0 && (i.upper == nil || bytes.Compare(key, i.upper) < 0):
 		i.seekStored(key, true)
 		i.seekWrites(key, true)
 	default:

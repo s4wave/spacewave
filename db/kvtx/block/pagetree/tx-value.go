@@ -55,13 +55,19 @@ func (t *Tx) valueCursor(ctx context.Context, v valueAt) *block.Cursor {
 	}
 
 	// Follow a stored leaf's reference through its reader, which shares the
-	// reference the reader memoized.
+	// reference the reader memoized. A write transaction that has replaced
+	// its root reads through a read-only view of the staging store, and a
+	// cursor in that view could not be written, so it takes a private one.
 	ref := entryRef(v.kind, v.payload)
 	if hashType, digest, ok := parseRef(ref); ok && v.id != 0 {
-		return v.parent.FollowDigest(v.id, hashType, digest).Cursor()
+		cursor := v.parent.FollowDigest(v.id, hashType, digest).Cursor()
+		if !t.write || !cursor.GetTransaction().IsReadOnly() {
+			return cursor
+		}
 	}
 
-	// Point a private cursor at a buffered value, or at the empty reference.
+	// Point a private cursor at the value's block, or at the empty
+	// reference.
 	cursor := privateCursor(ctx, t.bcs)
 	cursor.SetRefAtCursor(decodeRef(ref), true)
 	return cursor
@@ -88,15 +94,16 @@ func (t *Tx) newValue(ctx context.Context, value []byte) (valueKind, []byte, err
 // cursorValue returns the encoded value of a block a caller sets by cursor.
 // A raw Blob of at most InlineValueLimit bytes becomes the inline value Set
 // stores for the same bytes, so a value has one form however it was written.
-// Any other block is written if it is dirty and stored by reference.
+// Any other block is written if it is dirty and stored by reference. A Blob
+// cursor at no block is the empty byte value, as Set stores it, since a page
+// holds no Blob without a reference.
 func (t *Tx) cursorValue(ctx context.Context, cursor *block.Cursor, isBlob bool) (valueKind, []byte, error) {
-	// A nil cursor sets the empty reference.
-	kind := kindBlock
-	if isBlob {
-		kind = kindBlob
-	}
+	// A nil cursor sets the empty value of its kind.
 	if cursor == nil {
-		return kind, nil, ctx.Err()
+		if isBlob {
+			return kindInline, nil, ctx.Err()
+		}
+		return kindBlock, nil, ctx.Err()
 	}
 
 	// Store a short raw Blob's bytes inline.
@@ -110,15 +117,26 @@ func (t *Tx) cursorValue(ctx context.Context, cursor *block.Cursor, isBlob bool)
 		}
 	}
 
-	// Store any other block by reference.
+	// Store any other block by reference, and a Blob cursor at no block as
+	// the empty byte value.
 	ref, err := t.materialize(ctx, cursor)
-	return kind, appendRef(nil, ref), err
+	switch {
+	case err != nil:
+		return 0, nil, err
+	case !isBlob:
+		return kindBlock, appendRef(nil, ref), nil
+	case ref.GetEmpty():
+		return kindInline, nil, nil
+	default:
+		return kindBlob, appendRef(nil, ref), nil
+	}
 }
 
 // materialize writes the block at a value cursor if it is not stored and
-// returns its reference. A block that belongs to the tree's transaction, or
-// is a sub-block of another, is detached and written to the tree's staging
-// store, so the tree's commit publishes it.
+// returns its reference. A block that belongs to the tree's transaction or
+// to a read-only one, or is a sub-block of another, is copied into a private
+// writable transaction and written to the tree's staging store, so the
+// tree's commit publishes it.
 func (t *Tx) materialize(ctx context.Context, cursor *block.Cursor) (*block.BlockRef, error) {
 	// A stored block needs no write.
 	btx := cursor.GetTransaction()
@@ -126,8 +144,10 @@ func (t *Tx) materialize(ctx context.Context, cursor *block.Cursor) (*block.Bloc
 		return cursor.GetRef().Clone(), ctx.Err()
 	}
 
-	// Adopt a block the tree's own transaction would otherwise write.
-	if cursor.IsSubBlock() || btx == t.bcs.GetTransaction() {
+	// Adopt a block the tree's own transaction would otherwise write, and
+	// one whose transaction cannot write. The copy clones the blocks, so its
+	// transaction is writable whatever the source's was.
+	if cursor.IsSubBlock() || btx == t.bcs.GetTransaction() || btx.IsReadOnly() {
 		staged := stagedStore(ctx, t.bcs)
 		cursor = cursor.DetachRecursive(true, true, true)
 		cursor.MarkDirty()

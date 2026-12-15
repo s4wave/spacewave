@@ -10,6 +10,7 @@ import (
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 )
 
@@ -23,6 +24,8 @@ var walkCtors = []block.Ctor{
 	world_block.NewChangeLogLLBlock,
 	kvtx_block_okra.NewRootBlock,
 	kvtx_block_okra.NewPageBlock,
+	kvtx_block_pagetree.NewRootBlock,
+	kvtx_block_pagetree.NewPageBlock,
 	kvtx_block_iavl.NewNodeBlock,
 	blob.NewBlobBlock,
 	byteslice.NewByteSliceBlock,

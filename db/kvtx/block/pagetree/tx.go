@@ -37,7 +37,9 @@ type Tx struct {
 	readSource *block.Cursor
 	// buf holds the writes not yet applied to root.
 	buf writeBuffer
-	// flushErr is the error of a failed Flush. Flush returns it from then
+	// flushErr is the error of a failed Flush, or of a Commit whose write to
+	// storage failed, after which the block transaction no longer holds
+	// what it did not write. Flush returns it from then
 	// on, so no later read or Commit builds on a tree that was not applied.
 	flushErr error
 }
@@ -142,41 +144,62 @@ func (t *Tx) replaceRoot(ctx context.Context, root *Root) {
 	t.reader = t.openReader(ctx, root.GetPageRef())
 }
 
-// Commit applies the buffered writes and writes the tree to storage.
+// Commit applies the buffered writes and writes the tree to storage. Only a
+// write that succeeds commits the transaction. A block transaction does not
+// write again what a failed write left behind, so the error of a failed
+// write sticks as a failed Flush's does: this Commit and every later one
+// return it, and the caller discards the transaction.
 func (t *Tx) Commit(ctx context.Context) error {
-	// Apply the buffered writes of a live transaction.
-	if !t.commitOnce.Load() {
-		if err := t.Flush(ctx); err != nil {
-			return err
-		}
-	}
-
-	// Only the first Commit or Discard ends the transaction, and a read
-	// transaction has nothing to write.
-	if !t.commitOnce.CompareAndSwap(false, true) || !t.write {
+	// A transaction that was committed or discarded has nothing to write.
+	if t.commitOnce.Load() {
 		return nil
 	}
 
-	// Write the block transaction the tree owns and point the Root cursor
-	// at the result.
+	// Apply the buffered writes. A read transaction ends here.
+	if err := t.Flush(ctx); err != nil {
+		return err
+	}
+	if !t.write {
+		t.commitOnce.Store(true)
+		return nil
+	}
+
+	// Write the block transaction the tree owns, or the tree's part of one
+	// it borrows.
+	ref, err := t.writeRoot(ctx)
+	if err != nil {
+		t.flushErr = err
+		return err
+	}
+
+	// End the transaction and point an owned Root cursor at the result.
+	if !t.commitOnce.CompareAndSwap(false, true) {
+		return nil
+	}
+	if t.tx != nil && t.rootChangedCb != nil {
+		t.bcs.SetRefAtCursor(ref, true)
+		t.rootChangedCb(t.bcs)
+	}
+	return nil
+}
+
+// writeRoot writes the tree to storage and returns the reference of its Root
+// block: through the block transaction the tree owns, or else as the tree's
+// part of the block transaction its cursor borrows.
+func (t *Tx) writeRoot(ctx context.Context) (*block.BlockRef, error) {
+	// Write the whole of a block transaction the tree owns.
 	if t.tx != nil {
 		ref, _, err := t.tx.Write(ctx, true)
-		if err != nil {
-			return err
-		}
-		if t.rootChangedCb != nil {
-			t.bcs.SetRefAtCursor(ref, true)
-			t.rootChangedCb(t.bcs)
-		}
-		return nil
+		return ref, err
 	}
 
 	// Write the tree's part of a block transaction it borrows.
-	if btx := t.bcs.GetTransaction(); btx != nil {
-		_, _, err := btx.WriteAtRoot(ctx, false, t.bcs)
-		return err
+	btx := t.bcs.GetTransaction()
+	if btx == nil {
+		return nil, nil
 	}
-	return nil
+	ref, _, err := btx.WriteAtRoot(ctx, false, t.bcs)
+	return ref, err
 }
 
 // Discard cancels the transaction and drops its buffered writes.
@@ -256,14 +279,19 @@ func (t *Tx) lookup(ctx context.Context, key []byte) (valueAt, bool, error) {
 
 // Size returns the number of keys in the tree. It looks up each buffered key
 // once to learn whether its write adds or removes a key, and applies no
-// write.
+// write. A call that fails keeps what it learned, and the next call resumes
+// at the first key it did not look up.
 func (t *Tx) Size(ctx context.Context) (uint64, error) {
 	// Learn whether the stored tree holds each key written since the last
 	// call.
 	for _, p := range t.buf.unresolved {
-		if p.stale {
+		// Skip a replaced write, and one a call that failed part way
+		// already counted.
+		if p.stale || p.base != baseUnknown {
 			continue
 		}
+
+		// Look the key up in the stored tree and count its write.
 		_, _, _, found, err := t.find(ctx, p.key)
 		if err != nil {
 			return 0, err

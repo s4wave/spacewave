@@ -339,7 +339,9 @@ func appendPageEdits(out []edit, removed, added []pageRef) []edit {
 // openReader returns a reader at the stored page ref names, or nil for the
 // empty reference. It borrows the tree's cursor while that is clean. Once
 // the tree has replaced its root the cursor is dirty, and the reader borrows
-// a private read-only view of the staging store instead.
+// a private read-only view of the staging store instead. A write of the
+// block transaction drains that store and the next page starts a new one,
+// so the view is reopened whenever the staging store is no longer its own.
 func (t *Tx) openReader(ctx context.Context, ref *block.BlockRef) *block.ReadCursor {
 	// An empty tree has no page to read.
 	if ref.GetEmpty() {
@@ -351,8 +353,10 @@ func (t *Tx) openReader(ctx context.Context, ref *block.BlockRef) *block.ReadCur
 		return reader
 	}
 
-	// Read staged pages through a private view, opened once.
-	if t.readSource == nil {
+	// Read staged pages through a private view of the current staging
+	// store. Readers opened on an earlier view keep it, and still reach the
+	// pages it held, which its store published.
+	if t.readSource == nil || t.readSource.GetTransaction().GetStoreOps() != stagedStore(ctx, t.bcs) {
 		t.readSource = stagedReadSource(ctx, t.bcs)
 	}
 	return block.NewReadCursor(ctx, t.readSource, ref)

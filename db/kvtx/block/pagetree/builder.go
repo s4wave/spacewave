@@ -111,7 +111,7 @@ func (b *levelBuilder) release(ctx context.Context) error {
 		return nil
 	}
 	err := b.write(ctx, b.held)
-	b.held = b.held[:0]
+	b.held, b.heldKeys = b.held[:0], b.heldKeys[:0]
 	return err
 }
 

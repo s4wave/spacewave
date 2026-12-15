@@ -25,6 +25,7 @@ import (
 	git_block "github.com/s4wave/spacewave/db/git/block"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/s4wave/spacewave/net/hash"
 	s4wave_wizard "github.com/s4wave/spacewave/sdk/world/wizard"
@@ -746,6 +747,103 @@ func TestWalkGitValues(t *testing.T) {
 	}
 	if typed, _, err := w.Reached(ctx, subRepo); err != nil || !typed {
 		t.Fatalf("submodule repo not walked typed: typed %v, err %v", typed, err)
+	}
+	if len(w.Untyped()) != 0 {
+		t.Fatalf("untyped refs: %v", w.Untyped())
+	}
+}
+
+// writePageTreeModules stores a git Repo whose module references are a page
+// tree of count Submodule values, each a block that references a Repo of its
+// own, and returns the Repo's ref. The values are typed blocks only the
+// tree's owner names, so a walk types them only by carrying the owner's value
+// type through the tree's root and every page above a leaf.
+func writePageTreeModules(t *testing.T, store block.StoreOps, count int) *block.BlockRef {
+	// Start a Repo whose module reference tree is a page tree.
+	t.Helper()
+	ctx := t.Context()
+	tx, cursor := block.NewTransaction(store, nil, nil, nil)
+	root := git_block.NewRepo()
+	root.ModuleReferencesStore.KvtxRoot = kvtx_block.NewKeyValueStore(kvtx_block.KVImplType_KV_IMPL_TYPE_PAGE_TREE)
+	cursor.SetBlock(root, true)
+
+	// Build the tree's transaction at the Repo's module reference store.
+	mods, modsCursor, err := root.FollowModuleReferencesStore(ctx, cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := mods.BuildModRefTree(ctx, modsCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Discard()
+
+	// Store each Submodule with a Repo no other Submodule shares.
+	for i := range count {
+		name := "module-" + strconv.Itoa(i)
+		_, value := block.NewTransaction(store, nil, nil, nil)
+		value.SetBlock(git_block.NewSubmodule(name, nil), true)
+		sub := git_block.NewRepo()
+		sub.GitConfig = "[user]\n\tname = " + name + "\n"
+		value.FollowRef(2, nil).SetBlock(sub, true)
+		if err := tree.SetCursorAtKey(ctx, []byte(name), value, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Commit the tree into the Repo and write the Repo.
+	if err := tree.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ref, _, err := tx.Write(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
+// TestWalkPageTreeValues checks that the walk types the values of a page
+// tree by the store that owns the tree: the tree's root and its pages pass
+// the value type down to every leaf, so each Submodule is read under its
+// type and the Repo it references is walked as a Repo. A walk that dropped
+// the value type at the root or at a page left the values untyped, and a
+// list written from it named no Repo below them.
+func TestWalkPageTreeValues(t *testing.T) {
+	// Store enough Submodules that an internal page sits over the leaves.
+	const modules = 600
+	ctx := t.Context()
+	store := block_mock.NewMockStore(0)
+	ref := writePageTreeModules(t, store, modules)
+
+	// Walk the Repo, scanning whatever the walk cannot type.
+	w := NewWalker(logrus.NewEntry(logrus.New()), store, nil)
+	defer w.Close()
+	w.ScanUntyped()
+	types := make(map[string]int)
+	pageName := w.typeName(kvtx_block_pagetree.NewPageBlock)
+	err := w.Walk(ctx, Node{Ref: ref, Ctor: git_block.NewRepoBlock}, func(_ context.Context, batch []Visit) error {
+		for _, rd := range batch {
+			if !rd.Found || rd.DecodeErr != nil || rd.Node.Untyped != "" {
+				t.Errorf("block %s: found %v, decode %v, untyped %q", rd.Node.Ref.MarshalString(), rd.Found, rd.DecodeErr, rd.Node.Untyped)
+				continue
+			}
+			types[w.typeName(rd.Node.Ctor)]++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Every Submodule and its Repo read under its type, below a tree of
+	// several pages, which only an internal page joins, and nothing was left
+	// to a scan.
+	count := func(ctor block.Ctor) int { return types[w.typeName(ctor)] }
+	if count(git_block.NewSubmoduleBlock) != modules || count(git_block.NewRepoBlock) != modules+1 {
+		t.Fatalf("typed values: %v", types)
+	}
+	if types[pageName] < 3 {
+		t.Fatalf("pages walked: %d, want an internal page over leaves", types[pageName])
 	}
 	if len(w.Untyped()) != 0 {
 		t.Fatalf("untyped refs: %v", w.Untyped())

@@ -20,6 +20,7 @@ import (
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/sirupsen/logrus"
@@ -78,6 +79,10 @@ const (
 	KindOkraPage = "okra-page"
 	// KindIavl is an iavl tree node.
 	KindIavl = "iavl"
+	// KindPageTreeRoot is a page tree's root.
+	KindPageTreeRoot = "pagetree-root"
+	// KindPageTreePage is a page tree page, at any level.
+	KindPageTreePage = "pagetree-page"
 	// KindObject is a World Object.
 	KindObject = "object"
 	// KindObjectRoot is an Object's root.
@@ -108,6 +113,10 @@ func (t *Typer) Kind(typ any) string {
 		return KindOkraPage
 	case *kvtx_block_iavl.Node:
 		return KindIavl
+	case *kvtx_block_pagetree.Root:
+		return KindPageTreeRoot
+	case *kvtx_block_pagetree.Page:
+		return KindPageTreePage
 	case *world_block.Object:
 		return KindObject
 	}
@@ -272,7 +281,8 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 	switch b := blk.(type) {
 	case *world_block.Object:
 		return t.objectRoot(b, nt)
-	case *kvtx_block.KeyValueStore, *kvtx_block_iavl.Node, *kvtx_block_okra.Root, *kvtx_block_okra.Page:
+	case *kvtx_block.KeyValueStore, *kvtx_block_iavl.Node, *kvtx_block_okra.Root, *kvtx_block_okra.Page,
+		*kvtx_block_pagetree.Root, *kvtx_block_pagetree.Page:
 	default:
 		values = nil
 	}

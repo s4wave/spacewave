@@ -25,6 +25,9 @@ func (t *Tx) ReplaceAll(ctx context.Context, values iter.Seq2[[]byte, []byte]) e
 	if t.flushErr != nil {
 		return t.flushErr
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	t.buf.reset()
 
 	// Feed the pairs to a builder of the leaf level.
@@ -54,10 +57,15 @@ func (t *Tx) ReplaceAll(ctx context.Context, values iter.Seq2[[]byte, []byte]) e
 	if err != nil {
 		return err
 	}
+
+	// Replace the tree only while the caller still wants it.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	root := &Root{}
 	if height != 0 {
 		root = &Root{PageRef: decodeRef(top.ref), Size: size, Height: height}
 	}
 	t.replaceRoot(ctx, root)
-	return ctx.Err()
+	return nil
 }

@@ -31,6 +31,7 @@ import (
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_types "github.com/s4wave/spacewave/db/world/types"
@@ -737,7 +738,8 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 	switch b := blk.(type) {
 	case *world_block.Object:
 		return w.objectRoot(ctx, b, n)
-	case *kvtx_block.KeyValueStore, *kvtx_block_iavl.Node, *kvtx_block_okra.Root, *kvtx_block_okra.Page:
+	case *kvtx_block.KeyValueStore, *kvtx_block_iavl.Node, *kvtx_block_okra.Root, *kvtx_block_okra.Page,
+		*kvtx_block_pagetree.Root, *kvtx_block_pagetree.Page:
 	default:
 		values = nil
 	}
