@@ -16,6 +16,10 @@ import (
 // Config configures the WasiVM plugin controller.
 type Config struct {
 	unknownFields []byte
+	// DisableCompileCache stops the native engine from keeping compiled guest
+	// programs in the plugin's state directory. Each run then compiles its
+	// programs again. The browser engine ignores it.
+	DisableCompileCache bool `protobuf:"varint,1,opt,name=disable_compile_cache,json=disableCompileCache,proto3" json:"disableCompileCache,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -24,11 +28,19 @@ func (x *Config) Reset() {
 
 func (*Config) ProtoMessage() {}
 
+func (x *Config) GetDisableCompileCache() bool {
+	if x != nil {
+		return x.DisableCompileCache
+	}
+	return false
+}
+
 func (m *Config) CloneVT() *Config {
 	if m == nil {
 		return (*Config)(nil)
 	}
 	r := new(Config)
+	r.DisableCompileCache = m.DisableCompileCache
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -43,6 +55,9 @@ func (this *Config) EqualVT(that *Config) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
+		return false
+	}
+	if this.DisableCompileCache != that.DisableCompileCache {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -63,6 +78,12 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 	s.WriteObjectStart()
+	var wroteField bool
+	if x.DisableCompileCache || s.HasField("disableCompileCache") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("disableCompileCache")
+		s.WriteBool(x.DisableCompileCache)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -77,7 +98,13 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		return
 	}
 	s.ReadObject(func(key string) {
-		// no fields
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "disable_compile_cache", "disableCompileCache":
+			s.AddField("disable_compile_cache")
+			x.DisableCompileCache = s.ReadBool()
+		}
 	})
 }
 
@@ -115,6 +142,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.DisableCompileCache {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.DisableCompileCache)
+		i--
+		dAtA[i] = 0x8
+	}
 	return len(dAtA) - i, nil
 }
 
@@ -124,6 +156,7 @@ func (m *Config) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableCompileCache)
 	n += len(m.unknownFields)
 	return n
 }
@@ -133,7 +166,11 @@ func (x *Config) MarshalProtoText() string {
 		return "Config {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	protobuf_go_lite.TextStartMessage(&sb, "Config")
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "Config")
+	if x.DisableCompileCache != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "disable_compile_cache")
+		protobuf_go_lite.TextWriteBool(&sb, x.DisableCompileCache)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -161,6 +198,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: Config: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DisableCompileCache", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DisableCompileCache = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

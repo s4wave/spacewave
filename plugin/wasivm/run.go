@@ -45,7 +45,7 @@ func Run(ctx context.Context, le *logrus.Entry, b bus.Bus, ws world.WorldState, 
 		return 0, err
 	}
 	defer releaseRootfs()
-	rt := newRuntime(ctx)
+	rt := newRuntime(ctx, nil)
 	defer rt.Close(context.WithoutCancel(ctx))
 
 	// Create the kernel with the program as init on a plain console.

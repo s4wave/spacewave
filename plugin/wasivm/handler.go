@@ -22,11 +22,14 @@ type handler struct {
 	b bus.Bus
 	// consoles holds the console of each running VM.
 	consoles *consoleTable
+	// cache keeps compiled guest programs for every VM, nil for none.
+	cache compileCache
 }
 
-// newHandler constructs a handler.
-func newHandler(le *logrus.Entry, b bus.Bus) *handler {
-	return &handler{le: le, b: b, consoles: newConsoleTable()}
+// newHandler constructs a handler whose VMs compile through cache, which may
+// be nil.
+func newHandler(le *logrus.Entry, b bus.Bus, cache compileCache) *handler {
+	return &handler{le: le, b: b, consoles: newConsoleTable(), cache: cache}
 }
 
 // InvokeObjectType opens a WasiVM resource on the attached engine.
@@ -59,6 +62,7 @@ func (h *handler) InvokeObjectType(
 		objectKey: req.GetObjectKey(),
 		ws:        world.NewEngineWorldState(engine, true),
 		consoles:  h.consoles,
+		cache:     h.cache,
 	}
 	mux := resource_server.NewResourceMux(func(mux srpc.Mux) error {
 		if err := s4wave_process.SRPCRegisterPersistentExecutionService(mux, vm); err != nil {

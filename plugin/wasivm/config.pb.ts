@@ -10,10 +10,17 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
  *
  * @generated from message s4wave.plugin.wasivm.Config
  */
-export interface Config {}
+export interface Config {
+  /**
+   * DisableCompileCache stops the native engine from keeping compiled guest
+   * programs in the plugin's state directory. Each run then compiles its
+   * programs again. The browser engine ignores it.
+   */
+  disableCompileCache?: boolean
+}
 
 export const Config: MessageType<Config> =
   /* @__PURE__ */ createMessageType<Config>(
     's4wave.plugin.wasivm.Config',
-    () => [],
+    () => [[1, 'disable_compile_cache', 8]],
   )

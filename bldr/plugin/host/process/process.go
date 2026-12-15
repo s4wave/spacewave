@@ -213,7 +213,7 @@ func (h *ProcessHost) ExecutePlugin(
 	entrypointProc.Env = append(
 		os.Environ(),
 		"BLDR_PLUGIN_START_INFO="+pluginStartInfoJsonB64,
-		"BLDR_PLUGIN_STATE_PATH="+pluginStateDir,
+		bldr_plugin.StatePathEnv+"="+pluginStateDir,
 		"BLDR_PLUGIN_ID="+pluginID,
 		"BLDR_PLUGIN_INSTANCE_KEY="+instanceKey,
 	)

@@ -30,7 +30,8 @@ const closeTimeout = 10 * time.Second
 // startKernel boots the kernel for one run on the root filesystem rootfs,
 // taking ownership of it. An in-memory upper layer holds the run's writes, so
 // each run starts from the unchanged root filesystem. startKernel returns the
-// run's console once the kernel is booting. The kernel runs until ctx is
+// run's console once the kernel is booting. Guest programs compile through
+// cache when it is not nil. The kernel runs until ctx is
 // canceled, init exits or the system halts or restarts, then releases its
 // resources, ends the console, and calls exited with whether the system
 // restarted and the error that ended the run, or nil when it ended normally.
@@ -39,6 +40,7 @@ func startKernel(
 	le *logrus.Entry,
 	rootfs *rootfsSource,
 	config *s4wave_vm.WasiVmConfig,
+	cache compileCache,
 	exited func(reboot bool, runErr error),
 ) (*console, error) {
 	// Open the root filesystem and the WebAssembly runtime.
@@ -46,7 +48,7 @@ func startKernel(
 	if err != nil {
 		return nil, err
 	}
-	rt := newRuntime(ctx)
+	rt := newRuntime(ctx, cache)
 
 	// Create the kernel with the console as its terminal.
 	stdin, input := io.Pipe()

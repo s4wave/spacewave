@@ -20,7 +20,7 @@ func TestCloseDuringCompile(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, delay := range []time.Duration{0, 10 * time.Millisecond, 50 * time.Millisecond} {
-		r := New(ctx)
+		r := New(ctx, nil)
 		done := make(chan error, 1)
 		go func() {
 			_, err := r.Compile(ctx, bb)

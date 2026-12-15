@@ -61,6 +61,7 @@ type Controller struct {
 
 // NewFactory constructs the component factory.
 func NewFactory(b bus.Bus) controller.Factory {
+	cache := &hostCache{}
 	return bus.NewBusControllerFactory(
 		b,
 		ConfigID,
@@ -72,7 +73,12 @@ func NewFactory(b bus.Bus) controller.Factory {
 		},
 		func(base *bus.BusController[*Config]) (*Controller, error) {
 			// Serve the ObjectType, its bodies and the operations of WasiVM.
-			h := newHandler(base.GetLogger(), base.GetBus())
+			le := base.GetLogger()
+			var cc compileCache
+			if !base.GetConfig().GetDisableCompileCache() {
+				cc = cache.get(le)
+			}
+			h := newHandler(le, base.GetBus(), cc)
 			rootMux := resource_server.NewResourceMux(
 				func(mux srpc.Mux) error {
 					return s4wave_objecttype_registry.SRPCRegisterObjectTypeHandlerService(mux, h)

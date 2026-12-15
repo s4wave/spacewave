@@ -4458,7 +4458,7 @@
           ]
         },
         "github.com/s4wave/spacewave/plugin/wasivm": {
-          "hash": "50198cdcb84b0b6f26df8b602d25641289c8dde39b4a764cbba58e05fbdf8428",
+          "hash": "d4343e2ff5219e6385ad770525823bc13ef767336bca104a75bccc8c3beee336",
           "generatedFiles": [
             "plugin/wasivm/config.pb.go",
             "plugin/wasivm/config.pb.ts"

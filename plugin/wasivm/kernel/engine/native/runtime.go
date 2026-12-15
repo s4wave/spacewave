@@ -53,11 +53,19 @@ func (r *Runtime) open(fn func() error) error {
 // the debug entries from the start. Traps still name each frame from the
 // name section, without file and line, and compiled modules do not keep the
 // DWARF sections in memory.
-func New(ctx context.Context) *Runtime {
+//
+// cache, when not nil, holds compiled programs for every Runtime given it,
+// and through its directory for later processes, so that a program compiles
+// once rather than once per Runtime. The caller owns cache and closes it
+// after every Runtime using it.
+func New(ctx context.Context, cache wazero.CompilationCache) *Runtime {
 	cfg := wazero.NewRuntimeConfig().
 		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads).
 		WithCloseOnContextDone(true).
 		WithDebugInfoEnabled(false)
+	if cache != nil {
+		cfg = cfg.WithCompilationCache(cache)
+	}
 	return &Runtime{
 		r:     wazero.NewRuntimeWithConfig(ctx, cfg),
 		table: &instanceTable{instances: make(map[api.Module]*Instance)},

@@ -23,6 +23,8 @@ type vmResource struct {
 	objectKey string
 	ws        world.WorldState
 	consoles  *consoleTable
+	// cache keeps compiled guest programs across runs, nil for none.
+	cache compileCache
 }
 
 // run is one boot of a VM.
@@ -190,7 +192,7 @@ func (r *vmResource) startRun(ctx context.Context, generation uint64, config *s4
 	}
 
 	// Boot the kernel. A run that ends on its own commits how it ended.
-	console, err := startKernel(runCtx, r.le, rootfs, config, func(reboot bool, runErr error) {
+	console, err := startKernel(runCtx, r.le, rootfs, config, r.cache, func(reboot bool, runErr error) {
 		if runCtx.Err() == nil {
 			r.finishRun(runCtx, generation, reboot, runErr)
 		}

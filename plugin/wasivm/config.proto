@@ -4,4 +4,9 @@ package s4wave.plugin.wasivm;
 option go_package = "github.com/s4wave/spacewave/plugin/wasivm;wasivm_plugin";
 
 // Config configures the WasiVM plugin controller.
-message Config {}
+message Config {
+  // DisableCompileCache stops the native engine from keeping compiled guest
+  // programs in the plugin's state directory. Each run then compiles its
+  // programs again. The browser engine ignores it.
+  bool disable_compile_cache = 1;
+}
