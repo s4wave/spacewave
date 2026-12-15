@@ -55,12 +55,12 @@ func PluginCallerFromContext(ctx context.Context) *PluginCaller {
 // call the invoker serves carries the caller on its stream context, and so
 // does every stream nested beneath it, such as a Resource's calls.
 func ServePluginRpc(strm rpcstream.RpcStream, invokerFor func(caller *PluginCaller) srpc.Invoker) error {
-	return rpcstream.HandleRpcStream(strm, func(_ context.Context, componentID string, _ func()) (srpc.Invoker, func(), error) {
+	return servePluginRpcStream(strm, func(componentID string) (srpc.Invoker, error) {
 		caller, err := parsePluginCallerComponentID(componentID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return &pluginCallerInvoker{caller: caller, inv: invokerFor(caller)}, nil, nil
+		return &pluginCallerInvoker{caller: caller, inv: invokerFor(caller)}, nil
 	})
 }
 

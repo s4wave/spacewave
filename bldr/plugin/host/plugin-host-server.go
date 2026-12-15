@@ -216,7 +216,7 @@ func (s *PluginHostServer) loadInstanceKey(pluginID, instanceKey string, sel bui
 // The plugin will remain loaded as long as the RPC is active.
 // Component ID: plugin id, or plugin id / instance key for instanced plugins.
 func (s *PluginHostServer) PluginRpc(strm bldr_plugin.SRPCPluginHost_PluginRpcStream) error {
-	return rpcstream.HandleProxyRpcStream(
+	return bldr_plugin.ProxyPluginRpc(
 		strm,
 		func(ctx context.Context, componentID string) (rpcstream.RpcStreamCaller[bldr_plugin.SRPCPlugin_PluginRpcClient], string, func(), error) {
 			// Parse the component id.
