@@ -74,12 +74,10 @@ func overlapRound(t *testing.T, pages *block.PendingStore, n string) {
 	errs := make([]error, 2)
 	for j := range errs {
 		data := append(bytes.Repeat([]byte{byte('a' + j)}, 8192), k.MarshalString()...)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			_, _, errs[j] = stage.PutBlock(ctx, data, &block.PutOpts{Refs: []*block.BlockRef{k}, RefsKnown: true})
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

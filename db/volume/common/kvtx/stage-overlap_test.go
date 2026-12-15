@@ -24,12 +24,10 @@ func landPair(t *testing.T, v *Volume, stage string, a, b []*block.PutBatchEntry
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i, entries := range [][]*block.PutBatchEntry{a, b} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			_, errs[i] = v.PrepareStagedBlockBatch(ctx, stage, entries)
-		}()
+		})
 	}
 
 	// Wait for both batches to land or refuse.
