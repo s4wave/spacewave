@@ -2,28 +2,18 @@ package kvtx_block_pagetree
 
 import (
 	"bytes"
-	"encoding/binary"
-	"math"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/block/blob"
+	"github.com/s4wave/spacewave/db/kvtx/block/pagetree/wire"
 )
 
 // pageFormat is the first byte of every page.
-const pageFormat = 1
+const pageFormat = wire.PageFormat
 
 // pageHeaderSize is the encoded size of a page's format and level.
-const pageHeaderSize = 2
-
-// maxPageBytes is the greatest encoded size decodePage accepts. It keeps
-// every offset, length and tag of a page within 31 bits, so the entry index
-// holds them in uint32 fields on every platform.
-const maxPageBytes = math.MaxInt32>>kindBits - 1
-
-// minEntrySize is the least encoded size of an entry: one byte each for its
-// shared length, suffix length and tag, and a key suffix of one byte.
-const minEntrySize = 4
+const pageHeaderSize = wire.HeaderSize
 
 // pageHeapSize is the heap size of a Page without its buffers.
 const pageHeapSize = 64
@@ -46,16 +36,7 @@ type Page struct {
 }
 
 // pageEntry locates one entry in a page's data.
-type pageEntry struct {
-	// suffix is the offset of the entry's key suffix.
-	suffix uint32
-	// shared is the number of key bytes shared with the previous entry.
-	shared uint32
-	// unshared is the length of the key suffix. The payload follows it.
-	unshared uint32
-	// tag is the payload's length and kind.
-	tag uint32
-}
+type pageEntry = wire.Entry
 
 // NewPageBlock constructs an empty page block.
 func NewPageBlock() block.Block {
@@ -96,26 +77,24 @@ func (p *Page) appendKey(dst []byte, i int) []byte {
 // returns it. A restart entry ignores prev's contents.
 func (p *Page) nextKey(prev []byte, i int) []byte {
 	e := &p.index[i]
-	return append(prev[:e.shared], p.data[e.suffix:e.suffix+e.unshared]...)
+	return append(prev[:e.Shared], p.data[e.Suffix:e.Suffix+e.Unshared]...)
 }
 
 // kind returns how entry i stores its value.
 func (p *Page) kind(i int) valueKind {
-	return valueKind(p.index[i].tag & (1<<kindBits - 1))
+	return p.index[i].Kind()
 }
 
 // payload returns the encoded value of entry i. It aliases the page.
 func (p *Page) payload(i int) []byte {
-	e := &p.index[i]
-	start := e.suffix + e.unshared
-	return p.data[start : start+e.tag>>kindBits : start+e.tag>>kindBits]
+	return p.index[i].Payload(p.data)
 }
 
 // restartKey returns the whole key of restart run r, which the run's first
 // entry stores unshared. It aliases the page.
 func (p *Page) restartKey(r int) []byte {
 	e := &p.index[r*restartInterval]
-	return p.data[e.suffix : e.suffix+e.unshared]
+	return p.data[e.Suffix : e.Suffix+e.Unshared]
 }
 
 // low returns the least encoded size of a page with this page's keys: its
@@ -123,7 +102,7 @@ func (p *Page) restartKey(r int) []byte {
 func (p *Page) low(valueMin int) int {
 	size := max(len(p.data), pageFixedSize)
 	for i := range p.index {
-		size += valueMin - valueSize(int(p.index[i].tag>>kindBits))
+		size += valueMin - valueSize(int(p.index[i].Tag>>kindBits))
 	}
 	return size
 }
@@ -159,7 +138,7 @@ func (p *Page) search(key []byte) (int, bool) {
 	end := min(i+restartInterval, len(p.index))
 	for i++; i < end; i++ {
 		e := &p.index[i]
-		shared := int(e.shared)
+		shared := int(e.Shared)
 		if shared > matched {
 			continue
 		}
@@ -168,7 +147,7 @@ func (p *Page) search(key []byte) (int, bool) {
 		}
 
 		// The entry agrees with key up to matched: compare its suffix.
-		suffix := p.data[e.suffix : e.suffix+e.unshared]
+		suffix := p.data[e.Suffix : e.Suffix+e.Unshared]
 		rest := key[matched:]
 		n := commonPrefix(suffix, rest)
 		switch {
@@ -196,128 +175,11 @@ func (p *Page) childIndex(key []byte) int {
 // decodePage indexes and checks the encoded page in data, which the page
 // takes ownership of.
 func decodePage(data []byte) (*Page, error) {
-	// Read the fixed fields. A page holds at least one entry, and no more
-	// than its bytes have room for, so the count fits an int on every
-	// platform before it sizes the index.
-	if len(data) < pageFixedSize || len(data) > maxPageBytes || data[0] != pageFormat {
-		return nil, errors.Wrap(ErrMalformedPage, "header")
+	level, index, err := wire.Decode(data)
+	if err != nil {
+		return nil, err
 	}
-	rawCount := binary.LittleEndian.Uint32(data[len(data)-4:])
-	if rawCount == 0 || uint64(rawCount) > uint64(len(data)/minEntrySize) {
-		return nil, errors.Wrap(ErrMalformedPage, "entry count")
-	}
-
-	// Locate the restart array, which leaves room for every entry.
-	count := int(rawCount) //nolint:gosec // rawCount is at most len(data)
-	restarts := (count + restartInterval - 1) / restartInterval
-	end := len(data) - 4 - restarts*restartSize
-	if end-pageHeaderSize < count*minEntrySize {
-		return nil, errors.Wrap(ErrMalformedPage, "entry count")
-	}
-
-	// Index every entry, checking that its key follows the previous one and
-	// that it is encoded the one way the format allows.
-	p := &Page{data: data, level: data[1], index: make([]pageEntry, count)}
-	var prev []byte
-	off := pageHeaderSize
-	for i := range p.index {
-		// A restart entry sits at the offset its restart slot records.
-		restart := i%restartInterval == 0
-		if restart && binary.LittleEndian.Uint32(data[end+i/restartInterval*restartSize:]) != uint32(off) {
-			return nil, errors.Wrapf(ErrMalformedPage, "entry %d restart offset", i)
-		}
-
-		// Read the entry's shared length, suffix length and tag. Each length
-		// is bounded by the page's size before it becomes an int, the tag's
-		// with its kind bits set aside.
-		var fields [3]uint64
-		for f := range fields {
-			v, n := binary.Uvarint(data[off:end])
-			length := v
-			if f == 2 {
-				length = v >> kindBits
-			}
-			if n <= 0 || n != uvarintLen(v) || length > uint64(len(data)) {
-				return nil, errors.Wrapf(ErrMalformedPage, "entry %d lengths", i)
-			}
-			fields[f], off = v, off+n
-		}
-
-		// Bound the suffix and the payload one at a time, so their sum is
-		// never formed.
-		shared, unshared, payloadLen := int(fields[0]), int(fields[1]), int(fields[2]>>kindBits) //nolint:gosec // each length is at most len(data)
-		if unshared > end-off || payloadLen > end-off-unshared {
-			return nil, errors.Wrapf(ErrMalformedPage, "entry %d overruns page", i)
-		}
-		e := pageEntry{suffix: uint32(off), shared: uint32(shared), unshared: uint32(unshared), tag: uint32(fields[2])} //nolint:gosec // each field is below maxPageBytes<<kindBits
-		suffix := data[off : off+unshared]
-		off += unshared + payloadLen
-
-		// The key is nonempty, greater than the previous key, and shares
-		// with it exactly the prefix the entry records.
-		if !validKeyStep(prev, shared, suffix, restart) {
-			return nil, errors.Wrapf(ErrMalformedPage, "entry %d key", i)
-		}
-		p.index[i] = e
-		prev = append(prev[:shared], suffix...)
-
-		// The value is of a kind its level holds and is well formed.
-		if !validValue(p.level, p.kind(i), p.payload(i)) {
-			return nil, errors.Wrapf(ErrMalformedPage, "entry %d value", i)
-		}
-	}
-
-	// The entries end exactly where the restart array begins.
-	if off != end {
-		return nil, errors.Wrap(ErrMalformedPage, "trailing bytes")
-	}
-	return p, nil
-}
-
-// validKeyStep reports whether an entry may follow the key prev with the
-// given shared length and suffix. A restart entry stores its whole key, and
-// any other entry shares the longest common prefix.
-func validKeyStep(prev []byte, shared int, suffix []byte, restart bool) bool {
-	switch {
-	case len(suffix) == 0 || shared > len(prev):
-		return false
-	case restart:
-		return shared == 0 && (prev == nil || bytes.Compare(prev, suffix) < 0)
-	case shared == len(prev):
-		return true
-	default:
-		return suffix[0] > prev[shared]
-	}
-}
-
-// validValue reports whether a page of the given level may hold a value of
-// the given kind and payload.
-func validValue(level uint8, kind valueKind, payload []byte) bool {
-	// An internal page holds child references alone, and a leaf none.
-	if (level != 0) != (kind == kindChild) {
-		return false
-	}
-
-	// Check the reference each kind carries.
-	switch kind {
-	case kindInline:
-		return len(payload) <= InlineValueLimit
-	case kindBlock:
-		if len(payload) == 0 {
-			return true
-		}
-	case kindSpilled:
-		_, ref, ok := parseSpilled(payload)
-		if !ok {
-			return false
-		}
-		payload = ref
-	case kindBlob, kindChild:
-	default:
-		return false
-	}
-	_, _, ok := parseRef(payload)
-	return ok
+	return &Page{data: data, level: level, index: index}, nil
 }
 
 // MarshalVT returns the page's encoding.
@@ -410,19 +272,7 @@ func (p *Page) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 // returns ErrMalformedPage for bytes that are not exactly one page. The
 // references own their digests, and data is neither kept nor changed.
 func PageRefs(data []byte) (ids []uint32, refs []*block.BlockRef, err error) {
-	// Check the page in place.
-	p, err := decodePage(data)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Copy each reference out under its id.
-	for i := range p.index {
-		if ref := decodeRef(entryRef(p.kind(i), p.payload(i))); ref != nil {
-			ids, refs = append(ids, refID(i)), append(refs, ref)
-		}
-	}
-	return ids, refs, nil
+	return wire.PageRefs(data)
 }
 
 // GetBlockRefCtor returns the constructor of the block the reference id

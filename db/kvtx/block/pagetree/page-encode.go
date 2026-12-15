@@ -38,10 +38,10 @@ func (w *pageWriter) add(key []byte, kind valueKind, payload []byte) {
 
 	// Index the entry and remember its key for the next one.
 	w.index = append(w.index, pageEntry{
-		suffix:   uint32(suffix),            //nolint:gosec // a page is one block, below maxPageBytes
-		shared:   uint32(shared),            //nolint:gosec // shared is within the key length
-		unshared: uint32(len(key) - shared), //nolint:gosec // a key lies within its page
-		tag:      uint32(tag),               //nolint:gosec // a payload lies within its page
+		Suffix:   uint32(suffix),            //nolint:gosec // a page is one block, below maxPageBytes
+		Shared:   uint32(shared),            //nolint:gosec // shared is within the key length
+		Unshared: uint32(len(key) - shared), //nolint:gosec // a key lies within its page
+		Tag:      uint32(tag),               //nolint:gosec // a payload lies within its page
 	})
 	w.prev = append(w.prev[:0], key...)
 }
@@ -54,7 +54,7 @@ func (w *pageWriter) finish() *Page {
 	// and tag before the suffix.
 	for i := 0; i < len(w.index); i += restartInterval {
 		e := &w.index[i]
-		start := e.suffix - uint32(1+uvarintLen(uint64(e.unshared))+uvarintLen(uint64(e.tag))) //nolint:gosec // three varints are at most 30 bytes
+		start := e.Suffix - uint32(1+uvarintLen(uint64(e.Unshared))+uvarintLen(uint64(e.Tag))) //nolint:gosec // three varints are at most 30 bytes
 		w.data = binary.LittleEndian.AppendUint32(w.data, start)
 	}
 

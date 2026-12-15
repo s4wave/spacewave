@@ -4,7 +4,7 @@ import (
 	"strconv"
 
 	"github.com/s4wave/spacewave/db/block"
-	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
+	pagetree_wire "github.com/s4wave/spacewave/db/kvtx/block/pagetree/wire"
 )
 
 // pagePath is the path prefix of a hit in a page tree page. The reference id
@@ -23,7 +23,7 @@ const pagePath = "page."
 // 0, so no bytes are both a page and a message.
 func pageHits(data []byte) ([]Hit, bool) {
 	// Decode the page strictly, as the tree does.
-	ids, refs, err := kvtx_block_pagetree.PageRefs(data)
+	ids, refs, err := pagetree_wire.PageRefs(data)
 	if err != nil {
 		return nil, false
 	}
@@ -55,7 +55,7 @@ func storeRef(ref *block.BlockRef) bool {
 // with their hash types. It reports false for bytes that are not a page.
 func pageShape(data []byte) (string, bool) {
 	// Decode the page strictly, as the tree does.
-	ids, refs, err := kvtx_block_pagetree.PageRefs(data)
+	ids, refs, err := pagetree_wire.PageRefs(data)
 	if err != nil {
 		return "", false
 	}
