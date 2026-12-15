@@ -583,7 +583,10 @@ func TestRootfsFillYieldsToBootAndForeground(t *testing.T) {
 	elapsed := time.Since(start)
 	release()
 	t.Logf("foreground read took %s with %d background requests stalled, %d raised", elapsed, f.transport.stalled.Load(), f.transport.raised.Load())
-	if state := f.jobState(t, key, func(*background.JobState) bool { return true }); state.GetDone() != nil {
+	// The fill may finish only through a raise: the raised request goes on,
+	// and the rest of what the fill reads may already be local from the
+	// foreground read. Without a raise, every request it made is still held.
+	if state := f.jobState(t, key, func(*background.JobState) bool { return true }); state.GetDone() != nil && f.transport.raised.Load() == 0 {
 		t.Fatal("the fill finished while its requests were stalled")
 	}
 
