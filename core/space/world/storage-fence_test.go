@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
 	"github.com/s4wave/spacewave/db/block"
@@ -167,6 +168,88 @@ func TestAdapterStorageFence(t *testing.T) {
 	d1.write(t, so, rootSetOp(t, next, 7, r1), false, false)
 	if r := <-done; r.err == nil || r.live != nil {
 		t.Fatalf("pass with an unanswered writer returned %v, %v; want an error and no roots", r.live, r.err)
+	}
+}
+
+// probedStore is a Space's block store whose upload dedup probes reached
+// seq, and whose stages and pins hold nothing outside its named roots, as a
+// store with a pack catalog reports.
+type probedStore struct {
+	bstore.BlockStore
+	// seq is the catalog sequence the probes reached.
+	seq uint64
+}
+
+// ProbeSequence returns the sequence the probes reached.
+func (s probedStore) ProbeSequence() uint64 {
+	return s.seq
+}
+
+// ListLeasedRoots lists none: the store's stages and pins hold nothing
+// outside its named roots.
+func (probedStore) ListLeasedRoots(context.Context, func(*block.BlockRef) error) error {
+	return nil
+}
+
+// TestAdapterFenceFrontierBudget checks the fence answer when the kept pages
+// reference more blocks than the stored frontier's walk budget, 1<<17 child
+// refs, lets one listing read. The listing cannot name every block the kept
+// pages reach, so the answer carries catalog sequence zero and the reclaim
+// pass retires no pack, while a listing within the budget carries the
+// store's sequence.
+func TestAdapterFenceFrontierBudget(t *testing.T) {
+	// Start a Space World.
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	f := newAdapterFixture(t)
+	_, engRef := f.start(t)
+	defer engRef.Release()
+
+	// Write an object, so the pages hold a tree.
+	busEngine := world.NewBusEngine(ctx, f.tb.Bus, f.engineID)
+	if err := world.ExecTransaction(ctx, busEngine, true, func(ctx context.Context, ws world.WorldState) error {
+		obj, err := ws.CreateObject(ctx, "fenced", nil)
+		world.ReleaseObjectState(obj)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Find the Adapter, and a store whose probes reached sequence 9.
+	var adapter *space_world.Adapter
+	if err := world.AccessEngine(ctx, busEngine, func(_ context.Context, eng world.Engine) error {
+		adapter = eng.(*space_world.Engine).GetAdapter()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store := probedStore{BlockStore: f.space(t).GetBlockStore(), seq: 9}
+
+	// Within the budget the answer carries the store's sequence.
+	if _, seq, err := adapter.FenceAnswer(ctx, store); err != nil || seq != 9 {
+		t.Fatalf("answer within the walk budget carries sequence %d err %v, want 9", seq, err)
+	}
+
+	// Keep a pinned page referencing one ref past the budget.
+	pages := adapter.KeptPages()
+	broad := &block.PutBatchEntry{Data: []byte("fence frontier past the walk budget"), RefsKnown: true}
+	ref, err := block.BuildBlockRef(broad.Data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broad.Ref, broad.Refs = ref, slices.Repeat([]*block.BlockRef{testRef(t, "frontier child")}, 1<<17+1)
+	if _, err := pages.PutBlockBatch(ctx, []*block.PutBatchEntry{broad}); err != nil {
+		t.Fatal(err)
+	}
+	release, err := pages.PinRoot(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	// Past the budget the answer carries sequence zero.
+	if _, seq, err := adapter.FenceAnswer(ctx, store); err != nil || seq != 0 {
+		t.Fatalf("answer past the walk budget carries sequence %d err %v, want 0", seq, err)
 	}
 }
 

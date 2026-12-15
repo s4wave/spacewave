@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
@@ -102,6 +104,17 @@ func SeededWorldHeads(t *testing.T, lookupOp world.LookupOp, change func(context
 		t.Fatal(err)
 	}
 	return replayed, world.Head{Root: eng.GetRootRef().GetRootRef(), Seqno: seqno}
+}
+
+// FenceAnswer returns the roots and catalog sequence the Adapter answers a
+// storage fence with when its Space's block store is store.
+func (a *Adapter) FenceAnswer(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, uint64, error) {
+	return a.fenceAnswer(ctx, store)
+}
+
+// KeptPages returns the PendingStore that keeps the Adapter's World pages.
+func (a *Adapter) KeptPages() *block.PendingStore {
+	return a.pages
 }
 
 // SetAdmittedHook makes fn see each candidate an Adapter keeps until the

@@ -246,6 +246,17 @@ message AdoptCursor {
   bytes list = 9;
   // Child is the last child of List the pass counted, or empty with List.
   bytes child = 10;
+  // Listless holds the block key of each block stored without a child list
+  // whose holders the settle added to Unknown, in key order, at most the
+  // garbage proof's ancestry bound. The settle writes it in the transaction
+  // that adds those holders, so a run that resumes the settle proves the
+  // holders of the blocks noted before it too. A cursor that lacks a noted
+  // block, as one an older build wrote, leaves the proof short of Unknown,
+  // so the adoption refuses.
+  repeated bytes listless = 11;
+  // ListlessOver reports that the settle noted more blocks than Listless
+  // may hold, so the garbage proof refuses.
+  bool listless_over = 12;
 }
 
 // Release is the release of the children of a freed block whose child list is

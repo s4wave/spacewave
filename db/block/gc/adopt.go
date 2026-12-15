@@ -401,11 +401,15 @@ type adoption struct {
 	// slices counts the slices the run handled.
 	slices uint64
 	// listless holds the key of each block stored without a child list
-	// whose holders the settle noted in this run, up to ancestryLimit.
+	// whose holders the settle noted, read from the cursor's Listless by
+	// refuseUnknown, so it covers the slices of every run of the settle.
 	listless map[string]struct{}
 	// listlessOver reports that the settle noted more listless blocks than
-	// listless holds, so the garbage proof refuses.
+	// the cursor holds, so the garbage proof refuses.
 	listlessOver bool
+	// sampled holds the key of each listless block the result's sample
+	// considered, so a slice the store runs again samples none twice.
+	sampled map[string]struct{}
 	// ancestry is the listless blocks' ancestry the garbage proof reads,
 	// or nil until the settle's last slice asks for it.
 	ancestry *ancestry
@@ -413,7 +417,7 @@ type adoption struct {
 	// UpkeepSlices describes, or zero for slices bounded by records alone.
 	budget time.Duration
 	// noted holds the listless blocks the running slice's transaction
-	// noted, which pass merges into listless and the result's sample once
+	// noted, which pass merges into the result's sample once
 	// the store commits that run: a store may run a transaction again, and
 	// a timed run may end at another key than the run before it.
 	noted []adoptRecord
@@ -586,15 +590,22 @@ func (a *adoption) progress(p AdoptPhase) {
 	}
 }
 
-// keepNoted merges the listless blocks the kept run of a slice noted into the
-// run's notes, and each it had not noted into the result's sample.
+// keepNoted adds each listless block the kept run of a slice noted that the
+// run had not sampled to the result's sample. The cursor's Listless, not
+// these notes, is what the garbage proof reads.
 func (a *adoption) keepNoted() {
+	if a.sampled == nil {
+		a.sampled = make(map[string]struct{}, sampleSize)
+	}
 	for _, r := range a.noted {
-		if _, ok := a.listless[string(r.key)]; !ok {
+		if len(a.res.UnknownSample) >= sampleSize {
+			break
+		}
+		if _, ok := a.sampled[string(r.key)]; !ok {
+			a.sampled[string(r.key)] = struct{}{}
 			ref, _, _ := ParseBlockKey(r.key)
 			a.res.UnknownSample = sample(a.res.UnknownSample, ref)
 		}
-		a.noteListless(r.key)
 	}
 	a.noted = a.noted[:0]
 }
@@ -953,8 +964,9 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 		return err
 	}
 
-	// Note the holders of each stored block, and the block for the garbage
-	// proof once the store commits this run, as keepNoted does.
+	// Note the holders of each stored block, and the block in the cursor for
+	// the garbage proof beside them, and for the result's sample once the
+	// store commits this run, as keepNoted does.
 	for i, ok := range found {
 		if !ok {
 			continue
@@ -964,22 +976,29 @@ func (a *adoption) unlisted(ctx context.Context, blocks block.StoreOps, cur *Ado
 			return err
 		}
 		cur.Unknown += n
+		noteListless(cur, lacking[i].key)
 		a.noted = append(a.noted, lacking[i])
 	}
 	return nil
 }
 
-// noteListless notes the block at key for the garbage proof, or that the
-// settle noted more than ancestryLimit.
-func (a *adoption) noteListless(key []byte) {
-	if a.listless == nil {
-		a.listless = make(map[string]struct{})
+// noteListless notes the listless block at key in cur's Listless, kept in
+// key order, or marks cur ListlessOver once Listless holds ancestryLimit.
+//
+// Invariant: the transaction that adds a block's holders to cur's Unknown
+// notes the block here, so a committed cursor's Listless holds every block
+// whose holders Unknown sums, unless ListlessOver is set. Listless never
+// passes ancestryLimit, so the state record stays bounded however many
+// listless blocks a Volume holds; past it the proof refuses.
+func noteListless(cur *AdoptCursor, key []byte) {
+	i, found := slices.BinarySearchFunc(cur.GetListless(), key, bytes.Compare)
+	switch {
+	case found:
+	case len(cur.GetListless()) >= ancestryLimit:
+		cur.ListlessOver = true
+	default:
+		cur.Listless = slices.Insert(cur.Listless, i, bytes.Clone(key))
 	}
-	if _, ok := a.listless[string(key)]; ok || len(a.listless) < ancestryLimit {
-		a.listless[string(key)] = struct{}{}
-		return
-	}
-	a.listlessOver = true
 }
 
 // listSlice is one slice of the child list records the count reads, with

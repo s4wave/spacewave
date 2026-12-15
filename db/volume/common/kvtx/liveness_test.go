@@ -706,6 +706,7 @@ func TestLivenessAdversarial(t *testing.T) {
 	})
 
 	testLivenessAdoption(t)
+	testAdoptionListlessResumed(t)
 	testLivenessAdoptionPuts(t)
 }
 

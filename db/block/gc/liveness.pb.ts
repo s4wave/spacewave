@@ -444,6 +444,21 @@ export interface AdoptCursor {
    * Child is the last child of List the pass counted, or empty with List.
    */
   child?: Uint8Array
+  /**
+   * Listless holds the block key of each block stored without a child list
+   * whose holders the settle added to Unknown, in key order, at most the
+   * garbage proof's ancestry bound. The settle writes it in the transaction
+   * that adds those holders, so a run that resumes the settle proves the
+   * holders of the blocks noted before it too. A cursor that lacks a noted
+   * block, as one an older build wrote, leaves the proof short of Unknown,
+   * so the adoption refuses.
+   */
+  listless?: Uint8Array[]
+  /**
+   * ListlessOver reports that the settle noted more blocks than Listless
+   * may hold, so the garbage proof refuses.
+   */
+  listlessOver?: boolean
 }
 
 export const AdoptCursor: MessageType<AdoptCursor> =
@@ -458,6 +473,8 @@ export const AdoptCursor: MessageType<AdoptCursor> =
     [8, 'run', 9],
     [9, 'list', 12],
     [10, 'child', 12],
+    [11, 'listless', 12, 1],
+    [12, 'listless_over', 8],
   ])
 
 /**

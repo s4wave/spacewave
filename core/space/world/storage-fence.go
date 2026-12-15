@@ -263,24 +263,37 @@ func (a *Adapter) noteFenceOp(ctx context.Context, op *sobject.OrderedOperation)
 		return nil
 	}
 
-	// Answer with the catalog sequence the device's dedup probes reached,
-	// read before the listing, then every block the device holds for the
-	// Space. A listing that could not read every holder, or that holders kept
-	// changing under, answers sequence zero, so the pass retires nothing.
-	store := a.so.GetBlockStore()
-	seq := store.ProbeSequence()
-	roots, complete, err := a.listHeld(ctx, store)
+	// Answer with what the device holds for the Space.
+	roots, seq, err := a.fenceAnswer(ctx, a.so.GetBlockStore())
 	if err != nil {
 		return err
-	}
-	if !complete {
-		seq = 0
 	}
 
 	// Queue it after the operations this device started, bypassing the
 	// write gate as enqueue says.
-	_, err = a.enqueueOp(&WorldOp{Body: &WorldOp_RootSet{RootSet: &RootSetOp{Fence: op.Hash, Roots: dedupRefs(roots), CatalogSequence: seq}}})
+	_, err = a.enqueueOp(&WorldOp{Body: &WorldOp_RootSet{RootSet: &RootSetOp{Fence: op.Hash, Roots: roots, CatalogSequence: seq}}})
 	return err
+}
+
+// fenceAnswer returns the roots and catalog sequence of this device's answer
+// to a fence: the sequence the dedup probes of store reached, read before the
+// listing, then every block the device holds for the Space. A listing that
+// could not read every holder, such as kept pages past the stored frontier's
+// walk budget, or that holders kept changing under, answers sequence zero, so
+// the pass retires nothing.
+func (a *Adapter) fenceAnswer(ctx context.Context, store bstore.BlockStore) ([]*block.BlockRef, uint64, error) {
+	// Read the sequence, then list the holders.
+	seq := store.ProbeSequence()
+	roots, complete, err := a.listHeld(ctx, store)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	// Answer zero for an incomplete listing.
+	if !complete {
+		seq = 0
+	}
+	return dedupRefs(roots), seq, nil
 }
 
 // fenceListTries bounds the listings a fence answer makes while holders

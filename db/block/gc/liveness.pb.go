@@ -593,6 +593,17 @@ type AdoptCursor struct {
 	List []byte `protobuf:"bytes,9,opt,name=list,proto3" json:"list,omitempty"`
 	// Child is the last child of List the pass counted, or empty with List.
 	Child []byte `protobuf:"bytes,10,opt,name=child,proto3" json:"child,omitempty"`
+	// Listless holds the block key of each block stored without a child list
+	// whose holders the settle added to Unknown, in key order, at most the
+	// garbage proof's ancestry bound. The settle writes it in the transaction
+	// that adds those holders, so a run that resumes the settle proves the
+	// holders of the blocks noted before it too. A cursor that lacks a noted
+	// block, as one an older build wrote, leaves the proof short of Unknown,
+	// so the adoption refuses.
+	Listless [][]byte `protobuf:"bytes,11,rep,name=listless,proto3" json:"listless,omitempty"`
+	// ListlessOver reports that the settle noted more blocks than Listless
+	// may hold, so the garbage proof refuses.
+	ListlessOver bool `protobuf:"varint,12,opt,name=listless_over,json=listlessOver,proto3" json:"listlessOver,omitempty"`
 }
 
 func (x *AdoptCursor) Reset() {
@@ -669,6 +680,20 @@ func (x *AdoptCursor) GetChild() []byte {
 		return x.Child
 	}
 	return nil
+}
+
+func (x *AdoptCursor) GetListless() [][]byte {
+	if x != nil {
+		return x.Listless
+	}
+	return nil
+}
+
+func (x *AdoptCursor) GetListlessOver() bool {
+	if x != nil {
+		return x.ListlessOver
+	}
+	return false
 }
 
 // Release is the release of the children of a freed block whose child list is
@@ -840,9 +865,11 @@ func (m *AdoptCursor) CloneVT() *AdoptCursor {
 	r.Queued = m.Queued
 	r.Unknown = m.Unknown
 	r.Run = m.Run
+	r.ListlessOver = m.ListlessOver
 	r.After = protobuf_go_lite.CloneBytes(m.After)
 	r.List = protobuf_go_lite.CloneBytes(m.List)
 	r.Child = protobuf_go_lite.CloneBytes(m.Child)
+	r.Listless = protobuf_go_lite.CloneBytesSlice(m.Listless)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1095,6 +1122,12 @@ func (this *AdoptCursor) EqualVT(that *AdoptCursor) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualBytes(this.Child, that.Child) {
+		return false
+	}
+	if !protobuf_go_lite.EqualBytesSlice(this.Listless, that.Listless) {
+		return false
+	}
+	if this.ListlessOver != that.ListlessOver {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1688,6 +1721,16 @@ func (x *AdoptCursor) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("child")
 		s.WriteBytes(x.Child)
 	}
+	if len(x.Listless) > 0 || s.HasField("listless") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("listless")
+		s.WriteBytesArray(x.Listless)
+	}
+	if x.ListlessOver || s.HasField("listlessOver") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("listlessOver")
+		s.WriteBool(x.ListlessOver)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1735,6 +1778,16 @@ func (x *AdoptCursor) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "child":
 			s.AddField("child")
 			x.Child = s.ReadBytes()
+		case "listless":
+			s.AddField("listless")
+			if s.ReadNil() {
+				x.Listless = nil
+				return
+			}
+			x.Listless = s.ReadBytesArray()
+		case "listless_over", "listlessOver":
+			s.AddField("listless_over")
+			x.ListlessOver = s.ReadBool()
 		}
 	})
 }
@@ -2167,6 +2220,18 @@ func (m *AdoptCursor) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.ListlessOver {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.ListlessOver)
+		i--
+		dAtA[i] = 0x60
+	}
+	if len(m.Listless) > 0 {
+		for iNdEx := len(m.Listless) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Listless[iNdEx])
+			i--
+			dAtA[i] = 0x5a
+		}
+	}
 	if len(m.Child) > 0 {
 		i = protobuf_go_lite.EncodeBytes(dAtA, i, m.Child)
 		i--
@@ -2381,6 +2446,8 @@ func (m *AdoptCursor) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Run)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.List)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.Child)
+	n += protobuf_go_lite.SizeBytesSlice(1, m.Listless)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.ListlessOver)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2619,6 +2686,18 @@ func (x *AdoptCursor) MarshalProtoText() string {
 	if len(x.Child) != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "child")
 		protobuf_go_lite.TextWriteBytes(&sb, x.Child)
+	}
+	if len(x.Listless) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "listless")
+		for i, v := range x.Listless {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteBytes(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ListlessOver != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "listless_over")
+		protobuf_go_lite.TextWriteBool(&sb, x.ListlessOver)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3214,6 +3293,26 @@ func (m *AdoptCursor) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Listless", wireType)
+			}
+			var v []byte
+			v, iNdEx, err = protobuf_go_lite.DecodeBytes(dAtA, iNdEx, true)
+			if err != nil {
+				return err
+			}
+			m.Listless = append(m.Listless, v)
+		case 12:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ListlessOver", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ListlessOver = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

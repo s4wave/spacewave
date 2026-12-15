@@ -196,7 +196,9 @@ func (anc *ancestry) readUps(ctx context.Context, rec *Records, reads int) error
 // not prove unheld, as AdoptStrictness describes, naming the first such
 // holder it finds, and otherwise notes in the result how many holders it
 // ignored. It runs in the settle's last transaction, after every count record
-// settled, and returns errNeedAncestry when it needs the ancestry first. A
+// settled, and returns errNeedAncestry when it needs the ancestry first. The
+// proof reads the listless blocks from cur, which records those every run of
+// the settle noted, so a run that resumed the settle proves them too. A
 // refusal ends the adoption with this run's counts, so it first keeps the
 // run's notes, and the result's sample names the blocks this run noted.
 func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block.StoreOps, cur *AdoptCursor) error {
@@ -220,7 +222,9 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 		return nil
 	}
 
-	// Find the ancestry outside the writer first.
+	// Take the listless blocks every run of the settle noted from the
+	// cursor, then find their ancestry outside the writer first.
+	a.takeListless(cur)
 	if a.ancestry == nil {
 		return errNeedAncestry
 	}
@@ -232,13 +236,37 @@ func (a *adoption) refuseUnknown(ctx context.Context, rec *Records, blocks block
 	}
 	a.res.Ignored = ignored
 	if why == "" && ignored != unknown {
-		why = "the settle noted listless blocks before this run resumed it"
+		why = "the adopt cursor lacks some listless blocks the settle noted"
 	}
 	if why != "" {
 		a.keepNoted()
 		return errors.Wrapf(ErrAdoptUnknown, "%d holders, %d proven unheld: %s, sample %v", unknown, ignored, why, a.res.UnknownSample)
 	}
 	return nil
+}
+
+// takeListless sets the listless blocks the garbage proof reads to those
+// cur's Listless records, and the proof to refuse when cur is ListlessOver or
+// records more than ancestryLimit, as only a damaged cursor does.
+//
+// Invariant: the set may lack a block the settle noted, as a cursor an older
+// build wrote does, but then the proof's ignored holders fall short of
+// Unknown and the adoption refuses. A noted block is never dropped while the
+// cursor claims to hold every one, since noteListless writes it in the
+// transaction that adds its holders.
+func (a *adoption) takeListless(cur *AdoptCursor) {
+	// Refuse a cursor past its bound.
+	keys := cur.GetListless()
+	a.listlessOver = cur.GetListlessOver() || len(keys) > ancestryLimit
+	a.listless = make(map[string]struct{}, min(len(keys), ancestryLimit))
+	if a.listlessOver {
+		return
+	}
+
+	// Read each block the cursor records.
+	for _, key := range keys {
+		a.listless[string(key)] = struct{}{}
+	}
 }
 
 // allUnheldWithNoRoots reports whether the Volume holds zero named roots, zero
