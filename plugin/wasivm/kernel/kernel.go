@@ -444,9 +444,16 @@ func (k *Kernel) exitProcess(p *Process) {
 // initPID is the PID of the kernel's first process, which adopts orphans.
 const initPID = 1
 
-// Close stops reading the console, restores the host terminal and closes the
-// runtime.
+// Close kills every process still running, waits for them until ctx ends,
+// stops reading the console, restores the host terminal and closes the
+// runtime. Boot and RunProcess return on cancellation, a reboot or a halt
+// without waiting for background children, so Close ends them before the
+// runtime and the filesystem they use go away. When ctx ends first, Close
+// still closes the runtime and returns the context's error.
 func (k *Kernel) Close(ctx context.Context) error {
+	// End the processes.
+	killErr := k.procs.killAll(ctx)
+
 	// Stop the input and restore the terminal.
 	k.console.in.close()
 	if k.termOldState != nil && k.termRestore != nil {
@@ -456,7 +463,11 @@ func (k *Kernel) Close(ctx context.Context) error {
 	}
 
 	// Release the runtime.
-	return k.runtime.Close(ctx)
+	closeErr := k.runtime.Close(context.WithoutCancel(ctx))
+	if killErr != nil {
+		return errors.Wrap(killErr, "kill the processes")
+	}
+	return closeErr
 }
 
 // Resize sets the console's window size and sends SIGWINCH to its

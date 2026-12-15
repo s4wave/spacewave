@@ -65,7 +65,14 @@ func Run(ctx context.Context, le *logrus.Entry, b bus.Bus, ws world.WorldState, 
 	if err != nil {
 		return 0, errors.Wrap(err, "create the kernel")
 	}
-	defer k.Close(context.WithoutCancel(ctx))
+	defer func() {
+		// Kill what init left running, within closeTimeout.
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer cancel()
+		if err := k.Close(closeCtx); err != nil {
+			le.WithError(err).Warn("kernel did not close cleanly")
+		}
+	}()
 
 	// Run init and report how it ended.
 	bootErr := k.Boot(ctx)

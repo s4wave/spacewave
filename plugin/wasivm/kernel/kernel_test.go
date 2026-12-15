@@ -308,6 +308,44 @@ func TestBoot(t *testing.T) {
 	}
 }
 
+// TestCloseKillsBackgroundProcesses reboots from a shell that left a
+// sleeping process, a busy loop and a pipeline running. Boot returns without
+// waiting for them, and Close must kill them all before closing the runtime.
+func TestCloseKillsBackgroundProcesses(t *testing.T) {
+	// Boot a shell that starts the processes and reboots.
+	bb := busyboxWasm(t)
+	var stdout bytes.Buffer
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	k, err := New(ctx, testRuntime(t, ctx), &Config{
+		Stdout:   &stdout,
+		Stderr:   &stdout,
+		Stdin:    strings.NewReader(""),
+		InitPath: "/bin/busybox",
+		InitArgs: []string{"sh", "-c", "sleep 1000 & while :; do :; done & sleep 1000 | cat & echo booted; /bin/busybox reboot -f"},
+		Files:    BusyboxApplets(bb),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Boot(ctx); !errors.Is(err, ErrReboot) {
+		t.Fatalf("Boot = %v, want ErrReboot; output: %q", err, stdout.String())
+	}
+
+	// Close must end every process within its deadline.
+	closeCtx, closeCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer closeCancel()
+	if err := k.Close(closeCtx); err != nil {
+		t.Fatalf("Close = %v; output: %q", err, stdout.String())
+	}
+	l := k.procs.bcast.Lock()
+	running := k.procs.running
+	l.Unlock()
+	if running != 0 {
+		t.Fatalf("%d processes still running after Close", running)
+	}
+}
+
 // TestVFS checks lookups through nested directories and symlinks.
 func TestVFS(t *testing.T) {
 	// Build a tree with nested directories and files.

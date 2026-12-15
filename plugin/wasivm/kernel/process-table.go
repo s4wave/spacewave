@@ -2,6 +2,8 @@ package kernel
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
@@ -166,6 +168,35 @@ func (t *processTable) waitIdle(ctx context.Context) error {
 		waitCh := l.WaitCh()
 		l.Unlock()
 
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-waitCh:
+		}
+	}
+}
+
+// killAll sends SIGKILL to every process and waits until no child process
+// goroutine runs. A process forked during the sweep joins the table before
+// its parent's exit wakes the next pass, which kills it. Each pass copies the
+// table once and signals outside its lock, since exitProcess signals parents
+// while holding the kernel lock.
+func (t *processTable) killAll(ctx context.Context) error {
+	for {
+		// Stop when every child process has returned.
+		l := t.bcast.Lock()
+		if t.running == 0 {
+			l.Unlock()
+			return nil
+		}
+		waitCh := l.WaitCh()
+		procs := slices.Collect(maps.Values(t.procs))
+		l.Unlock()
+
+		// Kill them all, then wait for an exit.
+		for _, p := range procs {
+			p.deliverSignal(SIGKILL)
+		}
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)

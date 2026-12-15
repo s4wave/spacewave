@@ -22,6 +22,11 @@ import (
 // pixels.
 const screenWidth, screenHeight = 1024, 768
 
+// closeTimeout bounds how long a run's end waits for the guest processes it
+// killed to exit. A killed process ends at its next guest instruction check
+// or host call, so only a host call that ignores cancellation reaches it.
+const closeTimeout = 10 * time.Second
+
 // startKernel boots the kernel for one run on the root filesystem rootfs,
 // taking ownership of it. An in-memory upper layer holds the run's writes, so
 // each run starts from the unchanged root filesystem. startKernel returns the
@@ -87,9 +92,15 @@ func startKernel(
 		if c.wayland != nil {
 			c.wayland.Close()
 		}
-		cleanupCtx := context.WithoutCancel(ctx)
-		_ = k.Close(cleanupCtx)
-		_ = rt.Close(cleanupCtx)
+
+		// Close kills the processes init left running before the root
+		// filesystem goes away; give them a bounded time to exit.
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		if err := k.Close(cleanupCtx); err != nil {
+			le.WithError(err).Warn("kernel did not close cleanly")
+		}
+		cancelCleanup()
+		_ = rt.Close(context.WithoutCancel(ctx))
 		releaseRootfs()
 
 		// Report how the run ended.
