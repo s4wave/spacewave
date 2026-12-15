@@ -56,6 +56,12 @@ type ChatChannel struct {
 	// not know head_chain appends without updating it, so a head_chain_count
 	// other than message_count marks the head chain stale.
 	HeadChainCount uint64 `protobuf:"varint,12,opt,name=head_chain_count,json=headChainCount,proto3" json:"headChainCount,omitempty"`
+	// Moderators lists the people who may redact any message in the channel, by
+	// accepted entity ID or local-only device ID, sorted and without repeats.
+	// Only a Space owner changes it, through UpdateChatModeratorsOp. A redaction
+	// is checked against the list as replay holds it where the redaction
+	// applies. A Space owner is not a moderator until listed. At most 256.
+	Moderators []string `protobuf:"bytes,13,rep,name=moderators,proto3" json:"moderators,omitempty"`
 }
 
 func (x *ChatChannel) Reset() {
@@ -146,6 +152,13 @@ func (x *ChatChannel) GetHeadChainCount() uint64 {
 		return x.HeadChainCount
 	}
 	return 0
+}
+
+func (x *ChatChannel) GetModerators() []string {
+	if x != nil {
+		return x.Moderators
+	}
+	return nil
 }
 
 // ChatMessage is a chat message world object linked to a channel.
@@ -533,6 +546,47 @@ func (x *AttachChatEnvelopeOp) GetEnvelope() *content.ChatEnvelope {
 	return nil
 }
 
+// UpdateChatModeratorsOp adds and removes channel moderators on accepted
+// World replay. Replay refuses it unless its signer owns the Space. Adding a
+// listed person or removing an unlisted one changes nothing.
+type UpdateChatModeratorsOp struct {
+	unknownFields []byte
+	// ObjectKey selects the channel whose moderators change.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// Add lists the person IDs to make moderators.
+	Add []string `protobuf:"bytes,2,rep,name=add,proto3" json:"add,omitempty"`
+	// Remove lists the person IDs that stop being moderators. A person ID
+	// appears in at most one of add and remove.
+	Remove []string `protobuf:"bytes,3,rep,name=remove,proto3" json:"remove,omitempty"`
+}
+
+func (x *UpdateChatModeratorsOp) Reset() {
+	*x = UpdateChatModeratorsOp{}
+}
+
+func (*UpdateChatModeratorsOp) ProtoMessage() {}
+
+func (x *UpdateChatModeratorsOp) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *UpdateChatModeratorsOp) GetAdd() []string {
+	if x != nil {
+		return x.Add
+	}
+	return nil
+}
+
+func (x *UpdateChatModeratorsOp) GetRemove() []string {
+	if x != nil {
+		return x.Remove
+	}
+	return nil
+}
+
 // UpdateChatReadPositionOp advances a receipt on accepted World replay.
 type UpdateChatReadPositionOp struct {
 	unknownFields []byte
@@ -634,6 +688,7 @@ func (m *ChatChannel) CloneVT() *ChatChannel {
 	r.ReadPositions = protobuf_go_lite.CloneVTMap(m.ReadPositions)
 	r.ThreadIndexedMessageCount = protobuf_go_lite.ClonePtr(m.ThreadIndexedMessageCount)
 	r.HeadChain = protobuf_go_lite.CloneBytes(m.HeadChain)
+	r.Moderators = protobuf_go_lite.CloneSlice(m.Moderators)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -782,6 +837,24 @@ func (m *AttachChatEnvelopeOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *UpdateChatModeratorsOp) CloneVT() *UpdateChatModeratorsOp {
+	if m == nil {
+		return (*UpdateChatModeratorsOp)(nil)
+	}
+	r := new(UpdateChatModeratorsOp)
+	r.ObjectKey = m.ObjectKey
+	r.Add = protobuf_go_lite.CloneSlice(m.Add)
+	r.Remove = protobuf_go_lite.CloneSlice(m.Remove)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdateChatModeratorsOp) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *UpdateChatReadPositionOp) CloneVT() *UpdateChatReadPositionOp {
 	if m == nil {
 		return (*UpdateChatReadPositionOp)(nil)
@@ -842,6 +915,9 @@ func (this *ChatChannel) EqualVT(that *ChatChannel) bool {
 		return false
 	}
 	if this.HeadChainCount != that.HeadChainCount {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Moderators, that.Moderators) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1073,6 +1149,32 @@ func (this *AttachChatEnvelopeOp) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *UpdateChatModeratorsOp) EqualVT(that *UpdateChatModeratorsOp) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Add, that.Add) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Remove, that.Remove) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdateChatModeratorsOp) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdateChatModeratorsOp)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *UpdateChatReadPositionOp) EqualVT(that *UpdateChatReadPositionOp) bool {
 	if this == that {
 		return true
@@ -1235,6 +1337,11 @@ func (x *ChatChannel) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("headChainCount")
 		s.WriteUint64(x.HeadChainCount)
 	}
+	if len(x.Moderators) > 0 || s.HasField("moderators") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("moderators")
+		s.WriteStringArray(x.Moderators)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1306,6 +1413,13 @@ func (x *ChatChannel) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "head_chain_count", "headChainCount":
 			s.AddField("head_chain_count")
 			x.HeadChainCount = s.ReadUint64()
+		case "moderators":
+			s.AddField("moderators")
+			if s.ReadNil() {
+				x.Moderators = nil
+				return
+			}
+			x.Moderators = s.ReadStringArray()
 		}
 	})
 }
@@ -1874,6 +1988,72 @@ func (x *AttachChatEnvelopeOp) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the UpdateChatModeratorsOp message to JSON.
+func (x *UpdateChatModeratorsOp) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if len(x.Add) > 0 || s.HasField("add") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("add")
+		s.WriteStringArray(x.Add)
+	}
+	if len(x.Remove) > 0 || s.HasField("remove") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("remove")
+		s.WriteStringArray(x.Remove)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdateChatModeratorsOp to JSON.
+func (x *UpdateChatModeratorsOp) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdateChatModeratorsOp message from JSON.
+func (x *UpdateChatModeratorsOp) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "add":
+			s.AddField("add")
+			if s.ReadNil() {
+				x.Add = nil
+				return
+			}
+			x.Add = s.ReadStringArray()
+		case "remove":
+			s.AddField("remove")
+			if s.ReadNil() {
+				x.Remove = nil
+				return
+			}
+			x.Remove = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdateChatModeratorsOp from JSON.
+func (x *UpdateChatModeratorsOp) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the UpdateChatReadPositionOp message to JSON.
 func (x *UpdateChatReadPositionOp) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -1985,6 +2165,13 @@ func (m *ChatChannel) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Moderators) > 0 {
+		for iNdEx := len(m.Moderators) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Moderators[iNdEx])
+			i--
+			dAtA[i] = 0x6a
+		}
 	}
 	if m.HeadChainCount != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HeadChainCount))
@@ -2507,6 +2694,57 @@ func (m *AttachChatEnvelopeOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	return len(dAtA) - i, nil
 }
 
+func (m *UpdateChatModeratorsOp) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdateChatModeratorsOp) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdateChatModeratorsOp) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Remove) > 0 {
+		for iNdEx := len(m.Remove) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Remove[iNdEx])
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.Add) > 0 {
+		for iNdEx := len(m.Add) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Add[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *UpdateChatReadPositionOp) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2599,6 +2837,7 @@ func (m *ChatChannel) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CreatorAuthor)
 	n += protobuf_go_lite.SizeBytesNonEmpty(1, m.HeadChain)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.HeadChainCount)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Moderators)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2733,6 +2972,19 @@ func (m *AttachChatEnvelopeOp) SizeVT() (n int) {
 	return n
 }
 
+func (m *UpdateChatModeratorsOp) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Add)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Remove)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *UpdateChatReadPositionOp) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2836,6 +3088,14 @@ func (x *ChatChannel) MarshalProtoText() string {
 	if x.HeadChainCount != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "head_chain_count")
 		protobuf_go_lite.TextWriteUint(&sb, x.HeadChainCount)
+	}
+	if len(x.Moderators) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "moderators")
+		for i, v := range x.Moderators {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -3079,6 +3339,39 @@ func (x *AttachChatEnvelopeOp) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *UpdateChatModeratorsOp) MarshalProtoText() string {
+	if x == nil {
+		return "UpdateChatModeratorsOp {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdateChatModeratorsOp")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if len(x.Add) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "add")
+		for i, v := range x.Add {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Remove) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "remove")
+		for i, v := range x.Remove {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdateChatModeratorsOp) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *UpdateChatReadPositionOp) MarshalProtoText() string {
 	if x == nil {
 		return "UpdateChatReadPositionOp {}"
@@ -3290,6 +3583,16 @@ func (m *ChatChannel) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Moderators", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Moderators = append(m.Moderators, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -3959,6 +4262,79 @@ func (m *AttachChatEnvelopeOp) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdateChatModeratorsOp) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdateChatModeratorsOp: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdateChatModeratorsOp: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Add", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Add = append(m.Add, v)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Remove", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Remove = append(m.Remove, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

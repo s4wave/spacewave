@@ -1,12 +1,17 @@
-import { LuHash } from 'react-icons/lu'
+import { LuHash, LuShield } from 'react-icons/lu'
 import { useCallback, useMemo, useReducer } from 'react'
 
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
+import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
+import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useAccessTypedHandle } from '@s4wave/web/hooks/useAccessTypedHandle.js'
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { useObjectName } from '@s4wave/web/object/object-viewer-context.js'
-import { ViewerBar } from '@s4wave/web/object/ViewerBar.js'
+import {
+  ViewerBar,
+  type ViewerBarAction,
+} from '@s4wave/web/object/ViewerBar.js'
 import { ViewerNotice } from '@s4wave/web/object/ViewerNotice.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { Button } from '@s4wave/web/ui/button.js'
@@ -27,6 +32,7 @@ import {
 import { channelTitle, chatFailure } from './chat-copy.js'
 import { MessageInput } from './MessageInput.js'
 import { MessageList } from './MessageList.js'
+import { ModeratorsPanel } from './ModeratorsPanel.js'
 import { ThreadPanel } from './ThreadPanel.js'
 import { useChannelReadPositions } from './useChannelReadPositions.js'
 import { useChannelSend } from './useChannelSend.js'
@@ -47,8 +53,8 @@ export function ChatChannelViewer({
 }
 
 // ChatChannelContent reads one channel's name, topic, history and read
-// positions, sends from its composers, opens threads, and advances the
-// reader's read position over what the reader saw.
+// positions, sends from its composers, opens threads and the moderators
+// panel, and advances the reader's read position over what the reader saw.
 function ChatChannelContent({
   objectKey,
   worldState,
@@ -134,6 +140,47 @@ function ChatChannelContent({
     [],
   )
 
+  // Offer the moderators panel, where a Space owner changes the list and
+  // anyone else reads it.
+  const sharing = SpaceContainerContext.useContextSafe()?.spaceSharingState
+  const canManageModerators =
+    sharing?.viewerRole === SOParticipantRole.SOParticipantRole_OWNER
+  const moderators = infoResource.value?.moderators
+  const moderatorCandidates = useMemo(
+    () =>
+      listModeratorCandidates(
+        sharing?.participants,
+        people,
+        selfPersonId,
+        moderators,
+      ),
+    [sharing?.participants, people, selfPersonId, moderators],
+  )
+  const chat = handle.value
+  const handleUpdateModerators = useCallback(
+    async (add: string[], remove: string[]) => {
+      if (!chat) throw new Error('The channel is not open.')
+      await chat.updateModerators(add, remove)
+    },
+    [chat],
+  )
+  const handleCloseModerators = useCallback(
+    () => dispatch({ kind: 'close-moderators' }),
+    [],
+  )
+  const barActions = useMemo<ViewerBarAction[]>(
+    () => [
+      {
+        id: 'moderators',
+        label: 'Moderators',
+        icon: <LuShield />,
+        iconOnly: true,
+        onClick: () => dispatch({ kind: 'open-moderators' }),
+      },
+    ],
+    [],
+  )
+
   // A channel that didn't open explains itself before its history does.
   const failed = Boolean(handle.error || messagesResource.error)
   const loading =
@@ -152,6 +199,7 @@ function ChatChannelContent({
         icon={<LuHash />}
         title={channelTitle(infoResource.value?.name)}
         description={infoResource.value?.topic || undefined}
+        actions={barActions}
       />
       {failed ? null : (
         <ChannelInfoNotice
@@ -163,7 +211,7 @@ function ChatChannelContent({
         <div
           className={cn(
             'flex min-h-0 min-w-0 flex-1 flex-col',
-            threadRootKey && 'max-@3xl:invisible',
+            (threadRootKey || view.moderatorsOpen) && 'max-@3xl:invisible',
           )}
         >
           <ChannelHistory
@@ -196,9 +244,40 @@ function ChatChannelContent({
             onAtLatestChange={handleThreadAtLatest}
           />
         ) : null}
+        {view.moderatorsOpen ? (
+          <ModeratorsPanel
+            moderators={moderators}
+            canManage={canManageModerators}
+            candidates={moderatorCandidates}
+            selfPersonId={selfPersonId}
+            onUpdate={handleUpdateModerators}
+            onClose={handleCloseModerators}
+          />
+        ) : null}
       </div>
     </section>
   )
+}
+
+// listModeratorCandidates returns the people an owner may add as
+// moderators: the Space's participants, the people who wrote here and the
+// reader, sorted, without anyone already listed. A participant's person is
+// its entity, or its peer without one, as replay binds it.
+function listModeratorCandidates(
+  participants: readonly { entityId?: string; peerId?: string }[] | undefined,
+  people: readonly string[],
+  selfPersonId: string,
+  moderators: readonly string[] | undefined,
+): string[] {
+  const listed = new Set(moderators ?? [])
+  const found = new Set<string>()
+  for (const participant of participants ?? []) {
+    const person = participant.entityId || participant.peerId
+    if (person) found.add(person)
+  }
+  for (const person of people) found.add(person)
+  if (selfPersonId) found.add(selfPersonId)
+  return [...found].filter((person) => !listed.has(person)).sort()
 }
 
 // ChannelInfoNotice warns that the channel's name and topic didn't load,

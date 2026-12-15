@@ -78,6 +78,14 @@ export interface ChatChannel {
    * other than message_count marks the head chain stale.
    */
   headChainCount?: bigint
+  /**
+   * Moderators lists the people who may redact any message in the channel, by
+   * accepted entity ID or local-only device ID, sorted and without repeats.
+   * Only a Space owner changes it, through UpdateChatModeratorsOp. A redaction
+   * is checked against the list as replay holds it where the redaction
+   * applies. A Space owner is not a moderator until listed. At most 256.
+   */
+  moderators?: string[]
 }
 
 export const ChatChannel: MessageType<ChatChannel> =
@@ -96,6 +104,7 @@ export const ChatChannel: MessageType<ChatChannel> =
       [10, 'creator_author', 9],
       [11, 'head_chain', 12],
       [12, 'head_chain_count', 4],
+      [13, 'moderators', 9, 1],
     ],
   )
 
@@ -377,6 +386,39 @@ export const AttachChatEnvelopeOp: MessageType<AttachChatEnvelopeOp> =
       [1, 'object_key', 9],
       [2, 'message_key', 9],
       [3, 'envelope', 11, 0, ChatEnvelope.codec],
+    ],
+  )
+
+/**
+ * UpdateChatModeratorsOp adds and removes channel moderators on accepted
+ * World replay. Replay refuses it unless its signer owns the Space. Adding a
+ * listed person or removing an unlisted one changes nothing.
+ *
+ * @generated from message spacewave.chat.UpdateChatModeratorsOp
+ */
+export interface UpdateChatModeratorsOp {
+  /**
+   * ObjectKey selects the channel whose moderators change.
+   */
+  objectKey?: string
+  /**
+   * Add lists the person IDs to make moderators.
+   */
+  add?: string[]
+  /**
+   * Remove lists the person IDs that stop being moderators. A person ID
+   * appears in at most one of add and remove.
+   */
+  remove?: string[]
+}
+
+export const UpdateChatModeratorsOp: MessageType<UpdateChatModeratorsOp> =
+  /* @__PURE__ */ createMessageType<UpdateChatModeratorsOp>(
+    'spacewave.chat.UpdateChatModeratorsOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'add', 9, 1],
+      [3, 'remove', 9, 1],
     ],
   )
 

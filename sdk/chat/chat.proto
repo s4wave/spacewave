@@ -48,6 +48,12 @@ message ChatChannel {
   // not know head_chain appends without updating it, so a head_chain_count
   // other than message_count marks the head chain stale.
   uint64 head_chain_count = 12;
+  // Moderators lists the people who may redact any message in the channel, by
+  // accepted entity ID or local-only device ID, sorted and without repeats.
+  // Only a Space owner changes it, through UpdateChatModeratorsOp. A redaction
+  // is checked against the list as replay holds it where the redaction
+  // applies. A Space owner is not a moderator until listed. At most 256.
+  repeated string moderators = 13;
 }
 
 // ChatMessage is a chat message world object linked to a channel.
@@ -167,6 +173,21 @@ message AttachChatEnvelopeOp {
   string message_key = 2;
   // Envelope is the message's wire form.
   .spacewave.chat.ChatEnvelope envelope = 3;
+}
+
+// UpdateChatModeratorsOp adds and removes channel moderators on accepted
+// World replay. Replay refuses it unless its signer owns the Space. Adding a
+// listed person or removing an unlisted one changes nothing.
+message UpdateChatModeratorsOp {
+  option (typeid.id) = "spacewave-chat/moderators/update";
+
+  // ObjectKey selects the channel whose moderators change.
+  string object_key = 1;
+  // Add lists the person IDs to make moderators.
+  repeated string add = 2;
+  // Remove lists the person IDs that stop being moderators. A person ID
+  // appears in at most one of add and remove.
+  repeated string remove = 3;
 }
 
 // UpdateChatReadPositionOp advances a receipt on accepted World replay.

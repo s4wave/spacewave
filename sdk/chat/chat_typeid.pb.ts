@@ -10,6 +10,7 @@ import {
   CreateChatChannelOp,
   SendChatMessageOp,
   AttachChatEnvelopeOp,
+  UpdateChatModeratorsOp,
   UpdateChatReadPositionOp,
 } from './chat.pb.js'
 
@@ -37,6 +38,9 @@ export const SendChatMessageOpTypeID = 'spacewave-chat/message/send'
 // AttachChatEnvelopeOpTypeID is the type ID of AttachChatEnvelopeOp.
 export const AttachChatEnvelopeOpTypeID = 'spacewave-chat/envelope/attach'
 
+// UpdateChatModeratorsOpTypeID is the type ID of UpdateChatModeratorsOp.
+export const UpdateChatModeratorsOpTypeID = 'spacewave-chat/moderators/update'
+
 // UpdateChatReadPositionOpTypeID is the type ID of UpdateChatReadPositionOp.
 export const UpdateChatReadPositionOpTypeID =
   'spacewave-chat/read-position/update'
@@ -51,5 +55,6 @@ export const ChatTypes = [
   { id: CreateChatChannelOpTypeID, message: CreateChatChannelOp },
   { id: SendChatMessageOpTypeID, message: SendChatMessageOp },
   { id: AttachChatEnvelopeOpTypeID, message: AttachChatEnvelopeOp },
+  { id: UpdateChatModeratorsOpTypeID, message: UpdateChatModeratorsOp },
   { id: UpdateChatReadPositionOpTypeID, message: UpdateChatReadPositionOp },
 ] as const

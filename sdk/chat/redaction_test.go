@@ -84,9 +84,10 @@ func TestRedactionStripsOwnBodies(t *testing.T) {
 	}
 }
 
-// TestModeratedRedaction checks that an owner or an enveloped redaction removes
-// another person's body, and that a redaction of a message not held yet takes
-// effect when the message arrives.
+// TestModeratedRedaction checks that a listed moderator or an enveloped
+// redaction removes another person's body, that an owner is not a moderator
+// until listed, and that a redaction of a message not held yet takes effect
+// when the message arrives.
 func TestModeratedRedaction(t *testing.T) {
 	// Create a channel written through authenticated replay.
 	ctx := t.Context()
@@ -138,13 +139,24 @@ func TestModeratedRedaction(t *testing.T) {
 		}
 	}
 
-	// Bob's message resists Carol, a writer, and yields to Dave, an owner.
+	// Bob's message resists Carol, a writer, and Dave, an owner not yet listed.
 	bobKey, err := send("bob", false, text("bob-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := send("carol", false, redaction("carol-1", &ChatRedaction{TargetKey: bobKey})); !errors.Is(err, ErrChatRedactionForbidden) {
 		t.Fatalf("writer redacted another person's message: %v", err)
+	}
+	if _, err := send("dave", true, redaction("dave-0", &ChatRedaction{TargetKey: bobKey})); !errors.Is(err, ErrChatRedactionForbidden) {
+		t.Fatalf("unlisted owner redacted another person's message: %v", err)
+	}
+
+	// Carol cannot list herself; Dave lists himself and then redacts.
+	if err := apply("carol", false, &UpdateChatModeratorsOp{ObjectKey: channelKey, Add: []string{"carol"}}); !errors.Is(err, ErrChatModeratorsForbidden) {
+		t.Fatalf("writer changed the moderator list: %v", err)
+	}
+	if err := apply("dave", true, &UpdateChatModeratorsOp{ObjectKey: channelKey, Add: []string{"dave"}}); err != nil {
+		t.Fatal(err)
 	}
 	daveKey, err := send("dave", true, redaction("dave-1", &ChatRedaction{TargetKey: bobKey}))
 	if err != nil {

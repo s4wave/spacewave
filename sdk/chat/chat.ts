@@ -7,6 +7,7 @@ import type {
   GetChannelInfoResponse,
   ListMessagesResponse,
   SendMessageResponse,
+  UpdateModeratorsResponse,
   UpdateReadPositionResponse,
   WatchChannelInfoResponse,
   WatchMessagesResponse,
@@ -47,6 +48,15 @@ export interface IChatHandle {
   watchChannelInfo(
     abortSignal?: AbortSignal,
   ): AsyncIterable<GetChannelInfoResponse>
+
+  // updateModerators adds and removes channel moderators by person ID in one
+  // change and returns the list afterward. Only a Space owner may call it.
+  // Adding a listed person or removing an unlisted one changes nothing.
+  updateModerators(
+    add: readonly string[],
+    remove: readonly string[],
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateModeratorsResponse>
 
   // listMessages returns paginated messages.
   listMessages(
@@ -142,6 +152,19 @@ export class ChatHandle extends Resource implements IChatHandle {
     for await (const resp of stream as AsyncIterable<WatchChannelInfoResponse>) {
       yield resp.info ?? {}
     }
+  }
+
+  // updateModerators adds and removes channel moderators by person ID in one
+  // change and returns the list afterward. Only a Space owner may call it.
+  public async updateModerators(
+    add: readonly string[],
+    remove: readonly string[],
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateModeratorsResponse> {
+    return await this.service.UpdateModerators(
+      { add: [...add], remove: [...remove] },
+      abortSignal,
+    )
   }
 
   // listMessages returns paginated messages.

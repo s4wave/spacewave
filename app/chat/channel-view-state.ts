@@ -2,11 +2,14 @@ import type { WatchReadPositionsResponse } from '@s4wave/sdk/chat/rpc/rpc.pb.js'
 import { personReadPosition } from '@s4wave/sdk/chat/room-summary.js'
 
 // ChannelViewState is what a channel view shows and what its reader has
-// seen: the open thread, whether each list rests at its newest message, and
+// seen: the open thread or moderators panel, whether each list rests at its newest message, and
 // the read watermarks the reader reached while the view was visible.
 export interface ChannelViewState {
   // threadRootKey is the root of the open thread, null with none open.
   threadRootKey: string | null
+  // moderatorsOpen reports that the moderators panel is open. It shares the
+  // side of the view with the thread, so opening one closes the other.
+  moderatorsOpen: boolean
   // mainAtLatest reports that the main timeline rests at its newest message.
   mainAtLatest: boolean
   // threadAtLatest reports that the open thread rests at its newest reply.
@@ -23,15 +26,18 @@ export interface ChannelViewState {
 export type ChannelViewEvent =
   | { kind: 'open-thread'; rootKey: string }
   | { kind: 'close-thread' }
+  | { kind: 'open-moderators' }
+  | { kind: 'close-moderators' }
   | { kind: 'main-at-latest'; atLatest: boolean }
   | { kind: 'thread-at-latest'; atLatest: boolean }
   | { kind: 'saw-main'; nextIndex: bigint }
   | { kind: 'saw-thread'; rootKey: string; nextIndex: bigint }
 
-// initialChannelViewState is a view with no thread open, resting at the
+// initialChannelViewState is a view with no panel open, resting at the
 // newest message and having seen nothing.
 export const initialChannelViewState: ChannelViewState = {
   threadRootKey: null,
+  moderatorsOpen: false,
   mainAtLatest: true,
   threadAtLatest: true,
   seen: 0n,
@@ -46,11 +52,24 @@ export function reduceChannelView(
 ): ChannelViewState {
   switch (event.kind) {
     case 'open-thread':
-      if (state.threadRootKey === event.rootKey) return state
-      return { ...state, threadRootKey: event.rootKey, threadAtLatest: true }
+      if (state.threadRootKey === event.rootKey && !state.moderatorsOpen) {
+        return state
+      }
+      return {
+        ...state,
+        threadRootKey: event.rootKey,
+        moderatorsOpen: false,
+        threadAtLatest: true,
+      }
     case 'close-thread':
       if (state.threadRootKey === null) return state
       return { ...state, threadRootKey: null }
+    case 'open-moderators':
+      if (state.moderatorsOpen) return state
+      return { ...state, moderatorsOpen: true, threadRootKey: null }
+    case 'close-moderators':
+      if (!state.moderatorsOpen) return state
+      return { ...state, moderatorsOpen: false }
     case 'main-at-latest':
       if (state.mainAtLatest === event.atLatest) return state
       return { ...state, mainAtLatest: event.atLatest }

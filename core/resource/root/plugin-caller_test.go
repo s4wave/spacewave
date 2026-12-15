@@ -467,7 +467,7 @@ var pluginCallerAllowed = map[string][]string{
 		"GetChannelInfo", "WatchChannelInfo", "GetState", "GetMessage",
 		"ListMessages", "ListThreads", "WatchMessages", "SendMessage",
 		"AttachEnvelope", "GetReadPositions", "UpdateReadPosition",
-		"WatchReadPositions",
+		"WatchReadPositions", "UpdateModerators",
 	},
 	s4wave_command_registry.SRPCCommandRegistryResourceServiceServiceID: {
 		"RegisterCommand", "SetActive", "SetEnabled", "WatchCommands", "GetSubItems",

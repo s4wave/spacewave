@@ -38,7 +38,8 @@ const (
 var ErrChatAuthorIdentityRequired = errors.New("chat author identity required")
 
 // ErrChatRedactionForbidden is returned when a redaction targets another
-// person's message without an owner's authority or its protocol's envelope.
+// person's message from someone the channel does not list as a moderator and
+// without its protocol's envelope.
 var ErrChatRedactionForbidden = errors.New("chat redaction targets another person's message")
 
 // errChatStateConflict indicates that current state no longer matches a write condition.
@@ -58,8 +59,6 @@ type ChatResource struct {
 	device peer.ID
 	// personID is the accepted entity or local-only signing device.
 	personID string
-	// owner reports that the signer owns the Space and may redact any message.
-	owner bool
 	// mux exposes channel operations for this attachment.
 	mux srpc.Mux
 }
@@ -185,6 +184,7 @@ func newChannelInfo(channel *ChatChannel) *spacewave_chat_rpc.GetChannelInfoResp
 		CreatorPeerId:       channel.GetCreatorPeerId(),
 		EncryptionAlgorithm: channel.GetEncryptionAlgorithm(),
 		CreatorAuthor:       channel.GetCreatorAuthor(),
+		Moderators:          slices.Clone(channel.GetModerators()),
 	}
 }
 
@@ -637,11 +637,14 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 		}
 	}
 
-	// Resolve the redaction target, which may not have arrived yet.
+	// Resolve the redaction target, which may not have arrived yet. A
+	// redaction carrying its protocol's envelope, or sent by a moderator the
+	// channel lists at this point in its history, may remove any body.
 	var redacted *ChatMessage
 	redactsPending := false
 	if redaction := content.GetRedaction(); redaction != nil {
-		redacted, redactsPending, err = r.resolveRedactionTarget(ctx, wtx, redaction, req.GetEnvelope().SizeVT() != 0)
+		moderated := req.GetEnvelope().SizeVT() != 0 || channel.HasModerator(r.personID)
+		redacted, redactsPending, err = r.resolveRedactionTarget(ctx, wtx, redaction, moderated)
 		if err != nil {
 			return nil, err
 		}
@@ -775,14 +778,13 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 
 // resolveRedactionTarget returns the message a redaction removes, or reports
 // that the target is not held yet. A person redacts their own message bodies.
-// A Space owner, or a redaction carrying its protocol's envelope, may redact
-// any message body, including one identified by its envelope before it arrives.
-// State and redactions are permanent history.
-func (r *ChatResource) resolveRedactionTarget(ctx context.Context, ws world.WorldState, redaction *ChatRedaction, enveloped bool) (*ChatMessage, bool, error) {
+// A moderated redaction may redact any message body, including one identified
+// by its envelope before it arrives. State and redactions are permanent
+// history.
+func (r *ChatResource) resolveRedactionTarget(ctx context.Context, ws world.WorldState, redaction *ChatRedaction, moderated bool) (*ChatMessage, bool, error) {
 	// A target identified by its envelope ID is stored under that
 	// envelope's key.
 	targetKey := redaction.GetTargetKey()
-	moderated := r.owner || enveloped
 	if envelopeID := redaction.GetTargetEnvelopeId(); envelopeID != "" {
 		envelopeKey, err := EnvelopeMessageKey(r.objectKey, envelopeID)
 		if err != nil {

@@ -71,6 +71,14 @@ func (*AttachChatEnvelopeOp) TypeID() string {
 	return AttachChatEnvelopeOpTypeID
 }
 
+// UpdateChatModeratorsOpTypeID is the type ID of UpdateChatModeratorsOp.
+const UpdateChatModeratorsOpTypeID = "spacewave-chat/moderators/update"
+
+// TypeID returns the type ID of UpdateChatModeratorsOp.
+func (*UpdateChatModeratorsOp) TypeID() string {
+	return UpdateChatModeratorsOpTypeID
+}
+
 // UpdateChatReadPositionOpTypeID is the type ID of UpdateChatReadPositionOp.
 const UpdateChatReadPositionOpTypeID = "spacewave-chat/read-position/update"
 
@@ -89,5 +97,6 @@ var ChatTypes = []typeid.Type{
 	{ID: CreateChatChannelOpTypeID, New: func() any { return new(CreateChatChannelOp) }},
 	{ID: SendChatMessageOpTypeID, New: func() any { return new(SendChatMessageOp) }},
 	{ID: AttachChatEnvelopeOpTypeID, New: func() any { return new(AttachChatEnvelopeOp) }},
+	{ID: UpdateChatModeratorsOpTypeID, New: func() any { return new(UpdateChatModeratorsOp) }},
 	{ID: UpdateChatReadPositionOpTypeID, New: func() any { return new(UpdateChatReadPositionOp) }},
 }

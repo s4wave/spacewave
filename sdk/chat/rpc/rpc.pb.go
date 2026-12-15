@@ -205,6 +205,9 @@ type GetChannelInfoResponse struct {
 	// CreatorAuthor is the agent or tool that created the channel for the
 	// creator peer. Empty when the person created it.
 	CreatorAuthor string `protobuf:"bytes,7,opt,name=creator_author,json=creatorAuthor,proto3" json:"creatorAuthor,omitempty"`
+	// Moderators lists the people who may redact any message in the channel, by
+	// person ID, sorted. A Space owner is not a moderator until listed.
+	Moderators []string `protobuf:"bytes,8,rep,name=moderators,proto3" json:"moderators,omitempty"`
 }
 
 func (x *GetChannelInfoResponse) Reset() {
@@ -260,6 +263,13 @@ func (x *GetChannelInfoResponse) GetCreatorAuthor() string {
 		return x.CreatorAuthor
 	}
 	return ""
+}
+
+func (x *GetChannelInfoResponse) GetModerators() []string {
+	if x != nil {
+		return x.Moderators
+	}
+	return nil
 }
 
 // WatchChannelInfoRequest is a request to stream channel info.
@@ -865,6 +875,57 @@ func (x *UpdateReadPositionRequest) GetAuthor() string {
 	return ""
 }
 
+// UpdateModeratorsRequest changes the channel's moderator list.
+type UpdateModeratorsRequest struct {
+	unknownFields []byte
+	// Add lists the person IDs to make moderators.
+	Add []string `protobuf:"bytes,1,rep,name=add,proto3" json:"add,omitempty"`
+	// Remove lists the person IDs that stop being moderators. A person ID
+	// appears in at most one of add and remove.
+	Remove []string `protobuf:"bytes,2,rep,name=remove,proto3" json:"remove,omitempty"`
+}
+
+func (x *UpdateModeratorsRequest) Reset() {
+	*x = UpdateModeratorsRequest{}
+}
+
+func (*UpdateModeratorsRequest) ProtoMessage() {}
+
+func (x *UpdateModeratorsRequest) GetAdd() []string {
+	if x != nil {
+		return x.Add
+	}
+	return nil
+}
+
+func (x *UpdateModeratorsRequest) GetRemove() []string {
+	if x != nil {
+		return x.Remove
+	}
+	return nil
+}
+
+// UpdateModeratorsResponse reports the channel's moderator list after the
+// change.
+type UpdateModeratorsResponse struct {
+	unknownFields []byte
+	// Moderators lists the channel's moderators by person ID, sorted.
+	Moderators []string `protobuf:"bytes,1,rep,name=moderators,proto3" json:"moderators,omitempty"`
+}
+
+func (x *UpdateModeratorsResponse) Reset() {
+	*x = UpdateModeratorsResponse{}
+}
+
+func (*UpdateModeratorsResponse) ProtoMessage() {}
+
+func (x *UpdateModeratorsResponse) GetModerators() []string {
+	if x != nil {
+		return x.Moderators
+	}
+	return nil
+}
+
 // UpdateReadPositionResponse reports the retained position, including unchanged retries.
 type UpdateReadPositionResponse struct {
 	unknownFields []byte
@@ -1022,6 +1083,7 @@ func (m *GetChannelInfoResponse) CloneVT() *GetChannelInfoResponse {
 	r.EncryptionAlgorithm = m.EncryptionAlgorithm
 	r.CreatorAuthor = m.CreatorAuthor
 	r.CreatedAt = protobuf_go_lite.CloneVTValue(m.CreatedAt)
+	r.Moderators = protobuf_go_lite.CloneSlice(m.Moderators)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1371,6 +1433,39 @@ func (m *UpdateReadPositionRequest) CloneMessageVT() protobuf_go_lite.CloneMessa
 	return m.CloneVT()
 }
 
+func (m *UpdateModeratorsRequest) CloneVT() *UpdateModeratorsRequest {
+	if m == nil {
+		return (*UpdateModeratorsRequest)(nil)
+	}
+	r := new(UpdateModeratorsRequest)
+	r.Add = protobuf_go_lite.CloneSlice(m.Add)
+	r.Remove = protobuf_go_lite.CloneSlice(m.Remove)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdateModeratorsRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *UpdateModeratorsResponse) CloneVT() *UpdateModeratorsResponse {
+	if m == nil {
+		return (*UpdateModeratorsResponse)(nil)
+	}
+	r := new(UpdateModeratorsResponse)
+	r.Moderators = protobuf_go_lite.CloneSlice(m.Moderators)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *UpdateModeratorsResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *UpdateReadPositionResponse) CloneVT() *UpdateReadPositionResponse {
 	if m == nil {
 		return (*UpdateReadPositionResponse)(nil)
@@ -1519,6 +1614,9 @@ func (this *GetChannelInfoResponse) EqualVT(that *GetChannelInfoResponse) bool {
 		return false
 	}
 	if this.CreatorAuthor != that.CreatorAuthor {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Moderators, that.Moderators) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1989,6 +2087,49 @@ func (this *UpdateReadPositionRequest) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *UpdateModeratorsRequest) EqualVT(that *UpdateModeratorsRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Add, that.Add) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Remove, that.Remove) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdateModeratorsRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdateModeratorsRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *UpdateModeratorsResponse) EqualVT(that *UpdateModeratorsResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Moderators, that.Moderators) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *UpdateModeratorsResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*UpdateModeratorsResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *UpdateReadPositionResponse) EqualVT(that *UpdateReadPositionResponse) bool {
 	if this == that {
 		return true
@@ -2317,6 +2458,11 @@ func (x *GetChannelInfoResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("creatorAuthor")
 		s.WriteString(x.CreatorAuthor)
 	}
+	if len(x.Moderators) > 0 || s.HasField("moderators") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("moderators")
+		s.WriteStringArray(x.Moderators)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -2359,6 +2505,13 @@ func (x *GetChannelInfoResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "creator_author", "creatorAuthor":
 			s.AddField("creator_author")
 			x.CreatorAuthor = s.ReadString()
+		case "moderators":
+			s.AddField("moderators")
+			if s.ReadNil() {
+				x.Moderators = nil
+				return
+			}
+			x.Moderators = s.ReadStringArray()
 		}
 	})
 }
@@ -3611,6 +3764,110 @@ func (x *UpdateReadPositionRequest) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the UpdateModeratorsRequest message to JSON.
+func (x *UpdateModeratorsRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Add) > 0 || s.HasField("add") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("add")
+		s.WriteStringArray(x.Add)
+	}
+	if len(x.Remove) > 0 || s.HasField("remove") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("remove")
+		s.WriteStringArray(x.Remove)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdateModeratorsRequest to JSON.
+func (x *UpdateModeratorsRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdateModeratorsRequest message from JSON.
+func (x *UpdateModeratorsRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "add":
+			s.AddField("add")
+			if s.ReadNil() {
+				x.Add = nil
+				return
+			}
+			x.Add = s.ReadStringArray()
+		case "remove":
+			s.AddField("remove")
+			if s.ReadNil() {
+				x.Remove = nil
+				return
+			}
+			x.Remove = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdateModeratorsRequest from JSON.
+func (x *UpdateModeratorsRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the UpdateModeratorsResponse message to JSON.
+func (x *UpdateModeratorsResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Moderators) > 0 || s.HasField("moderators") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("moderators")
+		s.WriteStringArray(x.Moderators)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the UpdateModeratorsResponse to JSON.
+func (x *UpdateModeratorsResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the UpdateModeratorsResponse message from JSON.
+func (x *UpdateModeratorsResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "moderators":
+			s.AddField("moderators")
+			if s.ReadNil() {
+				x.Moderators = nil
+				return
+			}
+			x.Moderators = s.ReadStringArray()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the UpdateModeratorsResponse from JSON.
+func (x *UpdateModeratorsResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the UpdateReadPositionResponse message to JSON.
 func (x *UpdateReadPositionResponse) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -3900,6 +4157,13 @@ func (m *GetChannelInfoResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Moderators) > 0 {
+		for iNdEx := len(m.Moderators) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Moderators[iNdEx])
+			i--
+			dAtA[i] = 0x42
+		}
 	}
 	if len(m.CreatorAuthor) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.CreatorAuthor)
@@ -4870,6 +5134,91 @@ func (m *UpdateReadPositionRequest) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	return len(dAtA) - i, nil
 }
 
+func (m *UpdateModeratorsRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdateModeratorsRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdateModeratorsRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Remove) > 0 {
+		for iNdEx := len(m.Remove) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Remove[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Add) > 0 {
+		for iNdEx := len(m.Add) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Add[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *UpdateModeratorsResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *UpdateModeratorsResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *UpdateModeratorsResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Moderators) > 0 {
+		for iNdEx := len(m.Moderators) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Moderators[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *UpdateReadPositionResponse) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4993,6 +5342,7 @@ func (m *GetChannelInfoResponse) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CreatorPeerId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.EncryptionAlgorithm)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CreatorAuthor)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Moderators)
 	n += len(m.unknownFields)
 	return n
 }
@@ -5287,6 +5637,29 @@ func (m *UpdateReadPositionRequest) SizeVT() (n int) {
 	return n
 }
 
+func (m *UpdateModeratorsRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.Add)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Remove)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *UpdateModeratorsResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.Moderators)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *UpdateReadPositionResponse) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -5446,6 +5819,14 @@ func (x *GetChannelInfoResponse) MarshalProtoText() string {
 	if x.CreatorAuthor != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "creator_author")
 		protobuf_go_lite.TextWriteString(&sb, x.CreatorAuthor)
+	}
+	if len(x.Moderators) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "moderators")
+		for i, v := range x.Moderators {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -5958,6 +6339,56 @@ func (x *UpdateReadPositionRequest) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *UpdateModeratorsRequest) MarshalProtoText() string {
+	if x == nil {
+		return "UpdateModeratorsRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdateModeratorsRequest")
+	if len(x.Add) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "add")
+		for i, v := range x.Add {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Remove) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "remove")
+		for i, v := range x.Remove {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdateModeratorsRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *UpdateModeratorsResponse) MarshalProtoText() string {
+	if x == nil {
+		return "UpdateModeratorsResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "UpdateModeratorsResponse")
+	if len(x.Moderators) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "moderators")
+		for i, v := range x.Moderators {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *UpdateModeratorsResponse) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *UpdateReadPositionResponse) MarshalProtoText() string {
 	if x == nil {
 		return "UpdateReadPositionResponse {}"
@@ -6388,6 +6819,16 @@ func (m *GetChannelInfoResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CreatorAuthor = v
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Moderators", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Moderators = append(m.Moderators, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -7754,6 +8195,122 @@ func (m *UpdateReadPositionRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Author = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdateModeratorsRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdateModeratorsRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdateModeratorsRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Add", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Add = append(m.Add, v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Remove", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Remove = append(m.Remove, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *UpdateModeratorsResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: UpdateModeratorsResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: UpdateModeratorsResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Moderators", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Moderators = append(m.Moderators, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

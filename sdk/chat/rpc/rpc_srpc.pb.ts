@@ -19,6 +19,8 @@ import {
   ListThreadsResponse,
   SendMessageRequest,
   SendMessageResponse,
+  UpdateModeratorsRequest,
+  UpdateModeratorsResponse,
   UpdateReadPositionRequest,
   UpdateReadPositionResponse,
   WatchChannelInfoRequest,
@@ -178,6 +180,19 @@ export const ChatResourceServiceDefinition = {
       O: UpdateReadPositionResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * UpdateModerators adds and removes channel moderators in one change. Only a
+     * Space owner may call it. Adding a listed person or removing an unlisted one
+     * changes nothing, so a repeated call returns the same list.
+     *
+     * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateModerators
+     */
+    UpdateModerators: {
+      name: 'UpdateModerators',
+      I: UpdateModeratorsRequest,
+      O: UpdateModeratorsResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -308,6 +323,18 @@ export interface ChatResourceService {
     request: UpdateReadPositionRequest,
     abortSignal?: AbortSignal,
   ): Promise<UpdateReadPositionResponse>
+
+  /**
+   * UpdateModerators adds and removes channel moderators in one change. Only a
+   * Space owner may call it. Adding a listed person or removing an unlisted one
+   * changes nothing, so a repeated call returns the same list.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateModerators
+   */
+  UpdateModerators(
+    request: UpdateModeratorsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateModeratorsResponse>
 }
 
 /**
@@ -449,6 +476,19 @@ export interface ChatResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<UpdateReadPositionResponse>
+
+  /**
+   * UpdateModerators adds and removes channel moderators in one change. Only a
+   * Space owner may call it. Adding a listed person or removing an unlisted one
+   * changes nothing, so a repeated call returns the same list.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateModerators
+   */
+  UpdateModerators(
+    request: UpdateModeratorsRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<UpdateModeratorsResponse>
 }
 
 export const ChatResourceServiceServiceName =
@@ -472,6 +512,7 @@ export class ChatResourceServiceClient implements ChatResourceService {
     this.GetReadPositions = this.GetReadPositions.bind(this)
     this.WatchReadPositions = this.WatchReadPositions.bind(this)
     this.UpdateReadPosition = this.UpdateReadPosition.bind(this)
+    this.UpdateModerators = this.UpdateModerators.bind(this)
   }
   /**
    * GetChannelInfo returns channel metadata and its retained history extent.
@@ -701,5 +742,26 @@ export class ChatResourceServiceClient implements ChatResourceService {
       abortSignal || undefined,
     )
     return UpdateReadPositionResponse.fromBinary(result)
+  }
+
+  /**
+   * UpdateModerators adds and removes channel moderators in one change. Only a
+   * Space owner may call it. Adding a listed person or removing an unlisted one
+   * changes nothing, so a repeated call returns the same list.
+   *
+   * @generated from rpc spacewave.chat.rpc.ChatResourceService.UpdateModerators
+   */
+  async UpdateModerators(
+    request: UpdateModeratorsRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<UpdateModeratorsResponse> {
+    const requestMsg = UpdateModeratorsRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      ChatResourceServiceDefinition.methods.UpdateModerators.name,
+      UpdateModeratorsRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return UpdateModeratorsResponse.fromBinary(result)
   }
 }

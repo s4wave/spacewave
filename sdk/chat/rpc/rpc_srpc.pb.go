@@ -40,6 +40,10 @@ type SRPCChatResourceServiceClient interface {
 	WatchReadPositions(ctx context.Context, in *WatchReadPositionsRequest) (SRPCChatResourceService_WatchReadPositionsClient, error)
 	// UpdateReadPosition advances only the authenticated person's read position.
 	UpdateReadPosition(ctx context.Context, in *UpdateReadPositionRequest) (*UpdateReadPositionResponse, error)
+	// UpdateModerators adds and removes channel moderators in one change. Only a
+	// Space owner may call it. Adding a listed person or removing an unlisted one
+	// changes nothing, so a repeated call returns the same list.
+	UpdateModerators(ctx context.Context, in *UpdateModeratorsRequest) (*UpdateModeratorsResponse, error)
 }
 
 type srpcChatResourceServiceClient struct {
@@ -240,6 +244,15 @@ func (c *srpcChatResourceServiceClient) UpdateReadPosition(ctx context.Context, 
 	return out, nil
 }
 
+func (c *srpcChatResourceServiceClient) UpdateModerators(ctx context.Context, in *UpdateModeratorsRequest) (*UpdateModeratorsResponse, error) {
+	out := new(UpdateModeratorsResponse)
+	err := c.cc.ExecCall(ctx, c.serviceID, "UpdateModerators", in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type SRPCChatResourceServiceServer interface {
 	// GetChannelInfo returns channel metadata and its retained history extent.
 	GetChannelInfo(context.Context, *GetChannelInfoRequest) (*GetChannelInfoResponse, error)
@@ -267,6 +280,10 @@ type SRPCChatResourceServiceServer interface {
 	WatchReadPositions(*WatchReadPositionsRequest, SRPCChatResourceService_WatchReadPositionsStream) error
 	// UpdateReadPosition advances only the authenticated person's read position.
 	UpdateReadPosition(context.Context, *UpdateReadPositionRequest) (*UpdateReadPositionResponse, error)
+	// UpdateModerators adds and removes channel moderators in one change. Only a
+	// Space owner may call it. Adding a listed person or removing an unlisted one
+	// changes nothing, so a repeated call returns the same list.
+	UpdateModerators(context.Context, *UpdateModeratorsRequest) (*UpdateModeratorsResponse, error)
 }
 
 const SRPCChatResourceServiceServiceID = "spacewave.chat.rpc.ChatResourceService"
@@ -307,6 +324,7 @@ func (SRPCChatResourceServiceHandler) GetMethodIDs() []string {
 		"GetReadPositions",
 		"WatchReadPositions",
 		"UpdateReadPosition",
+		"UpdateModerators",
 	}
 }
 
@@ -343,6 +361,8 @@ func (d *SRPCChatResourceServiceHandler) InvokeMethod(
 		return true, d.InvokeMethod_WatchReadPositions(d.impl, strm)
 	case "UpdateReadPosition":
 		return true, d.InvokeMethod_UpdateReadPosition(d.impl, strm)
+	case "UpdateModerators":
+		return true, d.InvokeMethod_UpdateModerators(d.impl, strm)
 	default:
 		return false, nil
 	}
@@ -477,6 +497,18 @@ func (SRPCChatResourceServiceHandler) InvokeMethod_UpdateReadPosition(impl SRPCC
 		return err
 	}
 	out, err := impl.UpdateReadPosition(strm.Context(), req)
+	if err != nil {
+		return err
+	}
+	return strm.MsgSend(out)
+}
+
+func (SRPCChatResourceServiceHandler) InvokeMethod_UpdateModerators(impl SRPCChatResourceServiceServer, strm srpc.Stream) error {
+	req := new(UpdateModeratorsRequest)
+	if err := strm.MsgRecv(req); err != nil {
+		return err
+	}
+	out, err := impl.UpdateModerators(strm.Context(), req)
 	if err != nil {
 		return err
 	}
@@ -621,5 +653,13 @@ type SRPCChatResourceService_UpdateReadPositionStream interface {
 }
 
 type srpcChatResourceService_UpdateReadPositionStream struct {
+	srpc.Stream
+}
+
+type SRPCChatResourceService_UpdateModeratorsStream interface {
+	srpc.Stream
+}
+
+type srpcChatResourceService_UpdateModeratorsStream struct {
 	srpc.Stream
 }

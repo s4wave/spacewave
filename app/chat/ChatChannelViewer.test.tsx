@@ -17,6 +17,7 @@ import {
   parseMentions,
 } from '@s4wave/sdk/chat/room-summary.js'
 import { buildTextEvent } from '@s4wave/sdk/chat/text-event.js'
+import { SOParticipantRole } from '@s4wave/core/sobject/sobject.pb.js'
 
 import { ChatChannelViewer } from './ChatChannelViewer.js'
 
@@ -36,13 +37,22 @@ const mocks = vi.hoisted(() => {
     sendMessage: vi.fn(),
     sendContent: vi.fn(),
     updateReadPosition: vi.fn(),
+    updateModerators: vi.fn(),
   }
   return {
     chat,
+    sharing: null as unknown,
     handle: { value: chat, loading: false, error: null, retry: () => {} },
     streams: {} as Record<StreamName, StreamState>,
   }
 })
+
+vi.mock('@s4wave/web/contexts/space-container-context.js', () => ({
+  SpaceContainerContext: {
+    useContextSafe: () =>
+      mocks.sharing ? { spaceSharingState: mocks.sharing } : null,
+  },
+}))
 
 vi.mock('@s4wave/web/hooks/useAccessTypedHandle.js', () => ({
   useAccessTypedHandle: () => mocks.handle,
@@ -160,6 +170,8 @@ afterEach(() => {
   mocks.chat.sendMessage.mockReset()
   mocks.chat.sendContent.mockReset()
   mocks.chat.updateReadPosition.mockReset()
+  mocks.chat.updateModerators.mockReset()
+  mocks.sharing = null
 })
 
 describe('ChatChannelViewer', () => {
@@ -482,5 +494,76 @@ describe('ChatChannelViewer read positions', () => {
     )
     redraw()
     expect(mocks.chat.updateReadPosition).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('ChatChannelViewer moderators', () => {
+  // openModerators loads a channel listing dave and opens its panel.
+  function openModerators() {
+    setStreams(history)
+    mocks.streams.info = ready({ name: 'general', moderators: ['dave'] })
+    renderChannel()
+    fireEvent.click(screen.getByRole('button', { name: 'Moderators' }))
+    return screen.getByRole('complementary', { name: 'Moderators' })
+  }
+
+  it('shows a reader who is not an owner the list without changes', () => {
+    const panel = openModerators()
+    expect(panel.textContent).toContain('dave')
+    expect(panel.textContent).toContain(
+      'Only a Space owner can change this list.',
+    )
+    expect(screen.queryByRole('button', { name: /^(Add|Remove)/ })).toBeNull()
+    expect(screen.queryByLabelText('Person ID')).toBeNull()
+  })
+
+  it('lets an owner add a participant and remove a moderator', async () => {
+    // An owner sees participants and writers who are not listed.
+    mocks.sharing = {
+      viewerRole: SOParticipantRole.SOParticipantRole_OWNER,
+      participants: [
+        { peerId: 'peer-erin', entityId: 'erin' },
+        { peerId: 'peer-dave', entityId: 'dave' },
+      ],
+    }
+    mocks.chat.updateModerators.mockResolvedValue({ moderators: [] })
+    openModerators()
+    expect(screen.queryByRole('button', { name: 'Add dave' })).toBeNull()
+
+    // Adding erin sends one change for erin.
+    fireEvent.click(screen.getByRole('button', { name: 'Add erin' }))
+    await waitFor(() =>
+      expect(mocks.chat.updateModerators).toHaveBeenCalledWith(['erin'], []),
+    )
+
+    // Removing dave sends one change for dave.
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Remove dave' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Remove dave' }))
+    await waitFor(() =>
+      expect(mocks.chat.updateModerators).toHaveBeenLastCalledWith(
+        [],
+        ['dave'],
+      ),
+    )
+  })
+
+  it('closes the open thread when the moderators panel opens', () => {
+    setStreams(history)
+    renderChannel()
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Open thread, 1 reply/ }),
+    )
+    expect(screen.getByRole('complementary', { name: 'Thread' })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Moderators' }))
+    expect(screen.queryByRole('complementary', { name: 'Thread' })).toBeNull()
+    expect(
+      screen.getByRole('complementary', { name: 'Moderators' }),
+    ).toBeDefined()
   })
 })

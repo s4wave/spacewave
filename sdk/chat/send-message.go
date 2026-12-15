@@ -42,7 +42,7 @@ func (o *SendChatMessageOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, w
 }
 
 // newReplayResource binds a replayed operation to its verified signing device
-// and the person and role the replay authority resolved from the accepted config.
+// and the person the replay authority resolved from the accepted config.
 func newReplayResource(ctx context.Context, objectKey string, sender peer.ID) (*ChatResource, error) {
 	person := world.OperationPersonFromContext(ctx)
 	if sender == "" || person == "" {
@@ -53,7 +53,6 @@ func newReplayResource(ctx context.Context, objectKey string, sender peer.ID) (*
 		localPeerID: sender.String(),
 		device:      sender,
 		personID:    person,
-		owner:       world.OperationOwnerFromContext(ctx),
 	}, nil
 }
 

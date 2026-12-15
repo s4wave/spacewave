@@ -171,6 +171,11 @@ export interface GetChannelInfoResponse {
    * creator peer. Empty when the person created it.
    */
   creatorAuthor?: string
+  /**
+   * Moderators lists the people who may redact any message in the channel, by
+   * person ID, sorted. A Space owner is not a moderator until listed.
+   */
+  moderators?: string[]
 }
 
 export const GetChannelInfoResponse: MessageType<GetChannelInfoResponse> =
@@ -184,6 +189,7 @@ export const GetChannelInfoResponse: MessageType<GetChannelInfoResponse> =
       [5, 'creator_peer_id', 9],
       [6, 'encryption_algorithm', 9],
       [7, 'creator_author', 9],
+      [8, 'moderators', 9, 1],
     ],
   )
 
@@ -692,6 +698,51 @@ export const UpdateReadPositionRequest: MessageType<UpdateReadPositionRequest> =
       [2, 'thread_root_key', 9, 4],
       [3, 'author', 9],
     ],
+  )
+
+/**
+ * UpdateModeratorsRequest changes the channel's moderator list.
+ *
+ * @generated from message spacewave.chat.rpc.UpdateModeratorsRequest
+ */
+export interface UpdateModeratorsRequest {
+  /**
+   * Add lists the person IDs to make moderators.
+   */
+  add?: string[]
+  /**
+   * Remove lists the person IDs that stop being moderators. A person ID
+   * appears in at most one of add and remove.
+   */
+  remove?: string[]
+}
+
+export const UpdateModeratorsRequest: MessageType<UpdateModeratorsRequest> =
+  /* @__PURE__ */ createMessageType<UpdateModeratorsRequest>(
+    'spacewave.chat.rpc.UpdateModeratorsRequest',
+    () => [
+      [1, 'add', 9, 1],
+      [2, 'remove', 9, 1],
+    ],
+  )
+
+/**
+ * UpdateModeratorsResponse reports the channel's moderator list after the
+ * change.
+ *
+ * @generated from message spacewave.chat.rpc.UpdateModeratorsResponse
+ */
+export interface UpdateModeratorsResponse {
+  /**
+   * Moderators lists the channel's moderators by person ID, sorted.
+   */
+  moderators?: string[]
+}
+
+export const UpdateModeratorsResponse: MessageType<UpdateModeratorsResponse> =
+  /* @__PURE__ */ createMessageType<UpdateModeratorsResponse>(
+    'spacewave.chat.rpc.UpdateModeratorsResponse',
+    () => [[1, 'moderators', 9, 1]],
   )
 
 /**

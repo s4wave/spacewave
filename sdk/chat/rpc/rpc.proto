@@ -35,6 +35,10 @@ service ChatResourceService {
   rpc WatchReadPositions(WatchReadPositionsRequest) returns (stream WatchReadPositionsResponse);
   // UpdateReadPosition advances only the authenticated person's read position.
   rpc UpdateReadPosition(UpdateReadPositionRequest) returns (UpdateReadPositionResponse);
+  // UpdateModerators adds and removes channel moderators in one change. Only a
+  // Space owner may call it. Adding a listed person or removing an unlisted one
+  // changes nothing, so a repeated call returns the same list.
+  rpc UpdateModerators(UpdateModeratorsRequest) returns (UpdateModeratorsResponse);
 }
 
 // GetStateRequest selects current state for the mounted channel.
@@ -105,6 +109,9 @@ message GetChannelInfoResponse {
   // CreatorAuthor is the agent or tool that created the channel for the
   // creator peer. Empty when the person created it.
   string creator_author = 7;
+  // Moderators lists the people who may redact any message in the channel, by
+  // person ID, sorted. A Space owner is not a moderator until listed.
+  repeated string moderators = 8;
 }
 
 // WatchChannelInfoRequest is a request to stream channel info.
@@ -295,6 +302,22 @@ message UpdateReadPositionRequest {
   // It selects that author's own position, so an author never moves the
   // person's position. It must be a DNS label or empty.
   string author = 3;
+}
+
+// UpdateModeratorsRequest changes the channel's moderator list.
+message UpdateModeratorsRequest {
+  // Add lists the person IDs to make moderators.
+  repeated string add = 1;
+  // Remove lists the person IDs that stop being moderators. A person ID
+  // appears in at most one of add and remove.
+  repeated string remove = 2;
+}
+
+// UpdateModeratorsResponse reports the channel's moderator list after the
+// change.
+message UpdateModeratorsResponse {
+  // Moderators lists the channel's moderators by person ID, sorted.
+  repeated string moderators = 1;
 }
 
 // UpdateReadPositionResponse reports the retained position, including unchanged retries.

@@ -241,7 +241,8 @@ func (x *ChatEnvelope) GetStateIds() []string {
 }
 
 // ChatRedaction removes the body of a message. Its author may remove it, as may
-// a moderator or a redaction that carries its protocol's envelope. The
+// a moderator the channel lists or a redaction that carries its protocol's
+// envelope. The
 // redaction is public metadata even when message bodies require encryption.
 type ChatRedaction struct {
 	unknownFields []byte

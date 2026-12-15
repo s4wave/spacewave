@@ -45,6 +45,28 @@ describe('reduceChannelView', () => {
     expect(reduceChannelView(closed, { kind: 'close-thread' })).toBe(closed)
   })
 
+  it('keeps the thread and the moderators panel exclusive', () => {
+    const thread = reduceChannelView(initialChannelViewState, {
+      kind: 'open-thread',
+      rootKey: 'root',
+    })
+    const moderators = reduceChannelView(thread, { kind: 'open-moderators' })
+    expect(moderators.moderatorsOpen).toBe(true)
+    expect(moderators.threadRootKey).toBeNull()
+    expect(reduceChannelView(moderators, { kind: 'open-moderators' })).toBe(
+      moderators,
+    )
+    const back = reduceChannelView(moderators, {
+      kind: 'open-thread',
+      rootKey: 'root',
+    })
+    expect(back.moderatorsOpen).toBe(false)
+    expect(back.threadRootKey).toBe('root')
+    const closed = reduceChannelView(moderators, { kind: 'close-moderators' })
+    expect(closed.moderatorsOpen).toBe(false)
+    expect(reduceChannelView(closed, { kind: 'close-moderators' })).toBe(closed)
+  })
+
   it('only grows the watermarks', () => {
     let state = reduceChannelView(initialChannelViewState, {
       kind: 'saw-main',
