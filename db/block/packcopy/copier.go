@@ -31,6 +31,15 @@ import (
 // once, and the rest wait there.
 const DefaultReads = 32
 
+const (
+	// localBatchMax bounds how many nodes one local-source batch pops from the
+	// DFS stack at once so local hits expand their children quickly.
+	localBatchMax = 256
+	// remoteBatchMax bounds how many remote misses accumulate before one
+	// batched read merges their pack extents into range GETs.
+	remoteBatchMax = 4096
+)
+
 // Reasons a block is a hole, as the holes list records them.
 const (
 	// ReasonMissing is a block no source holds.
@@ -257,6 +266,12 @@ func (c *copier) walk(ctx context.Context) error {
 	}
 	if _, err := c.enqueue(ctx, roots); err != nil {
 		return err
+	}
+
+	// Use batched local-first + merged-range remote reads when any source
+	// supports BatchSource.
+	if hasBatchSource(c.opts.Sources) {
+		return c.walkBatched(ctx)
 	}
 
 	// Read blocks depth first, handling one result at a time.

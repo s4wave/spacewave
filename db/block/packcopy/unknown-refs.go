@@ -61,5 +61,30 @@ func (u *UnknownRefs) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (
 	return stored, nil
 }
 
+// GetStoredBlockBatch reads refs in a batch when the wrapped source supports
+// it, withholding the refs of every listed block.
+func (u *UnknownRefs) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	// Forward batch reads while stripping refs from listed blocks.
+	if batcher, ok := u.Source.(BatchSource); ok {
+		return batcher.GetStoredBlockBatch(ctx, refs, func(i int, stored *block.StoredBlock, err error) error {
+			if err == nil && stored != nil {
+				if _, listed := u.listed[string(packfile.BlockKey(refs[i].GetHash()))]; listed {
+					stored = &block.StoredBlock{Data: stored.Data}
+				}
+			}
+			return fn(i, stored, err)
+		})
+	}
+
+	// Fall back to single-block reads when the wrapped source has no batcher.
+	for i, ref := range refs {
+		stored, err := u.GetStoredBlock(ctx, ref)
+		if ferr := fn(i, stored, err); ferr != nil {
+			return ferr
+		}
+	}
+	return nil
+}
+
 // _ is a type assertion.
-var _ Source = (*UnknownRefs)(nil)
+var _ BatchSource = (*UnknownRefs)(nil)

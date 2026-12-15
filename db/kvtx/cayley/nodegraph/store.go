@@ -93,6 +93,72 @@ func (qs *QuadStore) ValueOf(ctx context.Context, v quad.Value) (graph.Ref, erro
 	return nodeID(id), nil
 }
 
+// RefsOf resolves node values to durable graph references in caller order,
+// using one batched KV read.
+func (qs *QuadStore) RefsOf(ctx context.Context, nodes []quad.Value) ([]graph.Ref, error) {
+	// Collect non-nil value texts with their caller positions.
+	out := make([]graph.Ref, len(nodes))
+	texts := make([]string, 0, len(nodes))
+	inds := make([]int, 0, len(nodes))
+	for i, v := range nodes {
+		if v == nil {
+			continue
+		}
+		texts = append(texts, valueText(v))
+		inds = append(inds, i)
+	}
+	if len(texts) == 0 {
+		return out, nil
+	}
+
+	// Resolve all texts in one batch and populate non-zero node refs.
+	ids, err := qs.nodes.lookupIDs(ctx, texts)
+	if err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		if id != 0 {
+			out[inds[i]] = nodeID(id)
+		}
+	}
+	return out, nil
+}
+
+// ValuesOf resolves graph references to node values in caller order, using one
+// batched KV read.
+func (qs *QuadStore) ValuesOf(ctx context.Context, vals []graph.Ref) ([]quad.Value, error) {
+	// Separate prefetched values from stored node IDs.
+	out := make([]quad.Value, len(vals))
+	ids := make([]uint64, 0, len(vals))
+	inds := make([]int, 0, len(vals))
+	for i, ref := range vals {
+		if ref == nil {
+			continue
+		}
+		if v, ok := ref.(refs.PreFetchedValue); ok {
+			out[i] = v.NameOf()
+			continue
+		}
+		if id, ok := asNodeID(ref); ok {
+			ids = append(ids, id)
+			inds = append(inds, i)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	// Decode every node meta in one batch and place it at its caller position.
+	names, err := qs.nodes.namesOfIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, name := range names {
+		out[inds[i]] = name
+	}
+	return out, nil
+}
+
 // NameOf returns the value of a node reference, or nil when it is not found.
 func (qs *QuadStore) NameOf(ctx context.Context, ref graph.Ref) (quad.Value, error) {
 	if v, ok := ref.(refs.PreFetchedValue); ok {
@@ -259,5 +325,8 @@ func newNodeMeta(v quad.Value, pinned bool) *NodeMeta {
 	return &NodeMeta{Value: pquads.MakeValue(v), Pinned: pinned}
 }
 
-// _ is a type assertion
-var _ graph.QuadStore = (*QuadStore)(nil)
+// _ is a type assertion.
+var (
+	_ graph.QuadStore = (*QuadStore)(nil)
+	_ refs.BatchNamer = (*QuadStore)(nil)
+)

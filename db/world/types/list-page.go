@@ -7,6 +7,7 @@ import (
 
 	"github.com/aperturerobotics/cayley/graph"
 	cayley_kv "github.com/aperturerobotics/cayley/graph/kv"
+	"github.com/aperturerobotics/cayley/graph/refs"
 	"github.com/aperturerobotics/cayley/quad"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
@@ -52,29 +53,68 @@ func ListObjectsWithTypeOnGraph(ctx context.Context, h graph.QuadStore, typeID, 
 		}
 	}
 
-	// Read at most one page plus its lookahead.
-	keys := make([]string, 0, limit)
+	// Collect at most one page of subject refs plus its lookahead.
+	subjectRefs := make([]graph.Ref, 0, limit)
 	var more bool
 	err = iterateSubjectsAfter(ctx, h, typeRef, predRef, after, func(ref graph.Ref) (bool, error) {
 		// Detect a following page without decoding its first subject.
-		if len(keys) == int(limit) {
+		if len(subjectRefs) == int(limit) {
 			more = true
 			return false, nil
 		}
+		subjectRefs = append(subjectRefs, ref)
+		return true, nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
 
-		// Decode the subject from its node reference.
+	// Decode the page's subject refs in one batch when the store supports it.
+	keys, err := resolveSubjectKeys(ctx, h, subjectRefs)
+	if err != nil {
+		return nil, false, err
+	}
+	return keys, more, nil
+}
+
+// resolveSubjectKeys resolves subject graph references to object keys, using
+// refs.BatchNamer when supported to avoid one lookup per subject.
+func resolveSubjectKeys(ctx context.Context, h graph.QuadStore, subjectRefs []graph.Ref) ([]string, error) {
+	// Skip store calls for an empty page.
+	if len(subjectRefs) == 0 {
+		return nil, nil
+	}
+
+	// Resolve all refs in one batch when the store implements refs.BatchNamer.
+	keys := make([]string, len(subjectRefs))
+	if batcher, ok := h.(refs.BatchNamer); ok {
+		values, err := batcher.ValuesOf(ctx, subjectRefs)
+		if err != nil {
+			return nil, err
+		}
+		for i, value := range values {
+			key, ok := value.(quad.IRI)
+			if !ok {
+				return nil, errors.New("type subject is not an object key")
+			}
+			keys[i] = string(key)
+		}
+		return keys, nil
+	}
+
+	// Fall back to per-ref NameOf for stores without batch resolution.
+	for i, ref := range subjectRefs {
 		value, err := h.NameOf(ctx, ref)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		key, ok := value.(quad.IRI)
 		if !ok {
-			return false, errors.New("type subject is not an object key")
+			return nil, errors.New("type subject is not an object key")
 		}
-		keys = append(keys, string(key))
-		return true, nil
-	})
-	return keys, more, err
+		keys[i] = string(key)
+	}
+	return keys, nil
 }
 
 // iterateSubjectsAfter calls cb with each distinct subject of the quads with

@@ -87,6 +87,11 @@ type volumeSource struct {
 	store store_kvtx.Store
 }
 
+// IsLocal reports that volumeSource serves from a local snapshot file.
+func (s *volumeSource) IsLocal() bool {
+	return true
+}
+
 // GetStoredBlock returns the block with its child list, its refs unknown
 // when the Volume keeps none for it.
 func (s *volumeSource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
@@ -105,6 +110,55 @@ func (s *volumeSource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) 
 	stored.Refs, stored.RefsSource, err = volume_kvtx.OpenRecords(tx).GetChildList(ctx, ref)
 	return stored, err
 }
+
+// GetStoredBlockBatch reads all refs and their child lists under one shared
+// read snapshot on the Volume file rather than two transactions per block.
+func (s *volumeSource) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	// Skip opening a transaction for an empty batch.
+	if len(refs) == 0 {
+		return nil
+	}
+
+	// Share one block read operation and one child-list snapshot across refs.
+	readOp, release, err := s.blocks.BeginReadOperation(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	tx, err := s.store.NewTransaction(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Discard()
+	records := volume_kvtx.OpenRecords(tx)
+
+	// Read each block and enrich present blocks with their child lists.
+	for i, ref := range refs {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if ref.GetEmpty() {
+			if ferr := fn(i, nil, nil); ferr != nil {
+				return ferr
+			}
+			continue
+		}
+		stored, rerr := readOp.GetStoredBlock(ctx, ref)
+		if rerr == nil && stored != nil {
+			stored.Refs, stored.RefsSource, rerr = records.GetChildList(ctx, ref)
+		}
+		if ferr := fn(i, stored, rerr); ferr != nil {
+			return ferr
+		}
+	}
+	return nil
+}
+
+// _ checks volumeSource implements packcopy.BatchSource and LocalSource.
+var (
+	_ packcopy.BatchSource = (*volumeSource)(nil)
+	_ packcopy.LocalSource = (*volumeSource)(nil)
+)
 
 // openFile opens one store file read-only, telling its kind by its header.
 func (a *volumeArgs) openFile(ctx context.Context, path string) (store_kvtx.Store, func() error, error) {

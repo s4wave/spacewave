@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/pkg/errors"
@@ -22,9 +23,21 @@ import (
 	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
 	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	world_block "github.com/s4wave/spacewave/db/world/block"
-	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/sirupsen/logrus"
 )
+
+// defaultTypeLogInterval is how often NewWithOptions logs type-listing progress.
+const defaultTypeLogInterval = 30 * time.Second
+
+// Options configures NewWithOptions.
+type Options struct {
+	// ProgressInterval bounds how often progress is logged during type listing.
+	// Zero uses defaultTypeLogInterval.
+	ProgressInterval time.Duration
+	// Stats, when set, supplies extra source and cache counters for progress
+	// and completion logs.
+	Stats func() logrus.Fields
+}
 
 // RootTypes maps an object type ID to the constructor of its root block.
 type RootTypes map[string]block.Ctor
@@ -123,11 +136,24 @@ func (t *Typer) Kind(typ any) string {
 	return KindOther
 }
 
+// objectTypeReader is implemented by *world_block.EngineTx for batched object
+// type discovery across the graph tree.
+type objectTypeReader interface {
+	// ReadObjectTypes maps live objects of typeIDs to their type IDs.
+	ReadObjectTypes(ctx context.Context, typeIDs []string, onProgress func(world_block.ObjectTypeProgress)) (map[string]string, []string, error)
+}
+
 // New builds a Typer for the World roots in heads, the head first and then
 // the earlier roots it retains. It reads the type of every object of a type in
 // roots from a snapshot of the head read through store. An object only an
 // earlier root holds has no listed type.
 func New(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*bucket.ObjectRef, roots RootTypes) (*Typer, error) {
+	return NewWithOptions(ctx, le, store, heads, roots, nil)
+}
+
+// NewWithOptions builds a Typer like New while reporting periodic progress and
+// source statistics during the batched type scan.
+func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*bucket.ObjectRef, roots RootTypes, opts *Options) (*Typer, error) {
 	// Type each World root with its head's transform.
 	if len(heads) == 0 {
 		return nil, errors.New("no World head")
@@ -152,7 +178,7 @@ func New(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*b
 	}
 	head := heads[0]
 
-	// Open a snapshot of the head.
+	// Open a snapshot of the head with a decoded block cache.
 	engine, err := world_block.OpenSnapshot(ctx, le, store, head)
 	if err != nil {
 		return nil, errors.Wrap(err, "open world snapshot")
@@ -164,23 +190,67 @@ func New(ctx context.Context, le *logrus.Entry, store block.StoreOps, heads []*b
 	}
 	defer tx.Discard()
 
-	// List the objects of each type from the snapshot. A type whose listing
-	// meets a block no source holds keeps the objects it listed. The rest
-	// stay untyped, and the copy leaves their roots as holes.
-	for _, typeID := range slices.Sorted(maps.Keys(roots)) {
-		err := world_types.IterateObjectsWithType(ctx, tx, typeID, func(key string) (bool, error) {
-			t.objects[key] = typeID
-			return true, nil
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, context.Cause(ctx)
-			}
-			le.WithError(err).WithField("type", typeID).Warn("list objects of type")
-			t.failed = append(t.failed, typeID)
+	// Configure progress logging interval and optional source stats.
+	interval := defaultTypeLogInterval
+	var statsFn func() logrus.Fields
+	if opts != nil {
+		if opts.ProgressInterval > 0 {
+			interval = opts.ProgressInterval
 		}
+		statsFn = opts.Stats
 	}
-	le.WithField("objects", len(t.objects)).WithField("types", len(roots)).WithField("types-failed", len(t.failed)).Info("read the world's object types")
+
+	// Read every requested type using the World's batched graph scanner while
+	// logging periodic progress with optional cache and remote counters.
+	start := time.Now()
+	lastLog := start
+	sortedTypes := slices.Sorted(maps.Keys(roots))
+	reader, ok := tx.(objectTypeReader)
+	if !ok {
+		return nil, errors.Errorf("world snapshot tx %T does not implement ReadObjectTypes", tx)
+	}
+	objects, failed, err := reader.ReadObjectTypes(ctx, sortedTypes, func(p world_block.ObjectTypeProgress) {
+		// Throttle progress logs to interval.
+		now := time.Now()
+		if now.Sub(lastLog) < interval {
+			return
+		}
+		lastLog = now
+
+		// Emit progress counts with optional cache and remote fields.
+		fields := logrus.Fields{
+			"types-done":    p.TypesDone,
+			"types-total":   p.TypesTotal,
+			"types-present": p.TypesPresent,
+			"types-failed":  p.TypesFailed,
+			"objects":       p.Objects,
+			"elapsed":       now.Sub(start).Round(time.Second).String(),
+		}
+		if p.TypeID != "" {
+			fields["type"] = p.TypeID
+		}
+		if statsFn != nil {
+			maps.Copy(fields, statsFn())
+		}
+		le.WithFields(fields).Info("listing world object types")
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Store the resolved object map and log the completion summary.
+	t.objects = objects
+	t.failed = failed
+	fields := logrus.Fields{
+		"objects":      len(t.objects),
+		"types":        len(roots),
+		"types-failed": len(t.failed),
+		"took":         time.Since(start).Round(time.Millisecond).String(),
+	}
+	if statsFn != nil {
+		maps.Copy(fields, statsFn())
+	}
+	le.WithFields(fields).Info("read the world's object types")
 	return t, nil
 }
 

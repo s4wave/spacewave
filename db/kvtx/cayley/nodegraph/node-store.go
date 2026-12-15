@@ -64,6 +64,113 @@ func (qs *nodeStore) readMeta(ctx context.Context, id uint64) (*NodeMeta, error)
 	return meta, nil
 }
 
+// lookupIDs returns the IDs of texts in caller order, with 0 for absent values,
+// using one batched KV read.
+func (qs *nodeStore) lookupIDs(ctx context.Context, texts []string) ([]uint64, error) {
+	// Skip the store when no values were requested.
+	out := make([]uint64, len(texts))
+	if len(texts) == 0 {
+		return out, nil
+	}
+
+	// Deduplicate lookup keys so repeated values read once.
+	keys := make([][]byte, 0, len(texts))
+	seen := make(map[string]int, len(texts))
+	slots := make([]int, len(texts))
+	for i, text := range texts {
+		if idx, ok := seen[text]; ok {
+			slots[i] = idx
+			continue
+		}
+		idx := len(keys)
+		seen[text] = idx
+		slots[i] = idx
+		keys = append(keys, valueKey(text))
+	}
+
+	// Read every unique value key in one batch.
+	vals, found, err := kvtx.GetBatch(ctx, qs.tx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	// Decode each present ID and place it at every caller position.
+	ids := make([]uint64, len(keys))
+	for i, ok := range found {
+		if !ok {
+			continue
+		}
+		id, valid := decodeID(vals[i])
+		if !valid {
+			return nil, errors.Errorf("node graph: invalid id for key %q", string(keys[i]))
+		}
+		ids[i] = id
+	}
+	for i, idx := range slots {
+		out[i] = ids[idx]
+	}
+	return out, nil
+}
+
+// namesOfIDs returns the values of ids in caller order, with nil for absent
+// nodes, using one batched KV read.
+func (qs *nodeStore) namesOfIDs(ctx context.Context, ids []uint64) ([]quad.Value, error) {
+	// Skip the store when no IDs were requested.
+	out := make([]quad.Value, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+
+	// Deduplicate non-zero node IDs so repeated nodes decode once.
+	keys := make([][]byte, 0, len(ids))
+	keyIDs := make([]uint64, 0, len(ids))
+	seen := make(map[uint64]int, len(ids))
+	slots := make([]int, len(ids))
+	for i, id := range ids {
+		if id == 0 {
+			slots[i] = -1
+			continue
+		}
+		if idx, ok := seen[id]; ok {
+			slots[i] = idx
+			continue
+		}
+		idx := len(keys)
+		seen[id] = idx
+		slots[i] = idx
+		keys = append(keys, metaKey(id))
+		keyIDs = append(keyIDs, id)
+	}
+	if len(keys) == 0 {
+		return out, nil
+	}
+
+	// Read every unique node meta key in one batch.
+	vals, found, err := kvtx.GetBatch(ctx, qs.tx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	// Decode each present meta record and place its value at every caller slot.
+	decoded := make([]quad.Value, len(keys))
+	for i, ok := range found {
+		if !ok {
+			continue
+		}
+		meta := &NodeMeta{}
+		if err := meta.UnmarshalVT(vals[i]); err != nil {
+			return nil, errors.Wrapf(err, "node graph: node %d meta", keyIDs[i])
+		}
+		decoded[i] = meta.GetValue().ToNative()
+	}
+	for i, idx := range slots {
+		if idx >= 0 {
+			out[i] = decoded[idx]
+		}
+	}
+	return out, nil
+}
+
 // nameOfID returns the value of a node ID.
 func (qs *nodeStore) nameOfID(ctx context.Context, id uint64) (quad.Value, error) {
 	meta, err := qs.readMeta(ctx, id)

@@ -55,6 +55,20 @@ func (t *Tx) ListObjectsWithType(ctx context.Context, typeID, startAfter string,
 	return keys, more, err
 }
 
+// ReadObjectTypes maps every live object of any type in typeIDs to its type ID
+// under one locked read.
+func (t *Tx) ReadObjectTypes(
+	ctx context.Context,
+	typeIDs []string,
+	onProgress func(ObjectTypeProgress),
+) (objects map[string]string, failed []string, err error) {
+	err = t.locked(ctx, false, func() error {
+		objects, failed, err = t.state.ReadObjectTypes(ctx, typeIDs, onProgress)
+		return err
+	})
+	return objects, failed, err
+}
+
 // ListTypeCounts retains the transaction lock to read the type counts.
 func (t *Tx) ListTypeCounts(ctx context.Context) (counts []*world.TypeCount, err error) {
 	err = t.locked(ctx, false, func() error {

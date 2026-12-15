@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"maps"
 	"os"
 	"os/signal"
 	"strings"
@@ -275,6 +276,7 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 	}
 	var sourceBucket string
 	var sourceStore block_store_s3.ObjectStore
+	var sourcePricing *block_store_s3.Pricing
 	switch {
 	case a.SourceBucket != "":
 		srcKeyID := cmp.Or(os.Getenv(sourceKeyIDEnv), keyID)
@@ -293,6 +295,7 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 		r.sourceLimiter = packcopy.NewRateLimitedObjectStore(r.sourceObjects, a.SourceRate)
 		sourceStore = r.sourceLimiter
 		sourceBucket = a.SourceBucket
+		sourcePricing = block_store_s3.PricingForEndpoint(srcEndpointRaw)
 	case a.SFTPAddr != "":
 		r.sftp, err = block_store_sftp.NewClient(block_store_sftp.Config{
 			Addr:     a.SFTPAddr,
@@ -313,11 +316,15 @@ func (a *Args) open(ctx context.Context) (_ *run, rerr error) {
 
 	// The source reads its blocks from the index alone: a listing of every
 	// pack would cost hours, and each pass takes a fresh copy of the index.
+	// Pass the source endpoint's pricing explicitly because r.meter wraps the
+	// underlying S3 client, so PackStore would otherwise fall back to AWS S3's
+	// tiny batch gap instead of B2's 500 KiB range-merge gap.
 	r.source = block_store_s3.NewPackStore(r.le, r.meter, sourceBucket, a.SourcePrefix, &block_store_s3.PackStoreOptions{
 		KeepPacks:  true,
 		Index:      kvtx_prefixer.NewPrefixer(r.sourceIndex, indexPrefix),
 		SoleWriter: true,
-		// Fetch only the requested block bytes.
+		Pricing:    sourcePricing,
+		// Fetch only the requested block bytes on non-indexed fallbacks.
 		ExactReads: true,
 	})
 
@@ -423,19 +430,25 @@ func (a *Args) runCopy(*cli.Context) error {
 	// Write target packs in default-on graph order (writer.PackGraph).
 	block_store_s3.SetPackGraphOrder(true)
 
-	// Build the sources in cache-first order: measure.db cache, local Volume
-	// snapshots, remote packs (B2/S3 or SFTP), frames, then archive peers.
-	sources, closeSources, err := a.openSources(ctx, r)
+	// Build the sources in cache-first order: measure.db cache (write-through
+	// when writable), local Volume snapshots, remote packs (B2/S3 or SFTP),
+	// frames, then archive peers.
+	opened, err := a.openSources(ctx, r)
 	if err != nil {
 		return err
 	}
-	defer closeSources()
+	defer opened.close()
 
 	// Type the blocks by the World read through the same sources, so a block
 	// a source serves without its refs is decoded rather than left a hole.
 	var typer packcopy.Typer
 	if a.World != nil {
-		wt, err := packcopy_world.New(ctx, r.le, packcopy.NewSourceStore(sources), heads, a.World.RootTypes)
+		wt, err := packcopy_world.NewWithOptions(ctx, r.le, packcopy.NewSourceStore(opened.sources), heads, a.World.RootTypes, &packcopy_world.Options{
+			Stats: opened.stats,
+		})
+		if ferr := opened.flush(); ferr != nil {
+			r.le.WithError(ferr).Warn("flush measure cache after typing")
+		}
 		if err != nil {
 			return errors.Wrap(err, "type the world")
 		}
@@ -488,7 +501,7 @@ func (a *Args) runCopy(*cli.Context) error {
 	result, err := packcopy.Copy(ctx, &packcopy.Options{
 		Roots:       roots,
 		Target:      r.target,
-		Sources:     sources,
+		Sources:     opened.sources,
 		Proofs:      kvtx_prefixer.NewPrefixer(r.scratch, proofsPrefix),
 		Graph:       packcopy.NewGraphStream(r.objects, a.Bucket, a.TargetPrefix+graphDir),
 		Holes:       writeHole,
@@ -501,37 +514,118 @@ func (a *Args) runCopy(*cli.Context) error {
 			if werr := writeUsed(r.scratch, r.meter.Used()); werr != nil {
 				r.le.WithError(werr).Warn("save source byte count")
 			}
-			r.le.WithFields(resultFields(&p)).Info("pack written")
+			fields := resultFields(&p)
+			maps.Copy(fields, opened.stats())
+			r.le.WithFields(fields).Info("pack written")
 		},
 	})
 	if ferr := holeLines.Flush(); ferr != nil && err == nil {
 		err = ferr
 	}
 	if result != nil {
-		r.le.WithFields(resultFields(result)).WithField("used", r.meter.Used()).Info("pass finished")
+		fields := resultFields(result)
+		fields["used"] = r.meter.Used()
+		maps.Copy(fields, opened.stats())
+		r.le.WithFields(fields).Info("pass finished")
 	}
 	return err
 }
 
-// openSources builds the source list in cache-first order and the function
-// that closes it: Step 0's measure.db cache, the local Volume snapshots, the
-// remote packs (B2/S3 or SFTP), the pulled blocks, then the archive peers.
-func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func(), error) {
-	// Open Step 0's measure.db cache first so cached blocks never hit B2.
+// openedSources holds the cache-first source chain, its write-through cache
+// handle, remote wrappers for stats, and cleanup closure.
+type openedSources struct {
+	// sources is the ordered source chain passed to SourceStore and Copy.
+	sources []packcopy.Source
+	// measureCache is the local SQLite cache, nil when --measure-cache is unset.
+	measureCache *measurecache.Source
+	// remotes are the wrapped remote sources whose read counts are reported.
+	remotes []*packcopy.WriteThroughSource
+	// limiter is the S3/B2 request rate limiter, nil for SFTP.
+	limiter *packcopy.RateLimitedObjectStore
+	// closeFn closes every opened source in reverse order.
+	closeFn func()
+}
+
+// flush commits any buffered write-through blocks to the measure cache.
+func (o *openedSources) flush() error {
+	if o == nil || o.measureCache == nil {
+		return nil
+	}
+	return o.measureCache.Flush()
+}
+
+// close flushes and closes every opened source.
+func (o *openedSources) close() {
+	if o != nil && o.closeFn != nil {
+		o.closeFn()
+	}
+}
+
+// stats returns cache hit/miss/write and remote read/request fields for logs.
+func (o *openedSources) stats() logrus.Fields {
+	// Return empty fields when no sources are open.
+	fields := logrus.Fields{}
+	if o == nil {
+		return fields
+	}
+
+	// Report measure cache hit, miss and write-through counts.
+	if o.measureCache != nil {
+		fields["cache-hits"] = o.measureCache.Hits()
+		fields["cache-misses"] = o.measureCache.Misses()
+		if o.measureCache.Writable() {
+			fields["cache-written"] = o.measureCache.Written()
+		}
+	}
+
+	// Sum remote block reads, bytes and S3/B2 request counts.
+	var remoteReads, remoteBytes uint64
+	for _, rem := range o.remotes {
+		remoteReads += rem.Reads()
+		remoteBytes += rem.Bytes()
+	}
+	fields["remote-reads"] = remoteReads
+	fields["remote-bytes"] = remoteBytes
+	if o.limiter != nil {
+		fields["remote-reqs"] = o.limiter.Requests()
+	}
+	return fields
+}
+
+// openSources builds the source list in cache-first order and wraps remote
+// sources (B2/S3 or SFTP, frames, and archive peers) to tee verified blocks
+// into the writable measure cache when present.
+func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) {
+	// Open the measure.db cache first so cached blocks never hit B2. Open
+	// writable when file permissions allow it; never write to a read-only file.
 	var sources []packcopy.Source
 	var measureCache *measurecache.Source
+	var cachePutter packcopy.BlockPutter
 	if a.MeasureCache != "" {
 		var err error
-		measureCache, err = measurecache.Open(ctx, a.MeasureCache)
+		measureCache, err = measurecache.OpenWritable(ctx, a.MeasureCache)
 		if err != nil {
-			return nil, nil, err
+			if _, statErr := os.Stat(a.MeasureCache); statErr == nil {
+				measureCache, err = measurecache.Open(ctx, a.MeasureCache)
+			}
 		}
-		r.le.WithField("edges-by-parent", measureCache.EdgesByParent()).Info("opened the measure cache")
+		if err != nil {
+			return nil, err
+		}
+		if measureCache.Writable() {
+			cachePutter = measureCache
+		}
+		r.le.WithFields(logrus.Fields{
+			"edges-by-parent": measureCache.EdgesByParent(),
+			"writable":        measureCache.Writable(),
+		}).Info("opened the measure cache")
 		sources = append(sources, measureCache)
 	}
 	closeCache := func() {
 		if measureCache != nil {
-			_ = measureCache.Close()
+			if err := measureCache.Close(); err != nil {
+				r.le.WithError(err).Warn("close measure cache")
+			}
 		}
 	}
 
@@ -539,9 +633,17 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 	volSources, closeVolumes, err := a.Volume.open(ctx)
 	if err != nil {
 		closeCache()
-		return nil, nil, err
+		return nil, err
 	}
 	sources = append(sources, volSources...)
+
+	// Wrap remote sources to tee verified blocks into the measure cache.
+	var remotes []*packcopy.WriteThroughSource
+	wrapRemote := func(src packcopy.Source) packcopy.Source {
+		wt := packcopy.NewWriteThroughSource(src, cachePutter)
+		remotes = append(remotes, wt)
+		return wt
+	}
 
 	// Mark the listed blocks in the remote packs (B2/S3 or SFTP).
 	var packs packcopy.Source = r.source
@@ -550,25 +652,25 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 		if err != nil {
 			closeVolumes()
 			closeCache()
-			return nil, nil, err
+			return nil, err
 		}
 		defer list.Close()
 		if packs, err = packcopy.NewUnknownRefs(r.source, list); err != nil {
 			closeVolumes()
 			closeCache()
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	sources = append(sources, packs)
+	sources = append(sources, wrapRemote(packs))
 
 	// Add the pulled blocks.
 	frames, err := packcopy.OpenFrameStore(a.Frames.Value())
 	if err != nil {
 		closeVolumes()
 		closeCache()
-		return nil, nil, err
+		return nil, err
 	}
-	sources = append(sources, frames)
+	sources = append(sources, wrapRemote(frames))
 
 	// Add the archive peers, which answer last.
 	archives, closeArchives, err := a.Archive.open(ctx, r.le)
@@ -576,14 +678,22 @@ func (a *Args) openSources(ctx context.Context, r *run) ([]packcopy.Source, func
 		frames.Close()
 		closeVolumes()
 		closeCache()
-		return nil, nil, err
+		return nil, err
 	}
-	sources = append(sources, archives...)
-	return sources, func() {
-		closeArchives()
-		frames.Close()
-		closeVolumes()
-		closeCache()
+	for _, arch := range archives {
+		sources = append(sources, wrapRemote(arch))
+	}
+	return &openedSources{
+		sources:      sources,
+		measureCache: measureCache,
+		remotes:      remotes,
+		limiter:      r.sourceLimiter,
+		closeFn: func() {
+			closeArchives()
+			frames.Close()
+			closeVolumes()
+			closeCache()
+		},
 	}, nil
 }
 
@@ -668,3 +778,11 @@ func writeUsed(store kvtx.Store, used uint64) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// _ checks measurecache.Source satisfies packcopy's batch, local and putter
+// contracts without introducing an import cycle with packcopy tests.
+var (
+	_ packcopy.BatchSource = (*measurecache.Source)(nil)
+	_ packcopy.LocalSource = (*measurecache.Source)(nil)
+	_ packcopy.BlockPutter = (*measurecache.Source)(nil)
+)

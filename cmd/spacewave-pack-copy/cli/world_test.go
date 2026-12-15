@@ -6,11 +6,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,5 +307,169 @@ func TestCommandTypesWorld(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read object %s from the copy: %v", objKey, err)
 		}
+	}
+}
+
+// TestCommandWriteThroughCacheAndBatchReads checks that copying a World served
+// solely from a remote S3 pack store merges nearby extents into fewer HTTP GETs
+// than blocks copied, persists every fetched block into the writable measure
+// cache, and serves a restarted run with zero remote GETs.
+func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	dir := t.TempDir()
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+
+	// Build an encrypted World with multiple objects so packs hold many blocks.
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	transform, err := block_transform.NewConfig([]config.Config{&transform_blockenc.Config{
+		BlockEnc: blockenc.BlockEnc_BlockEnc_XCHACHA20_POLY1305,
+		Key:      key,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursor, _, err := bucket_lookup.BuildEmptyCursor(ctx, tb.Bus, le, tb.StepFactorySet, tb.BucketId, tb.Volume.GetID(), transform, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+	engine, err := world_block.NewEngine(ctx, le, cursor, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := world.NewEngineWorldState(engine, true)
+	written := make(map[string][]byte)
+	for i := range 12 {
+		objKey := "obj-" + strconv.Itoa(i)
+		data := make([]byte, 64<<10)
+		if _, err := rand.Read(data); err != nil {
+			t.Fatal(err)
+		}
+		obj, _, err := world.CreateWorldObject(ctx, ws, objKey, func(bcs *block.Cursor) error {
+			_, err := blob.BuildBlobWithBytes(ctx, data, bcs)
+			return err
+		})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := world_types.SetObjectType(ctx, ws, objKey, "test/blob"); err != nil {
+			t.Fatal(err)
+		}
+		written[objKey] = data
+	}
+	head := engine.GetRootRef()
+	head.TransformConf = transform
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rootTypes := packcopy_world.RootTypes{"test/blob": blob.NewBlobBlock}
+
+	// Copy the World into a remote S3 pack store and build its source index.
+	s3Bucket, objects := s3test.New(t)
+	var sourceGets atomic.Int64
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/source/packs/") {
+			sourceGets.Add(1)
+		}
+		s3Bucket.ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxy.Close)
+
+	sourceIndexPath := filepath.Join(dir, "source-index.db")
+	sourceIndexStore, err := store_kvtx_sqlite.OpenWithPragmas(ctx, sourceIndexPath, defaultIndexTable, store_kvtx_sqlite.Pragmas{WithoutRowID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcPackStore := block_store_s3.NewPackStore(le, objects, s3test.BucketName, "source/", &block_store_s3.PackStoreOptions{
+		KeepPacks:  true,
+		Index:      kvtx_prefixer.NewPrefixer(sourceIndexStore, block_store_s3.PackIndexPrefix("hyperline-world")),
+		SoleWriter: true,
+	})
+	seedTyper, err := packcopy_world.New(ctx, le, tb.Volume, []*bucket.ObjectRef{head}, rootTypes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedRes, err := packcopy.Copy(ctx, &packcopy.Options{
+		Roots:   []*block.BlockRef{head.GetRootRef()},
+		Target:  srcPackStore,
+		Sources: []packcopy.Source{tb.Volume},
+		Proofs:  store_kvtx_inmem.NewStore(),
+		Holes: func(ref *block.BlockRef, reason string) error {
+			return errors.Errorf("seed hole %s %s", ref.MarshalString(), reason)
+		},
+		Typer: seedTyper,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcPackStore.Close()
+	if err := sourceIndexStore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	totalBlocks := seedRes.Written
+
+	// Run 1: copy from the remote S3 source with an empty writable measure cache.
+	cachePath := filepath.Join(dir, "measure.db")
+	t.Setenv(keyIDEnv, "key")
+	t.Setenv(keyEnv, "secret")
+	heads := func(context.Context) ([]*bucket.ObjectRef, error) { return []*bucket.ObjectRef{head}, nil }
+	holes := filepath.Join(dir, "holes.txt")
+	newRunArgs := func(name string) *Args {
+		return &Args{
+			Scratch:      filepath.Join(dir, name+".scratch"),
+			StoreID:      "hyperline-world",
+			SourceIndex:  sourceIndexPath,
+			TargetIndex:  filepath.Join(dir, name+"-target-index.db"),
+			Width:        2,
+			SourceBucket: s3test.BucketName,
+			SourcePrefix: "source/",
+			SourceRate:   1000,
+			MeasureCache: cachePath,
+			Bucket:       s3test.BucketName,
+			Endpoint:     proxy.URL,
+			TargetPrefix: name + "/",
+			Holes:        holes,
+			Store:        "hyperline-world",
+			Reads:        8,
+			Uploads:      2,
+			World:        &World{Heads: heads, RootTypes: rootTypes},
+		}
+	}
+	if err := newRunArgs("run1").runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("run1 holes: %q, %v", list, err)
+	}
+	run1Gets := sourceGets.Load()
+	if run1Gets == 0 {
+		t.Fatal("run1 made 0 source GETs, expected remote fetches from empty cache")
+	}
+	if uint64(run1Gets) >= totalBlocks {
+		t.Fatalf("run1 made %d source GETs for %d blocks; expected batched range merging", run1Gets, totalBlocks)
+	}
+	t.Logf("run1: %d blocks fetched in %d merged HTTP range GETs", totalBlocks, run1Gets)
+
+	// Run 2: restart against a fresh target prefix with the same measure.db;
+	// every block must be served from the cache with zero remote GETs.
+	sourceGets.Store(0)
+	if err := newRunArgs("run2").runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("run2 holes: %q, %v", list, err)
+	}
+	if run2Gets := sourceGets.Load(); run2Gets != 0 {
+		t.Fatalf("run2 made %d remote source GETs after cache warm-up, want 0", run2Gets)
 	}
 }

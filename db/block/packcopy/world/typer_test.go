@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aperturerobotics/controllerbus/config"
@@ -196,5 +197,173 @@ func TestTyperRecoversWorldRefs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read object %s from the copy: %v", objKey, err)
 		}
+	}
+}
+
+// countingBatchSource wraps a block store to count single-block reads,
+// batch calls, and total distinct/repeat block fetches.
+type countingBatchSource struct {
+	// store backs the block reads.
+	store block.StoreOps
+	// singleCalls counts single-block GetStoredBlock calls.
+	singleCalls atomic.Int64
+	// batchCalls counts GetStoredBlockBatch calls.
+	batchCalls atomic.Int64
+	// mtx guards fetches.
+	mtx sync.Mutex
+	// fetches counts how many times each ref was read from store.
+	fetches map[string]int
+}
+
+// GetStoredBlock reads one block and counts the call.
+func (c *countingBatchSource) GetStoredBlock(ctx context.Context, ref *block.BlockRef) (*block.StoredBlock, error) {
+	c.singleCalls.Add(1)
+	c.noteFetch(ref)
+	return c.store.GetStoredBlock(ctx, ref)
+}
+
+// GetStoredBlockBatch reads a batch of blocks and counts the batch call.
+func (c *countingBatchSource) GetStoredBlockBatch(ctx context.Context, refs []*block.BlockRef, fn block.StoredBlockFunc) error {
+	c.batchCalls.Add(1)
+	for _, ref := range refs {
+		c.noteFetch(ref)
+	}
+	return block.GetStoredBlockBatch(ctx, c.store, refs, fn)
+}
+
+// noteFetch records one fetch of ref.
+func (c *countingBatchSource) noteFetch(ref *block.BlockRef) {
+	c.mtx.Lock()
+	c.fetches[ref.MarshalString()]++
+	c.mtx.Unlock()
+}
+
+// repeatFetches returns the number of redundant reads beyond the first per ref.
+func (c *countingBatchSource) repeatFetches() int {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	repeats := 0
+	for _, n := range c.fetches {
+		if n > 1 {
+			repeats += n - 1
+		}
+	}
+	return repeats
+}
+
+// TestTyperBatchesGraphReads checks that New resolves object types via batched
+// KV lookups on both Cayley KV and NodeGraph Worlds, filters deleted type
+// edges, skips absent root types without per-type scans, and never refetches
+// any block through SourceStore.
+func TestTyperBatchesGraphReads(t *testing.T) {
+	formats := []struct {
+		name   string
+		format world_block.WorldFormat
+	}{
+		{name: "cayley_kv", format: world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV},
+		{name: "node_graph", format: world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH},
+	}
+
+	// Build and type a multi-type World in each supported graph format.
+	for _, tc := range formats {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			le := logrus.NewEntry(logrus.New())
+			tb, err := testbed.NewTestbed(ctx, le)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tb.Release()
+
+			// Create a World in tc.format with 40 objects across 3 types plus a deleted type edge.
+			cursor, _, err := bucket_lookup.BuildEmptyCursor(ctx, tb.Bus, le, tb.StepFactorySet, tb.BucketId, tb.Volume.GetID(), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cursor.Release()
+			if tc.format == world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH {
+				btx, bcs := cursor.BuildTransaction(nil)
+				bcs.SetBlock(world_block.NewWorld(tc.format, false), true)
+				rootRef, _, err := btx.Write(ctx, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cursor.SetRootRef(rootRef)
+			}
+			engine, err := world_block.NewEngine(ctx, le, cursor, nil, nil, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := world.NewEngineWorldState(engine, true)
+			want := make(map[string]string)
+			presentTypes := []string{"test/alpha", "test/beta", "test/gamma"}
+			for i := range 40 {
+				objKey := "item-" + strconv.Itoa(i)
+				obj, _, err := world.CreateWorldObject(ctx, ws, objKey, func(bcs *block.Cursor) error {
+					_, err := blob.BuildBlobWithBytes(ctx, []byte("payload-"+strconv.Itoa(i)), bcs)
+					return err
+				})
+				world.ReleaseObjectState(obj)
+				if err != nil {
+					t.Fatal(err)
+				}
+				typeID := presentTypes[i%len(presentTypes)]
+				if err := world_types.SetObjectType(ctx, ws, objKey, typeID); err != nil {
+					t.Fatal(err)
+				}
+				want[objKey] = typeID
+			}
+
+			// Retype item-0 so the old type quad becomes deleted in Cayley KV.
+			if err := world_types.SetObjectType(ctx, ws, "item-0", "test/gamma"); err != nil {
+				t.Fatal(err)
+			}
+			want["item-0"] = "test/gamma"
+
+			// Delete item-1 so a deleted object is not listed.
+			if _, err := ws.DeleteObject(ctx, "item-1"); err != nil {
+				t.Fatal(err)
+			}
+			delete(want, "item-1")
+			head := engine.GetRootRef()
+			if err := engine.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			// Ask for 3 present types plus 50 absent types, like Hyperline's 360 root types.
+			roots := RootTypes{
+				"test/alpha": blob.NewBlobBlock,
+				"test/beta":  blob.NewBlobBlock,
+				"test/gamma": blob.NewBlobBlock,
+			}
+			for i := range 50 {
+				roots["test/unused-"+strconv.Itoa(i)] = blob.NewBlobBlock
+			}
+
+			// Type the World through SourceStore and verify batching + zero repeats.
+			src := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
+			typer, err := New(ctx, le, packcopy.NewSourceStore([]packcopy.Source{src}), []*bucket.ObjectRef{head}, roots)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failed := typer.FailedTypes(); len(failed) != 0 {
+				t.Fatalf("FailedTypes = %v, want none", failed)
+			}
+			if len(typer.objects) != len(want) {
+				t.Fatalf("listed %d objects, want %d", len(typer.objects), len(want))
+			}
+			for k, wantType := range want {
+				if got := typer.objects[k]; got != wantType {
+					t.Fatalf("object %s typed as %q, want %q", k, got, wantType)
+				}
+			}
+			if src.batchCalls.Load() == 0 {
+				t.Fatal("expected batched block reads during type listing, got 0 batch calls")
+			}
+			if repeats := src.repeatFetches(); repeats != 0 {
+				t.Fatalf("repeat block fetches = %d, want 0", repeats)
+			}
+			t.Logf("%s: distinct=%d single=%d batch=%d repeats=%d", tc.name, len(src.fetches), src.singleCalls.Load(), src.batchCalls.Load(), src.repeatFetches())
+		})
 	}
 }

@@ -220,6 +220,20 @@ func (e *EngineTx) ListObjectsWithType(ctx context.Context, typeID, startAfter s
 	return keys, more, err
 }
 
+// ReadObjectTypes maps every live object of any type in typeIDs to its type ID
+// through the transaction.
+func (e *EngineTx) ReadObjectTypes(
+	ctx context.Context,
+	typeIDs []string,
+	onProgress func(ObjectTypeProgress),
+) (objects map[string]string, failed []string, err error) {
+	err = e.performOp(ctx, func(tx *Tx) error {
+		objects, failed, err = tx.ReadObjectTypes(ctx, typeIDs, onProgress)
+		return err
+	})
+	return objects, failed, err
+}
+
 // ListTypeCounts reads the type counts through the transaction.
 func (e *EngineTx) ListTypeCounts(ctx context.Context) (counts []*world.TypeCount, err error) {
 	err = e.performOp(ctx, func(tx *Tx) error {

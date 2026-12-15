@@ -325,10 +325,12 @@ func (s *PackStore) readRun(ctx context.Context, run batchRun) ([]*block.StoredB
 		return nil, err
 	}
 
-	// Count the read, and hold a reach read's span for the walk's next reads.
+	// Count the read, and hold a reach read's span or a merged-gap span so
+	// subsequent reads of blocks inside the already-downloaded bytes hit memory
+	// instead of re-fetching the same range from the bucket.
 	s.reads.batchReads.Add(1)
 	s.reads.downloaded(readBatch, len(data))
-	if run.keep {
+	if run.keep || runHasGap(run) {
 		s.spans.add(run.id, run.off, data)
 	}
 	blocks, _ := runBlocks(data, run)
@@ -338,6 +340,15 @@ func (s *PackStore) readRun(ctx context.Context, run batchRun) ([]*block.StoredB
 		}
 	}
 	return blocks, nil
+}
+
+// runHasGap reports whether run spans unrequested gap bytes between extents.
+func runHasGap(run batchRun) bool {
+	var covered int64
+	for _, e := range run.extents {
+		covered += int64(e.size)
+	}
+	return run.end-run.off > covered
 }
 
 // runBlocks cuts and verifies each of run's blocks from data, the bytes of the
