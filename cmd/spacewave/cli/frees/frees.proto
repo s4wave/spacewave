@@ -13,6 +13,11 @@ option go_package = "github.com/s4wave/spacewave/cmd/spacewave/cli/frees;cli_fre
 message Intent {
   // Volume lists the Volumes that free, one entry per Volume, sorted by name.
   repeated Volume volume = 1;
+  // VerifyOnline proves each freeing Volume's settle front online, as
+  // refscan.SetFrontProve describes. It is recorded here because a Volume
+  // whose copies wrote unverified lists frees nothing without it: a start
+  // that dropped the choice would keep frees on and park every dead block.
+  bool verify_online = 2;
 }
 
 // Volume is one Volume that frees and the collector rollbacks it runs with.

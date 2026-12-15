@@ -1510,7 +1510,7 @@
           ]
         },
         "github.com/s4wave/spacewave/cmd/spacewave/cli/frees": {
-          "hash": "4b0828d5a596cb7fc2bcf29107d3d5ace11984932477aaa85ffae470efea2729",
+          "hash": "1bc6c9d78548f6f6ad6e3f575b89f0447aed22e290c07eab1a0946a80eb4714d",
           "generatedFiles": [
             "cmd/spacewave/cli/frees/frees.pb.go",
             "cmd/spacewave/cli/frees/frees.pb.ts"

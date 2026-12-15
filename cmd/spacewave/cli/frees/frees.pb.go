@@ -24,6 +24,11 @@ type Intent struct {
 	unknownFields []byte
 	// Volume lists the Volumes that free, one entry per Volume, sorted by name.
 	Volume []*Volume `protobuf:"bytes,1,rep,name=volume,proto3" json:"volume,omitempty"`
+	// VerifyOnline proves each freeing Volume's settle front online, as
+	// refscan.SetFrontProve describes. It is recorded here because a Volume
+	// whose copies wrote unverified lists frees nothing without it: a start
+	// that dropped the choice would keep frees on and park every dead block.
+	VerifyOnline bool `protobuf:"varint,2,opt,name=verify_online,json=verifyOnline,proto3" json:"verifyOnline,omitempty"`
 }
 
 func (x *Intent) Reset() {
@@ -37,6 +42,13 @@ func (x *Intent) GetVolume() []*Volume {
 		return x.Volume
 	}
 	return nil
+}
+
+func (x *Intent) GetVerifyOnline() bool {
+	if x != nil {
+		return x.VerifyOnline
+	}
+	return false
 }
 
 // Volume is one Volume that frees and the collector rollbacks it runs with.
@@ -84,6 +96,7 @@ func (m *Intent) CloneVT() *Intent {
 		return (*Intent)(nil)
 	}
 	r := new(Intent)
+	r.VerifyOnline = m.VerifyOnline
 	r.Volume = protobuf_go_lite.CloneVTSlice(m.Volume)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -120,6 +133,9 @@ func (this *Intent) EqualVT(that *Intent) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.Volume, that.Volume, func() *Volume { return &Volume{} }) {
+		return false
+	}
+	if this.VerifyOnline != that.VerifyOnline {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -178,6 +194,11 @@ func (x *Intent) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if x.VerifyOnline || s.HasField("verifyOnline") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("verifyOnline")
+		s.WriteBool(x.VerifyOnline)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -213,6 +234,9 @@ func (x *Intent) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				}
 				x.Volume = append(x.Volume, v)
 			})
+		case "verify_online", "verifyOnline":
+			s.AddField("verify_online")
+			x.VerifyOnline = s.ReadBool()
 		}
 	})
 }
@@ -309,6 +333,11 @@ func (m *Intent) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.VerifyOnline {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.VerifyOnline)
+		i--
+		dAtA[i] = 0x10
+	}
 	if len(m.Volume) > 0 {
 		for iNdEx := len(m.Volume) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.Volume[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -381,6 +410,7 @@ func (m *Intent) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.VerifyOnline)
 	n += len(m.unknownFields)
 	return n
 }
@@ -415,6 +445,10 @@ func (x *Intent) MarshalProtoText() string {
 			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.VerifyOnline != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "verify_online")
+		protobuf_go_lite.TextWriteBool(&sb, x.VerifyOnline)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -481,6 +515,16 @@ func (m *Intent) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field VerifyOnline", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.VerifyOnline = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

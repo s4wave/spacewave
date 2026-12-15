@@ -21,12 +21,22 @@ export interface Intent {
    * Volume lists the Volumes that free, one entry per Volume, sorted by name.
    */
   volume?: Volume[]
+  /**
+   * VerifyOnline proves each freeing Volume's settle front online, as
+   * refscan.SetFrontProve describes. It is recorded here because a Volume
+   * whose copies wrote unverified lists frees nothing without it: a start
+   * that dropped the choice would keep frees on and park every dead block.
+   */
+  verifyOnline?: boolean
 }
 
 export const Intent: MessageType<Intent> =
   /* @__PURE__ */ createMessageType<Intent>(
     'spacewave.cli.frees.Intent',
-    () => [[1, 'volume', 11, 1, Volume.codec]],
+    () => [
+      [1, 'volume', 11, 1, Volume.codec],
+      [2, 'verify_online', 8],
+    ],
   )
 
 /**

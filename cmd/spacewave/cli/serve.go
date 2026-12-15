@@ -90,8 +90,8 @@ func newServeCommand(
 	var takeover bool
 	idleTimeout := defaultDaemonIdleTimeout
 
-	// Keep the collector's ref proof switches.
-	var syncVerifyRefs, verifyOnline bool
+	// Keep the copy's ref proof switch.
+	var syncVerifyRefs bool
 
 	// Keep the bootstrap grant the Device enrolls through, then build the command.
 	var deviceGrant string
@@ -160,16 +160,9 @@ func newServeCommand(
 					"so a Volume that frees marks the copied lists and stays settled; off writes them unverified",
 				Destination: &syncVerifyRefs,
 			},
-			&cli.BoolFlag{
-				Name: "collector-verify-online",
-				Usage: "prove the collector's settle front from each block's stored bytes under the account's Space keys, " +
-					"so lists a copy wrote unverified stop holding the flip without a ref repair; off leaves the front to a walk",
-				Destination: &verifyOnline,
-			},
 		}, slices.Concat(frees.BuildFlags(), upgrade.BuildFlags(), cache.BuildFlags(), serveColdPackFlags())...),
 		Action: func(c *cli.Context) (retErr error) {
 			refscan.SetCopyVerify(syncVerifyRefs)
-			refscan.SetFrontProve(verifyOnline)
 			return runWithRuntimeTrace(runtimeTracePath, func() error {
 				return runServeCommand(
 					c,

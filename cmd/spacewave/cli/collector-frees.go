@@ -13,6 +13,7 @@ import (
 	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	cli_frees "github.com/s4wave/spacewave/cmd/spacewave/cli/frees"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	"github.com/sirupsen/logrus"
@@ -22,7 +23,9 @@ import (
 // The choice persists in the state root's intent file (cli_frees.Intent):
 // serve's --collector-frees adds a Volume to it and --collector-frees-off
 // removes one, and every serve start applies the file, so a start without
-// the flags, such as a client's autostart, keeps the last choice. Serve loads
+// the flags, such as a client's autostart, keeps the last choice. The file
+// also records the online front proof (--collector-verify-online), which a
+// Volume holding unverified lists needs before it frees anything. Serve loads
 // the intent before it builds the bus, and ConfigureVolume reads it as each
 // Volume opens. A Volume the intent does not name, and every Volume a process
 // other than serve opens, keeps frees off. The Volume records the switch: an
@@ -43,6 +46,9 @@ type CollectorFrees struct {
 	// recountOnRewrite makes the added Volumes recount where they would log
 	// ups, as store_kvtx.Config.CollectorRecountOnRewrite describes.
 	recountOnRewrite bool
+	// verifyOnline records the online front proof for later starts, and
+	// verifyOnlineOff clears it.
+	verifyOnline, verifyOnlineOff bool
 
 	// root is the state root Load read the intent from, empty before Load.
 	root string
@@ -120,13 +126,27 @@ func (f *CollectorFrees) BuildFlags() []cli.Flag {
 				"Recorded with the volume; name it again without this flag to clear it",
 			Destination: &f.recountOnRewrite,
 		},
+		&cli.BoolFlag{
+			Name: "collector-verify-online",
+			Usage: "prove the collector's settle front from each block's stored bytes under the account's Space keys, " +
+				"so lists a copy wrote unverified stop holding the flip without a ref repair; off leaves the front to a walk. " +
+				"Recorded in the state root so later starts keep it; --collector-verify-online-off turns it off",
+			Destination: &f.verifyOnline,
+		},
+		&cli.BoolFlag{
+			Name:        "collector-verify-online-off",
+			Usage:       "stop proving the collector's settle front online, recorded in the state root so later starts keep it off",
+			Destination: &f.verifyOnlineOff,
+		},
 	}
 }
 
 // Load applies this start's flags to the intent under root, the serve's
 // state root, writes the result when it changed, and keeps it for
-// ConfigureVolume. It refuses, before writing anything, a name in both
-// --collector-frees and --collector-frees-off, a rollback flag without
+// ConfigureVolume. It sets the process's online front proof from the result,
+// so a start without the flag proves as the last one that named it did. It
+// refuses, before writing anything, a name in both --collector-frees and
+// --collector-frees-off, both online proof flags, a rollback flag without
 // --collector-frees, a --collector-frees name with no Volume file under root,
 // since a mistyped name would leave frees off while the operator believes
 // collection runs, a --collector-frees-off name that is neither in the intent
@@ -144,6 +164,9 @@ func (f *CollectorFrees) Load(root string) error {
 	// name the intent lacks must still name a Volume file, so a mistyped off
 	// cannot leave the Volume the operator meant freeing.
 	on, off := f.volumes.Value(), f.off.Value()
+	if f.verifyOnline && f.verifyOnlineOff {
+		return errors.New("collector-verify-online: also turned off by --collector-verify-online-off")
+	}
 	if len(on) == 0 && (f.keepUnreferenced || f.recountOnRewrite) {
 		return errors.New("collector rollback flags apply to the volumes named by --collector-frees; name them")
 	}
@@ -186,6 +209,9 @@ func (f *CollectorFrees) Load(root string) error {
 	for _, name := range off {
 		intent.Remove(name)
 	}
+	if f.verifyOnline || f.verifyOnlineOff {
+		intent.VerifyOnline = f.verifyOnline
+	}
 
 	// Refuse trusting listed refs while any Volume frees.
 	if f.trustListed && len(intent.GetVolume()) != 0 {
@@ -200,6 +226,9 @@ func (f *CollectorFrees) Load(root string) error {
 		}
 	}
 	f.root, f.intent = filepath.Clean(root), intent
+
+	// Set the front proof the sweeps read, before any Volume opens.
+	refscan.SetFrontProve(intent.GetVerifyOnline())
 	return nil
 }
 
@@ -220,7 +249,9 @@ func (f *CollectorFrees) Check(le *logrus.Entry, busRoot string) error {
 		return errors.Errorf("collector-frees: the bus opens volumes in %q, not %q where the intent is", busRoot, f.root)
 	}
 
-	// Log the intent.
+	// Log the intent. A Volume that frees without the online proof frees
+	// nothing while a list a copy wrote unverified sits on its front.
+	le = le.WithField("verify-online", f.intent.GetVerifyOnline())
 	vols := f.intent.GetVolume()
 	if len(vols) == 0 {
 		le.Info("collector frees off on every volume")

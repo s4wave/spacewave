@@ -12,6 +12,7 @@ import (
 
 	storage_native "github.com/s4wave/spacewave/bldr/storage/native"
 	cli_frees "github.com/s4wave/spacewave/cmd/spacewave/cli/frees"
+	"github.com/s4wave/spacewave/db/block/refscan"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 )
 
@@ -154,6 +155,47 @@ func TestCollectorFreesIntent(t *testing.T) {
 	}
 	if on, _ := freesOn(f, main); on {
 		t.Fatal("frees on after an explicit off and a restart")
+	}
+
+	// The online front proof survives a restart without flags, with or
+	// without a Volume that frees, until an explicit off, which survives too.
+	// A start that drops it keeps frees on and parks every dead block.
+	t.Cleanup(func() { refscan.SetFrontProve(false) })
+	if _, err := freesStart(t, root, []string{"main"}, nil, func(f *CollectorFrees) { f.verifyOnline = true }); err != nil {
+		t.Fatal(err)
+	}
+	if !refscan.FrontProve() {
+		t.Fatal("front proof off on the start that named it")
+	}
+	refscan.SetFrontProve(false)
+	f, err = freesStart(t, root, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := freesOn(f, main); !on || !refscan.FrontProve() {
+		t.Fatalf("restart without flags: frees %v front proof %v, want both on", on, refscan.FrontProve())
+	}
+	stored = readIntent()
+	if _, err := freesStart(t, root, nil, nil, func(f *CollectorFrees) { f.verifyOnline, f.verifyOnlineOff = true, true }); err == nil {
+		t.Fatal("front proof on and off: start accepted")
+	}
+	if !bytes.Equal(readIntent(), stored) {
+		t.Fatal("refused front proof flags changed the intent")
+	}
+	if _, err := freesStart(t, root, nil, []string{"main"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !refscan.FrontProve() {
+		t.Fatal("turning frees off dropped the front proof")
+	}
+	if _, err := freesStart(t, root, nil, nil, func(f *CollectorFrees) { f.verifyOnlineOff = true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := freesStart(t, root, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if refscan.FrontProve() {
+		t.Fatal("front proof on after an explicit off and a restart")
 	}
 
 	// A torn or hand-broken intent refuses the start instead of reading as
