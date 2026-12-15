@@ -581,7 +581,7 @@ func TestSizeResumesAfterFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := uint64(4000)
-		for i := 0; i < 300; i++ {
+		for i := range 300 {
 			switch i % 3 {
 			case 0:
 				err, want = tx.Set(ctx, keys[4000+i*13], []byte("new")), want+1
