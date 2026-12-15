@@ -24,5 +24,14 @@ func (g *Global) Set(val uint64) {
 	}
 }
 
+// Mutable reports whether Set changes the value.
+func (g *Global) Mutable() bool {
+	_, ok := g.g.(api.MutableGlobal)
+	return ok
+}
+
 // _ is a type assertion
-var _ engine.Global = (*Global)(nil)
+var (
+	_ engine.Global        = (*Global)(nil)
+	_ engine.MutableGlobal = (*Global)(nil)
+)

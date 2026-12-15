@@ -43,6 +43,12 @@ type Process struct {
 	// caller waits on the replacement. selfExecProc is set under sigMu, and
 	// subsequent signals are forwarded to the replacement.
 	selfExecProc *Process
+	// pendingExec is the program an exec recorded, which replaces the
+	// process once its guest is over.
+	pendingExec *pendingExec
+	// pendingErrno is the WASI errno the running host call failed with, or
+	// 0. The kernel lock guards it.
+	pendingErrno uint32
 	// jmpBufs holds the states setjmp recorded.
 	jmpBufs jmpTable
 	// realTimer is ITIMER_REAL, or nil until the program first arms it.

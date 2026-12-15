@@ -133,16 +133,17 @@ func (p *Process) sysEpollWait(ctx context.Context, epfd, eventsPtr uint32, maxe
 }
 
 // sysEpollPwait runs epoll_wait with the signal set at maskPtr as the
-// signal mask, installed and restored with the wait as one step, so a signal
-// it unblocks ends the wait. A zero maskPtr keeps the mask.
+// calling thread's signal mask, installed and restored with the wait as one
+// step, so a signal it unblocks ends the wait. A zero maskPtr keeps the mask.
 func (p *Process) sysEpollPwait(ctx context.Context, epfd, eventsPtr uint32, maxevents, timeout int32, maskPtr uint32) uint64 {
 	if maskPtr != 0 {
 		mask, ok := p.inst.Memory().ReadUint64Le(maskPtr)
 		if !ok {
 			return negErrno(EFAULT)
 		}
-		old, _ := p.swapSigMask(mask)
-		defer p.restoreSigMask(old)
+		t := p.sigThread(ctx)
+		old, _ := p.swapSigMask(t, mask)
+		defer p.restoreSigMask(t, old)
 	}
 	return p.sysEpollWait(ctx, epfd, eventsPtr, maxevents, timeout)
 }

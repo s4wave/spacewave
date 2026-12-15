@@ -39,9 +39,7 @@ func (p *Process) posixFork(ctx context.Context) uint64 {
 
 	// Start the child at the fork's return.
 	child := p.forkChild(pid, inst)
-	if p.threads != nil {
-		child.threads = p.threads.fork(child)
-	}
+	child.threads = p.threadSet().fork(child)
 	p.kernel.procs.set(pid, child)
 	p.kernel.startChildProcess(context.WithoutCancel(ctx), child, func(ctx context.Context) error {
 		return child.resumeFork(ctx, snapshot)
@@ -113,9 +111,26 @@ func (p *Process) sysExecve(ctx context.Context, pathPtr, argvPtr, envpPtr uint3
 	return p.exec(ctx, path, args, env)
 }
 
+// pendingExec is the program an exec replaces the process with once its
+// guest is over.
+type pendingExec struct {
+	// prog is the program, and resolved its path.
+	prog     program
+	resolved string
+	// args and env are its arguments and, when set, its environment.
+	args []string
+	env  map[string]string
+	// sigMask is the signal mask of the thread that called exec, which the
+	// program keeps.
+	sigMask uint64
+}
+
 // exec runs the program at path in place of the calling program, with env
 // as its environment when env is set. It returns only an errno: on success
-// the process exits for its replacement, which the caller waits on.
+// the calling thread ends the process for its replacement, which the caller
+// waits on. The replacement starts once the process is over, in runGuest:
+// the process's other threads may be blocked in host calls, which have to
+// end before its instance closes.
 func (p *Process) exec(ctx context.Context, path string, args []string, env map[string]string) uint64 {
 	// Read the program.
 	resolved, prog, args, errno := p.loadProgram(path, args)
@@ -123,15 +138,46 @@ func (p *Process) exec(ctx context.Context, path string, args []string, env map[
 		return errno
 	}
 
-	// Replace the process.
-	p.execChild(args, env, resolved)
-	p.unmapAll()
-	_ = p.inst.Close(ctx)
-	p.releaseModule(ctx)
-	p.kernel.startChildProcess(context.WithoutCancel(ctx), p.selfExecProc, func(ctx context.Context) error {
-		return p.kernel.runProgram(ctx, p.selfExecProc, prog)
-	})
+	// Record it and end the process.
+	t := p.sigThread(ctx)
+	p.sigMu.Lock()
+	mask := t.sigMask
+	p.sigMu.Unlock()
+	p.pendingExec = &pendingExec{prog: prog, resolved: resolved, args: args, env: env, sigMask: mask}
 	panic(&ProcessExitError{})
+}
+
+// finishExec starts the program a pending exec recorded, in place of the
+// process, whose guest is over and whose instance is closed. It returns the
+// process running the program. When the guest did not end for the exec, it
+// drops the program and returns nil.
+func (p *Process) finishExec(ctx context.Context, exited bool) *Process {
+	// Take the pending exec.
+	e := p.pendingExec
+	p.pendingExec = nil
+	switch {
+	case e == nil:
+		return nil
+	case !exited:
+		if e.prog.ref != nil {
+			e.prog.ref.release(ctx)
+		}
+		return nil
+	}
+
+	// Hand the process state to the program under the kernel lock, which
+	// guards the descriptors.
+	k := p.kernel
+	k.mu.Lock()
+	p.execChild(e.args, e.env, e.resolved, e.sigMask)
+	child := p.selfExecProc
+	k.mu.Unlock()
+
+	// Run the program.
+	k.startChildProcess(context.WithoutCancel(ctx), child, func(ctx context.Context) error {
+		return k.runProgram(ctx, child, e.prog)
+	})
+	return child
 }
 
 // cachedProgram returns a reference to the module the cache last compiled
@@ -237,8 +283,9 @@ func parseInterpLine(data []byte) (string, string, bool) {
 // as p.selfExecProc. It keeps p's process state, such as its directory and
 // credentials, and takes env when it is set. It moves p's descriptors to the
 // program and closes the close-on-exec ones at once, since p lives on until
-// the program exits.
-func (p *Process) execChild(args []string, env map[string]string, exe string) {
+// the program exits. The program's signal mask is mask, that of the thread
+// that called exec.
+func (p *Process) execChild(args []string, env map[string]string, exe string, mask uint64) {
 	// Keep the process state with the new arguments and environment.
 	child := newProcess(p.kernel, p.pid, args)
 	child.procState = p.clone()
@@ -266,7 +313,7 @@ func (p *Process) execChild(args []string, env map[string]string, exe string) {
 	// does. Later signals go to the program.
 	p.sigMu.Lock()
 	p.selfExecProc = child
-	child.sigMask = p.sigMask
+	child.sigMask = mask &^ sigKillStopMask
 	child.sigPending = p.sigPending
 	for sig, act := range p.sigActions {
 		if act.handler == sigIgn {

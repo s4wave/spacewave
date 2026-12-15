@@ -20,7 +20,9 @@ type sigState struct {
 	// sigCaught holds the delivered signals whose guest handlers have not
 	// run yet.
 	sigCaught uint64
-	// sigMask holds the blocked signals.
+	// sigMask holds the signals every thread of the process blocks, which
+	// stay pending when delivered. Each thread has a mask of its own, and
+	// this is their intersection: the mask of a process with one thread.
 	sigMask uint64
 	// sigPending holds the signals delivered while blocked.
 	sigPending uint64
@@ -70,12 +72,13 @@ func (p *Process) sigWaitChLocked() chan struct{} {
 	return p.sigWaitCh
 }
 
-// deliverSignal delivers sig to the process. A signal blocked by the mask,
+// deliverSignal delivers sig to the process. A signal every thread blocks,
 // other than SIGKILL and SIGSTOP, is held pending and wakes rt_sigtimedwait
 // waiters. An unblocked signal counts as an unblocked delivery for
 // rt_sigsuspend and takes its disposition: a guest handler is marked caught
-// and interrupts the blocking call in progress, and the default action of a
-// terminating signal cancels the process.
+// and interrupts one blocking call in progress of a thread that does not
+// block the signal, and the default action of a terminating signal cancels
+// the process.
 func (p *Process) deliverSignal(sig uint32) {
 	// Ignore signal 0 and numbers past the signal sets.
 	if sig == 0 || sig >= 32 {
@@ -109,14 +112,12 @@ func (p *Process) deliverSignal(sig uint32) {
 	}
 	terminate := handler == sigDfl && bit&sigTerminateMask != 0
 
-	// Mark a signal with a guest handler caught and interrupt the blocking
+	// Mark a signal with a guest handler caught and interrupt a blocking
 	// call.
 	switch {
 	case handler > sigIgn:
 		p.sigCaught |= bit
-		for _, in := range p.sigInterrupts {
-			in.cancel(errInterrupted)
-		}
+		p.interruptOneLocked(bit)
 	case terminate:
 		p.sigTerm = sig
 	}
@@ -146,19 +147,63 @@ func (p *Process) setSigAction(signum uint32, act *sigAction) sigAction {
 // sigInterrupt is one blocking call a caught signal interrupts.
 type sigInterrupt struct {
 	cancel context.CancelCauseFunc
+	// t is the thread that blocks in the call.
+	t *thread
+}
+
+// interruptOneLocked interrupts one blocking call in progress for the
+// caught signal of bit: the first of a thread that does not block the
+// signal, which then runs the handler. The other threads keep waiting.
+// Callers must hold sigMu.
+func (p *Process) interruptOneLocked(bit uint64) {
+	for _, in := range p.sigInterrupts {
+		if in.t.sigMask&bit == 0 {
+			in.cancel(errInterrupted)
+			return
+		}
+	}
+}
+
+// caughtForLocked returns the caught signals whose handlers t runs: all but
+// those t blocks while another thread does not, which wait for that thread.
+// A signal every thread blocks was caught under a temporary mask, such as
+// that of rt_sigsuspend, and any thread runs its handler. Callers must hold
+// sigMu.
+func (p *Process) caughtForLocked(t *thread) uint64 {
+	return p.sigCaught &^ (t.sigMask &^ p.sigMask)
+}
+
+// setThreadSigMaskLocked makes mask, less SIGKILL and SIGSTOP, the signal
+// mask of t. Callers must hold sigMu.
+func (p *Process) setThreadSigMaskLocked(t *thread, mask uint64) {
+	t.sigMask = mask &^ sigKillStopMask
+	p.updateSigMaskLocked(t.set)
+}
+
+// updateSigMaskLocked sets sigMask to the signals every thread of ts that
+// has not exited blocks. Callers must hold sigMu and the baton of ts.
+func (p *Process) updateSigMaskLocked(ts *threads) {
+	all := ^uint64(0)
+	for _, t := range ts.all {
+		if !t.exited {
+			all &= t.sigMask
+		}
+	}
+	p.sigMask = all &^ sigKillStopMask
 }
 
 // interruptible returns ctx extended to end with errInterrupted when a
-// signal is caught, so a blocking call returns EINTR and the handler runs.
-// The caller must call release when the call returns.
+// signal is caught that the calling thread runs the handler of, so a
+// blocking call returns EINTR and the handler runs. The caller must call
+// release when the call returns.
 func (p *Process) interruptible(ctx context.Context) (ictx context.Context, release func()) {
 	// Register the cancel for deliverSignal, interrupting at once when a
 	// signal is already caught.
 	ictx, cancel := context.WithCancelCause(ctx)
-	in := &sigInterrupt{cancel: cancel}
+	in := &sigInterrupt{cancel: cancel, t: p.sigThread(ctx)}
 	p.sigMu.Lock()
 	p.sigInterrupts = append(p.sigInterrupts, in)
-	if p.sigCaught != 0 {
+	if p.caughtForLocked(in.t) != 0 {
 		cancel(errInterrupted)
 	}
 	p.sigMu.Unlock()
@@ -178,16 +223,18 @@ func interrupted(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), errInterrupted)
 }
 
-// runCaughtSignals runs the guest handler of each caught signal through the
-// signal trampoline. It runs after a host call returns, so the guest is at a
-// safe point. A handler may longjmp, which unwinds through this call.
+// runCaughtSignals runs the guest handler of each caught signal the running
+// thread takes through the signal trampoline. It runs after a host call
+// returns, so the guest is at a safe point. A handler may longjmp, which
+// unwinds through this call.
 func (p *Process) runCaughtSignals(ctx context.Context) error {
 	// Run the handlers until no signal is caught.
 	trampoline := p.inst.ExportedFunction(guestSignalTrampoline)
+	t := p.threadSet().current
 	for {
 		// Take the lowest caught signal and its handler.
 		p.sigMu.Lock()
-		caught := p.sigCaught
+		caught := p.caughtForLocked(t)
 		if caught == 0 || trampoline == nil {
 			p.sigMu.Unlock()
 			return nil
@@ -210,23 +257,25 @@ func (p *Process) runCaughtSignals(ctx context.Context) error {
 	}
 }
 
-// setSigMask applies an rt_sigprocmask operation with set and returns the
-// previous mask. A nil set leaves the mask unchanged. SIGKILL and SIGSTOP
-// are never blocked.
+// setSigMask applies an rt_sigprocmask operation with set to the running
+// thread's mask and returns the previous mask. A nil set leaves the mask
+// unchanged. SIGKILL and SIGSTOP are never blocked.
 func (p *Process) setSigMask(how uint32, set *uint64) uint64 {
 	// Change the mask.
+	t := p.threadSet().current
 	p.sigMu.Lock()
-	old := p.sigMask
+	old := t.sigMask
 	if set != nil {
+		mask := old
 		switch how {
 		case sigBlock:
-			p.sigMask |= *set
+			mask |= *set
 		case sigUnblock:
-			p.sigMask &^= *set
+			mask &^= *set
 		case sigSetmask:
-			p.sigMask = *set
+			mask = *set
 		}
-		p.sigMask &^= sigKillStopMask
+		p.setThreadSigMaskLocked(t, mask)
 	}
 	p.sigMu.Unlock()
 
@@ -237,8 +286,8 @@ func (p *Process) setSigMask(how uint32, set *uint64) uint64 {
 	return old
 }
 
-// flushUnblockedPending delivers each pending signal the mask no longer
-// blocks.
+// flushUnblockedPending delivers each pending signal that some thread no
+// longer blocks.
 func (p *Process) flushUnblockedPending() {
 	// Take the deliverable signals off the pending set.
 	p.sigMu.Lock()
@@ -428,14 +477,25 @@ func (p *Process) sysRtSigsuspend(ctx context.Context, maskPtr uint32) uint64 {
 	return p.suspendWithMask(ctx, newMask)
 }
 
-// suspendWithMask runs rt_sigsuspend with mask newMask until a signal is
-// delivered unblocked, that is, deliverSignal takes its disposition rather
-// than holding it pending. It reads the delivery count and the wait channel
-// together under sigMu, so no delivery is missed.
+// pause runs rt_sigsuspend with the calling thread's own mask.
+func (p *Process) pause(ctx context.Context) uint64 {
+	// Read the mask.
+	t := p.sigThread(ctx)
+	p.sigMu.Lock()
+	mask := t.sigMask
+	p.sigMu.Unlock()
+	return p.suspendWithMask(ctx, mask)
+}
+
+// suspendWithMask runs rt_sigsuspend with newMask as the calling thread's
+// mask until a signal is delivered unblocked, that is, deliverSignal takes
+// its disposition rather than holding it pending. It reads the delivery
+// count and the wait channel together under sigMu, so no delivery is missed.
 func (p *Process) suspendWithMask(ctx context.Context, newMask uint64) uint64 {
 	// Install the temporary mask, waiting for a delivery, then restore it.
-	old, startCount := p.swapSigMask(newMask)
-	defer p.restoreSigMask(old)
+	t := p.sigThread(ctx)
+	old, startCount := p.swapSigMask(t, newMask)
+	defer p.restoreSigMask(t, old)
 	for {
 		p.sigMu.Lock()
 		delivered := p.sigUnblockedDeliveries != startCount
@@ -448,13 +508,13 @@ func (p *Process) suspendWithMask(ctx context.Context, newMask uint64) uint64 {
 }
 
 // swapSigMask installs mask, less SIGKILL and SIGSTOP, as the signal mask
-// and delivers the pending signals it unblocks. It returns the old mask and
-// the count of unblocked deliveries before the swap, read together.
-func (p *Process) swapSigMask(mask uint64) (old, deliveries uint64) {
+// of t and delivers the pending signals it unblocks. It returns the old mask
+// and the count of unblocked deliveries before the swap, read together.
+func (p *Process) swapSigMask(t *thread, mask uint64) (old, deliveries uint64) {
 	// Swap the mask, reading the count under the same lock.
 	p.sigMu.Lock()
-	old, deliveries = p.sigMask, p.sigUnblockedDeliveries
-	p.sigMask = mask &^ sigKillStopMask
+	old, deliveries = t.sigMask, p.sigUnblockedDeliveries
+	p.setThreadSigMaskLocked(t, mask)
 	p.sigMu.Unlock()
 
 	// Deliver the signals the new mask lets through.
@@ -462,12 +522,15 @@ func (p *Process) swapSigMask(mask uint64) (old, deliveries uint64) {
 	return old, deliveries
 }
 
-// restoreSigMask sets the mask back to old and delivers any pending signal
-// the restore leaves unblocked.
-func (p *Process) restoreSigMask(old uint64) {
+// restoreSigMask sets the mask of t back to old and delivers any pending
+// signal the restore leaves unblocked.
+func (p *Process) restoreSigMask(t *thread, old uint64) {
+	// Set the mask.
 	p.sigMu.Lock()
-	p.sigMask = old
+	p.setThreadSigMaskLocked(t, old)
 	p.sigMu.Unlock()
+
+	// Deliver the signals the old mask lets through.
 	p.flushUnblockedPending()
 }
 

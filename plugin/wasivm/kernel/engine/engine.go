@@ -81,6 +81,13 @@ type Global interface {
 	Set(val uint64)
 }
 
+// MutableGlobal is a Global that reports whether the guest can change it. An
+// engine that cannot tell does not implement it.
+type MutableGlobal interface {
+	// Mutable reports whether Set changes the value.
+	Mutable() bool
+}
+
 // Memory is a guest's linear memory. Each access reports false when it falls
 // outside the memory.
 type Memory interface {

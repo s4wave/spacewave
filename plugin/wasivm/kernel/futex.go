@@ -80,9 +80,13 @@ func (p *Process) setFutexWaiters(addr uint32, waiters []*futexWaiter) {
 }
 
 // futexWake releases up to count threads waiting on the word at addr, the
-// longest waiting first, and returns how many it released.
+// longest waiting first, and returns how many it released, or EINVAL for an
+// addr no thread can wait on.
 func (p *Process) futexWake(addr, count uint32) uint64 {
 	// Release the first waiters.
+	if addr%4 != 0 {
+		return negErrno(EINVAL)
+	}
 	waiters := p.futexes[addr]
 	n := min(int(min(count, 1<<30)), len(waiters))
 	for _, w := range waiters[:n] {
@@ -91,6 +95,6 @@ func (p *Process) futexWake(addr, count uint32) uint64 {
 	}
 
 	// Keep the rest waiting.
-	p.setFutexWaiters(addr, waiters[n:])
+	p.setFutexWaiters(addr, slices.Delete(waiters, 0, n))
 	return uint64(n)
 }

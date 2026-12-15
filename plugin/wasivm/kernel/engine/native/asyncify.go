@@ -31,6 +31,13 @@ const pageSize = 65536
 // unwindPages is the size in pages of the region holding an unwound stack.
 const unwindPages = 4
 
+// unwindHeader is the size of the Asyncify data header at the start of the
+// region, which the unwound stack follows.
+const unwindHeader = 8
+
+// errUnwindBounds reports an unwound stack that does not lie in the region.
+var errUnwindBounds = errors.New("unwound stack outside the unwind region")
+
 // errNotUnwound is the error of restoring a capture before the guest unwound
 // to it, or after its host call failed.
 var errNotUnwound = errors.New("restore of a snapshot the guest has not unwound to")
@@ -508,8 +515,10 @@ func attachUnwinder(mod api.Module) (*unwinder, error) {
 	return u, nil
 }
 
-// startUnwind starts unwinding the guest from a host import.
+// startUnwind starts unwinding the guest from a host import, into an empty
+// region.
 func (u *unwinder) startUnwind(ctx context.Context) error {
+	u.setHeader(0)
 	_, err := u.startUnwindFn.Call(ctx, uint64(u.base))
 	return err
 }
@@ -522,11 +531,17 @@ func (u *unwinder) stopUnwind(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
+	// Find the stack's end, which the guest wrote. Memory past the region
+	// belongs to the guest, so an end outside the region is no stack.
+	end, ok := u.mem.ReadUint32Le(u.base)
+	if !ok || end < u.base+unwindHeader || end > u.base+unwindPages*pageSize {
+		return nil, errUnwindBounds
+	}
+
 	// Copy the stack out of the region and empty it.
-	end, _ := u.mem.ReadUint32Le(u.base)
-	stack, ok := u.mem.Read(u.base+8, end-u.base-8)
+	stack, ok := u.mem.Read(u.base+unwindHeader, end-u.base-unwindHeader)
 	if !ok {
-		return nil, errors.New("unwound stack outside the unwind region")
+		return nil, errUnwindBounds
 	}
 	stack = slices.Clone(stack)
 	u.setHeader(0)
@@ -535,8 +550,13 @@ func (u *unwinder) stopUnwind(ctx context.Context) ([]byte, error) {
 
 // startRewind loads an unwound stack and starts rewinding to its import.
 func (u *unwinder) startRewind(ctx context.Context, stack []byte) error {
-	u.mem.Write(u.base+8, stack)
+	// Load the stack, which must fit the region.
+	if len(stack) > unwindPages*pageSize-unwindHeader || !u.mem.Write(u.base+unwindHeader, stack) {
+		return errUnwindBounds
+	}
 	u.setHeader(uint32(len(stack)))
+
+	// Start the rewind.
 	_, err := u.startRewindFn.Call(ctx, uint64(u.base))
 	return err
 }
@@ -550,7 +570,7 @@ func (u *unwinder) stopRewind(ctx context.Context) error {
 // setHeader writes the Asyncify data header for a stack of used bytes: the
 // stack's current end and the region's end.
 func (u *unwinder) setHeader(used uint32) {
-	u.mem.WriteUint32Le(u.base, u.base+8+used)
+	u.mem.WriteUint32Le(u.base, u.base+unwindHeader+used)
 	u.mem.WriteUint32Le(u.base+4, u.base+unwindPages*pageSize)
 }
 

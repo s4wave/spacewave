@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	goruntime "runtime"
+	"slices"
 	"sync"
 
 	"github.com/pkg/errors"
@@ -83,6 +84,9 @@ type thread struct {
 	tls uint64
 	// pointer is the word the guest's C library keeps for the thread.
 	pointer uint32
+	// sigMask holds the signals the thread blocks, which the process's
+	// sigMu guards.
+	sigMask uint64
 	// stack is the thread's C stack, which the kernel reclaims at the
 	// thread's exit when owned is set.
 	stack guestStack
@@ -122,9 +126,10 @@ type threadCall struct {
 	events chan threadEvent
 	grant  chan struct{}
 
-	// result is the call's result, and panicked the value it panicked
-	// with, once finished is set.
+	// result is the call's result, errno the WASI errno it failed with,
+	// and panicked the value it panicked with, once finished is set.
 	result   uint64
+	errno    uint32
 	panicked any
 	finished bool
 }
@@ -151,17 +156,19 @@ type threads struct {
 	loaded  *thread
 	chosen  *thread
 	// sp and tls are the instance's stack pointer and thread-local storage
-	// base, or nil when the guest has none.
+	// base, or nil when the guest has none the kernel can set.
 	sp  engine.Global
 	tls engine.Global
 	// stacks holds the kernel's stacks of exited threads, for reuse.
 	stacks []guestStack
 
-	// mu guards ready, the threads that can run in arrival order. A
-	// thread is ready when it is new or when its blocked host call
-	// finished waiting. wake holds a token while ready may be non-empty.
+	// mu guards ready, the threads that can run in arrival order, of
+	// which those before head have run. A thread is ready when it is new
+	// or when its blocked host call finished waiting. wake holds a token
+	// while ready may hold a thread.
 	mu    sync.Mutex
 	ready []*thread
+	head  int
 	wake  chan struct{}
 	// dead closes when the process is over, releasing each host call that
 	// waits for the baton. calls counts the host call goroutines.
@@ -184,13 +191,39 @@ func newThreads(p *Process) *threads {
 	}
 	main.set = ts
 
+	// Give the first thread the mask the process starts with.
+	p.sigMu.Lock()
+	main.sigMask = p.sigMask
+	p.sigMu.Unlock()
+
 	// Find what switching threads needs of the engine and the guest.
-	ts.suspend, _ = p.kernel.runtime.(engine.SuspendRuntime)
+	if p.kernel != nil {
+		ts.suspend, _ = p.kernel.runtime.(engine.SuspendRuntime)
+	}
 	if p.inst != nil {
-		ts.sp = p.inst.ExportedGlobal(guestStackPointer)
-		ts.tls = p.inst.ExportedGlobal(guestTLSBase)
+		ts.sp = settableGlobal(p.inst, guestStackPointer)
+		ts.tls = settableGlobal(p.inst, guestTLSBase)
 	}
 	return ts
+}
+
+// settableGlobal returns the exported global name of inst, or nil when inst
+// has none or the kernel cannot set it.
+func settableGlobal(inst engine.Instance, name string) engine.Global {
+	g := inst.ExportedGlobal(name)
+	if m, ok := g.(engine.MutableGlobal); ok && !m.Mutable() {
+		return nil
+	}
+	return g
+}
+
+// sigThread returns the thread the host call under ctx runs for: the one
+// whose call runs on its own goroutine, or else the running thread.
+func (p *Process) sigThread(ctx context.Context) *thread {
+	if c, _ := ctx.Value(threadCallKey{}).(*threadCall); c != nil {
+		return c.t
+	}
+	return p.threadSet().current
 }
 
 // threadSet returns the process's threads, creating them for a process that
@@ -214,10 +247,16 @@ func (p *Process) mainTask(name string) engine.Task {
 
 // fork returns the threads of child, a fork of the process taken in the
 // running thread. The child has that thread alone, as fork copies only its
-// caller, and reuses the stacks of the others.
+// caller, with that thread's signal mask, and reuses the stacks of the
+// others.
 func (ts *threads) fork(child *Process) *threads {
-	// Carry the calling thread over as the child's first thread.
+	// Start the child with the calling thread's signal mask.
 	cur := ts.current
+	ts.p.sigMu.Lock()
+	child.sigMask = cur.sigMask
+	ts.p.sigMu.Unlock()
+
+	// Give that thread the caller's stack and C library state.
 	cts := newThreads(child)
 	first := cts.current
 	first.main = cur.main
@@ -257,7 +296,10 @@ func (ts *threads) run(ctx context.Context, task engine.Task) error {
 		t := next
 		next = nil
 		if t == nil {
-			t = ts.pick()
+			t = ts.pick(ctx)
+		}
+		if t == nil {
+			return context.Cause(ctx)
 		}
 		ts.current = t
 		ts.load(t)
@@ -268,6 +310,16 @@ func (ts *threads) run(ctx context.Context, task engine.Task) error {
 			if c.resume() == threadParked {
 				continue
 			}
+		}
+
+		// A call that ended its thread or the process leaves nothing to
+		// rewind to: drop the unwound guest call.
+		if err := t.call.exit(); err != nil {
+			t.call = nil
+			if over, err := ts.finish(t, nil, err); over {
+				return err
+			}
+			continue
 		}
 
 		// Run the thread until a host call suspends it or it is over.
@@ -308,9 +360,15 @@ func (ts *threads) finish(t *thread, results []uint64, err error) (bool, error) 
 		retval = uint32(results[0])
 	}
 
-	// End the thread: wake its join and reclaim its stack.
+	// End the thread, waking its join, and leave the signals it alone
+	// let through to the threads that remain.
 	t.exited, t.retval = true, retval
 	close(t.exitCh)
+	ts.p.sigMu.Lock()
+	ts.p.updateSigMaskLocked(ts)
+	ts.p.sigMu.Unlock()
+
+	// Reclaim its stack, and its record unless a join collects it.
 	if t.owned {
 		ts.stacks = append(ts.stacks, t.stack)
 	}
@@ -319,6 +377,28 @@ func (ts *threads) finish(t *thread, results []uint64, err error) (bool, error) 
 	}
 	ts.live--
 	return ts.live == 0, nil
+}
+
+// exit returns the error a finished call ended its thread or the process
+// with, or nil for a call that returns to the guest, as one does that failed
+// with a jump the guest lands.
+func (c *threadCall) exit() error {
+	// Only a finished call that panicked with an error ends anything.
+	if c == nil || !c.finished {
+		return nil
+	}
+	err, ok := c.panicked.(error)
+	if !ok {
+		return nil
+	}
+
+	// Tell the exits from the other errors.
+	var exit *threadExit
+	var procExit *ProcessExitError
+	if errors.As(err, &exit) || errors.As(err, &procExit) {
+		return err
+	}
+	return nil
 }
 
 // load makes t the thread whose stack pointer and thread-local storage the
@@ -354,24 +434,52 @@ func (ts *threads) queue(t *thread) {
 	}
 }
 
-// pick waits for a ready thread and returns the first. Every thread that is
-// not ready is blocked in a host call, which queues it when its wait ends, as
-// every wait does when the process's context ends.
-func (ts *threads) pick() *thread {
+// pick waits for a ready thread and returns the first, or nil once ctx,
+// the process's context, has ended: a killed process runs no thread and
+// grants no host call the baton. Every thread that is not ready is blocked
+// in a host call, which queues it when its wait ends.
+func (ts *threads) pick(ctx context.Context) *thread {
 	for {
+		// Run nothing for a process that is over.
+		if ctx.Err() != nil {
+			return nil
+		}
+
 		// Take the first ready thread.
-		ts.mu.Lock()
-		if len(ts.ready) != 0 {
-			t := ts.ready[0]
-			ts.ready = ts.ready[1:]
-			ts.mu.Unlock()
+		if t := ts.pop(); t != nil {
 			return t
 		}
-		ts.mu.Unlock()
 
 		// Wait for a thread to become ready.
-		<-ts.wake
+		select {
+		case <-ts.wake:
+		case <-ctx.Done():
+		}
 	}
+}
+
+// pop removes the first ready thread and returns it, or nil when none is
+// ready. It keeps no reference to the thread in the queue.
+func (ts *threads) pop() *thread {
+	// Take the thread at the head.
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.head == len(ts.ready) {
+		return nil
+	}
+	t := ts.ready[ts.head]
+	ts.ready[ts.head] = nil
+	ts.head++
+
+	// Reuse the queue's storage once the taken threads fill half of it.
+	switch {
+	case ts.head == len(ts.ready):
+		ts.ready, ts.head = ts.ready[:0], 0
+	case ts.head > len(ts.ready)/2:
+		ts.ready = slices.Delete(ts.ready, 0, ts.head)
+		ts.head = 0
+	}
+	return t
 }
 
 // switching reports whether the running thread's host calls run on their
@@ -382,11 +490,12 @@ func (ts *threads) switching() bool {
 }
 
 // hostCall runs fn for the running thread on a goroutine of its own and
-// returns its result. While the call blocks, it runs whichever thread is
-// ready first: when that is another one, it suspends the running thread
-// through sus and reports false, and the thread's rewind calls it again for
-// the result.
-func (ts *threads) hostCall(ctx context.Context, sus engine.Suspender, fn hostFunc, args []uint64) (uint64, bool) {
+// returns its result and the WASI errno it failed with. While the call
+// blocks, it runs whichever thread is ready first: when that is another one,
+// it suspends the running thread through sus and reports false, and the
+// thread's rewind calls it again for the result. A process killed while the
+// call blocks ends here, with the call left for the teardown.
+func (ts *threads) hostCall(ctx context.Context, sus engine.Suspender, fn hostFunc, args []uint64) (uint64, uint32, bool) {
 	// Start the call, or find the one the thread rewinds to, which
 	// finished before the rewind.
 	t := ts.current
@@ -404,12 +513,15 @@ func (ts *threads) hostCall(ctx context.Context, sus engine.Suspender, fn hostFu
 	// While the call blocks, wait for the first ready thread. The call's
 	// own thread continues in place, and another one takes over.
 	for event == threadParked {
-		next := ts.pick()
-		if next != t {
+		next := ts.pick(ctx)
+		switch {
+		case next == nil:
+			panic(context.Cause(ctx))
+		case next != t:
 			ts.chosen = next
 			ts.p.kernel.threadSwitches.Add(1)
 			sus.Suspend()
-			return 0, false
+			return 0, 0, false
 		}
 		event = c.resume()
 	}
@@ -423,7 +535,7 @@ func (ts *threads) hostCall(ctx context.Context, sus engine.Suspender, fn hostFu
 	case ctx.Err() != nil:
 		panic(context.Cause(ctx))
 	}
-	return c.result, true
+	return c.result, c.errno, true
 }
 
 // run runs fn as the call on the call's goroutine, holding the baton, and
@@ -441,7 +553,7 @@ func (c *threadCall) run(ctx context.Context, fn hostFunc, args []uint64) {
 
 	// Run the function as the thread's process.
 	p := ts.p
-	c.result = p.kernel.callLocked(context.WithValue(ctx, threadCallKey{}, c), p, fn, args)
+	c.result, c.errno = p.kernel.callLocked(context.WithValue(ctx, threadCallKey{}, c), p, fn, args)
 }
 
 // send hands the baton to the engine goroutine with event, unless the
@@ -518,7 +630,7 @@ func (ts *threads) allocStack(size uint32) (guestStack, bool) {
 	// Reuse a stack that is large enough.
 	for i, s := range ts.stacks {
 		if s.size >= size {
-			ts.stacks = append(ts.stacks[:i], ts.stacks[i+1:]...)
+			ts.stacks = slices.Delete(ts.stacks, i, i+1)
 			return s, true
 		}
 	}
@@ -534,16 +646,26 @@ func (ts *threads) allocStack(size uint32) (guestStack, bool) {
 // threadCreate starts a thread that calls the guest function entry with arg
 // and returns its id. The thread runs on the stack of size bytes at stack, or
 // on one the kernel allocates when stack is 0, with tls as its thread-local
-// storage base, or the caller's when tls is 0. The thread first runs when the
-// caller blocks or yields.
+// storage base, or the caller's when tls is 0. The thread starts with the
+// caller's signal mask and first runs when the caller blocks or yields. A
+// guest whose calls the engine cannot suspend, or whose stack pointer the
+// kernel cannot set, gets EAGAIN, and one without thread-local storage EINVAL
+// for a tls.
 func (p *Process) threadCreate(entry, arg, stack, size, tls uint32) uint64 {
-	// Make the thread's guest call. A process that does not run as a task
-	// cannot switch threads.
+	// Refuse a process that cannot switch threads: one that does not run
+	// as a task, or whose threads would share one C stack.
 	ts := p.threadSet()
 	tasker, ok := p.inst.(engine.Tasker)
-	if !ok || !ts.running {
+	switch {
+	case !ok || !ts.running:
+		return negErrno(EAGAIN)
+	case tls != 0 && ts.tls == nil:
+		return negErrno(EINVAL)
+	case ts.sp == nil:
 		return negErrno(EAGAIN)
 	}
+
+	// Make the thread's guest call.
 	task := tasker.Task(guestThreadStart, uint64(entry), uint64(arg))
 	if task == nil {
 		return negErrno(EAGAIN)
@@ -560,7 +682,8 @@ func (p *Process) threadCreate(entry, arg, stack, size, tls uint32) uint64 {
 		return negErrno(EINVAL)
 	}
 
-	// Queue the thread to start at the top of its stack.
+	// Start the thread at the top of its stack, with the caller's
+	// thread-local storage unless it has its own, and the caller's mask.
 	t := &thread{
 		set:    ts,
 		tid:    p.kernel.procs.allocPID(),
@@ -574,6 +697,11 @@ func (p *Process) threadCreate(entry, arg, stack, size, tls uint32) uint64 {
 	if tls == 0 && ts.tls != nil {
 		t.tls = ts.tls.Get()
 	}
+	p.sigMu.Lock()
+	t.sigMask = ts.current.sigMask
+	p.sigMu.Unlock()
+
+	// Queue it behind the threads that are ready.
 	ts.all[t.tid] = t
 	ts.live++
 	ts.queue(t)
@@ -581,7 +709,12 @@ func (p *Process) threadCreate(entry, arg, stack, size, tls uint32) uint64 {
 }
 
 // threadJoin waits for the thread tid to exit and writes its result at
-// retvalPtr unless that is 0. Each thread can be joined once.
+// retvalPtr unless that is 0. Each thread can be joined once. It fails with
+// ESRCH for no such thread, EDEADLK for the caller itself, EINVAL for a
+// thread that is detached or being joined, and EFAULT for a retvalPtr
+// outside the guest's memory, which leaves the thread joinable. A caught
+// signal does not end the wait, as pthread_join never returns EINTR: its
+// handler runs when the join returns.
 func (p *Process) threadJoin(ctx context.Context, tid int, retvalPtr uint32) uint64 {
 	// Find the thread, which must be another, joinable one.
 	ts := p.threadSet()
@@ -595,19 +728,30 @@ func (p *Process) threadJoin(ctx context.Context, tid int, retvalPtr uint32) uin
 		return negErrno(EINVAL)
 	}
 
-	// Wait for its exit.
+	// Wait for its exit, which only the end of the process precedes.
 	t.joining = true
 	if !t.exited && !wait(ctx, t.exitCh) {
 		t.joining = false
 		return negErrno(EINTR)
 	}
 
-	// Collect it.
-	delete(ts.all, tid)
+	// Hand over its result, then collect it.
 	if retvalPtr != 0 && !p.inst.Memory().WriteUint32Le(retvalPtr, t.retval) {
+		t.joining = false
 		return negErrno(EFAULT)
 	}
+	delete(ts.all, tid)
 	return 0
+}
+
+// threadExit ends the calling thread with retval as its result. In a process
+// that cannot have a second thread it ends the process with status 0, as the
+// exit of a last thread does.
+func (p *Process) threadExit(retval uint32) {
+	if !p.threadSet().running {
+		panic(&ProcessExitError{})
+	}
+	panic(&threadExit{retval: retval})
 }
 
 // threadDetach makes the thread tid release itself at its exit, so that no
@@ -657,8 +801,9 @@ func threadFunctions() map[string]hostFunc {
 		"__wasivm_thread_create": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return guestErrno(p.threadCreate(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
 		}},
-		"__wasivm_thread_exit": {"vi", func(_ context.Context, _ *Process, a []uint64) uint64 {
-			panic(&threadExit{retval: uint32(a[0])})
+		"__wasivm_thread_exit": {"vi", func(_ context.Context, p *Process, a []uint64) uint64 {
+			p.threadExit(uint32(a[0]))
+			return 0
 		}},
 		"__wasivm_thread_join": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			return guestErrno(p.threadJoin(ctx, int(int32(a[0])), uint32(a[1])))

@@ -15,20 +15,20 @@ func posixFunctions() map[string]hostFunc {
 		"getpid":  {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.pid) }},
 		"getppid": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.ppid) }},
 		"getpgrp": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.pgid) }},
-		"setsid": {"i", func(ctx context.Context, p *Process, _ []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetsid())
+		"setsid": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 {
+			return p.posixResult(p.sysSetsid())
 		}},
-		"setpgid": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetpgid(int32(a[0]), int32(a[1])))
+		"setpgid": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetpgid(int32(a[0]), int32(a[1])))
 		}},
-		"setpgrp": {"i", func(ctx context.Context, p *Process, _ []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetpgid(0, 0))
+		"setpgrp": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 {
+			return p.posixResult(p.sysSetpgid(0, 0))
 		}},
-		"getpgid": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetpgid(int32(a[0])))
+		"getpgid": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetpgid(int32(a[0])))
 		}},
-		"getsid": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetsid(int32(a[0])))
+		"getsid": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetsid(int32(a[0])))
 		}},
 
 		// Credentials.
@@ -36,11 +36,11 @@ func posixFunctions() map[string]hostFunc {
 		"geteuid": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.uids.eff) }},
 		"getgid":  {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.gids.real) }},
 		"getegid": {"i", func(_ context.Context, p *Process, _ []uint64) uint64 { return uint64(p.gids.eff) }},
-		"getresuid": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.writeRes(p.uids, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"getresuid": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.writeRes(p.uids, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"getresgid": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.writeRes(p.gids, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"getresgid": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.writeRes(p.gids, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"setuid": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			p.uids.set(uint32(a[0]))
@@ -74,11 +74,11 @@ func posixFunctions() map[string]hostFunc {
 			p.gids.setRes(uint32(a[0]), uint32(a[1]), uint32(a[2]))
 			return 0
 		}},
-		"getgroups": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetgroups(uint32(a[0]), uint32(a[1])))
+		"getgroups": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetgroups(uint32(a[0]), uint32(a[1])))
 		}},
-		"setgroups": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetgroups(uint32(a[0]), uint32(a[1])))
+		"setgroups": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetgroups(uint32(a[0]), uint32(a[1])))
 		}},
 		"getlogin_r": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			p.inst.Memory().Write(uint32(a[0]), []byte("root\x00"))
@@ -95,17 +95,17 @@ func posixFunctions() map[string]hostFunc {
 			return 0
 		}},
 		"execve": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysExecve(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+			return p.posixResult(p.sysExecve(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"execv": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			mem := p.inst.Memory()
 			path, args := readCString(mem, uint32(a[0])), readArgvFromMemory(mem, uint32(a[1]))
-			return p.posixResult(ctx, p.exec(ctx, path, args, nil))
+			return p.posixResult(p.exec(ctx, path, args, nil))
 		}},
 		"execvp": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			mem := p.inst.Memory()
 			file, args := readCString(mem, uint32(a[0])), readArgvFromMemory(mem, uint32(a[1]))
-			return p.posixResult(ctx, p.posixExecvp(ctx, file, args))
+			return p.posixResult(p.posixExecvp(ctx, file, args))
 		}},
 
 		// The execl family passes its arguments after the second as varargs,
@@ -113,12 +113,12 @@ func posixFunctions() map[string]hostFunc {
 		"execl": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			mem := p.inst.Memory()
 			args, _ := readExeclArgs(mem, uint32(a[1]), uint32(a[2]))
-			return p.posixResult(ctx, p.exec(ctx, readCString(mem, uint32(a[0])), args, nil))
+			return p.posixResult(p.exec(ctx, readCString(mem, uint32(a[0])), args, nil))
 		}},
 		"execlp": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			mem := p.inst.Memory()
 			args, _ := readExeclArgs(mem, uint32(a[1]), uint32(a[2]))
-			return p.posixResult(ctx, p.posixExecvp(ctx, readCString(mem, uint32(a[0])), args))
+			return p.posixResult(p.posixExecvp(ctx, readCString(mem, uint32(a[0])), args))
 		}},
 		"execle": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			// Read the arguments, then envp after their null. A null envp
@@ -130,7 +130,7 @@ func posixFunctions() map[string]hostFunc {
 			if env == nil {
 				env = map[string]string{}
 			}
-			return p.posixResult(ctx, p.exec(ctx, readCString(mem, uint32(a[0])), args, env))
+			return p.posixResult(p.exec(ctx, readCString(mem, uint32(a[0])), args, env))
 		}},
 		"waitpid": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			// ECHILD with WNOHANG reports that no child changed state, so a
@@ -140,27 +140,27 @@ func posixFunctions() map[string]hostFunc {
 			if int32(result) == -ECHILD && options&wnohang != 0 {
 				return 0
 			}
-			return p.posixResult(ctx, result)
+			return p.posixResult(result)
 		}},
 		"wait": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysWait4(ctx, -1, uint32(a[0]), 0, 0))
+			return p.posixResult(p.sysWait4(ctx, -1, uint32(a[0]), 0, 0))
 		}},
 		"pause": {"i", func(ctx context.Context, p *Process, _ []uint64) uint64 {
-			return p.posixResult(ctx, p.suspendWithMask(ctx, p.sigMask))
+			return p.posixResult(p.pause(ctx))
 		}},
 
 		// Signals.
-		"kill": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysKill(int32(a[0]), uint32(a[1])))
+		"kill": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysKill(int32(a[0]), uint32(a[1])))
 		}},
-		"raise": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysKill(int32(p.pid), uint32(a[0])))
+		"raise": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysKill(int32(p.pid), uint32(a[0])))
 		}},
-		"killpg": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysKill(-int32(a[0]), uint32(a[1])))
+		"killpg": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysKill(-int32(a[0]), uint32(a[1])))
 		}},
-		"sigaction": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRtSigaction(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"sigaction": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysRtSigaction(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"signal": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			signum := uint32(a[0])
@@ -169,29 +169,29 @@ func posixFunctions() map[string]hostFunc {
 			}
 			return uint64(p.setSigAction(signum, &sigAction{handler: uint32(a[1])}).handler)
 		}},
-		"sigprocmask": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRtSigprocmask(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"sigprocmask": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysRtSigprocmask(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"sigsuspend": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRtSigsuspend(ctx, uint32(a[0])))
+			return p.posixResult(p.sysRtSigsuspend(ctx, uint32(a[0])))
 		}},
-		"sigpending": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRtSigpending(uint32(a[0])))
+		"sigpending": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysRtSigpending(uint32(a[0])))
 		}},
-		"sigaltstack": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSigaltstack(uint32(a[0]), uint32(a[1])))
+		"sigaltstack": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSigaltstack(uint32(a[0]), uint32(a[1])))
 		}},
-		"setitimer": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetitimer(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"setitimer": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetitimer(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"getitimer": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetitimer(uint32(a[0]), uint32(a[1])))
+		"getitimer": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetitimer(uint32(a[0]), uint32(a[1])))
 		}},
 		"alarm": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.sysAlarm(uint32(a[0]))
 		}},
 		"sigtimedwait": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSigtimedwait(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+			return p.posixResult(p.sysSigtimedwait(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"sigwait": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			// sigwait returns the errno rather than setting it.
@@ -258,27 +258,29 @@ func posixFunctions() map[string]hostFunc {
 		"siglongjmp": {"vii", longjmpFunc},
 
 		// Terminal control.
-		"tcgetattr": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"tcgetattr": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			// Write the settings of the terminal behind the descriptor.
 			t := p.fdTerminal(uint32(a[0]))
 			if t == nil {
-				return p.posixResult(ctx, negErrno(ENOTTY))
+				return p.posixResult(negErrno(ENOTTY))
 			}
 			t.writeWasiTermios(p.inst.Memory(), uint32(a[1]))
 			return 0
 		}},
-		"tcsetattr": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"tcsetattr": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			// Read the settings of the terminal behind the descriptor.
 			t := p.fdTerminal(uint32(a[0]))
 			if t == nil {
-				return p.posixResult(ctx, negErrno(ENOTTY))
+				return p.posixResult(negErrno(ENOTTY))
 			}
 			t.readWasiTermios(p.inst.Memory(), uint32(a[2]))
 			return 0
 		}},
-		"tcgetpgrp": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysTcgetpgrp(uint32(a[0])))
+		"tcgetpgrp": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysTcgetpgrp(uint32(a[0])))
 		}},
-		"tcsetpgrp": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysTcsetpgrp(uint32(a[0]), int32(a[1])))
+		"tcsetpgrp": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysTcsetpgrp(uint32(a[0]), int32(a[1])))
 		}},
 		// The console has no queues to discard and no flow control to stop.
 		"tcflush": returns("iii", 0),
@@ -299,160 +301,160 @@ func posixFunctions() map[string]hostFunc {
 			p.inst.Memory().WriteUint32Le(uint32(a[0])+termiosOspeed, uint32(a[1]))
 			return 0
 		}},
-		"ttyname": {"ii", func(ctx context.Context, p *Process, _ []uint64) uint64 {
+		"ttyname": {"ii", func(_ context.Context, p *Process, _ []uint64) uint64 {
 			// The kernel owns no guest memory to hold the name.
-			p.setErrno(ctx, wasiErrno(ENOSYS))
+			p.failWith(wasiErrno(ENOSYS))
 			return 0
 		}},
 		"ttyname_r": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return uint64(p.ttyname(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"__wasivm_ioctl": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysIoctl(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"__wasivm_ioctl": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysIoctl(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 
 		// Pseudo-terminals. The C library's ptsname reads the index with
 		// TIOCGPTN.
-		"posix_openpt": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"posix_openpt": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			flags := uint32(a[0])
-			return p.posixResult(ctx, p.openPtmx(oRDWR|kernelStatusFlags(flags), flags&guestOCLOEXEC != 0))
+			return p.posixResult(p.openPtmx(oRDWR|kernelStatusFlags(flags), flags&guestOCLOEXEC != 0))
 		}},
-		"grantpt": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"grantpt": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			_, errno := p.fdMaster(uint32(a[0]))
-			return p.posixResult(ctx, errno)
+			return p.posixResult(errno)
 		}},
-		"unlockpt": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"unlockpt": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			pt, errno := p.fdMaster(uint32(a[0]))
 			if errno == 0 {
 				pt.locked = false
 			}
-			return p.posixResult(ctx, errno)
+			return p.posixResult(errno)
 		}},
 
 		// Memory files and file mappings. The C library's mmap, msync and
 		// munmap call the __wasivm imports for a file mapping.
-		"memfd_create": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMemfdCreate(uint32(a[0]), uint32(a[1])))
+		"memfd_create": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMemfdCreate(uint32(a[0]), uint32(a[1])))
 		}},
-		"__wasivm_mmap": {"iiiiiij", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMmap(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), int64(a[5])))
+		"__wasivm_mmap": {"iiiiiij", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMmap(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), int64(a[5])))
 		}},
-		"__wasivm_msync": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMsync(uint32(a[0]), uint32(a[1])))
+		"__wasivm_msync": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMsync(uint32(a[0]), uint32(a[1])))
 		}},
-		"__wasivm_munmap": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMunmap(uint32(a[0]), uint32(a[1])))
+		"__wasivm_munmap": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMunmap(uint32(a[0]), uint32(a[1])))
 		}},
 
 		// Files. __posix_fcntl3 replaces wasi-libc's fcntl, which rejects
 		// F_DUPFD.
-		"dup": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysDup(uint32(a[0])))
+		"dup": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysDup(uint32(a[0])))
 		}},
-		"dup2": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysDup2(uint32(a[0]), uint32(a[1])))
+		"dup2": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysDup2(uint32(a[0]), uint32(a[1])))
 		}},
-		"__posix_fcntl3": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFcntl(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"__posix_fcntl3": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFcntl(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"dup3": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"dup3": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			// dup3 refuses to duplicate a descriptor onto itself and takes
 			// only O_CLOEXEC.
 			flags := uint32(a[2])
 			if a[0] == a[1] || flags&^guestOCLOEXEC != 0 {
-				return p.posixResult(ctx, negErrno(EINVAL))
+				return p.posixResult(negErrno(EINVAL))
 			}
 			ret := p.sysDup2(uint32(a[0]), uint32(a[1]))
 			if ret == a[1] {
 				p.setCloexec(uint32(ret), flags != 0)
 			}
-			return p.posixResult(ctx, ret)
+			return p.posixResult(ret)
 		}},
-		"pipe": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysPipe2(uint32(a[0]), 0))
+		"pipe": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysPipe2(uint32(a[0]), 0))
 		}},
-		"pipe2": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysPipe2(uint32(a[0]), uint32(a[1])))
+		"pipe2": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysPipe2(uint32(a[0]), uint32(a[1])))
 		}},
 
 		// Event, timer, signal and epoll files. The C library's
 		// timerfd_create passes its clock's Linux number.
-		"eventfd": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysEventfd(uint32(a[0]), uint32(a[1])))
+		"eventfd": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysEventfd(uint32(a[0]), uint32(a[1])))
 		}},
-		"signalfd": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSignalfd(int32(a[0]), uint32(a[1]), uint32(a[2])))
+		"signalfd": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSignalfd(int32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"__wasivm_timerfd_create": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysTimerfdCreate(uint32(a[0]), uint32(a[1])))
+		"__wasivm_timerfd_create": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysTimerfdCreate(uint32(a[0]), uint32(a[1])))
 		}},
-		"timerfd_settime": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysTimerfdSettime(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"timerfd_settime": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysTimerfdSettime(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"timerfd_gettime": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysTimerfdGettime(uint32(a[0]), uint32(a[1])))
+		"timerfd_gettime": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysTimerfdGettime(uint32(a[0]), uint32(a[1])))
 		}},
-		"epoll_create1": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysEpollCreate1(uint32(a[0])))
+		"epoll_create1": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysEpollCreate1(uint32(a[0])))
 		}},
-		"epoll_ctl": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysEpollCtl(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"epoll_ctl": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysEpollCtl(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
 		"epoll_wait": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysEpollWait(ctx, uint32(a[0]), uint32(a[1]), int32(a[2]), int32(a[3])))
+			return p.posixResult(p.sysEpollWait(ctx, uint32(a[0]), uint32(a[1]), int32(a[2]), int32(a[3])))
 		}},
 		"epoll_pwait": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysEpollPwait(ctx, uint32(a[0]), uint32(a[1]), int32(a[2]), int32(a[3]), uint32(a[4])))
+			return p.posixResult(p.sysEpollPwait(ctx, uint32(a[0]), uint32(a[1]), int32(a[2]), int32(a[3]), uint32(a[4])))
 		}},
 		"umask": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			old := p.umask
 			p.umask = uint32(a[0]) & 0o777
 			return uint64(old)
 		}},
-		"chdir": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysChdir(uint32(a[0])))
+		"chdir": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysChdir(uint32(a[0])))
 		}},
-		"fchdir": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFchdir(uint32(a[0])))
+		"fchdir": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchdir(uint32(a[0])))
 		}},
-		"__wasivm_getcwd": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetcwd(uint32(a[0]), uint32(a[1])))
+		"__wasivm_getcwd": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetcwd(uint32(a[0]), uint32(a[1])))
 		}},
-		"flock": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFlock(uint32(a[0]), uint32(a[1])))
+		"flock": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFlock(uint32(a[0]), uint32(a[1])))
 		}},
-		"fstat": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFstat(uint32(a[0]), uint32(a[1])))
+		"fstat": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFstat(uint32(a[0]), uint32(a[1])))
 		}},
-		"__wasilibc_nocwd_fstatat": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFstatat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"__wasilibc_nocwd_fstatat": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFstatat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"__posix_chmod": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFchmodat(atFDCWD, uint32(a[0]), uint32(a[1]), 0))
+		"__posix_chmod": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmodat(atFDCWD, uint32(a[0]), uint32(a[1]), 0))
 		}},
-		"__posix_fchmod": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFchmod(uint32(a[0]), uint32(a[1])))
+		"__posix_fchmod": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmod(uint32(a[0]), uint32(a[1])))
 		}},
-		"__posix_fchmodat": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysFchmodat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"__posix_fchmodat": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmodat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
 		"sendfile": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSendfile(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+			return p.posixResult(p.sysSendfile(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"mkfifo": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1])&0o7777|sIFIFO, 0))
+		"mkfifo": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1])&0o7777|sIFIFO, 0))
 		}},
-		"mknod": {"iiij", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"mknod": {"iiij", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"getxattr": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"getxattr": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"listxattr": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysListxattr(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"listxattr": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysListxattr(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"setxattr": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
+		"setxattr": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
 		}},
 		"fchown": returns("iiii", 0),
 		"chown":  returns("iiii", 0),
@@ -461,7 +463,7 @@ func posixFunctions() map[string]hostFunc {
 		"sync":   returns("v", 0),
 
 		// Mounts.
-		"mount": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+		"mount": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			// Read the strings, of which data may be null.
 			mem := p.inst.Memory()
 			source, target, fstype := readCString(mem, uint32(a[0])), readCString(mem, uint32(a[1])), readCString(mem, uint32(a[2]))
@@ -469,41 +471,41 @@ func posixFunctions() map[string]hostFunc {
 			if a[4] != 0 {
 				data = readCString(mem, uint32(a[4]))
 			}
-			return p.posixResult(ctx, p.sysMount(source, target, fstype, uint32(a[3]), data))
+			return p.posixResult(p.sysMount(source, target, fstype, uint32(a[3]), data))
 		}},
-		"umount": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
+		"umount": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
 		}},
-		"umount2": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
+		"umount2": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
 		}},
 
 		// Resources and time.
-		"getrlimit": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetrlimit(uint32(a[0]), uint32(a[1])))
+		"getrlimit": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetrlimit(uint32(a[0]), uint32(a[1])))
 		}},
-		"setrlimit": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetrlimit(uint32(a[0]), uint32(a[1])))
+		"setrlimit": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetrlimit(uint32(a[0]), uint32(a[1])))
 		}},
-		"getpriority": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetpriority(uint32(a[0]), uint32(a[1])))
+		"getpriority": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetpriority(uint32(a[0]), uint32(a[1])))
 		}},
-		"setpriority": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetpriority(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"setpriority": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetpriority(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"nice": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			// Linux clamps the new value to the nice range and returns it.
 			p.nice = min(max(p.nice+int32(a[0]), -20), 19)
 			return uint64(uint32(p.nice))
 		}},
-		"clock_settime": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysClockSettime(uint32(a[0]), uint32(a[1])))
+		"clock_settime": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysClockSettime(uint32(a[0]), uint32(a[1])))
 		}},
-		"settimeofday": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSettimeofday(uint32(a[0])))
+		"settimeofday": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSettimeofday(uint32(a[0])))
 		}},
-		"reboot": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysReboot(uint32(a[0])))
+		"reboot": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysReboot(uint32(a[0])))
 		}},
 		"sysinfo": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			p.sysSysinfo(uint32(a[0]))
@@ -512,56 +514,56 @@ func posixFunctions() map[string]hostFunc {
 		"tzset": returns("v", 0),
 
 		// System names.
-		"uname": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysUname(uint32(a[0])))
+		"uname": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysUname(uint32(a[0])))
 		}},
-		"sethostname": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetUTSName(&p.kernel.hostname, uint32(a[0]), uint32(a[1])))
+		"sethostname": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetUTSName(&p.kernel.hostname, uint32(a[0]), uint32(a[1])))
 		}},
-		"setdomainname": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetUTSName(&p.kernel.domainname, uint32(a[0]), uint32(a[1])))
+		"setdomainname": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetUTSName(&p.kernel.domainname, uint32(a[0]), uint32(a[1])))
 		}},
 
 		// Sockets. Only Unix stream sockets exist. wasi-libc implements
 		// accept, send, recv and shutdown over the WASI calls.
-		"socket": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSocket(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"socket": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSocket(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"socketpair": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSocketpair(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"socketpair": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSocketpair(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"bind": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysBind(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"bind": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysBind(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"listen": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysListen(uint32(a[0])))
+		"listen": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysListen(uint32(a[0])))
 		}},
-		"connect": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysConnect(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"connect": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysConnect(uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"getsockname": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSockname(uint32(a[0]), uint32(a[1]), uint32(a[2]), false))
+		"getsockname": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSockname(uint32(a[0]), uint32(a[1]), uint32(a[2]), false))
 		}},
-		"getpeername": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSockname(uint32(a[0]), uint32(a[1]), uint32(a[2]), true))
+		"getpeername": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSockname(uint32(a[0]), uint32(a[1]), uint32(a[2]), true))
 		}},
-		"setsockopt": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSetsockopt(uint32(a[0])))
+		"setsockopt": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetsockopt(uint32(a[0])))
 		}},
-		"getsockopt": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysGetsockopt(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
+		"getsockopt": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetsockopt(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
 		}},
 		"sendto": {"iiiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSendto(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[5])))
+			return p.posixResult(p.sysSendto(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[5])))
 		}},
 		"recvfrom": {"iiiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRecvfrom(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[5])))
+			return p.posixResult(p.sysRecvfrom(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[5])))
 		}},
 		"sendmsg": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysSendmsg(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+			return p.posixResult(p.sysSendmsg(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"recvmsg": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(ctx, p.sysRecvmsg(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+			return p.posixResult(p.sysRecvmsg(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"getaddrinfo":  returns("iiiii", fail),
 		"freeaddrinfo": returns("vi", 0),
@@ -600,7 +602,7 @@ const sysinfoReserved = 56
 
 // forkFunc starts a child process that runs beside the caller.
 func forkFunc(ctx context.Context, p *Process, _ []uint64) uint64 {
-	return p.posixResult(ctx, p.posixFork(ctx))
+	return p.posixResult(p.posixFork(ctx))
 }
 
 // exitFunc ends the process with the status in its argument.
@@ -677,17 +679,26 @@ func (p *Process) longjmp(ctx context.Context, buf, val uint32) {
 }
 
 // posixResult converts a Linux syscall result to the C convention: a
-// negative errno becomes -1 with errno set in the guest.
-func (p *Process) posixResult(ctx context.Context, result uint64) uint64 {
+// negative errno becomes -1, with the errno recorded for the guest.
+func (p *Process) posixResult(result uint64) uint64 {
 	if int32(result) >= 0 {
 		return result
 	}
-	p.setErrno(ctx, wasiErrno(uint32(-int32(result))))
+	p.failWith(wasiErrno(uint32(-int32(result))))
 	return fail
 }
 
-// setErrno sets the guest's errno to the WASI errno value. A guest that does
-// not export __errno_location keeps its errno.
+// failWith records the WASI errno value as the errno of the running host
+// call. The call's binding sets it in the guest once the call returned: the
+// guest finds its errno with a function of its own, which may call the
+// kernel, so it cannot run under the kernel lock a host call holds.
+func (p *Process) failWith(errno uint32) {
+	p.pendingErrno = errno
+}
+
+// setErrno sets the guest's errno to the WASI errno value. It calls the
+// guest, so it runs on the goroutine that runs the guest, without the kernel
+// lock. A guest that does not export __errno_location keeps its errno.
 func (p *Process) setErrno(ctx context.Context, errno uint32) {
 	// Find errno, then set it.
 	fn := p.inst.ExportedFunction("__errno_location")

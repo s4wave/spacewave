@@ -264,10 +264,13 @@ func (k *Kernel) runProcess(ctx context.Context, p *Process, run func(ctx contex
 }
 
 // runGuest runs the process's guest with run and records its exit code. When
-// the program replaced itself with exec, the exit code is the replacement's.
-// It returns an error when the program could not run or trapped.
+// the program replaced itself with exec, it starts the replacement once the
+// guest is over, and the exit code is the replacement's. It returns an error
+// when the program could not run or trapped.
 func (k *Kernel) runGuest(ctx context.Context, p *Process, run func(ctx context.Context) error) error {
 	// Run the guest, which ends by panicking a ProcessExitError from exit.
+	// No host call of its threads runs once run returns, so the instance
+	// can close.
 	err := run(ctx)
 	if p.inst != nil {
 		k.mu.Lock()
@@ -276,14 +279,18 @@ func (k *Kernel) runGuest(ctx context.Context, p *Process, run func(ctx context.
 		_ = p.inst.Close(ctx)
 	}
 	p.releaseModule(ctx)
+
+	// Record the exit, and start the program of an exec.
 	var exitErr *ProcessExitError
-	if !errors.As(err, &exitErr) {
+	exited := errors.As(err, &exitErr)
+	child := p.finishExec(ctx, exited)
+	if !exited {
 		return err
 	}
 	p.exitCode = exitErr.Code
 
 	// After exec, the replacement process carries on under this PID.
-	if child := p.selfExecProc; child != nil {
+	if child != nil {
 		<-child.exitCh
 		p.exitCode = child.exitCode
 		p.exitSignal = child.exitSignal

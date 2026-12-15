@@ -13,8 +13,8 @@
     "name": "a wait that ends does not queue its thread",
     "replace": [
       [
-        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ ready' = Append(ready, t)\n  /\\ UNCHANGED <<unwound, e, cur>>",
-        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ UNCHANGED <<unwound, e, cur, ready>>"
+        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ ready' = Append(ready, t)\n  /\\ UNCHANGED <<unwound, e, cur, ending>>",
+        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ UNCHANGED <<unwound, e, cur, ready, ending>>"
       ]
     ],
     "expect": "ReadyMatches"
@@ -48,5 +48,25 @@
       ]
     ],
     "expect": "JoinedClean"
+  },
+  {
+    "name": "an exec closes the instance while the other host calls still run",
+    "replace": [
+      [
+        "  /\\ exec' = \"pending\"\n  /\\ inst' = inst\n",
+        "  /\\ exec' = \"pending\"\n  /\\ inst' = \"closed\"\n"
+      ]
+    ],
+    "expect": "InstanceOutlivesCalls"
+  },
+  {
+    "name": "a killed process still gives a ready thread the baton",
+    "replace": [
+      [
+        "  /\\ e \\in {\"pick\", \"top\"}\n  /\\ ~killed\n  /\\ late' = killed\n",
+        "  /\\ e \\in {\"pick\", \"top\"}\n  /\\ late' = killed\n"
+      ]
+    ],
+    "expect": "KilledRunsNothing"
   }
 ]

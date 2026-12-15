@@ -88,37 +88,49 @@ func envFunctions() map[string]hostFunc {
 }
 
 // callLocked runs the host function fn for p holding the kernel lock, with
-// p as the caller and its memory size recorded.
-func (k *Kernel) callLocked(ctx context.Context, p *Process, fn hostFunc, args []uint64) uint64 {
+// p as the caller and its memory size recorded. It returns the function's
+// result and the WASI errno it failed with, or 0.
+func (k *Kernel) callLocked(ctx context.Context, p *Process, fn hostFunc, args []uint64) (uint64, uint32) {
 	// Run fn as p under the kernel lock.
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.caller = p
 	p.memSize = p.inst.Memory().Size()
-	return fn.call(ctx, p, args)
+	p.pendingErrno = 0
+	result := fn.call(ctx, p, args)
+
+	// Take the errno it recorded.
+	errno := p.pendingErrno
+	p.pendingErrno = 0
+	return result, errno
 }
 
-// hostCall runs the host function fn for p and returns its result. A process
-// with several threads runs the call so that another thread can run while it
-// blocks, and reports false when the calling thread was suspended for one:
-// the guest then unwinds, and its rewind makes the call again for the result.
-func (k *Kernel) hostCall(ctx context.Context, p *Process, fn hostFunc, args []uint64) (uint64, bool) {
+// hostCall runs the host function fn for p and returns its result and the
+// WASI errno it failed with, or 0. A process with several threads runs the
+// call so that another thread can run while it blocks, and reports false
+// when the calling thread was suspended for one: the guest then unwinds, and
+// its rewind makes the call again for the result.
+func (k *Kernel) hostCall(ctx context.Context, p *Process, fn hostFunc, args []uint64) (uint64, uint32, bool) {
 	// Run the call of a lone thread in place.
 	ts := p.threads
 	if ts == nil || !ts.switching() {
-		return k.callLocked(ctx, p, fn, args), true
+		result, errno := k.callLocked(ctx, p, fn, args)
+		return result, errno, true
 	}
 
 	// So does a call the engine cannot suspend, such as a signal handler's.
 	sus := ts.suspend.Suspender(ctx)
 	if sus == nil {
-		return k.callLocked(ctx, p, fn, args), true
+		result, errno := k.callLocked(ctx, p, fn, args)
+		return result, errno, true
 	}
 	return ts.hostCall(ctx, sus, fn, slices.Clone(args))
 }
 
 // bindHostFunc binds fn to the process making each call. After the call it
-// runs the handlers of signals caught before or during it.
+// sets the errno the call failed with in the guest and runs the handlers of
+// signals caught before or during it. Both call the guest, so they run here,
+// on the goroutine that runs the guest and without the kernel lock.
 func (k *Kernel) bindHostFunc(name string, fn hostFunc) (engine.HostFunction, error) {
 	results, params, err := parseSig(fn.sig)
 	if err != nil {
@@ -136,7 +148,7 @@ func (k *Kernel) bindHostFunc(name string, fn hostFunc) (engine.HostFunction, er
 		if k.debugSyscalls {
 			args = slices.Clone(args)
 		}
-		result, ok := k.hostCall(ctx, p, fn, args)
+		result, errno, ok := k.hostCall(ctx, p, fn, args)
 		if !ok {
 			return nil
 		}
@@ -145,6 +157,11 @@ func (k *Kernel) bindHostFunc(name string, fn hostFunc) (engine.HostFunction, er
 		}
 		if k.debugSyscalls {
 			k.traceHostCall(p, name, args, results, result)
+		}
+
+		// Set the guest's errno, unless the process is ending.
+		if errno != 0 && ctx.Err() == nil {
+			p.setErrno(ctx, errno)
 		}
 		return p.runCaughtSignals(ctx)
 	}

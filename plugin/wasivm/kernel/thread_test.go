@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/binary"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,12 @@ import (
 //
 //go:embed testdata/threads.wasm
 var threadsWasm []byte
+
+// threadsPlainWasm is the thread guest without the Asyncify pass, whose
+// calls the engine cannot suspend.
+//
+//go:embed testdata/threads-plain.wasm
+var threadsPlainWasm []byte
 
 // threadRun is the outcome of one scenario of the thread guest.
 type threadRun struct {
@@ -76,6 +84,13 @@ func runThreadGuest(t *testing.T, scenario string) threadRun {
 // mark is empty, kills the process once it printed mark.
 func runThreadGuestKilled(t *testing.T, scenario, mark string) threadRun {
 	t.Helper()
+	return runThreadWasm(t, threadsWasm, scenario, mark)
+}
+
+// runThreadWasm runs a scenario of wasm, a build of the thread guest, as
+// runThreadGuestKilled does. The guest finds itself at /bin/threads.
+func runThreadWasm(t *testing.T, wasm []byte, scenario, mark string) threadRun {
+	t.Helper()
 
 	// Start a kernel on a runtime of its own, so closing both ends every
 	// goroutine the run started.
@@ -88,6 +103,7 @@ func runThreadGuestKilled(t *testing.T, scenario, mark string) threadRun {
 	if err != nil {
 		t.Fatal(err)
 	}
+	k.vfs.addFile("/bin/threads", wasm, 0o755)
 
 	// Kill every process once the guest printed the mark.
 	killed := make(chan struct{})
@@ -107,7 +123,7 @@ func runThreadGuestKilled(t *testing.T, scenario, mark string) threadRun {
 
 	// Run the scenario to its exit.
 	run := threadRun{}
-	err = k.RunProcess(ctx, threadsWasm, "threads", scenario)
+	err = k.RunProcess(ctx, wasm, "threads", scenario)
 	var exitErr *ProcessExitError
 	switch {
 	case errors.As(err, &exitErr):
@@ -216,14 +232,14 @@ func TestThreadFutex(t *testing.T) {
 // words and clocks each wake for their own event, with no wakeup lost and
 // without spinning while all of them wait.
 func TestThreadManyBlocked(t *testing.T) {
-	// Six sleepers wake during the first sleep. Each reader returns its
-	// letter, each futex waiter its word and each sleeper 1.
+	// Each reader returns its letter, each futex waiter its word and each
+	// sleeper 1.
 	sum := 6
 	for i := range 6 {
 		sum += 'A' + i + i + 1
 	}
 	run := runThreadGuest(t, "many")
-	run.expect(t, 0, "slept=6", "woken=18", "sum="+itoa(sum), "done")
+	run.expect(t, 0, "arrived=18", "woken=18", "sum="+itoa(sum), "done")
 
 	// Each blocking call hands the baton back a bounded number of times. A
 	// scheduler that spun while the threads waited would make far more.
@@ -287,6 +303,196 @@ func TestThreadInPlace(t *testing.T) {
 	if run.switches > 3 {
 		t.Fatalf("%d switches for sleeps that end with no other thread ready", run.switches)
 	}
+}
+
+// TestThreadExec checks that an exec from a thread that is not the first
+// replaces the program while the other threads run or block in a read, a
+// futex wait and a sleep: their host calls end before the instance closes,
+// and the replacement runs as the process's only thread.
+func TestThreadExec(t *testing.T) {
+	// Repeat the run, since the calls of the blocked threads end in an
+	// order the scheduler chooses.
+	for range 5 {
+		runThreadGuest(t, "exec").expect(t, 0, "exec", "replaced", "done")
+	}
+}
+
+// TestThreadExecDefers checks that exec only records the program and ends
+// the calling thread's process: it leaves the descriptors, the instance and
+// the start of the program to the engine goroutine, which first waits for the
+// host calls of the other threads.
+func TestThreadExecDefers(t *testing.T) {
+	// Give a process without an instance a program to run. An exec that
+	// touched the instance would fail on it.
+	ctx := t.Context()
+	rt := native.New(ctx)
+	defer rt.Close(ctx)
+	k, err := New(ctx, rt, &Config{Stdin: strings.NewReader(""), TerminalFD: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.Close(ctx)
+
+	// Make the program's file and the process that execs it.
+	k.vfs.addFile("/bin/threads", threadsWasm, 0o755)
+	p := newProcess(k, 7, []string{"old"})
+	fds := len(p.fds)
+
+	// Exec the program under the kernel lock, as a host call does.
+	var ended any
+	func() {
+		// Catch the panic that ends the process.
+		defer func() { ended = recover() }()
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		p.exec(ctx, "/bin/threads", []string{"threads", "exec-done"}, nil)
+	}()
+	if _, ok := ended.(*ProcessExitError); !ok {
+		t.Fatalf("exec ended with %v, want a process exit", ended)
+	}
+
+	// The process holds the program and is otherwise as it was.
+	e := p.pendingExec
+	if e == nil || e.resolved != "/bin/threads" || len(e.args) != 2 {
+		t.Fatalf("pending exec %+v", e)
+	}
+	if p.selfExecProc != nil || len(p.fds) != fds || p.args[0] != "old" {
+		t.Fatalf("exec replaced the process before its guest was over: %d descriptors, args %v", len(p.fds), p.args)
+	}
+
+	// A guest that did not end for the exec drops the program.
+	if child := p.finishExec(ctx, false); child != nil || p.pendingExec != nil {
+		t.Fatalf("finish of an exec that did not end the guest = %v, pending %v", child, p.pendingExec)
+	}
+}
+
+// TestThreadReadyQueue checks the queue of ready threads: it hands them out
+// in arrival order, keeps no reference to a thread it handed out, and hands
+// none out once the process's context ended.
+func TestThreadReadyQueue(t *testing.T) {
+	// Queue more threads than one compaction covers.
+	ts := newThreads(newProcess(&Kernel{}, 1, nil))
+	queued := make([]*thread, 9)
+	for i := range queued {
+		queued[i] = &thread{set: ts, tid: 100 + i}
+		ts.queue(queued[i])
+	}
+
+	// Take them in order. No slot of the queue's storage that is not a
+	// waiting thread may still point at one.
+	for i, want := range queued {
+		if got := ts.pick(t.Context()); got != want {
+			t.Fatalf("pick %d = %v, want thread %d", i, got, want.tid)
+		}
+		ts.mu.Lock()
+		storage, waiting := ts.ready[:cap(ts.ready)], ts.ready[ts.head:]
+		ts.mu.Unlock()
+		for j, slot := range storage {
+			if slot != nil && !slices.Contains(waiting, slot) {
+				t.Fatalf("after pick %d, slot %d still holds thread %d", i, j, slot.tid)
+			}
+			if slot != nil && slices.Index(queued, slot) <= i {
+				t.Fatalf("after pick %d, slot %d holds thread %d, which was handed out", i, j, slot.tid)
+			}
+		}
+	}
+
+	// A killed process hands out none, although one is ready.
+	ctx, cancel := context.WithCancel(t.Context())
+	ts.queue(queued[0])
+	cancel()
+	if got := ts.pick(ctx); got != nil {
+		t.Fatalf("pick of a killed process = thread %d", got.tid)
+	}
+}
+
+// TestThreadErrno checks that a failed POSIX call sets errno through a
+// guest __errno_location that calls back into the kernel, for a lone thread
+// and for threads whose calls fail at once or after blocking, and that each
+// thread finds its own errno.
+func TestThreadErrno(t *testing.T) {
+	// EBADF is 8, ENOENT 44 and EAGAIN 6 in the guest's numbering.
+	run := runThreadGuest(t, "errno")
+	run.expect(t, 0, "lone=8", "blocked0=6", "blocked1=6", "main=0", "after=44", "done")
+}
+
+// TestThreadTLS checks that each thread keeps its thread-local storage base
+// across switches, whether it inherited the base or was created with one,
+// and that a fork child has the base of the thread that forked.
+func TestThreadTLS(t *testing.T) {
+	run := runThreadGuest(t, "tls")
+	run.expect(t, 0, "child=42", "own=333", "main=111", "done")
+}
+
+// TestThreadErrors checks the errors of join, detach and the futex calls: a
+// second join or a detach of a thread being joined, a join with a bad result
+// pointer, which leaves the thread joinable, a detach after the exit, and a
+// futex word that is unaligned or outside the memory.
+func TestThreadErrors(t *testing.T) {
+	// EINVAL is 28, ESRCH 71 and EFAULT 21 in the guest's numbering.
+	run := runThreadGuest(t, "errors")
+	run.expect(t, 0,
+		"join_twice=-28", "detach_joining=-28", "joined_first=61", "join_collected=-71",
+		"join_fault=-21", "join_again=8",
+		"detach_exited=0", "join_released=-71",
+		"wait_unaligned=-28", "wake_unaligned=-28", "wait_fault=-21", "done",
+	)
+}
+
+// TestThreadSignal checks that a caught signal interrupts one blocked thread
+// that does not block it, which runs the handler and leaves no futex waiter
+// behind, while the thread that blocks the signal and the second thread that
+// does not keep waiting, each with its own mask.
+func TestThreadSignal(t *testing.T) {
+	// EINTR is 27 in the guest's numbering.
+	run := runThreadGuest(t, "signal")
+	run.expect(t, 0,
+		"handled_here=0", "interrupted=-27", "handled=1", "by_waiter=1", "wake_interrupted=0",
+		"wake=1", "woken=0", "wake=1", "woken=0",
+		"handled_once=1", "blocked_here=1", "done",
+	)
+}
+
+// TestThreadUnsupported checks a guest the kernel cannot switch threads in:
+// one without the Asyncify pass, and one whose stack pointer and thread-local
+// storage base the kernel cannot find. Creating a thread fails, with EINVAL
+// for a thread-local storage base the guest has no global for, and the exit
+// of the only thread ends the process as a return from main does.
+func TestThreadUnsupported(t *testing.T) {
+	// EAGAIN is 6 and EINVAL 28 in the guest's numbering.
+	t.Run("noAsyncify", func(t *testing.T) {
+		run := runThreadWasm(t, threadsPlainWasm, "plain", "")
+		run.expect(t, 0, "create=-6", "create_tls=-6", "exiting")
+	})
+	t.Run("noGlobals", func(t *testing.T) {
+		run := runThreadWasm(t, stripWasmNames(t, threadsWasm), "plain", "")
+		run.expect(t, 0, "create=-6", "create_tls=-28", "exiting")
+	})
+}
+
+// stripWasmNames returns wasm without its name section, which is where the
+// kernel finds the globals of a guest.
+func stripWasmNames(t *testing.T, wasm []byte) []byte {
+	t.Helper()
+
+	// Copy each section but the custom section called name.
+	out := bytes.Clone(wasm[:8])
+	for rest := wasm[8:]; len(rest) != 0; {
+		// Read the section's id and size.
+		size, n := binary.Uvarint(rest[1:])
+		if n <= 0 || uint64(len(rest)-1-n) < size {
+			t.Fatal("malformed wasm section")
+		}
+		section := rest[:1+n+int(size)]
+		rest = rest[len(section):]
+
+		// Keep it unless it is the name section.
+		if section[0] == 0 && bytes.HasPrefix(section[1+n:], []byte("\x04name")) {
+			continue
+		}
+		out = append(out, section...)
+	}
+	return out
 }
 
 // itoa formats n in decimal.
