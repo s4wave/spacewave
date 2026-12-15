@@ -1,3 +1,5 @@
+//go:build !js || goscript
+
 package kernel
 
 import (
