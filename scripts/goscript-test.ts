@@ -28,6 +28,7 @@ export const goscriptShards: Record<string, readonly string[]> = {
     './core/space/http/download',
     './core/space/world/blocktype',
     './auth/method/password',
+    './db/kvtx/cayley',
   ],
 }
 
