@@ -74,11 +74,11 @@ func NewFactory(b bus.Bus) controller.Factory {
 		func(base *bus.BusController[*Config]) (*Controller, error) {
 			// Serve the ObjectType, its bodies and the operations of WasiVM.
 			le := base.GetLogger()
-			var cc compileCache
+			var hc *hostCache
 			if !base.GetConfig().GetDisableCompileCache() {
-				cc = cache.get(le)
+				hc = cache.open(le)
 			}
-			h := newHandler(le, base.GetBus(), cc)
+			h := newHandler(le, base.GetBus(), hc)
 			rootMux := resource_server.NewResourceMux(
 				func(mux srpc.Mux) error {
 					return s4wave_objecttype_registry.SRPCRegisterObjectTypeHandlerService(mux, h)

@@ -23,12 +23,12 @@ type handler struct {
 	// consoles holds the console of each running VM.
 	consoles *consoleTable
 	// cache keeps compiled guest programs for every VM, nil for none.
-	cache compileCache
+	cache *hostCache
 }
 
 // newHandler constructs a handler whose VMs compile through cache, which may
 // be nil.
-func newHandler(le *logrus.Entry, b bus.Bus, cache compileCache) *handler {
+func newHandler(le *logrus.Entry, b bus.Bus, cache *hostCache) *handler {
 	return &handler{le: le, b: b, consoles: newConsoleTable(), cache: cache}
 }
 

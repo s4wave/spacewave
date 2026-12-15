@@ -22,6 +22,6 @@ func newRuntime(context.Context, compileCache) engine.Runtime {
 }
 
 // openHostCompileCache returns nil: the browser keeps no compile cache.
-func openHostCompileCache(*logrus.Entry) compileCache {
-	return nil
+func openHostCompileCache(*logrus.Entry) (compileCache, func()) {
+	return nil, nil
 }

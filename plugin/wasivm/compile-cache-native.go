@@ -5,7 +5,9 @@ package wasivm_plugin
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -38,54 +40,94 @@ var errUnversionedWazero = errors.New("the linked wazero module has no version")
 // used only in a directory private to this user, and only when the linked
 // wazero has a module version: a workspace build of a changed wazero would
 // otherwise share a directory with the build it changed.
-func openHostCompileCache(le *logrus.Entry) compileCache {
-	cache, err := openCompileCache(bldr_plugin.StateDir())
+//
+// It also returns the function that marks the cache in use and starts a
+// pruning pass; see compileCachePruner. Opening the cache calls it once.
+func openHostCompileCache(le *logrus.Entry) (compileCache, func()) {
+	// Log why the cache is off; only a debug line when the build has no
+	// versioned wazero, which is expected in development.
+	cache, dir, live, err := openCompileCache(bldr_plugin.StateDir())
 	switch {
 	case errors.Is(err, errUnversionedWazero):
 		le.WithError(err).Debug("compiling guest programs without the compile cache")
 	case err != nil:
 		le.WithError(err).Warn("compiling guest programs without the compile cache")
 	}
-	return cache
+	if cache == nil {
+		return nil, nil
+	}
+	p := &compileCachePruner{le: le, dir: dir, live: live, maxBytes: compileCacheMaxBytes}
+	p.start()
+	return cache, p.start
 }
 
 // openCompileCache opens the compile cache in stateDir, or returns nil when
-// stateDir is empty or the cache is unusable.
-func openCompileCache(stateDir string) (compileCache, error) {
+// stateDir is empty or the cache is unusable. It also returns the cache
+// directory and the name of the subdirectory the linked wazero keeps its
+// entries in.
+func openCompileCache(stateDir string) (cache compileCache, dir, live string, err error) {
 	// Only a process plugin with a versioned wazero keeps a cache.
 	if stateDir == "" {
-		return nil, nil
+		return nil, "", "", nil
 	}
-	if info, ok := debug.ReadBuildInfo(); !ok || !wazeroVersioned(info) {
-		return nil, errUnversionedWazero
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil, "", "", errUnversionedWazero
+	}
+	version := wazeroVersion(info)
+	if version == "" {
+		return nil, "", "", errUnversionedWazero
 	}
 
 	// Create the directory private to this user and refuse one that is not.
-	dir := filepath.Join(stateDir, compileCacheDirName)
+	dir = filepath.Join(stateDir, compileCacheDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, errors.Wrap(err, "create the compile cache directory")
+		return nil, "", "", errors.Wrap(err, "create the compile cache directory")
 	}
 	if err := checkPrivateDir(dir); err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
-	cache, err := wazero.NewCompilationCacheWithDir(dir)
+	cache, err = wazero.NewCompilationCacheWithDir(dir)
 	if err != nil {
-		return nil, errors.Wrap(err, "open the compile cache")
+		return nil, "", "", errors.Wrap(err, "open the compile cache")
 	}
-	return cache, nil
+	return cache, dir, wazeroCacheDirName(version), nil
 }
 
-// wazeroVersioned reports whether the wazero linked into the binary described
-// by info is a module with a version, which names the code it compiles with.
-func wazeroVersioned(info *debug.BuildInfo) bool {
+// wazeroVersion returns the version that the wazero linked into the binary
+// described by info names its cache directory with, or an empty string when
+// that version does not name the code it compiles with.
+//
+// It follows wazero's internal/version: the module whose path contains
+// github.com/tetratelabs/wazero gives its version, or its replacement's when
+// the replacement has one. A replacement by a local directory keeps the
+// required version, which then names other code, and a second matching
+// module leaves wazero's choice ambiguous, so both return "".
+func wazeroVersion(info *debug.BuildInfo) string {
+	var found *debug.Module
 	for _, dep := range info.Deps {
-		if dep.Path != wazeroModulePath {
+		if !strings.Contains(dep.Path, wazeroModulePath) {
 			continue
 		}
-		if dep.Replace != nil {
-			return dep.Replace.Version != ""
+		if found != nil || dep.Path != wazeroModulePath {
+			return ""
 		}
-		return dep.Version != "" && dep.Version != "(devel)"
+		found = dep
 	}
-	return false
+	switch {
+	case found == nil:
+		return ""
+	case found.Replace != nil:
+		return found.Replace.Version
+	case found.Version == "(devel)":
+		return ""
+	default:
+		return found.Version
+	}
+}
+
+// wazeroCacheDirName returns the name of the subdirectory wazero of version
+// keeps its entries in, as its cache.go ensuresFileCache names it.
+func wazeroCacheDirName(version string) string {
+	return "wazero-" + version + "-" + runtime.GOARCH + "-" + runtime.GOOS
 }

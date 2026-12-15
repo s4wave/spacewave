@@ -13,32 +13,37 @@ import (
 	"github.com/s4wave/spacewave/plugin/wasivm/kernel/engine/native"
 )
 
-func TestWazeroVersioned(t *testing.T) {
+func TestWazeroVersion(t *testing.T) {
 	const required = "v1.12.1-0.20261019203559-ef2dd2f85376"
+	const fork = "v0.0.0-20261215072154-6e2292c64efd"
+	wazero := func(version string, replace *debug.Module) *debug.Module {
+		return &debug.Module{Path: wazeroModulePath, Version: version, Replace: replace}
+	}
 	tests := []struct {
 		name string
-		dep  *debug.Module
-		want bool
+		deps []*debug.Module
+		want string
 	}{
-		{"required version", &debug.Module{Path: wazeroModulePath, Version: required}, true},
-		{"workspace module", &debug.Module{Path: wazeroModulePath, Version: "(devel)"}, false},
-		{"fork replacement", &debug.Module{
-			Path:    wazeroModulePath,
-			Version: required,
-			Replace: &debug.Module{Path: "github.com/aperturerobotics/wazero", Version: "v0.0.0-20261215072154-6e2292c64efd"},
-		}, true},
-		{"local directory replacement", &debug.Module{
-			Path:    wazeroModulePath,
-			Version: required,
-			Replace: &debug.Module{Path: "../wazero"},
-		}, false},
-		{"other module", &debug.Module{Path: wazeroModulePath + "/x", Version: required}, false},
+		{"required version", []*debug.Module{wazero(required, nil)}, required},
+		{"workspace module", []*debug.Module{wazero("(devel)", nil)}, ""},
+		{"fork replacement", []*debug.Module{
+			wazero(required, &debug.Module{Path: "github.com/aperturerobotics/wazero", Version: fork}),
+		}, fork},
+		{"local directory replacement", []*debug.Module{
+			wazero(required, &debug.Module{Path: "../wazero"}),
+		}, ""},
+		{"other module only", []*debug.Module{{Path: wazeroModulePath + "/x", Version: required}}, ""},
+		{"second matching module", []*debug.Module{
+			wazero(required, nil),
+			{Path: wazeroModulePath + "/x", Version: "v0.1.0"},
+		}, ""},
+		{"no wazero", nil, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			info := &debug.BuildInfo{Deps: []*debug.Module{tc.dep}}
-			if got := wazeroVersioned(info); got != tc.want {
-				t.Fatalf("wazeroVersioned = %v, want %v", got, tc.want)
+			info := &debug.BuildInfo{Deps: tc.deps}
+			if got := wazeroVersion(info); got != tc.want {
+				t.Fatalf("wazeroVersion = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -48,14 +53,14 @@ func TestWazeroVersioned(t *testing.T) {
 func TestOpenCompileCache(t *testing.T) {
 	ctx := context.Background()
 	t.Run("outside a process plugin", func(t *testing.T) {
-		cache, err := openCompileCache("")
+		cache, _, _, err := openCompileCache("")
 		if cache != nil || err != nil {
 			t.Fatalf("openCompileCache(\"\") = %v, %v, want nil, nil", cache, err)
 		}
 	})
 	t.Run("private directory", func(t *testing.T) {
 		state := t.TempDir()
-		cache, err := openCompileCache(state)
+		cache, _, _, err := openCompileCache(state)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +85,7 @@ func TestOpenCompileCache(t *testing.T) {
 		if err := os.Chmod(dir, 0o777); err != nil {
 			t.Fatal(err)
 		}
-		if cache, err := openCompileCache(state); err == nil {
+		if cache, _, _, err := openCompileCache(state); err == nil {
 			cache.Close(ctx)
 			t.Fatal("opened a compile cache other users can write")
 		}
@@ -91,7 +96,7 @@ func TestOpenCompileCache(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(state, compileCacheDirName)); err != nil {
 			t.Skip(err)
 		}
-		if cache, err := openCompileCache(state); err == nil {
+		if cache, _, _, err := openCompileCache(state); err == nil {
 			cache.Close(ctx)
 			t.Fatal("opened a compile cache through a symbolic link")
 		}
@@ -113,7 +118,7 @@ func TestCompileCacheAcrossProcesses(t *testing.T) {
 	// compile compiles wasm in a fresh runtime with a fresh cache of state.
 	compile := func() {
 		t.Helper()
-		cache, err := openCompileCache(state)
+		cache, _, _, err := openCompileCache(state)
 		if err != nil {
 			t.Fatal(err)
 		}
