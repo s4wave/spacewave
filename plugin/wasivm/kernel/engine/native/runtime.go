@@ -68,7 +68,7 @@ func New(ctx context.Context, cache wazero.CompilationCache) *Runtime {
 	}
 	return &Runtime{
 		r:     wazero.NewRuntimeWithConfig(ctx, cfg),
-		table: &instanceTable{instances: make(map[api.Module]*Instance)},
+		table: &instanceTable{},
 	}
 }
 
@@ -136,33 +136,31 @@ func (r *Runtime) hostCall(fn hostFunc) api.GoModuleFunc {
 }
 
 // instanceTable maps each wazero module to its Instance, so a host call can
-// find the instance that made it.
+// find the instance that made it. Every host call reads it and only
+// instantiation and Close write it, so it is a sync.Map, whose reads take no
+// lock: a mutex here put one lock on a shared cache line into every host call
+// of every guest process.
 type instanceTable struct {
-	// mtx guards instances.
-	mtx sync.Mutex
-	// instances maps each wazero module to its Instance.
-	instances map[api.Module]*Instance
+	// instances maps each wazero api.Module to its *Instance.
+	instances sync.Map
 }
 
-// get returns the Instance of a wazero module.
+// get returns the Instance of a wazero module, or nil when it has none. It
+// takes no lock.
 func (t *instanceTable) get(mod api.Module) *Instance {
-	t.mtx.Lock()
-	defer t.mtx.Unlock()
-	return t.instances[mod]
+	inst, _ := t.instances.Load(mod)
+	i, _ := inst.(*Instance)
+	return i
 }
 
 // add records the Instance of a wazero module.
 func (t *instanceTable) add(mod api.Module, inst *Instance) {
-	t.mtx.Lock()
-	defer t.mtx.Unlock()
-	t.instances[mod] = inst
+	t.instances.Store(mod, inst)
 }
 
 // remove forgets the Instance of a wazero module.
 func (t *instanceTable) remove(mod api.Module) {
-	t.mtx.Lock()
-	defer t.mtx.Unlock()
-	delete(t.instances, mod)
+	t.instances.Delete(mod)
 }
 
 // _ is a type assertion
