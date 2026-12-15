@@ -3,6 +3,7 @@ package space_world
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -184,7 +185,15 @@ func TestReplayMovesEngineToAnotherWorld(t *testing.T) {
 // adapter builds over its pages, and a cursor rebuilt over one's base store as
 // the release encoder builds it, reads a block the pages keep in memory but
 // never reports it as stored. A proof that counted it would skip a subtree
-// that a Sweep can forget.
+// that a Sweep can forget. block.KeepsBlocks requires each new cursor kind
+// over the pages to join this test.
+//
+// It also probes a cursor over block.ForwardRoots wrapping the pages, which no
+// production path builds: the wrapper holds the pages behind its StoreOps
+// field and does not forward GetStoredStore, since forwarding it would drop an
+// outer wrapper's own existence check. The probe requires the checks below to
+// catch that cursor reporting the kept block as stored, so a new cursor kind
+// built over such a wrapper fails this test rather than passing it.
 func TestSpaceCursorsProveOnlyStoredBlocks(t *testing.T) {
 	// Keep a block in the pages that the Volume does not store.
 	ctx := t.Context()
@@ -220,17 +229,41 @@ func TestSpaceCursorsProveOnlyStoredBlocks(t *testing.T) {
 
 	// Each reads the kept block and proves it absent from storage.
 	for _, name := range slices.Sorted(maps.Keys(cursors)) {
-		c := cursors[name]
-		if found, err := c.GetBlockStore().GetBlockExists(ctx, kept); err != nil || !found {
-			t.Fatalf("%s cursor does not read the kept block: found=%v err=%v", name, found, err)
-		}
-		if found, err := c.HasStoredBlock(ctx, kept); err != nil || found {
-			t.Errorf("%s cursor reports the kept block as stored: err=%v", name, err)
-		}
-		if found, err := c.GetRawBucket().GetBlockExistsBatch(ctx, []*block.BlockRef{kept}); err != nil || found[0] {
-			t.Errorf("%s cursor's raw bucket reports the kept block as stored: err=%v", name, err)
+		for _, fault := range keptBlockProofFaults(ctx, cursors[name], kept) {
+			t.Errorf("%s cursor %s", name, fault)
 		}
 	}
+
+	// A cursor over ForwardRoots wrapping the pages reads the kept block, and
+	// the same checks catch it reporting the block as stored.
+	forwarded, err := r.a.newCursor(ctx, block.ForwardRoots{StoreOps: r.a.pages}, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer forwarded.Release()
+	faults := keptBlockProofFaults(ctx, forwarded, kept)
+	if len(faults) != 2 {
+		t.Fatalf("ForwardRoots cursor faults = %q, want it to read the kept block and report it stored twice", faults)
+	}
+}
+
+// keptBlockProofFaults returns how cursor c fails to read the block kept,
+// which the pages keep in memory only, or reports it as stored.
+func keptBlockProofFaults(ctx context.Context, c *bucket_lookup.Cursor, kept *block.BlockRef) []string {
+	// Read the kept block through the cursor's block store.
+	var faults []string
+	if found, err := c.GetBlockStore().GetBlockExists(ctx, kept); err != nil || !found {
+		faults = append(faults, fmt.Sprintf("does not read the kept block: found=%v err=%v", found, err))
+	}
+
+	// Prove it absent through the stored view and the raw bucket.
+	if found, err := c.HasStoredBlock(ctx, kept); err != nil || found {
+		faults = append(faults, fmt.Sprintf("reports the kept block as stored: err=%v", err))
+	}
+	if found, err := c.GetRawBucket().GetBlockExistsBatch(ctx, []*block.BlockRef{kept}); err != nil || found[0] {
+		faults = append(faults, fmt.Sprintf("raw bucket reports the kept block as stored: err=%v", err))
+	}
+	return faults
 }
 
 // TestCursorWaitsPastACheckpoint checks that the adapter stores no replay

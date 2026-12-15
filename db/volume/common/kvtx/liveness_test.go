@@ -643,7 +643,9 @@ func measureStageLookupWait(t *testing.T, children int) time.Duration {
 				return
 			default:
 			}
-			_, _ = v.stageHeld(t.Context(), stage, newStageNames(stage, entries))
+			if move, err := v.reserveStage(t.Context(), stage, newStageNames(stage, entries).names()); err == nil {
+				move.settle(nil)
+			}
 		}
 	}()
 

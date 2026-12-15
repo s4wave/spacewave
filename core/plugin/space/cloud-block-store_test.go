@@ -1,7 +1,9 @@
 package plugin_space
 
 import (
+	"bytes"
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
 	block_rpc_client "github.com/s4wave/spacewave/db/block/rpc/client"
+	block_store "github.com/s4wave/spacewave/db/block/store"
 	block_store_inmem "github.com/s4wave/spacewave/db/block/store/inmem"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -156,6 +159,27 @@ func TestRunCloudBlockStoreForwardingExposesHostBucket(t *testing.T) {
 		want := check == ref
 		if found, err := block.StoredStore(forwarded).GetBlockExists(ctx, check); err != nil || found != want {
 			t.Errorf("forwarded stored check of %s = %v, %v; want %v", check.MarshalString(), found, err, want)
+		}
+	}
+
+	// The forwarded service itself refuses writes as read-only, to a client
+	// that does not refuse them first: a put of a new block and a remove of
+	// the stored one.
+	writer := block_rpc_client.NewBlockStore(block_rpc.NewSRPCBlockStoreClientWithServiceID(serviceClient, cloudBlockStoreServiceID("space/spacewave/acct/space")), 0, false)
+	readOnly := block_store.ErrReadOnly.Error()
+	if _, _, err := writer.PutBlock(ctx, []byte("forwarded write"), &block.PutOpts{HashType: hash.HashType_HashType_SHA256}); err == nil || !strings.Contains(err.Error(), readOnly) {
+		t.Errorf("forwarded PutBlock = %v; want a %q refusal", err, readOnly)
+	}
+	if err := writer.RmBlock(ctx, ref); err == nil || !strings.Contains(err.Error(), readOnly) {
+		t.Errorf("forwarded RmBlock = %v; want a %q refusal", err, readOnly)
+	}
+
+	// The stored block survives the refused remove intact, through the
+	// forwarder and in the store beneath it.
+	for name, reader := range map[string]block.StoreOps{"forwarded": forwarded, "underlying": store} {
+		got, found, err := reader.GetBlock(ctx, ref)
+		if err != nil || !found || !bytes.Equal(got, body) {
+			t.Errorf("%s read after the refused remove = %q, %v, %v; want %q", name, got, found, err, body)
 		}
 	}
 

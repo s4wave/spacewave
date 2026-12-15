@@ -989,7 +989,14 @@ func (s *PendingStore) Sweep(live []*BlockRef, mark uint64) {
 // is stored, which a proof that a block is stored must ask. A wrapper that
 // embeds a *PendingStore inherits the method. A wrapper that holds one behind
 // a StoreOps field must implement it, or a proof through the wrapper counts
-// kept blocks as stored.
+// kept blocks as stored. ForwardRoots is such a wrapper and does not forward
+// it, since forwarding would drop an outer wrapper's own existence check, so
+// no cursor over a Space World's pages may be built over one.
+//
+// Every new kind of cursor over a Space World's pages, including one rebuilt
+// over another cursor's base store, must be added to
+// TestSpaceCursorsProveOnlyStoredBlocks in core/space/world, which checks that
+// it reads a kept block but never reports it as stored.
 type KeepsBlocks interface {
 	// GetStoredStore returns the view that reports only stored blocks.
 	GetStoredStore() StoreOps

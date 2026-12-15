@@ -19,15 +19,19 @@ type openStage struct {
 	// released records that the stage's release was called. The next
 	// changing direct transaction releases its roots.
 	released bool
-	// mu guards roots, apart from rootPinMu, so a staged batch's lookups never
-	// hold the lock every changing transaction takes. It is taken after
-	// rootPinMu, never before.
+	// mu guards roots and moving, apart from rootPinMu, so a staged batch's
+	// lookups never hold the lock every changing transaction takes. It is
+	// taken after rootPinMu, never before.
 	mu sync.Mutex
 	// roots are the roots the stage's committed transactions hold, by name.
 	// Renewal holds a root again from here when a collector released it for
 	// a lapsed lease while the stage was open, and a put releases a root it
 	// references with this record's block as the root's Previous.
 	roots map[string]*block.BlockRef
+	// moving maps each root name a transaction of the stage may move now to
+	// a channel that closes once that transaction settled its moves into
+	// roots, as reserveStage describes.
+	moving map[string]chan struct{}
 	// lost records that a root the stage held is gone with its block: its
 	// process stalled past the lease and the grace period, so the stage can
 	// no longer build on what it wrote.
@@ -61,39 +65,114 @@ func newStageNames(stage string, entries []*block.PutBatchEntry) stageNames {
 	return n
 }
 
-// openStageNamed returns the open stage named stage, or nil.
-func (v *Volume) openStageNamed(stage string) *openStage {
-	unlock, _ := v.rootPinMu.Lock(context.Background())
-	defer unlock()
-	return v.stages[stage]
+// stageMove is one transaction's reservation of the stage root names it may
+// move, from before it reads the stage's record until it settles its moves.
+type stageMove struct {
+	// st is the stage.
+	st *openStage
+	// names are the reserved root names.
+	names []string
+	// done closes when the transaction settled.
+	done chan struct{}
+	// held are the roots the stage's record holds among names, read under
+	// the reservation.
+	held map[string]*block.BlockRef
 }
 
-// stageHeld returns the roots the stage's record holds among names, reading
-// only those, not every root the stage holds, under the stage's own lock. It
-// refuses as useStage does unless the stage is open, so a release or a loss
-// that comes between a batch's slices refuses the next one.
-func (v *Volume) stageHeld(ctx context.Context, stage string, names stageNames) (map[string]*block.BlockRef, error) {
-	// Require the open stage.
-	st, err := v.useStage(ctx, stage)
-	if err != nil {
-		return nil, err
-	}
+// reserveStage reserves names on the open stage for one transaction and
+// reads the roots the stage's record holds among them, only those, not every
+// root the stage holds, under the stage's own lock. It refuses as useStage
+// does unless the stage is open, so a release or a loss that comes between a
+// batch's slices refuses the next one. The caller settles the reservation.
+//
+// Invariant: at most one transaction of a stage moves a given stage root at a
+// time, and its record of that root is settled before the next one reads it.
+// A transaction that needs a name another transaction of the same stage holds
+// waits, without any lock, until that one settles, then reads the record
+// again: a root the other committed a release of is no longer in the record,
+// so the waiter neither releases it again nor finds it moved. Two overlapping
+// batches of one stage, such as two spilled puts over one kept block, or one
+// overlapping the kept block's own store, therefore never move one root
+// against each other. Whatever moved a reserved root while the stage held the
+// reservation is outside the stage, such as the collector releasing a lapsed
+// lease's root: the Previous check refuses that move with ErrRootMoved, and
+// the stage is lost, as before. A transaction reserves every name or reserves
+// none before it waits, so two reservations never wait on each other.
+func (v *Volume) reserveStage(ctx context.Context, stage string, names []string) (*stageMove, error) {
+	for {
+		// Require the open stage.
+		st, err := v.useStage(ctx, stage)
+		if err != nil {
+			return nil, err
+		}
 
-	// Look up each name under the stage's lock.
-	held := make(map[string]*block.BlockRef)
+		// Reserve every name, or wait for the transaction that holds one.
+		m, wait := st.reserve(names)
+		if m != nil {
+			return m, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		case <-wait:
+		}
+	}
+}
+
+// reserve reserves names for one transaction and reads the roots the
+// stage's record holds among them, or returns the channel of a transaction
+// that holds one of them and reserves none.
+func (st *openStage) reserve(names []string) (*stageMove, chan struct{}) {
+	// Find a name another transaction holds.
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	for name := range names.put {
-		if root, ok := st.roots[name]; ok {
-			held[name] = root
+	for _, name := range names {
+		if wait, ok := st.moving[name]; ok {
+			return nil, wait
 		}
 	}
-	for name := range names.named {
+
+	// Reserve them all under one channel and read the record's roots.
+	m := &stageMove{st: st, names: names, done: make(chan struct{}), held: make(map[string]*block.BlockRef)}
+	if st.moving == nil {
+		st.moving = make(map[string]chan struct{})
+	}
+	for _, name := range names {
+		st.moving[name] = m.done
 		if root, ok := st.roots[name]; ok {
-			held[name] = root
+			m.held[name] = root
 		}
 	}
-	return held, nil
+	return m, nil
+}
+
+// settle records the moves the transaction committed, none unless it
+// committed, then frees its names and wakes the transactions waiting on them.
+func (m *stageMove) settle(moves []block.NamedRoot) {
+	// Apply the moves to the record and free the names under the stage's
+	// lock, so a waiter reads the settled record.
+	m.st.mu.Lock()
+	defer m.st.mu.Unlock()
+	m.st.note(moves)
+	for _, name := range m.names {
+		delete(m.st.moving, name)
+	}
+	close(m.done)
+}
+
+// names returns the root names of the entries and the blocks they reference.
+func (n stageNames) names() []string {
+	// Take each entry's name, then each referenced name no entry has.
+	out := make([]string, 0, len(n.put)+len(n.named))
+	for name := range n.put {
+		out = append(out, name)
+	}
+	for name := range n.named {
+		if _, ok := n.put[name]; !ok {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // loseStage marks a stage lost, so every later write through it fails.
@@ -105,18 +184,9 @@ func (v *Volume) loseStage(stage string) {
 	}
 }
 
-// noteStageRoots records the root moves a committed transaction of stage
-// made, under the stage's lock.
-func (v *Volume) noteStageRoots(stage string, moves []block.NamedRoot) {
-	// Find the open stage.
-	st := v.openStageNamed(stage)
-	if st == nil {
-		return
-	}
-
-	// Apply each move to its record.
-	st.mu.Lock()
-	defer st.mu.Unlock()
+// note applies the root moves a committed transaction of the stage made to
+// its record, under the stage's lock.
+func (st *openStage) note(moves []block.NamedRoot) {
 	for _, move := range moves {
 		if move.Ref.GetEmpty() {
 			delete(st.roots, move.Name)
@@ -459,7 +529,9 @@ func nextCut(cuts []bool, s, want int) int {
 // in one transaction, then records the moves; a background copied put waits
 // out a sweep, as retrySwept describes. It returns how long the last
 // transaction held the writer. A root the stage's record holds that the table
-// no longer does refuses the put, and the stage is lost.
+// no longer does refuses the put, and the stage is lost: the transaction
+// reserved the root's name, so only a move from outside the stage, as
+// reserveStage describes, can have taken it.
 func (v *Volume) landStaged(ctx context.Context, stage string, entries []*block.PutBatchEntry) ([]bool, time.Duration, error) {
 	var existed []bool
 	var hold time.Duration
@@ -474,32 +546,37 @@ func (v *Volume) landStaged(ctx context.Context, stage string, entries []*block.
 // landStagedOnce is one attempt of landStaged, reading the stage's roots
 // again.
 func (v *Volume) landStagedOnce(ctx context.Context, stage string, entries []*block.PutBatchEntry) ([]bool, time.Duration, error) {
-	// Land the entries with the moves that hold them.
+	// Reserve the roots the batch moves and always settle the reservation.
 	names := newStageNames(stage, entries)
-	held, err := v.stageHeld(ctx, stage, names)
+	move, err := v.reserveStage(ctx, stage, names.names())
 	if err != nil {
 		return nil, 0, err
 	}
+	var settled []block.NamedRoot
+	defer func() { move.settle(settled) }()
+
+	// Land the entries with the moves that hold them under the process lease.
 	var roots []block.NamedRoot
 	var existed []bool
 	var opened time.Time
 	err = v.withProcessLease(ctx, func(p *physicalTx, lease string) error {
 		// Land the entries, holding the stage's new roots under the lease.
 		opened = time.Now()
-		roots = stageMoves(names, held, lease)
+		roots = stageMoves(names, move.held, lease)
 		var err error
 		existed, err = v.land(ctx, p, "", entries, roots)
 		return err
 	})
 
-	// Measure the hold, then record the moves or lose the stage.
+	// Measure the hold, then record the moves or lose the stage before the
+	// deferred settle wakes waiters.
 	var hold time.Duration
 	if !opened.IsZero() {
 		hold = time.Since(opened)
 	}
 	switch {
 	case err == nil:
-		v.noteStageRoots(stage, roots)
+		settled = roots
 	case isRootMoved(err):
 		v.loseStage(stage)
 		return nil, hold, errors.Wrap(errStageLost, err.Error())
@@ -509,9 +586,10 @@ func (v *Volume) landStagedOnce(ctx context.Context, stage string, entries []*bl
 
 // stageMoves returns the root moves that hold each entry of a staged batch
 // and release the stage's roots on the blocks the entries reference. held is
-// the stage's record of its roots among names: a release carries the record's
-// block as its Previous, so a root a collector took refuses the put rather
-// than leaving the parent over a freed block.
+// the stage's record of its roots among names, read under the batch's
+// reservation: a release carries the record's block as its Previous, so a
+// root a collector took refuses the put rather than leaving the parent over a
+// freed block.
 func stageMoves(names stageNames, held map[string]*block.BlockRef, lease string) []block.NamedRoot {
 	// Hold each entry the stage does not hold yet, unless another entry
 	// references it.
@@ -557,10 +635,29 @@ func (v *Volume) StageRoots(ctx context.Context, stage string) ([]*block.BlockRe
 
 // ReleaseStageRoots releases the open stage's roots on refs in one
 // transaction, once a parent written outside the stage holds them. The stage
-// stays open.
+// stays open. A released or lost stage's roots are released without a
+// reservation, since no transaction of that stage moves them any more.
 func (v *Volume) ReleaseStageRoots(ctx context.Context, stage string, refs []*block.BlockRef) error {
+	// Reserve the roots on refs while the stage is open, so no transaction of
+	// the stage moves them meanwhile.
+	var names []string
+	for _, ref := range refs {
+		if !ref.GetEmpty() {
+			names = append(names, refRootName(stage, ref))
+		}
+	}
+	move, err := v.reserveStage(ctx, stage, names)
+	if err != nil && !errors.Is(err, block.ErrStageReleased) {
+		return err
+	}
+	var settled []block.NamedRoot
+	if move != nil {
+		defer func() { move.settle(settled) }()
+	}
+
+	// Release the stage roots the table holds on refs.
 	var releases []block.NamedRoot
-	err := v.withDirectAtomic(ctx, func(p *physicalTx) error {
+	err = v.withDirectAtomic(ctx, func(p *physicalTx) error {
 		// Find the stage roots held on refs.
 		releases = nil
 		for _, ref := range refs {
@@ -585,7 +682,7 @@ func (v *Volume) ReleaseStageRoots(ctx context.Context, stage string, refs []*bl
 		return err
 	})
 	if err == nil {
-		v.noteStageRoots(stage, releases)
+		settled = releases
 	}
 	return err
 }
@@ -595,15 +692,24 @@ func (v *Volume) ReleaseStageRoots(ctx context.Context, stage string, refs []*bl
 // transaction. The collector frees a proof with its root, so a held root
 // keeps the whole graph its proof covers until the stage releases the root.
 func (v *Volume) HoldStageCompleteRoots(ctx context.Context, stage string, refs []*block.BlockRef) ([]bool, error) {
-	// Require an open stage.
-	if _, err := v.useStage(ctx, stage); err != nil {
+	// Reserve the roots on refs under the open stage.
+	var names []string
+	for _, ref := range refs {
+		if !ref.GetEmpty() {
+			names = append(names, refRootName(stage, ref))
+		}
+	}
+	move, err := v.reserveStage(ctx, stage, names)
+	if err != nil {
 		return nil, err
 	}
+	var settled []block.NamedRoot
+	defer func() { move.settle(settled) }()
 
 	// Check the proofs and hold the proved roots in one transaction.
 	complete := make([]bool, len(refs))
 	var holds []block.NamedRoot
-	err := v.withProcessLease(ctx, func(p *physicalTx, lease string) error {
+	err = v.withProcessLease(ctx, func(p *physicalTx, lease string) error {
 		// Hold each root whose proof is recorded or pending.
 		holds = nil
 		clear(complete)
@@ -637,6 +743,6 @@ func (v *Volume) HoldStageCompleteRoots(ctx context.Context, stage string, refs 
 	if err != nil {
 		return nil, err
 	}
-	v.noteStageRoots(stage, holds)
+	settled = holds
 	return complete, nil
 }
