@@ -251,6 +251,7 @@ func (x ObjectChangeKind) String() string {
 type ReleaseRootsRequest struct {
 	unknownFields []byte
 	// RootRefs are the roots the stage no longer owns.
+	// ref: wire, World RPC
 	RootRefs []*block.BlockRef `protobuf:"bytes,1,rep,name=root_refs,json=rootRefs,proto3" json:"rootRefs,omitempty"`
 }
 
@@ -483,6 +484,7 @@ func (x *GetEngineInfoResponse) GetOperationPerson() string {
 type WorldRootSnapshot struct {
 	unknownFields []byte
 	// RootRef is the committed World root reference.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// Seqno is the world sequence number observed with RootRef.
 	Seqno uint64 `protobuf:"varint,2,opt,name=seqno,proto3" json:"seqno,omitempty"`
@@ -554,6 +556,7 @@ type SetRetainedRootRequest struct {
 	// Name identifies the retained root, 1 to 64 bytes.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// RootRef is the accepted World root to retain, or empty to release the name.
+	// ref: wire, World RPC
 	RootRef *block.BlockRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 
@@ -1047,6 +1050,7 @@ type AccessWorldStateRequest struct {
 	unknownFields []byte
 	// Ref is an optional reference to access a specific object.
 	// If unset, the Root of the WorldState is accessed.
+	// ref: wire, World RPC
 	Ref *bucket.ObjectRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -1320,6 +1324,7 @@ type CreateObjectRequest struct {
 	// ObjectKey is the unique identifier for the object within the world.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the initial reference to the object's root data.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// KnownErrorCode is the highest WorldErrorCode the client decodes. The
 	// server returns a refusal with a higher code, past OBJECT_NOT_FOUND, as an
@@ -2575,6 +2580,7 @@ type ObjectRootRef struct {
 	// ObjectKey is the object key.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the current object root reference, if the object exists.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// Rev is the object revision.
 	Rev uint64 `protobuf:"varint,3,opt,name=rev,proto3" json:"rev,omitempty"`
@@ -2875,6 +2881,7 @@ type ObjectBody struct {
 	// MissingRoot is the object's root block ref when the object exists but
 	// storage no longer holds that block. body and body_json are then empty.
 	// Unset for a bare object, whose root ref is empty.
+	// ref: wire, reports a root block the store lost
 	MissingRoot *block.BlockRef `protobuf:"bytes,9,opt,name=missing_root,json=missingRoot,proto3" json:"missingRoot,omitempty"`
 }
 
@@ -3559,6 +3566,7 @@ type SetRootRefMutation struct {
 	// ObjectKey is the object to update.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the object's new root.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// ExpectedRootRefPresence distinguishes expecting an empty object body from an omitted CAS expectation.
 	//
@@ -3609,6 +3617,7 @@ type SetRootRefMutation_ExpectedRootRef struct {
 	// ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
 	// server read. It is required while the expected-root guard is enabled;
 	// an explicitly empty ref expects an empty object body.
+	// ref: wire, World RPC
 	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3,oneof"`
 }
 
@@ -4151,6 +4160,7 @@ func (*GetRootRefRequest) ProtoMessage() {}
 type GetRootRefResponse struct {
 	unknownFields []byte
 	// RootRef is the reference to the object's root data.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// Rev is the revision number when this reference was retrieved.
 	Rev uint64 `protobuf:"varint,2,opt,name=rev,proto3" json:"rev,omitempty"`
@@ -4212,6 +4222,7 @@ func (x *GetModSeqnoResponse) GetModSeqno() uint64 {
 type SetRootRefRequest struct {
 	unknownFields []byte
 	// RootRef is the new reference to set as the object's root data.
+	// ref: wire, World RPC
 	RootRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// KnownErrorCode is the highest WorldErrorCode the client decodes. The
 	// server returns a refusal with a higher code, past OBJECT_NOT_FOUND, as an
@@ -4267,6 +4278,7 @@ type SetRootRefRequest_ExpectedRootRef struct {
 	// ExpectedRootRef is the exact root used to prepare RootRef, not a fresh
 	// server read. It is required while the expected-root guard is enabled;
 	// an explicitly empty ref expects an empty object body.
+	// ref: wire, World RPC
 	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3,oneof"`
 }
 
@@ -4667,6 +4679,7 @@ type ObjectRecordBase struct {
 	// ObjectKey identifies the collection object in this World.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the immutable root from the previous query snapshot.
+	// ref: wire, compare request base
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 

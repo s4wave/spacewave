@@ -41,6 +41,7 @@ type ChannelEntry struct {
 	// ChannelKey is the stable channel identifier, such as stable or canary.
 	ChannelKey string `protobuf:"bytes,1,opt,name=channel_key,json=channelKey,proto3" json:"channelKey,omitempty"`
 	// ReleaseMetadataRef references the ReleaseMetadata for this channel.
+	// ref: held by ChannelDirectory.GetBlockRefs
 	ReleaseMetadataRef *block.BlockRef `protobuf:"bytes,2,opt,name=release_metadata_ref,json=releaseMetadataRef,proto3" json:"releaseMetadataRef,omitempty"`
 }
 

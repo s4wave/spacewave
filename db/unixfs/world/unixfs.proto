@@ -47,6 +47,7 @@ message FsInitOp {
   // FsRef contains a initial object ref to use the root of the UnixFS.
   // FsRef must match fs_type if set.
   // If FsRef is empty, the operation creates a new blank fs.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef fs_ref = 3;
   // FsOverwrite indicates to overwrite any existing object.
   bool fs_overwrite = 5;
@@ -154,6 +155,7 @@ message FsWriteAtOp {
   // Offset is the location to write the data to.
   int64 offset = 4;
   // BlobRef is the reference to the Blob to write.
+  // ref: op body, held by GetPayloadRefs; apply links it into the file tree
   .block.BlockRef blob_ref = 5;
   // Timestamp is the modification time.
   google.protobuf.Timestamp timestamp = 6;
@@ -251,6 +253,7 @@ message FsMknodWithContentOp {
   // Timestamp is the modification time.
   google.protobuf.Timestamp timestamp = 6;
   // BlobRef is the reference to the pre-built Blob containing the file content.
+  // ref: op body, held by GetPayloadRefs; apply links it into the file tree
   .block.BlockRef blob_ref = 7;
 }
 

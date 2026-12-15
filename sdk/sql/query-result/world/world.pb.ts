@@ -18,6 +18,7 @@ export interface SqlQueryResultSetRootOp {
   objectKey?: string
   /**
    * RootRef is the committed query result root reference.
+   * ref: op body, apply sets it as the object root
    */
   rootRef?: ObjectRef
 }

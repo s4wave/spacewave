@@ -18,6 +18,7 @@ message BlockObject {
   bytes data = 1;
   // Refs are the block's outgoing refs. Empty means a leaf unless
   // refs_unknown is set.
+  // ref: edge list, the block's own outgoing refs as a backend stores them
   repeated BlockRef refs = 2;
   // RefsUnknown marks a block stored without its refs, which a reader must
   // not take for a leaf.
@@ -34,6 +35,7 @@ message AccessLog {
 // Access is the first read of one block.
 message Access {
   // Ref is the block read.
+  // ref: wire, first-read access log entry
   BlockRef ref = 1;
   // Size is the stored size of the block in bytes.
   uint32 size = 2;
@@ -52,10 +54,12 @@ message PutOpts {
   //
   // If the generated BlockRef does not match, the storage operation is aborted
   // and returns block.ErrBlockRefMismatch.
+  // ref: wire, PutBlock call option
   BlockRef force_block_ref = 2;
   // Refs are outgoing block references recorded with this write.
   // GC-aware stores consume these refs as part of the put. Stores that do not
   // participate in GC ignore this field.
+  // ref: wire, PutBlock call option
   repeated BlockRef refs = 3;
   // Sync requests a durability fence before PutBlock returns. When false, the
   // store may enqueue the write and make it immediately readable through its
@@ -81,6 +85,7 @@ message PutOpts {
   // HeldRefs are held-only block references (such as cross-bucket
   // ObjectRef.RootRef) that a format 13 Volume holds for liveness without
   // single-bucket walkers following them.
+  // ref: wire, PutBlock call option
   repeated BlockRef held_refs = 8;
 }
 

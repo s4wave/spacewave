@@ -38,6 +38,7 @@ export interface DexMessage {
   isResponse?: boolean
   /**
    * Ref is the block reference to look up (request only).
+   * ref: wire, DEX stream message
    */
   ref?: BlockRef
   /**
@@ -64,6 +65,7 @@ export interface DexMessage {
    * (response). An empty list with refs_known set means a leaf. On a
    * frontier request they are the roots, on a stream's last response the
    * refs left at the budget, and on a prune the held refs.
+   * ref: wire, DEX stream message
    */
   refs?: BlockRef[]
   /**

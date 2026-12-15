@@ -440,6 +440,7 @@ type isInnerState_HeadRefPresence interface {
 type InnerState_HeadRef struct {
 	// HeadRef is the World root, with its transform config. Its bucket ID is
 	// empty: each member reads it from its own copy of the Space.
+	// ref: checkpoint state, walk root held by the replay-base and checkpoint roots
 	HeadRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=head_ref,json=headRef,proto3,oneof"`
 }
 
@@ -677,6 +678,7 @@ type RootSetOp struct {
 	Fence []byte `protobuf:"bytes,1,opt,name=fence,proto3" json:"fence,omitempty"`
 	// Roots are the blocks the device holds for the Space: under its named
 	// roots, its open stages and its pins.
+	// ref: op body, fence answer naming roots already held
 	Roots []*block.BlockRef `protobuf:"bytes,2,rep,name=roots,proto3" json:"roots,omitempty"`
 	// CatalogSequence is the storage catalog sequence every upload dedup probe
 	// of the device reads at or past, from the answer on. Zero means unknown,
@@ -788,6 +790,7 @@ type SetRetainedRootOp struct {
 	// Name identifies the root within the Space.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// RootRef is the World root block to retain, or empty to release.
+	// ref: op body, replay holds it in RetainedRootSet
 	RootRef *block.BlockRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 
@@ -871,6 +874,7 @@ type RetainedRoot struct {
 	// Name identifies the root within the Space.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// RootRef is the World root block. It uses the head's transform config.
+	// ref: held by RetainedRootSet.GetBlockRefs
 	RootRef *block.BlockRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 
@@ -1056,8 +1060,10 @@ type ReplayCursorOutcome struct {
 	// Reason is empty when the operation applied, and otherwise says why not.
 	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	// World is the root block of the World after the operation.
+	// ref: local cursor record, held by the replay-cursor and replay-payloads roots
 	World *block.BlockRef `protobuf:"bytes,5,opt,name=world,proto3" json:"world,omitempty"`
 	// Payloads are the roots of the operation's payload.
+	// ref: local cursor record, held by the replay-cursor and replay-payloads roots
 	Payloads []*block.BlockRef `protobuf:"bytes,6,rep,name=payloads,proto3" json:"payloads,omitempty"`
 	// RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
 	//
@@ -1226,6 +1232,7 @@ type BackfillState struct {
 	unknownFields []byte
 	// Root is the World root of the installed checkpoint the copy covered.
 	// The copy also covered the retained roots of the installed head.
+	// ref: in memory, backfill outcome
 	Root *block.BlockRef `protobuf:"bytes,1,opt,name=root,proto3" json:"root,omitempty"`
 	// Holes counts the blocks of those roots that no reachable store held.
 	// Zero means the local store holds every block of them.

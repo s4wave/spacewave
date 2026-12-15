@@ -29,6 +29,7 @@ type ManifestPackMetadata struct {
 	// Manifests is the explicit tuple set carried by this pack.
 	Manifests []*ManifestTuple `protobuf:"bytes,5,rep,name=manifests,proto3" json:"manifests,omitempty"`
 	// ManifestBundleRef is the object ref for the ManifestBundle root.
+	// ref: wire, CI handoff; import sets it as an object root
 	ManifestBundleRef *bucket.ObjectRef `protobuf:"bytes,6,opt,name=manifest_bundle_ref,json=manifestBundleRef,proto3" json:"manifestBundleRef,omitempty"`
 	// Pack is the packfile manifest entry for the kvfile pack.
 	Pack *packfile.PackfileEntry `protobuf:"bytes,7,opt,name=pack,proto3" json:"pack,omitempty"`

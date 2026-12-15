@@ -234,6 +234,7 @@ export interface WorldInput {
   spaceId?: string
   /**
    * Ref contains the bucket and inline transformation context.
+   * ref: scratch state, recovery scan input
    */
   ref?: ObjectRef
   /**
@@ -425,22 +426,27 @@ export const Progress: MessageType<Progress> =
 export interface WitnessEvidence {
   /**
    * AcceptedBefore is the typed World immediately before the accepted operation.
+   * ref: transient witness evidence, reduced to world indices
    */
   acceptedBefore?: ObjectRef
   /**
    * AcceptedAfter is the typed World immediately after that accepted operation.
+   * ref: transient witness evidence, reduced to world indices
    */
   acceptedAfter?: ObjectRef
   /**
    * RefusedBefore must match AcceptedBefore, including interpretation context.
+   * ref: transient witness evidence, reduced to world indices
    */
   refusedBefore?: ObjectRef
   /**
    * RefusedAfter is unchanged by the failed operation under the captured rule.
+   * ref: transient witness evidence, reduced to world indices
    */
   refusedAfter?: ObjectRef
   /**
    * Covering is the state the covering checkpoint carries after refusal.
+   * ref: transient witness evidence, reduced to world indices
    */
   covering?: ObjectRef
   /**
@@ -633,6 +639,7 @@ export const Counts: MessageType<Counts> =
 export interface Node {
   /**
    * Ref identifies the stored bytes.
+   * ref: scratch state, recovery traversal item
    */
   ref?: BlockRef
   /**
@@ -653,6 +660,7 @@ export interface Node {
   constructor$?: string
   /**
    * Context resolves inherited bucket and inline transformations for this node.
+   * ref: scratch state, recovery traversal item
    */
   context?: ObjectRef
   /**

@@ -21,6 +21,7 @@ type BlockTransfer struct {
 	// RequestId pairs requests with responses.
 	RequestId uint64 `protobuf:"varint,1,opt,name=request_id,json=requestId,proto3" json:"requestId,omitempty"`
 	// Ref is the block reference (set in Init message).
+	// ref: wire, block transfer stream
 	Ref *block.BlockRef `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 	// TotalSize is the total block size in bytes (set in Init message).
 	// The receiver rejects the block if TotalSize exceeds max_block_size.

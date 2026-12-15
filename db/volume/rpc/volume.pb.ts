@@ -248,6 +248,7 @@ export interface CoordinatorEvent {
   unlocked?: boolean
   /**
    * RootChanged carries the accepted root after a commit.
+   * ref: wire, volume RPC
    */
   rootChanged?: ObjectRef
   /**
@@ -296,6 +297,7 @@ export interface CoordinatorSnapshot {
   generation?: bigint
   /**
    * Root is the latest durable ObjectStore root.
+   * ref: wire, volume RPC
    */
   root?: ObjectRef
 }
@@ -656,6 +658,7 @@ export const GetBucketRootRequest: MessageType<GetBucketRootRequest> =
 export interface GetBucketRootResponse {
   /**
    * Ref is the block the root holds, empty when the name is free.
+   * ref: wire, volume RPC
    */
   ref?: BlockRef
 }
@@ -721,11 +724,13 @@ export interface NamedRoot {
   name?: string
   /**
    * Ref is the block the name holds, or after the move, empty to release.
+   * ref: wire, volume RPC
    */
   ref?: BlockRef
   /**
    * Previous is the block the name must hold before the move, empty when it
    * must be free.
+   * ref: wire, volume RPC
    */
   previous?: BlockRef
   /**
@@ -837,6 +842,7 @@ export const GetHoldsRootsResponse: MessageType<GetHoldsRootsResponse> =
 export interface HoldPinRequest {
   /**
    * Ref is the root to pin.
+   * ref: wire, volume RPC
    */
   ref?: BlockRef
 }
@@ -929,6 +935,7 @@ export const PrepareStagedBlockRequest: MessageType<PrepareStagedBlockRequest> =
 export interface PrepareStagedBlockResponse {
   /**
    * Ref is the block's reference.
+   * ref: wire, volume RPC
    */
   ref?: BlockRef
   /**
@@ -1002,6 +1009,7 @@ export interface StageRefsRequest {
   stage?: string
   /**
    * Refs are the blocks.
+   * ref: wire, volume RPC
    */
   refs?: BlockRef[]
 }
@@ -1036,6 +1044,7 @@ export const ReleaseStageRootsResponse: MessageType<ReleaseStageRootsResponse> =
 export interface RefsRequest {
   /**
    * Refs are the blocks.
+   * ref: wire, volume RPC
    */
   refs?: BlockRef[]
 }

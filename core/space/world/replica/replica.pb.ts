@@ -192,6 +192,7 @@ export interface SOReplicaProof {
   seqno?: bigint
   /**
    * Root is the World root of the checked state.
+   * ref: wire, signed replica proof
    */
   root?: BlockRef
   /**

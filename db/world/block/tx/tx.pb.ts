@@ -201,6 +201,7 @@ export interface TxApplyWorldOp {
    * SetRoots are the same-bucket object roots the operation set when its
    * author applied it. Replay holds them while the operation is above the
    * checkpoint, since it reads them again when it applies the operation.
+   * ref: held by Tx.PayloadRefs
    */
   setRoots?: BlockRef[]
 }
@@ -242,6 +243,7 @@ export interface TxApplyObjectOp {
   /**
    * SetRoots are the same-bucket object roots the operation set when its
    * author applied it. See TxApplyWorldOp.set_roots.
+   * ref: held by Tx.PayloadRefs
    */
   setRoots?: BlockRef[]
 }
@@ -271,6 +273,7 @@ export interface TxCreateObject {
   objectKey?: string
   /**
    * RootRef is the bucket object ref to set as the value.
+   * ref: held by Tx.PayloadRefs; apply sets it as the object root
    */
   rootRef?: ObjectRef
 }
@@ -297,12 +300,14 @@ export interface TxObjectSet {
   objectKey?: string
   /**
    * RootRef is the bucket object ref to set as the value.
+   * ref: held by Tx.PayloadRefs; apply sets it as the object root
    */
   rootRef?: ObjectRef
   /**
    * ExpectedRootRef is the root read by the writer before this set. Presence,
    * including an empty ref, enables comparison; absent legacy records apply
    * unconditionally. A mismatch supersedes the whole transaction.
+   * ref: compare value, the root the writer read
    */
   expectedRootRef?: ObjectRef
 }

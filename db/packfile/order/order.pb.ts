@@ -133,6 +133,7 @@ export interface AccessOrderEntry {
   accessCount?: bigint
   /**
    * ResolvedRefs are optional block refs resolved when the record was written.
+   * ref: profile file, names blocks the manifest holds
    */
   resolvedRefs?: BlockRef[]
 }
@@ -171,6 +172,7 @@ export interface AccessOrderRecord {
   buildType?: string
   /**
    * ManifestRootRef is the manifest root ref the profile was recorded against.
+   * ref: profile file, names blocks the manifest holds
    */
   manifestRootRef?: BlockRef
   /**

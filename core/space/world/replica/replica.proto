@@ -45,6 +45,7 @@ message SOReplicaProof {
   // Seqno is the World seqno of the checked state.
   uint64 seqno = 3;
   // Root is the World root of the checked state.
+  // ref: wire, signed replica proof
   .block.BlockRef root = 4;
   // CheckedAt is when the recheck finished.
   .google.protobuf.Timestamp checked_at = 5;

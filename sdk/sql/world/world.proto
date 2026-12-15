@@ -46,8 +46,10 @@ message SqlSetRootOp {
   // ObjectKey is the sql/db object key to update.
   string object_key = 1;
   // RootRef is the committed SQL root reference.
+  // ref: op body, apply sets it or its rebase as the object root
   .bucket.ObjectRef root_ref = 2;
   // BaseRef is the object root the transaction committed from.
+  // ref: compare value, the root the commit started from
   .bucket.ObjectRef base_ref = 3;
   // Statements are the committed writes needed to rebase from a moved base.
   repeated SqlStatement statements = 4;

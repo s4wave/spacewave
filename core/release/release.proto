@@ -15,6 +15,7 @@ message ChannelEntry {
   // ChannelKey is the stable channel identifier, such as stable or canary.
   string channel_key = 1;
   // ReleaseMetadataRef references the ReleaseMetadata for this channel.
+  // ref: held by ChannelDirectory.GetBlockRefs
   .block.BlockRef release_metadata_ref = 2;
 }
 

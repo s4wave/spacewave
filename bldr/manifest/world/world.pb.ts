@@ -54,6 +54,7 @@ export interface ExtractManifestBundleOp {
   linkObjectKeys?: string[]
   /**
    * ManifestBundle is the root reference to the ManifestBundle.
+   * ref: op body, apply sets it as the bundle object root
    */
   manifestBundle?: ObjectRef
 }

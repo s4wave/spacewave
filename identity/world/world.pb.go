@@ -22,6 +22,7 @@ import (
 type EntityUpdateOp struct {
 	unknownFields []byte
 	// EntityRef is the reference to the latest Entity object.
+	// ref: op body, apply sets it as the object root
 	EntityRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=entity_ref,json=entityRef,proto3" json:"entityRef,omitempty"`
 }
 
@@ -42,6 +43,7 @@ func (x *EntityUpdateOp) GetEntityRef() *bucket.ObjectRef {
 type KeypairUpdateOp struct {
 	unknownFields []byte
 	// KeypairRef is the reference to the Keypair object.
+	// ref: op body, apply sets it as the object root
 	KeypairRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=keypair_ref,json=keypairRef,proto3" json:"keypairRef,omitempty"`
 }
 
@@ -62,6 +64,7 @@ func (x *KeypairUpdateOp) GetKeypairRef() *bucket.ObjectRef {
 type DomainInfoUpdateOp struct {
 	unknownFields []byte
 	// DomainInfoRef is the reference to the DomainInfo object.
+	// ref: op body, apply sets it as the object root
 	DomainInfoRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=domain_info_ref,json=domainInfoRef,proto3" json:"domainInfoRef,omitempty"`
 }
 

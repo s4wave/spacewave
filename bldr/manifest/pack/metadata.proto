@@ -17,6 +17,7 @@ message ManifestPackMetadata {
   // Manifests is the explicit tuple set carried by this pack.
   repeated ManifestTuple manifests = 5;
   // ManifestBundleRef is the object ref for the ManifestBundle root.
+  // ref: wire, CI handoff; import sets it as an object root
   .bucket.ObjectRef manifest_bundle_ref = 6;
   // Pack is the packfile manifest entry for the kvfile pack.
   .packfile.PackfileEntry pack = 7;

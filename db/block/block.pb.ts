@@ -191,6 +191,7 @@ export interface BlockObject {
   /**
    * Refs are the block's outgoing refs. Empty means a leaf unless
    * refs_unknown is set.
+   * ref: edge list, the block's own outgoing refs as a backend stores them
    */
   refs?: BlockRef[]
   /**
@@ -233,6 +234,7 @@ export const AccessLog: MessageType<AccessLog> =
 export interface Access {
   /**
    * Ref is the block read.
+   * ref: wire, first-read access log entry
    */
   ref?: BlockRef
   /**
@@ -270,12 +272,14 @@ export interface PutOpts {
    *
    * If the generated BlockRef does not match, the storage operation is aborted
    * and returns block.ErrBlockRefMismatch.
+   * ref: wire, PutBlock call option
    */
   forceBlockRef?: BlockRef
   /**
    * Refs are outgoing block references recorded with this write.
    * GC-aware stores consume these refs as part of the put. Stores that do not
    * participate in GC ignore this field.
+   * ref: wire, PutBlock call option
    */
   refs?: BlockRef[]
   /**
@@ -311,6 +315,7 @@ export interface PutOpts {
    * HeldRefs are held-only block references (such as cross-bucket
    * ObjectRef.RootRef) that a format 13 Volume holds for liveness without
    * single-bucket walkers following them.
+   * ref: wire, PutBlock call option
    */
   heldRefs?: BlockRef[]
 }

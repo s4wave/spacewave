@@ -106,6 +106,7 @@ export interface Config {
    * InitHeadRef is the reference to the initial HEAD state of the database.
    * A writable World with no head starts at it.
    * BucketId is overridden by BucketId field if it is set.
+   * ref: config, initial engine head
    */
   initHeadRef?: ObjectRef
   /**
@@ -256,6 +257,7 @@ export const RegenConfig: MessageType<RegenConfig> =
 export interface HeadState {
   /**
    * HeadRef is the reference to the current HEAD state of the database.
+   * ref: legacy record, open adopts it into the World root
    */
   headRef?: ObjectRef
 }

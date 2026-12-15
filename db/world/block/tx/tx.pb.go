@@ -238,6 +238,7 @@ type TxApplyWorldOp struct {
 	// SetRoots are the same-bucket object roots the operation set when its
 	// author applied it. Replay holds them while the operation is above the
 	// checkpoint, since it reads them again when it applies the operation.
+	// ref: held by Tx.PayloadRefs
 	SetRoots []*block.BlockRef `protobuf:"bytes,4,rep,name=set_roots,json=setRoots,proto3" json:"setRoots,omitempty"`
 }
 
@@ -289,6 +290,7 @@ type TxApplyObjectOp struct {
 	OpSender string `protobuf:"bytes,4,opt,name=op_sender,json=opSender,proto3" json:"opSender,omitempty"`
 	// SetRoots are the same-bucket object roots the operation set when its
 	// author applied it. See TxApplyWorldOp.set_roots.
+	// ref: held by Tx.PayloadRefs
 	SetRoots []*block.BlockRef `protobuf:"bytes,5,rep,name=set_roots,json=setRoots,proto3" json:"setRoots,omitempty"`
 }
 
@@ -340,6 +342,7 @@ type TxCreateObject struct {
 	// ObjectKey is the object key to apply the operation to.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the bucket object ref to set as the value.
+	// ref: held by Tx.PayloadRefs; apply sets it as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 
@@ -370,10 +373,12 @@ type TxObjectSet struct {
 	// ObjectKey is the object key to apply the operation to.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the bucket object ref to set as the value.
+	// ref: held by Tx.PayloadRefs; apply sets it as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// ExpectedRootRef is the root read by the writer before this set. Presence,
 	// including an empty ref, enables comparison; absent legacy records apply
 	// unconditionally. A mismatch supersedes the whole transaction.
+	// ref: compare value, the root the writer read
 	ExpectedRootRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=expected_root_ref,json=expectedRootRef,proto3" json:"expectedRootRef,omitempty"`
 }
 

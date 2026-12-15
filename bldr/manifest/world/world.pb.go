@@ -62,6 +62,7 @@ type ExtractManifestBundleOp struct {
 	// LinkObjectKeys is the list of keys to link from with the <manifest> predicate.
 	LinkObjectKeys []string `protobuf:"bytes,2,rep,name=link_object_keys,json=linkObjectKeys,proto3" json:"linkObjectKeys,omitempty"`
 	// ManifestBundle is the root reference to the ManifestBundle.
+	// ref: op body, apply sets it as the bundle object root
 	ManifestBundle *bucket.ObjectRef `protobuf:"bytes,3,opt,name=manifest_bundle,json=manifestBundle,proto3" json:"manifestBundle,omitempty"`
 }
 

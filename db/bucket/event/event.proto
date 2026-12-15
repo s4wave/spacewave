@@ -44,6 +44,7 @@ message BlockCommon {
   uint32 bucket_conf_rev = 3;
   // BlockRef is the block reference.
   // BlockRef is used for PutBlock and RmBlock.
+  // ref: wire, bucket event
   block.BlockRef block_ref = 4;
 }
 

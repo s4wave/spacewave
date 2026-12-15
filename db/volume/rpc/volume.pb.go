@@ -293,6 +293,7 @@ type CoordinatorEvent struct {
 	// Unlocked is true when a participant released the write lease.
 	Unlocked bool `protobuf:"varint,6,opt,name=unlocked,proto3" json:"unlocked,omitempty"`
 	// RootChanged carries the accepted root after a commit.
+	// ref: wire, volume RPC
 	RootChanged *bucket.ObjectRef `protobuf:"bytes,7,opt,name=root_changed,json=rootChanged,proto3" json:"rootChanged,omitempty"`
 	// KeyPrefixChanged carries a key prefix invalidated by a commit.
 	KeyPrefixChanged []byte `protobuf:"bytes,8,opt,name=key_prefix_changed,json=keyPrefixChanged,proto3" json:"keyPrefixChanged,omitempty"`
@@ -379,6 +380,7 @@ type CoordinatorSnapshot struct {
 	// Generation is the latest durable generation.
 	Generation uint64 `protobuf:"varint,3,opt,name=generation,proto3" json:"generation,omitempty"`
 	// Root is the latest durable ObjectStore root.
+	// ref: wire, volume RPC
 	Root *bucket.ObjectRef `protobuf:"bytes,4,opt,name=root,proto3" json:"root,omitempty"`
 }
 
@@ -789,6 +791,7 @@ func (x *GetBucketRootRequest) GetName() string {
 type GetBucketRootResponse struct {
 	unknownFields []byte
 	// Ref is the block the root holds, empty when the name is free.
+	// ref: wire, volume RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -860,9 +863,11 @@ type NamedRoot struct {
 	// Name is the root name.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Ref is the block the name holds, or after the move, empty to release.
+	// ref: wire, volume RPC
 	Ref *block.BlockRef `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Previous is the block the name must hold before the move, empty when it
 	// must be free.
+	// ref: wire, volume RPC
 	Previous *block.BlockRef `protobuf:"bytes,3,opt,name=previous,proto3" json:"previous,omitempty"`
 	// RequireHeld refuses the move with SET_BUCKET_ROOTS_RESULT_ROOT_NOT_HELD
 	// unless every stored block it newly reaches is held now.
@@ -1005,6 +1010,7 @@ func (x *GetHoldsRootsResponse) GetHoldsRoots() bool {
 type HoldPinRequest struct {
 	unknownFields []byte
 	// Ref is the root to pin.
+	// ref: wire, volume RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -1105,6 +1111,7 @@ func (x *PrepareStagedBlockRequest) GetOpts() *block.PutOpts {
 type PrepareStagedBlockResponse struct {
 	unknownFields []byte
 	// Ref is the block's reference.
+	// ref: wire, volume RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Existed reports that the block was stored before.
 	Existed bool `protobuf:"varint,2,opt,name=existed,proto3" json:"existed,omitempty"`
@@ -1186,6 +1193,7 @@ type StageRefsRequest struct {
 	// Stage is a stage this connection holds.
 	Stage string `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
 	// Refs are the blocks.
+	// ref: wire, volume RPC
 	Refs []*block.BlockRef `protobuf:"bytes,2,rep,name=refs,proto3" json:"refs,omitempty"`
 }
 
@@ -1224,6 +1232,7 @@ func (*ReleaseStageRootsResponse) ProtoMessage() {}
 type RefsRequest struct {
 	unknownFields []byte
 	// Refs are the blocks.
+	// ref: wire, volume RPC
 	Refs []*block.BlockRef `protobuf:"bytes,1,rep,name=refs,proto3" json:"refs,omitempty"`
 }
 

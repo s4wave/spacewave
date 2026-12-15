@@ -133,6 +133,7 @@ func (x *DeployManifestsRequest) GetManifestRefs() []*manifest.ManifestRef {
 type BlockRequest struct {
 	unknownFields []byte
 	// Ref identifies the requested block.
+	// ref: wire, deploy block RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -153,6 +154,7 @@ func (x *BlockRequest) GetRef() *block.BlockRef {
 type BlockResponse struct {
 	unknownFields []byte
 	// Ref must equal the requested block reference.
+	// ref: wire, deploy block RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Data contains the raw content-addressed block bytes.
 	Data []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`

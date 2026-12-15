@@ -26,6 +26,7 @@ message DexMessage {
   // IsResponse indicates this is a response to a prior request.
   bool is_response = 2;
   // Ref is the block reference to look up (request only).
+  // ref: wire, DEX stream message
   .block.BlockRef ref = 3;
   // Found indicates whether the block was found (response only).
   bool found = 4;
@@ -42,6 +43,7 @@ message DexMessage {
   // (response). An empty list with refs_known set means a leaf. On a
   // frontier request they are the roots, on a stream's last response the
   // refs left at the budget, and on a prune the held refs.
+  // ref: wire, DEX stream message
   repeated .block.BlockRef refs = 8;
   // RefsKnown is false when the responder held the block without its
   // outgoing references (response only).

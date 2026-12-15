@@ -25,6 +25,7 @@ type GitInitOp struct {
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RepoRef contains the object ref to the Repo.
 	// If empty, will create a new blank Repo.
+	// ref: op body, held by GetPayloadRefs; apply sets it as the object root
 	RepoRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=repo_ref,json=repoRef,proto3" json:"repoRef,omitempty"`
 	// DisableCheckout disables creating a worktree.
 	DisableCheckout bool `protobuf:"varint,3,opt,name=disable_checkout,json=disableCheckout,proto3" json:"disableCheckout,omitempty"`

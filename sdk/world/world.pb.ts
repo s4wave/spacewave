@@ -235,6 +235,7 @@ export const ObjectChangeKind_Enum = /* @__PURE__ */ createEnumType(
 export interface ReleaseRootsRequest {
   /**
    * RootRefs are the roots the stage no longer owns.
+   * ref: wire, World RPC
    */
   rootRefs?: BlockRef[]
 }
@@ -445,6 +446,7 @@ export const GetEngineInfoResponse: MessageType<GetEngineInfoResponse> =
 export interface WorldRootSnapshot {
   /**
    * RootRef is the committed World root reference.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -510,6 +512,7 @@ export interface SetRetainedRootRequest {
   name?: string
   /**
    * RootRef is the accepted World root to retain, or empty to release the name.
+   * ref: wire, World RPC
    */
   rootRef?: BlockRef
 }
@@ -900,6 +903,7 @@ export interface AccessWorldStateRequest {
   /**
    * Ref is an optional reference to access a specific object.
    * If unset, the Root of the WorldState is accessed.
+   * ref: wire, World RPC
    */
   ref?: ObjectRef
 }
@@ -1161,6 +1165,7 @@ export interface CreateObjectRequest {
   objectKey?: string
   /**
    * RootRef is the initial reference to the object's root data.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -2186,6 +2191,7 @@ export interface ObjectRootRef {
   objectKey?: string
   /**
    * RootRef is the current object root reference, if the object exists.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -2446,6 +2452,7 @@ export interface ObjectBody {
    * MissingRoot is the object's root block ref when the object exists but
    * storage no longer holds that block. body and body_json are then empty.
    * Unset for a bare object, whose root ref is empty.
+   * ref: wire, reports a root block the store lost
    */
   missingRoot?: BlockRef
 }
@@ -2848,6 +2855,7 @@ export interface SetRootRefMutation {
   objectKey?: string
   /**
    * RootRef is the object's new root.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -3374,6 +3382,7 @@ export const GetRootRefRequest: MessageType<GetRootRefRequest> =
 export interface GetRootRefResponse {
   /**
    * RootRef is the reference to the object's root data.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -3431,6 +3440,7 @@ export const GetModSeqnoResponse: MessageType<GetModSeqnoResponse> =
 export interface SetRootRefRequest {
   /**
    * RootRef is the new reference to set as the object's root data.
+   * ref: wire, World RPC
    */
   rootRef?: ObjectRef
   /**
@@ -3792,6 +3802,7 @@ export interface ObjectRecordBase {
   objectKey?: string
   /**
    * RootRef is the immutable root from the previous query snapshot.
+   * ref: wire, compare request base
    */
   rootRef?: ObjectRef
 }

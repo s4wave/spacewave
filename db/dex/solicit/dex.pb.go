@@ -38,6 +38,7 @@ type DexMessage struct {
 	// IsResponse indicates this is a response to a prior request.
 	IsResponse bool `protobuf:"varint,2,opt,name=is_response,json=isResponse,proto3" json:"isResponse,omitempty"`
 	// Ref is the block reference to look up (request only).
+	// ref: wire, DEX stream message
 	Ref *block.BlockRef `protobuf:"bytes,3,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Found indicates whether the block was found (response only).
 	Found bool `protobuf:"varint,4,opt,name=found,proto3" json:"found,omitempty"`
@@ -54,6 +55,7 @@ type DexMessage struct {
 	// (response). An empty list with refs_known set means a leaf. On a
 	// frontier request they are the roots, on a stream's last response the
 	// refs left at the budget, and on a prune the held refs.
+	// ref: wire, DEX stream message
 	Refs []*block.BlockRef `protobuf:"bytes,8,rep,name=refs,proto3" json:"refs,omitempty"`
 	// RefsKnown is false when the responder held the block without its
 	// outgoing references (response only).

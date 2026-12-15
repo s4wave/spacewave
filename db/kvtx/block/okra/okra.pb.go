@@ -181,8 +181,10 @@ type Entry struct {
 	Size uint64 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
 	// ChildRef points to the child page for internal nodes whose child page
 	// roots its own block. Empty when ChildPage holds the child.
+	// ref: held by flatPage.GetBlockRefs
 	ChildRef *block.BlockRef `protobuf:"bytes,5,opt,name=child_ref,json=childRef,proto3" json:"childRef,omitempty"`
 	// ValueRef points to the value block for leaf nodes.
+	// ref: held by flatPage.GetBlockRefs
 	ValueRef *block.BlockRef `protobuf:"bytes,6,opt,name=value_ref,json=valueRef,proto3" json:"valueRef,omitempty"`
 	// ValueIsBlob indicates that ValueRef points to a blob.Blob block.
 	ValueIsBlob bool `protobuf:"varint,7,opt,name=value_is_blob,json=valueIsBlob,proto3" json:"valueIsBlob,omitempty"`

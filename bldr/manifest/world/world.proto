@@ -27,5 +27,6 @@ message ExtractManifestBundleOp {
   // LinkObjectKeys is the list of keys to link from with the <manifest> predicate.
   repeated string link_object_keys = 2;
   // ManifestBundle is the root reference to the ManifestBundle.
+  // ref: op body, apply sets it as the bundle object root
   .bucket.ObjectRef manifest_bundle = 3;
 }

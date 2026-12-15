@@ -90,6 +90,7 @@ message AccountReplicaCopyState {
   // ObjectId identifies the SharedObject within this ProviderAccount.
   string object_id = 1;
   // Head is the exact accepted World root being copied.
+  // ref: progress record; the account-world root holds the head
   .bucket.ObjectRef head = 2;
   // Blocks is the number of distinct blocks copied for this head.
   uint64 blocks = 3;

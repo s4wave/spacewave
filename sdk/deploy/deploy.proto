@@ -30,12 +30,14 @@ message DeployManifestsRequest {
 // BlockRequest asks for one block reachable from a manifest root.
 message BlockRequest {
   // Ref identifies the requested block.
+  // ref: wire, deploy block RPC
   .block.BlockRef ref = 1;
 }
 
 // BlockResponse returns block data for exactly the requested reference.
 message BlockResponse {
   // Ref must equal the requested block reference.
+  // ref: wire, deploy block RPC
   .block.BlockRef ref = 1;
   // Data contains the raw content-addressed block bytes.
   bytes data = 2;

@@ -32,6 +32,7 @@ export const WriteRequest: MessageType<WriteRequest> =
 export interface WriteResponse {
   /**
    * RootRef is the written root reference.
+   * ref: wire, block transaction RPC
    */
   rootRef?: BlockRef
   /**

@@ -20,6 +20,7 @@ type SqlWorkbenchSetRootOp struct {
 	// ObjectKey is the sql/workbench object key to update.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the committed workbench root reference.
+	// ref: op body, apply sets it as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// InitializeOnly rejects the operation when the object already has a root.
 	InitializeOnly bool `protobuf:"varint,3,opt,name=initialize_only,json=initializeOnly,proto3" json:"initializeOnly,omitempty"`

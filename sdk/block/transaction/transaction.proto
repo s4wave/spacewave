@@ -12,6 +12,7 @@ message WriteRequest {
 // WriteResponse is the response type for Write.
 message WriteResponse {
   // RootRef is the written root reference.
+  // ref: wire, block transaction RPC
   .block.BlockRef root_ref = 1;
   // ResourceId is the ID of the new root BlockCursor resource.
   // Only set if clear_tree is false.

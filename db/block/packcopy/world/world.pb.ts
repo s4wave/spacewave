@@ -53,6 +53,7 @@ export interface WalkPin {
   /**
    * Heads are the head's World root, then each earlier root it retains, each
    * with the head's bucket and transform.
+   * ref: local walk state file
    */
   heads?: ObjectRef[]
   /**
@@ -215,6 +216,7 @@ export const WalkChunk: MessageType<WalkChunk> =
 export interface WalkNode {
   /**
    * Ref is the block.
+   * ref: local walk state file
    */
   ref?: BlockRef
   /**
@@ -250,6 +252,7 @@ export const WalkNode: MessageType<WalkNode> =
 export interface WalkEntry {
   /**
    * Ref is the block.
+   * ref: local walk state file
    */
   ref?: BlockRef
   /**

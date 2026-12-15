@@ -19,6 +19,7 @@ import (
 type MaterializeManifestRequest struct {
 	unknownFields []byte
 	// Source is the immutable manifest object reference to follow.
+	// ref: wire, materializer RPC
 	Source *bucket.ObjectRef `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
 	// Destination is the bucket to materialize into. Its volume ID is where
 	// a source without SourceServiceId is looked up. The copy writes only
@@ -174,6 +175,7 @@ type MaterializeManifestResponse struct {
 	Stats *CopyStats `protobuf:"bytes,1,opt,name=stats,proto3" json:"stats,omitempty"`
 	// CopiedRef is the copied root object reference.
 	// Set only on the terminal successful message.
+	// ref: wire, materializer RPC
 	CopiedRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=copied_ref,json=copiedRef,proto3" json:"copiedRef,omitempty"`
 }
 

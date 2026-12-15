@@ -19,10 +19,12 @@ import (
 type GraphRecord struct {
 	unknownFields []byte
 	// Ref is the block.
+	// ref: graph stream record stored beside the packs
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Size is the block's size in bytes.
 	Size uint64 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
 	// Refs are the block's outgoing refs. Empty means a leaf.
+	// ref: graph stream record stored beside the packs
 	Refs []*block.BlockRef `protobuf:"bytes,3,rep,name=refs,proto3" json:"refs,omitempty"`
 }
 

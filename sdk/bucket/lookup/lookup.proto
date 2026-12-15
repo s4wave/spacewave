@@ -34,6 +34,7 @@ message GetRefRequest {}
 // GetRefResponse is the response type for GetRef.
 message GetRefResponse {
   // Ref is the current object reference.
+  // ref: wire, bucket lookup RPC
   .bucket.ObjectRef ref = 1;
 
   // BucketIdOverride identifies the bucket used for implicit child references.
@@ -44,6 +45,7 @@ message GetRefResponse {
 // FollowRefRequest is the request type for FollowRef.
 message FollowRefRequest {
   // Ref is the object reference to follow.
+  // ref: wire, bucket lookup RPC
   .bucket.ObjectRef ref = 1;
 }
 
@@ -56,6 +58,7 @@ message FollowRefResponse {
 // GetBlockRequest is the request type for GetBlock.
 message GetBlockRequest {
   // Ref is the block reference to get.
+  // ref: wire, bucket lookup RPC
   .block.BlockRef ref = 1;
 }
 
@@ -78,6 +81,7 @@ message PutBlockRequest {
 // PutBlockResponse is the response type for PutBlock.
 message PutBlockResponse {
   // Ref is the block reference.
+  // ref: wire, bucket lookup RPC
   .block.BlockRef ref = 1;
   // Existed indicates if the block already existed.
   bool existed = 2;
@@ -86,10 +90,12 @@ message PutBlockResponse {
 // PutBlockBatchEntry is one block write operation in a batch.
 message PutBlockBatchEntry {
   // Ref is the expected content-addressed block reference.
+  // ref: wire, bucket lookup RPC
   .block.BlockRef ref = 1;
   // Data is the encoded block payload.
   bytes data = 2;
   // Refs are outgoing block references recorded with this write.
+  // ref: wire, bucket lookup RPC
   repeated .block.BlockRef refs = 3;
   // Tombstone marks the block ref as deleted.
   bool tombstone = 4;
@@ -109,6 +115,7 @@ message PutBlockBatchResponse {}
 // GetBlockExistsBatchRequest is the request type for GetBlockExistsBatch.
 message GetBlockExistsBatchRequest {
   // Refs are the block references to check.
+  // ref: wire, bucket lookup RPC
   repeated .block.BlockRef refs = 1;
 }
 
@@ -137,6 +144,7 @@ message BuildTransactionAtRefRequest {
   // PutOpts are the default put options for the transaction.
   .block.PutOpts put_opts = 1;
   // Ref is the block reference to build the transaction at.
+  // ref: wire, bucket lookup RPC
   .block.BlockRef ref = 2;
 }
 
@@ -166,6 +174,7 @@ message ReleaseResponse {}
 // UnmarshalRequest is the request type for Unmarshal.
 message UnmarshalRequest {
   // Ref is the object reference to unmarshal.
+  // ref: wire, bucket lookup RPC
   .bucket.ObjectRef ref = 1;
   // Data is the raw block data to unmarshal.
   // If Data is empty, the cursor fetches the block first.

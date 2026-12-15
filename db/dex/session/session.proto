@@ -9,6 +9,7 @@ message BlockTransfer {
   // RequestId pairs requests with responses.
   uint64 request_id = 1;
   // Ref is the block reference (set in Init message).
+  // ref: wire, block transfer stream
   .block.BlockRef ref = 2;
   // TotalSize is the total block size in bytes (set in Init message).
   // The receiver rejects the block if TotalSize exceeds max_block_size.

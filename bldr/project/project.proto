@@ -193,6 +193,7 @@ message PublishStorageConfig {
   // transform config from the parent world.
   //
   // TransformConfFromRef is optional.
+  // ref: config, source of the publish storage transform
   .bucket.ObjectRef transform_conf_from_ref = 1;
   // TransformConf is the transform configuration to use.
   //

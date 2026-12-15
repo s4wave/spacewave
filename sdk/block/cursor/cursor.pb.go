@@ -112,6 +112,7 @@ type FollowRefRequest struct {
 	RefId uint32 `protobuf:"varint,1,opt,name=ref_id,json=refId,proto3" json:"refId,omitempty"`
 	// BlkRef is the optional block reference to follow.
 	// If BlkRef is not provided, the cursor follows the ref stored at RefId.
+	// ref: wire, block cursor RPC
 	BlkRef *block.BlockRef `protobuf:"bytes,2,opt,name=blk_ref,json=blkRef,proto3" json:"blkRef,omitempty"`
 }
 
@@ -170,6 +171,7 @@ func (*GetRefRequest) ProtoMessage() {}
 type GetRefResponse struct {
 	unknownFields []byte
 	// Ref is the current block reference.
+	// ref: wire, block cursor RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 

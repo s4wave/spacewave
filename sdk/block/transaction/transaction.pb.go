@@ -38,6 +38,7 @@ func (x *WriteRequest) GetClearTree() bool {
 type WriteResponse struct {
 	unknownFields []byte
 	// RootRef is the written root reference.
+	// ref: wire, block transaction RPC
 	RootRef *block.BlockRef `protobuf:"bytes,1,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// ResourceId is the ID of the new root BlockCursor resource.
 	// Only set if clear_tree is false.

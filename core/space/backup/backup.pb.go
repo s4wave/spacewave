@@ -24,6 +24,7 @@ type Snapshot struct {
 	World *world.WorldRootSnapshot `protobuf:"bytes,1,opt,name=world,proto3" json:"world,omitempty"`
 	// RetainedRoots are the Space's retained roots the pass copied with it.
 	// They use the World root's transform.
+	// ref: sealed backup index; the pass pins and copies them
 	RetainedRoots []*block.BlockRef `protobuf:"bytes,2,rep,name=retained_roots,json=retainedRoots,proto3" json:"retainedRoots,omitempty"`
 }
 

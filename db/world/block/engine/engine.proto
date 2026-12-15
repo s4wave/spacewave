@@ -35,6 +35,7 @@ message Config {
   // InitHeadRef is the reference to the initial HEAD state of the database.
   // A writable World with no head starts at it.
   // BucketId is overridden by BucketId field if it is set.
+  // ref: config, initial engine head
   .bucket.ObjectRef init_head_ref = 7;
   // StateTransformConf is the transform of the older engine's head record.
   // NOTE: StateTransformConf does not transform the entire world state.
@@ -132,5 +133,6 @@ message RegenConfig {
 // once to adopt the head into the World root, then deletes it.
 message HeadState {
   // HeadRef is the reference to the current HEAD state of the database.
+  // ref: legacy record, open adopts it into the World root
   .bucket.ObjectRef head_ref = 1;
 }

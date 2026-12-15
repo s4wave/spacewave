@@ -34,6 +34,7 @@ message PutRequest {
 // PutResponse is the response to a Put request.
 message PutResponse {
   // Ref contains the put block ref.
+  // ref: wire, HTTP block store
   .block.BlockRef ref = 1;
   // Exists indicates that the block already existed in the store.
   // Some stores may always return false for this.
@@ -54,6 +55,7 @@ message GetResponse {
   string err = 3;
   // Refs are the block's outgoing refs when the request asked for refs and
   // refs_known is set. Empty Refs with refs_known set means a leaf.
+  // ref: wire, HTTP block store
   repeated .block.BlockRef refs = 4;
   // RefsKnown indicates the store recorded the block's outgoing refs.
   bool refs_known = 5;

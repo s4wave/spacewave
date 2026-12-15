@@ -373,6 +373,7 @@ export interface PublishStorageConfig {
    * transform config from the parent world.
    *
    * TransformConfFromRef is optional.
+   * ref: config, source of the publish storage transform
    */
   transformConfFromRef?: ObjectRef
   /**

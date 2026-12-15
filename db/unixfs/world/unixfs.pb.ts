@@ -99,6 +99,7 @@ export interface FsInitOp {
    * FsRef contains a initial object ref to use the root of the UnixFS.
    * FsRef must match fs_type if set.
    * If FsRef is empty, the operation creates a new blank fs.
+   * ref: op body, apply sets it as the object root
    */
   fsRef?: ObjectRef
   /**
@@ -319,6 +320,7 @@ export interface FsWriteAtOp {
   offset?: bigint
   /**
    * BlobRef is the reference to the Blob to write.
+   * ref: op body, held by GetPayloadRefs; apply links it into the file tree
    */
   blobRef?: BlockRef
   /**
@@ -510,6 +512,7 @@ export interface FsMknodWithContentOp {
   timestamp?: Date
   /**
    * BlobRef is the reference to the pre-built Blob containing the file content.
+   * ref: op body, held by GetPayloadRefs; apply links it into the file tree
    */
   blobRef?: BlockRef
 }

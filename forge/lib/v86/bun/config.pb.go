@@ -30,6 +30,7 @@ type Config struct {
 	unknownFields []byte
 	// BzImageRef is a block reference to the kernel bzImage.
 	// If empty, uses the default built-in bzImage.
+	// ref: config, v86 controller input
 	BzImageRef *block.BlockRef `protobuf:"bytes,1,opt,name=bz_image_ref,json=bzImageRef,proto3" json:"bzImageRef,omitempty"`
 	// Mounts maps mount paths to input names.
 	// Each entry maps a guest path (e.g. "/opt/toolchain") to the name of an

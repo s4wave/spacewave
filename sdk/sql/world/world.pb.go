@@ -147,8 +147,10 @@ type SqlSetRootOp struct {
 	// ObjectKey is the sql/db object key to update.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the committed SQL root reference.
+	// ref: op body, apply sets it or its rebase as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 	// BaseRef is the object root the transaction committed from.
+	// ref: compare value, the root the commit started from
 	BaseRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=base_ref,json=baseRef,proto3" json:"baseRef,omitempty"`
 	// Statements are the committed writes needed to rebase from a moved base.
 	Statements []*SqlStatement `protobuf:"bytes,4,rep,name=statements,proto3" json:"statements,omitempty"`

@@ -43,6 +43,7 @@ type Config struct {
 	// InitHeadRef is the reference to the initial HEAD state of the volume.
 	// If the object does not exist, the volume uses this reference to initialize
 	// the object.
+	// ref: config, initial volume head
 	InitHeadRef *bucket.ObjectRef `protobuf:"bytes,6,opt,name=init_head_ref,json=initHeadRef,proto3" json:"initHeadRef,omitempty"`
 	// EngineId is the world engine to attach to for reading/writing state.
 	EngineId string `protobuf:"bytes,7,opt,name=engine_id,json=engineId,proto3" json:"engineId,omitempty"`

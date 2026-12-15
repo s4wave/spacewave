@@ -91,6 +91,7 @@ func (x *Segment) GetBlockSize() int64 {
 type FolderVersion struct {
 	unknownFields []byte
 	// NodeRef is the reference of the file's node in the Drive.
+	// ref: device index, comparison base; the Drive tree holds the node
 	NodeRef *block.BlockRef `protobuf:"bytes,1,opt,name=node_ref,json=nodeRef,proto3" json:"nodeRef,omitempty"`
 	// Size is the file's size.
 	Size int64 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
@@ -149,6 +150,7 @@ func (x *FolderVersion) GetDigest() []byte {
 type PathRefs struct {
 	unknownFields []byte
 	// Refs are the distinct refs of the path's segments.
+	// ref: device index, the path's file segments back these blocks
 	Refs []*block.BlockRef `protobuf:"bytes,1,rep,name=refs,proto3" json:"refs,omitempty"`
 }
 

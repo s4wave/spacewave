@@ -111,6 +111,7 @@ func (x *PutBlockRequest) GetPutOpts() *block.PutOpts {
 type PutBlockResponse struct {
 	unknownFields []byte
 	// Ref is the reference of the added block.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Existed indicates the block already existed.
 	Existed bool `protobuf:"varint,2,opt,name=existed,proto3" json:"existed,omitempty"`
@@ -160,16 +161,19 @@ func (x *PutBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 type PutBlockBatchEntry struct {
 	unknownFields []byte
 	// Ref is the expected content-addressed block reference.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Data is the encoded block payload.
 	Data []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	// Refs are outgoing refs for GC bookkeeping.
+	// ref: wire, block store RPC
 	Refs []*block.BlockRef `protobuf:"bytes,3,rep,name=refs,proto3" json:"refs,omitempty"`
 	// Tombstone marks the block ref as deleted.
 	Tombstone bool `protobuf:"varint,4,opt,name=tombstone,proto3" json:"tombstone,omitempty"`
 	// RefsKnown declares refs complete, as block.PutOpts.refs_known does.
 	RefsKnown bool `protobuf:"varint,5,opt,name=refs_known,json=refsKnown,proto3" json:"refsKnown,omitempty"`
 	// HeldRefs are outgoing cross-bucket held-only refs for GC bookkeeping.
+	// ref: wire, block store RPC
 	HeldRefs []*block.BlockRef `protobuf:"bytes,6,rep,name=held_refs,json=heldRefs,proto3" json:"heldRefs,omitempty"`
 }
 
@@ -297,6 +301,7 @@ func (x *PutBlockBatchResponse) GetErrorCodes() []srpc.ErrorCode {
 type GetBlockRequest struct {
 	unknownFields []byte
 	// Ref is the reference to the block to fetch.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// WithRefs requests the block's outgoing refs with its data.
 	WithRefs bool `protobuf:"varint,2,opt,name=with_refs,json=withRefs,proto3" json:"withRefs,omitempty"`
@@ -343,6 +348,7 @@ type GetBlockResponse struct {
 	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	// Refs are the block's outgoing refs when with_refs was requested and
 	// refs_known is set. Empty with refs_known set means a leaf.
+	// ref: wire, block store RPC
 	Refs []*block.BlockRef `protobuf:"bytes,4,rep,name=refs,proto3" json:"refs,omitempty"`
 	// RefsKnown indicates the store recorded the block's outgoing refs.
 	RefsKnown bool `protobuf:"varint,5,opt,name=refs_known,json=refsKnown,proto3" json:"refsKnown,omitempty"`
@@ -404,6 +410,7 @@ func (x *GetBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 type GetBlockExistsRequest struct {
 	unknownFields []byte
 	// Ref is the reference to the block to check.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -464,6 +471,7 @@ func (x *GetBlockExistsResponse) GetErrorCodes() []srpc.ErrorCode {
 type GetBlockExistsBatchRequest struct {
 	unknownFields []byte
 	// Refs are the references to check.
+	// ref: wire, block store RPC
 	Refs []*block.BlockRef `protobuf:"bytes,1,rep,name=refs,proto3" json:"refs,omitempty"`
 	// Stored asks whether each block is stored, beneath any store that keeps
 	// blocks in memory until a commit lands them, rather than whether a read
@@ -535,6 +543,7 @@ func (x *GetBlockExistsBatchResponse) GetErrorCodes() []srpc.ErrorCode {
 type RmBlockRequest struct {
 	unknownFields []byte
 	// Ref is the reference to the block to remove.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -587,6 +596,7 @@ func (x *RmBlockResponse) GetErrorCodes() []srpc.ErrorCode {
 type StatBlockRequest struct {
 	unknownFields []byte
 	// Ref is the reference to the block to stat.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -607,6 +617,7 @@ func (x *StatBlockRequest) GetRef() *block.BlockRef {
 type StatBlockResponse struct {
 	unknownFields []byte
 	// Ref is the block reference.
+	// ref: wire, block store RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Size is the block data size in bytes, or -1 if unknown.
 	Size int64 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`

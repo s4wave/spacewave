@@ -168,6 +168,7 @@ export interface AccountReplicaCopyState {
   objectId?: string
   /**
    * Head is the exact accepted World root being copied.
+   * ref: progress record; the account-world root holds the head
    */
   head?: ObjectRef
   /**

@@ -92,6 +92,7 @@ export interface BlockCommon {
   /**
    * BlockRef is the block reference.
    * BlockRef is used for PutBlock and RmBlock.
+   * ref: wire, bucket event
    */
   blockRef?: BlockRef
 }

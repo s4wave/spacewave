@@ -18,6 +18,7 @@ export interface LookupBlockFromNetworkRequest {
   bucketId?: string
   /**
    * Ref is the reference.
+   * ref: wire, DEX lookup directive
    */
   ref?: BlockRef
 }

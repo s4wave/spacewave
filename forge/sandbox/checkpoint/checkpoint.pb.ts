@@ -78,6 +78,7 @@ export const CompressionCodec_Enum = /* @__PURE__ */ createEnumType(
 export interface VmStateChunk {
   /**
    * BlockRef references the compressed chunk bytes in Hydra.
+   * ref: held by VmStateManifest and SandboxCheckpoint GetBlockRefs
    */
   blockRef?: BlockRef
   /**

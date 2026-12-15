@@ -18,6 +18,7 @@ import { Release } from '../../release/release.pb.js'
 export interface Revision {
   /**
    * Accepted is the image root of the revision the Device falls back to.
+   * ref: wire, update state report read from the image store roots
    */
   accepted?: BlockRef
   /**

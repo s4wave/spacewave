@@ -110,6 +110,7 @@ func (*GetRefRequest) ProtoMessage() {}
 type GetRefResponse struct {
 	unknownFields []byte
 	// Ref is the current object reference.
+	// ref: wire, bucket lookup RPC
 	Ref *bucket.ObjectRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// BucketIdOverride identifies the bucket used for implicit child references.
 	// Empty preserves each reference's authored bucket.
@@ -140,6 +141,7 @@ func (x *GetRefResponse) GetBucketIdOverride() string {
 type FollowRefRequest struct {
 	unknownFields []byte
 	// Ref is the object reference to follow.
+	// ref: wire, bucket lookup RPC
 	Ref *bucket.ObjectRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -180,6 +182,7 @@ func (x *FollowRefResponse) GetResourceId() uint32 {
 type GetBlockRequest struct {
 	unknownFields []byte
 	// Ref is the block reference to get.
+	// ref: wire, bucket lookup RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -258,6 +261,7 @@ func (x *PutBlockRequest) GetOpts() *block.PutOpts {
 type PutBlockResponse struct {
 	unknownFields []byte
 	// Ref is the block reference.
+	// ref: wire, bucket lookup RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Existed indicates if the block already existed.
 	Existed bool `protobuf:"varint,2,opt,name=existed,proto3" json:"existed,omitempty"`
@@ -287,10 +291,12 @@ func (x *PutBlockResponse) GetExisted() bool {
 type PutBlockBatchEntry struct {
 	unknownFields []byte
 	// Ref is the expected content-addressed block reference.
+	// ref: wire, bucket lookup RPC
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Data is the encoded block payload.
 	Data []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	// Refs are outgoing block references recorded with this write.
+	// ref: wire, bucket lookup RPC
 	Refs []*block.BlockRef `protobuf:"bytes,3,rep,name=refs,proto3" json:"refs,omitempty"`
 	// Tombstone marks the block ref as deleted.
 	Tombstone bool `protobuf:"varint,4,opt,name=tombstone,proto3" json:"tombstone,omitempty"`
@@ -374,6 +380,7 @@ func (*PutBlockBatchResponse) ProtoMessage() {}
 type GetBlockExistsBatchRequest struct {
 	unknownFields []byte
 	// Refs are the block references to check.
+	// ref: wire, bucket lookup RPC
 	Refs []*block.BlockRef `protobuf:"bytes,1,rep,name=refs,proto3" json:"refs,omitempty"`
 }
 
@@ -465,6 +472,7 @@ type BuildTransactionAtRefRequest struct {
 	// PutOpts are the default put options for the transaction.
 	PutOpts *block.PutOpts `protobuf:"bytes,1,opt,name=put_opts,json=putOpts,proto3" json:"putOpts,omitempty"`
 	// Ref is the block reference to build the transaction at.
+	// ref: wire, bucket lookup RPC
 	Ref *block.BlockRef `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 
@@ -574,6 +582,7 @@ func (*ReleaseResponse) ProtoMessage() {}
 type UnmarshalRequest struct {
 	unknownFields []byte
 	// Ref is the object reference to unmarshal.
+	// ref: wire, bucket lookup RPC
 	Ref *bucket.ObjectRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Data is the raw block data to unmarshal.
 	// If Data is empty, the cursor fetches the block first.

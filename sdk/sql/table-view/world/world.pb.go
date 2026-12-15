@@ -20,6 +20,7 @@ type SqlTableViewSetRootOp struct {
 	// ObjectKey is the sql/table-view object key to update.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the committed table view root reference.
+	// ref: op body, apply sets it as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 

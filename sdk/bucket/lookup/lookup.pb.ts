@@ -92,6 +92,7 @@ export const GetRefRequest: MessageType<GetRefRequest> =
 export interface GetRefResponse {
   /**
    * Ref is the current object reference.
+   * ref: wire, bucket lookup RPC
    */
   ref?: ObjectRef
   /**
@@ -118,6 +119,7 @@ export const GetRefResponse: MessageType<GetRefResponse> =
 export interface FollowRefRequest {
   /**
    * Ref is the object reference to follow.
+   * ref: wire, bucket lookup RPC
    */
   ref?: ObjectRef
 }
@@ -154,6 +156,7 @@ export const FollowRefResponse: MessageType<FollowRefResponse> =
 export interface GetBlockRequest {
   /**
    * Ref is the block reference to get.
+   * ref: wire, bucket lookup RPC
    */
   ref?: BlockRef
 }
@@ -222,6 +225,7 @@ export const PutBlockRequest: MessageType<PutBlockRequest> =
 export interface PutBlockResponse {
   /**
    * Ref is the block reference.
+   * ref: wire, bucket lookup RPC
    */
   ref?: BlockRef
   /**
@@ -247,6 +251,7 @@ export const PutBlockResponse: MessageType<PutBlockResponse> =
 export interface PutBlockBatchEntry {
   /**
    * Ref is the expected content-addressed block reference.
+   * ref: wire, bucket lookup RPC
    */
   ref?: BlockRef
   /**
@@ -255,6 +260,7 @@ export interface PutBlockBatchEntry {
   data?: Uint8Array
   /**
    * Refs are outgoing block references recorded with this write.
+   * ref: wire, bucket lookup RPC
    */
   refs?: BlockRef[]
   /**
@@ -318,6 +324,7 @@ export const PutBlockBatchResponse: MessageType<PutBlockBatchResponse> =
 export interface GetBlockExistsBatchRequest {
   /**
    * Refs are the block references to check.
+   * ref: wire, bucket lookup RPC
    */
   refs?: BlockRef[]
 }
@@ -401,6 +408,7 @@ export interface BuildTransactionAtRefRequest {
   putOpts?: PutOpts
   /**
    * Ref is the block reference to build the transaction at.
+   * ref: wire, bucket lookup RPC
    */
   ref?: BlockRef
 }
@@ -504,6 +512,7 @@ export const ReleaseResponse: MessageType<ReleaseResponse> =
 export interface UnmarshalRequest {
   /**
    * Ref is the object reference to unmarshal.
+   * ref: wire, bucket lookup RPC
    */
   ref?: ObjectRef
   /**

@@ -23,6 +23,7 @@ enum WalkPhase {
 message WalkPin {
   // Heads are the head's World root, then each earlier root it retains, each
   // with the head's bucket and transform.
+  // ref: local walk state file
   repeated bucket.ObjectRef heads = 1;
   // Seqno is the head's seqno.
   uint64 seqno = 2;
@@ -90,6 +91,7 @@ message WalkChunk {
 // to type its children.
 message WalkNode {
   // Ref is the block.
+  // ref: local walk state file
   block.BlockRef ref = 1;
   // Parent is the number of the node that referenced this node, counting from
   // 1, or 0 for a pinned root or a node with a saved type.
@@ -105,6 +107,7 @@ message WalkNode {
 // retry, or an Object waiting for the listing.
 message WalkEntry {
   // Ref is the block.
+  // ref: local walk state file
   block.BlockRef ref = 1;
   // Parent is the number of the node that referenced this block, counting from
   // 1, or 0 for a pinned root.

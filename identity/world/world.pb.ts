@@ -18,6 +18,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 export interface EntityUpdateOp {
   /**
    * EntityRef is the reference to the latest Entity object.
+   * ref: op body, apply sets it as the object root
    */
   entityRef?: ObjectRef
 }
@@ -36,6 +37,7 @@ export const EntityUpdateOp: MessageType<EntityUpdateOp> =
 export interface KeypairUpdateOp {
   /**
    * KeypairRef is the reference to the Keypair object.
+   * ref: op body, apply sets it as the object root
    */
   keypairRef?: ObjectRef
 }
@@ -54,6 +56,7 @@ export const KeypairUpdateOp: MessageType<KeypairUpdateOp> =
 export interface DomainInfoUpdateOp {
   /**
    * DomainInfoRef is the reference to the DomainInfo object.
+   * ref: op body, apply sets it as the object root
    */
   domainInfoRef?: ObjectRef
 }

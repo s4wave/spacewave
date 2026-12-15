@@ -110,6 +110,7 @@ type BlockCommon struct {
 	BucketConfRev uint32 `protobuf:"varint,3,opt,name=bucket_conf_rev,json=bucketConfRev,proto3" json:"bucketConfRev,omitempty"`
 	// BlockRef is the block reference.
 	// BlockRef is used for PutBlock and RmBlock.
+	// ref: wire, bucket event
 	BlockRef *block.BlockRef `protobuf:"bytes,4,opt,name=block_ref,json=blockRef,proto3" json:"blockRef,omitempty"`
 }
 

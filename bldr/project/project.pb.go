@@ -498,6 +498,7 @@ type PublishStorageConfig struct {
 	// transform config from the parent world.
 	//
 	// TransformConfFromRef is optional.
+	// ref: config, source of the publish storage transform
 	TransformConfFromRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=transform_conf_from_ref,json=transformConfFromRef,proto3" json:"transformConfFromRef,omitempty"`
 	// TransformConf is the transform configuration to use.
 	//

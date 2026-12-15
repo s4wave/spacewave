@@ -18,6 +18,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 export interface MaterializeManifestRequest {
   /**
    * Source is the immutable manifest object reference to follow.
+   * ref: wire, materializer RPC
    */
   source?: ObjectRef
   /**
@@ -131,6 +132,7 @@ export interface MaterializeManifestResponse {
   /**
    * CopiedRef is the copied root object reference.
    * Set only on the terminal successful message.
+   * ref: wire, materializer RPC
    */
   copiedRef?: ObjectRef
 }

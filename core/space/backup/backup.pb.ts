@@ -22,6 +22,7 @@ export interface Snapshot {
   /**
    * RetainedRoots are the Space's retained roots the pass copied with it.
    * They use the World root's transform.
+   * ref: sealed backup index; the pass pins and copies them
    */
   retainedRoots?: BlockRef[]
 }

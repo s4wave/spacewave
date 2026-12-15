@@ -67,6 +67,7 @@ export const Segment: MessageType<Segment> =
 export interface FolderVersion {
   /**
    * NodeRef is the reference of the file's node in the Drive.
+   * ref: device index, comparison base; the Drive tree holds the node
    */
   nodeRef?: BlockRef
   /**
@@ -109,6 +110,7 @@ export const FolderVersion: MessageType<FolderVersion> =
 export interface PathRefs {
   /**
    * Refs are the distinct refs of the path's segments.
+   * ref: device index, the path's file segments back these blocks
    */
   refs?: BlockRef[]
 }

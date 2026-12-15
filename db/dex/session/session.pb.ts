@@ -19,6 +19,7 @@ export interface BlockTransfer {
   requestId?: bigint
   /**
    * Ref is the block reference (set in Init message).
+   * ref: wire, block transfer stream
    */
   ref?: BlockRef
   /**

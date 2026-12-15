@@ -45,6 +45,7 @@ message WorldInput {
   // SpaceId is the captured Space identity.
   string space_id = 1;
   // Ref contains the bucket and inline transformation context.
+  // ref: scratch state, recovery scan input
   .bucket.ObjectRef ref = 2;
   // Current selects the current accepted World for this Space.
   bool current = 3;
@@ -155,14 +156,19 @@ message Progress {
 // WitnessEvidence is native-validated causal context supplied to the count primitive.
 message WitnessEvidence {
   // AcceptedBefore is the typed World immediately before the accepted operation.
+  // ref: transient witness evidence, reduced to world indices
   .bucket.ObjectRef accepted_before = 1;
   // AcceptedAfter is the typed World immediately after that accepted operation.
+  // ref: transient witness evidence, reduced to world indices
   .bucket.ObjectRef accepted_after = 2;
   // RefusedBefore must match AcceptedBefore, including interpretation context.
+  // ref: transient witness evidence, reduced to world indices
   .bucket.ObjectRef refused_before = 3;
   // RefusedAfter is unchanged by the failed operation under the captured rule.
+  // ref: transient witness evidence, reduced to world indices
   .bucket.ObjectRef refused_after = 4;
   // Covering is the state the covering checkpoint carries after refusal.
+  // ref: transient witness evidence, reduced to world indices
   .bucket.ObjectRef covering = 5;
   // OperationHash binds acceptance, refusal and author cover to one operation.
   bytes operation_hash = 6;
@@ -234,6 +240,7 @@ message Counts {
 // Interpretation identity includes its context.
 message Node {
   // Ref identifies the stored bytes.
+  // ref: scratch state, recovery traversal item
   .block.BlockRef ref = 1;
   // World selects the trusted World interpretation, zero based.
   uint32 world = 3;
@@ -244,6 +251,7 @@ message Node {
   // Constructor identifies the supported native constructor, including tree value context.
   string constructor = 6;
   // Context resolves inherited bucket and inline transformations for this node.
+  // ref: scratch state, recovery traversal item
   .bucket.ObjectRef context = 7;
   // ExpectedSize validates a raw chunk's declared byte length when nonzero.
   uint64 expected_size = 8;

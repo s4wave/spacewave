@@ -29,6 +29,7 @@ export interface DistMeta {
   /**
    * DistWorldRef is the root object ref to the static assets kvfile block-backed world.
    * Contains the transform configuration.
+   * ref: config, entrypoint metadata read through a static store
    */
   distWorldRef?: ObjectRef
   /**

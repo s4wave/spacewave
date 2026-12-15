@@ -29,6 +29,7 @@ export interface GitInitOp {
   /**
    * RepoRef contains the object ref to the Repo.
    * If empty, will create a new blank Repo.
+   * ref: op body, held by GetPayloadRefs; apply sets it as the object root
    */
   repoRef?: ObjectRef
   /**

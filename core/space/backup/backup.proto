@@ -12,6 +12,7 @@ message Snapshot {
   .s4wave.world.WorldRootSnapshot world = 1;
   // RetainedRoots are the Space's retained roots the pass copied with it.
   // They use the World root's transform.
+  // ref: sealed backup index; the pass pins and copies them
   repeated .block.BlockRef retained_roots = 2;
 }
 

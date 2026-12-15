@@ -99,6 +99,7 @@ message InnerState {
   oneof head_ref_presence {
     // HeadRef is the World root, with its transform config. Its bucket ID is
     // empty: each member reads it from its own copy of the Space.
+    // ref: checkpoint state, walk root held by the replay-base and checkpoint roots
     .bucket.ObjectRef head_ref = 1;
   }
   // RetainedRoots are past World roots the Space keeps restorable, sorted by
@@ -179,6 +180,7 @@ message RootSetOp {
   bytes fence = 1;
   // Roots are the blocks the device holds for the Space: under its named
   // roots, its open stages and its pins.
+  // ref: op body, fence answer naming roots already held
   repeated .block.BlockRef roots = 2;
   // CatalogSequence is the storage catalog sequence every upload dedup probe
   // of the device reads at or past, from the answer on. Zero means unknown,
@@ -213,6 +215,7 @@ message SetRetainedRootOp {
   // Name identifies the root within the Space.
   string name = 1;
   // RootRef is the World root block to retain, or empty to release.
+  // ref: op body, replay holds it in RetainedRootSet
   .block.BlockRef root_ref = 2;
 }
 
@@ -240,6 +243,7 @@ message RetainedRoot {
   // Name identifies the root within the Space.
   string name = 1;
   // RootRef is the World root block. It uses the head's transform config.
+  // ref: held by RetainedRootSet.GetBlockRefs
   .block.BlockRef root_ref = 2;
 }
 
@@ -323,8 +327,10 @@ message ReplayCursorOutcome {
   // Fields 3 and 4 held the conflict and revoked flags.
   reserved 3, 4;
   // World is the root block of the World after the operation.
+  // ref: local cursor record, held by the replay-cursor and replay-payloads roots
   .block.BlockRef world = 5;
   // Payloads are the roots of the operation's payload.
+  // ref: local cursor record, held by the replay-cursor and replay-payloads roots
   repeated .block.BlockRef payloads = 6;
   // RetainedRootsPresence distinguishes clearing all retained roots from leaving them unchanged.
   oneof retained_roots_presence {
@@ -370,6 +376,7 @@ message PayloadHandler {
 message BackfillState {
   // Root is the World root of the installed checkpoint the copy covered.
   // The copy also covered the retained roots of the installed head.
+  // ref: in memory, backfill outcome
   .block.BlockRef root = 1;
   // Holes counts the blocks of those roots that no reachable store held.
   // Zero means the local store holds every block of them.

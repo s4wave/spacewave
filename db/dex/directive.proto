@@ -8,5 +8,6 @@ message LookupBlockFromNetworkRequest {
   // BucketId is the associated bucket ID with the lookup.
   string bucket_id = 1;
   // Ref is the reference.
+  // ref: wire, DEX lookup directive
   .block.BlockRef ref = 2;
 }

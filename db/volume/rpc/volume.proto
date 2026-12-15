@@ -171,6 +171,7 @@ message CoordinatorEvent {
   // Unlocked is true when a participant released the write lease.
   bool unlocked = 6;
   // RootChanged carries the accepted root after a commit.
+  // ref: wire, volume RPC
   .bucket.ObjectRef root_changed = 7;
   // KeyPrefixChanged carries a key prefix invalidated by a commit.
   bytes key_prefix_changed = 8;
@@ -187,6 +188,7 @@ message CoordinatorSnapshot {
   // Generation is the latest durable generation.
   uint64 generation = 3;
   // Root is the latest durable ObjectStore root.
+  // ref: wire, volume RPC
   .bucket.ObjectRef root = 4;
 }
 
@@ -304,6 +306,7 @@ message GetBucketRootRequest {
 // GetBucketRootResponse is the block a named root holds.
 message GetBucketRootResponse {
   // Ref is the block the root holds, empty when the name is free.
+  // ref: wire, volume RPC
   .block.BlockRef ref = 1;
 }
 
@@ -326,9 +329,11 @@ message NamedRoot {
   // Name is the root name.
   string name = 1;
   // Ref is the block the name holds, or after the move, empty to release.
+  // ref: wire, volume RPC
   .block.BlockRef ref = 2;
   // Previous is the block the name must hold before the move, empty when it
   // must be free.
+  // ref: wire, volume RPC
   .block.BlockRef previous = 3;
   // Field 4 was a leased root's expiry. A lease belongs to the process of
   // the Volume that holds it, so no caller across the wire sets one.
@@ -385,6 +390,7 @@ message GetHoldsRootsResponse {
 // HoldPinRequest pins a reader's root.
 message HoldPinRequest {
   // Ref is the root to pin.
+  // ref: wire, volume RPC
   .block.BlockRef ref = 1;
 }
 
@@ -413,6 +419,7 @@ message PrepareStagedBlockRequest {
 // PrepareStagedBlockResponse is the stored block.
 message PrepareStagedBlockResponse {
   // Ref is the block's reference.
+  // ref: wire, volume RPC
   .block.BlockRef ref = 1;
   // Existed reports that the block was stored before.
   bool existed = 2;
@@ -438,6 +445,7 @@ message StageRefsRequest {
   // Stage is a stage this connection holds.
   string stage = 1;
   // Refs are the blocks.
+  // ref: wire, volume RPC
   repeated .block.BlockRef refs = 2;
 }
 
@@ -447,6 +455,7 @@ message ReleaseStageRootsResponse {}
 // RefsRequest identifies blocks.
 message RefsRequest {
   // Refs are the blocks.
+  // ref: wire, volume RPC
   repeated .block.BlockRef refs = 1;
 }
 

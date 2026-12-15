@@ -14,10 +14,12 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 export interface PubSubMessage {
   /**
    * WantRefs is a full snapshot of blocks the sender wants.
+   * ref: wire, pub-sub gossip
    */
   wantRefs?: BlockRef[]
   /**
    * ClearRefs signals the sender no longer wants these blocks.
+   * ref: wire, pub-sub gossip
    */
   clearRefs?: BlockRef[]
   /**

@@ -468,6 +468,7 @@ export interface RootSetOp {
   /**
    * Roots are the blocks the device holds for the Space: under its named
    * roots, its open stages and its pins.
+   * ref: op body, fence answer naming roots already held
    */
   roots?: BlockRef[]
   /**
@@ -553,6 +554,7 @@ export interface SetRetainedRootOp {
   name?: string
   /**
    * RootRef is the World root block to retain, or empty to release.
+   * ref: op body, replay holds it in RetainedRootSet
    */
   rootRef?: BlockRef
 }
@@ -626,6 +628,7 @@ export interface RetainedRoot {
   name?: string
   /**
    * RootRef is the World root block. It uses the head's transform config.
+   * ref: held by RetainedRootSet.GetBlockRefs
    */
   rootRef?: BlockRef
 }
@@ -776,10 +779,12 @@ export interface ReplayCursorOutcome {
   reason?: string
   /**
    * World is the root block of the World after the operation.
+   * ref: local cursor record, held by the replay-cursor and replay-payloads roots
    */
   world?: BlockRef
   /**
    * Payloads are the roots of the operation's payload.
+   * ref: local cursor record, held by the replay-cursor and replay-payloads roots
    */
   payloads?: BlockRef[]
   /**
@@ -895,6 +900,7 @@ export interface BackfillState {
   /**
    * Root is the World root of the installed checkpoint the copy covered.
    * The copy also covered the retained roots of the installed head.
+   * ref: in memory, backfill outcome
    */
   root?: BlockRef
   /**

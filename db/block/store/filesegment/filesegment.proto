@@ -30,6 +30,7 @@ message Segment {
 // stat differs from the recorded stat changed on disk.
 message FolderVersion {
   // NodeRef is the reference of the file's node in the Drive.
+  // ref: device index, comparison base; the Drive tree holds the node
   .block.BlockRef node_ref = 1;
   // Size is the file's size.
   int64 size = 2;
@@ -46,5 +47,6 @@ message FolderVersion {
 // so a changed path drops its entries in one write.
 message PathRefs {
   // Refs are the distinct refs of the path's segments.
+  // ref: device index, the path's file segments back these blocks
   repeated .block.BlockRef refs = 1;
 }

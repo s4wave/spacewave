@@ -70,6 +70,7 @@ message PutBlockRequest {
 // PutBlockResponse is the response to putting a block in the store.
 message PutBlockResponse {
   // Ref is the reference of the added block.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
   // Existed indicates the block already existed.
   bool existed = 2;
@@ -85,16 +86,19 @@ message PutBlockResponse {
 // PutBlockBatchEntry is one block write in a batch request.
 message PutBlockBatchEntry {
   // Ref is the expected content-addressed block reference.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
   // Data is the encoded block payload.
   bytes data = 2;
   // Refs are outgoing refs for GC bookkeeping.
+  // ref: wire, block store RPC
   repeated .block.BlockRef refs = 3;
   // Tombstone marks the block ref as deleted.
   bool tombstone = 4;
   // RefsKnown declares refs complete, as block.PutOpts.refs_known does.
   bool refs_known = 5;
   // HeldRefs are outgoing cross-bucket held-only refs for GC bookkeeping.
+  // ref: wire, block store RPC
   repeated .block.BlockRef held_refs = 6;
 }
 
@@ -125,6 +129,7 @@ message PutBlockBatchResponse {
 // GetBlockRequest requests to get a block from the store.
 message GetBlockRequest {
   // Ref is the reference to the block to fetch.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
   // WithRefs requests the block's outgoing refs with its data.
   bool with_refs = 2;
@@ -143,6 +148,7 @@ message GetBlockResponse {
   string error = 3;
   // Refs are the block's outgoing refs when with_refs was requested and
   // refs_known is set. Empty with refs_known set means a leaf.
+  // ref: wire, block store RPC
   repeated .block.BlockRef refs = 4;
   // RefsKnown indicates the store recorded the block's outgoing refs.
   bool refs_known = 5;
@@ -156,6 +162,7 @@ message GetBlockResponse {
 // GetBlockExistsRequest requests to check if a block exists in the store.
 message GetBlockExistsRequest {
   // Ref is the reference to the block to check.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
 }
 
@@ -174,6 +181,7 @@ message GetBlockExistsResponse {
 // GetBlockExistsBatchRequest requests to check if blocks exist in the store.
 message GetBlockExistsBatchRequest {
   // Refs are the references to check.
+  // ref: wire, block store RPC
   repeated .block.BlockRef refs = 1;
   // Stored asks whether each block is stored, beneath any store that keeps
   // blocks in memory until a commit lands them, rather than whether a read
@@ -196,6 +204,7 @@ message GetBlockExistsBatchResponse {
 // RmBlockRequest requests to remove a block from the store.
 message RmBlockRequest {
   // Ref is the reference to the block to remove.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
 }
 
@@ -214,12 +223,14 @@ message RmBlockResponse {
 // StatBlockRequest requests metadata about a block.
 message StatBlockRequest {
   // Ref is the reference to the block to stat.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
 }
 
 // StatBlockResponse is the response to statting a block.
 message StatBlockResponse {
   // Ref is the block reference.
+  // ref: wire, block store RPC
   .block.BlockRef ref = 1;
   // Size is the block data size in bytes, or -1 if unknown.
   int64 size = 2;

@@ -101,6 +101,7 @@ export interface FollowRefRequest {
   /**
    * BlkRef is the optional block reference to follow.
    * If BlkRef is not provided, the cursor follows the ref stored at RefId.
+   * ref: wire, block cursor RPC
    */
   blkRef?: BlockRef
 }
@@ -153,6 +154,7 @@ export const GetRefRequest: MessageType<GetRefRequest> =
 export interface GetRefResponse {
   /**
    * Ref is the current block reference.
+   * ref: wire, block cursor RPC
    */
   ref?: BlockRef
 }

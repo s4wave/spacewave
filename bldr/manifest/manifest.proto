@@ -85,6 +85,7 @@ message ManifestRef {
 // The root covers the Manifest metadata, dependencies, and executable file roots.
 message ReleaseAuthorization {
   // ManifestRoot is the exact content-addressed Manifest block being authorized.
+  // ref: wire, signed release authorization
   .block.BlockRef manifest_root = 1;
 }
 
@@ -119,6 +120,7 @@ message ManifestBundle {
 message ManifestSnapshot {
   // ManifestRef is the reference to the manifest.
   // Must match the manifest field.
+  // ref: in memory, plugin scheduler manifest snapshot
   .bucket.ObjectRef manifest_ref = 1;
   // Manifest is the fetched manifest object.
   Manifest manifest = 2;

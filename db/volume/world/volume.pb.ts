@@ -51,6 +51,7 @@ export interface Config {
    * InitHeadRef is the reference to the initial HEAD state of the volume.
    * If the object does not exist, the volume uses this reference to initialize
    * the object.
+   * ref: config, initial volume head
    */
   initHeadRef?: ObjectRef
   /**

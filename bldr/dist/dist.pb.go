@@ -27,6 +27,7 @@ type DistMeta struct {
 	StartupPlugins []string `protobuf:"bytes,3,rep,name=startup_plugins,json=startupPlugins,proto3" json:"startupPlugins,omitempty"`
 	// DistWorldRef is the root object ref to the static assets kvfile block-backed world.
 	// Contains the transform configuration.
+	// ref: config, entrypoint metadata read through a static store
 	DistWorldRef *bucket.ObjectRef `protobuf:"bytes,4,opt,name=dist_world_ref,json=distWorldRef,proto3" json:"distWorldRef,omitempty"`
 	// DistObjectKey is the root object key to search for manifests in the dist world.
 	DistObjectKey string `protobuf:"bytes,5,opt,name=dist_object_key,json=distObjectKey,proto3" json:"distObjectKey,omitempty"`

@@ -32,6 +32,7 @@ message Config {
   // InitHeadRef is the reference to the initial HEAD state of the volume.
   // If the object does not exist, the volume uses this reference to initialize
   // the object.
+  // ref: config, initial volume head
   .bucket.ObjectRef init_head_ref = 6;
 
   // EngineId is the world engine to attach to for reading/writing state.

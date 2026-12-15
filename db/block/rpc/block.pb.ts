@@ -106,6 +106,7 @@ export const PutBlockRequest: MessageType<PutBlockRequest> =
 export interface PutBlockResponse {
   /**
    * Ref is the reference of the added block.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
   /**
@@ -143,6 +144,7 @@ export const PutBlockResponse: MessageType<PutBlockResponse> =
 export interface PutBlockBatchEntry {
   /**
    * Ref is the expected content-addressed block reference.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
   /**
@@ -151,6 +153,7 @@ export interface PutBlockBatchEntry {
   data?: Uint8Array
   /**
    * Refs are outgoing refs for GC bookkeeping.
+   * ref: wire, block store RPC
    */
   refs?: BlockRef[]
   /**
@@ -163,6 +166,7 @@ export interface PutBlockBatchEntry {
   refsKnown?: boolean
   /**
    * HeldRefs are outgoing cross-bucket held-only refs for GC bookkeeping.
+   * ref: wire, block store RPC
    */
   heldRefs?: BlockRef[]
 }
@@ -248,6 +252,7 @@ export const PutBlockBatchResponse: MessageType<PutBlockBatchResponse> =
 export interface GetBlockRequest {
   /**
    * Ref is the reference to the block to fetch.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
   /**
@@ -292,6 +297,7 @@ export interface GetBlockResponse {
   /**
    * Refs are the block's outgoing refs when with_refs was requested and
    * refs_known is set. Empty with refs_known set means a leaf.
+   * ref: wire, block store RPC
    */
   refs?: BlockRef[]
   /**
@@ -327,6 +333,7 @@ export const GetBlockResponse: MessageType<GetBlockResponse> =
 export interface GetBlockExistsRequest {
   /**
    * Ref is the reference to the block to check.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
 }
@@ -377,6 +384,7 @@ export const GetBlockExistsResponse: MessageType<GetBlockExistsResponse> =
 export interface GetBlockExistsBatchRequest {
   /**
    * Refs are the references to check.
+   * ref: wire, block store RPC
    */
   refs?: BlockRef[]
   /**
@@ -436,6 +444,7 @@ export const GetBlockExistsBatchResponse: MessageType<GetBlockExistsBatchRespons
 export interface RmBlockRequest {
   /**
    * Ref is the reference to the block to remove.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
 }
@@ -482,6 +491,7 @@ export const RmBlockResponse: MessageType<RmBlockResponse> =
 export interface StatBlockRequest {
   /**
    * Ref is the reference to the block to stat.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
 }
@@ -500,6 +510,7 @@ export const StatBlockRequest: MessageType<StatBlockRequest> =
 export interface StatBlockResponse {
   /**
    * Ref is the block reference.
+   * ref: wire, block store RPC
    */
   ref?: BlockRef
   /**

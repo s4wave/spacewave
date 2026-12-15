@@ -68,6 +68,7 @@ export const DeployManifestsRequest: MessageType<DeployManifestsRequest> =
 export interface BlockRequest {
   /**
    * Ref identifies the requested block.
+   * ref: wire, deploy block RPC
    */
   ref?: BlockRef
 }
@@ -86,6 +87,7 @@ export const BlockRequest: MessageType<BlockRequest> =
 export interface BlockResponse {
   /**
    * Ref must equal the requested block reference.
+   * ref: wire, deploy block RPC
    */
   ref?: BlockRef
   /**

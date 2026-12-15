@@ -20,6 +20,7 @@ type LookupBlockFromNetworkRequest struct {
 	// BucketId is the associated bucket ID with the lookup.
 	BucketId string `protobuf:"bytes,1,opt,name=bucket_id,json=bucketId,proto3" json:"bucketId,omitempty"`
 	// Ref is the reference.
+	// ref: wire, DEX lookup directive
 	Ref *block.BlockRef `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 }
 

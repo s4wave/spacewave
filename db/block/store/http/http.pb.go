@@ -123,6 +123,7 @@ func (x *PutRequest) GetPutOpts() *block.PutOpts {
 type PutResponse struct {
 	unknownFields []byte
 	// Ref contains the put block ref.
+	// ref: wire, HTTP block store
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Exists indicates that the block already existed in the store.
 	// Some stores may always return false for this.
@@ -171,6 +172,7 @@ type GetResponse struct {
 	Err string `protobuf:"bytes,3,opt,name=err,proto3" json:"err,omitempty"`
 	// Refs are the block's outgoing refs when the request asked for refs and
 	// refs_known is set. Empty Refs with refs_known set means a leaf.
+	// ref: wire, HTTP block store
 	Refs []*block.BlockRef `protobuf:"bytes,4,rep,name=refs,proto3" json:"refs,omitempty"`
 	// RefsKnown indicates the store recorded the block's outgoing refs.
 	RefsKnown bool `protobuf:"varint,5,opt,name=refs_known,json=refsKnown,proto3" json:"refsKnown,omitempty"`

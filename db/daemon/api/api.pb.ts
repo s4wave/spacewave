@@ -203,6 +203,7 @@ export interface BucketOpRequest {
   /**
    * BlockRef is the block ref to lookup.
    * BlockRef is used when op == BLOCK_GET || op == BLOCK_RM.
+   * ref: wire, daemon API request
    */
   blockRef?: BlockRef
   /**

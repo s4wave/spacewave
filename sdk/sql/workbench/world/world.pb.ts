@@ -18,6 +18,7 @@ export interface SqlWorkbenchSetRootOp {
   objectKey?: string
   /**
    * RootRef is the committed workbench root reference.
+   * ref: op body, apply sets it as the object root
    */
   rootRef?: ObjectRef
   /**

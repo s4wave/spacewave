@@ -24,6 +24,7 @@ export interface Config {
   /**
    * BzImageRef is a block reference to the kernel bzImage.
    * If empty, uses the default built-in bzImage.
+   * ref: config, v86 controller input
    */
   bzImageRef?: BlockRef
   /**

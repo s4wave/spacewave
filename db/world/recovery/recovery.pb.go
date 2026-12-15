@@ -275,6 +275,7 @@ type WorldInput struct {
 	// SpaceId is the captured Space identity.
 	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
 	// Ref contains the bucket and inline transformation context.
+	// ref: scratch state, recovery scan input
 	Ref *bucket.ObjectRef `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Current selects the current accepted World for this Space.
 	Current bool `protobuf:"varint,3,opt,name=current,proto3" json:"current,omitempty"`
@@ -570,14 +571,19 @@ func (x *Progress) GetRootAfter() []byte {
 type WitnessEvidence struct {
 	unknownFields []byte
 	// AcceptedBefore is the typed World immediately before the accepted operation.
+	// ref: transient witness evidence, reduced to world indices
 	AcceptedBefore *bucket.ObjectRef `protobuf:"bytes,1,opt,name=accepted_before,json=acceptedBefore,proto3" json:"acceptedBefore,omitempty"`
 	// AcceptedAfter is the typed World immediately after that accepted operation.
+	// ref: transient witness evidence, reduced to world indices
 	AcceptedAfter *bucket.ObjectRef `protobuf:"bytes,2,opt,name=accepted_after,json=acceptedAfter,proto3" json:"acceptedAfter,omitempty"`
 	// RefusedBefore must match AcceptedBefore, including interpretation context.
+	// ref: transient witness evidence, reduced to world indices
 	RefusedBefore *bucket.ObjectRef `protobuf:"bytes,3,opt,name=refused_before,json=refusedBefore,proto3" json:"refusedBefore,omitempty"`
 	// RefusedAfter is unchanged by the failed operation under the captured rule.
+	// ref: transient witness evidence, reduced to world indices
 	RefusedAfter *bucket.ObjectRef `protobuf:"bytes,4,opt,name=refused_after,json=refusedAfter,proto3" json:"refusedAfter,omitempty"`
 	// Covering is the state the covering checkpoint carries after refusal.
+	// ref: transient witness evidence, reduced to world indices
 	Covering *bucket.ObjectRef `protobuf:"bytes,5,opt,name=covering,proto3" json:"covering,omitempty"`
 	// OperationHash binds acceptance, refusal and author cover to one operation.
 	OperationHash []byte `protobuf:"bytes,6,opt,name=operation_hash,json=operationHash,proto3" json:"operationHash,omitempty"`
@@ -901,6 +907,7 @@ func (x *Counts) GetCorruptValues() uint64 {
 type Node struct {
 	unknownFields []byte
 	// Ref identifies the stored bytes.
+	// ref: scratch state, recovery traversal item
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// World selects the trusted World interpretation, zero based.
 	World uint32 `protobuf:"varint,3,opt,name=world,proto3" json:"world,omitempty"`
@@ -911,6 +918,7 @@ type Node struct {
 	// Constructor identifies the supported native constructor, including tree value context.
 	Constructor string `protobuf:"bytes,6,opt,name=constructor,proto3" json:"constructor,omitempty"`
 	// Context resolves inherited bucket and inline transformations for this node.
+	// ref: scratch state, recovery traversal item
 	Context *bucket.ObjectRef `protobuf:"bytes,7,opt,name=context,proto3" json:"context,omitempty"`
 	// ExpectedSize validates a raw chunk's declared byte length when nonzero.
 	ExpectedSize uint64 `protobuf:"varint,8,opt,name=expected_size,json=expectedSize,proto3" json:"expectedSize,omitempty"`

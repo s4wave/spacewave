@@ -50,6 +50,7 @@ message AccessOrderEntry {
   // AccessCount is the number of times this path was observed.
   uint64 access_count = 6;
   // ResolvedRefs are optional block refs resolved when the record was written.
+  // ref: profile file, names blocks the manifest holds
   repeated block.BlockRef resolved_refs = 7;
 }
 
@@ -62,6 +63,7 @@ message AccessOrderRecord {
   // BuildType is the manifest build type the profile was recorded for.
   string build_type = 3;
   // ManifestRootRef is the manifest root ref the profile was recorded against.
+  // ref: profile file, names blocks the manifest holds
   block.BlockRef manifest_root_ref = 4;
   // ManifestRev is the manifest revision the profile was recorded against.
   uint64 manifest_rev = 5;

@@ -22,6 +22,7 @@ import (
 type Revision struct {
 	unknownFields []byte
 	// Accepted is the image root of the revision the Device falls back to.
+	// ref: wire, update state report read from the image store roots
 	Accepted *block.BlockRef `protobuf:"bytes,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	// Update is the last update, when it is not accepted.
 	//
@@ -87,23 +88,27 @@ type isRevision_Update interface {
 
 type Revision_Staging struct {
 	// Staging is the image root being copied into the store.
+	// ref: wire, update state report read from the image store roots
 	Staging *block.BlockRef `protobuf:"bytes,2,opt,name=staging,proto3,oneof"`
 }
 
 type Revision_Trial struct {
 	// Trial is the image root staged to boot next, on trial.
+	// ref: wire, update state report read from the image store roots
 	Trial *block.BlockRef `protobuf:"bytes,3,opt,name=trial,proto3,oneof"`
 }
 
 type Revision_RolledBack struct {
 	// RolledBack is the image root of the last trial, which failed and
 	// booted back into the accepted revision.
+	// ref: wire, update state report read from the image store roots
 	RolledBack *block.BlockRef `protobuf:"bytes,4,opt,name=rolled_back,json=rolledBack,proto3,oneof"`
 }
 
 type Revision_ReadyToReboot struct {
 	// ReadyToReboot is the staged image root waiting for a reboot trigger
 	// under a manual or maintenance-window policy.
+	// ref: wire, update state report read from the image store roots
 	ReadyToReboot *block.BlockRef `protobuf:"bytes,5,opt,name=ready_to_reboot,json=readyToReboot,proto3,oneof"`
 }
 

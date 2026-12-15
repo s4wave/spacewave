@@ -591,7 +591,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/dist": {
-          "hash": "73cb42c326615fcf1350e6dfdcb2763b886b0e8f9d8c086d1368b4ae926ecd9d",
+          "hash": "1695b1cfc4d6f3a37324e49d20e55277d69d3357cb3f46032a4d152074e315a0",
           "generatedFiles": [
             "bldr/dist/dist.pb.go",
             "bldr/dist/dist.pb.ts"
@@ -633,7 +633,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest": {
-          "hash": "9903fb19fd6808a3fc9abaa917e7a87308cdbbdf190082b16bb20b3f2f077ecf",
+          "hash": "ff7d02b9a91e40c8514c576fcd3763abb9c4b15fc7e3f110f4c321be1a6a85dc",
           "generatedFiles": [
             "bldr/manifest/manifest.pb.go",
             "bldr/manifest/manifest.pb.ts",
@@ -709,7 +709,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest/materializer": {
-          "hash": "19f4b54b0c0d7c0eba33616b594e9e0137f5e8ae695aea4bbb1827a0990a7e36",
+          "hash": "040a29defb8b0009df97559d04bca122dce5ac084a480afe4223dcf23699cec4",
           "generatedFiles": [
             "bldr/manifest/materializer/config.pb.go",
             "bldr/manifest/materializer/config.pb.ts",
@@ -724,7 +724,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest/pack": {
-          "hash": "e3b825e617a42a7b222b38dab3c7d7c8f3a5411c22fc47a6690d3bab512bf089",
+          "hash": "a4d96170e6fbd4e746eea4ef92a87a53f2c81a4ead756478686dcabe48fd5bb4",
           "generatedFiles": [
             "bldr/manifest/pack/metadata.pb.go",
             "bldr/manifest/pack/metadata.pb.ts"
@@ -734,7 +734,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/manifest/world": {
-          "hash": "3f2d9bb2a55fe1de22921322e9df92900a79cf31d9b853a1fa940886b3a6707d",
+          "hash": "aaec0fe294b76c253a68d9e1d2b59fb3b93968218ce4b9237918bfd9e9310d9c",
           "generatedFiles": [
             "bldr/manifest/world/world.pb.go",
             "bldr/manifest/world/world.pb.ts",
@@ -932,7 +932,7 @@
           ]
         },
         "github.com/s4wave/spacewave/bldr/project": {
-          "hash": "006778fb68c88086f77082a35fb000bf07b34c679085a85acff95966f2b6fdd8",
+          "hash": "70eb6b40f66e7422f8f402322654f33920d14068199c1a647caf5e7d82f3ee7e",
           "generatedFiles": [
             "bldr/project/project.pb.go",
             "bldr/project/project.pb.ts"
@@ -1842,7 +1842,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/provider/local": {
-          "hash": "4c650a9b49de87156809136a28ca5f7ccd459e16b7902bb6162c38f226afb827",
+          "hash": "d0eb81f1713d4adda46b10c0d4d919a8278a4fb632431cf455484c4e3dc66446",
           "generatedFiles": [
             "core/provider/local/local.pb.go",
             "core/provider/local/local.pb.ts",
@@ -1978,7 +1978,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/release": {
-          "hash": "0a23ffee4cbe4efed2bea41cbb5fe396fb56032aeed63924ba1c3c8240b382fc",
+          "hash": "10ac0308765f90936eb72bd42097e2c4a5661ae0149c74387c5e127d55f349a9",
           "generatedFiles": [
             "core/release/release.pb.go",
             "core/release/release.pb.ts"
@@ -2120,7 +2120,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/backup": {
-          "hash": "b9701a14104bcbfaecf67bc5762786cbda3d5197e60937541cfc662defa25fd1",
+          "hash": "b3304f75bb0d8ee3f71633c0dee1224288deec467b6e558e65b57e47feff4c9e",
           "generatedFiles": [
             "core/space/backup/backup.pb.go",
             "core/space/backup/backup.pb.ts"
@@ -2170,7 +2170,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world": {
-          "hash": "4e462b1d45399cd06222fae52a91b44752848fe486275cccd0e85bc803bfa447",
+          "hash": "1b4426506127b147231caa890ad89dcd198b41b01981d66ba3b7609cabbf892f",
           "generatedFiles": [
             "core/space/world/world.pb.go",
             "core/space/world/world.pb.ts",
@@ -2204,7 +2204,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world/replica": {
-          "hash": "fb175c1c6b70e48bd61bd9d32a1d1ce46efb93ca43c1d8f8948f5545e357962d",
+          "hash": "4efc880fc826e2b421774eb4fe9c8902061aac2503c1f85ba89dab6ee171e8bd",
           "generatedFiles": [
             "core/space/world/replica/replica.pb.go",
             "core/space/world/replica/replica.pb.ts",
@@ -2296,7 +2296,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block": {
-          "hash": "3e62e1e12f86aa3ba89d5932f220ebe72c89dce5d9de624e0d2869fd5a758c77",
+          "hash": "66e96fac5d9351b2c7123ac9fb8c177671fcaca842fae8c608ee4a9725c7a66e",
           "generatedFiles": [
             "db/block/block.pb.go",
             "db/block/block.pb.ts"
@@ -2379,7 +2379,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy": {
-          "hash": "13ccb5298122e9a853d95e1011308f2c24020fc0c4bb727bc5654dccaf0b70d5",
+          "hash": "f8a6a2c696a8a5a32cf06f64cd25140b0f2ae99866892fb91809c4cb634256ae",
           "generatedFiles": [
             "db/block/packcopy/packcopy.pb.go",
             "db/block/packcopy/packcopy.pb.ts"
@@ -2389,7 +2389,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy/world": {
-          "hash": "f06f3e4b8f75dff52d42a931829ea227ea3aa3c80064b1d9aeff6ae65d9526ea",
+          "hash": "482eb942de22e3a36f1ef824a6b1950c65eb4e93a7f20124597e7159d91a0365",
           "generatedFiles": [
             "db/block/packcopy/world/world.pb.go",
             "db/block/packcopy/world/world.pb.ts"
@@ -2409,7 +2409,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/rpc": {
-          "hash": "83279ec82dd93ab04c27368c6ff7e19ac3c5e523e669fdfac0c896e07e078b4f",
+          "hash": "6a9efc3fa64310c7bfe6922e10c3f6f66765452fadb57c42db23cd019c9cb159",
           "generatedFiles": [
             "db/block/rpc/block.pb.go",
             "db/block/rpc/block.pb.ts",
@@ -2431,7 +2431,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/filesegment": {
-          "hash": "01a5c4ac2ce072f7f9ff766846aea929dee01052b25aaa749352085dca4683d3",
+          "hash": "29d0510004e17799f1d8a2b5dfc672fd57cf750d6aea5a6ea3d6c8f14cc359f4",
           "generatedFiles": [
             "db/block/store/filesegment/filesegment.pb.go",
             "db/block/store/filesegment/filesegment.pb.ts"
@@ -2441,7 +2441,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/store/http": {
-          "hash": "e5b76fb1d4fb40c76aa56e25ff72677cef614c5f583c6b93b3bddadd0f37915a",
+          "hash": "bc85a2bb445631f81d57531c5d109c2d7d0f09347087d3aafc71af12a473cf1b",
           "generatedFiles": [
             "db/block/store/http/http.pb.go",
             "db/block/store/http/http.pb.ts"
@@ -2661,7 +2661,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/bucket/event": {
-          "hash": "3f2a7b5d1d55b4b58b02bbba05b58e95f52c24001c5a1fd0bf81ab9e1bdcd199",
+          "hash": "4a62f1cbfc0b74d5bf94f2389c705f3b165341d94614314a9ee3a53d8d998926",
           "generatedFiles": [
             "db/bucket/event/event.pb.go",
             "db/bucket/event/event.pb.ts"
@@ -2723,7 +2723,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/daemon/api": {
-          "hash": "18ba15a5a2b242794dece0fc86b2327373f17021ac915c87b9aba6199933ae4f",
+          "hash": "9405d7f2d548dc1fdc6a23fba06042a3c4ca1d3350372b96137508d69bfb09e7",
           "generatedFiles": [
             "db/daemon/api/api.pb.go",
             "db/daemon/api/api.pb.ts",
@@ -2745,7 +2745,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/dex": {
-          "hash": "daff3cad0f8d8a9ba9066ab96c53e1bfcf29cf0b949ed20e46e16f218562f273",
+          "hash": "8b2cab98b5ea543917dd0b9ea40082296b64238d79730e03d302a651ea7b0214",
           "generatedFiles": [
             "db/dex/directive.pb.go",
             "db/dex/directive.pb.ts"
@@ -2755,7 +2755,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/dex/psecho": {
-          "hash": "e44c399623c54dbdb7342c3938833854465295f061e888b6ce851ee344fe02b6",
+          "hash": "a15e74babc5eec73614591766b5a2a7a94b3d955cdbf8338cb52aa227210cd90",
           "generatedFiles": [
             "db/dex/psecho/config.pb.go",
             "db/dex/psecho/config.pb.ts",
@@ -2771,7 +2771,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/dex/session": {
-          "hash": "23f125f37a33e1020589e273860ff764021d77f755ff57d398ec736dafd24a36",
+          "hash": "712667d50ef92d0fff53cb0dce1a00d3e7b081e0b8ee78581233ae3070a44326",
           "generatedFiles": [
             "db/dex/session/session.pb.go",
             "db/dex/session/session.pb.ts"
@@ -2781,7 +2781,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/dex/solicit": {
-          "hash": "80bb5cd966a7cc7802d08f15542dca857d4802ad0787de88d1b91b01054aae8a",
+          "hash": "712ee5558cf6588569c92576539aadb53952fbf13bdbdd8a0efdeb653c7e09a8",
           "generatedFiles": [
             "db/dex/solicit/config.pb.go",
             "db/dex/solicit/config.pb.ts",
@@ -2806,7 +2806,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/git/world": {
-          "hash": "2a8ed643d165981316f4712c767a520dadb9590769f953ee2f610c5058c993f4",
+          "hash": "ee64f3ae2c1beb6fc2b18303b0718efe8a24942a6b3a15a3eae9a29ffb7be750",
           "generatedFiles": [
             "db/git/world/git.pb.go",
             "db/git/world/git.pb.ts",
@@ -2840,7 +2840,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/kvtx/block/okra": {
-          "hash": "a76706b10bb956727803f1ff290ba310d552d7766a117912efa52bf4066dfff6",
+          "hash": "d06a432eea2afc7cc8605b660e228739dcc973bb5fa4b248f9f0255d4e63306c",
           "generatedFiles": [
             "db/kvtx/block/okra/okra.pb.go",
             "db/kvtx/block/okra/okra.pb.ts"
@@ -2924,7 +2924,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/packfile/order": {
-          "hash": "cfd6797448db34b165c75cfcaa954c28ebfd26f0a45e3d71c87c8facdd655cfa",
+          "hash": "bfbd1a60c11de9e947f8ee1198f8fe4cee657eccc471fc97c34d9838f8a545ec",
           "generatedFiles": [
             "db/packfile/order/order.pb.go",
             "db/packfile/order/order.pb.ts"
@@ -3094,7 +3094,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/unixfs/world": {
-          "hash": "d256f86ff32c4d64f0eb23cdc76344e6cf92ca763cb8b7b963d9f72d39d7675c",
+          "hash": "8025427662d5c98b19750b2a2baf22fa7184bb502d0f9b8009bfdd09c25ba651",
           "generatedFiles": [
             "db/unixfs/world/unixfs.pb.go",
             "db/unixfs/world/unixfs.pb.ts",
@@ -3211,7 +3211,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/volume/rpc": {
-          "hash": "4592b7eb0e4db63fc4448fbac042ac0ee0e2edd91708ce03122eecb97d5269f5",
+          "hash": "276b9660a5b752b90972b6060f07270c83e680bdb386bc7b490bf934293438b8",
           "generatedFiles": [
             "db/volume/rpc/volume.pb.go",
             "db/volume/rpc/volume.pb.ts",
@@ -3263,7 +3263,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/volume/world": {
-          "hash": "0151a99b709c95e01191674e5a3f6bede5d53a899b52d15eb7e15cb45285f100",
+          "hash": "0a55ec793ceff9ecd66b3e683f9519c9cd41f08de30f13c7edeaa7d3957c8425",
           "generatedFiles": [
             "db/volume/world/volume.pb.go",
             "db/volume/world/volume.pb.ts"
@@ -3296,7 +3296,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block/engine": {
-          "hash": "b0792572beda7ab06b44d48c9cd5a33334d961a68a961589f4125cffdcb3eaed",
+          "hash": "829514e246a0670be5b528710a7457c4ad58bb2967cfeb26cc06a5ea5525abc9",
           "generatedFiles": [
             "db/world/block/engine/engine.pb.go",
             "db/world/block/engine/engine.pb.ts"
@@ -3306,7 +3306,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block/tx": {
-          "hash": "1ec63b18f0c88b93116aeee0169164cdc8f4f5098c948815e91b92de8e7b6296",
+          "hash": "4ec2139bd95e6adca63788787e04a6a1a40aabb26b9a91e96443f6e8a0972629",
           "generatedFiles": [
             "db/world/block/tx/tx.pb.go",
             "db/world/block/tx/tx.pb.ts"
@@ -3329,7 +3329,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/recovery": {
-          "hash": "ab2b40f8ac3d33e4bb4e4ee8dd935de4f1caa546c0d3615490f42cee1103aff0",
+          "hash": "131ea8c85e9d6606f924b994b58081fce73be8809c446c48c628686c56ceae55",
           "generatedFiles": [
             "db/world/recovery/recovery.pb.go",
             "db/world/recovery/recovery.pb.ts"
@@ -3546,7 +3546,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/lib/v86/bun": {
-          "hash": "831ea08ede0ecfbce4194b6c1831b2093b1e3e17315616fb75ec31dac3639cab",
+          "hash": "fb6325962c2825e3f64f284a54469a7d24a7fd48638910d1f9590d83be812bbd",
           "generatedFiles": [
             "forge/lib/v86/bun/config.pb.go",
             "forge/lib/v86/bun/config.pb.ts"
@@ -3610,7 +3610,7 @@
           ]
         },
         "github.com/s4wave/spacewave/forge/sandbox/checkpoint": {
-          "hash": "f4f9e3283a56a74ceb52660bfe5a99081a6f638dc1e42e87376f40d9f2603256",
+          "hash": "5584477a04521702836838f84fda6c08e02c350e3c8f1754f7eb44f3accb73ef",
           "generatedFiles": [
             "forge/sandbox/checkpoint/checkpoint.pb.go",
             "forge/sandbox/checkpoint/checkpoint.pb.ts",
@@ -3764,7 +3764,7 @@
           ]
         },
         "github.com/s4wave/spacewave/identity/world": {
-          "hash": "9e96cdb15fb8049f396ab6a5958afe7184356442573c5c5093667bfe5fee89a3",
+          "hash": "ef677a7f9e7ff6b460f24dab1865981575f139ffed1a9d5cfef946e7f713e629",
           "generatedFiles": [
             "identity/world/world.pb.go",
             "identity/world/world.pb.ts",
@@ -4350,7 +4350,7 @@
           ]
         },
         "github.com/s4wave/spacewave/os/system/stager": {
-          "hash": "241d1c2788062eb7d9a92426193d2d0c0f84d9d1d3704d766d9af13df3582270",
+          "hash": "3ab6352708934d427bfd4526e238ab443bc5b4a40fb0ade5260a345a36fafab7",
           "generatedFiles": [
             "os/system/stager/stager.pb.go",
             "os/system/stager/stager.pb.ts",
@@ -4526,7 +4526,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/block/cursor": {
-          "hash": "057841cfdccc97d69c2a545d0e45e1ba89e56576cdd80bee809f5d454c8b6e7e",
+          "hash": "fdb56f57aaecfb16fd76bede5913e6179389b8f6f93240c3c8bebe7f458f1207",
           "generatedFiles": [
             "sdk/block/cursor/cursor.pb.go",
             "sdk/block/cursor/cursor.pb.ts",
@@ -4538,7 +4538,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/block/transaction": {
-          "hash": "230f3b2bb21776b31e8d0cf6ee56734dafae5270f88fbbbff4a415eabd658e06",
+          "hash": "a467801ccd2e7a876a9d2aef2fd93f1a2744377b43a53ea8f31081ad8245928c",
           "generatedFiles": [
             "sdk/block/transaction/transaction.pb.go",
             "sdk/block/transaction/transaction.pb.ts",
@@ -4550,7 +4550,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/bucket/lookup": {
-          "hash": "75ec1951b63fab3767685cf2d09ef61cfd607e09760ad0c5f3f1e9196dd8a69b",
+          "hash": "fe0e259d139efd084fdc4dec69aa11f5c0b80a6fa66d02dbc4ada24b5b4e1ed5",
           "generatedFiles": [
             "sdk/bucket/lookup/lookup.pb.go",
             "sdk/bucket/lookup/lookup.pb.ts",
@@ -4719,7 +4719,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/deploy": {
-          "hash": "4433f3cff53b3dcff8ee06ef790d0e1bb6c7891c761e3f8072387851a69d40ff",
+          "hash": "f6b3d35c20605dc28622181a35f513c72974f002a1159cea1b906c4b7d977666",
           "generatedFiles": [
             "sdk/deploy/deploy.pb.go",
             "sdk/deploy/deploy.pb.ts"
@@ -4871,7 +4871,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/kv/world": {
-          "hash": "ef8aafdc9feb9f50edd89a40c9897e735a30ce413fc715b2789fc84809356c21",
+          "hash": "be025b1221a2b18992cfbdc8139c00249993bbcdb60385b180360e8576c727d5",
           "generatedFiles": [
             "sdk/kv/world/world.pb.go",
             "sdk/kv/world/world.pb.ts",
@@ -5044,7 +5044,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sandbox": {
-          "hash": "8dd2827e4f6763ad9900438a12e3bbca63a4c5fc724968f3eb8cf0b443ab31fa",
+          "hash": "f0f62dcdd8ba126bd9dd74b446b89feb8daeaec130ae900bd774ebe848109ccd",
           "generatedFiles": [
             "sdk/sandbox/sandbox.pb.go",
             "sdk/sandbox/sandbox.pb.ts",
@@ -5200,7 +5200,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/query-result/world": {
-          "hash": "80c629f7051f30905973e599e913837a446e7bad568a888ed50e4c64fb9de800",
+          "hash": "663151759e5f0a181bc8c232dc823abff3eb33465c9bb67d41f2987cb8880e2c",
           "generatedFiles": [
             "sdk/sql/query-result/world/world.pb.go",
             "sdk/sql/query-result/world/world.pb.ts",
@@ -5212,7 +5212,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/query/world": {
-          "hash": "30755b80e99c9487ce4cb1b775cd1fe532af8357c41f7161588c073df101271f",
+          "hash": "031f7242c699caf39f56322007783ff0e0f3bc923edfda61c629f775fe13dcd5",
           "generatedFiles": [
             "sdk/sql/query/world/world.pb.go",
             "sdk/sql/query/world/world.pb.ts",
@@ -5238,7 +5238,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/schema/world": {
-          "hash": "01af0d82cdfcc2d3ce73ced35633c5118878d92cde32f94d9993e0dfb63a8bca",
+          "hash": "0445f9ec915e2a2e61cd140568e5a4d0ecf3ebc63c4e8edd34a78616e3f4f1ee",
           "generatedFiles": [
             "sdk/sql/schema/world/world.pb.go",
             "sdk/sql/schema/world/world.pb.ts",
@@ -5264,7 +5264,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/table-view/world": {
-          "hash": "bf596b2b15a16033c628921162ac749aa4a698ad4fe209b036b77603df7fb966",
+          "hash": "46c9d2a6eab899f68ea7a8aa4a9d9ab5d4a41ab4dfde104234d5c60afa49d397",
           "generatedFiles": [
             "sdk/sql/table-view/world/world.pb.go",
             "sdk/sql/table-view/world/world.pb.ts",
@@ -5290,7 +5290,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/workbench/world": {
-          "hash": "62ed38c3d18a7ce35e2b81adf61a9c9dfc5048599177da7e76a31da12b2d5e8c",
+          "hash": "7ea97b37bdfad9b379598246c4f3debb21c35550f676bd1c930b22755b595586",
           "generatedFiles": [
             "sdk/sql/workbench/world/world.pb.go",
             "sdk/sql/workbench/world/world.pb.ts",
@@ -5302,7 +5302,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/world": {
-          "hash": "55cad7884761d63e6f4e5245cca42a81ecf46d8bce3c07ed1f4e5377a8038c50",
+          "hash": "a1bdefd6761aa846010c64628de8cbfa1fa38b0d70d1682f82f80c998f0c3890",
           "generatedFiles": [
             "sdk/sql/world/world.pb.go",
             "sdk/sql/world/world.pb.ts",
@@ -5524,7 +5524,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/world": {
-          "hash": "45853fffdcfef344b96201d260ff7a3e9511c17ed125aad08d58cc76113b6131",
+          "hash": "e7f93016e63a88fa01603031f3eebe611e3e7f4a9a193a5d515fd37b4bddb22b",
           "generatedFiles": [
             "sdk/world/world.pb.go",
             "sdk/world/world.pb.ts",

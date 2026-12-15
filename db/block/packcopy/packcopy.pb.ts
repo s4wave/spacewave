@@ -15,6 +15,7 @@ import { createMessageType } from '@aptre/protobuf-es-lite/message'
 export interface GraphRecord {
   /**
    * Ref is the block.
+   * ref: graph stream record stored beside the packs
    */
   ref?: BlockRef
   /**
@@ -23,6 +24,7 @@ export interface GraphRecord {
   size?: bigint
   /**
    * Refs are the block's outgoing refs. Empty means a leaf.
+   * ref: graph stream record stored beside the packs
    */
   refs?: BlockRef[]
 }

@@ -35,6 +35,7 @@ export interface ManifestPackMetadata {
   manifests?: ManifestTuple[]
   /**
    * ManifestBundleRef is the object ref for the ManifestBundle root.
+   * ref: wire, CI handoff; import sets it as an object root
    */
   manifestBundleRef?: ObjectRef
   /**

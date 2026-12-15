@@ -32,18 +32,23 @@ service Stager {
 // accepted.
 message Revision {
   // Accepted is the image root of the revision the Device falls back to.
+  // ref: wire, update state report read from the image store roots
   .block.BlockRef accepted = 1;
   // Update is the last update, when it is not accepted.
   oneof update {
     // Staging is the image root being copied into the store.
+    // ref: wire, update state report read from the image store roots
     .block.BlockRef staging = 2;
     // Trial is the image root staged to boot next, on trial.
+    // ref: wire, update state report read from the image store roots
     .block.BlockRef trial = 3;
     // RolledBack is the image root of the last trial, which failed and
     // booted back into the accepted revision.
+    // ref: wire, update state report read from the image store roots
     .block.BlockRef rolled_back = 4;
     // ReadyToReboot is the staged image root waiting for a reboot trigger
     // under a manual or maintenance-window policy.
+    // ref: wire, update state report read from the image store roots
     .block.BlockRef ready_to_reboot = 5;
   }
 }

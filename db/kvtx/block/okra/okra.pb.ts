@@ -133,10 +133,12 @@ export interface Entry {
   /**
    * ChildRef points to the child page for internal nodes whose child page
    * roots its own block. Empty when ChildPage holds the child.
+   * ref: held by flatPage.GetBlockRefs
    */
   childRef?: BlockRef
   /**
    * ValueRef points to the value block for leaf nodes.
+   * ref: held by flatPage.GetBlockRefs
    */
   valueRef?: BlockRef
   /**

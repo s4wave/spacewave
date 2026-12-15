@@ -18,8 +18,10 @@ import (
 type PubSubMessage struct {
 	unknownFields []byte
 	// WantRefs is a full snapshot of blocks the sender wants.
+	// ref: wire, pub-sub gossip
 	WantRefs []*block.BlockRef `protobuf:"bytes,1,rep,name=want_refs,json=wantRefs,proto3" json:"wantRefs,omitempty"`
 	// ClearRefs signals the sender no longer wants these blocks.
+	// ref: wire, pub-sub gossip
 	ClearRefs []*block.BlockRef `protobuf:"bytes,2,rep,name=clear_refs,json=clearRefs,proto3" json:"clearRefs,omitempty"`
 	// WantEmpty indicates the wantlist is empty.
 	WantEmpty bool `protobuf:"varint,3,opt,name=want_empty,json=wantEmpty,proto3" json:"wantEmpty,omitempty"`

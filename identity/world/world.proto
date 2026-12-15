@@ -13,6 +13,7 @@ message EntityUpdateOp {
   option (typeid.id) = "identity/entity/update";
 
   // EntityRef is the reference to the latest Entity object.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef entity_ref = 1;
 }
 
@@ -21,6 +22,7 @@ message KeypairUpdateOp {
   option (typeid.id) = "identity/keypair/update";
 
   // KeypairRef is the reference to the Keypair object.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef keypair_ref = 1;
 }
 
@@ -29,5 +31,6 @@ message DomainInfoUpdateOp {
   option (typeid.id) = "identity/domain/update";
 
   // DomainInfoRef is the reference to the DomainInfo object.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef domain_info_ref = 1;
 }

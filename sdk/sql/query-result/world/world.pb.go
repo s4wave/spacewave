@@ -20,6 +20,7 @@ type SqlQueryResultSetRootOp struct {
 	// ObjectKey is the sql/query-result object key to update.
 	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
 	// RootRef is the committed query result root reference.
+	// ref: op body, apply sets it as the object root
 	RootRef *bucket.ObjectRef `protobuf:"bytes,2,opt,name=root_ref,json=rootRef,proto3" json:"rootRef,omitempty"`
 }
 

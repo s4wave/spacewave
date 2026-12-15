@@ -13,5 +13,6 @@ message SqlSchemaSetRootOp {
   // ObjectKey is the sql/schema object key to update.
   string object_key = 1;
   // RootRef is the committed schema root reference.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef root_ref = 2;
 }

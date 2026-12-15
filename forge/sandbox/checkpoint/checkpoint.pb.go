@@ -102,6 +102,7 @@ func (x CompressionCodec) String() string {
 type VmStateChunk struct {
 	unknownFields []byte
 	// BlockRef references the compressed chunk bytes in Hydra.
+	// ref: held by VmStateManifest and SandboxCheckpoint GetBlockRefs
 	BlockRef *block.BlockRef `protobuf:"bytes,1,opt,name=block_ref,json=blockRef,proto3" json:"blockRef,omitempty"`
 	// UncompressedSize is the raw byte length of this chunk before compression.
 	UncompressedSize uint32 `protobuf:"varint,2,opt,name=uncompressed_size,json=uncompressedSize,proto3" json:"uncompressedSize,omitempty"`

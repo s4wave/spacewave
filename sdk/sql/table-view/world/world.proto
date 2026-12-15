@@ -13,5 +13,6 @@ message SqlTableViewSetRootOp {
   // ObjectKey is the sql/table-view object key to update.
   string object_key = 1;
   // RootRef is the committed table view root reference.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef root_ref = 2;
 }

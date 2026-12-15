@@ -89,6 +89,7 @@ export const PutRequest: MessageType<PutRequest> =
 export interface PutResponse {
   /**
    * Ref contains the put block ref.
+   * ref: wire, HTTP block store
    */
   ref?: BlockRef
   /**
@@ -135,6 +136,7 @@ export interface GetResponse {
   /**
    * Refs are the block's outgoing refs when the request asked for refs and
    * refs_known is set. Empty Refs with refs_known set means a leaf.
+   * ref: wire, HTTP block store
    */
   refs?: BlockRef[]
   /**

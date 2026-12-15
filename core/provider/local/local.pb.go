@@ -213,6 +213,7 @@ type AccountReplicaCopyState struct {
 	// ObjectId identifies the SharedObject within this ProviderAccount.
 	ObjectId string `protobuf:"bytes,1,opt,name=object_id,json=objectId,proto3" json:"objectId,omitempty"`
 	// Head is the exact accepted World root being copied.
+	// ref: progress record; the account-world root holds the head
 	Head *bucket.ObjectRef `protobuf:"bytes,2,opt,name=head,proto3" json:"head,omitempty"`
 	// Blocks is the number of distinct blocks copied for this head.
 	Blocks uint64 `protobuf:"varint,3,opt,name=blocks,proto3" json:"blocks,omitempty"`

@@ -32,6 +32,7 @@ enum CompressionCodec {
 // memory snapshot.
 message VmStateChunk {
   // BlockRef references the compressed chunk bytes in Hydra.
+  // ref: held by VmStateManifest and SandboxCheckpoint GetBlockRefs
   .block.BlockRef block_ref = 1;
   // UncompressedSize is the raw byte length of this chunk before compression.
   uint32 uncompressed_size = 2;

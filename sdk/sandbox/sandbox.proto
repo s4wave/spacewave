@@ -143,8 +143,10 @@ message RecordSandboxObservationOp {
   // ActiveCheckpointKey updates the active checkpoint key when non-empty.
   string active_checkpoint_key = 6;
   // LastCrashLogRef updates the retained crash log ref when set.
+  // ref: op body, apply copies it into Sandbox.GetBlockRefs
   .block.BlockRef last_crash_log_ref = 7;
   // LastDisplayThumbnailRef updates the retained display thumbnail ref when set.
+  // ref: op body, apply copies it into Sandbox.GetBlockRefs
   .block.BlockRef last_display_thumbnail_ref = 8;
   // ErrorMessage records failure or ABI mismatch details.
   string error_message = 9;

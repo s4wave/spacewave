@@ -102,6 +102,7 @@ type Config struct {
 	// InitHeadRef is the reference to the initial HEAD state of the database.
 	// A writable World with no head starts at it.
 	// BucketId is overridden by BucketId field if it is set.
+	// ref: config, initial engine head
 	InitHeadRef *bucket.ObjectRef `protobuf:"bytes,7,opt,name=init_head_ref,json=initHeadRef,proto3" json:"initHeadRef,omitempty"`
 	// StateTransformConf is the transform of the older engine's head record.
 	// NOTE: StateTransformConf does not transform the entire world state.
@@ -355,6 +356,7 @@ func (x *RegenConfig) GetFloorBytes() uint64 {
 type HeadState struct {
 	unknownFields []byte
 	// HeadRef is the reference to the current HEAD state of the database.
+	// ref: legacy record, open adopts it into the World root
 	HeadRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=head_ref,json=headRef,proto3" json:"headRef,omitempty"`
 }
 

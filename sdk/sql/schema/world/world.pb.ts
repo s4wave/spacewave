@@ -18,6 +18,7 @@ export interface SqlSchemaSetRootOp {
   objectKey?: string
   /**
    * RootRef is the committed schema root reference.
+   * ref: op body, apply sets it as the object root
    */
   rootRef?: ObjectRef
 }

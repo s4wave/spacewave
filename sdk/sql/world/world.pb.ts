@@ -116,10 +116,12 @@ export interface SqlSetRootOp {
   objectKey?: string
   /**
    * RootRef is the committed SQL root reference.
+   * ref: op body, apply sets it or its rebase as the object root
    */
   rootRef?: ObjectRef
   /**
    * BaseRef is the object root the transaction committed from.
+   * ref: compare value, the root the commit started from
    */
   baseRef?: ObjectRef
   /**

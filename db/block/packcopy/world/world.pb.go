@@ -67,6 +67,7 @@ type WalkPin struct {
 	unknownFields []byte
 	// Heads are the head's World root, then each earlier root it retains, each
 	// with the head's bucket and transform.
+	// ref: local walk state file
 	Heads []*bucket.ObjectRef `protobuf:"bytes,1,rep,name=heads,proto3" json:"heads,omitempty"`
 	// Seqno is the head's seqno.
 	Seqno uint64 `protobuf:"varint,2,opt,name=seqno,proto3" json:"seqno,omitempty"`
@@ -295,6 +296,7 @@ func (x *WalkChunk) GetEntries() []*WalkEntry {
 type WalkNode struct {
 	unknownFields []byte
 	// Ref is the block.
+	// ref: local walk state file
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Parent is the number of the node that referenced this node, counting from
 	// 1, or 0 for a pinned root or a node with a saved type.
@@ -345,6 +347,7 @@ func (x *WalkNode) GetType() *WalkType {
 type WalkEntry struct {
 	unknownFields []byte
 	// Ref is the block.
+	// ref: local walk state file
 	Ref *block.BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Parent is the number of the node that referenced this block, counting from
 	// 1, or 0 for a pinned root.

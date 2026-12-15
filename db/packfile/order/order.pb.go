@@ -145,6 +145,7 @@ type AccessOrderEntry struct {
 	// AccessCount is the number of times this path was observed.
 	AccessCount uint64 `protobuf:"varint,6,opt,name=access_count,json=accessCount,proto3" json:"accessCount,omitempty"`
 	// ResolvedRefs are optional block refs resolved when the record was written.
+	// ref: profile file, names blocks the manifest holds
 	ResolvedRefs []*block.BlockRef `protobuf:"bytes,7,rep,name=resolved_refs,json=resolvedRefs,proto3" json:"resolvedRefs,omitempty"`
 }
 
@@ -213,6 +214,7 @@ type AccessOrderRecord struct {
 	// BuildType is the manifest build type the profile was recorded for.
 	BuildType string `protobuf:"bytes,3,opt,name=build_type,json=buildType,proto3" json:"buildType,omitempty"`
 	// ManifestRootRef is the manifest root ref the profile was recorded against.
+	// ref: profile file, names blocks the manifest holds
 	ManifestRootRef *block.BlockRef `protobuf:"bytes,4,opt,name=manifest_root_ref,json=manifestRootRef,proto3" json:"manifestRootRef,omitempty"`
 	// ManifestRev is the manifest revision the profile was recorded against.
 	ManifestRev uint64 `protobuf:"varint,5,opt,name=manifest_rev,json=manifestRev,proto3" json:"manifestRev,omitempty"`

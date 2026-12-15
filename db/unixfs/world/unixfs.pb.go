@@ -116,6 +116,7 @@ type FsInitOp struct {
 	// FsRef contains a initial object ref to use the root of the UnixFS.
 	// FsRef must match fs_type if set.
 	// If FsRef is empty, the operation creates a new blank fs.
+	// ref: op body, apply sets it as the object root
 	FsRef *bucket.ObjectRef `protobuf:"bytes,3,opt,name=fs_ref,json=fsRef,proto3" json:"fsRef,omitempty"`
 	// FsOverwrite indicates to overwrite any existing object.
 	FsOverwrite bool `protobuf:"varint,5,opt,name=fs_overwrite,json=fsOverwrite,proto3" json:"fsOverwrite,omitempty"`
@@ -418,6 +419,7 @@ type FsWriteAtOp struct {
 	// Offset is the location to write the data to.
 	Offset int64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
 	// BlobRef is the reference to the Blob to write.
+	// ref: op body, held by GetPayloadRefs; apply links it into the file tree
 	BlobRef *block1.BlockRef `protobuf:"bytes,5,opt,name=blob_ref,json=blobRef,proto3" json:"blobRef,omitempty"`
 	// Timestamp is the modification time.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
@@ -676,6 +678,7 @@ type FsMknodWithContentOp struct {
 	// Timestamp is the modification time.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	// BlobRef is the reference to the pre-built Blob containing the file content.
+	// ref: op body, held by GetPayloadRefs; apply links it into the file tree
 	BlobRef *block1.BlockRef `protobuf:"bytes,7,opt,name=blob_ref,json=blobRef,proto3" json:"blobRef,omitempty"`
 }
 

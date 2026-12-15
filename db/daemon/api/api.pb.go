@@ -238,6 +238,7 @@ type BucketOpRequest struct {
 	BucketOpArgs *bucket.BucketOpArgs `protobuf:"bytes,2,opt,name=bucket_op_args,json=bucketOpArgs,proto3" json:"bucketOpArgs,omitempty"`
 	// BlockRef is the block ref to lookup.
 	// BlockRef is used when op == BLOCK_GET || op == BLOCK_RM.
+	// ref: wire, daemon API request
 	BlockRef *block.BlockRef `protobuf:"bytes,3,opt,name=block_ref,json=blockRef,proto3" json:"blockRef,omitempty"`
 	// PutOpts are overriding put options.
 	// Defaults are specified by the bucket.

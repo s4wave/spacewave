@@ -188,6 +188,7 @@ export const ManifestRef: MessageType<ManifestRef> =
 export interface ReleaseAuthorization {
   /**
    * ManifestRoot is the exact content-addressed Manifest block being authorized.
+   * ref: wire, signed release authorization
    */
   manifestRoot?: BlockRef
 }
@@ -263,6 +264,7 @@ export interface ManifestSnapshot {
   /**
    * ManifestRef is the reference to the manifest.
    * Must match the manifest field.
+   * ref: in memory, plugin scheduler manifest snapshot
    */
   manifestRef?: ObjectRef
   /**

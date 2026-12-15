@@ -305,10 +305,12 @@ export interface RecordSandboxObservationOp {
   activeCheckpointKey?: string
   /**
    * LastCrashLogRef updates the retained crash log ref when set.
+   * ref: op body, apply copies it into Sandbox.GetBlockRefs
    */
   lastCrashLogRef?: BlockRef
   /**
    * LastDisplayThumbnailRef updates the retained display thumbnail ref when set.
+   * ref: op body, apply copies it into Sandbox.GetBlockRefs
    */
   lastDisplayThumbnailRef?: BlockRef
   /**

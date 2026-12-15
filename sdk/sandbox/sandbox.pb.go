@@ -389,8 +389,10 @@ type RecordSandboxObservationOp struct {
 	// ActiveCheckpointKey updates the active checkpoint key when non-empty.
 	ActiveCheckpointKey string `protobuf:"bytes,6,opt,name=active_checkpoint_key,json=activeCheckpointKey,proto3" json:"activeCheckpointKey,omitempty"`
 	// LastCrashLogRef updates the retained crash log ref when set.
+	// ref: op body, apply copies it into Sandbox.GetBlockRefs
 	LastCrashLogRef *block.BlockRef `protobuf:"bytes,7,opt,name=last_crash_log_ref,json=lastCrashLogRef,proto3" json:"lastCrashLogRef,omitempty"`
 	// LastDisplayThumbnailRef updates the retained display thumbnail ref when set.
+	// ref: op body, apply copies it into Sandbox.GetBlockRefs
 	LastDisplayThumbnailRef *block.BlockRef `protobuf:"bytes,8,opt,name=last_display_thumbnail_ref,json=lastDisplayThumbnailRef,proto3" json:"lastDisplayThumbnailRef,omitempty"`
 	// ErrorMessage records failure or ABI mismatch details.
 	ErrorMessage string `protobuf:"bytes,9,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`

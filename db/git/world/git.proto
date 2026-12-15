@@ -16,6 +16,7 @@ message GitInitOp {
   string object_key = 1;
   // RepoRef contains the object ref to the Repo.
   // If empty, will create a new blank Repo.
+  // ref: op body, held by GetPayloadRefs; apply sets it as the object root
   .bucket.ObjectRef repo_ref = 2;
   // DisableCheckout disables creating a worktree.
   bool disable_checkout = 3;

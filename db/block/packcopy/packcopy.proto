@@ -7,10 +7,12 @@ import "github.com/s4wave/spacewave/db/block/block.proto";
 // refs, so a reader learns the store's graph without reading its packs.
 message GraphRecord {
   // Ref is the block.
+  // ref: graph stream record stored beside the packs
   block.BlockRef ref = 1;
   // Size is the block's size in bytes.
   uint64 size = 2;
   // Refs are the block's outgoing refs. Empty means a leaf.
+  // ref: graph stream record stored beside the packs
   repeated block.BlockRef refs = 3;
 }
 

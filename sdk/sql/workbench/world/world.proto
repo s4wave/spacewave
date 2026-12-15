@@ -13,6 +13,7 @@ message SqlWorkbenchSetRootOp {
   // ObjectKey is the sql/workbench object key to update.
   string object_key = 1;
   // RootRef is the committed workbench root reference.
+  // ref: op body, apply sets it as the object root
   .bucket.ObjectRef root_ref = 2;
   // InitializeOnly rejects the operation when the object already has a root.
   bool initialize_only = 3;

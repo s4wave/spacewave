@@ -255,6 +255,7 @@ func (x *ManifestRef) GetReleaseAuthorization() *peer.SignedMsg {
 type ReleaseAuthorization struct {
 	unknownFields []byte
 	// ManifestRoot is the exact content-addressed Manifest block being authorized.
+	// ref: wire, signed release authorization
 	ManifestRoot *block.BlockRef `protobuf:"bytes,1,opt,name=manifest_root,json=manifestRoot,proto3" json:"manifestRoot,omitempty"`
 }
 
@@ -336,6 +337,7 @@ type ManifestSnapshot struct {
 	unknownFields []byte
 	// ManifestRef is the reference to the manifest.
 	// Must match the manifest field.
+	// ref: in memory, plugin scheduler manifest snapshot
 	ManifestRef *bucket.ObjectRef `protobuf:"bytes,1,opt,name=manifest_ref,json=manifestRef,proto3" json:"manifestRef,omitempty"`
 	// Manifest is the fetched manifest object.
 	Manifest *Manifest `protobuf:"bytes,2,opt,name=manifest,proto3" json:"manifest,omitempty"`

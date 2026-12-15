@@ -201,6 +201,7 @@ type SOReplicaProof struct {
 	// Seqno is the World seqno of the checked state.
 	Seqno uint64 `protobuf:"varint,3,opt,name=seqno,proto3" json:"seqno,omitempty"`
 	// Root is the World root of the checked state.
+	// ref: wire, signed replica proof
 	Root *block.BlockRef `protobuf:"bytes,4,opt,name=root,proto3" json:"root,omitempty"`
 	// CheckedAt is when the recheck finished.
 	CheckedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=checked_at,json=checkedAt,proto3" json:"checkedAt,omitempty"`

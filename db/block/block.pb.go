@@ -196,6 +196,7 @@ type BlockObject struct {
 	Data []byte `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
 	// Refs are the block's outgoing refs. Empty means a leaf unless
 	// refs_unknown is set.
+	// ref: edge list, the block's own outgoing refs as a backend stores them
 	Refs []*BlockRef `protobuf:"bytes,2,rep,name=refs,proto3" json:"refs,omitempty"`
 	// RefsUnknown marks a block stored without its refs, which a reader must
 	// not take for a leaf.
@@ -254,6 +255,7 @@ func (x *AccessLog) GetAccesses() []*Access {
 type Access struct {
 	unknownFields []byte
 	// Ref is the block read.
+	// ref: wire, first-read access log entry
 	Ref *BlockRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
 	// Size is the stored size of the block in bytes.
 	Size uint32 `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`
@@ -300,10 +302,12 @@ type PutOpts struct {
 	//
 	// If the generated BlockRef does not match, the storage operation is aborted
 	// and returns block.ErrBlockRefMismatch.
+	// ref: wire, PutBlock call option
 	ForceBlockRef *BlockRef `protobuf:"bytes,2,opt,name=force_block_ref,json=forceBlockRef,proto3" json:"forceBlockRef,omitempty"`
 	// Refs are outgoing block references recorded with this write.
 	// GC-aware stores consume these refs as part of the put. Stores that do not
 	// participate in GC ignore this field.
+	// ref: wire, PutBlock call option
 	Refs []*BlockRef `protobuf:"bytes,3,rep,name=refs,proto3" json:"refs,omitempty"`
 	// Sync requests a durability fence before PutBlock returns. When false, the
 	// store may enqueue the write and make it immediately readable through its
@@ -329,6 +333,7 @@ type PutOpts struct {
 	// HeldRefs are held-only block references (such as cross-bucket
 	// ObjectRef.RootRef) that a format 13 Volume holds for liveness without
 	// single-bucket walkers following them.
+	// ref: wire, PutBlock call option
 	HeldRefs []*BlockRef `protobuf:"bytes,8,rep,name=held_refs,json=heldRefs,proto3" json:"heldRefs,omitempty"`
 }
 

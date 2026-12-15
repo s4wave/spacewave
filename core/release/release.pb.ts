@@ -37,6 +37,7 @@ export interface ChannelEntry {
   channelKey?: string
   /**
    * ReleaseMetadataRef references the ReleaseMetadata for this channel.
+   * ref: held by ChannelDirectory.GetBlockRefs
    */
   releaseMetadataRef?: BlockRef
 }
