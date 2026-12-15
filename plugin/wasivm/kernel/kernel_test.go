@@ -43,6 +43,21 @@ func busyboxWasm(t *testing.T) []byte {
 	return wasm
 }
 
+// raceTimeoutScale multiplies test deadlines under the race detector, which
+// slows guest compilation and execution several times over; a shell test that
+// takes 2 s natively took 20 s under race on forge.
+const raceTimeoutScale = 10
+
+// testTimeout returns the deadline d for a test, scaled under the race
+// detector. The deadlines exist to report a hung guest with its output, not
+// to bound speed.
+func testTimeout(d time.Duration) time.Duration {
+	if raceEnabled {
+		return d * raceTimeoutScale
+	}
+	return d
+}
+
 // shellTest is a BusyBox run and the output it must produce.
 type shellTest struct {
 	name string
@@ -97,7 +112,7 @@ func (tc *shellTest) run(t *testing.T) (stdout, stderr string) {
 	}
 
 	// Start the kernel.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout(30*time.Second))
 	defer cancel()
 	k, err := New(ctx, testRuntime(t, ctx), cfg)
 	if err != nil {
@@ -284,7 +299,7 @@ func TestBoot(t *testing.T) {
 			// Start a kernel whose init runs a shell command.
 			bb := busyboxWasm(t)
 			var stdout bytes.Buffer
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), testTimeout(30*time.Second))
 			defer cancel()
 			k, err := New(ctx, testRuntime(t, ctx), &Config{
 				Stdout:   &stdout,
@@ -317,7 +332,7 @@ func TestCloseKillsBackgroundProcesses(t *testing.T) {
 	// Boot a shell that starts the processes and reboots.
 	bb := busyboxWasm(t)
 	var stdout bytes.Buffer
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout(30*time.Second))
 	defer cancel()
 	k, err := New(ctx, testRuntime(t, ctx), &Config{
 		Stdout:   &stdout,
@@ -335,7 +350,7 @@ func TestCloseKillsBackgroundProcesses(t *testing.T) {
 	}
 
 	// Close must end every process within its deadline.
-	closeCtx, closeCancel := context.WithTimeout(ctx, 10*time.Second)
+	closeCtx, closeCancel := context.WithTimeout(ctx, testTimeout(10*time.Second))
 	defer closeCancel()
 	if err := k.Close(closeCtx); err != nil {
 		t.Fatalf("Close = %v; output: %q", err, stdout.String())

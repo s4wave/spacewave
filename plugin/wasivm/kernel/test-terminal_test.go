@@ -39,7 +39,7 @@ type testTerminal struct {
 func newTestTerminal(t *testing.T) *testTerminal {
 	// Load BusyBox.
 	bbWasm := busyboxWasm(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout(30*time.Second))
 	t.Cleanup(cancel)
 
 	// Boot a kernel on a virtual terminal.

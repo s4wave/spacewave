@@ -58,7 +58,7 @@ func TestVirtualTerminalShell(t *testing.T) {
 	defer k.Close(ctx)
 
 	// Boot in the background so the test can type and bound the run.
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	runCtx, cancel := context.WithTimeout(ctx, testTimeout(10*time.Second))
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- k.Boot(runCtx) }()
@@ -113,13 +113,13 @@ func TestBootStopsOnCancel(t *testing.T) {
 	case <-prompted:
 	case err := <-done:
 		t.Fatalf("Boot returned before the prompt: %v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(testTimeout(10 * time.Second)):
 		t.Fatal("shell printed no prompt")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(testTimeout(10 * time.Second)):
 		t.Fatal("Boot did not return after cancel")
 	}
 }
