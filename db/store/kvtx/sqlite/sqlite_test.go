@@ -837,3 +837,16 @@ func TestSQLiteWALRestartsUnderSteadyWrites(t *testing.T) {
 		t.Fatalf("the log grew to %d bytes under steady writes and never restarted; bound %d", largest.Load(), bound)
 	}
 }
+
+// TestOpenErrorNilStore checks that a failed open returns a nil Store, so a
+// caller that closes whatever it opened sees the error rather than a panic.
+func TestOpenErrorNilStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "store.db")
+	store, err := OpenWithPragmas(t.Context(), path, "kv", Pragmas{})
+	if err == nil {
+		t.Fatal("open in a missing directory succeeded")
+	}
+	if store != nil {
+		t.Fatalf("failed open returned a non-nil Store %#v", store)
+	}
+}

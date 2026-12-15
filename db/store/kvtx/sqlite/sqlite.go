@@ -50,21 +50,32 @@ type Store interface {
 // Open opens a SQLite database store.
 // The implementation will be automatically selected based on CGO availability.
 func Open(ctx context.Context, path string, table string) (Store, error) {
-	return open(ctx, path, table)
+	return orNil(open(ctx, path, table))
 }
 
 // OpenWithPragmas opens a SQLite database store and applies the supplied
 // tunable pragmas. The implementation is selected based on build tags.
 func OpenWithPragmas(ctx context.Context, path string, table string, pragmas Pragmas) (Store, error) {
-	return openWithPragmas(ctx, path, table, pragmas)
+	return orNil(openWithPragmas(ctx, path, table, pragmas))
 }
 
 // OpenWithMode opens a SQLite database store with file mode.
 func OpenWithMode(ctx context.Context, path string, mode os.FileMode, table string) (Store, error) {
-	return openWithMode(ctx, path, mode, table)
+	return orNil(openWithMode(ctx, path, mode, table))
 }
 
 // NewStore constructs a new key-value store from an existing SQLite database connection.
 func NewStore(db *sql.DB, table string) (Store, error) {
-	return newStore(db, table)
+	return orNil(newStore(db, table))
+}
+
+// orNil returns a nil Store with any error. Each driver returns its concrete
+// *Store, so a failed open would otherwise yield a non-nil Store holding a nil
+// pointer, and a caller that closes what it opened would panic in Close and
+// lose the error.
+func orNil(s Store, err error) (Store, error) {
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
 }
