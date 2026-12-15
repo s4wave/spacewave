@@ -87,6 +87,12 @@ type Kernel struct {
 	// clock.
 	realtimeOffset time.Duration
 
+	// threadCalls counts the host calls run on a goroutine of their own,
+	// as those of a process with several threads are, and threadSwitches
+	// the times a blocked thread unwound for another one to run.
+	threadCalls    atomic.Uint64
+	threadSwitches atomic.Uint64
+
 	// initPath and initArgs are the program Boot runs.
 	initPath string
 	initArgs []string
@@ -371,8 +377,9 @@ const (
 )
 
 // blocking runs wait, which blocks, without the kernel lock the host call
-// running under ctx holds, so other processes run in the meantime. Outside a
-// process's host call it runs wait as is.
+// running under ctx holds, so other processes and the other threads of its
+// process run in the meantime. Outside a process's host call it runs wait as
+// is.
 func blocking(ctx context.Context, wait func()) {
 	// Find the process of the host call.
 	p, ok := ctx.Value(processContextKey{}).(*Process)
@@ -381,13 +388,19 @@ func blocking(ctx context.Context, wait func()) {
 		return
 	}
 
-	// Release the lock while waiting.
+	// Release the lock while waiting. A call of a process with several
+	// threads also lets the other threads run.
 	k := p.kernel
+	c := threadCallOf(ctx)
 	k.mu.Unlock()
 	defer func() {
 		k.mu.Lock()
 		k.caller = p
 	}()
+	if c != nil {
+		c.park(wait)
+		return
+	}
 	wait()
 }
 

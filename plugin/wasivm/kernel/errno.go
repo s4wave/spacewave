@@ -78,6 +78,9 @@ const (
 	// ERANGE reports a result that does not fit its buffer.
 	ERANGE = 34
 
+	// EDEADLK reports a wait that would deadlock.
+	EDEADLK = 35
+
 	// ENAMETOOLONG reports a name longer than its limit, such as a socket
 	// path.
 	ENAMETOOLONG = 36
@@ -120,6 +123,9 @@ const (
 
 	// ENOTCONN reports a socket that is not connected.
 	ENOTCONN = 107
+
+	// ETIMEDOUT reports a wait that reached its timeout.
+	ETIMEDOUT = 110
 
 	// ECONNREFUSED reports a socket address with no listener.
 	ECONNREFUSED = 111
@@ -169,6 +175,7 @@ var linuxToWasiErrno = [ECONNREFUSED + 1]uint32{
 	EPIPE:           64,
 	ERANGE:          68,
 	ENAMETOOLONG:    37,
+	EDEADLK:         16,
 	ENOSYS:          52,
 	ENOTEMPTY:       55,
 	ELOOP:           32,
@@ -181,6 +188,7 @@ var linuxToWasiErrno = [ECONNREFUSED + 1]uint32{
 	EADDRINUSE:      3,
 	EISCONN:         30,
 	ENOTCONN:        53,
+	ETIMEDOUT:       73,
 	ECONNREFUSED:    14,
 }
 

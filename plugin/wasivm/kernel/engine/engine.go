@@ -106,6 +106,50 @@ type Memory interface {
 	Grow(pages uint32) (uint32, bool)
 }
 
+// Task is a guest call that a host call can suspend, so another task of the
+// same instance runs before it continues. The kernel runs each thread of a
+// process as a task. Only one task of an instance runs at a time.
+type Task interface {
+	// Resume runs the call until it returns or a host call suspends it, and
+	// reports true when it returned. A suspended call continues at its next
+	// Resume, which calls the host function that suspended it again with the
+	// same arguments. After an error the call is over.
+	Resume(ctx context.Context) ([]uint64, bool, error)
+}
+
+// Tasker is an Instance whose guest calls can run as tasks. An engine that
+// cannot suspend a guest does not implement it.
+type Tasker interface {
+	// Task returns a task that calls the export name with args at its first
+	// Resume, or nil when the guest does not export name or cannot unwind.
+	Task(name string, args ...uint64) Task
+}
+
+// Suspender suspends the task a running host call belongs to.
+type Suspender interface {
+	// Suspend makes the task's Resume return once the running host call
+	// returns. The host call's results are dropped: the next Resume calls the
+	// host function again, and that call's results reach the guest.
+	Suspend()
+}
+
+// SuspendRuntime is a Runtime whose host calls can suspend their task.
+type SuspendRuntime interface {
+	// Suspender returns the suspender of the host call running under ctx, or
+	// nil when the call does not run directly in a task: outside a task, or
+	// in a guest call nested in one of the task's host calls.
+	Suspender(ctx context.Context) Suspender
+}
+
+// TaskSnapshot is a Snapshot that can continue as a task in a fork.
+type TaskSnapshot interface {
+	// Task returns a task of inst, a fork of the instance the capture was
+	// taken in, that runs the captured guest call as if the host function
+	// that took it returned returnValues. Its first Resume waits for the
+	// capture to complete.
+	Task(inst Instance, returnValues []uint64) (Task, error)
+}
+
 // Snapshotter captures the call stack of a running host call, so the guest
 // can later resume as if that call returned again. The kernel builds fork,
 // setjmp and longjmp on it.

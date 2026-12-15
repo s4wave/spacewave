@@ -55,6 +55,16 @@ func (i *Instance) ExportedGlobal(name string) engine.Global {
 	return &Global{g: g}
 }
 
+// Task returns a task that calls the export name with args, or nil when the
+// guest does not export name or is not transformed with Asyncify.
+func (i *Instance) Task(name string, args ...uint64) engine.Task {
+	fn := i.mod.ExportedFunction(name)
+	if fn == nil || i.calls.unwinder == nil {
+		return nil
+	}
+	return &task{fr: &frame{calls: i.calls, inst: i, name: name, fn: fn, args: args, task: true}}
+}
+
 // resume rewinds a new outermost guest call of the instance to the unwound
 // stack of c, whose host call then returns results. The instance is a fork of
 // the one c was taken in.
@@ -76,4 +86,7 @@ func (i *Instance) Close(ctx context.Context) error {
 }
 
 // _ is a type assertion
-var _ engine.Instance = (*Instance)(nil)
+var (
+	_ engine.Instance = (*Instance)(nil)
+	_ engine.Tasker   = (*Instance)(nil)
+)

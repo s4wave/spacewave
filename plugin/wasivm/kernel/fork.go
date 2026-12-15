@@ -15,8 +15,9 @@ import (
 
 // posixFork starts a child process that runs beside the caller from a copy
 // of its memory and globals. The caller's fork returns the child's PID, and
-// the child's returns 0. A signal handler cannot fork: the engine resumes a
-// fork only in the outermost guest call.
+// the child's returns 0. The child has the calling thread alone. A signal
+// handler cannot fork: the engine resumes a fork only in the outermost guest
+// call.
 func (p *Process) posixFork(ctx context.Context) uint64 {
 	// Capture the call stack.
 	snapshotter := p.kernel.runtime.Snapshotter(ctx)
@@ -38,10 +39,12 @@ func (p *Process) posixFork(ctx context.Context) uint64 {
 
 	// Start the child at the fork's return.
 	child := p.forkChild(pid, inst)
+	if p.threads != nil {
+		child.threads = p.threads.fork(child)
+	}
 	p.kernel.procs.set(pid, child)
 	p.kernel.startChildProcess(context.WithoutCancel(ctx), child, func(ctx context.Context) error {
-		_, err := snapshot.Resume(ctx, inst, []uint64{0})
-		return err
+		return child.resumeFork(ctx, snapshot)
 	})
 	return uint64(pid)
 }

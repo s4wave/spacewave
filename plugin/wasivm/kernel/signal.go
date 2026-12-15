@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"math/bits"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -113,8 +114,8 @@ func (p *Process) deliverSignal(sig uint32) {
 	switch {
 	case handler > sigIgn:
 		p.sigCaught |= bit
-		if p.sigInterrupt != nil {
-			p.sigInterrupt(errInterrupted)
+		for _, in := range p.sigInterrupts {
+			in.cancel(errInterrupted)
 		}
 	case terminate:
 		p.sigTerm = sig
@@ -142,6 +143,11 @@ func (p *Process) setSigAction(signum uint32, act *sigAction) sigAction {
 	return old
 }
 
+// sigInterrupt is one blocking call a caught signal interrupts.
+type sigInterrupt struct {
+	cancel context.CancelCauseFunc
+}
+
 // interruptible returns ctx extended to end with errInterrupted when a
 // signal is caught, so a blocking call returns EINTR and the handler runs.
 // The caller must call release when the call returns.
@@ -149,8 +155,9 @@ func (p *Process) interruptible(ctx context.Context) (ictx context.Context, rele
 	// Register the cancel for deliverSignal, interrupting at once when a
 	// signal is already caught.
 	ictx, cancel := context.WithCancelCause(ctx)
+	in := &sigInterrupt{cancel: cancel}
 	p.sigMu.Lock()
-	p.sigInterrupt = cancel
+	p.sigInterrupts = append(p.sigInterrupts, in)
 	if p.sigCaught != 0 {
 		cancel(errInterrupted)
 	}
@@ -159,7 +166,7 @@ func (p *Process) interruptible(ctx context.Context) (ictx context.Context, rele
 	// Unregister it when the call returns.
 	return ictx, func() {
 		p.sigMu.Lock()
-		p.sigInterrupt = nil
+		p.sigInterrupts = slices.DeleteFunc(p.sigInterrupts, func(other *sigInterrupt) bool { return other == in })
 		p.sigMu.Unlock()
 		cancel(nil)
 	}

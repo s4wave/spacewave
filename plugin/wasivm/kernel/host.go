@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/pkg/errors"
@@ -59,7 +60,7 @@ func parseSig(sig string) (results, params []engine.ValueType, err error) {
 // holds the POSIX functions and wasi_snapshot_preview1 the WASI ones.
 func (k *Kernel) defineHostModules(ctx context.Context) error {
 	modules := map[string]map[string]hostFunc{
-		"env":                    posixFunctions(),
+		"env":                    envFunctions(),
 		"wasi_snapshot_preview1": wasiFunctions(),
 	}
 	for module, fns := range modules {
@@ -78,6 +79,14 @@ func (k *Kernel) defineHostModules(ctx context.Context) error {
 	return nil
 }
 
+// envFunctions returns the functions of the env module: the POSIX ones and
+// those of threads.
+func envFunctions() map[string]hostFunc {
+	fns := posixFunctions()
+	maps.Copy(fns, threadFunctions())
+	return fns
+}
+
 // callLocked runs the host function fn for p holding the kernel lock, with
 // p as the caller and its memory size recorded.
 func (k *Kernel) callLocked(ctx context.Context, p *Process, fn hostFunc, args []uint64) uint64 {
@@ -87,6 +96,25 @@ func (k *Kernel) callLocked(ctx context.Context, p *Process, fn hostFunc, args [
 	k.caller = p
 	p.memSize = p.inst.Memory().Size()
 	return fn.call(ctx, p, args)
+}
+
+// hostCall runs the host function fn for p and returns its result. A process
+// with several threads runs the call so that another thread can run while it
+// blocks, and reports false when the calling thread was suspended for one:
+// the guest then unwinds, and its rewind makes the call again for the result.
+func (k *Kernel) hostCall(ctx context.Context, p *Process, fn hostFunc, args []uint64) (uint64, bool) {
+	// Run the call of a lone thread in place.
+	ts := p.threads
+	if ts == nil || !ts.switching() {
+		return k.callLocked(ctx, p, fn, args), true
+	}
+
+	// So does a call the engine cannot suspend, such as a signal handler's.
+	sus := ts.suspend.Suspender(ctx)
+	if sus == nil {
+		return k.callLocked(ctx, p, fn, args), true
+	}
+	return ts.hostCall(ctx, sus, fn, slices.Clone(args))
 }
 
 // bindHostFunc binds fn to the process making each call. After the call it
@@ -108,7 +136,10 @@ func (k *Kernel) bindHostFunc(name string, fn hostFunc) (engine.HostFunction, er
 		if k.debugSyscalls {
 			args = slices.Clone(args)
 		}
-		result := k.callLocked(ctx, p, fn, args)
+		result, ok := k.hostCall(ctx, p, fn, args)
+		if !ok {
+			return nil
+		}
 		if len(results) != 0 {
 			stack[0] = result
 		}

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "a host call that waits for the baton is not released when the process is over",
+    "replace": [
+      [
+        "  /\\ e = \"over\"\n  /\\ th[t] = \"queued\"",
+        "  /\\ e = \"joined\"\n  /\\ th[t] = \"queued\""
+      ]
+    ],
+    "expect": "deadlock"
+  },
+  {
+    "name": "a wait that ends does not queue its thread",
+    "replace": [
+      [
+        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ ready' = Append(ready, t)\n  /\\ UNCHANGED <<unwound, e, cur>>",
+        "  /\\ th' = [th EXCEPT ![t] = \"queued\"]\n  /\\ UNCHANGED <<unwound, e, cur, ready>>"
+      ]
+    ],
+    "expect": "ReadyMatches"
+  },
+  {
+    "name": "another thread runs while the blocked one stays in place",
+    "replace": [
+      [
+        "                       THEN [unwound EXCEPT ![cur] = TRUE]",
+        "                       THEN unwound"
+      ]
+    ],
+    "expect": "OthersUnwound"
+  },
+  {
+    "name": "the blocked thread unwinds although it is the one that is ready",
+    "replace": [
+      [
+        "       /\\ unwound' = IF e = \"pick\" /\\ t /= cur",
+        "       /\\ unwound' = IF e = \"pick\""
+      ]
+    ],
+    "expect": "LoneThreadStays"
+  },
+  {
+    "name": "the process ends without waiting for its host calls",
+    "replace": [
+      [
+        "  /\\ e = \"over\"\n  /\\ \\A t \\in Threads : ~InCall(t)\n",
+        "  /\\ e = \"over\"\n"
+      ]
+    ],
+    "expect": "JoinedClean"
+  }
+]

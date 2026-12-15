@@ -18,6 +18,12 @@ import (
 // the export again to rewind. The rewound import returns the host call's
 // results. Restoring the copy rewinds to the same import with other results,
 // in the same instance or in a fork of it.
+//
+// A task is a guest call a host call can suspend: the guest unwinds as for a
+// snapshot, but the call returns to its caller with the unwound stack kept
+// aside. Resuming the task rewinds it to the import, which runs its host
+// function again. The kernel switches between the threads of a process this
+// way.
 
 // pageSize is the size of a WebAssembly memory page.
 const pageSize = 65536
@@ -28,6 +34,18 @@ const unwindPages = 4
 // errNotUnwound is the error of restoring a capture before the guest unwound
 // to it, or after its host call failed.
 var errNotUnwound = errors.New("restore of a snapshot the guest has not unwound to")
+
+// errSuspendedCapture is the error of a host call that both took a snapshot
+// and suspended its task. A capture rewinds at once, which a suspension
+// cannot.
+var errSuspendedCapture = errors.New("host call suspended its task after taking a snapshot")
+
+// errTaskOver is the error of resuming a task whose call returned or failed.
+var errTaskOver = errors.New("resume of a task that is over")
+
+// errTaskNested is the error of resuming a task while another guest call of
+// its instance is in progress.
+var errTaskNested = errors.New("resume of a task inside another guest call")
 
 // hostFunc is a kernel host function.
 type hostFunc = func(ctx context.Context, inst engine.Instance, stack []uint64) error
@@ -76,6 +94,21 @@ type frame struct {
 	// import and the results that import returns, respectively.
 	rewinding bool
 	resume    []uint64
+
+	// task records whether the frame is the call of a task, which a host
+	// call can suspend.
+	task bool
+	// suspend is set by a host call that suspends the task, and suspending
+	// while the guest unwinds for it.
+	suspend    bool
+	suspending bool
+	// suspended is the unwound stack of the suspended task, and held records
+	// that the task is suspended.
+	suspended []byte
+	held      bool
+	// reenter makes the import the guest rewinds to run its host function
+	// again, as a resumed task does, instead of returning resume.
+	reenter bool
 }
 
 // frameOf returns the frame of the host call running under ctx, or nil.
@@ -96,36 +129,67 @@ func (s *callStack) call(
 	rewind []byte,
 	resume []uint64,
 ) ([]uint64, error) {
+	// Run the call as a frame no host call can suspend, so it returns only
+	// when the guest does.
+	fr := &frame{calls: s, inst: inst, name: name, fn: fn, args: args}
+	results, _, err := s.run(ctx, fr, rewind != nil, rewind, resume)
+	return results, err
+}
+
+// run pushes fr on the stack and calls its export until the guest returns,
+// reporting true, or a host call suspends the frame's task, reporting false.
+// When rewound is set, the call first rewinds to the unwound stack rewind,
+// whose host import then returns resume or, for a frame set to reenter, runs
+// again.
+func (s *callStack) run(
+	ctx context.Context,
+	fr *frame,
+	rewound bool,
+	rewind []byte,
+	resume []uint64,
+) ([]uint64, bool, error) {
 	// Push the frame, rewinding it first when it resumes an unwound stack.
-	fr := &frame{calls: s, inst: inst, depth: len(s.frames), name: name, fn: fn, args: args}
+	fr.depth = len(s.frames)
 	ctx = context.WithValue(ctx, frameKey{}, fr)
 	s.frames = append(s.frames, fr)
 	defer func() { s.frames = s.frames[:fr.depth] }()
-	if rewind != nil {
+	if rewound {
 		if err := fr.rewind(ctx, rewind, resume); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
-	// Call the export until the guest returns. A restore that targets this
-	// frame, or a capture the guest unwound to, rewinds it and calls again.
+	// Call the export until the guest returns or suspends. A restore that
+	// targets this frame, or a capture the guest unwound to, rewinds it and
+	// calls again.
 	for {
 		// Run the guest until it returns, unwinds or fails.
-		results, err := fn.Call(ctx, args...)
+		results, err := fr.fn.Call(ctx, fr.args...)
 		if err != nil {
 			fr.abandon()
 			var rs *restore
 			if !errors.As(err, &rs) || rs.frame != fr {
-				return nil, err
+				return nil, false, err
 			}
 			if err := fr.rewind(ctx, rs.stack, rs.results); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			continue
 		}
+
+		// Keep the stack of a suspended task for its next resume.
+		if fr.suspending {
+			fr.suspending = false
+			stack, err := s.unwinder.stopUnwind(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			fr.suspended, fr.held = stack, true
+			return nil, false, nil
+		}
 		c := fr.unwound
 		if c == nil {
-			return results, nil
+			return results, true, nil
 		}
 
 		// Complete the capture and rewind to its host call.
@@ -133,12 +197,12 @@ func (s *callStack) call(
 		stack, err := s.unwinder.stopUnwind(ctx)
 		if err != nil {
 			close(c.done)
-			return nil, err
+			return nil, false, err
 		}
 		c.stack = stack
 		close(c.done)
 		if err := fr.rewind(ctx, stack, c.results); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }
@@ -196,18 +260,35 @@ func (fr *frame) abandon() {
 // returns the finished call's results. A host call that took a snapshot
 // unwinds the guest.
 func (fr *frame) hostCall(ctx context.Context, fn hostFunc, stack []uint64) error {
-	// Return the results of the call the guest rewinds to.
+	// Return the results of the call the guest rewinds to. A resumed task
+	// ends its rewind and runs the call again.
 	if fr.rewinding {
 		fr.rewinding = false
-		copy(stack, fr.resume)
-		fr.resume = nil
-		return fr.calls.unwinder.stopRewind(ctx)
+		if !fr.reenter {
+			copy(stack, fr.resume)
+			fr.resume = nil
+			return fr.calls.unwinder.stopRewind(ctx)
+		}
+		fr.reenter = false
+		if err := fr.calls.unwinder.stopRewind(ctx); err != nil {
+			return err
+		}
 	}
 
-	// Run the call, then unwind to complete a capture it took.
+	// Run the call, then unwind to suspend the task when the call asked to.
 	if err := fn(ctx, fr.inst, stack); err != nil {
 		return err
 	}
+	if fr.suspend {
+		fr.suspend = false
+		if fr.capture != nil {
+			return errSuspendedCapture
+		}
+		fr.suspending = true
+		return fr.calls.unwinder.startUnwind(ctx)
+	}
+
+	// Unwind to complete a capture the call took.
 	c := fr.capture
 	if c == nil {
 		return nil
@@ -290,6 +371,89 @@ func (s snapshot) Resume(ctx context.Context, inst engine.Instance, returnValues
 		return nil, errors.New("resume outside a fork of the snapshot's instance")
 	}
 	return target.resume(ctx, s.c, slices.Clone(returnValues))
+}
+
+// Task returns a task of inst, a fork of the instance the capture was taken
+// in, that runs the captured guest call from the capture.
+func (s snapshot) Task(inst engine.Instance, returnValues []uint64) (engine.Task, error) {
+	// Find the captured export in the fork.
+	target, ok := inst.(*Instance)
+	if !ok || target.calls.unwinder == nil || s.c.depth != 0 {
+		return nil, errors.New("task outside a fork of the snapshot's instance")
+	}
+	fn := target.mod.ExportedFunction(s.c.name)
+	if fn == nil {
+		return nil, errors.Errorf("task of missing export %s", s.c.name)
+	}
+
+	// Start the task at the capture.
+	fr := &frame{calls: target.calls, inst: target, name: s.c.name, fn: fn, args: s.c.args, task: true}
+	return &task{fr: fr, start: s.c, results: slices.Clone(returnValues)}, nil
+}
+
+// task is a guest call that host calls can suspend. Its frame lives as long
+// as the call and is on its instance's stack only while the task runs.
+type task struct {
+	// fr is the frame of the call.
+	fr *frame
+	// start is the capture the first Resume rewinds to, whose host import
+	// then returns results. It is nil for a task that starts at its export.
+	start   *capture
+	results []uint64
+	// over is set once the call returned or failed.
+	over bool
+}
+
+// Resume runs the call until it returns or a host call suspends it.
+func (t *task) Resume(ctx context.Context) ([]uint64, bool, error) {
+	// A task runs as the outermost guest call of its instance.
+	fr := t.fr
+	switch {
+	case t.over:
+		return nil, false, errTaskOver
+	case len(fr.calls.frames) != 0:
+		return nil, false, errTaskNested
+	}
+
+	// Choose the stack to rewind to: the capture of a fork's first resume,
+	// or the stack the task was suspended with.
+	var rewound bool
+	var rewind []byte
+	var resume []uint64
+	switch {
+	case t.start != nil:
+		c := t.start
+		t.start = nil
+		select {
+		case <-ctx.Done():
+			t.over = true
+			return nil, false, context.Cause(ctx)
+		case <-c.done:
+		}
+		if c.stack == nil {
+			t.over = true
+			return nil, false, errNotUnwound
+		}
+		rewound, rewind, resume = true, c.stack, t.results
+	case fr.held:
+		rewound, rewind = true, fr.suspended
+		fr.suspended, fr.held, fr.reenter = nil, false, true
+	}
+
+	// Run the call.
+	results, done, err := fr.calls.run(ctx, fr, rewound, rewind, resume)
+	t.over = done || err != nil
+	return results, done, err
+}
+
+// suspender suspends the task of the host call running in a frame.
+type suspender struct {
+	fr *frame
+}
+
+// Suspend makes the task's Resume return once the running host call returns.
+func (s suspender) Suspend() {
+	s.fr.suspend = true
 }
 
 // restore carries a snapshot restore to the call of its frame.
@@ -392,6 +556,9 @@ func (u *unwinder) setHeader(used uint32) {
 
 // _ is a type assertion
 var (
-	_ engine.Snapshotter = snapshotter{}
-	_ engine.Snapshot    = snapshot{}
+	_ engine.Snapshotter  = snapshotter{}
+	_ engine.Snapshot     = snapshot{}
+	_ engine.TaskSnapshot = snapshot{}
+	_ engine.Task         = (*task)(nil)
+	_ engine.Suspender    = suspender{}
 )

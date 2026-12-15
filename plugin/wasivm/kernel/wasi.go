@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"maps"
 	"math"
-	goruntime "runtime"
 	"slices"
 	"time"
 
@@ -72,8 +71,8 @@ func wasiFunctions() map[string]hostFunc {
 		"random_get": wasiFunc("iii", func(_ context.Context, _ *Process, mem engine.Memory, a []uint64) uint32 {
 			return wasiRandomGet(mem, uint32(a[0]), uint32(a[1]))
 		}),
-		"sched_yield": wasiFunc("i", func(context.Context, *Process, engine.Memory, []uint64) uint32 {
-			goruntime.Gosched()
+		"sched_yield": wasiFunc("i", func(ctx context.Context, p *Process, _ engine.Memory, _ []uint64) uint32 {
+			p.threadYield(ctx)
 			return wasiErrnoSuccess
 		}),
 		"sock_accept": wasiFunc("iiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {

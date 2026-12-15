@@ -49,15 +49,20 @@ type Process struct {
 	realTimer *intervalTimer
 	// handlerDepth counts the signal handlers running.
 	handlerDepth int
+	// threads holds the program's threads, from its start.
+	threads *threads
+	// futexes holds the threads waiting on each futex word by its address.
+	// The kernel lock guards it.
+	futexes map[uint32][]*futexWaiter
 
 	// sigMu guards sigState and the signal fields below.
 	sigMu sync.Mutex
 	// sigTerm is the terminating signal the process received. The process
 	// is canceled, at once or when it starts.
 	sigTerm uint32
-	// sigInterrupt ends the blocking call in progress so that a caught
-	// signal's handler runs promptly.
-	sigInterrupt context.CancelCauseFunc
+	// sigInterrupts end the blocking calls in progress, one for each thread
+	// that blocks, so that a caught signal's handler runs promptly.
+	sigInterrupts []*sigInterrupt
 	// sigWaitCh closes on every delivery to wake rt_sigtimedwait and
 	// rt_sigsuspend. It is created again on demand after a wake.
 	sigWaitCh chan struct{}
@@ -164,13 +169,39 @@ func (p *Process) exited() bool {
 	}
 }
 
-// start runs the guest's _start entry point until the program exits.
+// start runs the guest's _start entry point until the program exits. It
+// runs the entry point as the program's first thread when the engine can
+// suspend the guest, so the program can start more.
 func (p *Process) start(ctx context.Context) error {
+	// Find the entry point.
 	start := p.inst.ExportedFunction("_start")
 	if start == nil {
 		return ErrNoStart
 	}
+
+	// Run it as a thread, or as a plain call.
+	p.threads = newThreads(p)
+	if task := p.mainTask("_start"); task != nil {
+		return p.threads.run(ctx, task)
+	}
 	_, err := start.Call(ctx)
+	return err
+}
+
+// resumeFork runs the fork child from snapshot, the parent's state at its
+// fork call, which returns 0 in the child. The child runs as its first
+// thread when the engine can suspend the guest.
+func (p *Process) resumeFork(ctx context.Context, snapshot engine.Snapshot) error {
+	// Run the child as a thread.
+	results := []uint64{0}
+	if ts, ok := snapshot.(engine.TaskSnapshot); ok && p.threads != nil && p.threads.suspend != nil {
+		if task, err := ts.Task(p.inst, results); err == nil {
+			return p.threads.run(ctx, task)
+		}
+	}
+
+	// Or run it as a plain call.
+	_, err := snapshot.Resume(ctx, p.inst, results)
 	return err
 }
 

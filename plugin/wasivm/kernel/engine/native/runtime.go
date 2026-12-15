@@ -108,6 +108,16 @@ func (r *Runtime) Snapshotter(ctx context.Context) engine.Snapshotter {
 	return snapshotter{fr: fr}
 }
 
+// Suspender returns the suspender of the host call running under ctx, or nil
+// when the call does not run directly in a task.
+func (r *Runtime) Suspender(ctx context.Context) engine.Suspender {
+	fr := frameOf(ctx)
+	if fr == nil || !fr.task || !fr.suspendable() {
+		return nil
+	}
+	return suspender{fr: fr}
+}
+
 // Close releases the runtime and every module it compiled. It waits for a
 // compile or instantiation in progress; later ones return ErrClosed.
 func (r *Runtime) Close(ctx context.Context) error {
@@ -164,4 +174,7 @@ func (t *instanceTable) remove(mod api.Module) {
 }
 
 // _ is a type assertion
-var _ engine.Runtime = (*Runtime)(nil)
+var (
+	_ engine.Runtime        = (*Runtime)(nil)
+	_ engine.SuspendRuntime = (*Runtime)(nil)
+)

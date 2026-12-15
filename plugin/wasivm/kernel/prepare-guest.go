@@ -16,9 +16,10 @@ const guestGlobalPrefix = "__wasivm_global_"
 const guestSignalTrampoline = "__wasivm_deliver_signal"
 
 // prepareGuest returns the guest binary wasm with the exports the kernel
-// relies on: the C stack pointer, every mutable global, and the signal
-// trampoline when the guest has a function table to hold handlers. It also
-// returns the export names of the mutable globals, which fork copies.
+// relies on: the C stack pointer, the thread-local storage base, every
+// mutable global, and the signal and thread trampolines when the guest has a
+// function table to hold handlers and thread entry functions. It also returns
+// the export names of the mutable globals, which fork copies.
 func prepareGuest(wasm []byte) ([]byte, []string, error) {
 	// Read the module and its exports.
 	m, err := parseGuestModule(wasm)
@@ -36,13 +37,17 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 		}
 	}
 
-	// Export the stack pointer the name section identifies.
-	if _, ok := exports[guestStackPointer]; !ok {
-		if index, ok := m.namedGlobal(guestStackPointer); ok {
-			if err := m.addExport(guestStackPointer, wasmExportGlobal, index); err != nil {
+	// Export the stack pointer and the thread-local storage base the name
+	// section identifies, which each thread has its own values of.
+	for _, name := range []string{guestStackPointer, guestTLSBase} {
+		if _, ok := exports[name]; ok {
+			continue
+		}
+		if index, ok := m.namedGlobal(name); ok {
+			if err := m.addExport(name, wasmExportGlobal, index); err != nil {
 				return nil, nil, err
 			}
-			exportedGlobals[index] = guestStackPointer
+			exportedGlobals[index] = name
 		}
 	}
 
@@ -69,7 +74,45 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 			return nil, nil, err
 		}
 	}
+
+	// Add the thread trampoline.
+	if _, ok := exports[guestThreadStart]; !ok {
+		if err := addThreadTrampoline(m); err != nil {
+			return nil, nil, err
+		}
+	}
 	return m.encode(), globals, nil
+}
+
+// addThreadTrampoline defines and exports the thread trampoline in m. A
+// guest without a table holds no function pointers, so it gets no trampoline.
+// The trampoline keeps no state of its own, so the engine can unwind and
+// rewind the thread through it although Asyncify did not transform it.
+func addThreadTrampoline(m *guestModule) error {
+	// Find the types of an entry function, (i32) -> (i32), and of the
+	// trampoline, (i32 i32) -> (i32).
+	if ok, err := m.hasTable(); !ok || err != nil {
+		return err
+	}
+	entryType, err := m.funcType([]byte{0x7f}, []byte{0x7f})
+	if err != nil {
+		return err
+	}
+	trampolineType, err := m.funcType([]byte{0x7f, 0x7f}, []byte{0x7f})
+	if err != nil {
+		return err
+	}
+
+	// Push the argument, then call the entry function through table 0:
+	// no locals, local.get 1, local.get 0, call_indirect, end.
+	body := []byte{0x00, 0x20, 0x01, 0x20, 0x00, 0x11}
+	body = appendWasmU32(body, entryType)
+	body = append(body, 0x00, 0x0b)
+	index, err := m.addFunction(trampolineType, body)
+	if err != nil {
+		return err
+	}
+	return m.addExport(guestThreadStart, wasmExportFunc, index)
 }
 
 // addSignalTrampoline defines and exports the signal trampoline in m. A
