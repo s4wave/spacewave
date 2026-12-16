@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	world_control "github.com/s4wave/spacewave/db/world/control"
+	forge_world "github.com/s4wave/spacewave/forge/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
@@ -41,6 +42,9 @@ type Controller struct {
 
 	// objLoop watches the object for changes.
 	objLoop *world_control.WatchLoop
+	// assigned holds the objects assigned to the Worker's keypairs as of the
+	// last ProcessState. Only the objLoop goroutine uses it.
+	assigned forge_world.KeypairObjects
 	// engine is the active BusEngine while Execute is running.
 	engine atomic.Pointer[world.BusEngine]
 	// objectTrackers manages the list of object tracker routines.
@@ -62,7 +66,7 @@ func NewController(
 		objKey: conf.GetObjectKey(),
 		peerID: peerID,
 	}
-	c.objLoop = world_control.NewWatchLoop(
+	c.objLoop = world_control.NewWatchLoopWithChanges(
 		c.le.WithField("object-loop", "worker-controller"),
 		c.objKey,
 		c.ProcessState,

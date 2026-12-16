@@ -10,7 +10,6 @@ import (
 	world_control "github.com/s4wave/spacewave/db/world/control"
 	forge_task "github.com/s4wave/spacewave/forge/task"
 	forge_worker "github.com/s4wave/spacewave/forge/worker"
-	forge_world "github.com/s4wave/spacewave/forge/world"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/sirupsen/logrus"
 )
@@ -29,17 +28,23 @@ const (
 )
 
 // ProcessState implements the state reconciliation loop.
+//
+// changes are the World changes since the previous successful run, or nil when
+// unknown (see world_control.WatchLoopChangesHandler). With known changes, the
+// run reads again only the linked objects the changes name.
 func (c *Controller) ProcessState(
 	ctx context.Context,
 	le *logrus.Entry,
 	ws world.WorldState,
 	obj world.ObjectState, // may be nil if not found
 	rootRef *bucket.ObjectRef, rev uint64,
+	changes *world.ChangeSet,
 ) (waitForChanges bool, err error) {
 	// A missing Worker assigns nothing, so its trackers stop until it exists.
 	objKey := c.objKey
 	if obj == nil {
 		le.Debug("object does not exist, waiting")
+		c.assigned.Reset()
 		c.syncTrackers(le, nil)
 		return true, nil
 	}
@@ -58,6 +63,7 @@ func (c *Controller) ProcessState(
 	// An invalid Worker assigns nothing, so its trackers stop until it is valid.
 	if err := workerState.Validate(); err != nil {
 		le.WithError(err).Warn("object is invalid, waiting")
+		c.assigned.Reset()
 		c.syncTrackers(le, nil)
 		return true, nil
 	}
@@ -100,6 +106,7 @@ func (c *Controller) ProcessState(
 				len(workerPeerIDs),
 				peerIDString,
 			)
+			c.assigned.Reset()
 			c.syncTrackers(le, nil)
 			return true, nil
 		}
@@ -110,10 +117,12 @@ func (c *Controller) ProcessState(
 		workerKeypairKeys = []string{workerKeypairKeys[matched]}
 	}
 
-	// Look up the objects assigned to the keypairs. The read set records the
-	// keypair bodies and their assignment edges, so this handler runs again
-	// only when the Worker, its keypairs or their assignments change.
-	assignedObjs, err := forge_world.ListKeypairObjects(ctx, ws, workerKeypairKeys...)
+	// Look up the objects assigned to the keypairs, reading again only the
+	// objects the changes name when they are known. The read set records the
+	// keypair bodies, the assignment edges and the Forge type edges, so this
+	// handler runs again only when the Worker, its keypairs or their
+	// assignments change.
+	assignedObjs, err := c.assigned.Update(ctx, ws, workerKeypairKeys, changes)
 	if err != nil {
 		return true, err
 	}
@@ -246,4 +255,4 @@ func (c *Controller) syncTrackers(le *logrus.Entry, assignedObjs []string) {
 }
 
 // _ is a type assertion
-var _ world_control.WatchLoopHandler = (*Controller)(nil).ProcessState
+var _ world_control.WatchLoopChangesHandler = (*Controller)(nil).ProcessState

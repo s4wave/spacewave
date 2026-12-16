@@ -3,6 +3,7 @@ package world_control
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
@@ -19,8 +20,12 @@ type WatchLoop struct {
 	// objectKey is the object to monitor, if any. When unset the loop
 	// monitors what the handler reads.
 	objectKey string
-	// handler is the watch loop handler.
+	// handler is the watch loop handler. Exactly one of handler and
+	// changesHandler is set.
 	handler WatchLoopHandler
+	// changesHandler is the handler that also receives the World changes since
+	// its last successful run, or nil when handler is set.
+	changesHandler WatchLoopChangesHandler
 
 	wake watchLoopWakeState
 }
@@ -54,6 +59,43 @@ type WatchLoopHandler = func(
 	objRev uint64, // may be nil if not found or objkey is empty
 ) (waitForChanges bool, err error)
 
+// WatchLoopChangesHandler is a WatchLoopHandler that also receives the World
+// changes since its previous run, so it can update what it derived instead of
+// deriving it again.
+//
+// changes merges every change after the World seqno of the previous run, which
+// returned no error, through the seqno of this run, or a little past it. It is
+// nil when the loop cannot say: on the first run of an Execute call, after a
+// run that returned an error, and when the World's change feed is unavailable,
+// does not reach back that far, or reports more changes than it merges. A
+// handler treats nil as "derive everything again". A non-nil ChangeSet is known
+// and never Unknown, and is empty when the run follows only a Wake. The handler
+// must not modify changes, which the change feed shares. The loop may include
+// changes the handler's previous run already observed, so apply each change by
+// reading the World's current state for what it names, not by its polarity.
+//
+// Every other argument is as for WatchLoopHandler.
+type WatchLoopChangesHandler = func(
+	ctx context.Context,
+	le *logrus.Entry,
+	world world.WorldState,
+	obj world.ObjectState, // may be nil if not found or objkey is empty
+	rootRef *bucket.ObjectRef, // may be nil if not found or objkey is empty
+	objRev uint64, // may be nil if not found or objkey is empty
+	changes *world.ChangeSet, // nil when unknown
+) (waitForChanges bool, err error)
+
+const (
+	// changesMergeLimit bounds the keys and quads the loop merges into the
+	// ChangeSet it gives a WatchLoopChangesHandler. A longer change history is
+	// reported as unknown, so a handler derives its state again.
+	changesMergeLimit = 4096
+	// changesWaitTimeout bounds the wait for the change feed to reach the seqno
+	// of a run. A feed that does not report the seqno in time is treated as
+	// unavailable, so a handler derives its state again.
+	changesWaitTimeout = 10 * time.Second
+)
+
 // NewWatchLoop constructs a new Control Loop which looks up an Engine on the
 // Bus and calls the Callback when the state changes.
 //
@@ -68,6 +110,24 @@ func NewWatchLoop(
 		le:        le,
 		objectKey: objectKey,
 		handler:   handler,
+	}
+}
+
+// NewWatchLoopWithChanges is NewWatchLoop for a handler that also receives the
+// World changes since its previous run. Loops built with NewWatchLoop do not
+// read the change feed.
+//
+// objectKey may be empty
+// le may be nil
+func NewWatchLoopWithChanges(
+	le *logrus.Entry,
+	objectKey string,
+	handler WatchLoopChangesHandler,
+) *WatchLoop {
+	return &WatchLoop{
+		le:             le,
+		objectKey:      objectKey,
+		changesHandler: handler,
 	}
 }
 
@@ -150,12 +210,15 @@ func (w *watchLoopWakeState) beginWait(ctx context.Context) (context.Context, fu
 
 // Execute runs the ControlLoop execution loop.
 func (c *WatchLoop) Execute(ctx context.Context, ws world.WorldState) error {
-	if c == nil || c.handler == nil {
+	if c == nil || (c.handler == nil && c.changesHandler == nil) {
 		return nil
 	}
 
+	// Each call starts with no previous run, so a handler that kept state
+	// across calls derives it again.
+	var since watchLoopSince
 	for {
-		done, err := c.executeOnce(ctx, ws)
+		done, err := c.executeOnce(ctx, ws, &since)
 		if done {
 			return err
 		}
@@ -170,7 +233,7 @@ func (c *WatchLoop) Execute(ctx context.Context, ws world.WorldState) error {
 // allocates a server-side resource per GetObject, so a loop that watches a
 // long-running object would otherwise accumulate one handle per revision for as
 // long as it runs.
-func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState) (bool, error) {
+func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState, since *watchLoopSince) (bool, error) {
 	// Stop once the loop is canceled.
 	if ctx.Err() != nil {
 		return true, context.Canceled
@@ -180,6 +243,16 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState) (bool,
 	seqno, err := ws.GetSeqno(ctx)
 	if err != nil {
 		return true, err
+	}
+
+	// Merge the changes since the previous successful run for a handler that
+	// asks for them, before the handler reads anything.
+	var changes *world.ChangeSet
+	if c.changesHandler != nil {
+		changes = since.changesThrough(ctx, ws, seqno)
+		if ctx.Err() != nil {
+			return true, context.Canceled
+		}
 	}
 
 	// Track every read of this iteration, the watched object's record
@@ -219,11 +292,22 @@ func (c *WatchLoop) executeOnce(ctx context.Context, ws world.WorldState) (bool,
 
 	// Run the handler. An unhandled operation waits for the next change, and
 	// any other error is logged unless it reflects cancellation.
-	waitForChanges, err := c.handler(
-		ctx, c.le,
-		handlerWs, objState,
-		rootRef, rev,
-	)
+	var waitForChanges bool
+	if c.changesHandler != nil {
+		waitForChanges, err = c.changesHandler(
+			ctx, c.le,
+			handlerWs, objState,
+			rootRef, rev,
+			changes,
+		)
+		since.record(seqno, err)
+	} else {
+		waitForChanges, err = c.handler(
+			ctx, c.le,
+			handlerWs, objState,
+			rootRef, rev,
+		)
+	}
 	switch {
 	case errors.Is(err, world.ErrUnhandledOp):
 		if c.le != nil {
