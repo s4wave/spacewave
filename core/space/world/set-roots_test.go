@@ -166,11 +166,6 @@ func TestSetRootSurvivesCheckpointAndRemount(t *testing.T) {
 // object at the head, writes a checkpoint over it, and reads them again after
 // a remount loads that checkpoint.
 func TestAdmitHoldsEarlyDrains(t *testing.T) {
-	// Skip the browser runtime, whose commit of the 6,000 objects runs some
-	// 300 times slower than natively; the native run covers the drains.
-	if runtime.GOOS == "js" {
-		t.Skip("a transaction past the write buffer's capacity is too slow under GoScript; the native run covers it")
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
@@ -205,14 +200,23 @@ func TestAdmitHoldsEarlyDrains(t *testing.T) {
 	}
 
 	// readAll fails unless the head serves every object promptly: a page the
-	// collector freed would leave a read waiting.
+	// collector freed would leave a read waiting for good, so any bound finds
+	// it. Natively a read takes well under a second. Under GoScript the first
+	// read of the 6,000 objects took 8.5 s to 16.2 s on a loaded host, so that
+	// runtime gets three times the native bound.
+	readLimit := 20 * time.Second
+	if runtime.GOOS == "js" {
+		readLimit = 60 * time.Second
+	}
 	readAll := func(when string) {
 		t.Helper()
-		readCtx, readCancel := context.WithTimeout(ctx, 20*time.Second)
+		start := time.Now()
+		readCtx, readCancel := context.WithTimeout(ctx, readLimit)
 		defer readCancel()
 		if err := hasObjects(readCtx, eng, keys...); err != nil {
 			t.Fatalf("%s: %v", when, err)
 		}
+		t.Logf("%s: read %d objects in %v", when, len(keys), time.Since(start))
 	}
 
 	// Collect past the grace with the writer's stage released, then read.
