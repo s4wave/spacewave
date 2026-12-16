@@ -389,7 +389,7 @@ func (o *DotGitFSCursorOps) MoveFrom(ctx context.Context, name string, srcCursor
 	}
 
 	// Limit .git moves to files from another .git cursor.
-	srcOps, ok := srcCursorOps.(*DotGitFSCursorOps)
+	srcOps, ok := unixfs.UnwrapCursorOps(srcCursorOps).(*DotGitFSCursorOps)
 	if !ok {
 		return false, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/s4wave/spacewave/db/block"
 	rpc_block "github.com/s4wave/spacewave/db/block/rpc"
 	rpc_block_client "github.com/s4wave/spacewave/db/block/rpc/client"
 	rpc_bucket "github.com/s4wave/spacewave/db/bucket/store/rpc"
@@ -64,6 +65,47 @@ func NewProxyVolume(
 	}
 	v.holdsRoots = sync.OnceValue(v.loadHoldsRoots)
 	return v, nil
+}
+
+// GetStoredStore returns the volume with existence checks and stats that ask
+// the remote volume whether a block is stored, beneath any store there that
+// keeps blocks in memory. It stays the volume otherwise, so it holds the roots,
+// pins and stages the remote volume holds: the BlockStore it embeds holds none,
+// and its own stored view would take them from the volume.
+func (v *ProxyVolume) GetStoredStore() block.StoreOps {
+	return &storedProxyVolume{ProxyVolume: v, stored: v.BlockStore.GetStoredStore()}
+}
+
+// storedProxyVolume is the stored view of a ProxyVolume.
+type storedProxyVolume struct {
+	*ProxyVolume
+	// stored is the stored view of the volume's BlockStore.
+	stored block.StoreOps
+}
+
+// GetStoredStore returns this stored view.
+func (s *storedProxyVolume) GetStoredStore() block.StoreOps {
+	return s
+}
+
+// BeginReadOperation returns the stored view as the scoped read handle.
+func (s *storedProxyVolume) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
+	return s, func() {}, nil
+}
+
+// GetBlockExists asks the remote volume whether it stores the block.
+func (s *storedProxyVolume) GetBlockExists(ctx context.Context, ref *block.BlockRef) (bool, error) {
+	return s.stored.GetBlockExists(ctx, ref)
+}
+
+// GetBlockExistsBatch asks the remote volume which blocks it stores.
+func (s *storedProxyVolume) GetBlockExistsBatch(ctx context.Context, refs []*block.BlockRef) ([]bool, error) {
+	return s.stored.GetBlockExistsBatch(ctx, refs)
+}
+
+// StatBlock reports a block the remote volume stores, with no size.
+func (s *storedProxyVolume) StatBlock(ctx context.Context, ref *block.BlockRef) (*block.BlockStat, error) {
+	return s.stored.StatBlock(ctx, ref)
 }
 
 // GetID returns the volume ID, should be derived from the peer ID.
@@ -150,4 +192,6 @@ func (v *ProxyVolume) Delete() error {
 var (
 	_ volume.Volume      = (*ProxyVolume)(nil)
 	_ volume_store.Store = (*ProxyVolume)(nil)
+	_ block.KeepsBlocks  = (*ProxyVolume)(nil)
+	_ volume.Volume      = (*storedProxyVolume)(nil)
 )

@@ -54,3 +54,33 @@ func TestReconnectReads(t *testing.T) {
 		t.Fatalf("read past its deadline: %v", err)
 	}
 }
+
+// keepingReads is a store that keeps blocks, with a stored view of its own.
+type keepingReads struct {
+	failingReads
+	stored *failingReads
+}
+
+// GetStoredStore returns the stored view.
+func (k *keepingReads) GetStoredStore() block.StoreOps { return k.stored }
+
+// TestReconnectReadsForwardsStoredStore checks that the stored view of a
+// reconnecting store is the wrapped store's stored view, whose reads also wait
+// out a lost connection, and that a store that keeps nothing is its own.
+func TestReconnectReadsForwardsStoredStore(t *testing.T) {
+	// A keeping store's stored view reads its stored view, with retries.
+	keeper := &keepingReads{stored: &failingReads{errs: []error{srpc.ErrReset}}}
+	view := block.StoredStore(ReconnectReads(keeper))
+	if _, found, err := view.GetBlock(t.Context(), nil); err != nil || !found {
+		t.Fatalf("stored view read: found %v: %v", found, err)
+	}
+	if keeper.stored.calls != 2 || keeper.calls != 0 {
+		t.Fatalf("stored view calls %d, kept store calls %d; want 2 and 0", keeper.stored.calls, keeper.calls)
+	}
+
+	// A store that keeps nothing is its own stored view.
+	plain := ReconnectReads(&failingReads{})
+	if block.StoredStore(plain) != plain {
+		t.Fatal("a store that keeps nothing has another stored view")
+	}
+}

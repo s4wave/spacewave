@@ -54,7 +54,30 @@ func (f *FSHandleCursor) GetCursorOps(ctx context.Context) (FSCursorOps, error) 
 	if err != nil {
 		return nil, err
 	}
-	return ops, nil
+	if ops == nil {
+		return nil, nil
+	}
+	return &handleCursorOps{FSCursorOps: ops, cursor: f}, nil
+}
+
+// handleCursorOps is the ops of an FSHandleCursor. They are the handle's ops,
+// which a cursor that does not own its handle leaves open when it releases, so
+// they also report released once the cursor is: an FSCursor's ops end with it.
+type handleCursorOps struct {
+	FSCursorOps
+	// cursor is the cursor the ops were returned for.
+	cursor *FSHandleCursor
+}
+
+// UnwrapCursorOps returns the handle's ops the wrapper reports for, so an
+// implementation that moves or copies between its own ops can recognize them.
+func (o *handleCursorOps) UnwrapCursorOps() FSCursorOps {
+	return o.FSCursorOps
+}
+
+// CheckReleased checks if the handle's ops or the cursor are released.
+func (o *handleCursorOps) CheckReleased() bool {
+	return o.FSCursorOps.CheckReleased() || o.cursor.CheckReleased()
 }
 
 // Release releases the filesystem cursor.

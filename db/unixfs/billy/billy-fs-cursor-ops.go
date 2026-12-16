@@ -214,7 +214,7 @@ func (o *BillyFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCur
 	if o.CheckReleased() {
 		return false, unixfs_errors.ErrReleased
 	}
-	tgtOps, ok := tgtCursorOps.(*BillyFSCursorOps)
+	tgtOps, ok := unixfs.UnwrapCursorOps(tgtCursorOps).(*BillyFSCursorOps)
 	if !ok || tgtOps.c.state != o.c.state {
 		return false, nil
 	}

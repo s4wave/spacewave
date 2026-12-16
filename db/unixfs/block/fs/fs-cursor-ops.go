@@ -514,7 +514,7 @@ func (f *FSCursorOps) moveOrCopyTo(
 	// inodes below the move target (SetFSNode at target location).
 
 	// if both cursors are from the same *FS, perform optimized copy/move operation.
-	tgtOps, ok := tgtCursorOps.(*FSCursorOps)
+	tgtOps, ok := unixfs.UnwrapCursorOps(tgtCursorOps).(*FSCursorOps)
 	if !ok {
 		return false, nil
 	}

@@ -32,6 +32,17 @@ type reconnectReads struct {
 	block.StoreOps
 }
 
+// GetStoredStore returns the stored view of the store this wraps, whose reads
+// also wait out a lost connection, so a store that keeps blocks is not read as
+// holding the blocks it only keeps. A wrapped store that keeps none is its own
+// stored view.
+func (r *reconnectReads) GetStoredStore() block.StoreOps {
+	if keeper, ok := r.StoreOps.(block.KeepsBlocks); ok {
+		return &reconnectReads{StoreOps: keeper.GetStoredStore()}
+	}
+	return r
+}
+
 // BeginReadOperation returns the retrying store, since each read already
 // stands alone.
 func (r *reconnectReads) BeginReadOperation(context.Context) (block.StoreOps, func(), error) {
@@ -136,3 +147,6 @@ func IsConnectionLost(err error) bool {
 		errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, io.ErrClosedPipe)
 }
+
+// _ verifies the reconnecting store forwards the stored view.
+var _ block.KeepsBlocks = (*reconnectReads)(nil)

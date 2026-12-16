@@ -45,7 +45,38 @@ type FSCursor interface {
 	GetCursorOps(ctx context.Context) (FSCursorOps, error)
 
 	// Release releases the filesystem cursor.
+	//
+	// Invariant: releasing a cursor also releases the FSCursorOps it returned,
+	// so their CheckReleased reports true once the cursor is released. The
+	// resolve walk of an FSInode takes ops from a cursor and publishes them
+	// only if they are not released, so ops that outlived their cursor could be
+	// published after the cursor was cleared. A cursor over ops it does not
+	// own wraps them to report its own release, as FSHandleCursor does.
 	Release()
+}
+
+// FSCursorOpsWrapper is implemented by an FSCursorOps that wraps another to
+// report its own release, as the ops of an FSHandleCursor do.
+type FSCursorOpsWrapper interface {
+	// UnwrapCursorOps returns the ops the wrapper wraps.
+	UnwrapCursorOps() FSCursorOps
+}
+
+// UnwrapCursorOps returns the ops under any FSCursorOpsWrapper layers of ops,
+// for a check of the concrete type of an implementation's own ops. It returns
+// nil when ops is nil or any layer has been released, so a same-filesystem
+// fast path never runs on a released wrapper.
+func UnwrapCursorOps(ops FSCursorOps) FSCursorOps {
+	for {
+		if ops == nil || ops.CheckReleased() {
+			return nil
+		}
+		w, ok := ops.(FSCursorOpsWrapper)
+		if !ok {
+			return ops
+		}
+		ops = w.UnwrapCursorOps()
+	}
 }
 
 // FSCursorNodeType indicates the type of node.

@@ -262,3 +262,51 @@ type unmarkedStore struct {
 func (s *unmarkedStore) GetBlock(_ context.Context, ref *block.BlockRef) ([]byte, bool, error) {
 	return s.StoreOps.GetBlock(context.Background(), ref)
 }
+
+// storedOnlyStore is a store that keeps a block and stores another, whose
+// stored view reports only the stored one.
+type storedOnlyStore struct {
+	block.StoreOps
+	stored block.StoreOps
+}
+
+// GetStoredStore returns the stored view.
+func (s *storedOnlyStore) GetStoredStore() block.StoreOps { return s.stored }
+
+// TestCursorStoredStoreCountsReadsAndChecksStored checks that the cursor's
+// stored view counts block reads as the cursor's Resource reads, and answers
+// existence from the stored view, which lacks a block the store only keeps.
+func TestCursorStoredStoreCountsReadsAndChecksStored(t *testing.T) {
+	// Keep one block and store another behind the cursor store.
+	ctx := context.Background()
+	kept, stored := block_mock.NewMockStore(0), block_mock.NewMockStore(0)
+	keptRef, _, err := kept.PutBlock(ctx, []byte("kept only"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedRef, _, err := stored.PutBlock(ctx, []byte("stored"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := block.StoredStore(&cursorStore{StoreOps: &storedOnlyStore{StoreOps: kept, stored: stored}})
+
+	// Existence asks the stored view.
+	if ok, err := view.GetBlockExists(ctx, keptRef); err != nil || ok {
+		t.Fatalf("kept-only block exists in the stored view: %v, %v", ok, err)
+	}
+	if ok, err := view.GetBlockExists(ctx, storedRef); err != nil || !ok {
+		t.Fatalf("stored block missing from the stored view: %v, %v", ok, err)
+	}
+
+	// A read through the stored view sees only stored blocks and is counted.
+	opCtx, counter := block.WithReadCounter(ctx)
+	if _, found, err := view.GetBlock(opCtx, keptRef); err != nil || found {
+		t.Fatalf("kept-only block read through stored view: found=%v err=%v", found, err)
+	}
+	if _, found, err := view.GetBlock(opCtx, storedRef); err != nil || !found {
+		t.Fatalf("GetBlock(storedRef): found=%v err=%v", found, err)
+	}
+	if snap := counter.Snapshot(); snap.ResourceGetBlockCount != 2 || snap.ResourceGetBlockMissCount != 1 || snap.ResourceGetBlockBytes != uint64(len("stored")) {
+		t.Fatalf("stored view read not counted: %+v", snap)
+	}
+}

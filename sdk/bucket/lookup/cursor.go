@@ -128,11 +128,11 @@ func (s *cursorStore) BeginReadOperation(context.Context) (block.StoreOps, func(
 	return s, func() {}, nil
 }
 
-// GetStoredStore returns the stored view of the RPC store, which asks the
-// serving cursor whether a block is stored beneath any store there that keeps
-// blocks in memory, so this cursor's GetRawBucket proves only stored blocks.
+// GetStoredStore returns a cursorStore over the stored view of the underlying
+// store, so existence checks, stats, and reads see only stored blocks while
+// reads still count as the cursor's Resource reads and mark durable reads.
 func (s *cursorStore) GetStoredStore() block.StoreOps {
-	return block.StoredStore(s.StoreOps)
+	return &cursorStore{StoreOps: block.StoredStore(s.StoreOps)}
 }
 
 // GetBlock returns stored bytes without applying the cursor transform, and

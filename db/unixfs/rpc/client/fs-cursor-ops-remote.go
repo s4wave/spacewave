@@ -547,7 +547,7 @@ func (o *remoteFSCursorOps) CopyTo(
 	// the target dir handle must also be a remote ops from the same client for
 	// CopyTo to make sense. otherwise CopyTo returns false for
 	// optimized copy.
-	tgtOpsHandle, ok := tgtDir.(*remoteFSCursorOps)
+	tgtOpsHandle, ok := unixfs.UnwrapCursorOps(tgtDir).(*remoteFSCursorOps)
 	if !ok || tgtOpsHandle == nil || tgtOpsHandle.c.c != o.c.c || tgtOpsHandle.CheckReleased() {
 		return false, nil
 	}
@@ -592,7 +592,7 @@ func (o *remoteFSCursorOps) CopyFrom(
 	// the target dir handle must also be a remote ops from the same client for
 	// CopyFrom to make sense. otherwise CopyFrom returns false for
 	// optimized copy.
-	srcOpsHandle, ok := srcCursorOps.(*remoteFSCursorOps)
+	srcOpsHandle, ok := unixfs.UnwrapCursorOps(srcCursorOps).(*remoteFSCursorOps)
 	if !ok || srcOpsHandle == nil || srcOpsHandle.c.c != o.c.c || srcOpsHandle.CheckReleased() {
 		return false, nil
 	}
@@ -641,7 +641,7 @@ func (o *remoteFSCursorOps) MoveTo(
 	// the target dir handle must also be a remote ops from the same client for
 	// MoveTo to make sense. otherwise MoveTo returns false for
 	// optimized move.
-	tgtOpsHandle, ok := tgtCursorOps.(*remoteFSCursorOps)
+	tgtOpsHandle, ok := unixfs.UnwrapCursorOps(tgtCursorOps).(*remoteFSCursorOps)
 	if !ok || tgtOpsHandle == nil || tgtOpsHandle.c.c != o.c.c || tgtOpsHandle.CheckReleased() {
 		return false, nil
 	}
@@ -690,7 +690,7 @@ func (o *remoteFSCursorOps) MoveFrom(
 	// the target dir handle must also be a remote ops from the same client for
 	// MoveFrom to make sense. otherwise MoveFrom returns false for
 	// optimized move.
-	srcOpsHandle, ok := srcCursorOps.(*remoteFSCursorOps)
+	srcOpsHandle, ok := unixfs.UnwrapCursorOps(srcCursorOps).(*remoteFSCursorOps)
 	if !ok || srcOpsHandle == nil || srcOpsHandle.c.c != o.c.c || srcOpsHandle.CheckReleased() {
 		return false, nil
 	}

@@ -101,3 +101,43 @@ func TestOverlayFSCursorRename(t *testing.T) {
 		}
 	})
 }
+
+// TestOverlayFSCursorRenameWrappedTarget renames into a directory handle that
+// wraps another handle's cursor, so the target ops arrive wrapped and MoveTo
+// must still recognize them as the same overlay.
+func TestOverlayFSCursorRenameWrappedTarget(t *testing.T) {
+	// Construct an overlay and open its root handle.
+	ctx := context.Background()
+	root := NewOverlayFSCursor(mustLower(t), mustUpper(t))
+	defer root.Release()
+	rootHandle, err := unixfs.NewFSHandle(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootHandle.Release()
+
+	// Wrap the root handle in a cursor that does not own it and open a handle on it.
+	wrapped, err := unixfs.NewFSHandle(unixfs.NewFSHandleCursor(rootHandle, false, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wrapped.Release()
+
+	// Create a temp file and rename it into the wrapped root directory.
+	if err := rootHandle.MknodWithContent(ctx, "wrapped.tmp", unixfs.NewFSCursorNodeType_File(), int64(len("moved")), bytes.NewReader([]byte("moved")), 0o644, overlayTestTime); err != nil {
+		t.Fatalf("create temp file: %v", err)
+	}
+	srcHandle, err := rootHandle.Lookup(ctx, "wrapped.tmp")
+	if err != nil {
+		t.Fatalf("lookup temp file: %v", err)
+	}
+	defer srcHandle.Release()
+	if err := srcHandle.Rename(ctx, wrapped, "wrapped.txt", overlayTestTime); err != nil {
+		t.Fatalf("rename into wrapped target: %v", err)
+	}
+
+	// Check the renamed content is visible.
+	if got := mustReadFile(t, root, "wrapped.txt"); got != "moved" {
+		t.Fatalf("renamed content: got %q want %q", got, "moved")
+	}
+}

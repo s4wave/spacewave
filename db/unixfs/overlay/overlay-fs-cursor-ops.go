@@ -468,7 +468,7 @@ func (o *OverlayFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSC
 	if o.CheckReleased() {
 		return false, unixfs_errors.ErrReleased
 	}
-	tgtOps, ok := tgtCursorOps.(*OverlayFSCursorOps)
+	tgtOps, ok := unixfs.UnwrapCursorOps(tgtCursorOps).(*OverlayFSCursorOps)
 	if !ok || tgtOps.c.state != o.c.state {
 		return false, nil
 	}

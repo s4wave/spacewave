@@ -292,3 +292,54 @@ func newTestProxy(t *testing.T, vol volume.Volume) *ProxyVolume {
 	}
 	return proxy
 }
+
+// TestProxyVolumeStoredStoreIsVolume checks that the stored view of a proxy
+// volume is still the volume: it holds roots as the volume does, answers
+// stored checks, and is its own stored view.
+func TestProxyVolumeStoredStoreIsVolume(t *testing.T) {
+	// Serve the testbed volume and connect a proxy to it.
+	ctx := t.Context()
+	tb, err := testbed.NewTestbed(ctx, logrus.NewEntry(logrus.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	mux := srpc.NewMux()
+	if err := volume_rpc_server.RegisterProxyVolume(mux, volume_rpc_server.NewProxyVolume(ctx, tb.Volume, false)); err != nil {
+		t.Fatal(err)
+	}
+	client := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(mux)))
+	info, err := volume_rpc.NewSRPCProxyVolumeClient(client).GetVolumeInfo(ctx, &volume_rpc.GetVolumeInfoRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := NewProxyVolume(info.GetVolumeInfo(),
+		volume_rpc.NewSRPCProxyVolumeClient(client),
+		rpc_block.NewSRPCBlockStoreClient(client),
+		rpc_bucket.NewSRPCBucketStoreClient(client),
+		rpc_object.NewSRPCObjectStoreClient(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The stored view holds roots as the proxy does, and is a volume.
+	view := block.StoredStore(proxy)
+	if _, ok := view.(volume.Volume); !ok {
+		t.Fatalf("stored view of a proxy volume is a %T, not a volume", view)
+	}
+	if got, want := block.HoldsRoots(view), block.HoldsRoots(proxy); got != want {
+		t.Fatalf("stored view holds roots %v, proxy %v", got, want)
+	}
+	if block.StoredStore(view) != view {
+		t.Fatal("the stored view has another stored view")
+	}
+
+	// Existence asks the remote volume.
+	ref, _, err := proxy.PutBlock(ctx, []byte("proxy stored"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := view.GetBlockExists(ctx, ref); err != nil || !ok {
+		t.Fatalf("stored block missing from the stored view: %v, %v", ok, err)
+	}
+}

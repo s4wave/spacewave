@@ -173,7 +173,7 @@ func (o *FSCursorOps) CopyTo(ctx context.Context, tgtDir unixfs.FSCursorOps, tgt
 	if err := validateDirentName(tgtName); err != nil {
 		return true, err
 	}
-	tgt, ok := tgtDir.(*FSCursorOps)
+	tgt, ok := unixfs.UnwrapCursorOps(tgtDir).(*FSCursorOps)
 	if !ok {
 		return false, nil
 	}
@@ -184,7 +184,7 @@ func (o *FSCursorOps) CopyFrom(ctx context.Context, name string, srcCursorOps un
 	if err := validateDirentName(name); err != nil {
 		return true, err
 	}
-	src, ok := srcCursorOps.(*FSCursorOps)
+	src, ok := unixfs.UnwrapCursorOps(srcCursorOps).(*FSCursorOps)
 	if !ok {
 		return false, nil
 	}
@@ -198,7 +198,7 @@ func (o *FSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCursorOp
 	}
 
 	// Handle moves to another lazy repository cursor.
-	tgt, ok := tgtCursorOps.(*FSCursorOps)
+	tgt, ok := unixfs.UnwrapCursorOps(tgtCursorOps).(*FSCursorOps)
 	if !ok {
 		return false, nil
 	}
@@ -218,7 +218,7 @@ func (o *FSCursorOps) MoveFrom(ctx context.Context, name string, srcCursorOps un
 	}
 
 	// Handle moves from another lazy repository cursor.
-	src, ok := srcCursorOps.(*FSCursorOps)
+	src, ok := unixfs.UnwrapCursorOps(srcCursorOps).(*FSCursorOps)
 	if !ok {
 		return false, nil
 	}
