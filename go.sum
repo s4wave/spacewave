@@ -16,8 +16,8 @@ github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be h1:9AeTilPcZAjCFI
 github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be/go.mod h1:ySMOLuWl6zY27l47sB3qLNK6tF2fkHG55UZxx8oIVo4=
 github.com/aperturerobotics/abseil-cpp v0.0.0-20261211001350-20e444ee7b52 h1:1HHZNgGlznACn0zuTzWbts8dUWtlLoOaVVl6OIqnPhg=
 github.com/aperturerobotics/abseil-cpp v0.0.0-20261211001350-20e444ee7b52/go.mod h1:lNSJTKECIUFAnfeSqy01kXYTYe1BHubW7198jNX3nEw=
-github.com/aperturerobotics/bbolt v0.0.0-20261127210914-22f96c60c0f3 h1:maadYFPYe+rBs7ir/irb32K0I4MM68UrkG64yIJJV5E=
-github.com/aperturerobotics/bbolt v0.0.0-20261127210914-22f96c60c0f3/go.mod h1:VL6V11Ng8RqywELkyPk8gbwwZIlO/ODtQEAEsXwlj0s=
+github.com/aperturerobotics/bbolt v0.0.0-20261216124838-d54c350402b8 h1:WqgD7RO/MXlStUg0iuGuIDG9RJlzgEr+ydhh89bu+vM=
+github.com/aperturerobotics/bbolt v0.0.0-20261216124838-d54c350402b8/go.mod h1:VL6V11Ng8RqywELkyPk8gbwwZIlO/ODtQEAEsXwlj0s=
 github.com/aperturerobotics/bldr-saucer v0.4.4 h1:kQvjAAQcdydvX2EYWipQW1vOBUe88F/27WaVU7mKRoE=
 github.com/aperturerobotics/bldr-saucer v0.4.4/go.mod h1:yH40259UVahR/9DU9c+Sg0+HGm5OtTWHV7CeEzneVho=
 github.com/aperturerobotics/cayley v0.15.1-0.20261110080746-0ca7434b350d h1:PAWQhlg4aGEcwK7Dqcyzp7dpa3+n+G9BOs8LdjfLy6E=
@@ -90,8 +90,8 @@ github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e h1:DNF62
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e/go.mod h1:SjqV+ZLhFQ3AlYiXk1n4HKR5gwLNou1tpq03CGmLATQ=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17/go.mod h1:BA7YZUS4BoNY+k1nl7A3TLJkLY4KfW4I0c+DbXblfis=
-github.com/aperturerobotics/wazero v0.0.0-20261216020713-3f1f68d9377d h1:P4p6jGTZSuhtr1RhqJ82qLsjtpXL3U9ssfnOTdLhkd8=
-github.com/aperturerobotics/wazero v0.0.0-20261216020713-3f1f68d9377d/go.mod h1:LvKtzl2RqO4gyF27BiXU+nKAjcV8f38U+kP/q2vgxh0=
+github.com/aperturerobotics/wazero v0.0.0-20261216102757-bfa802fb9704 h1:mygU5GQPFAJqIajN8yv/6m4TbaZ8R/b7u7l0ICGf/XU=
+github.com/aperturerobotics/wazero v0.0.0-20261216102757-bfa802fb9704/go.mod h1:LvKtzl2RqO4gyF27BiXU+nKAjcV8f38U+kP/q2vgxh0=
 github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5 h1:0CwZNZbxp69SHPdPJAN/hZIm0C4OItdklCFmMRWYpio=
 github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5/go.mod h1:wHh0iHkYZB8zMSxRWpUBQtwG5a7fFgvEO+odwuTv2gs=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=

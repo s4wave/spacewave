@@ -18,7 +18,7 @@ replace (
 	github.com/pion/webrtc/v4 => github.com/aperturerobotics/pion-webrtc/v4 v4.2.16-0.20260922235615-c5c6104de130
 	github.com/prometheus/prometheus => github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598 // master
 	github.com/sirupsen/logrus => github.com/aperturerobotics/logrus v1.10.2-0.20260922042813-73f013325281 // master
-	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261216020713-3f1f68d9377d // wazevo-check-exit-countdown
+	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261216102757-bfa802fb9704 // wazevo-check-exit-countdown
 )
 
 require (
@@ -26,7 +26,7 @@ require (
 	filippo.io/age v1.3.2
 	filippo.io/edwards25519 v1.2.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/aperturerobotics/bbolt v0.0.0-20261127210914-22f96c60c0f3 // master
+	github.com/aperturerobotics/bbolt v0.0.0-20261216124838-d54c350402b8 // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
 	github.com/aperturerobotics/cayley v0.15.1-0.20261110080746-0ca7434b350d
 	github.com/aperturerobotics/cli v1.1.1-0.20261120062312-a99f7a253ca1 // master
@@ -59,7 +59,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.32.7
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1.0.20261210142117-bb7e36604f60 // main
-	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261215131424-f86815aef74a // main
+	github.com/go-git/go-git/v6 v6.0.0-beta.2.0.20261216070813-0d10cb030296 // main
 	github.com/go-sql-driver/mysql v1.10.1
 	github.com/goccy/go-json v0.12.0
 	github.com/godbus/dbus/v5 v5.2.4

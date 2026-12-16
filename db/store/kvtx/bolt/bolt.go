@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	bdb "github.com/aperturerobotics/bbolt"
@@ -53,21 +54,76 @@ const (
 )
 
 // NewStore constructs a new key-value store from a bolt db.
+//
+// A db opened by the caller fsyncs inside Begin, before it reuses pages from
+// a freelist read from disk, beside the store's flush lock. Open routes that
+// fsync through the lock with bolt's Options.OrderWrites, which only the
+// caller of bdb.Open can set.
 func NewStore(db *bdb.DB, bucket []byte) *Store {
 	return &Store{db: db, bucket: bucket, flusher: kvtx.NewOrderedFlusher(db.Sync, SyncDeadline, kvtx.NewFailStop())}
+}
+
+// orderBarrier routes the barrier fsync of bolt's write Begin through the
+// flush lock of a Store opened after the database.
+//
+// bolt calls it with its writer lock held, and a commit takes the flush lock
+// with that lock held too, so both take the writer lock and then the flush
+// lock. It is called only by Begin, never by a commit, which holds the flush
+// lock itself.
+type orderBarrier struct {
+	// flusher is the flusher of the Store, set once the Store exists. Until
+	// then no transaction has begun, since Open's own flush is not one.
+	flusher atomic.Pointer[kvtx.OrderedFlusher]
+	// next is the OrderWrites hook the caller of Open set, or nil. It runs
+	// inside the flush lock and must follow bolt's contract for the hook.
+	next func(sync func() error) error
+}
+
+// order runs the barrier sync, through next when the caller set one, with the
+// flush lock held. A failed store refuses without running it, as bolt's hook
+// contract allows. An error from the sync, which bolt wraps in ErrSyncFailed,
+// fails the store before the next flush starts, so no flush can take the
+// writeback error the barrier needed.
+func (b *orderBarrier) order(sync func() error) error {
+	// Run the hook, or the sync alone.
+	run := sync
+	if b.next != nil {
+		run = func() error { return b.next(sync) }
+	}
+
+	// A barrier before the Store exists has no flush lock to take.
+	f := b.flusher.Load()
+	if f == nil {
+		return run()
+	}
+	return f.Flushing(run, storageErr)
 }
 
 // Open opens a bolt database store. It flushes once, so ordered commits that
 // an earlier process left in the page cache are durable before this store's
 // counters start.
+//
+// A write Begin that fsyncs the file before it reuses pages from a freelist
+// read from disk runs that fsync under the store's flush lock, through
+// options.OrderWrites, which Open wraps without changing options. A hook the
+// caller set there runs inside it.
 func Open(path string, mode os.FileMode, options *bdb.Options, bucket []byte) (*Store, error) {
 	// Require a bucket name before opening the Bolt database.
 	if len(bucket) == 0 {
 		return nil, errors.New("bucket len cannot be zero")
 	}
 
+	// Route the barrier of a write Begin through the store's flush lock, on a
+	// copy of the options.
+	opts := *bdb.DefaultOptions
+	if options != nil {
+		opts = *options
+	}
+	barrier := &orderBarrier{next: opts.OrderWrites}
+	opts.OrderWrites = barrier.order
+
 	// Open the Bolt database and make earlier ordered commits durable.
-	b, err := bdb.Open(path, mode, options)
+	b, err := bdb.Open(path, mode, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +133,10 @@ func Open(path string, mode os.FileMode, options *bdb.Options, bucket []byte) (*
 		}
 	}
 
-	return NewStore(b, bucket), nil
+	// Build the store, then let the barrier take its flush lock.
+	s := NewStore(b, bucket)
+	barrier.flusher.Store(s.flusher)
+	return s, nil
 }
 
 // GetDB returns the bolt DB.
@@ -126,6 +185,11 @@ var beginBolt = (*bdb.DB).Begin
 // the store for the reason a failed commit does. Begin's other errors, such
 // as a failure to take the writer lock in multi-process mode, leave the file
 // as it was and fail only the call.
+//
+// A store from Open runs that fsync under the flusher's flush lock, which
+// records its failure itself, so Fail here only repeats it, and returns the
+// first failure. A store refused by an earlier failure returns that failure
+// without the fsync.
 func (s *Store) beginWrite() (*bdb.Tx, error) {
 	txn, err := beginBolt(s.db, true)
 	if errors.Is(err, bdberrors.ErrSyncFailed) {
