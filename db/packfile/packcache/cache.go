@@ -140,8 +140,9 @@ func (c *Cache) evict(ctx context.Context, l *packahead.Log) error {
 	}
 }
 
-// Ready returns once the cache has loaded, failed or closed, with the
-// failure, or ctx's cause.
+// Ready returns once the cache has loaded, failed or closed: nil once loaded,
+// the load's failure, a non-nil error after Close (ErrUnavailable unless Close
+// cut the load short), or ctx's cause. Get and Put never wait for it.
 func (c *Cache) Ready(ctx context.Context) error {
 	for {
 		var s state
@@ -229,5 +230,5 @@ func (c *Cache) Counts() Counts {
 func (c *Cache) Close() {
 	c.cancel()
 	<-c.done
-	c.settle(stateClosed, nil)
+	c.settle(stateClosed, ErrUnavailable)
 }

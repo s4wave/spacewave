@@ -172,6 +172,14 @@ func (c *Cache) Wait(ctx context.Context) error {
 	})
 }
 
+// Ready waits for the packs to load, as an offline startup does before it
+// reads, and returns nil once they have, the load's failure, a non-nil error
+// after Close, or ctx's cause. Reads and fills never wait for it: before the
+// load ends, View misses and fills wait in the bounded queue.
+func (c *Cache) Ready(ctx context.Context) error {
+	return c.packs.Ready(ctx)
+}
+
 // Size returns the bytes of the cache's packs, zero before they load.
 func (c *Cache) Size() int64 {
 	return c.packs.Size()
