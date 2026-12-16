@@ -87,9 +87,14 @@ type sharedFile struct {
 	// fd is the descriptor checkpointers write back through, opened on first
 	// use and closed with the last hold, guarded by the table's mtx.
 	fd *os.File
-	// retired is the descriptors fd held before create replaced it with one
-	// of a new file at the path, kept open until the last hold, since their
-	// close would drop the locks the process holds on the files they name.
+	// fdInfo identifies the file fd names for os.SameFile, read through fd
+	// when it was opened, nil when that read failed. Guarded by the table's
+	// mtx.
+	fdInfo os.FileInfo
+	// retired is the descriptors fd held before create or writeBack replaced
+	// it with one of a new file at the path, kept open until the last hold,
+	// since their close would drop the locks the process holds on the files
+	// they name, and a writeBack of another goroutine may still use them.
 	// Guarded by the table's mtx.
 	retired []*os.File
 }
@@ -169,32 +174,78 @@ func (h *fileHold) create() error {
 	if err != nil {
 		return err
 	}
-	if h.file.fd != nil {
-		h.file.retired = append(h.file.retired, h.file.fd)
-	}
-	h.file.fd = fd
+	h.file.setFD(fd)
 	return nil
 }
 
+// setFD makes fd the descriptor writeBack uses, retiring the one it replaces.
+// The caller holds the table's mtx.
+func (f *sharedFile) setFD(fd *os.File) {
+	// Retire the descriptor of an earlier file at the path.
+	if f.fd != nil {
+		f.retired = append(f.retired, f.fd)
+	}
+
+	// Identify the new file through its descriptor.
+	f.fd, f.fdInfo = fd, nil
+	if info, err := fd.Stat(); err == nil {
+		f.fdInfo = info
+	}
+}
+
+// writeFD returns the descriptor to write the file at path back through: the
+// one held while it still names the file at path, and otherwise a descriptor
+// of the file at path now, which replaces it. A file replaced since, as by
+// another process that created the file at the path after this one removed or
+// renamed it, leaves the held descriptor naming an unlinked inode, whose
+// hint reaches nothing the file at the path holds. The replaced descriptor is
+// retired, never closed, since it holds the process's locks on its file and
+// another goroutine may be writing through it. It returns nil when there is
+// no file at path to hint. The caller holds the table's mtx.
+func (f *sharedFile) writeFD(path string) *os.File {
+	// Keep the held descriptor while it names the file at path, or when the
+	// path cannot be read for a reason other than a missing file.
+	info, err := os.Stat(path)
+	if f.fd != nil {
+		if err == nil && f.fdInfo != nil && os.SameFile(f.fdInfo, info) {
+			return f.fd
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return f.fd
+		}
+	}
+
+	// Hint nothing when no file is at the path.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	// Open the file at path now in place of the stale descriptor.
+	fd, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return nil
+	}
+	f.setFD(fd)
+	return fd
+}
+
 // writeBack writes the file's dirty pages back through its descriptor,
-// opening file, the name SQLite reports for it, on first use. The caller holds
-// h unreleased, so the descriptor stays open while it writes.
+// opening file, the name SQLite reports for it, on first use and again when
+// the file at that name is no longer the one the descriptor names, as
+// sharedFile.writeFD describes. The caller holds h unreleased, and a
+// descriptor is closed only by the file's last release, so the descriptor
+// stays open while it writes.
 func (h *fileHold) writeBack(file string) {
-	// Take the descriptor, opening it once.
+	// Take the descriptor of the file at the path now.
 	if h == nil {
 		return
 	}
 	h.table.mtx.Lock()
-	if h.file.fd == nil {
-		fd, err := os.OpenFile(file, os.O_RDWR, 0)
-		if err != nil {
-			h.table.mtx.Unlock()
-			return
-		}
-		h.file.fd = fd
-	}
-	fd := h.file.fd
+	fd := h.file.writeFD(file)
 	h.table.mtx.Unlock()
+	if fd == nil {
+		return
+	}
 	_ = writeBackFile(fd)
 }
 
@@ -279,6 +330,6 @@ func (h *fileHold) release() error {
 			err = errors.Join(err, fd.Close())
 		}
 	}
-	f.fd, f.retired = nil, nil
+	f.fd, f.fdInfo, f.retired = nil, nil, nil
 	return err
 }
