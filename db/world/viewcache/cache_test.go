@@ -1726,6 +1726,10 @@ func TestViewCacheWatchesReleaseOldSnapshots(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer tx.Discard()
+				wantSeqno, err := tx.GetSeqno(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
 				for w := range watchCount {
 					name := fmt.Sprintf("watch:%d", w)
 					val, err := cache.Get(ctx, tx, name, func(ctx context.Context, tx world.WorldState) (any, error) {
@@ -1749,8 +1753,12 @@ func TestViewCacheWatchesReleaseOldSnapshots(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					snap := val.(*boardSnapshot)
+					if snap.seqno != wantSeqno {
+						t.Fatalf("watch %d rev %d got seqno %d, want %d", w, rev, snap.seqno, wantSeqno)
+					}
 					if rev == 0 && w == 0 {
-						held = val.(*boardSnapshot)
+						held = snap
 					}
 				}
 			}
@@ -1791,4 +1799,64 @@ func TestViewCacheWatchesReleaseOldSnapshots(t *testing.T) {
 			runtime.KeepAlive(cache)
 		})
 	}
+}
+
+// TestBehindValueReleasesCallerContext verifies that a value computed behind
+// the cache's current revision and kept at head releases the caller's context.
+func TestBehindValueReleasesCallerContext(t *testing.T) {
+	// Open a snapshot at the initial revision before advancing the head.
+	store, engine := readsStore(t)
+	ctx := t.Context()
+	cache := &Cache{engine: engine}
+	seed(t, engine, "a")
+	behindTx, err := store.engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer behindTx.Discard()
+
+	// Advance the cache on an unrelated object so the behind entry stays valid.
+	seed(t, engine, "unrelated")
+	headSeqno, err := engine.GetSeqno(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Advance(ctx, headSeqno); err != nil {
+		t.Fatal(err)
+	}
+
+	// Compute a value through computeBehind under a context carrying a caller
+	// allocation.
+	released := make(chan struct{})
+	func() {
+		// Attach a tracked allocation to the behind caller context.
+		type callerKey struct{}
+		held := new([1 << 16]byte)
+		runtime.AddCleanup(held, func(ch chan struct{}) { close(ch) }, released)
+		callCtx := context.WithValue(ctx, callerKey{}, held)
+		got, err := cache.Get(callCtx, behindTx, "behind-part", func(ctx context.Context, tx world.WorldState) (any, error) {
+			return tx.HasObject(ctx, "a")
+		})
+		if err != nil || got != true {
+			t.Fatalf("behind Get returned %v, %v", got, err)
+		}
+	}()
+
+	// Verify GC collects the caller allocation while the cache keeps the entry.
+
+	for range 20 {
+		runtime.GC()
+		select {
+		case <-released:
+			cache.mtx.Lock()
+			kept := cache.entries["behind-part"] != nil
+			cache.mtx.Unlock()
+			if !kept {
+				t.Fatal("the behind-computed value was not kept")
+			}
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatal("a kept value computed behind the cache holds its caller's context")
 }

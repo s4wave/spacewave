@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -33,7 +34,9 @@ func TestOkraColdWarmCacheTradeoff(t *testing.T) {
 				batchVals[i] = fixture.values[idx]
 			}
 
-			// Sweep decoded-block cache budgets from cold (0) to warm (4 MiB).
+			// Sweep decoded-block cache budgets from cold (0) to warm (4 MiB),
+			// tracking latency, block reads, cache hits, and allocations.
+			var coldReads uint64
 			for _, budget := range []int64{0, 64 << 10, 512 << 10, 4 << 20} {
 				var cache *block.DecodedBlockCache
 				if budget > 0 {
@@ -52,50 +55,79 @@ func TestOkraColdWarmCacheTradeoff(t *testing.T) {
 					btx.SetReadOnly()
 					return NewTx(rctx, cursor, nil, false, nil)
 				}
-				runPoint := func() (time.Duration, block.ReadCounterSnapshot) {
-					rctx, counter := block.WithReadCounter(ctx)
-					start := time.Now()
-					rtx, err := openTx(rctx)
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer rtx.Discard()
-					for i, k := range batchKeys {
-						got, ok, err := rtx.Get(rctx, k)
-						if err != nil || !ok || !bytes.Equal(got, batchVals[i]) {
-							t.Fatalf("point key %d mismatch: ok=%v err=%v", i, ok, err)
-						}
-					}
-					return time.Since(start), counter.Snapshot()
+				type runMetrics struct {
+					dur       time.Duration
+					snap      block.ReadCounterSnapshot
+					allocByte uint64
+					allocObj  uint64
 				}
-				runBatch := func() (time.Duration, block.ReadCounterSnapshot) {
+				measure := func(fn func(context.Context)) runMetrics {
+					// Record read counts and heap allocation deltas around fn.
 					rctx, counter := block.WithReadCounter(ctx)
+					var before, after runtime.MemStats
+					runtime.ReadMemStats(&before)
 					start := time.Now()
-					rtx, err := openTx(rctx)
-					if err != nil {
-						t.Fatal(err)
+					fn(rctx)
+					dur := time.Since(start)
+					runtime.ReadMemStats(&after)
+					return runMetrics{
+						dur:       dur,
+						snap:      counter.Snapshot(),
+						allocByte: after.TotalAlloc - before.TotalAlloc,
+						allocObj:  after.Mallocs - before.Mallocs,
 					}
-					defer rtx.Discard()
-					gotVals, found, err := rtx.GetBatch(rctx, batchKeys)
-					if err != nil {
-						t.Fatal(err)
-					}
-					for i := range batchKeys {
-						if !found[i] || !bytes.Equal(gotVals[i], batchVals[i]) {
-							t.Fatalf("batch key %d mismatch: found=%v", i, found[i])
+				}
+				runPoint := func() runMetrics {
+					return measure(func(rctx context.Context) {
+						// Read every sampled key individually and compare values.
+						rtx, err := openTx(rctx)
+						if err != nil {
+							t.Fatal(err)
 						}
-					}
-					return time.Since(start), counter.Snapshot()
+						defer rtx.Discard()
+						for i, k := range batchKeys {
+							got, ok, err := rtx.Get(rctx, k)
+							if err != nil || !ok || !bytes.Equal(got, batchVals[i]) {
+								t.Fatalf("point key %d mismatch: ok=%v err=%v", i, ok, err)
+							}
+						}
+					})
+				}
+				runBatch := func() runMetrics {
+					return measure(func(rctx context.Context) {
+						// Read every sampled key in one batch and compare values.
+						rtx, err := openTx(rctx)
+						if err != nil {
+							t.Fatal(err)
+						}
+						defer rtx.Discard()
+						gotVals, found, err := rtx.GetBatch(rctx, batchKeys)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for i := range batchKeys {
+							if !found[i] || !bytes.Equal(gotVals[i], batchVals[i]) {
+								t.Fatalf("batch key %d mismatch: found=%v", i, found[i])
+							}
+						}
+					})
 				}
 
-				coldBatchDur, coldBatchSnap := runBatch()
-				warmBatchDur, warmBatchSnap := runBatch()
-				warmPointDur, warmPointSnap := runPoint()
-				t.Logf("keys=%d budget=%dKiB cold_batch=%v(reads=%d,hits=%d) warm_batch=%v(reads=%d,hits=%d) warm_point=%v(reads=%d,hits=%d)",
+				coldBatch := runBatch()
+				warmBatch := runBatch()
+				warmPoint := runPoint()
+				if budget == 0 {
+					coldReads = coldBatch.snap.BlockReadCount
+				}
+				if budget == 4<<20 && warmBatch.snap.BlockReadCount >= coldReads {
+					t.Fatalf("keys=%d 4MiB warm batch reads %d did not improve over cold reads %d",
+						keyCount, warmBatch.snap.BlockReadCount, coldReads)
+				}
+				t.Logf("keys=%d budget=%dKiB cold_batch=%v(reads=%d,hits=%d,alloc=%dKiB/%d) warm_batch=%v(reads=%d,hits=%d,alloc=%dKiB/%d) warm_point=%v(reads=%d,hits=%d,alloc=%dKiB/%d)",
 					keyCount, budget>>10,
-					coldBatchDur.Round(time.Microsecond), coldBatchSnap.BlockReadCount, coldBatchSnap.DecodedBlockCacheHitCount,
-					warmBatchDur.Round(time.Microsecond), warmBatchSnap.BlockReadCount, warmBatchSnap.DecodedBlockCacheHitCount,
-					warmPointDur.Round(time.Microsecond), warmPointSnap.BlockReadCount, warmPointSnap.DecodedBlockCacheHitCount)
+					coldBatch.dur.Round(time.Microsecond), coldBatch.snap.BlockReadCount, coldBatch.snap.DecodedBlockCacheHitCount, coldBatch.allocByte>>10, coldBatch.allocObj,
+					warmBatch.dur.Round(time.Microsecond), warmBatch.snap.BlockReadCount, warmBatch.snap.DecodedBlockCacheHitCount, warmBatch.allocByte>>10, warmBatch.allocObj,
+					warmPoint.dur.Round(time.Microsecond), warmPoint.snap.BlockReadCount, warmPoint.snap.DecodedBlockCacheHitCount, warmPoint.allocByte>>10, warmPoint.allocObj)
 			}
 		})
 	}
