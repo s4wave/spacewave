@@ -16,8 +16,20 @@ const DefaultGraphCopyReads = 512
 // GraphCopyOptions configures CopyGraph.
 type GraphCopyOptions struct {
 	// Reads is the number of blocks kept in flight, read in a few batches as
-	// graphReader describes. Zero selects DefaultGraphCopyReads.
+	// graphReader describes. Zero selects DefaultGraphCopyReads. A copy that
+	// asks for DefaultGraphCopyReads or more reads batches of thousands of
+	// blocks from a source that reads a batch in range reads, within
+	// MaxHeldBytes, and still reads at most Reads blocks at once from a
+	// source that reads one block at a time.
 	Reads int
+	// MaxHeldBytes is the bytes of blocks read from the source and not yet
+	// written at which the copy starts no more batch reads. The copy holds a
+	// block until the blocks under it are written, and it reads one batch
+	// whatever the held bytes when none is in flight, so a block larger than
+	// the budget still copies. The budget is soft by the batches in flight,
+	// since a block's size is known only after it is read. Zero selects
+	// DefaultGraphCopyHeldBytes.
+	MaxHeldBytes int64
 	// Known reports which refs already have a complete copy. The copy skips
 	// their subtrees. It receives each block's unvisited children as a batch.
 	Known func(ctx context.Context, refs []*BlockRef) ([]bool, error)
@@ -110,6 +122,8 @@ type graphCopy struct {
 	// queue holds blocks waiting for a read, popped last in first out so the
 	// copy runs depth first and completes subtrees early.
 	queue []*graphCopyNode
+	// reader reads the queued blocks and counts the bytes the copy holds.
+	reader *graphReader[*graphCopyNode]
 }
 
 // graphCopyNode is one block of the copy.
@@ -144,7 +158,8 @@ func (c *graphCopy) run(ctx context.Context, root *BlockRef) error {
 	c.nodes[root.MapKey()] = rootNode
 	c.queue = append(c.queue, rootNode)
 	ctx, cancel := context.WithCancel(ctx)
-	reader := newGraphReader(c.src, c.opts.Reads, func(node *graphCopyNode) *BlockRef { return node.ref })
+	reader := newGraphReader(c.src, c.opts.Reads, c.opts.MaxHeldBytes, func(node *graphCopyNode) *BlockRef { return node.ref })
+	c.reader = reader
 	defer func() {
 		cancel()
 		reader.close()
@@ -190,6 +205,7 @@ func (c *graphCopy) run(ctx context.Context, root *BlockRef) error {
 		// linked file serves, so a Linked block is one no tier of the
 		// chain holds, and the copy writes and deletes nothing for it.
 		if res.stored.Linked && c.opts.CountLinked {
+			reader.release(res.held)
 			if err := c.settle(ctx, res.node); err != nil {
 				return err
 			}
@@ -297,6 +313,7 @@ func (c *graphCopy) complete(ctx context.Context, node *graphCopyNode) error {
 		if err != nil {
 			return errors.Wrap(err, node.ref.MarshalString())
 		}
+		c.reader.release(int64(len(node.data)))
 		node.data, node.refs = nil, nil
 		if !node.holed && c.opts.Complete != nil {
 			if err := c.opts.Complete(ctx, node.ref); err != nil {

@@ -384,8 +384,11 @@ func TestCopyGraphReadsInBatches(t *testing.T) {
 				t.Fatalf("%d blocks: %s read in %d batches", blocks, name, batches)
 			}
 		}
-		if src.widest > block.DefaultGraphCopyReads/4 {
-			t.Fatalf("a batch asked for %d refs, more than its share of %d", src.widest, block.DefaultGraphCopyReads)
+		if src.widest > 2048 {
+			t.Fatalf("a batch asked for %d refs, more than the window's share of 2048", src.widest)
+		}
+		if src.peak > block.DefaultGraphCopyReads {
+			t.Fatalf("%d single reads in flight, more than the %d reads", src.peak, block.DefaultGraphCopyReads)
 		}
 	}
 
