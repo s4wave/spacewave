@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -140,6 +141,8 @@ type Args struct {
 
 	// Volume configures the Volume file sources.
 	Volume volumeArgs
+	// LocalPacks configures the local replica of the source's packs.
+	LocalPacks localPacksArgs
 	// Archive configures the archive peer source.
 	Archive archiveArgs
 	// World, when set, types the copied blocks by the World roots it names,
@@ -189,7 +192,7 @@ func (a *Args) copyFlags() []cli.Flag {
 		&cli.StringFlag{Name: "store", Usage: "block store name in the holes list", Value: "hyperline-world", Destination: &a.Store},
 		&cli.IntFlag{Name: "reads", Usage: "block reads kept in flight", Value: packcopy.DefaultReads, Destination: &a.Reads},
 		&cli.IntFlag{Name: "uploads", Usage: "packs uploaded at once; each holds about 100 MiB of memory", Value: 8, Destination: &a.Uploads},
-	}, append(a.Volume.flags(), a.Archive.flags()...)...)
+	}, slices.Concat(a.Volume.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
 }
 
 // run holds what a command opened.
@@ -538,6 +541,11 @@ type openedSources struct {
 	sources []packcopy.Source
 	// measureCache is the local SQLite cache, nil when --measure-cache is unset.
 	measureCache *measurecache.Source
+	// local is the local replica of the source's packs, nil when
+	// --local-packs is unset.
+	local *localPacks
+	// source is the source bucket's pack store, whose span reuse is reported.
+	source *block_store_s3.PackStore
 	// remotes are the wrapped remote sources whose read counts are reported.
 	remotes []*packcopy.WriteThroughSource
 	// limiter is the S3/B2 request rate limiter, nil for SFTP.
@@ -589,6 +597,15 @@ func (o *openedSources) stats() logrus.Fields {
 	if o.limiter != nil {
 		fields["remote-reqs"] = o.limiter.Requests()
 	}
+
+	// Report the bucket blocks cut from held spans without a request, and
+	// the local replica's hits, which are not cache hits.
+	if o.source != nil {
+		fields["remote-spanned"] = o.source.ReadCounts().Spanned
+	}
+	if o.local != nil {
+		maps.Copy(fields, o.local.fields())
+	}
 	return fields
 }
 
@@ -637,6 +654,42 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	}
 	sources = append(sources, volSources...)
 
+	// Read the list of blocks whose pack entry lacks their true refs.
+	var unknown *packcopy.UnknownRefs
+	if a.UnknownRefs != "" {
+		list, err := os.Open(a.UnknownRefs)
+		if err != nil {
+			closeVolumes()
+			closeCache()
+			return nil, err
+		}
+		unknown, err = packcopy.NewUnknownRefs(r.source, list)
+		_ = list.Close()
+		if err != nil {
+			closeVolumes()
+			closeCache()
+			return nil, err
+		}
+	}
+
+	// Read the local replica of the source's packs before the bucket. Its
+	// blocks are not teed into the measure cache, since the replica stays.
+	sourceIndex := kvtx_prefixer.NewPrefixer(r.sourceIndex, block_store_s3.PackIndexPrefix(a.StoreID))
+	local, err := a.LocalPacks.open(r.le, sourceIndex, a.SourcePrefix, unknown)
+	if err != nil {
+		closeVolumes()
+		closeCache()
+		return nil, err
+	}
+	closeLocal := func() {
+		if local != nil {
+			local.close()
+		}
+	}
+	if local != nil {
+		sources = append(sources, local)
+	}
+
 	// Wrap remote sources to tee verified blocks into the measure cache.
 	var remotes []*packcopy.WriteThroughSource
 	wrapRemote := func(src packcopy.Source) packcopy.Source {
@@ -647,25 +700,15 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 
 	// Mark the listed blocks in the remote packs (B2/S3 or SFTP).
 	var packs packcopy.Source = r.source
-	if a.UnknownRefs != "" {
-		list, err := os.Open(a.UnknownRefs)
-		if err != nil {
-			closeVolumes()
-			closeCache()
-			return nil, err
-		}
-		defer list.Close()
-		if packs, err = packcopy.NewUnknownRefs(r.source, list); err != nil {
-			closeVolumes()
-			closeCache()
-			return nil, err
-		}
+	if unknown != nil {
+		packs = unknown
 	}
 	sources = append(sources, wrapRemote(packs))
 
 	// Add the pulled blocks.
 	frames, err := packcopy.OpenFrameStore(a.Frames.Value())
 	if err != nil {
+		closeLocal()
 		closeVolumes()
 		closeCache()
 		return nil, err
@@ -676,6 +719,7 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	archives, closeArchives, err := a.Archive.open(ctx, r.le)
 	if err != nil {
 		frames.Close()
+		closeLocal()
 		closeVolumes()
 		closeCache()
 		return nil, err
@@ -683,14 +727,20 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	for _, arch := range archives {
 		sources = append(sources, wrapRemote(arch))
 	}
+
+	// Return the sources and the counts the progress log reports.
 	return &openedSources{
 		sources:      sources,
 		measureCache: measureCache,
+		local:        local,
+		source:       r.source,
 		remotes:      remotes,
 		limiter:      r.sourceLimiter,
 		closeFn: func() {
+			// Close the sources from last to first.
 			closeArchives()
 			frames.Close()
+			closeLocal()
 			closeVolumes()
 			closeCache()
 		},

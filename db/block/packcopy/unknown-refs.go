@@ -88,3 +88,9 @@ func (u *UnknownRefs) GetStoredBlockBatch(ctx context.Context, refs []*block.Blo
 
 // _ is a type assertion.
 var _ BatchSource = (*UnknownRefs)(nil)
+
+// Wrap returns a source over src that withholds the refs of the same listed
+// blocks, for another source of the same packs.
+func (u *UnknownRefs) Wrap(src Source) *UnknownRefs {
+	return &UnknownRefs{Source: src, listed: u.listed}
+}

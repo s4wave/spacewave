@@ -106,3 +106,10 @@ func ClassifyName(name string) (open, finalized bool) {
 	_, ext, _, valid := parseName(name)
 	return valid && ext == openExt, valid && ext == packExt
 }
+
+// FinalizedPackID returns the pack id in the name of a finalized pack file,
+// <seq>-<id>.pack, and false for any other name.
+func FinalizedPackID(name string) (string, bool) {
+	_, ext, id, valid := parseName(name)
+	return id, valid && ext == packExt
+}

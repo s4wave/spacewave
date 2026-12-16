@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -472,4 +474,47 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 	if run2Gets := sourceGets.Load(); run2Gets != 0 {
 		t.Fatalf("run2 made %d remote source GETs after cache warm-up, want 0", run2Gets)
 	}
+
+	// Run 3: copy with a fresh measure cache and a local replica holding the
+	// first half of each source pack, as a copy cut short would. The replica
+	// serves the blocks its files hold, the bucket serves the blocks past
+	// each cut, and the copy leaves no hole.
+	localDir := filepath.Join(dir, "local-packs")
+	if err := os.Mkdir(localDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	packKeys := s3Bucket.Keys("source/packs/")
+	for i, key := range packKeys {
+		rc, err := objects.GetObject(ctx, s3test.BucketName, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("%016x-%s.pack", i+1, strings.TrimPrefix(key, "source/packs/"))
+		if err := os.WriteFile(filepath.Join(localDir, name), data[:len(data)/2], 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sourceGets.Store(0)
+	run3 := newRunArgs("run3")
+	run3.MeasureCache = filepath.Join(dir, "measure3.db")
+	run3.LocalPacks.dir = localDir
+	if err := run3.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("run3 holes: %q, %v", list, err)
+	}
+	run3Gets := sourceGets.Load()
+	if run3Gets == 0 {
+		t.Fatal("run3 made 0 source GETs, want the blocks past each cut read from the bucket")
+	}
+	if run3Gets >= run1Gets {
+		t.Fatalf("run3 made %d source GETs with half of each pack local, want fewer than run1's %d", run3Gets, run1Gets)
+	}
+	t.Logf("run3: half of %d packs local, %d source GETs against run1's %d", len(packKeys), run3Gets, run1Gets)
 }
