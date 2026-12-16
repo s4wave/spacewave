@@ -43,22 +43,6 @@ func (r *Store) NewEncodedObject() plumbing.EncodedObject {
 	return NewStoreEncodedObject(r, nil)
 }
 
-// rawObjectCloser wraps a writer to store the object on close.
-type rawObjectCloser struct {
-	store  *Store
-	obj    plumbing.EncodedObject
-	closer io.Closer
-}
-
-// Close closes the writer and stores the object.
-func (c *rawObjectCloser) Close() error {
-	if err := c.closer.Close(); err != nil {
-		return err
-	}
-	_, err := c.store.SetEncodedObject(c.obj)
-	return err
-}
-
 // RawObjectWriter returns a writer for writing a raw object.
 func (r *Store) RawObjectWriter(typ plumbing.ObjectType, sz int64) (io.WriteCloser, error) {
 	// Initialize the object and open its data writer.
@@ -71,13 +55,7 @@ func (r *Store) RawObjectWriter(typ plumbing.ObjectType, sz int64) (io.WriteClos
 	}
 
 	// Store the completed object when the caller closes the writer.
-	return &struct {
-		io.Writer
-		io.Closer
-	}{
-		Writer: w,
-		Closer: &rawObjectCloser{store: r, obj: obj, closer: w},
-	}, nil
+	return newRawObjectWriter(r, obj, w), nil
 }
 
 // SetEncodedObject saves an object into the storage.
