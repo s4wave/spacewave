@@ -16,6 +16,11 @@ import (
 // written head. The genesis names the account's current session as the only
 // owner, the one owner the cloud accepts. The cloud answers 409 when it lists
 // id with other state, and a repeat of a completed create changes nothing.
+//
+// The genesis seals recovery envelopes to the account's keypairs. When the
+// cloud answers 409 stale_recovery_envelopes, the keypairs changed after they
+// were read: this reads them from the cloud again, seals again and retries,
+// at most maxStaleRecoveryRetries times.
 func (a *ProviderAccount) CreateSharedObjectWithState(
 	ctx context.Context,
 	le *logrus.Entry,
@@ -24,60 +29,20 @@ func (a *ProviderAccount) CreateSharedObjectWithState(
 	stateData []byte,
 	transferOrigin []byte,
 ) error {
-	// Sign as the account's session, naming the account and its username.
-	cli, sessionPriv, _, err := a.getReadySessionClient(ctx)
-	if err != nil {
-		return err
-	}
-	info, err := a.GetAccountState(ctx)
-	if err != nil {
-		return errors.Wrap(err, "get account state")
-	}
-
-	// Build the genesis, sealing its recovery envelopes to the account's own
-	// keys: the cloud lists a Space's reader keys only once the Space exists.
-	state, err := buildStandaloneSpaceInitState(
+	// Create the object, sealing to fresh keypairs after a stale rejection.
+	var req *api.CreateWithStateRequest
+	err := retryStaleRecovery(
+		ctx,
 		le,
-		a.accountID,
-		info.GetEntityId(),
-		id,
-		sessionPriv,
-		a.sfs,
-		stateData,
-		nil,
-		sealAccountRecovery(a.accountID, info.GetKeypairs()),
+		a.refreshAccountKeypairs,
+		func(ctx context.Context) error {
+			var err error
+			req, err = a.createSharedObjectWithState(ctx, le, id, meta, stateData, transferOrigin)
+			return err
+		},
 	)
 	if err != nil {
 		return err
-	}
-	configState, checkpointState, err := marshalInitialState(state)
-	if err != nil {
-		return err
-	}
-
-	// Build the create request with the state and origin.
-	req, err := buildCreateWithStateRequest(
-		CreateDisplayName(meta),
-		meta.GetBodyType(),
-		"account",
-		a.accountID,
-		meta.GetAccountPrivate(),
-		configState,
-		checkpointState,
-	)
-	if err != nil {
-		return err
-	}
-	req.TransferOrigin = transferOrigin
-	body, err := req.MarshalVT()
-	if err != nil {
-		return err
-	}
-
-	// Create the object.
-	_, err = cli.doPostBinary(ctx, path.Join("/api/sobject", id, "create-with-state"), body, nil, SeedReasonMutation)
-	if err != nil {
-		return errors.Wrap(err, "create shared object with state")
 	}
 
 	// Cache the new object's metadata and list entry, as CreateSharedObject
@@ -94,6 +59,75 @@ func (a *ProviderAccount) CreateSharedObjectWithState(
 		Source: "created",
 	})
 	return nil
+}
+
+// createSharedObjectWithState seals the genesis to the account's keypairs in
+// the account state and posts the create once. It returns the request it
+// posted.
+func (a *ProviderAccount) createSharedObjectWithState(
+	ctx context.Context,
+	le *logrus.Entry,
+	id string,
+	meta *sobject.SharedObjectMeta,
+	stateData []byte,
+	transferOrigin []byte,
+) (*api.CreateWithStateRequest, error) {
+	// Sign as the account's session, naming the account and its username.
+	cli, sessionPriv, _, err := a.getReadySessionClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info, err := a.GetAccountState(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "get account state")
+	}
+
+	// Build the genesis, sealing its recovery envelopes to the account's own
+	// keys: the cloud lists a Space's reader keys only once the Space exists.
+	state, err := buildStandaloneSpaceInitState(
+		le,
+		a.accountID,
+		info.GetEntityId(),
+		id,
+		sessionPriv,
+		a.sfs,
+		stateData,
+		nil,
+		sealAccountRecovery(a.accountID, info.GetKeypairs()),
+	)
+	if err != nil {
+		return nil, err
+	}
+	configState, checkpointState, err := marshalInitialState(state)
+	if err != nil {
+		return nil, err
+	}
+
+	// Build the create request with the state and origin.
+	req, err := buildCreateWithStateRequest(
+		CreateDisplayName(meta),
+		meta.GetBodyType(),
+		"account",
+		a.accountID,
+		meta.GetAccountPrivate(),
+		configState,
+		checkpointState,
+	)
+	if err != nil {
+		return nil, err
+	}
+	req.TransferOrigin = transferOrigin
+	body, err := req.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+
+	// Create the object.
+	_, err = cli.doPostBinary(ctx, path.Join("/api/sobject", id, "create-with-state"), body, nil, SeedReasonMutation)
+	if err != nil {
+		return nil, errors.Wrap(err, "create shared object with state")
+	}
+	return req, nil
 }
 
 // ResyncSharedObjectState posts, as the account's session, the checkpoint

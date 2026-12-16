@@ -70,6 +70,12 @@ var blockedCodes = map[string]bool{
 // same replacement cannot succeed. The client must pull and plan again.
 const PackReplacementConflictCode = "pack_replacement_conflict"
 
+// StaleRecoveryEnvelopesCode is the 409 error code of a seeded create whose
+// recovery envelopes do not cover the account's current keypairs. The keypairs
+// changed after the client sealed them, so the client reads the keypairs again,
+// seals again and retries.
+const StaleRecoveryEnvelopesCode = "stale_recovery_envelopes"
+
 // permanentCodes is the union of unauthCodes, deletedCodes, blockedCodes, and
 // the pack replacement conflict.
 var permanentCodes = func() map[string]bool {
@@ -201,6 +207,15 @@ func IsBlocked(err error) bool {
 func IsPackReplacementConflict(err error) bool {
 	var ce *Error
 	return errors.As(err, &ce) && ce.Code == PackReplacementConflictCode
+}
+
+// IsStaleRecoveryEnvelopes checks if an error is the 409 that rejects a seeded
+// create sealed to keypairs the account no longer holds. It is not a
+// conflict over the created resource, and it is not the 400
+// invalid_recovery_envelopes, which no retry can fix.
+func IsStaleRecoveryEnvelopes(err error) bool {
+	var ce *Error
+	return errors.As(err, &ce) && ce.StatusCode == http.StatusConflict && ce.Code == StaleRecoveryEnvelopesCode
 }
 
 // IsAccessGated checks if a cloud error should wait for access-state

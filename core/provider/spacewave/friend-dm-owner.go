@@ -10,6 +10,7 @@ import (
 	"github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
@@ -66,65 +67,9 @@ func (a *ProviderAccount) OpenFriendDM(
 
 	// Create the canonical Space when bootstrap is not ready.
 	if !bootstrap.Ready {
-		if bootstrap.OwnerAccountId != localAccountID {
-			return nil, errors.New("friend dm is not ready and caller is not owner")
-		}
-		stateData, err := buildInitialWorldStateData(true)
+		created, err := a.createFriendDM(ctx, cli, bootstrap, targetAccountID, priv)
 		if err != nil {
 			return nil, err
-		}
-		state, err := buildStandaloneSpaceInitState(
-			a.GetLogger(),
-			localAccountID,
-			"",
-			bootstrap.SharedObjectId,
-			priv,
-			buildStandaloneSpaceInitStepFactorySet(),
-			stateData,
-			bootstrap.Accounts,
-			sealFriendDmRecovery(bootstrap.Accounts),
-		)
-		if err != nil {
-			return nil, errors.Wrap(err, "build friend dm initial state")
-		}
-		configState, checkpointState, err := marshalInitialState(state)
-		if err != nil {
-			return nil, errors.Wrap(err, "marshal friend dm initial state")
-		}
-		created, err := cli.CreateFriendDMWithState(
-			ctx,
-			targetAccountID,
-			localAccountID,
-			configState,
-			checkpointState,
-		)
-		conflicted := false
-		if err != nil {
-			var cloudErr *cloudError
-			if !errors.As(err, &cloudErr) ||
-				cloudErr.StatusCode != http.StatusConflict {
-				return nil, err
-			}
-			conflicted = true
-			created, err = cli.GetFriendDM(ctx, targetAccountID)
-			if err != nil {
-				return nil, errors.Wrap(err, "reload friend dm after conflict")
-			}
-		}
-		if err := validateFriendDmBootstrap(
-			created,
-			localAccountID,
-			targetAccountID,
-			localPeerID,
-		); err != nil {
-			return nil, err
-		}
-		if !created.Ready {
-			readyErr := "friend dm create did not produce ready state"
-			if conflicted {
-				readyErr = "friend dm conflict did not produce ready state"
-			}
-			return nil, errors.New(readyErr)
 		}
 		bootstrap = created
 	}
@@ -180,6 +125,110 @@ func (a *ProviderAccount) OpenFriendDM(
 		SharedObjectRef:  ref,
 		SharedObjectMeta: meta,
 	}, nil
+}
+
+// createFriendDM creates the canonical friend DM Space that bootstrap lists
+// as not ready, as its owner, and returns the ready bootstrap. A 409 that is
+// not stale recovery envelopes means another writer created it first, so this
+// returns what the Cloud then holds. The genesis seals recovery envelopes to the
+// accounts' recovery keypairs in bootstrap. When the Cloud answers 409
+// stale_recovery_envelopes, those keypairs changed since the bootstrap read:
+// this loads the bootstrap again, seals again and retries, at most
+// maxStaleRecoveryRetries times.
+func (a *ProviderAccount) createFriendDM(
+	ctx context.Context,
+	cli *SessionClient,
+	bootstrap *api.GetFriendDmResponse,
+	targetAccountID string,
+	priv crypto.PrivKey,
+) (*api.GetFriendDmResponse, error) {
+	// Create the Space, sealing to fresh keypairs after a stale rejection.
+	localAccountID := a.GetAccountID()
+	localPeerID := a.GetCurrentSessionPeerID().String()
+	var created *api.GetFriendDmResponse
+	err := retryStaleRecovery(
+		ctx,
+		a.GetLogger(),
+		func(ctx context.Context) error {
+			// Load the bootstrap again for the accounts' current keypairs.
+			fresh, err := cli.GetFriendDM(ctx, targetAccountID)
+			if err != nil {
+				return err
+			}
+			if err := validateFriendDmBootstrap(fresh, localAccountID, targetAccountID, localPeerID); err != nil {
+				return err
+			}
+			bootstrap = fresh
+			return nil
+		},
+		func(ctx context.Context) error {
+			// Another writer may have created the Space since the read.
+			if bootstrap.Ready {
+				created = bootstrap
+				return nil
+			}
+			if bootstrap.OwnerAccountId != localAccountID {
+				return errors.New("friend dm is not ready and caller is not owner")
+			}
+
+			// Build the signed initial state sealed to the bootstrap's keypairs.
+			stateData, err := buildInitialWorldStateData(true)
+			if err != nil {
+				return err
+			}
+			state, err := buildStandaloneSpaceInitState(
+				a.GetLogger(),
+				localAccountID,
+				"",
+				bootstrap.SharedObjectId,
+				priv,
+				buildStandaloneSpaceInitStepFactorySet(),
+				stateData,
+				bootstrap.Accounts,
+				sealFriendDmRecovery(bootstrap.Accounts),
+			)
+			if err != nil {
+				return errors.Wrap(err, "build friend dm initial state")
+			}
+			configState, checkpointState, err := marshalInitialState(state)
+			if err != nil {
+				return errors.Wrap(err, "marshal friend dm initial state")
+			}
+
+			// Publish it.
+			created, err = cli.CreateFriendDMWithState(ctx, targetAccountID, localAccountID, configState, checkpointState)
+			return err
+		},
+	)
+
+	// Reload the Space after another writer's create wins the conflict.
+	conflicted := false
+	if err != nil {
+		var cloudErr *cloudError
+		if !errors.As(err, &cloudErr) ||
+			cloudErr.StatusCode != http.StatusConflict ||
+			clouderror.IsStaleRecoveryEnvelopes(err) {
+			return nil, err
+		}
+		conflicted = true
+		created, err = cli.GetFriendDM(ctx, targetAccountID)
+		if err != nil {
+			return nil, errors.Wrap(err, "reload friend dm after conflict")
+		}
+	}
+
+	// Require the created Space to be ready for the same account pair.
+	if err := validateFriendDmBootstrap(created, localAccountID, targetAccountID, localPeerID); err != nil {
+		return nil, err
+	}
+	if !created.Ready {
+		readyErr := "friend dm create did not produce ready state"
+		if conflicted {
+			readyErr = "friend dm conflict did not produce ready state"
+		}
+		return nil, errors.New(readyErr)
+	}
+	return created, nil
 }
 
 // validateFriendDmBootstrap checks the authenticated account pair and their peer identities.

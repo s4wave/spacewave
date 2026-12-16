@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/errors"
 	provider_migration "github.com/s4wave/spacewave/core/provider/migration"
 	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
+	"github.com/s4wave/spacewave/core/provider/spacewave/clouderror"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -81,30 +82,11 @@ func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source prov
 		}
 	}
 
-	// Encode the latest config change with its key epoch, invites, and
-	// recovery envelopes.
-	envelopes, err := a.migrationRecoveryEnvelopes(ctx, client, object, state)
-	if err != nil {
-		return err
-	}
+	// Encode the checkpoint and the history.
 	last, err := changes[len(changes)-1].MarshalVT()
 	if err != nil {
 		return err
 	}
-	configReq := &api.PostConfigStateRequest{
-		ConfigChange:      last,
-		Invites:           state.GetInvites(),
-		RecoveryEnvelopes: envelopes,
-	}
-	if epoch := state.CurrentKeyEpoch(); epoch != nil {
-		configReq.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: epoch}
-	}
-	config, err := configReq.MarshalVT()
-	if err != nil {
-		return err
-	}
-
-	// Encode the checkpoint and the history.
 	checkpoint, err := (&api.PostCheckpointRequest{Checkpoint: state.GetCheckpoint()}).MarshalVT()
 	if err != nil {
 		return err
@@ -114,22 +96,13 @@ func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source prov
 		return err
 	}
 
-	// Name the resource and create it with its state.
-	meta := entry.GetMeta()
-	request, err := buildCreateWithStateRequest(CreateDisplayName(meta), meta.GetBodyType(), "account", a.accountID, meta.GetAccountPrivate(), config, checkpoint)
-	if err != nil {
-		return err
+	// Create the resource with its state. The recovery envelopes seal to the
+	// keypairs the cloud lists on each attempt, so a stale rejection retries
+	// with no refresh.
+	create := func(ctx context.Context) error {
+		return a.createMigrationObject(ctx, client, object, entry, state, last, checkpoint, chain)
 	}
-	request.ConfigHistory = chain
-	body, err := request.MarshalVT()
-	if err != nil {
-		return err
-	}
-	if _, err := client.doPostBinary(ctx, path.Join("/api/sobject", id, "create-with-state"), body, nil, SeedReasonMutation); err != nil {
-		var ce *cloudError
-		if errors.As(err, &ce) && ce.StatusCode == http.StatusConflict {
-			return errors.Wrap(ErrMigrationTargetExists, err.Error())
-		}
+	if err := retryStaleRecovery(ctx, a.le, func(context.Context) error { return nil }, create); err != nil {
 		return err
 	}
 
@@ -148,6 +121,61 @@ func (a *ProviderAccount) ImportMigrationObject(ctx context.Context, source prov
 	}
 	a.BumpLocalEpoch()
 	return nil
+}
+
+// createMigrationObject posts one create-with-state of a migrated object. The
+// config change carries the key epoch, invites, and recovery envelopes sealed
+// to the destination account's keypairs, which this reads from the cloud. A 409
+// that is not stale recovery envelopes means the cloud holds the object.
+func (a *ProviderAccount) createMigrationObject(
+	ctx context.Context,
+	client *SessionClient,
+	object sobject.SharedObject,
+	entry *sobject.SharedObjectListEntry,
+	state *sobject.SOState,
+	last, checkpoint, chain []byte,
+) error {
+	// Encode the latest config change with its key epoch, invites, and
+	// recovery envelopes.
+	envelopes, err := a.migrationRecoveryEnvelopes(ctx, client, object, state)
+	if err != nil {
+		return err
+	}
+	configReq := &api.PostConfigStateRequest{
+		ConfigChange:      last,
+		Invites:           state.GetInvites(),
+		RecoveryEnvelopes: envelopes,
+	}
+	if epoch := state.CurrentKeyEpoch(); epoch != nil {
+		configReq.KeyEpochPresence = &api.PostConfigStateRequest_KeyEpoch{KeyEpoch: epoch}
+	}
+	config, err := configReq.MarshalVT()
+	if err != nil {
+		return err
+	}
+
+	// Name the resource and build its create request with the history.
+	meta := entry.GetMeta()
+	request, err := buildCreateWithStateRequest(CreateDisplayName(meta), meta.GetBodyType(), "account", a.accountID, meta.GetAccountPrivate(), config, checkpoint)
+	if err != nil {
+		return err
+	}
+	request.ConfigHistory = chain
+	body, err := request.MarshalVT()
+	if err != nil {
+		return err
+	}
+
+	// Create the resource, reporting a 409 other than stale recovery envelopes
+	// as a target the cloud already holds.
+	_, err = client.doPostBinary(ctx, path.Join("/api/sobject", object.GetSharedObjectID(), "create-with-state"), body, nil, SeedReasonMutation)
+	if err != nil && !clouderror.IsStaleRecoveryEnvelopes(err) {
+		var ce *cloudError
+		if errors.As(err, &ce) && ce.StatusCode == http.StatusConflict {
+			return errors.Wrap(ErrMigrationTargetExists, err.Error())
+		}
+	}
+	return err
 }
 
 // copyMigrationSpace copies the blocks under roots from src into the cloud

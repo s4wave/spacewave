@@ -168,3 +168,26 @@ func TestGatewayErrorIsRetryable(t *testing.T) {
 		}
 	}
 }
+
+// TestIsStaleRecoveryEnvelopes checks that only the 409 with the stale code
+// selects the retry, not another 409 or the 400 for malformed envelopes.
+func TestIsStaleRecoveryEnvelopes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"stale", Parse(http.StatusConflict, []byte(`{"code":"stale_recovery_envelopes"}`)), true},
+		{"wrapped stale", errors.Wrap(Parse(http.StatusConflict, []byte(`{"code":"stale_recovery_envelopes"}`)), "create"), true},
+		{"other conflict", Parse(http.StatusConflict, []byte(`{"code":"space_exists"}`)), false},
+		{"conflict without a code", Parse(http.StatusConflict, nil), false},
+		{"invalid envelopes", Parse(http.StatusBadRequest, []byte(`{"code":"invalid_recovery_envelopes"}`)), false},
+		{"stale code on another status", Parse(http.StatusBadRequest, []byte(`{"code":"stale_recovery_envelopes"}`)), false},
+		{"not a cloud error", errors.New("stale_recovery_envelopes"), false},
+		{"nil", nil, false},
+	} {
+		if got := IsStaleRecoveryEnvelopes(tc.err); got != tc.want {
+			t.Errorf("%s: IsStaleRecoveryEnvelopes = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

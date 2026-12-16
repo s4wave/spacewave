@@ -16,8 +16,15 @@ import (
 // With SPACEWAVE_TRANSFER_CLOUD_ORIGIN=off the cloud target neither reads nor
 // writes a transfer origin, as before the cloud stored one: it judges a
 // listed Space by its config and World alone, and reads any configured Space
-// not at the source's head as TargetHoldsNoOrigin. Delete the switch and this
-// file after the cloud origin has run in production.
+// not at the source's head as TargetHoldsNoOrigin.
+//
+// The switch disables only the transfer-origin reads and writes. It does not
+// reach the shared recovery-envelope sealer that OpenFriendDM and cloud Space
+// init also use, which this branch moved those paths onto, so going back on
+// them means rolling back the build.
+//
+// Delete the switch and this file after the cloud origin has run in
+// production.
 const CloudOriginEnv = "SPACEWAVE_TRANSFER_CLOUD_ORIGIN"
 
 // cloudOriginOff reports whether CloudOriginEnv turns the cloud origin off.
