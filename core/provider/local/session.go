@@ -741,15 +741,11 @@ func (t *sessionTracker) executeSessionTracker(rctx context.Context) (rerr error
 				if err != nil {
 					return errors.Wrap(err, "parse session seed key")
 				}
-			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") == "1" {
-				// PQ identities stay opt-in: Spacewave Cloud
-				// caches a PQ key only for a peer registered
-				// as a Cloud Session and refuses the upload of
-				// any other with unknown_session, so a local
-				// PQ session cannot reach Cloud signaling,
-				// pairing or account migration. Making PQ the
-				// default needs a Cloud admission path for
-				// local peers first.
+			} else if os.Getenv("SPACEWAVE_PQ_DEFAULT_KEYS") != "0" {
+				// New local sessions default to ML-DSA-65 + X-Wing PQ
+				// identities (opt out via SPACEWAVE_PQ_DEFAULT_KEYS=0).
+				// Spacewave Cloud c0e3570+ verifies body-carried
+				// PeerKeyBundles on /api/signal/ticket and /api/pair.
 				sessionPriv, sessionKemPriv, sessionBundle, _, err = peer.GeneratePQIdentity(rand.Reader)
 				if err != nil {
 					return err

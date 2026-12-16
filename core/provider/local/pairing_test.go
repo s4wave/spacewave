@@ -52,8 +52,20 @@ func handleTestSignaling(w http.ResponseWriter, r *http.Request, signalTickets c
 }
 
 func signedSignalTicketMatches(r *http.Request, expectedEnvPrefix string, expectedPeerID peer.ID) bool {
-	// Verify the ticket signature against the expected peer and environment.
-	pid, err := reqsig.Verify(r, nil, expectedEnvPrefix, time.Now())
+	// Read any optional SignalTicketRequest body bundle and verify the signature.
+	body, err := io.ReadAll(io.LimitReader(r.Body, reqsig.PeerKeyBundleBodyLimit+1))
+	if err != nil || len(body) > reqsig.PeerKeyBundleBodyLimit {
+		return false
+	}
+	var bundle *peer.PeerKeyBundle
+	if len(body) > 0 {
+		var req api.SignalTicketRequest
+		if err := req.UnmarshalVT(body); err != nil {
+			return false
+		}
+		bundle = req.GetKeyBundle()
+	}
+	pid, err := (*reqsig.KeyCache)(nil).VerifyWithBodyBundle(r, body, expectedEnvPrefix, time.Now(), bundle)
 	return err == nil && pid == expectedPeerID
 }
 
@@ -138,8 +150,8 @@ func newSignedPairingRelayServer(t *testing.T, expectedEnvPrefix string, expecte
 			return
 		}
 
-		// Verify the pairing request signature (both legacy Ed25519 and PQ bundles).
-		pid, err := reqsig.Verify(r, body, expectedEnvPrefix, time.Now())
+		// Verify the pairing request signature (both legacy Ed25519 and PQ body bundles).
+		pid, err := (*reqsig.KeyCache)(nil).VerifyWithBodyBundle(r, body, expectedEnvPrefix, time.Now(), req.GetKeyBundle())
 		if err != nil {
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
 			return
