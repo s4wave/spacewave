@@ -2,13 +2,16 @@ package unixfs_rpc_server
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	unixfs_rpc "github.com/s4wave/spacewave/db/unixfs/rpc"
 	unixfs_rpc_client "github.com/s4wave/spacewave/db/unixfs/rpc/client"
@@ -345,6 +348,169 @@ func waitFSCursorProxiesResolved(t *testing.T, svc *FSCursorService) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("expected no proxy resolve in flight")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// silentReleaseFSCursor is a cursor released while its registration finishes,
+// as one is when its release lands after initialization and its release
+// callback waits behind the service lock: it reports released once the service
+// adds its change callback, without calling that callback.
+type silentReleaseFSCursor struct {
+	unixfs.FSCursor
+	released atomic.Bool
+	// cb is the callback the service added.
+	cb unixfs.FSCursorChangeCb
+}
+
+// CheckReleased reports whether the cursor was released.
+func (c *silentReleaseFSCursor) CheckReleased() bool {
+	return c.released.Load()
+}
+
+// AddChangeCb keeps the callback and releases the cursor before returning.
+func (c *silentReleaseFSCursor) AddChangeCb(cb unixfs.FSCursorChangeCb) {
+	c.cb = cb
+	c.released.Store(true)
+}
+
+// Release releases the cursor under it.
+func (c *silentReleaseFSCursor) Release() {
+	c.released.Store(true)
+	c.FSCursor.Release()
+}
+
+// silentReleaseLookupFSCursor serves a root whose Lookup returns a
+// silentReleaseFSCursor.
+type silentReleaseLookupFSCursor struct {
+	unixfs.FSCursor
+	// child is the cursor Lookup returned.
+	child atomic.Pointer[silentReleaseFSCursor]
+}
+
+// GetProxyCursor makes the cursor the root the client resolves.
+func (r *silentReleaseLookupFSCursor) GetProxyCursor(context.Context) (unixfs.FSCursor, error) {
+	return nil, nil
+}
+
+// GetCursorOps wraps the ops so Lookup returns the silently released cursor.
+func (r *silentReleaseLookupFSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, error) {
+	ops, err := r.FSCursor.GetCursorOps(ctx)
+	if err != nil || ops == nil {
+		return ops, err
+	}
+	return &silentReleaseLookupOps{FSCursorOps: ops, root: r}, nil
+}
+
+// silentReleaseLookupOps looks a child up as a silentReleaseFSCursor.
+type silentReleaseLookupOps struct {
+	unixfs.FSCursorOps
+	root *silentReleaseLookupFSCursor
+}
+
+// Lookup returns the child wrapped to release as the service registers it.
+func (o *silentReleaseLookupOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor, error) {
+	child, err := o.FSCursorOps.Lookup(ctx, name)
+	if err != nil || child == nil {
+		return child, err
+	}
+	released := &silentReleaseFSCursor{FSCursor: child}
+	o.root.child.Store(released)
+	return released, nil
+}
+
+// TestLookupOfCursorReleasedDuringResolve checks that a cursor released while
+// its lookup resolves fails the lookup and leaves no handle, instead of
+// reaching the client as a cursor that is already dead.
+func TestLookupOfCursorReleasedDuringResolve(t *testing.T) {
+	// Serve a root whose looked-up child releases as the service registers it.
+	ctx := t.Context()
+	inner, err := unixfs_iofs.NewFSCursor(testMapFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := &silentReleaseLookupFSCursor{FSCursor: inner}
+	svc, c := serveTestFSCursorClient(t, root)
+	defer c.Release()
+	rootOps := testRootOps(t, c)
+	base := len(liveFSCursorHandles(svc))
+
+	// The lookup fails with ErrReleased.
+	cursor, err := rootOps.Lookup(ctx, "d")
+	if err == nil {
+		cursor.Release()
+		t.Fatal("lookup of a cursor released during resolve returned it")
+	}
+	if !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("lookup of a cursor released during resolve = %v; want ErrReleased", err)
+	}
+
+	// The server holds no handle for it, and released the cursor.
+	waitFSCursorHandles(t, svc, base)
+	svc.mtx.Lock()
+	for id, local := range svc.handleIDToCursor {
+		if len(local.children) != 0 {
+			t.Errorf("handle %d keeps children %v", id, local.children)
+		}
+	}
+	svc.mtx.Unlock()
+	child := root.child.Load()
+	if child == nil {
+		t.Fatal("the lookup never reached the root")
+	}
+	waitFSCursorReleased(t, child.FSCursor)
+
+	// A release callback that arrives afterwards finds the cursor retired.
+	if child.cb(&unixfs.FSCursorChange{Released: true}) {
+		t.Fatal("the service kept its callback on a retired cursor")
+	}
+}
+
+// TestProxyOfCursorReleasedDuringResolve checks that a proxy cursor released
+// after its initialization, before the service registered it, is not
+// registered: the reply fails with ErrReleased and no handle or client
+// reference remains.
+func TestProxyOfCursorReleasedDuringResolve(t *testing.T) {
+	// Serve a root whose proxy releases as the service registers it.
+	ctx := t.Context()
+	proxy := &silentReleaseFSCursor{FSCursor: newTestFSCursor(nil)}
+	root := newTestFSCursor(proxy)
+	svc := NewFSCursorService(root)
+	svc.clients[1] = &fsCursorClient{}
+
+	// The reply fails with ErrReleased.
+	if _, _, err := svc.resolveFSCursorProxy(ctx, 1, 1); !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("resolve of a proxy released during resolve = %v; want ErrReleased", err)
+	}
+
+	// Nothing registered the dead proxy, and the root keeps no proxy state.
+	svc.mtx.Lock()
+	if len(svc.handleIDToCursor) != 1 || svc.handleIDToCursor[1] == nil {
+		t.Errorf("handles after the failed resolve: %v", svc.handleIDToCursor)
+	}
+	if cursors := svc.clients[1].cursors; len(cursors) != 0 {
+		t.Errorf("client holds references %v to a dead proxy", cursors)
+	}
+	if p := svc.handleIDToCursor[1].proxyHandleID; p != nil {
+		t.Errorf("root keeps proxy state %d after the failed resolve", *p)
+	}
+	svc.mtx.Unlock()
+
+	// The service released the dead proxy, and its late callback is dropped.
+	waitFSCursorReleased(t, proxy.FSCursor)
+	if proxy.cb(&unixfs.FSCursorChange{Released: true}) {
+		t.Fatal("the service kept its callback on a retired proxy")
+	}
+}
+
+// waitFSCursorReleased waits up to two seconds for the service to release c.
+func waitFSCursorReleased(t *testing.T, c unixfs.FSCursor) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !c.CheckReleased() {
+		if time.Now().After(deadline) {
+			t.Fatal("the service did not release the dead cursor")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

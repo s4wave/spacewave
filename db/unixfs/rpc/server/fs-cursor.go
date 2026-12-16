@@ -809,8 +809,10 @@ func (f *FSCursorService) resolveFSCursorLookup(
 // ingestFSCursorLocked added to a new cursor for its reply.
 // The service was unlocked while the cursor resolved. If the client
 // disconnected meanwhile, its cleanup has already run, so the reference is
-// dropped here. If the cursor retired meanwhile, the client was sent its
-// release before this reply. Either way the reply fails with ErrReleased.
+// dropped here and the reply fails with ErrReleased. A cursor released while
+// it resolved never reaches this call: ingestFSCursorLocked fails the reply
+// first, and nothing else can retire the cursor while the service stays
+// locked from that return to here.
 // expects mtx is locked
 func (f *FSCursorService) recordReplyRefLocked(cursorHandleID, clientID uint64) error {
 	// Drop the reference of a client whose cleanup already ran.
@@ -820,10 +822,7 @@ func (f *FSCursorService) recordReplyRefLocked(cursorHandleID, clientID uint64) 
 		return unixfs_errors.ErrReleased
 	}
 
-	// Count the reference on the client while its cursor is still live.
-	if f.handleIDToCursor[cursorHandleID] == nil {
-		return unixfs_errors.ErrReleased
-	}
+	// Count the reference on the client.
 	clientObj.addRef(cursorHandleID)
 	return nil
 }
@@ -998,6 +997,15 @@ func (f *FSCursorService) ingestFSCursorLocked(
 		if _, ok := f.handleIDToCursor[parent]; !ok {
 			err = unixfs_errors.ErrReleased
 		}
+	}
+
+	// A cursor released after its initialization finished, before this lock,
+	// is dead: its release callback may still be waiting for the lock, so it
+	// has not retired the cursor yet. Registering it would hand the client a
+	// handle that reports released from the start, so fail the reply and let
+	// the error path below drop the cursor.
+	if err == nil && fsCursor.CheckReleased() {
+		err = unixfs_errors.ErrReleased
 	}
 
 	// if an earlier step already returned an error, stop early.
