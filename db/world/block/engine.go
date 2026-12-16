@@ -1754,7 +1754,8 @@ func (e *Engine) buildWorldStateForRoot(
 }
 
 // joinReleases returns a release running first and then next. Either may be
-// nil, as the stage release of a read-only fork is.
+// nil, as the stage release of a read-only fork is. The next release runs even
+// when first panics, and the panic then propagates.
 func joinReleases(first, next func()) func() {
 	switch {
 	case first == nil:
@@ -1763,8 +1764,9 @@ func joinReleases(first, next func()) func() {
 		return first
 	}
 	return func() {
+		// Run next even when first panics, so neither hold leaks.
+		defer next()
 		first()
-		next()
 	}
 }
 

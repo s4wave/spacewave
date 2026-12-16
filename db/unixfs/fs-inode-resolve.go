@@ -150,12 +150,17 @@ func (i *fsInode) resolveOps(ctx context.Context) (FSCursor, FSCursorOps, error)
 	i.fsWait = fsWait
 
 	// expects mtx to be locked on entry & released on exit.
-	i.resolveOpsRoutineLocked(ctx, fsWait, rel)
+	resolveErr := i.resolveOpsRoutineLocked(ctx, fsWait, rel)
 
 	// note: rmtx is unlocked by resolveOpsRoutineLocked
 	// return context.Canceled if context was canceled
 	if ctx.Err() != nil {
 		return nil, nil, context.Canceled
+	}
+
+	// A walk that ran out of tries fails this call and not the inode.
+	if resolveErr != nil {
+		return nil, nil, resolveErr
 	}
 
 	// return try-again signal otherwise
@@ -166,7 +171,15 @@ func (i *fsInode) resolveOps(ctx context.Context) (FSCursor, FSCursorOps, error)
 // rmtx must be held by caller.
 // returns with rmtx UNLOCKED.
 // should be called only by resolveOps.
-func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struct{}, rel func()) {
+//
+// It returns ErrInodeUnresolvable when the walk ran out of tries, or its parent
+// did, without publishing anything: the parent may hand out released cursors
+// for a while, as it does during a rename, so the inode stays unresolved and
+// the next access walks again with a fresh budget, instead of failing every
+// later access. It returns nil when it published, found the inode released, or
+// the caller was canceled. A terminal error releases the inode and is not
+// returned, since the next access reads it from the inode.
+func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struct{}, rel func()) error {
 	// Retain the parent location and publish completion of this resolution.
 	iparent, iname := i.parent, i.name
 
@@ -180,7 +193,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 			i.fsOps = nil
 		} else {
 			// job done: i.fsOps is set and not released
-			return
+			return nil
 		}
 	}
 
@@ -260,14 +273,20 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 				// otherwise lock rmtx and release this inode + all children
 				if ctx.Err() != nil {
 					releaseCreated()
-					return
+					return nil
+				}
+
+				// a live parent that ran out of tries fails this call only.
+				if iparent != nil && errors.Is(err, unixfs_errors.ErrInodeUnresolvable) && !iparent.checkReleased() {
+					releaseCreated()
+					return unixfs_errors.ErrInodeUnresolvable
 				}
 				if rel, relErr := i.rmtx.Lock(ctx, true); relErr == nil {
 					i.releaseWithChildrenLocked(err)
 					i.fsWait = nil
 					rel()
 				}
-				return
+				return nil
 			}
 		}
 
@@ -276,7 +295,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 			// A released inode never takes this attempt's cursors.
 			if i.checkReleased() {
 				releaseCreated()
-				return
+				return nil
 			}
 
 			next := cursorStack[len(cursorStack)-1]
@@ -327,17 +346,19 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 		fsOps = nil
 	}
 
-	// Every pass found only released cursors or ops: fail the inode.
-	if err == nil && fsOps == nil {
-		err = unixfs_errors.ErrReleased
-	}
-
 	// A caller canceled mid-resolution learns nothing about the inode: release
 	// the cursors this attempt created and leave the inode for the next caller
 	// to resolve. Publishing the cancellation would fail every later access.
-	if err != nil && ctx.Err() != nil {
+	if ctx.Err() != nil && (err != nil || fsOps == nil) {
 		releaseCreated()
-		return
+		return nil
+	}
+
+	// Every pass found only released cursors or ops: the parent has not
+	// settled. Fail this call and leave the inode for the next to resolve.
+	if err == nil && fsOps == nil {
+		releaseCreated()
+		return unixfs_errors.ErrInodeUnresolvable
 	}
 
 	// err is set if anything failed.
@@ -346,7 +367,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 		// context canceled
 		// Release the created cursors to prevent leaks.
 		releaseCreated()
-		return
+		return nil
 	}
 	defer rel()
 
@@ -354,7 +375,7 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 	// the released inode never takes this attempt's cursors.
 	if i.checkReleased() {
 		releaseCreated()
-		return
+		return nil
 	}
 
 	// Publish the resolved cursors and operations under the inode lock.
@@ -362,4 +383,5 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 	if err != nil {
 		i.releaseWithChildrenLocked(err)
 	}
+	return nil
 }

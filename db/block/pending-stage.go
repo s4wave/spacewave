@@ -50,6 +50,11 @@ type pendingStage struct {
 	// a later Sync stores neither them nor the kept trees below them again.
 	// Written under syncMtx and the PendingStore's mtx.
 	synced map[pendingKey]struct{}
+	// putKeys holds the keys of the blocks an overflow stage put while it
+	// kept, in place of a hold: Sync stores those still kept, and a sweep may
+	// drop any other. Nil for a stage with a hold. Written under the
+	// PendingStore's mtx.
+	putKeys map[pendingKey]struct{}
 }
 
 // PutBlock keeps a block whose refs are known while a keeping stage's bound
@@ -126,6 +131,9 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 	if err != nil {
 		return nil, err
 	}
+	if keep && p.hold == nil {
+		p.notePut(entries)
+	}
 
 	// Store what this put kept when SpillStages ran meanwhile, since its walk
 	// may have missed it, or when a concurrent put spilled, since a build
@@ -145,7 +153,8 @@ func (p *pendingStage) putVerified(ctx context.Context, entries []*PutBatchEntry
 // root's completion proof, so a kept block must not stay in memory past the
 // fence. The stored blocks stay kept, and the SetRoots that references them
 // puts them again in its own transaction. An overflow stage holds no kept
-// block, so its Sync fences only what went past the bound.
+// block, so it stores the ones it put that are still kept: a block a sweep
+// already dropped is one its writer no longer needs.
 //
 // Cost: one inner put of the kept trees not stored by an earlier Sync, at most
 // the stage's keep bound.
@@ -192,25 +201,52 @@ func (p *pendingStage) storeUnsynced(ctx context.Context) error {
 // children before parents. A synced block's kept tree was stored with it, so
 // the walk does not descend into it.
 func (p *pendingStage) unsynced() []*PutBatchEntry {
-	// An overflow stage holds no kept block.
-	if p.hold == nil {
-		return nil
-	}
-
-	// Walk from the kept blocks this stage holds, past those a Sync stored.
+	// Walk from the kept blocks this stage holds, or for an overflow stage
+	// the ones it put that are still kept, past those a Sync stored.
 	p.mtx.RLock()
 	defer p.mtx.RUnlock()
-	roots := make([]*BlockRef, 0, len(p.hold.keys))
-	for key := range p.hold.keys {
+	keys := p.putKeys
+	if p.hold != nil {
+		keys = p.hold.keys
+	}
+	roots := make([]*BlockRef, 0, len(keys))
+	for key := range keys {
 		if e := p.kept[key]; e != nil {
 			roots = append(roots, e.Ref)
 		}
 	}
+
+	// Skip the trees a Sync stored.
 	seen := maps.Clone(p.synced)
 	if seen == nil {
 		seen = make(map[pendingKey]struct{})
 	}
 	return p.reachLocked(roots, seen)
+}
+
+// notePut records the keys of entries an overflow stage put while it kept, so
+// Sync can store those still kept. It drops the keys no longer kept once the
+// set outgrows the kept blocks, so the set stays within a constant factor of
+// the kept blocks over a run of puts and sweeps.
+func (p *pendingStage) notePut(entries []*PutBatchEntry) {
+	// Record each entry's key.
+	p.mtx.Lock()
+	defer p.mtx.Unlock()
+	if p.putKeys == nil {
+		p.putKeys = make(map[pendingKey]struct{}, len(entries))
+	}
+	for _, e := range entries {
+		if key := pendingKeyOf(e.Ref); key != (pendingKey{}) {
+			p.putKeys[key] = struct{}{}
+		}
+	}
+
+	// Drop the keys no longer kept once the set outgrows the kept blocks.
+	if len(p.putKeys) > 2*len(p.kept)+1024 {
+		maps.DeleteFunc(p.putKeys, func(key pendingKey, _ struct{}) bool {
+			return p.kept[key] == nil
+		})
+	}
 }
 
 // ReleaseRoots drops the inner stage's holds on roots written through it. A

@@ -856,7 +856,9 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 			srcLoc.fsWait = fsWait
 
 			// expects mtx to be locked on entry & released on exit.
-			srcLoc.resolveOpsRoutineLocked(ctx, fsWait, relSrcLoc)
+			if err := srcLoc.resolveOpsRoutineLocked(ctx, fsWait, relSrcLoc); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -870,7 +872,9 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 			destParent.fsWait = fsWait
 
 			// expects mtx to be locked on entry & released on exit.
-			destParent.resolveOpsRoutineLocked(ctx, fsWait, relDestParent)
+			if err := destParent.resolveOpsRoutineLocked(ctx, fsWait, relDestParent); err != nil {
+				return err
+			}
 			continue
 		}
 

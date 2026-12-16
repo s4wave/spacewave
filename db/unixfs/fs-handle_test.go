@@ -210,6 +210,7 @@ func (o *releasedLookupOps) Lookup(ctx context.Context, name string) (FSCursor, 
 // TestLookupBoundsReleasedCursorRetries tests that resolving a child whose
 // parent keeps returning released cursors stops at the retry bound, and stops
 // at once when its caller is canceled, instead of looking it up again forever.
+// The bound fails the call, not the inode.
 // The trap heals after ten times the bound, so an unbounded walk ends with a
 // success instead of hanging the test.
 func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
@@ -223,10 +224,10 @@ func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
 		return h
 	}
 
-	// A trap that outlasts the bound fails the inode after fsInodeTries lookups.
+	// A trap that outlasts the bound fails the call after fsInodeTries lookups.
 	ops := &releasedLookupOps{heal: heal}
-	if _, err := openRoot(ops).Lookup(context.Background(), "d"); !errors.Is(err, unixfs_errors.ErrReleased) {
-		t.Fatalf("lookup through a released-cursor trap = %v; want ErrReleased", err)
+	if _, err := openRoot(ops).Lookup(context.Background(), "d"); !errors.Is(err, unixfs_errors.ErrInodeUnresolvable) {
+		t.Fatalf("lookup through a released-cursor trap = %v; want ErrInodeUnresolvable", err)
 	}
 	if n := ops.lookups.Load(); n > fsInodeTries {
 		t.Fatalf("released-cursor trap ran %d lookups; want at most %d", n, fsInodeTries)
@@ -245,6 +246,41 @@ func TestLookupBoundsReleasedCursorRetries(t *testing.T) {
 	}
 	if n := ops.lookups.Load(); n != 3 {
 		t.Fatalf("canceled caller ran %d lookups; want 3", n)
+	}
+}
+
+// TestLookupSurvivesTransientReleasedCursors tests that a parent which hands
+// out released cursors for longer than one walk's tries, as a directory does
+// while a rename settles, fails that call without failing the inode: the next
+// call resolves once the parent settles.
+func TestLookupSurvivesTransientReleasedCursors(t *testing.T) {
+	// Open a root whose lookups return released cursors past the walk bound.
+	const heal = 2*fsInodeTries + 10
+	ops := &releasedLookupOps{heal: heal}
+	h, err := NewFSHandle(&fakeCursor{ops: ops})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+
+	// Each call that ends inside the trap fails without releasing the inode.
+	for range 2 {
+		if _, err := h.Lookup(context.Background(), "d"); !errors.Is(err, unixfs_errors.ErrInodeUnresolvable) {
+			t.Fatalf("lookup inside the trap = %v; want ErrInodeUnresolvable", err)
+		}
+	}
+
+	// Once the parent settles the same name resolves.
+	child, err := h.Lookup(context.Background(), "d")
+	if err != nil {
+		t.Fatalf("lookup after the parent settled = %v; want success", err)
+	}
+	defer child.Release()
+	if err := child.i().accessInode(context.Background(), nil); err != nil {
+		t.Fatalf("child inode after the parent settled = %v; want resolved", err)
+	}
+	if n := ops.lookups.Load(); n <= heal {
+		t.Fatalf("ran %d lookups; want more than the %d the trap handed out", n, heal)
 	}
 }
 
