@@ -798,7 +798,7 @@
     },
     {
       "name": "github.com/aperturerobotics/bbolt",
-      "version": "v0.0.0-20261127210914-22f96c60c0f3",
+      "version": "v0.0.0-20261216124838-d54c350402b8",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/etcd-io/bbolt",
@@ -1641,7 +1641,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.8-0.20261215003157-e859f1d2ef1d",
+      "version": "v0.6.8-0.20261215062813-9b65b7e489fe",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
