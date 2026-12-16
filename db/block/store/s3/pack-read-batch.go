@@ -1,6 +1,7 @@
 package block_store_s3
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"math"
@@ -251,10 +252,18 @@ func (s *PackStore) readRuns(ctx context.Context, extents []batchExtent, reads i
 	budget := semaphore.NewWeighted(readBatchBytes)
 	var stopped error
 
+	// Cut the extents a held span holds from it, so a run that only partly
+	// overlaps a span reads none of the span's bytes again.
+	subtree := block.IsSubtreeRead(ctx)
+	extents, err := s.cutSpanned(extents, subtree, fn)
+	if err != nil {
+		return err
+	}
+
 	// Read a subtree walk's batch to the reaches of its structure blocks, and
 	// any other batch by its extents' runs.
 	runs := batchRuns(extents, s.batchGap)
-	if block.IsSubtreeRead(ctx) {
+	if subtree {
 		runs = reachRuns(extents, s.batchGap)
 	}
 	for run := range runs {
@@ -289,6 +298,37 @@ func (s *PackStore) readRuns(ctx context.Context, extents []batchExtent, reads i
 		return err
 	}
 	return stopped
+}
+
+// cutSpanned answers each extent whose bytes a held span holds with the block
+// cut from the span, and returns the rest in place of extents. On a subtree
+// walk the span must also hold the extent's reach, so the walk still reads
+// ahead the structure beneath a block the span does not cover. It calls fn
+// before any read starts, so its calls do not overlap the reads'.
+func (s *PackStore) cutSpanned(extents []batchExtent, subtree bool, fn func(batchExtent, *block.StoredBlock, error) error) ([]batchExtent, error) {
+	rest := extents[:0]
+	for _, e := range extents {
+		// Find the bytes of the block, and of its reach on a subtree walk.
+		size := e.size
+		if subtree && e.reach > e.off+int64(e.size) && e.reach-e.off <= readBatchRun {
+			size = int(e.reach - e.off)
+		}
+		var stored *block.StoredBlock
+		if data, ok := s.spans.read(e.id, e.off, size); ok {
+			stored, _ = verifiedBlock(e.ref, bytes.Clone(data[:e.size]))
+		}
+
+		// Keep an extent no span holds for the runs.
+		if stored == nil {
+			rest = append(rest, e)
+			continue
+		}
+		s.reads.spanned.Add(1)
+		if err := fn(e, stored, nil); err != nil {
+			return nil, err
+		}
+	}
+	return rest, nil
 }
 
 // readRun returns the verified block of each of run's extents, in order, nil

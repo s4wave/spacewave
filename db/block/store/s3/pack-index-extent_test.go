@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -528,5 +529,67 @@ func TestBatchReadScales(t *testing.T) {
 	t.Logf("allocations per block: %.1f at n, %.1f at 10n", perBlock[1], perBlock[2])
 	if perBlock[2] > 1.5*perBlock[1] {
 		t.Fatalf("batch made %.1f allocations per block at 10n, %.1f at n", perBlock[2], perBlock[1])
+	}
+}
+
+// TestBatchCutsPartlyHeldSpans reads the first and third blocks of a pack,
+// whose run holds the second's bytes in its gap, and then the second and
+// fourth. The second batch cuts the second block from the held span and reads
+// only the fourth from the bucket, rather than read the span's bytes again.
+func TestBatchCutsPartlyHeldSpans(t *testing.T) {
+	// Write four blocks, and order them by their place in the pack.
+	ctx := t.Context()
+	_, client := newFakeBucket(t, nil)
+	kv := hashmap.NewHashmapKvtx(hashmap.NewHashmap[[]byte]())
+	refs := adoptBlocks(ctx, t, newIndexedStore(t, client, kv), "b", 4)
+	objs := &countingObjects{ObjectStore: client}
+	s := NewPackStore(logrus.NewEntry(logrus.New()), objs, "bucket", "p/", &PackStoreOptions{KeepPacks: true, Index: kv, RefreshInterval: time.Hour})
+	t.Cleanup(s.Close)
+	if err := s.Preload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exts, err := s.index.locateExtents(ctx, refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(exts) != len(refs) {
+		t.Fatalf("located %d of %d extents", len(exts), len(refs))
+	}
+	slices.SortFunc(exts, compareExtents)
+	read := func(es ...batchExtent) {
+		t.Helper()
+		batch := make([]*block.BlockRef, len(es))
+		for i, e := range es {
+			batch[i] = e.ref
+		}
+		err := s.GetStoredBlockBatch(ctx, batch, func(i int, stored *block.StoredBlock, err error) error {
+			if err != nil || stored == nil || batch[i].VerifyData(stored.Data, false) != nil {
+				return fmt.Errorf("block %d = %v, %v", i, stored, err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The first batch reads one span across the second block.
+	read(exts[0], exts[2])
+	if got := objs.rangeReads.Load(); got != 1 {
+		t.Fatalf("first batch made %d range reads, want 1", got)
+	}
+
+	// The second takes the second block from the span.
+	before := s.ReadCounts()
+	read(exts[1], exts[3])
+	after := s.ReadCounts()
+	if got := objs.rangeReads.Load(); got != 2 {
+		t.Fatalf("second batch made %d range reads, want 1", got-1)
+	}
+	if got := after.Spanned - before.Spanned; got != 1 {
+		t.Fatalf("second batch cut %d blocks from the held span, want 1", got)
+	}
+	if got := after.BatchBlocks - before.BatchBlocks; got != 1 {
+		t.Fatalf("second batch read %d blocks from the bucket, want 1", got)
 	}
 }
