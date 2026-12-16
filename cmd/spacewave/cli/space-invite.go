@@ -168,8 +168,12 @@ func newSpaceJoinCommand(statePath *string, sessionIdx *uint) *cli.Command {
 					if err != nil {
 						return err
 					}
+					id, err := mountedSessionIdentity(ctx, sess)
+					if err != nil {
+						return errors.Wrap(err, "serve joined space")
+					}
 					if err := mutateDevicePolicy(ctx, client, policyPath, func(_ *sdkClient, policy *device_policy.DevicePolicy) error {
-						setServedSpace(policy, spaceID, sessionIndex32(*sessionIdx))
+						setServedSpace(policy, spaceID, sessionIndex32(*sessionIdx), id)
 						return nil
 					}); err != nil {
 						return errors.Wrap(err, "serve joined space")

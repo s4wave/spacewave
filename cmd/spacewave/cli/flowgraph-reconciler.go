@@ -235,18 +235,15 @@ func (t *flowgraphTargets) syncLocked() {
 		}
 	}
 
-	// Place each served Space's session by the index the policy names.
-	byIndex := make(map[uint32]*core_session.SessionListEntry, len(t.sessions))
-	for _, entry := range t.sessions {
-		byIndex[entry.GetSessionIndex()] = entry
-	}
+	// Place each served Space's session by the identity the policy names, or
+	// by index for a legacy entry that has none.
 	for _, served := range t.served {
 		spaceID := served.GetSpaceId()
 		if _, ok := placed[spaceID]; ok {
 			continue
 		}
-		entry, ok := byIndex[served.GetSessionIndex()]
-		if !ok {
+		entry := findServedSession(t.sessions, served)
+		if entry == nil {
 			gone[spaceID] = struct{}{}
 			continue
 		}

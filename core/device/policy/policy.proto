@@ -42,9 +42,20 @@ message DeviceFillPolicy {
 message ServedSpace {
   // SpaceId is the shared object ID of the served Space.
   string space_id = 1;
-  // SessionIndex is the daemon's index of the session the Space is reached
-  // through. That session's peer is this Device's peer in the Space.
+  // SessionIndex is the daemon's catalog index of the session when the entry
+  // was recorded. That session's peer is this Device's peer in the Space.
+  //
+  // The index moves or is reused when sessions leave the list, so it only
+  // names the session for a legacy entry that has no account_id and
+  // session_id. An entry with an identity ignores the index.
   uint32 session_index = 2;
+  // AccountId is the provider account that holds the session. It is set with
+  // session_id, and the two name the session wherever the daemon lists it.
+  string account_id = 3;
+  // SessionId is the session's ID within its provider. When the daemon's
+  // session list lacks the session named by account_id and session_id, the
+  // Space is gone and waits for the session to return.
+  string session_id = 4;
 }
 
 // LaunchApproval is the local operator's grant of execution profiles to one

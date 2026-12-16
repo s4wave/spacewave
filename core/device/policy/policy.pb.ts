@@ -94,10 +94,25 @@ export interface ServedSpace {
    */
   spaceId?: string
   /**
-   * SessionIndex is the daemon's index of the session the Space is reached
-   * through. That session's peer is this Device's peer in the Space.
+   * SessionIndex is the daemon's catalog index of the session when the entry
+   * was recorded. That session's peer is this Device's peer in the Space.
+   *
+   * The index moves or is reused when sessions leave the list, so it only
+   * names the session for a legacy entry that has no account_id and
+   * session_id. An entry with an identity ignores the index.
    */
   sessionIndex?: number
+  /**
+   * AccountId is the provider account that holds the session. It is set with
+   * session_id, and the two name the session wherever the daemon lists it.
+   */
+  accountId?: string
+  /**
+   * SessionId is the session's ID within its provider. When the daemon's
+   * session list lacks the session named by account_id and session_id, the
+   * Space is gone and waits for the session to return.
+   */
+  sessionId?: string
 }
 
 export const ServedSpace: MessageType<ServedSpace> =
@@ -106,6 +121,8 @@ export const ServedSpace: MessageType<ServedSpace> =
     () => [
       [1, 'space_id', 9],
       [2, 'session_index', 13],
+      [3, 'account_id', 9],
+      [4, 'session_id', 9],
     ],
   )
 

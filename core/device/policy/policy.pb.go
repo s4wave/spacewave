@@ -116,9 +116,20 @@ type ServedSpace struct {
 	unknownFields []byte
 	// SpaceId is the shared object ID of the served Space.
 	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
-	// SessionIndex is the daemon's index of the session the Space is reached
-	// through. That session's peer is this Device's peer in the Space.
+	// SessionIndex is the daemon's catalog index of the session when the entry
+	// was recorded. That session's peer is this Device's peer in the Space.
+	//
+	// The index moves or is reused when sessions leave the list, so it only
+	// names the session for a legacy entry that has no account_id and
+	// session_id. An entry with an identity ignores the index.
 	SessionIndex uint32 `protobuf:"varint,2,opt,name=session_index,json=sessionIndex,proto3" json:"sessionIndex,omitempty"`
+	// AccountId is the provider account that holds the session. It is set with
+	// session_id, and the two name the session wherever the daemon lists it.
+	AccountId string `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"accountId,omitempty"`
+	// SessionId is the session's ID within its provider. When the daemon's
+	// session list lacks the session named by account_id and session_id, the
+	// Space is gone and waits for the session to return.
+	SessionId string `protobuf:"bytes,4,opt,name=session_id,json=sessionId,proto3" json:"sessionId,omitempty"`
 }
 
 func (x *ServedSpace) Reset() {
@@ -139,6 +150,20 @@ func (x *ServedSpace) GetSessionIndex() uint32 {
 		return x.SessionIndex
 	}
 	return 0
+}
+
+func (x *ServedSpace) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ServedSpace) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
 }
 
 // LaunchApproval is the local operator's grant of execution profiles to one
@@ -270,6 +295,8 @@ func (m *ServedSpace) CloneVT() *ServedSpace {
 	r := new(ServedSpace)
 	r.SpaceId = m.SpaceId
 	r.SessionIndex = m.SessionIndex
+	r.AccountId = m.AccountId
+	r.SessionId = m.SessionId
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -409,6 +436,12 @@ func (this *ServedSpace) EqualVT(that *ServedSpace) bool {
 		return false
 	}
 	if this.SessionIndex != that.SessionIndex {
+		return false
+	}
+	if this.AccountId != that.AccountId {
+		return false
+	}
+	if this.SessionId != that.SessionId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -694,6 +727,16 @@ func (x *ServedSpace) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sessionIndex")
 		s.WriteUint32(x.SessionIndex)
 	}
+	if x.AccountId != "" || s.HasField("accountId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountId")
+		s.WriteString(x.AccountId)
+	}
+	if x.SessionId != "" || s.HasField("sessionId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionId")
+		s.WriteString(x.SessionId)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -717,6 +760,12 @@ func (x *ServedSpace) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "session_index", "sessionIndex":
 			s.AddField("session_index")
 			x.SessionIndex = s.ReadUint32()
+		case "account_id", "accountId":
+			s.AddField("account_id")
+			x.AccountId = s.ReadString()
+		case "session_id", "sessionId":
+			s.AddField("session_id")
+			x.SessionId = s.ReadString()
 		}
 	})
 }
@@ -1039,6 +1088,16 @@ func (m *ServedSpace) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SessionId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionId)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.AccountId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AccountId)
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.SessionIndex != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SessionIndex))
 		i--
@@ -1248,6 +1307,8 @@ func (m *ServedSpace) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SessionIndex)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AccountId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SessionId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1383,6 +1444,14 @@ func (x *ServedSpace) MarshalProtoText() string {
 	if x.SessionIndex != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_index")
 		protobuf_go_lite.TextWriteUint(&sb, x.SessionIndex)
+	}
+	if x.AccountId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AccountId)
+	}
+	if x.SessionId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "session_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SessionId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1671,6 +1740,26 @@ func (m *ServedSpace) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

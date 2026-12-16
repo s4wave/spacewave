@@ -50,6 +50,12 @@ func (p *DevicePolicy) PermitsSecretPlugin(spaceID, pluginID string) bool {
 	return false
 }
 
+// HasSessionIdentity reports whether the entry names its session by account and
+// session ID. A legacy entry names it only by session index.
+func (s *ServedSpace) HasSessionIdentity() bool {
+	return s.GetAccountId() != "" && s.GetSessionId() != ""
+}
+
 // ServesSpace reports whether the policy lists spaceID among the Spaces whose
 // Flowgraph nodes this Device runs.
 func (p *DevicePolicy) ServesSpace(spaceID string) bool {
@@ -194,10 +200,14 @@ func Validate(policy *DevicePolicy) error {
 	}
 
 	// Reject served Spaces without a Space or session, or repeated for one Space.
+	// A session is named by its identity, or by index for a legacy entry.
 	spaceIDs = spaceIDs[:0]
 	for _, served := range policy.GetServedSpace() {
-		if served.GetSessionIndex() == 0 {
-			return errors.Errorf("device policy served space %q has no session index", served.GetSpaceId())
+		if (served.GetAccountId() == "") != (served.GetSessionId() == "") {
+			return errors.Errorf("device policy served space %q names a session by only one of account id and session id", served.GetSpaceId())
+		}
+		if !served.HasSessionIdentity() && served.GetSessionIndex() == 0 {
+			return errors.Errorf("device policy served space %q has no session identity or index", served.GetSpaceId())
 		}
 		spaceIDs = append(spaceIDs, served.GetSpaceId())
 	}

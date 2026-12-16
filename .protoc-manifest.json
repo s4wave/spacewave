@@ -1658,7 +1658,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/device/policy": {
-          "hash": "8c92222e30911c2b490f8d576e76ffc7ed4cf603499aca88b03384d5fec28d0f",
+          "hash": "147412e38add183032bf660c44af3a67f6200ebdc9a712870e48baa9bfbb154c",
           "generatedFiles": [
             "core/device/policy/policy.pb.go",
             "core/device/policy/policy.pb.ts",

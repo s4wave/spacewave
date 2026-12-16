@@ -191,6 +191,111 @@ func TestRunFlowgraphReconcilerFollowsSetupSessionByIdentity(t *testing.T) {
 	}
 }
 
+// TestRunFlowgraphReconcilerFollowsServedSessionByIdentity serves two Spaces,
+// one recorded with its session's identity and one by a legacy entry holding
+// only an index, and moves the sessions in the list. The identity Space must
+// remount at its session's new index when an earlier session leaves, wait
+// without mounting when its session leaves and another takes its recorded
+// index, and mount again when the session returns. The legacy Space stays at
+// its index throughout.
+func TestRunFlowgraphReconcilerFollowsServedSessionByIdentity(t *testing.T) {
+	// Bound the test, since a missing mount would wait forever.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+
+	// Write a policy serving one Space by identity and one by legacy index.
+	statePath := t.TempDir()
+	policy := &device_policy.DevicePolicy{ServedSpace: []*device_policy.ServedSpace{{SpaceId: "space-legacy", SessionIndex: 5}}}
+	id := sessionIdentity{accountID: "account", sessionID: "session"}
+	setServedSpace(policy, "space-named", 2, id)
+	if err := device_policy.WriteFile(statePath, policy); err != nil {
+		t.Fatal(err)
+	}
+	store, err := device_policy.NewPolicyStore(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Report each mount, which holds until its Reconciler stops.
+	mounts := make(chan flowgraphTarget, 8)
+	mount := func(ctx context.Context, target flowgraphTarget) (*servedWorld, error) {
+		mounts <- target
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	// Feed the session lists the test sends.
+	lists := make(chan []*core_session.SessionListEntry)
+	follow := func(ctx context.Context, set func([]*core_session.SessionListEntry)) error {
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case list := <-lists:
+				set(list)
+			}
+		}
+	}
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	runErr := make(chan error, 1)
+	go func() {
+		b := inmem.NewBus(directive_controller.NewController(runCtx, le))
+		runErr <- runFlowgraphReconciler(runCtx, le, statePath, b, follow, mount, store, device_flowgraph.NewForgeWorkerWatch(), func() func() { return func() {} })
+	}()
+
+	// Mount both Spaces through the sessions the list holds.
+	other := testSessionEntry(1, "other-account", "other-session")
+	legacy := testSessionEntry(5, "legacy-account", "legacy-session")
+	lists <- []*core_session.SessionListEntry{other, testSessionEntry(2, "account", "session"), legacy}
+	got := map[string]flowgraphTarget{}
+	for range 2 {
+		target := waitFlowgraphMount(t, ctx, mounts)
+		got[target.spaceID] = target
+	}
+	if want := (flowgraphTarget{sessionIndex: 2, session: id, spaceID: "space-named"}); got["space-named"] != want {
+		t.Fatalf("named Space mounted %+v, want %+v", got["space-named"], want)
+	}
+	if want := (flowgraphTarget{sessionIndex: 5, session: sessionIdentityOf(legacy.GetSessionRef()), spaceID: "space-legacy"}); got["space-legacy"] != want {
+		t.Fatalf("legacy Space mounted %+v, want %+v", got["space-legacy"], want)
+	}
+
+	// The earlier session leaves and shifts the named session to index 1,
+	// so only the named Space remounts, through its own session.
+	lists <- []*core_session.SessionListEntry{testSessionEntry(1, "account", "session"), legacy}
+	want := flowgraphTarget{sessionIndex: 1, session: id, spaceID: "space-named"}
+	if target := waitFlowgraphMount(t, ctx, mounts); target != want {
+		t.Fatalf("mounted %+v after the shift, want %+v", target, want)
+	}
+
+	// The named session leaves and another takes its recorded and shifted
+	// indices, so the named Space mounts nothing.
+	lists <- []*core_session.SessionListEntry{
+		testSessionEntry(1, "other-account", "newcomer-1"),
+		testSessionEntry(2, "other-account", "newcomer-2"),
+		legacy,
+	}
+	select {
+	case target := <-mounts:
+		t.Fatalf("mounted %+v while the named session is gone", target)
+	case <-time.After(time.Duration(flowgraphRetryBackoff.GetExponential().GetInitialInterval()) * time.Millisecond):
+	}
+
+	// The session returns at another index and the named Space mounts again.
+	lists <- []*core_session.SessionListEntry{other, testSessionEntry(3, "account", "session"), legacy}
+	want.sessionIndex = 3
+	if target := waitFlowgraphMount(t, ctx, mounts); target != want {
+		t.Fatalf("mounted %+v after the return, want %+v", target, want)
+	}
+
+	// Stop the reconciler.
+	stop()
+	if err := <-runErr; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // waitFlowgraphMount returns the next target the reconciler mounts.
 func waitFlowgraphMount(t *testing.T, ctx context.Context, mounts <-chan flowgraphTarget) flowgraphTarget {
 	select {

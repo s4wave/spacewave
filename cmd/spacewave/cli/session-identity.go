@@ -7,6 +7,7 @@ import (
 	stderrors "errors"
 
 	"github.com/pkg/errors"
+	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	core_session "github.com/s4wave/spacewave/core/session"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
@@ -40,6 +41,45 @@ func findSessionEntry(entries []*core_session.SessionListEntry, id sessionIdenti
 		}
 	}
 	return nil
+}
+
+// findServedSession returns the entry of the session list that served names,
+// or nil when the list lacks it. An entry with an identity finds its session
+// by account and session ID wherever it sits, and never takes whichever
+// session holds the recorded index now. A legacy entry that has no identity
+// has only its index to name the session.
+func findServedSession(entries []*core_session.SessionListEntry, served *device_policy.ServedSpace) *core_session.SessionListEntry {
+	if served.HasSessionIdentity() {
+		return findSessionEntry(entries, servedSessionIdentity(served))
+	}
+	for _, entry := range entries {
+		if entry.GetSessionIndex() == served.GetSessionIndex() {
+			return entry
+		}
+	}
+	return nil
+}
+
+// servedSessionIdentity returns the identity a served Space entry names. It is
+// the zero identity for a legacy entry.
+func servedSessionIdentity(served *device_policy.ServedSpace) sessionIdentity {
+	return sessionIdentity{accountID: served.GetAccountId(), sessionID: served.GetSessionId()}
+}
+
+// mountedSessionIdentity returns the identity of the mounted session sess.
+func mountedSessionIdentity(ctx context.Context, sess *s4wave_session.Session) (sessionIdentity, error) {
+	// Read the session reference the mounted session reports.
+	info, err := sess.GetSessionInfo(ctx)
+	if err != nil {
+		return sessionIdentity{}, errors.Wrap(err, "get session info")
+	}
+
+	// Require that it names a session.
+	id := sessionIdentityOf(info.GetSessionRef())
+	if id.accountID == "" || id.sessionID == "" {
+		return sessionIdentity{}, errors.New("session info names no session")
+	}
+	return id, nil
 }
 
 // findSession reads the session list and returns the entry naming id, or

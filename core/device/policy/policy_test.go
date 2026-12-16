@@ -67,6 +67,61 @@ func TestNodeTypeAllowList(t *testing.T) {
 	}
 }
 
+// TestServedSpaceSessionNaming pins how a served Space names its session: a
+// legacy entry with only a session index and an entry with a full identity
+// both round-trip through the file, and an entry with neither, or with half an
+// identity, is rejected.
+func TestServedSpaceSessionNaming(t *testing.T) {
+	// Write and read back a legacy entry and an entry that names its session.
+	stateRoot := t.TempDir()
+	policy := &DevicePolicy{ServedSpace: []*ServedSpace{
+		{SpaceId: "legacy", SessionIndex: 2},
+		{SpaceId: "named", SessionIndex: 3, AccountId: "account", SessionId: "session"},
+	}}
+	if err := WriteFile(stateRoot, policy); err != nil {
+		t.Fatal(err)
+	}
+	read, err := ReadFile(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !read.EqualVT(policy) {
+		t.Fatalf("served spaces changed on disk: %+v", read.GetServedSpace())
+	}
+	if read.GetServedSpace()[0].HasSessionIdentity() || !read.GetServedSpace()[1].HasSessionIdentity() {
+		t.Fatalf("session identity reported wrong: %+v", read.GetServedSpace())
+	}
+
+	// A policy file written before the identity fields still reads.
+	data := `{"servedSpace":[{"spaceId":"legacy","sessionIndex":2}]}`
+	if err := os.WriteFile(FilePath(stateRoot), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := ReadFile(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := legacy.GetServedSpace()[0]; got.GetSessionIndex() != 2 || got.HasSessionIdentity() {
+		t.Fatalf("legacy served space = %+v", got)
+	}
+
+	// Reject an entry that names no session, or names half of one.
+	cases := map[string]struct {
+		served *ServedSpace
+		want   string
+	}{
+		"no session":   {&ServedSpace{SpaceId: "a"}, "no session identity or index"},
+		"only account": {&ServedSpace{SpaceId: "a", SessionIndex: 1, AccountId: "account"}, "only one of account id and session id"},
+		"only session": {&ServedSpace{SpaceId: "a", SessionIndex: 1, SessionId: "session"}, "only one of account id and session id"},
+	}
+	for name, tc := range cases {
+		err := Validate(&DevicePolicy{ServedSpace: []*ServedSpace{tc.served}})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: expected %q error, got %v", name, tc.want, err)
+		}
+	}
+}
+
 // TestReadFileIgnoresUnknownFields checks that only the allow list affects policy.
 func TestReadFileIgnoresUnknownFields(t *testing.T) {
 	for _, field := range []string{
