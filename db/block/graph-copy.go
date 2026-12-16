@@ -131,9 +131,12 @@ type graphCopyNode struct {
 	ref *BlockRef
 	// data and refs hold the block read from src until it is written, and
 	// source says whether the write may assert refs.
-	data   []byte
-	refs   []*BlockRef
-	source RefsSource
+	data []byte
+	refs []*BlockRef
+	// heldRefs are the block's held-only refs, written with it and never
+	// followed: they are not children in the source's graph.
+	heldRefs []*BlockRef
+	source   RefsSource
 	// waiting counts children not yet complete.
 	waiting int
 	// parents wait for this block to complete.
@@ -215,6 +218,7 @@ func (c *graphCopy) run(ctx context.Context, root *BlockRef) error {
 		if err != nil {
 			return err
 		}
+		res.node.heldRefs = res.stored.HeldRefs
 		if err := c.expand(ctx, res.node, res.stored.Data, refs); err != nil {
 			return err
 		}
@@ -308,13 +312,14 @@ func (c *graphCopy) complete(ctx context.Context, node *graphCopyNode) error {
 			Ref:       node.ref,
 			Data:      node.data,
 			Refs:      node.refs,
+			HeldRefs:  node.heldRefs,
 			RefsKnown: node.source.Asserted(),
 		}})
 		if err != nil {
 			return errors.Wrap(err, node.ref.MarshalString())
 		}
 		c.reader.release(int64(len(node.data)))
-		node.data, node.refs = nil, nil
+		node.data, node.refs, node.heldRefs = nil, nil, nil
 		if !node.holed && c.opts.Complete != nil {
 			if err := c.opts.Complete(ctx, node.ref); err != nil {
 				return err

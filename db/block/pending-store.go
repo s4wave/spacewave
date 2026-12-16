@@ -516,7 +516,7 @@ func (s *PendingStore) Unflushed(ref *BlockRef) (UnflushedBlock, bool) {
 	if e == nil || s.flushed[key] != 0 {
 		return UnflushedBlock{}, false
 	}
-	return UnflushedBlock{Kind: e.Kind, Size: len(e.Data), Refs: e.Refs}, true
+	return UnflushedBlock{Kind: e.Kind, Size: len(e.Data), Refs: e.Refs, HeldRefs: e.HeldRefs}, true
 }
 
 // GetBlock serves a kept block, or reads the inner store. A kept block's
@@ -588,13 +588,19 @@ func (r pendingReads) GetBlock(ctx context.Context, ref *BlockRef) ([]byte, bool
 	return r.StoreOps.GetBlock(ctx, ref)
 }
 
+// keptStoredBlock returns the stored form of a kept entry: its walker refs and
+// its held-only refs, each kept apart, shared with the store and read only.
+func keptStoredBlock(e *PutBatchEntry) *StoredBlock {
+	return &StoredBlock{Data: e.Data, Refs: e.Refs, HeldRefs: e.HeldRefs, RefsSource: AssertedIf(e.RefsKnown)}
+}
+
 // GetStoredBlock serves a kept block with its child list, or reads the inner
 // store.
 func (r pendingReads) GetStoredBlock(ctx context.Context, ref *BlockRef) (*StoredBlock, error) {
 	gen := DurableReadGeneration()
 	if e := r.s.lookup(ref); e != nil {
 		MarkDurableRead(ctx, ref, gen)
-		return &StoredBlock{Data: e.Data, Refs: e.Refs, RefsSource: AssertedIf(e.RefsKnown)}, nil
+		return keptStoredBlock(e), nil
 	}
 	return r.StoreOps.GetStoredBlock(ctx, ref)
 }
@@ -611,7 +617,7 @@ func (r pendingReads) GetStoredBlockBatch(ctx context.Context, refs []*BlockRef,
 			continue
 		}
 		MarkDurableRead(ctx, ref, gen)
-		if err := fn(i, &StoredBlock{Data: e.Data, Refs: e.Refs, RefsSource: AssertedIf(e.RefsKnown)}, nil); err != nil {
+		if err := fn(i, keptStoredBlock(e), nil); err != nil {
 			return err
 		}
 	}

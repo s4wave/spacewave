@@ -8,6 +8,13 @@ type StoredBlock struct {
 	Data []byte
 	// Refs are the block's outgoing refs when RefsSource records them.
 	Refs []*BlockRef
+	// HeldRefs are the block's held-only refs, such as cross-bucket roots,
+	// when the read knows them: a PendingStore or BufferedStore serving a kept
+	// block sets them from the put. They keep their targets live and are not
+	// edges of this store's graph, so a walker follows Refs only, as
+	// BlockWithHeldRefs describes. A read that records no held refs leaves
+	// them nil.
+	HeldRefs []*BlockRef
 	// RefsSource says what the read knows of Refs. Only RefsAsserted refs may
 	// set the RefsKnown of a put into a store that marks lists from them, as
 	// RefsSource describes.
@@ -61,6 +68,14 @@ func (b *StoredBlock) GetRefs() []*BlockRef {
 	return b.Refs
 }
 
+// GetHeldRefs returns the block's held-only refs, or nil for a nil block.
+func (b *StoredBlock) GetHeldRefs() []*BlockRef {
+	if b == nil {
+		return nil
+	}
+	return b.HeldRefs
+}
+
 // GetRefsSource returns what the read knows of the refs, RefsUnknown for a
 // nil block.
 func (b *StoredBlock) GetRefsSource() RefsSource {
@@ -72,7 +87,8 @@ func (b *StoredBlock) GetRefsSource() RefsSource {
 
 // PutOpts returns options that store the block under ref with its refs,
 // declaring them known only when they are asserted. Listed refs go with the
-// put as partial refs, which a store that marks lists treats as no list.
+// put as partial refs, which a store that marks lists treats as no list. The
+// held refs go with the put as the block's held-only refs.
 func (b *StoredBlock) PutOpts(ref *BlockRef) *PutOpts {
-	return &PutOpts{ForceBlockRef: ref.Clone(), Refs: b.Refs, RefsKnown: b.RefsSource.Asserted()}
+	return &PutOpts{ForceBlockRef: ref.Clone(), Refs: b.Refs, HeldRefs: b.HeldRefs, RefsKnown: b.RefsSource.Asserted()}
 }

@@ -450,6 +450,7 @@ func (s *BufferedStore) GetStoredBlock(ctx context.Context, ref *BlockRef) (*Sto
 		return &StoredBlock{
 			Data:       bytes.Clone(pending.data),
 			Refs:       CloneBlockRefs(pending.refs),
+			HeldRefs:   CloneBlockRefs(pending.heldRefs),
 			RefsSource: AssertedIf(pending.refsKnown),
 		}, nil
 	}

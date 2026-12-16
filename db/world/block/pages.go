@@ -73,7 +73,8 @@ type Page struct {
 // trees reference counts under its object, and a page two Worlds share counts
 // under the first.
 //
-// The walk follows each kept page's stored child list and types a page by the
+// The walk follows each kept page's stored child list, its Refs and never its
+// HeldRefs, which name blocks outside the World's pages, and types a page by the
 // kind its writer tagged it with, so it decodes only the World blocks at
 // roots, with xfrm, which may be nil for blocks stored as they are. It ends at
 // a page pages does not keep: a stored page's children are stored too, so the
