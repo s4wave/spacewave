@@ -153,6 +153,56 @@ func (c *KeyCache) Verify(r *http.Request, body []byte, env string, now time.Tim
 	return VerifyWithResolver(r, body, env, now, cacheResolver{c})
 }
 
+// VerifyWithBodyBundle verifies r with body near now for env using bundle when
+// non-empty, otherwise resolving the signer's key through c as Verify does.
+// When bundle is non-empty, timestamp, body hash, and signature syntax are
+// checked before running bundle verification, any key header on r must agree
+// with its signing key, and the key is never cached in c.
+func (c *KeyCache) VerifyWithBodyBundle(
+	r *http.Request,
+	body []byte,
+	env string,
+	now time.Time,
+	bundle *peer.PeerKeyBundle,
+) (peer.ID, error) {
+	// Fall back to header, inline, or cached key resolution when no body bundle arrived.
+	if bundle == nil || bundle.SizeVT() == 0 {
+		return c.Verify(r, body, env, now)
+	}
+
+	// Validate the peer ID, timestamp, body hash, and signature encoding before
+	// spending post-quantum verification work on the body bundle.
+	pid, err := peer.IDB58Decode(r.Header.Get("X-Peer-ID"))
+	if err != nil {
+		return "", err
+	}
+	payload, signature, err := prepareVerifyPayload(r, body, env, now)
+	if err != nil {
+		return "", err
+	}
+
+	// Bind the body bundle to X-Peer-ID and check any key headers for agreement.
+	pub, err := bundleKeyFor(pid, bundle)
+	if err != nil {
+		return "", err
+	}
+	if r.Header.Get(HeaderPeerKeyBundle) != "" || r.Header.Get(HeaderPeerPubKey) != "" {
+		headerPub, err := ResolveRequestPubKey(r.Header, pid, nil)
+		if err != nil {
+			return "", err
+		}
+		if !headerPub.Equals(pub) {
+			return "", ErrInvalidSignature
+		}
+	}
+
+	// Verify the request signature under the bundle's signing key without caching it.
+	if ok, err := pub.Verify(payload, signature); err != nil || !ok {
+		return "", ErrInvalidSignature
+	}
+	return pid, nil
+}
+
 // VerifyUpload verifies a signed PutPeerKeyBundleRequest r with body, signed
 // near now for env, and returns the uploaded bundle's key for Admit. The
 // bundle must hash to the X-Peer-ID of r and its key must have signed r. The

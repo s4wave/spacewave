@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -135,8 +136,11 @@ func acquireSignalTicket(
 	return result.GetToken(), nil
 }
 
-// postSignalTicket sends one ticket request signed at clock's time, uploading
-// the key bundle to keyURL and sending once more on a key cache miss.
+// postSignalTicket sends one ticket request signed at clock's time. A
+// post-quantum peer carries its key bundle in the SignalTicketRequest body so
+// headers stay under proxy limits even without a server-side key cache entry;
+// against an older server that answers peer_key_required, it falls back to
+// uploading to keyURL and sending once more.
 func postSignalTicket(
 	ctx context.Context,
 	ticketURL string,
@@ -147,15 +151,30 @@ func postSignalTicket(
 	clock *serverClock,
 	uploads *reqsig.KeyUploader,
 ) (*http.Response, error) {
+	// Carry a post-quantum key bundle in the body when the key has one.
+	var body []byte
+	var bodyReader io.Reader
+	if bundle := reqsig.KeyBundle(priv); bundle != nil {
+		var err error
+		body, err = (&api.SignalTicketRequest{KeyBundle: bundle}).MarshalVT()
+		if err != nil {
+			return nil, errors.Wrap(err, "marshal signal ticket request")
+		}
+		bodyReader = bytes.NewReader(body)
+	}
+
 	// Build the request for a binary ticket.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ticketURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ticketURL, bodyReader)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/octet-stream")
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
 
 	// Authenticate the ticket request with the session peer signature.
-	resp, err := doSignedHTTPRequestAt(http.DefaultClient, uploads, keyURL, req, nil, priv, pid, envPfx, clock.now)
+	resp, err := doSignedHTTPRequestAt(http.DefaultClient, uploads, keyURL, req, body, priv, pid, envPfx, clock.now)
 	if err != nil {
 		return nil, errors.Wrap(err, "post signal ticket")
 	}

@@ -1,12 +1,18 @@
 package reqsig
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/pkg/errors"
+	api "github.com/s4wave/spacewave/core/provider/spacewave/api"
 	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -203,5 +209,116 @@ func TestSetPeerKeyHeadersOmitsBundleKey(t *testing.T) {
 	upload := PeerKeyBundleUpload(priv)
 	if upload == nil || !pid.MatchesBundle(upload.GetKeyBundle()) {
 		t.Fatal("expected an upload of the key's bundle")
+	}
+}
+
+// signCompactRequest builds a compact-header signed HTTP request for tests.
+func signCompactRequest(t *testing.T, priv crypto.PrivKey, pid peer.ID, path string, body []byte, env string, now time.Time) *http.Request {
+	// Hash the body and sign the canonical SigningPayload.
+	t.Helper()
+	sum := sha256.Sum256(body)
+	bodyHash := hex.EncodeToString(sum[:])
+	ts := now.UnixMilli()
+	payload, err := (&api.SigningPayload{
+		EnvPrefix:     env,
+		Method:        http.MethodPost,
+		Path:          path,
+		TimestampMs:   ts,
+		ContentLength: int64(len(body)),
+		BodyHashHex:   bodyHash,
+	}).MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	sig, err := priv.Sign(payload)
+	if err != nil {
+		t.Fatalf("sign payload: %v", err)
+	}
+
+	// Attach compact signing headers without key headers.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://spacewave.app"+path, bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("X-Peer-ID", pid.String())
+	req.Header.Set("X-Timestamp", strconv.FormatInt(ts, 10))
+	req.Header.Set("X-Sw-Hash", bodyHash)
+	req.Header.Set("X-Signature", base64.StdEncoding.EncodeToString(sig))
+	return req
+}
+
+// TestKeyCacheVerifyWithBodyBundle checks that a post-quantum request carrying
+// its PeerKeyBundle in the body verifies without touching the cache, falls back
+// when the body bundle is absent, and refuses mismatched bundles or headers.
+func TestKeyCacheVerifyWithBodyBundle(t *testing.T) {
+	// A compact request with its own body bundle verifies and leaves the cache empty.
+	const env = "test-body-bundle"
+	now := time.Now()
+	priv, bundle, pid := newTestBundleKey(t)
+	otherPriv, otherBundle, _ := newTestBundleKey(t)
+	body, err := (&api.SignalTicketRequest{KeyBundle: bundle}).MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal signal ticket request: %v", err)
+	}
+	cache := NewKeyCache(0)
+	req := signCompactRequest(t, priv, pid, "/api/signal/ticket", body, env, now)
+	got, err := cache.VerifyWithBodyBundle(req, body, env, now, bundle)
+	if err != nil {
+		t.Fatalf("VerifyWithBodyBundle: %v", err)
+	}
+	if got != pid {
+		t.Fatalf("verified peer = %s, want %s", got, pid)
+	}
+	if cache.Len() != 0 {
+		t.Fatalf("cache holds %d entries after body bundle, want 0", cache.Len())
+	}
+
+	// Without a body bundle, an uncached PQ peer still reports ErrPeerKeyRequired.
+	if _, err := cache.VerifyWithBodyBundle(req, body, env, now, nil); !errors.Is(err, ErrPeerKeyRequired) {
+		t.Fatalf("nil bundle: %v, want ErrPeerKeyRequired", err)
+	}
+	if _, err := cache.VerifyWithBodyBundle(req, body, env, now, &peer.PeerKeyBundle{}); !errors.Is(err, ErrPeerKeyRequired) {
+		t.Fatalf("empty bundle: %v, want ErrPeerKeyRequired", err)
+	}
+
+	// A bundle belonging to another peer is refused.
+	if _, err := cache.VerifyWithBodyBundle(req, body, env, now, otherBundle); err == nil {
+		t.Fatal("other peer's bundle verified")
+	}
+
+	// A disagreeing X-Peer-PubKey or X-Peer-Key-Bundle header alongside a valid
+	// body bundle is refused, while an agreeing X-Peer-Key-Bundle header passes.
+	otherPubBytes, err := crypto.MarshalPublicKey(otherPriv.GetPublic())
+	if err != nil {
+		t.Fatalf("marshal other pubkey: %v", err)
+	}
+	reqWithConflict := signCompactRequest(t, priv, pid, "/api/signal/ticket", body, env, now)
+	reqWithConflict.Header.Set(HeaderPeerPubKey, base64.StdEncoding.EncodeToString(otherPubBytes))
+	if _, err := cache.VerifyWithBodyBundle(reqWithConflict, body, env, now, bundle); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("conflicting header pubkey: %v, want ErrInvalidSignature", err)
+	}
+	otherBundleBytes, err := otherBundle.MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal other bundle: %v", err)
+	}
+	reqWithConflictBundle := signCompactRequest(t, priv, pid, "/api/signal/ticket", body, env, now)
+	reqWithConflictBundle.Header.Set(HeaderPeerKeyBundle, base64.StdEncoding.EncodeToString(otherBundleBytes))
+	if _, err := cache.VerifyWithBodyBundle(reqWithConflictBundle, body, env, now, bundle); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("conflicting header bundle: %v, want ErrInvalidSignature", err)
+	}
+	bundleBytes, err := bundle.MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal bundle: %v", err)
+	}
+	reqWithMatchingBundle := signCompactRequest(t, priv, pid, "/api/signal/ticket", body, env, now)
+	reqWithMatchingBundle.Header.Set(HeaderPeerKeyBundle, base64.StdEncoding.EncodeToString(bundleBytes))
+	if _, err := cache.VerifyWithBodyBundle(reqWithMatchingBundle, body, env, now, bundle); err != nil {
+		t.Fatalf("matching header bundle: %v", err)
+	}
+
+	// A stale timestamp fails with ErrTimeOutOfRange before bundle verification.
+	stale := signCompactRequest(t, priv, pid, "/api/signal/ticket", body, env, now.Add(-10*time.Minute))
+	if _, err := cache.VerifyWithBodyBundle(stale, body, env, now, otherBundle); !errors.Is(err, ErrTimeOutOfRange) {
+		t.Fatalf("stale body bundle: %v, want ErrTimeOutOfRange", err)
 	}
 }

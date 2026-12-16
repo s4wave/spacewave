@@ -154,9 +154,9 @@ func TestAcquireSignalTicketSkewedClock(t *testing.T) {
 
 // TestAcquireSignalTicketPostQuantumSignaling checks that a post-quantum
 // device with a skewed clock gets its ticket from the real signaling service:
-// the first request is refused for its clock rather than its key, the resend
-// at the server's time misses the key cache, the bundle is uploaded once,
-// and later tickets need neither.
+// the first request is refused for its clock rather than its key, and the
+// resend at the server's time verifies via the body bundle without any key
+// upload or cache entry.
 func TestAcquireSignalTicketPostQuantumSignaling(t *testing.T) {
 	// Serve real signaling and its key upload route, recording ticket
 	// statuses and counting uploads.
@@ -206,8 +206,8 @@ func TestAcquireSignalTicketPostQuantumSignaling(t *testing.T) {
 		t.Fatalf("first ticket: %v", err)
 	}
 	got, n := take()
-	if want := []int{http.StatusForbidden, http.StatusUnauthorized, http.StatusOK}; !slices.Equal(got, want) || n != 1 {
-		t.Fatalf("first ticket: statuses %v, %d uploads; want %v, 1", got, n, want)
+	if want := []int{http.StatusForbidden, http.StatusOK}; !slices.Equal(got, want) || n != 0 {
+		t.Fatalf("first ticket: statuses %v, %d uploads; want %v, 0", got, n, want)
 	}
 	if _, err := acquireSignalTicket(t.Context(), server.URL, priv, pid, env, clock, &keyUploads); err != nil {
 		t.Fatalf("second ticket: %v", err)

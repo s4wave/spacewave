@@ -99,17 +99,19 @@ func (s *Signaling) admits(ctx context.Context, pid peer.ID) bool {
 }
 
 // ServeTicket issues a ticket to a connected peer that signed the request. A
-// refusal is 403, never 401, because the peer retries 403 and gives up on
-// 401: a desktop asks for its ticket before its device socket finishes
-// connecting. The one 401 is peer_key_required, which the signer answers by
-// uploading its key bundle to ServeKeyBundle and sending once more.
+// post-quantum peer may carry its PeerKeyBundle in a SignalTicketRequest body
+// so headers stay under proxy limits without caching; older compact requests
+// without a body bundle answer 401 peer_key_required so the signer uploads its
+// bundle to ServeKeyBundle and sends once more. Any other refusal is 403,
+// never 401, because the peer retries 403 and gives up on 401: a desktop asks
+// for its ticket before its device socket finishes connecting.
 func (s *Signaling) ServeTicket(w http.ResponseWriter, r *http.Request) {
 	// Accept only a signed request from an admitted peer.
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
 	}
-	pid, err := VerifyRequest(r, time.Now(), s.signingEnv, s.keys)
+	pid, err := verifyTicketRequest(r, time.Now(), s.signingEnv, s.keys)
 	if err != nil {
 		refuseSigned(w, err)
 		return
@@ -283,6 +285,35 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
+}
+
+// verifyTicketRequest verifies a POST /api/signal/ticket request, accepting an
+// optional SignalTicketRequest body carrying the signer's PeerKeyBundle so a
+// post-quantum peer does not need a prior key upload.
+func verifyTicketRequest(r *http.Request, now time.Time, signingEnv string, keys *reqsig.KeyCache) (peer.ID, error) {
+	// Read the bounded ticket request body and decode any optional key bundle.
+	body, err := io.ReadAll(io.LimitReader(r.Body, reqsig.PeerKeyBundleBodyLimit+1))
+	if err != nil {
+		return "", err
+	}
+	if len(body) > reqsig.PeerKeyBundleBodyLimit {
+		return "", reqsig.ErrInvalidKeyBundle
+	}
+	var bundle *peer.PeerKeyBundle
+	if len(body) > 0 {
+		req := &api.SignalTicketRequest{}
+		if err := req.UnmarshalVT(body); err != nil {
+			return "", reqsig.ErrInvalidKeyBundle
+		}
+		bundle = req.GetKeyBundle()
+	}
+
+	// Verify the signature under the body bundle or the cached/header/inline key.
+	pid, err := keys.VerifyWithBodyBundle(r, body, signingEnv, now, bundle)
+	if errors.Is(err, reqsig.ErrPeerKeyRequired) && !signedNear(r, now) {
+		return "", reqsig.ErrTimeOutOfRange
+	}
+	return pid, err
 }
 
 // VerifyRequest returns the peer whose key signed r at a time near now, in

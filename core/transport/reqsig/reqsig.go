@@ -48,7 +48,7 @@ func Verify(r *http.Request, body []byte, env string, now time.Time) (peer.ID, e
 // from X-Peer-PubKey (verified against X-Peer-ID) or resolver, with fallback
 // to legacy inline IDENTITY peer IDs.
 func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time, resolver peer.KeyResolver) (peer.ID, error) {
-	// Read the claimed peer, resolve its public key, and check signing time.
+	// Read the claimed peer and resolve its public key.
 	pid, err := peer.IDB58Decode(r.Header.Get("X-Peer-ID"))
 	if err != nil {
 		return "", err
@@ -57,28 +57,45 @@ func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time,
 	if err != nil {
 		return "", err
 	}
-	timestamp, err := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+
+	// Check timestamp, body hash, and signature under the resolved key.
+	payload, signature, err := prepareVerifyPayload(r, body, env, now)
 	if err != nil {
 		return "", err
 	}
+	if ok, err := pub.Verify(payload, signature); err != nil || !ok {
+		return "", ErrInvalidSignature
+	}
+	return pid, nil
+}
+
+// prepareVerifyPayload checks the timestamp, body hash, signed headers, and
+// signature encoding of r and returns the marshaled SigningPayload and raw
+// signature bytes without running public-key cryptography.
+func prepareVerifyPayload(r *http.Request, body []byte, env string, now time.Time) ([]byte, []byte, error) {
+	// Check signing time against ClockSkew.
+	timestamp, err := strconv.ParseInt(r.Header.Get("X-Timestamp"), 10, 64)
+	if err != nil {
+		return nil, nil, err
+	}
 	if skew := now.Sub(time.UnixMilli(timestamp)); skew > ClockSkew || skew < -ClockSkew {
-		return "", ErrTimeOutOfRange
+		return nil, nil, ErrTimeOutOfRange
 	}
 
-	// Hash the body, and compare any claimed hash with the body hash.
+	// Hash the body and compare any claimed hash with the body hash.
 	digest := sha256.Sum256(body)
 	bodyHash := hex.EncodeToString(digest[:])
 	if claimed := r.Header.Get("X-Sw-Hash"); claimed != "" && claimed != bodyHash {
-		return "", errors.New("request body hash mismatch")
+		return nil, nil, errors.New("request body hash mismatch")
 	}
 
 	// Rebuild the signed headers in the sorted order the signer used.
 	headers, err := signedHeaders(r)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 
-	// Bind the signature to this request's method, path, body and headers.
+	// Bind the signature to this request's method, path, body, and headers.
 	payload, err := (&api.SigningPayload{
 		EnvPrefix:     env,
 		Method:        r.Method,
@@ -89,18 +106,15 @@ func VerifyWithResolver(r *http.Request, body []byte, env string, now time.Time,
 		SignedHeaders: headers,
 	}).MarshalVT()
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 
-	// Check the signature over that payload.
+	// Decode the base64 signature bytes.
 	signature, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Signature"))
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	if ok, err := pub.Verify(payload, signature); err != nil || !ok {
-		return "", ErrInvalidSignature
-	}
-	return pid, nil
+	return payload, signature, nil
 }
 
 // Header names of the signer's key material.
@@ -204,6 +218,11 @@ func SetCompactPeerKeyHeaders(h http.Header, priv crypto.PrivKey) error {
 		return nil
 	}
 	return setPubKeyHeader(h, priv)
+}
+
+// KeyBundle returns the PeerKeyBundle priv carries, or nil.
+func KeyBundle(priv crypto.PrivKey) *peer.PeerKeyBundle {
+	return keyBundleOf(priv)
 }
 
 // PeerKeyBundleUpload returns the PeerKeyBundlePath request body for priv, or

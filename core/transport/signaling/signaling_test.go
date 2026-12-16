@@ -309,6 +309,80 @@ func TestSignalingPostQuantumKeyOnMiss(t *testing.T) {
 	}
 }
 
+// TestServeTicketBodyBundle checks that ServeTicket verifies a post-quantum
+// peer carrying its PeerKeyBundle in SignalTicketRequest without caching it,
+// and refuses oversized or malformed ticket bodies.
+func TestServeTicketBodyBundle(t *testing.T) {
+	// Serve ticket requests for an admitted post-quantum peer with no upload route.
+	const env = "test-signaling-body"
+	le := logrus.NewEntry(logrus.New())
+	priv, pid, bundle := newBundleKey(t)
+	s := New(le, func(context.Context, peer.ID) bool { return true }, env)
+	srv := httptest.NewServer(http.HandlerFunc(s.ServeTicket))
+	defer srv.Close()
+
+	// A compact request carrying SignalTicketRequest.KeyBundle succeeds on the
+	// first send and leaves the key cache empty.
+	body, err := (&api.SignalTicketRequest{KeyBundle: bundle}).MarshalVT()
+	if err != nil {
+		t.Fatalf("marshal ticket request: %v", err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+ticketPath, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := transport.SignHTTPRequest(req, body, priv, pid, env); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("body bundle ticket status = %d, want 200", resp.StatusCode)
+	}
+	if s.keys.Len() != 0 {
+		t.Fatalf("key cache holds %d entries after body bundle, want 0", s.keys.Len())
+	}
+
+	// An oversized body is refused with 403.
+	big := make([]byte, reqsig.PeerKeyBundleBodyLimit+1)
+	bigReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+ticketPath, bytes.NewReader(big))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := transport.SignHTTPRequest(bigReq, big, priv, pid, env); err != nil {
+		t.Fatal(err)
+	}
+	bigResp, err := http.DefaultClient.Do(bigReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = bigResp.Body.Close()
+	if bigResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("oversized body status = %d, want 403", bigResp.StatusCode)
+	}
+
+	// A malformed protobuf body is refused with 403.
+	bad := []byte{0xff, 0xff, 0xff}
+	badReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+ticketPath, bytes.NewReader(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := transport.SignHTTPRequest(badReq, bad, priv, pid, env); err != nil {
+		t.Fatal(err)
+	}
+	badResp, err := http.DefaultClient.Do(badReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = badResp.Body.Close()
+	if badResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("malformed body status = %d, want 403", badResp.StatusCode)
+	}
+}
+
 // newBundleKey returns a post-quantum bundle key, its peer ID and bundle.
 func newBundleKey(t *testing.T) (crypto.PrivKey, peer.ID, *peer.PeerKeyBundle) {
 	// Generate the identity and wrap its signing and KEM keys with the bundle.

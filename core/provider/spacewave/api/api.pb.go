@@ -6114,6 +6114,29 @@ func (x *TicketResponse) GetTicket() string {
 	return ""
 }
 
+// SignalTicketRequest is the optional request body for POST /api/signal/ticket.
+// A post-quantum peer carries its self-signed PeerKeyBundle here so its headers
+// stay under proxy limits without requiring a server-side key cache entry.
+// Ed25519 peers continue sending an empty body.
+type SignalTicketRequest struct {
+	unknownFields []byte
+	// KeyBundle is the signer's self-signed PeerKeyBundle.
+	KeyBundle *peer.PeerKeyBundle `protobuf:"bytes,1,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
+}
+
+func (x *SignalTicketRequest) Reset() {
+	*x = SignalTicketRequest{}
+}
+
+func (*SignalTicketRequest) ProtoMessage() {}
+
+func (x *SignalTicketRequest) GetKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
+	}
+	return nil
+}
+
 // SignalTicketResponse is the response body for POST /signal/ticket.
 type SignalTicketResponse struct {
 	unknownFields []byte
@@ -8703,6 +8726,10 @@ type PairingRequest struct {
 	Code string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	// PeerId is the peer ID of the device registering the code.
 	PeerId string `protobuf:"bytes,2,opt,name=peer_id,json=peerId,proto3" json:"peerId,omitempty"`
+	// KeyBundle is the optional self-signed PeerKeyBundle of a post-quantum
+	// signer, carried in the body so request headers stay under proxy limits
+	// without requiring a server-side key cache entry.
+	KeyBundle *peer.PeerKeyBundle `protobuf:"bytes,3,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
 }
 
 func (x *PairingRequest) Reset() {
@@ -8723,6 +8750,13 @@ func (x *PairingRequest) GetPeerId() string {
 		return x.PeerId
 	}
 	return ""
+}
+
+func (x *PairingRequest) GetKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
+	}
+	return nil
 }
 
 // PairingResponse is the response body for GET /pair/:code.
@@ -13406,6 +13440,22 @@ func (m *TicketResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *SignalTicketRequest) CloneVT() *SignalTicketRequest {
+	if m == nil {
+		return (*SignalTicketRequest)(nil)
+	}
+	r := new(SignalTicketRequest)
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SignalTicketRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *SignalTicketResponse) CloneVT() *SignalTicketResponse {
 	if m == nil {
 		return (*SignalTicketResponse)(nil)
@@ -14727,6 +14777,7 @@ func (m *PairingRequest) CloneVT() *PairingRequest {
 	r := new(PairingRequest)
 	r.Code = m.Code
 	r.PeerId = m.PeerId
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -19926,6 +19977,26 @@ func (this *TicketResponse) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *SignalTicketRequest) EqualVT(that *SignalTicketRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SignalTicketRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SignalTicketRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *SignalTicketResponse) EqualVT(that *SignalTicketResponse) bool {
 	if this == that {
 		return true
@@ -21787,6 +21858,9 @@ func (this *PairingRequest) EqualVT(that *PairingRequest) bool {
 		return false
 	}
 	if this.PeerId != that.PeerId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -32748,6 +32822,52 @@ func (x *TicketResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SignalTicketRequest message to JSON.
+func (x *SignalTicketRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SignalTicketRequest to JSON.
+func (x *SignalTicketRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SignalTicketRequest message from JSON.
+func (x *SignalTicketRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &peer.PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SignalTicketRequest from JSON.
+func (x *SignalTicketRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SignalTicketResponse message to JSON.
 func (x *SignalTicketResponse) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -36861,6 +36981,11 @@ func (x *PairingRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("peerId")
 		s.WriteString(x.PeerId)
 	}
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -36884,6 +37009,13 @@ func (x *PairingRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "peer_id", "peerId":
 			s.AddField("peer_id")
 			x.PeerId = s.ReadString()
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &peer.PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
 		}
 	})
 }
@@ -47531,6 +47663,48 @@ func (m *TicketResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SignalTicketRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SignalTicketRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SignalTicketRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SignalTicketResponse) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -50963,6 +51137,16 @@ func (m *PairingRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
 	}
 	if len(m.PeerId) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.PeerId)
@@ -56216,6 +56400,20 @@ func (m *TicketResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *SignalTicketRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *SignalTicketResponse) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -57214,6 +57412,10 @@ func (m *PairingRequest) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Code)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PeerId)
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -62109,6 +62311,23 @@ func (x *TicketResponse) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *SignalTicketRequest) MarshalProtoText() string {
+	if x == nil {
+		return "SignalTicketRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SignalTicketRequest")
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SignalTicketRequest) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *SignalTicketResponse) MarshalProtoText() string {
 	if x == nil {
 		return "SignalTicketResponse {}"
@@ -63859,6 +64078,10 @@ func (x *PairingRequest) MarshalProtoText() string {
 	if x.PeerId != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "peer_id")
 		protobuf_go_lite.TextWriteString(&sb, x.PeerId)
+	}
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -75877,6 +76100,64 @@ func (m *TicketResponse) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *SignalTicketRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SignalTicketRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SignalTicketRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *SignalTicketResponse) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -81019,6 +81300,21 @@ func (m *PairingRequest) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PeerId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

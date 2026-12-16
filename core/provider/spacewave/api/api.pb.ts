@@ -4678,6 +4678,27 @@ export const TicketResponse: MessageType<TicketResponse> =
   )
 
 /**
+ * SignalTicketRequest is the optional request body for POST /api/signal/ticket.
+ * A post-quantum peer carries its self-signed PeerKeyBundle here so its headers
+ * stay under proxy limits without requiring a server-side key cache entry.
+ * Ed25519 peers continue sending an empty body.
+ *
+ * @generated from message provider.spacewave.api.SignalTicketRequest
+ */
+export interface SignalTicketRequest {
+  /**
+   * KeyBundle is the signer's self-signed PeerKeyBundle.
+   */
+  keyBundle?: PeerKeyBundle
+}
+
+export const SignalTicketRequest: MessageType<SignalTicketRequest> =
+  /* @__PURE__ */ createMessageType<SignalTicketRequest>(
+    'provider.spacewave.api.SignalTicketRequest',
+    () => [[1, 'key_bundle', 11, 0, PeerKeyBundle.codec]],
+  )
+
+/**
  * SignalTicketResponse is the response body for POST /signal/ticket.
  *
  * @generated from message provider.spacewave.api.SignalTicketResponse
@@ -6721,6 +6742,12 @@ export interface PairingRequest {
    * PeerId is the peer ID of the device registering the code.
    */
   peerId?: string
+  /**
+   * KeyBundle is the optional self-signed PeerKeyBundle of a post-quantum
+   * signer, carried in the body so request headers stay under proxy limits
+   * without requiring a server-side key cache entry.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const PairingRequest: MessageType<PairingRequest> =
@@ -6729,6 +6756,7 @@ export const PairingRequest: MessageType<PairingRequest> =
     () => [
       [1, 'code', 9],
       [2, 'peer_id', 9],
+      [3, 'key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

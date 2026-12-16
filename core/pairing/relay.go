@@ -59,8 +59,14 @@ func (e *Engine) GenerateCode(ctx context.Context, relay Relay) (string, error) 
 		code[i] = alphabet[index.Int64()]
 	}
 
-	// Register the code with a request signed by this Session peer.
-	body, err := (&api.PairingRequest{Code: string(code), PeerId: e.peerID.String()}).MarshalVT()
+	// Register the code with a request signed by this Session peer. A post-quantum
+	// peer carries its key bundle in the body so headers stay under proxy limits
+	// without requiring a server-side key cache entry.
+	body, err := (&api.PairingRequest{
+		Code:      string(code),
+		PeerId:    e.peerID.String(),
+		KeyBundle: reqsig.KeyBundle(e.key),
+	}).MarshalVT()
 	if err != nil {
 		return "", err
 	}

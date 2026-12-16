@@ -1748,6 +1748,15 @@ message TicketResponse {
   string ticket = 1;
 }
 
+// SignalTicketRequest is the optional request body for POST /api/signal/ticket.
+// A post-quantum peer carries its self-signed PeerKeyBundle here so its headers
+// stay under proxy limits without requiring a server-side key cache entry.
+// Ed25519 peers continue sending an empty body.
+message SignalTicketRequest {
+  // KeyBundle is the signer's self-signed PeerKeyBundle.
+  .peer.PeerKeyBundle key_bundle = 1;
+}
+
 // SignalTicketResponse is the response body for POST /signal/ticket.
 message SignalTicketResponse {
   // Token is the JWT token for WebSocket signal authentication.
@@ -2475,6 +2484,10 @@ message PairingRequest {
   string code = 1;
   // PeerId is the peer ID of the device registering the code.
   string peer_id = 2;
+  // KeyBundle is the optional self-signed PeerKeyBundle of a post-quantum
+  // signer, carried in the body so request headers stay under proxy limits
+  // without requiring a server-side key cache entry.
+  .peer.PeerKeyBundle key_bundle = 3;
 }
 
 // PairingResponse is the response body for GET /pair/:code.
