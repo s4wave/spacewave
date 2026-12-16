@@ -14,6 +14,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
+	"github.com/s4wave/spacewave/net/hash"
 	"github.com/sirupsen/logrus"
 )
 
@@ -76,14 +77,36 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 	// List every hole and owed block, so a rehearsal compares them by
 	// identity, then a sample of the blocks behind each other finding.
 	fields = appendRefSample(fields, "Hole", res.HoleRefs)
-	for i, root := range res.Mark.AbsentRoots {
-		fields = append(fields, [2]string{"Absent under root", res.Mark.AbsentRefs[i].MarshalString() + " " + root.BucketID + " " + root.Name})
-	}
+	fields = appendAbsentRoots(fields, res.Mark)
 	fields = appendRefSample(fields, "Owed", res.OwedRefs)
 	fields = appendRefSample(fields, "Live queued sample", res.LiveQueuedSample)
 	fields = appendRefSample(fields, "Undercount sample", res.UndercountSample)
 	fields = appendRefSample(fields, "Unlisted sample", res.UnlistedSample)
 	return appendRefSample(fields, "Listless reached sample", res.Mark.UnknownSample)
+}
+
+// appendAbsentRoots appends each absent block of mark with the first held
+// root that reaches it. It sets apart the ones a Git object ID names: a scan
+// before the scanner dropped SHA-1 recorded those as children, and no block
+// is ever stored under one.
+func appendAbsentRoots(fields [][2]string, mark *block_gc.Mark) [][2]string {
+	// List each absent block under its root.
+	var gitIDs int
+	for i, root := range mark.AbsentRoots {
+		ref := mark.AbsentRefs[i]
+		label := "Absent under root"
+		if ref.GetHash().GetHashType() == hash.HashType_HashType_SHA1 {
+			label = "Absent Git ID under root"
+			gitIDs++
+		}
+		fields = append(fields, [2]string{label, ref.MarshalString() + " " + root.BucketID + " " + root.Name})
+	}
+
+	// Count the Git IDs.
+	if gitIDs != 0 {
+		fields = append(fields, [2]string{"Absent under a live root, Git IDs no block is stored under", strconv.Itoa(gitIDs)})
+	}
+	return fields
 }
 
 // debugVolumeAdoptArgs are the arguments of the offline adoption.
@@ -253,6 +276,8 @@ func newDebugVolumeAuditCommand() *cli.Command {
 			"block never born, is owed: a put of it keeps every namer counted, so it is no hole. Every other absent " +
 			"block a holder references is a hole. It lists every hole and owed block by ref. " +
 			"Each absent block also prints the bucket and name of the first held root that reaches it. " +
+			"An absent ref with a SHA-1 hash is a Git object ID an older scan recorded as a child, not a missing block; " +
+			"those print as Absent Git ID and are counted on their own line. " +
 			"It opens the volume read-only and writes nothing, so it records no hole; debug " +
 			"volume-write-off and debug payload-restore run the same walk and record each hole under a live root. " +
 			"It keeps the reached set in memory, so run it on a copy host. " +
