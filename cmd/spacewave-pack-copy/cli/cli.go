@@ -34,10 +34,11 @@ type World struct {
 	RootTypes packcopy_world.RootTypes
 }
 
-// Commands returns the copy and sample commands over a. A caller may add
+// Commands returns the copy, sample and fill-packs commands over a. A caller may add
 // flags to the copy command for what its World reads.
 func (a *Args) Commands() []*cli.Command {
 	sample := &sampleArgs{}
+	fill := &fillMeasureArgs{}
 	return []*cli.Command{
 		{
 			Name:   "copy",
@@ -50,6 +51,12 @@ func (a *Args) Commands() []*cli.Command {
 			Usage:  "time block-sized reads at random places in the source's packs, writing nothing",
 			Flags:  a.sampleFlags(sample),
 			Action: func(*cli.Context) error { return a.runSample(sample) },
+		},
+		{
+			Name:   "fill-packs",
+			Usage:  "measure the source index's blocks a directory of fill packs holds, reading a sample through the copy's read path, writing nothing",
+			Flags:  a.fillMeasureFlags(fill),
+			Action: func(*cli.Context) error { return a.runFillMeasure(fill) },
 		},
 	}
 }

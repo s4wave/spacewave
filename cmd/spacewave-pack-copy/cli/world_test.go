@@ -517,4 +517,56 @@ func TestCommandWriteThroughCacheAndBatchReads(t *testing.T) {
 		t.Fatalf("run3 made %d source GETs with half of each pack local, want fewer than run1's %d", run3Gets, run1Gets)
 	}
 	t.Logf("run3: half of %d packs local, %d source GETs against run1's %d", len(packKeys), run3Gets, run1Gets)
+
+	// Run 4 reads whole copies of the packs under minted ids, as a host's
+	// block cache names them, which no index row names: --local-packs would
+	// find none of them, and --fill-packs serves every block by hash.
+	fillDir := filepath.Join(dir, "fill-packs")
+	if err := os.Mkdir(fillDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range packKeys {
+		rc, err := objects.GetObject(ctx, s3test.BucketName, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("%016x-minted%d.pack", i+1, i)
+		if err := os.WriteFile(filepath.Join(fillDir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sourceGets.Store(0)
+	run4 := newRunArgs("run4")
+	run4.MeasureCache = filepath.Join(dir, "measure4.db")
+	run4.FillPacks.dir = fillDir
+	if err := run4.runCopy(nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := os.ReadFile(holes); err != nil || len(list) != 0 {
+		t.Fatalf("run4 holes: %q, %v", list, err)
+	}
+	if run4Gets := sourceGets.Load(); run4Gets != 0 {
+		t.Fatalf("run4 made %d source GETs with every pack in --fill-packs, want 0", run4Gets)
+	}
+
+	// The fill-packs command finds every indexed block in the fill packs and
+	// reads its sample back. The measure cache holds every block run1 read
+	// from the bucket, so few of the index's blocks count as misses.
+	measure := newRunArgs("measure")
+	fields, err := measure.measureFill(ctx, logrus.NewEntry(logrus.New()), &fillMeasureArgs{fill: fillPacksArgs{dir: fillDir}, verify: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields["index-rows"].(uint64) == 0 || fields["index-held-frac"] != 1.0 || fields["verify-ok"].(uint64) != uint64(fields["verify-sampled"].(int)) {
+		t.Fatalf("fill-packs measured %v", fields)
+	}
+	if fields["miss-rows"].(uint64) >= fields["index-rows"].(uint64) {
+		t.Fatalf("fill-packs left %v of %v rows as misses with a filled measure cache", fields["miss-rows"], fields["index-rows"])
+	}
+	t.Logf("fill-packs: %v", fields)
 }

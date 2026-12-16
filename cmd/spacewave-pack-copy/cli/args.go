@@ -143,6 +143,8 @@ type Args struct {
 	Volume volumeArgs
 	// LocalPacks configures the local replica of the source's packs.
 	LocalPacks localPacksArgs
+	// FillPacks configures the packs read by hash, such as a block cache.
+	FillPacks fillPacksArgs
 	// Archive configures the archive peer source.
 	Archive archiveArgs
 	// World, when set, types the copied blocks by the World roots it names,
@@ -192,7 +194,7 @@ func (a *Args) copyFlags() []cli.Flag {
 		&cli.StringFlag{Name: "store", Usage: "block store name in the holes list", Value: "hyperline-world", Destination: &a.Store},
 		&cli.IntFlag{Name: "reads", Usage: "block reads kept in flight", Value: packcopy.DefaultReads, Destination: &a.Reads},
 		&cli.IntFlag{Name: "uploads", Usage: "packs uploaded at once; each holds about 100 MiB of memory", Value: 8, Destination: &a.Uploads},
-	}, slices.Concat(a.Volume.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
+	}, slices.Concat(a.Volume.flags(), a.FillPacks.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
 }
 
 // run holds what a command opened.
@@ -541,6 +543,8 @@ type openedSources struct {
 	sources []packcopy.Source
 	// measureCache is the local SQLite cache, nil when --measure-cache is unset.
 	measureCache *measurecache.Source
+	// fill is the packs read by hash, nil when --fill-packs is unset.
+	fill *fillPacks
 	// local is the local replica of the source's packs, nil when
 	// --local-packs is unset.
 	local *localPacks
@@ -602,6 +606,9 @@ func (o *openedSources) stats() logrus.Fields {
 	// the local replica's hits, which are not cache hits.
 	if o.source != nil {
 		fields["remote-spanned"] = o.source.ReadCounts().Spanned
+	}
+	if o.fill != nil {
+		maps.Copy(fields, o.fill.fields())
 	}
 	if o.local != nil {
 		maps.Copy(fields, o.local.fields())
@@ -672,11 +679,29 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 		}
 	}
 
+	// Read the fill packs by hash before anything the source index places.
+	// Like the replica's, their blocks are not teed into the measure cache.
+	fill, err := a.FillPacks.open(ctx, r.le, unknown)
+	if err != nil {
+		closeVolumes()
+		closeCache()
+		return nil, err
+	}
+	closeFill := func() {
+		if fill != nil {
+			fill.close()
+		}
+	}
+	if fill != nil {
+		sources = append(sources, fill)
+	}
+
 	// Read the local replica of the source's packs before the bucket. Its
 	// blocks are not teed into the measure cache, since the replica stays.
 	sourceIndex := kvtx_prefixer.NewPrefixer(r.sourceIndex, block_store_s3.PackIndexPrefix(a.StoreID))
 	local, err := a.LocalPacks.open(r.le, sourceIndex, a.SourcePrefix, unknown)
 	if err != nil {
+		closeFill()
 		closeVolumes()
 		closeCache()
 		return nil, err
@@ -709,6 +734,7 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	frames, err := packcopy.OpenFrameStore(a.Frames.Value())
 	if err != nil {
 		closeLocal()
+		closeFill()
 		closeVolumes()
 		closeCache()
 		return nil, err
@@ -720,6 +746,7 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	if err != nil {
 		frames.Close()
 		closeLocal()
+		closeFill()
 		closeVolumes()
 		closeCache()
 		return nil, err
@@ -732,6 +759,7 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 	return &openedSources{
 		sources:      sources,
 		measureCache: measureCache,
+		fill:         fill,
 		local:        local,
 		source:       r.source,
 		remotes:      remotes,
@@ -741,6 +769,7 @@ func (a *Args) openSources(ctx context.Context, r *run) (*openedSources, error) 
 			closeArchives()
 			frames.Close()
 			closeLocal()
+			closeFill()
 			closeVolumes()
 			closeCache()
 		},

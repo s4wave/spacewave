@@ -164,6 +164,32 @@ JOIN pragma_index_info(l.name) AS i WHERE i.seqno = 0 AND i.name = 'parent'`).Sc
 	return n > 0, nil
 }
 
+// ScanRefs calls fn with the ref of each block committed to the cache, in no
+// particular order, from one read of the cache table. A row whose ref does
+// not parse is skipped. Blocks still buffered for a write are not scanned.
+func (s *Source) ScanRefs(ctx context.Context, fn func(ref *block.BlockRef) error) error {
+	// Read the refs alone, never the blocks.
+	rows, err := s.db.QueryContext(ctx, "SELECT ref FROM cache")
+	if err != nil {
+		return errors.Wrap(err, "scan measure cache")
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return errors.Wrap(err, "scan measure cache")
+		}
+		ref, err := block.UnmarshalBlockRefB58(key)
+		if err != nil || ref == nil {
+			continue
+		}
+		if err := fn(ref); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // Close flushes any buffered write-through blocks and closes the SQLite handle.
 func (s *Source) Close() error {
 	// Skip closing an uninitialized source.
