@@ -25,10 +25,20 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 )
 
-// typeListBatchSize bounds the postings buffered before one batched KV read
-// resolves their liveness and subject IRIs. Large batches sort keys across
-// many leaves so block stores merge nearby extents into single range reads.
-const typeListBatchSize = 16384
+// typeListBatchSize bounds the postings buffered, across type boundaries,
+// before one batched KV read resolves their liveness and subject IRIs. Each
+// tree level of that read reaches the block store as one batch, so a larger
+// chunk puts more nearby extents in one batch, which a remote pack store
+// merges into one range request.
+//
+// The log keys of a large type's postings land on about one leaf block per
+// two postings, spread over the whole log, so the gain grows slowly with the
+// chunk: replaying a cold listing's misses against a 500 kB merge gap gives
+// 1.45 blocks per request for leaf batches of 9.5k blocks (16384 postings),
+// 1.57 for 76k blocks (131072 postings) and 1.70 for one batch of every miss.
+// The larger chunk reads about 6% more range bytes. Its decoded leaf pages,
+// at about 3 KiB each, hold some hundreds of MiB during the read.
+var typeListBatchSize = 131072
 
 // ObjectTypeProgress reports progress during ReadObjectTypes.
 type ObjectTypeProgress struct {

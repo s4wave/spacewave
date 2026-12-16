@@ -2,6 +2,7 @@ package world_block
 
 import (
 	"context"
+	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
 )
@@ -84,3 +85,11 @@ func ObjectRevWake(t *EngineTx, key string) <-chan struct{} {
 
 // BuildNodeGraphRoot exposes the regeneration build to the external tests.
 var BuildNodeGraphRoot = buildNodeGraphRoot
+
+// SetTypeListBatchSize sets the postings ReadObjectTypes buffers before each
+// batched log read until t ends.
+func SetTypeListBatchSize(t testing.TB, n int) {
+	prev := typeListBatchSize
+	typeListBatchSize = n
+	t.Cleanup(func() { typeListBatchSize = prev })
+}
