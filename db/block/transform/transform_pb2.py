@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n>github.com/s4wave/spacewave/db/block/transform/transform.proto\x12\x0f\x62lock.transform\"4\n\x06\x43onfig\x12*\n\x05steps\x18\x01 \x03(\x0b\x32\x1b.block.transform.StepConfig\"(\n\nStepConfig\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0e\n\x06\x63onfig\x18\x02 \x01(\x0c\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n>github.com/s4wave/spacewave/db/block/transform/transform.proto\x12\x0f\x62lock.transform\"4\n\x06\x43onfig\x12*\n\x05steps\x18\x01 \x03(\x0b\x32\x1b.block.transform.StepConfig\"B\n\rEarlierConfig\x12\n\n\x02id\x18\x01 \x01(\r\x12%\n\x04\x63onf\x18\x02 \x01(\x0b\x32\x17.block.transform.Config\"(\n\nStepConfig\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0e\n\x06\x63onfig\x18\x02 \x01(\x0c\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,6 +33,8 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_CONFIG']._serialized_start=83
   _globals['_CONFIG']._serialized_end=135
-  _globals['_STEPCONFIG']._serialized_start=137
-  _globals['_STEPCONFIG']._serialized_end=177
+  _globals['_EARLIERCONFIG']._serialized_start=137
+  _globals['_EARLIERCONFIG']._serialized_end=203
+  _globals['_STEPCONFIG']._serialized_start=205
+  _globals['_STEPCONFIG']._serialized_end=245
 # @@protoc_insertion_point(module_scope)

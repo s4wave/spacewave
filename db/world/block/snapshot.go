@@ -34,7 +34,7 @@ func OpenSnapshot(ctx context.Context, le *logrus.Entry, store block.StoreOps, r
 	// with a decoded block cache so repeated tree descents do not re-read or
 	// re-decode upper pages.
 	factories := transform_all.BuildFactorySet()
-	transformer, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: le}, factories, ref.GetTransformConf())
+	transformer, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: le}, factories, ref)
 	if err != nil {
 		return nil, err
 	}

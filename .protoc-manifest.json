@@ -462,6 +462,22 @@
         }
       }
     },
+    "8ebdbad337a9f9b091c00730a8d98858876c1dd1eeaf14b68a616ae24770fa69": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/db/kvtx/block/okra": {
+          "hash": "d06a432eea2afc7cc8605b660e228739dcc973bb5fa4b248f9f0255d4e63306c",
+          "generatedFiles": [
+            "db/kvtx/block/okra/okra.pb.go",
+            "db/kvtx/block/okra/okra.pb.ts"
+          ],
+          "protoFiles": [
+            "db/kvtx/block/okra/okra.proto"
+          ]
+        }
+      }
+    },
     "a55c8081f0d846c1ff5e1a9605378ea8cf40f98749ce1ef89226d44ef48ab3a1": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -2314,7 +2330,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block": {
-          "hash": "66e96fac5d9351b2c7123ac9fb8c177671fcaca842fae8c608ee4a9725c7a66e",
+          "hash": "ec6ce1eb98b153c7703bdab3a55ac3c93fb0b8d68a4c9908c1a0042a0a67f0ca",
           "generatedFiles": [
             "db/block/block.pb.go",
             "db/block/block.pb.ts"
@@ -2599,7 +2615,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/transform": {
-          "hash": "2ed62cdc77c7a9cc8f3667ba01115d10254e11fd64f4398d0ef9a2fa66eef84d",
+          "hash": "34442f66a1a1041df16df15a4ab938bbcb42ebcb337c047e5fe524d4e0480ad0",
           "generatedFiles": [
             "db/block/transform/transform.pb.go",
             "db/block/transform/transform.pb.ts"
@@ -2669,7 +2685,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/bucket": {
-          "hash": "4c1e764f7a960c3be868feb245b23d107565c069c4ae4a7a1569ea07e58c26fa",
+          "hash": "b828665fa05cce292f07ae7dde2b5f73d6c32c3e9eae7f41e1599beec760c798",
           "generatedFiles": [
             "db/bucket/bucket.pb.go",
             "db/bucket/bucket.pb.ts"
@@ -5797,7 +5813,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/transform": {
-          "hash": "2ed62cdc77c7a9cc8f3667ba01115d10254e11fd64f4398d0ef9a2fa66eef84d",
+          "hash": "34442f66a1a1041df16df15a4ab938bbcb42ebcb337c047e5fe524d4e0480ad0",
           "generatedFiles": [
             "db/block/transform/transform_pb2.py",
             "db/block/transform/transform_pb2.pyi"

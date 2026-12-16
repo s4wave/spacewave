@@ -59,8 +59,8 @@ func (t *Tx) valueCursor(ctx context.Context, v valueAt) *block.Cursor {
 	// its root reads through a read-only view of the staging store, and a
 	// cursor in that view could not be written, so it takes a private one.
 	ref := entryRef(v.kind, v.payload)
-	if hashType, digest, ok := parseRef(ref); ok && v.id != 0 {
-		cursor := v.parent.FollowDigest(v.id, hashType, digest).Cursor()
+	if id, hashType, digest, ok := parseMarkedRef(ref); ok && v.id != 0 {
+		cursor := v.parent.FollowDigest(v.id, hashType, digest, id).Cursor()
 		if !t.write || !cursor.GetTransaction().IsReadOnly() {
 			return cursor
 		}

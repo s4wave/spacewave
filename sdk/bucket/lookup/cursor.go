@@ -101,15 +101,18 @@ func buildCursorTransform(
 	}
 
 	// Leave untransformed objects without a cursor transformer.
-	if conf.GetEmpty() {
+	if conf.GetEmpty() && objRef.GetTransformConfId() == 0 {
 		return nil, nil, nil
 	}
 
-	// Construct the cursor transformer from the resolved configuration.
-	xfrm, err := block_transform.NewTransformer(
+	// Construct the cursor transformer from the resolved configuration and
+	// the earlier transform confs the object lists.
+	xfrm, err := block_transform.NewTransformerSet(
 		controller.ConstructOpts{},
 		transform_all.BuildFactorySet(),
 		conf,
+		objRef.GetTransformConfId(),
+		objRef.GetEarlierTransformConfs(),
 	)
 	if err != nil {
 		return nil, nil, err

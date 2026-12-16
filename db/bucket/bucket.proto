@@ -75,6 +75,17 @@ message ObjectRef {
   .block.BlockRef transform_conf_ref = 3;
   // TransformConf is an in-line transform configuration.
   .block.transform.Config transform_conf = 4;
+  // TransformConfId is the id of TransformConf among this head's confs. A
+  // BlockRef with this transform id, or with none below a block of this conf,
+  // names a block encoded with TransformConf. Zero while the head has never
+  // changed its conf.
+  uint32 transform_conf_id = 5;
+  // EarlierTransformConfs are the confs this head wrote blocks with before
+  // TransformConf, each under the id that marks refs to those blocks. The
+  // list only grows, in ascending id order, so a marked ref below the head
+  // stays readable. It is empty while TransformConf is empty or is named by
+  // TransformConfRef.
+  repeated .block.transform.EarlierConfig earlier_transform_confs = 6;
 }
 
 // BucketOpArgs are common arguments for a bucket operation.

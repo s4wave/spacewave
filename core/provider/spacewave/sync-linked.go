@@ -561,7 +561,7 @@ func (l *linkedLane) queueUnheld(ctx context.Context) error {
 
 // linkedQueueKey returns the queue key of ref.
 func linkedQueueKey(ref *block.BlockRef) ([]byte, error) {
-	data, err := ref.MarshalVT()
+	data, err := ref.MarshalKey()
 	if err != nil {
 		return nil, err
 	}

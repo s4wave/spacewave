@@ -8,6 +8,15 @@ message Config {
   repeated StepConfig steps = 1;
 }
 
+// EarlierConfig is a transform conf a head wrote blocks with before its
+// current one, under the id that refs to those blocks carry.
+message EarlierConfig {
+  // Id is the conf's id among the head's confs. It is never zero.
+  uint32 id = 1;
+  // Conf is the transform conf the blocks marked with Id are encoded with.
+  Config conf = 2;
+}
+
 // StepConfig configures a transformation step.
 //
 //protobuf-go-lite:disable-json

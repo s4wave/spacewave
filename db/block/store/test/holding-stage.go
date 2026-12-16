@@ -45,7 +45,7 @@ func (s *HoldingStage) GetStoredBlockBatch(ctx context.Context, refs []*block.Bl
 // RequireHold fails t unless the result and the recorded calls hold exactly ref.
 func (s *HoldingStage) RequireHold(t testing.TB, held []bool, ref *block.BlockRef) {
 	t.Helper()
-	if len(held) != 1 || !held[0] || len(s.held) != 1 || !s.held[0].EqualVT(ref) {
+	if len(held) != 1 || !held[0] || len(s.held) != 1 || !s.held[0].EqualsRef(ref) {
 		t.Fatalf("stage held %v, inner stage held %v, want the root held", held, s.held)
 	}
 }

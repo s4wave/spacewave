@@ -19,8 +19,8 @@ func loadPage(ctx context.Context, reader block.ReadCursor) (*Page, error) {
 // childReader returns a reader at the block entry i of page references, where
 // reader read page. A reference the reader memoized costs no allocation.
 func childReader(reader block.ReadCursor, page *Page, i int) block.ReadCursor {
-	hashType, digest, _ := parseRef(entryRef(page.kind(i), page.payload(i)))
-	return reader.FollowDigest(refID(i), hashType, digest)
+	id, hashType, digest, _ := parseMarkedRef(entryRef(page.kind(i), page.payload(i)))
+	return reader.FollowDigest(refID(i), hashType, digest, id)
 }
 
 // loadChild returns the reader and the page of child i of an internal page.

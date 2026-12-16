@@ -879,14 +879,15 @@ func (w *Walk) keepDecoded(ctx context.Context, it walkItem, data []byte, typed 
 		defer w.keeping.Add(-1)
 	}
 
-	// Store the block with its decoded refs.
+	// Store the block with its decoded refs, each by its identity: a stored
+	// child list names blocks, and a transform id belongs to the ref alone.
 	refs := make([]*block.BlockRef, 0, len(typed))
 	for _, t := range typed {
 		if !t.Ref.GetEmpty() {
-			refs = append(refs, t.Ref)
+			refs = append(refs, block.IdentityRef(t.Ref))
 		}
 	}
-	err := w.conf.Keep.StoreDecodedRefs(ctx, it.ref, data, refs)
+	err := w.conf.Keep.StoreDecodedRefs(ctx, block.IdentityRef(it.ref), data, refs)
 	if err != nil && ctx.Err() != nil {
 		return false
 	}

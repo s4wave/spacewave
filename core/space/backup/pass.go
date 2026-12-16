@@ -238,9 +238,14 @@ func SnapshotHeads(snapshot *Snapshot) ([]*bucket.ObjectRef, []*block.BlockRef) 
 	heads := []*bucket.ObjectRef{world}
 	roots := []*block.BlockRef{world.GetRootRef()}
 
-	// Add each retained root under the World's transform.
+	// Add each retained root under the World's transform confs.
 	for _, ref := range snapshot.GetRetainedRoots() {
-		heads = append(heads, &bucket.ObjectRef{RootRef: ref, TransformConf: world.GetTransformConf()})
+		heads = append(heads, &bucket.ObjectRef{
+			RootRef:               ref,
+			TransformConf:         world.GetTransformConf(),
+			TransformConfId:       world.GetTransformConfId(),
+			EarlierTransformConfs: world.GetEarlierTransformConfs(),
+		})
 		roots = append(roots, ref)
 	}
 	return heads, roots
@@ -361,8 +366,8 @@ func readGeneration(ctx context.Context, gen kvtx.Store) (map[string]struct{}, b
 // SameRoots reports whether two snapshots name the same World root and
 // retained roots, whatever their seqnos.
 func SameRoots(a, b *Snapshot) bool {
-	return a.GetWorld().GetRootRef().EqualVT(b.GetWorld().GetRootRef()) &&
-		slices.EqualFunc(a.GetRetainedRoots(), b.GetRetainedRoots(), func(x, y *block.BlockRef) bool { return x.EqualVT(y) })
+	return a.GetWorld().GetRootRef().EqualsRef(b.GetWorld().GetRootRef()) &&
+		slices.EqualFunc(a.GetRetainedRoots(), b.GetRetainedRoots(), func(x, y *block.BlockRef) bool { return x.EqualsRef(y) })
 }
 
 // ReadPublished reads the record of a destination's newest index from its

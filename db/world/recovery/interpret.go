@@ -90,6 +90,7 @@ func (s *Scanner) interpret(ctx context.Context) error {
 	var decoded block.Block
 	var kids []*Node
 	var failure string
+	var stampID uint32
 
 	// Decode only the constructor established by this parent path and context.
 	if !found {
@@ -99,16 +100,7 @@ func (s *Scanner) interpret(ctx context.Context) error {
 	} else {
 		decoded, err = s.construct(ctx, node.GetConstructor())
 		if err == nil {
-			transformer, xerr := block_transform.NewTransformer(
-				controller.ConstructOpts{Logger: logrus.NewEntry(logrus.New())},
-				transform_all.BuildFactorySet(),
-				node.GetContext().GetTransformConf(),
-			)
-			if xerr != nil {
-				err = xerr
-			} else {
-				raw, err = transformer.DecodeBlock(raw)
-			}
+			stampID, raw, err = decodeNode(node, raw)
 		}
 		if s.opts.BeforeDecode != nil {
 			if err := s.opts.BeforeDecode(); err != nil {
@@ -120,6 +112,9 @@ func (s *Scanner) interpret(ctx context.Context) error {
 		}
 		if err == nil {
 			err = decoded.UnmarshalVT(raw)
+		}
+		if err == nil && stampID != 0 {
+			err = block.StampDecodedRefs(decoded, stampID)
 		}
 		if err == nil {
 			if validator, ok := decoded.(interface{ Validate() error }); ok {
@@ -192,6 +187,38 @@ func (s *Scanner) interpret(ctx context.Context) error {
 		}
 		return s.save(tx)
 	})
+}
+
+// decodeNode decodes the stored bytes of node under the transform conf its
+// ref names among the confs of its context: the context's current conf for a
+// ref without a transform id, and the earlier conf the id names otherwise.
+// It returns the id to stamp on the refs of the decoded block, so each child
+// names the earlier conf that wrote it as a cursor's decode would, or zero
+// for a block under the current conf.
+func decodeNode(node *Node, raw []byte) (uint32, []byte, error) {
+	// Build the transformer of the context's confs.
+	head, err := block_transform.NewTransformerForHead(
+		controller.ConstructOpts{Logger: logrus.NewEntry(logrus.New())},
+		transform_all.BuildFactorySet(),
+		node.GetContext(),
+	)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	// Decode under the conf the ref names.
+	xfrm, err := block.ResolveRefTransformer(head, node.GetRef())
+	if err != nil {
+		return 0, nil, err
+	}
+	raw, err = xfrm.DecodeBlock(raw)
+	if err != nil {
+		return 0, nil, err
+	}
+	if id := block.TransformID(xfrm); id != head.GetTransformID() {
+		return id, raw, nil
+	}
+	return 0, raw, nil
 }
 
 // objectIdentity matches exact metadata across typed tree and changelog paths.
@@ -428,9 +455,11 @@ func resolveContext(parent, child *bucket.ObjectRef) *bucket.ObjectRef {
 	if result.GetBucketId() == "" {
 		result.BucketId = parent.GetBucketId()
 	}
-	if result.GetTransformConf().GetEmpty() && result.GetTransformConfRef().GetEmpty() {
+	if !result.HasTransformTable() {
 		result.TransformConf = parent.GetTransformConf().CloneVT()
 		result.TransformConfRef = parent.GetTransformConfRef().CloneVT()
+		result.TransformConfId = parent.GetTransformConfId()
+		result.EarlierTransformConfs = bucket.CloneEarlierTransformConfs(parent.GetEarlierTransformConfs())
 	}
 	return result
 }

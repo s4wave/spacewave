@@ -144,7 +144,7 @@ func wouldHit[T any, PT Ptr[T]](ctx context.Context, r ReadCursor) bool {
 	// Otherwise the read operation's front cache or the shared pool may
 	// hold the block.
 	c := r.loadCursor()
-	key, ok := decodedBlockCacheKeyFor(r.ref, PT(new(T)), c.transformer())
+	key, ok := decodedBlockCacheKeyFor(r.ref, PT(new(T)), c.cacheTransformer(r.ref))
 	if !ok {
 		return false
 	}

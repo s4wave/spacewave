@@ -83,21 +83,22 @@ func (pos flatPos) child(index int) flatPos {
 
 // followChildRef returns a reader at the block entry index's child ref names.
 func (p *flatPage) followChildRef(cursor block.ReadCursor, index int) block.ReadCursor {
-	return followFlatRef(cursor, entryChildRefID(index), p, p.entries[index].child)
+	return followFlatRef(cursor, entryChildRefID(index), p, p.entries[index].child, p.refXfrmAt(2*index))
 }
 
 // followValue returns a reader at entry index's external value.
 func (p *flatPage) followValue(cursor block.ReadCursor, index int) block.ReadCursor {
-	return followFlatRef(cursor, entryValueRefID(index), p, p.entries[index].value)
+	return followFlatRef(cursor, entryValueRefID(index), p, p.entries[index].value, p.refXfrmAt(2*index+1))
 }
 
 // followFlatRef returns a reader at the block r references in page p. An empty
-// reference follows nil, as a decoded page's nil reference does.
-func followFlatRef(cursor block.ReadCursor, id uint32, p *flatPage, r flatRef) block.ReadCursor {
+// reference follows nil, as a decoded page's nil reference does. transformID
+// is the transform id the page holds for r.
+func followFlatRef(cursor block.ReadCursor, id uint32, p *flatPage, r flatRef, transformID uint32) block.ReadCursor {
 	if r.empty() {
 		return cursor.FollowRef(id, nil)
 	}
-	return cursor.FollowDigest(id, hash.HashType(r.hashType), p.view(r.digest))
+	return cursor.FollowDigest(id, hash.HashType(r.hashType), p.view(r.digest), transformID)
 }
 
 // readEntryValue preserves the existing raw, inline and chunked Blob layouts.

@@ -62,15 +62,43 @@ func valueSize(n int) int {
 }
 
 // appendRef appends the encoding of ref to dst: its hash type as a uvarint
-// and its digest. An empty reference appends nothing.
+// and its digest, after a marker and the transform id when ref carries one.
+// An empty reference appends nothing.
 func appendRef(dst []byte, ref *block.BlockRef) []byte {
 	return wire.AppendRef(dst, ref)
 }
 
-// parseRef returns the hash type and digest an encoded reference holds. The
-// digest aliases data. An encoding with no digest is malformed.
+// appendMarkedRef appends the encoding of the reference to the block that
+// the encoded reference data names, marked with the transform id, or
+// unmarked for id zero. data is a reference parseMarkedRef accepts.
+func appendMarkedRef(dst, data []byte, id uint32) []byte {
+	return wire.AppendMarkedRef(dst, data, id)
+}
+
+// parseMarkedRef returns the transform id, the hash type and the digest an
+// encoded reference holds. The id is zero for a reference without a marker.
+// The digest aliases data.
+func parseMarkedRef(data []byte) (uint32, hash.HashType, []byte, bool) {
+	return wire.ParseMarkedRef(data)
+}
+
+// parseRef returns the hash type and digest an encoded reference holds, which
+// name its block whatever transform id the reference carries. The digest
+// aliases data. An encoding with no digest is malformed.
 func parseRef(data []byte) (hash.HashType, []byte, bool) {
 	return wire.ParseRef(data)
+}
+
+// refIdentity returns the hash type and digest of the encoded reference data
+// without its transform id: the bytes that name its block. It aliases data.
+func refIdentity(data []byte) []byte {
+	return wire.RefIdentity(data)
+}
+
+// refTransformID returns the transform id the encoded reference data
+// carries, or zero.
+func refTransformID(data []byte) uint32 {
+	return wire.RefTransformID(data)
 }
 
 // decodeRef returns the reference encoded in data as a BlockRef that owns its

@@ -90,10 +90,15 @@ type flatPage struct {
 	// route is the entry index of each embedded page from the block's root
 	// page down to this page. It is empty for the block's root page.
 	route []uint32
+	// refXfrm holds the transform id of each entry's references: entry i's
+	// child at 2*i and its value at 2*i+1. It is nil while no reference of
+	// the page carries an id, as on every page of a head that never switched
+	// its transform conf, so such a page costs nothing for it.
+	refXfrm []uint32
 }
 
 // flatPageHeapSize is the allocation size of a flatPage header.
-const flatPageHeapSize = 160
+const flatPageHeapSize = int(unsafe.Sizeof(flatPage{}))
 
 // flatEntrySize is the size of one flatEntry.
 const flatEntrySize = int(unsafe.Sizeof(flatEntry{}))
@@ -119,7 +124,7 @@ func (p *flatPage) DecodedHeapSize() int {
 // indexHeapSize returns the heap bytes of the page's entry index, route and
 // embedded pages, which share the buffer of the block's root page.
 func (p *flatPage) indexHeapSize() int {
-	n := heapAlloc(cap(p.entries)*flatEntrySize) + heapAlloc(cap(p.route)*4)
+	n := heapAlloc(cap(p.entries)*flatEntrySize) + heapAlloc(cap(p.route)*4) + heapAlloc(cap(p.refXfrm)*4)
 	if cap(p.children) != 0 {
 		n += heapAlloc(cap(p.children) * flatPageHeapSize)
 	}
@@ -230,12 +235,14 @@ func (p *flatPage) decodeEntry(s flatSpan) (flatEntry, error) {
 		case num == 4 && wire == 0:
 			e.size = v
 		case num == 5 && wire == 2:
-			ref, err := p.decodeRef(f)
+			ref, id, err := p.decodeRef(f)
 			e.child = ref
+			p.setRefXfrm(2*len(p.entries), id)
 			return err
 		case num == 6 && wire == 2:
-			ref, err := p.decodeRef(f)
+			ref, id, err := p.decodeRef(f)
 			e.value = ref
+			p.setRefXfrm(2*len(p.entries)+1, id)
 			return err
 		case num == 7 && wire == 0:
 			e.flags = setFlag(e.flags, flatValueIsBlob, v != 0)
@@ -251,11 +258,80 @@ func (p *flatPage) decodeEntry(s flatSpan) (flatEntry, error) {
 	return e, err
 }
 
-// decodeRef indexes the block reference message at s.
-func (p *flatPage) decodeRef(s flatSpan) (flatRef, error) {
+// setRefXfrm records the transform id of the reference at slot: 2*i for the
+// child of entry i and 2*i+1 for its value. It allocates the ids of the page
+// on the first reference that carries one.
+func (p *flatPage) setRefXfrm(slot int, id uint32) {
+	// A page whose references carry no id keeps no ids.
+	if id == 0 && p.refXfrm == nil {
+		return
+	}
+
+	// Hold one id per reference of every entry the page was sized for.
+	if n := 2 * max(cap(p.entries), len(p.entries)+1); len(p.refXfrm) < n {
+		next := make([]uint32, n)
+		copy(next, p.refXfrm)
+		p.refXfrm = next
+	}
+	p.refXfrm[slot] = id
+}
+
+// refXfrmAt returns the transform id of the reference at slot, as setRefXfrm
+// numbers it, or zero for a reference that carries none.
+func (p *flatPage) refXfrmAt(slot int) uint32 {
+	if slot >= len(p.refXfrm) {
+		return 0
+	}
+	return p.refXfrm[slot]
+}
+
+// RemapRefTransformIDs stamps every reference of the page and of its embedded
+// pages that carries no transform id with the id to. A flat page is read-only
+// once decoded, so it accepts only this stamp of a page just decoded under an
+// earlier transform conf, before any reader shares it. The stamps live beside
+// the page's bytes, which stay as stored.
+func (p *flatPage) RemapRefTransformIDs(from, to uint32) error {
+	// Only the decode-time stamp changes a flat page.
+	if from != 0 {
+		return errors.New("okra page: flat page is read-only")
+	}
+	if p == nil || to == 0 {
+		return nil
+	}
+
+	// Stamp the unmarked references of each entry.
+	for i := range p.entries {
+		e := &p.entries[i]
+		if !e.child.empty() && p.refXfrmAt(2*i) == 0 {
+			p.setRefXfrm(2*i, to)
+		}
+		if !e.value.empty() && p.refXfrmAt(2*i+1) == 0 {
+			p.setRefXfrm(2*i+1, to)
+		}
+	}
+
+	// Stamp the pages embedded in this page's block.
+	for i := range p.children {
+		if err := p.children[i].RemapRefTransformIDs(0, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// decodeRef indexes the block reference message at s and returns the
+// transform id the reference carries.
+func (p *flatPage) decodeRef(s flatSpan) (flatRef, uint32, error) {
 	var ref flatRef
-	err := forEachField(p.buf[s.off:s.off+s.n], s.off, func(num uint64, wire int, _ uint64, h flatSpan) error {
-		// Only field 1, the hash message, carries the reference.
+	var id uint32
+	err := forEachField(p.buf[s.off:s.off+s.n], s.off, func(num uint64, wire int, v uint64, h flatSpan) error {
+		// Field 2 is the transform id of the referenced block.
+		if num == 2 && wire == 0 {
+			id = uint32(v) //nolint:gosec // protobuf uint32 fields truncate.
+			return nil
+		}
+
+		// Field 1, the hash message, carries the reference.
 		if num != 1 || wire != 2 {
 			return nil
 		}
@@ -272,7 +348,7 @@ func (p *flatPage) decodeRef(s flatSpan) (flatRef, error) {
 		ref = inner
 		return err
 	})
-	return ref, err
+	return ref, id, err
 }
 
 // decodeBlob records the inline blob message at s on e.
@@ -388,12 +464,16 @@ func (p *flatPage) view(s flatSpan) []byte {
 	return p.buf[s.off : s.off+s.n : s.off+s.n]
 }
 
-// refOf builds an owned block reference from r, or nil when r is empty.
-func (p *flatPage) refOf(r flatRef) *block.BlockRef {
+// refOf builds an owned block reference from r with the transform id, or nil
+// when r is empty.
+func (p *flatPage) refOf(r flatRef, transformID uint32) *block.BlockRef {
 	if r.empty() {
 		return nil
 	}
-	return &block.BlockRef{Hash: &hash.Hash{HashType: hash.HashType(r.hashType), Hash: slices.Clone(p.view(r.digest))}}
+	return &block.BlockRef{
+		Hash:        &hash.Hash{HashType: hash.HashType(r.hashType), Hash: slices.Clone(p.view(r.digest))},
+		TransformId: transformID,
+	}
 }
 
 // Len returns the number of entries.
@@ -418,10 +498,14 @@ func (p *flatPage) embeddedChild(i int) *flatPage {
 }
 
 // childRef returns an owned copy of entry i's child page reference.
-func (p *flatPage) childRef(i int) *block.BlockRef { return p.refOf(p.entries[i].child) }
+func (p *flatPage) childRef(i int) *block.BlockRef {
+	return p.refOf(p.entries[i].child, p.refXfrmAt(2*i))
+}
 
 // valueRef returns an owned copy of entry i's external value reference.
-func (p *flatPage) valueRef(i int) *block.BlockRef { return p.refOf(p.entries[i].value) }
+func (p *flatPage) valueRef(i int) *block.BlockRef {
+	return p.refOf(p.entries[i].value, p.refXfrmAt(2*i+1))
+}
 
 // hasInlineBlob reports whether entry i holds its value as an inline Blob.
 func (p *flatPage) hasInlineBlob(i int) bool { return p.entries[i].flags&flatInlineBlob != 0 }
@@ -535,7 +619,7 @@ func (p *flatPage) validateEntryRefs(idx int) error {
 			return errors.Wrapf(ErrUnexpectedEntryMetadata, "entry %d child ref and child page", idx)
 		}
 		if !e.child.empty() {
-			if err := p.refOf(e.child).Validate(false); err != nil {
+			if err := p.refOf(e.child, 0).Validate(false); err != nil {
 				return errors.Wrap(err, "child_ref")
 			}
 		}
@@ -583,7 +667,8 @@ func (p *flatPage) ApplyBlockRef(id uint32, ptr *block.BlockRef) error {
 	return errors.New("okra page: flat page is read-only")
 }
 
-// GetBlockRefs returns the child and value references by entry ref ID.
+// GetBlockRefs returns the child and value references by entry ref ID, each
+// with the transform id the page holds for it.
 func (p *flatPage) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 	// A nil page holds no references.
 	if p == nil {
@@ -605,10 +690,14 @@ func (p *flatPage) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 	for i := range p.entries {
 		e := &p.entries[i]
 		if !e.child.empty() {
-			refs[entryChildRefID(i)] = arena.Ref(hash.HashType(e.child.hashType), p.view(e.child.digest))
+			ref := arena.Ref(hash.HashType(e.child.hashType), p.view(e.child.digest))
+			ref.TransformId = p.refXfrmAt(2 * i)
+			refs[entryChildRefID(i)] = ref
 		}
 		if !e.value.empty() {
-			refs[entryValueRefID(i)] = arena.Ref(hash.HashType(e.value.hashType), p.view(e.value.digest))
+			ref := arena.Ref(hash.HashType(e.value.hashType), p.view(e.value.digest))
+			ref.TransformId = p.refXfrmAt(2*i + 1)
+			refs[entryValueRefID(i)] = ref
 		}
 	}
 	return refs, nil
@@ -681,4 +770,6 @@ var (
 	_ block.DecodedBlockValidator   = (*flatPage)(nil)
 	_ block.DecodedBlockUnmarshaler = (*flatPage)(nil)
 	_ block.DecodedBlockHeapSizer   = (*flatPage)(nil)
+
+	_ block.BlockWithRefTransformIDs = (*flatPage)(nil)
 )

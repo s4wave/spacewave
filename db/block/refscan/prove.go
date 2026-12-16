@@ -58,11 +58,12 @@ func Prove(xfrm block.Transformer, hits []Hit, opaque bool, listed []*block.Bloc
 	return outside, ""
 }
 
-// HitRefs returns the refs of hits.
+// HitRefs returns the refs of hits by identity, without the transform id a
+// hit carries, as a stored child list names them.
 func HitRefs(hits []Hit) []*block.BlockRef {
 	refs := make([]*block.BlockRef, len(hits))
 	for i, hit := range hits {
-		refs[i] = hit.Ref
+		refs[i] = block.IdentityRef(hit.Ref)
 	}
 	return refs
 }

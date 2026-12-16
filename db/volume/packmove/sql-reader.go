@@ -119,7 +119,7 @@ func (r *sqlBatchReader) missing(ctx context.Context, keys [][]byte) ([]sqlRef, 
 	err := ReadStable(ctx, r.src, func(tx kvtx.Tx) error {
 		out = out[:0]
 		for _, ref := range refs {
-			key, err := ref.ref.MarshalVT()
+			key, err := ref.ref.MarshalKey()
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ func (r *sqlBatchReader) add(ctx context.Context, batch *packBatch, chunk []sqlR
 
 	// Pack each one whose data matches its hash.
 	for i, ref := range refs {
-		key, err := ref.MarshalVT()
+		key, err := ref.MarshalKey()
 		if err != nil {
 			return err
 		}

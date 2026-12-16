@@ -100,7 +100,7 @@ func (r *reconciler) serveProof(bf *space_world.BackfillState) error {
 	state := r.c.getState()
 	if served := state.GetProof(); served.SizeVT() != 0 {
 		prev := &space_world_replica.SOReplicaProof{}
-		if err := prev.UnmarshalVT(served.GetProof()); err == nil && prev.GetSeqno() == bf.GetSeqno() && prev.GetRoot().EqualVT(bf.GetRoot()) {
+		if err := prev.UnmarshalVT(served.GetProof()); err == nil && prev.GetSeqno() == bf.GetSeqno() && prev.GetRoot().EqualsRef(bf.GetRoot()) {
 			return nil
 		}
 	}

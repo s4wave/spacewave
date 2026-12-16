@@ -210,5 +210,5 @@ func (r *reconciler) proofAccepted(ctx context.Context, be space_world.BackfillE
 	if err != nil {
 		return false, err
 	}
-	return proof.GetSeqno() == seqno && proof.GetRoot().EqualVT(root), nil
+	return proof.GetSeqno() == seqno && proof.GetRoot().EqualsRef(root), nil
 }

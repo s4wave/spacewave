@@ -307,7 +307,7 @@ func (e *EngineTx) admit(ctx context.Context, turn world.Turn) (*bucket.ObjectRe
 	// An unchanged root holds only if its base holds. A provisional base can
 	// still be refused, so the commit settles it after leaving the writer.
 	base := e.baseHeadRef.GetRootRef()
-	if nroot.EqualVT(base) {
+	if nroot.EqualsRef(base) {
 		if e.engine.authority != nil {
 			// A zero turn base is an empty World, not a pending candidate.
 			turnBase := turn.Base()

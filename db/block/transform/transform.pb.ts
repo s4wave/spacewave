@@ -24,6 +24,32 @@ export const Config: MessageType<Config> =
   ])
 
 /**
+ * EarlierConfig is a transform conf a head wrote blocks with before its
+ * current one, under the id that refs to those blocks carry.
+ *
+ * @generated from message block.transform.EarlierConfig
+ */
+export interface EarlierConfig {
+  /**
+   * Id is the conf's id among the head's confs. It is never zero.
+   */
+  id?: number
+  /**
+   * Conf is the transform conf the blocks marked with Id are encoded with.
+   */
+  conf?: Config
+}
+
+export const EarlierConfig: MessageType<EarlierConfig> =
+  /* @__PURE__ */ createMessageType<EarlierConfig>(
+    'block.transform.EarlierConfig',
+    () => [
+      [1, 'id', 13],
+      [2, 'conf', 11, 0, Config.codec],
+    ],
+  )
+
+/**
  * StepConfig configures a transformation step.
  *
  * protobuf-go-lite:disable-json

@@ -155,7 +155,7 @@ func (r *SpaceResource) publishManifestSet(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		xfrm, err := newManifestTransformer(r.le, ref.GetManifestRef().GetTransformConf())
+		xfrm, err := newManifestTransformer(r.le, ref.GetManifestRef())
 		if err != nil {
 			return errors.Wrapf(err, "manifest_refs[%d] transform", i)
 		}
@@ -167,9 +167,11 @@ func (r *SpaceResource) publishManifestSet(
 			return errors.Wrapf(err, "manifest_refs[%d] copied manifest", i)
 		}
 		storedRefs[i] = &bucket.ObjectRef{
-			BucketId:      r.space.GetWorldEngineBucketID(),
-			RootRef:       rootRef,
-			TransformConf: ref.GetManifestRef().GetTransformConf(),
+			BucketId:              r.space.GetWorldEngineBucketID(),
+			RootRef:               rootRef,
+			TransformConf:         ref.GetManifestRef().GetTransformConf(),
+			TransformConfId:       ref.GetManifestRef().GetTransformConfId(),
+			EarlierTransformConfs: ref.GetManifestRef().GetEarlierTransformConfs(),
 		}
 	}
 
@@ -306,7 +308,7 @@ func checkManifestSetSupersedes(
 		for _, current := range deployed {
 			if current.Manifest.GetMeta().GetPlatformId() != meta.GetPlatformId() ||
 				current.GetRev() < meta.GetRev() ||
-				current.ManifestRef.GetRootRef().EqualVT(ref.GetManifestRef().GetRootRef()) {
+				current.ManifestRef.GetRootRef().EqualsRef(ref.GetManifestRef().GetRootRef()) {
 				continue
 			}
 			return errors.Errorf(
@@ -318,13 +320,19 @@ func checkManifestSetSupersedes(
 	return nil
 }
 
-func newManifestTransformer(le *logrus.Entry, tc *block_transform.Config) (block.Transformer, error) {
-	if tc == nil || len(tc.GetSteps()) == 0 {
+// newManifestTransformer returns the transformer of the manifest head ref
+// names, which resolves the transform id of a block ref to the earlier conf
+// of the head it names, or nil for a manifest stored raw.
+func newManifestTransformer(le *logrus.Entry, head *bucket.ObjectRef) (block.Transformer, error) {
+	// A head with no conf stores raw blocks.
+	if len(head.GetTransformConf().GetSteps()) == 0 && head.GetTransformConfId() == 0 {
 		return nil, nil
 	}
+
+	// Manifest blocks are gzip compressed.
 	sfs := block_transform.NewStepFactorySet()
 	sfs.AddStepFactory(transform_gzip.NewStepFactory())
-	return block_transform.NewTransformer(controller.ConstructOpts{Logger: le}, sfs, tc)
+	return block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: le}, sfs, head)
 }
 
 func validateCopiedManifest(
@@ -437,9 +445,15 @@ func copyBlockWithTransform(
 	}
 
 	// Decode before writing so the write records the block's refs. No
-	// constructor means the copy cannot traverse children (leaf copy).
+	// constructor means the copy cannot traverse children (leaf copy). A ref
+	// with a transform id decodes under the conf the id names among those of
+	// the block that holds it.
 	var blk block.Block
 	if ctor != nil {
+		xfrm, err = block.ResolveRefTransformer(xfrm, ref)
+		if err != nil {
+			return errors.Wrapf(err, "resolve transform: %s", refStr)
+		}
 		decoded := data
 		if xfrm != nil {
 			decoded, err = xfrm.DecodeBlock(data)
@@ -460,7 +474,7 @@ func copyBlockWithTransform(
 	// Write raw data to dest and require content identity. Put a block dest
 	// holds too: presence does not establish ownership, and the put is what
 	// holds it and its children for the manifest.
-	if _, _, err := dest.PutBlock(ctx, data, &block.PutOpts{ForceBlockRef: ref, Refs: refs, RefsKnown: blk != nil}); err != nil {
+	if _, _, err := dest.PutBlock(ctx, data, &block.PutOpts{ForceBlockRef: block.IdentityRef(ref), Refs: block.IdentityRefs(refs), RefsKnown: blk != nil}); err != nil {
 		return errors.Wrapf(err, "put block: %s", refStr)
 	}
 	if blk == nil {

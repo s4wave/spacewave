@@ -44,8 +44,11 @@ type Hit struct {
 // every block.BlockRef it holds at any depth, each once, in the order the
 // bytes hold them, with the path of the first field holding it: each
 // length-delimited field whose bytes are exactly a block.BlockRef (field 1
-// holding a SHA-256 or BLAKE3 hash.Hash of a non-empty payload). Bare
-// hash.Hash fields (such as Git content hashes) do not match.
+// holding a SHA-256 or BLAKE3 hash.Hash of a non-empty payload, and after it
+// the transform id of a ref that carries one). Bare hash.Hash fields (such as
+// Git content hashes) do not match. A hit's ref carries the transform id the
+// bytes give it, so a reader that follows the ref decodes its block under the
+// conf it names. The id is no part of the hash a hit is kept or compared by.
 //
 // Bytes that are not a message are read as a page tree page
 // (db/kvtx/block/pagetree), which holds its refs in its own binary layout:
@@ -60,22 +63,22 @@ type Hit struct {
 // BlockRef's wire encoding.
 func Hits(data []byte) ([]Hit, bool) {
 	// Handle a top-level BlockRef message directly.
-	if typ, digest, ok := scanBlockRef(data); ok {
-		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}}
+	if typ, digest, id, ok := scanBlockRef(data); ok {
+		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}, TransformId: id}
 		return []Hit{{Ref: ref, Path: "1"}}, true
 	}
 
 	// Keep each BlockRef once.
 	var out []Hit
 	seen := make(map[string]struct{})
-	ok := scanMessage(data, scanDepth, nil, func(typ hash.HashType, digest []byte, path []uint64) {
+	ok := scanMessage(data, scanDepth, nil, func(typ hash.HashType, digest []byte, id uint32, path []uint64) {
 		// Skip a hash already kept, and copy the digest out of data.
 		key := scanKey(typ, digest)
 		if _, dup := seen[key]; dup {
 			return
 		}
 		seen[key] = struct{}{}
-		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}}
+		ref := &block.BlockRef{Hash: &hash.Hash{HashType: typ, Hash: bytes.Clone(digest)}, TransformId: id}
 		out = append(out, Hit{Ref: ref, Path: scanPath(path)})
 	})
 	if !ok {
@@ -241,10 +244,11 @@ func scanBytes(b []byte) (body, rest []byte, ok bool) {
 
 // scanMessage reads b as the fields of one message and calls found with each
 // hash in it and the path of its field under path, descending at most depth
-// levels. It reports false when b is not well-formed. Hashes found before
+// levels, with the transform id of the ref that holds the hash. It reports
+// false when b is not well-formed. Hashes found before
 // the malformed field were still passed to found, so a caller reading a
 // nested field buffers them.
-func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashType, digest []byte, path []uint64)) bool {
+func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashType, digest []byte, id uint32, path []uint64)) bool {
 	for len(b) != 0 {
 		// Read the field's tag.
 		tag, n := scanVarint(b)
@@ -288,8 +292,8 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 		// A field that is not a message, or a bare hash.Hash field, reports
 		// nothing.
 		at := append(slices.Clone(path), tag>>3)
-		if typ, digest, ok := scanBlockRef(body); ok {
-			found(typ, digest, append(at, 1))
+		if typ, digest, id, ok := scanBlockRef(body); ok {
+			found(typ, digest, id, append(at, 1))
 			continue
 		}
 		if depth == 0 {
@@ -298,15 +302,16 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 		type hit struct {
 			typ    hash.HashType
 			digest []byte
+			id     uint32
 			path   []uint64
 		}
 		var hits []hit
-		nested := scanMessage(body, depth-1, at, func(typ hash.HashType, digest []byte, path []uint64) {
-			hits = append(hits, hit{typ, digest, path})
+		nested := scanMessage(body, depth-1, at, func(typ hash.HashType, digest []byte, id uint32, path []uint64) {
+			hits = append(hits, hit{typ, digest, id, path})
 		})
 		if nested {
 			for _, h := range hits {
-				found(h.typ, h.digest, h.path)
+				found(h.typ, h.digest, h.id, h.path)
 			}
 		}
 	}
@@ -314,12 +319,32 @@ func scanMessage(b []byte, depth int, path []uint64, found func(typ hash.HashTyp
 }
 
 // scanBlockRef reads b as exactly a block.BlockRef: field 1 holding a
-// block-store hash.Hash, and nothing more. Bare hash.Hash fields do not match.
-func scanBlockRef(b []byte) (hash.HashType, []byte, bool) {
-	if len(b) < 6 || b[0] != 0x0a || int(b[1]) != len(b)-2 {
-		return 0, nil, false
+// block-store hash.Hash, then field 2 holding a nonzero transform id when the
+// ref carries one, and nothing more. It returns the id, or zero. Bare
+// hash.Hash fields do not match.
+func scanBlockRef(b []byte) (hash.HashType, []byte, uint32, bool) {
+	// Read the hash field, which every encoder writes first.
+	if len(b) < 6 || b[0] != 0x0a || int(b[1]) > len(b)-2 {
+		return 0, nil, 0, false
 	}
-	return scanHash(b[2:])
+	end := 2 + int(b[1])
+	typ, digest, ok := scanHash(b[2:end])
+	if !ok {
+		return 0, nil, 0, false
+	}
+
+	// A ref without a transform id ends with its hash.
+	rest := b[end:]
+	if len(rest) == 0 {
+		return typ, digest, 0, true
+	}
+
+	// Read the transform id, the one field that may follow the hash.
+	id, n := scanVarint(rest[1:])
+	if rest[0] != 0x10 || n == 0 || n != len(rest)-1 || id == 0 || id > 1<<32-1 {
+		return 0, nil, 0, false
+	}
+	return typ, digest, uint32(id), true
 }
 
 // scanHash reads b as exactly a hash.Hash: its type, then a digest of that

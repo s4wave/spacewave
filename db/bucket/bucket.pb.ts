@@ -7,7 +7,10 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 import { ControllerConfig } from '@go/github.com/aperturerobotics/controllerbus/controller/configset/proto/configset.pb.js'
 import { Timestamp } from '@aptre/protobuf-es-lite/google/protobuf/timestamp'
-import { Config as Config$1 } from '../block/transform/transform.pb.js'
+import {
+  Config as Config$1,
+  EarlierConfig,
+} from '../block/transform/transform.pb.js'
 
 /**
  * Config is a bucket configuration object.
@@ -166,6 +169,21 @@ export interface ObjectRef {
    * TransformConf is an in-line transform configuration.
    */
   transformConf?: Config$1
+  /**
+   * TransformConfId is the id of TransformConf among this head's confs. A
+   * BlockRef with this transform id, or with none below a block of this conf,
+   * names a block encoded with TransformConf. Zero while the head has never
+   * changed its conf.
+   */
+  transformConfId?: number
+  /**
+   * EarlierTransformConfs are the confs this head wrote blocks with before
+   * TransformConf, each under the id that marks refs to those blocks. The
+   * list only grows, in ascending id order, so a marked ref below the head
+   * stays readable. It is empty while TransformConf is empty or is named by
+   * TransformConfRef.
+   */
+  earlierTransformConfs?: EarlierConfig[]
 }
 
 export const ObjectRef: MessageType<ObjectRef> =
@@ -174,6 +192,8 @@ export const ObjectRef: MessageType<ObjectRef> =
     [2, 'bucket_id', 9],
     [3, 'transform_conf_ref', 11, 0, BlockRef.codec],
     [4, 'transform_conf', 11, 0, Config$1.codec],
+    [5, 'transform_conf_id', 13],
+    [6, 'earlier_transform_confs', 11, 1, EarlierConfig.codec],
   ])
 
 /**

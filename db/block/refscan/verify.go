@@ -29,10 +29,36 @@ func Authenticates(xfrm block.Transformer) bool {
 	return ok && auth.Authenticates()
 }
 
+// readHead reads data as Read does under the first conf of xfrm's head that
+// authenticates and decodes it, and returns that conf's transformer. The
+// current conf is tried first, so a head that never switched its conf, or a
+// block under the current one, costs one decode. A block under an earlier
+// conf costs one failed decode per conf tried before its own.
+func readHead(xfrm block.Transformer, data []byte) (block.Transformer, []Hit, bool, bool) {
+	// List the confs of the head.
+	members, err := block.HeadTransformers(xfrm)
+	if err != nil {
+		return nil, nil, false, false
+	}
+
+	// Decode a copy under each authenticating conf until one reads it.
+	for _, member := range members {
+		if !Authenticates(member) {
+			continue
+		}
+		hits, opaque, err := Read(member, slices.Clone(data))
+		if err == nil {
+			return member, hits, opaque, true
+		}
+	}
+	return nil, nil, false, false
+}
+
 // Verify proves the child list of one block from its stored bytes, for a
 // writer that copies a block whose source only listed its refs, such as a
 // peer's answer, into a Volume that frees. It decodes a copy of data with
-// xfrm, scans it with Read, and returns listed plus each scanned hash
+// xfrm, or with an earlier conf of xfrm's head, scans it with Read, and
+// returns listed plus each scanned hash
 // outside listed, as Prove judges them given whether the block has a list,
 // hasList, and true.
 //
@@ -63,12 +89,11 @@ func Verify(
 	hasList bool,
 	held func(ctx context.Context, refs []*block.BlockRef) ([]bool, error),
 ) ([]*block.BlockRef, bool, error) {
-	// Read only bytes an authenticating transform decodes.
-	if !Authenticates(xfrm) {
-		return nil, false, nil
-	}
-	hits, opaque, err := Read(xfrm, slices.Clone(data))
-	if err != nil {
+	// Read only bytes an authenticating transform decodes. A block of a
+	// head with earlier transform confs reads under the conf that wrote it,
+	// which the bytes alone do not name, so each conf is tried in turn.
+	xfrm, hits, opaque, ok := readHead(xfrm, data)
+	if !ok {
 		return nil, false, nil
 	}
 

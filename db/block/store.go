@@ -101,5 +101,5 @@ func PutBlock(ctx context.Context, bk interface {
 	if err != nil {
 		return nil, false, err
 	}
-	return bk.PutBlock(ctx, dat, &PutOpts{Refs: edges.Walk, HeldRefs: edges.Held, RefsKnown: true})
+	return bk.PutBlock(ctx, dat, &PutOpts{Refs: IdentityRefs(edges.Walk), HeldRefs: IdentityRefs(edges.Held), RefsKnown: true})
 }

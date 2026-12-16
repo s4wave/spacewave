@@ -27,7 +27,7 @@ func (s *Scanner) openWorld(ctx context.Context, index uint32) (*world_block.Wor
 	}
 	logger := logrus.NewEntry(logrus.New())
 	factories := transform_all.BuildFactorySet()
-	transformer, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: logger}, factories, ref.GetTransformConf())
+	transformer, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: logger}, factories, ref)
 	if err != nil {
 		return nil, nil, err
 	}

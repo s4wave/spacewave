@@ -538,6 +538,15 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 						handleErr(err)
 						return
 					}
+
+					// A ref naming the conf this block is encoded with says
+					// what an unmarked ref says, so it is stored unmarked.
+					if id := TransformID(t.xfrm); id != 0 {
+						if err := ClearCurrentRefTransformID(bn.blk, id); err != nil {
+							handleErr(err)
+							return
+						}
+					}
 					dat, err := bk.MarshalVT()
 					if err != nil {
 						handleErr(err)
@@ -571,7 +580,7 @@ func (t *Transaction) WriteAtRoot(ctx context.Context, clearTree bool, subRoot *
 							handleErr(err)
 							return
 						}
-						putOpts.Refs, putOpts.HeldRefs, putOpts.RefsKnown = edges.Walk, edges.Held, true
+						putOpts.Refs, putOpts.HeldRefs, putOpts.RefsKnown = IdentityRefs(edges.Walk), IdentityRefs(edges.Held), true
 						kind := KindOf(bn.blk)
 
 						// Store content without a redundant existence probe.

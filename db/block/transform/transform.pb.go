@@ -34,6 +34,36 @@ func (x *Config) GetSteps() []*StepConfig {
 	return nil
 }
 
+// EarlierConfig is a transform conf a head wrote blocks with before its
+// current one, under the id that refs to those blocks carry.
+type EarlierConfig struct {
+	unknownFields []byte
+	// Id is the conf's id among the head's confs. It is never zero.
+	Id uint32 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Conf is the transform conf the blocks marked with Id are encoded with.
+	Conf *Config `protobuf:"bytes,2,opt,name=conf,proto3" json:"conf,omitempty"`
+}
+
+func (x *EarlierConfig) Reset() {
+	*x = EarlierConfig{}
+}
+
+func (*EarlierConfig) ProtoMessage() {}
+
+func (x *EarlierConfig) GetId() uint32 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *EarlierConfig) GetConf() *Config {
+	if x != nil {
+		return x.Conf
+	}
+	return nil
+}
+
 // StepConfig configures a transformation step.
 //
 // protobuf-go-lite:disable-json
@@ -82,6 +112,23 @@ func (m *Config) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *EarlierConfig) CloneVT() *EarlierConfig {
+	if m == nil {
+		return (*EarlierConfig)(nil)
+	}
+	r := new(EarlierConfig)
+	r.Id = m.Id
+	r.Conf = protobuf_go_lite.CloneVTValue(m.Conf)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *EarlierConfig) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *StepConfig) CloneVT() *StepConfig {
 	if m == nil {
 		return (*StepConfig)(nil)
@@ -113,6 +160,29 @@ func (this *Config) EqualVT(that *Config) bool {
 
 func (this *Config) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*Config)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *EarlierConfig) EqualVT(that *EarlierConfig) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Id != that.Id {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Conf, that.Conf) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *EarlierConfig) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*EarlierConfig)
 	if !ok {
 		return false
 	}
@@ -205,6 +275,60 @@ func (x *Config) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the EarlierConfig message to JSON.
+func (x *EarlierConfig) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Id != 0 || s.HasField("id") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("id")
+		s.WriteUint32(x.Id)
+	}
+	if x.Conf != nil || s.HasField("conf") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("conf")
+		x.Conf.MarshalProtoJSON(s.WithField("conf"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the EarlierConfig to JSON.
+func (x *EarlierConfig) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the EarlierConfig message from JSON.
+func (x *EarlierConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "id":
+			s.AddField("id")
+			x.Id = s.ReadUint32()
+		case "conf":
+			if s.ReadNil() {
+				x.Conf = nil
+				return
+			}
+			x.Conf = &Config{}
+			x.Conf.UnmarshalProtoJSON(s.WithField("conf", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the EarlierConfig from JSON.
+func (x *EarlierConfig) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *Config) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -245,6 +369,53 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 			i--
 			dAtA[i] = 0xa
 		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *EarlierConfig) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *EarlierConfig) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *EarlierConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Conf != nil {
+		size, err := m.Conf.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Id != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Id))
+		i--
+		dAtA[i] = 0x8
 	}
 	return len(dAtA) - i, nil
 }
@@ -305,6 +476,21 @@ func (m *Config) SizeVT() (n int) {
 	return n
 }
 
+func (m *EarlierConfig) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Id)
+	if m.Conf != nil {
+		l = m.Conf.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *StepConfig) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -339,6 +525,27 @@ func (x *Config) MarshalProtoText() string {
 }
 
 func (x *Config) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *EarlierConfig) MarshalProtoText() string {
+	if x == nil {
+		return "EarlierConfig {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "EarlierConfig")
+	if x.Id != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "id")
+		protobuf_go_lite.TextWriteUint(&sb, x.Id)
+	}
+	if x.Conf != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "conf")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Conf)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *EarlierConfig) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -393,6 +600,73 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 			}
 			m.Steps = append(m.Steps, &StepConfig{})
 			if err := m.Steps[len(m.Steps)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *EarlierConfig) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: EarlierConfig: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: EarlierConfig: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Id", wireType)
+			}
+			m.Id = 0
+			m.Id, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Conf", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Conf == nil {
+				m.Conf = &Config{}
+			}
+			if err := m.Conf.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

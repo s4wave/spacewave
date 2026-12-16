@@ -427,7 +427,7 @@ func refIndexed(ctx context.Context, tx kvtx.Tx, ref *block.BlockRef) (bool, err
 // refPrefix returns the prefix of ref's segment keys: the encoded ref behind
 // its length, so no ref's prefix is a prefix of another ref's.
 func refPrefix(ref *block.BlockRef) ([]byte, error) {
-	data, err := ref.MarshalVT()
+	data, err := ref.MarshalKey()
 	if err != nil {
 		return nil, err
 	}

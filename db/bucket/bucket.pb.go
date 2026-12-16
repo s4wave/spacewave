@@ -210,6 +210,17 @@ type ObjectRef struct {
 	TransformConfRef *block.BlockRef `protobuf:"bytes,3,opt,name=transform_conf_ref,json=transformConfRef,proto3" json:"transformConfRef,omitempty"`
 	// TransformConf is an in-line transform configuration.
 	TransformConf *transform.Config `protobuf:"bytes,4,opt,name=transform_conf,json=transformConf,proto3" json:"transformConf,omitempty"`
+	// TransformConfId is the id of TransformConf among this head's confs. A
+	// BlockRef with this transform id, or with none below a block of this conf,
+	// names a block encoded with TransformConf. Zero while the head has never
+	// changed its conf.
+	TransformConfId uint32 `protobuf:"varint,5,opt,name=transform_conf_id,json=transformConfId,proto3" json:"transformConfId,omitempty"`
+	// EarlierTransformConfs are the confs this head wrote blocks with before
+	// TransformConf, each under the id that marks refs to those blocks. The
+	// list only grows, in ascending id order, so a marked ref below the head
+	// stays readable. It is empty while TransformConf is empty or is named by
+	// TransformConfRef.
+	EarlierTransformConfs []*transform.EarlierConfig `protobuf:"bytes,6,rep,name=earlier_transform_confs,json=earlierTransformConfs,proto3" json:"earlierTransformConfs,omitempty"`
 }
 
 func (x *ObjectRef) Reset() {
@@ -242,6 +253,20 @@ func (x *ObjectRef) GetTransformConfRef() *block.BlockRef {
 func (x *ObjectRef) GetTransformConf() *transform.Config {
 	if x != nil {
 		return x.TransformConf
+	}
+	return nil
+}
+
+func (x *ObjectRef) GetTransformConfId() uint32 {
+	if x != nil {
+		return x.TransformConfId
+	}
+	return 0
+}
+
+func (x *ObjectRef) GetEarlierTransformConfs() []*transform.EarlierConfig {
+	if x != nil {
+		return x.EarlierTransformConfs
 	}
 	return nil
 }
@@ -356,9 +381,11 @@ func (m *ObjectRef) CloneVT() *ObjectRef {
 	}
 	r := new(ObjectRef)
 	r.BucketId = m.BucketId
+	r.TransformConfId = m.TransformConfId
 	r.RootRef = protobuf_go_lite.CloneVTValue(m.RootRef)
 	r.TransformConfRef = protobuf_go_lite.CloneVTValue(m.TransformConfRef)
 	r.TransformConf = protobuf_go_lite.CloneVTValue(m.TransformConf)
+	r.EarlierTransformConfs = protobuf_go_lite.CloneVTSlice(m.EarlierTransformConfs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -512,6 +539,12 @@ func (this *ObjectRef) EqualVT(that *ObjectRef) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.TransformConf, that.TransformConf) {
+		return false
+	}
+	if this.TransformConfId != that.TransformConfId {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.EarlierTransformConfs, that.EarlierTransformConfs, func() *transform.EarlierConfig { return &transform.EarlierConfig{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1136,6 +1169,23 @@ func (m *ObjectRef) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.EarlierTransformConfs) > 0 {
+		for iNdEx := len(m.EarlierTransformConfs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.EarlierTransformConfs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if m.TransformConfId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TransformConfId))
+		i--
+		dAtA[i] = 0x28
+	}
 	if m.TransformConf != nil {
 		size, err := m.TransformConf.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1310,6 +1360,11 @@ func (m *ObjectRef) SizeVT() (n int) {
 		l = m.TransformConf.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TransformConfId)
+	for _, e := range m.EarlierTransformConfs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1455,6 +1510,22 @@ func (x *ObjectRef) MarshalProtoText() string {
 	if x.TransformConf != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transform_conf")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.TransformConf)
+	}
+	if x.TransformConfId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transform_conf_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.TransformConfId)
+	}
+	if len(x.EarlierTransformConfs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "earlier_transform_confs")
+		for i, v := range x.EarlierTransformConfs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &transform.EarlierConfig{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1902,6 +1973,28 @@ func (m *ObjectRef) UnmarshalVT(dAtA []byte) error {
 				m.TransformConf = &transform.Config{}
 			}
 			if err := m.TransformConf.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TransformConfId", wireType)
+			}
+			m.TransformConfId = 0
+			m.TransformConfId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field EarlierTransformConfs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.EarlierTransformConfs = append(m.EarlierTransformConfs, &transform.EarlierConfig{})
+			if err := m.EarlierTransformConfs[len(m.EarlierTransformConfs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

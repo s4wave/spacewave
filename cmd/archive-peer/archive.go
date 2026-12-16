@@ -105,7 +105,7 @@ func (a *archive) LookupStoredBlock(ctx context.Context, ref *block.BlockRef, _ 
 
 	// Read the block bytes, copied out of the transaction, and check them
 	// against the ref.
-	key, err := ref.MarshalVT()
+	key, err := ref.MarshalKey()
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (a *archive) LookupBlockExistsBatch(ctx context.Context, refs []*block.Bloc
 	// Check each block key.
 	out := make([]bool, len(refs))
 	for i, ref := range refs {
-		key, err := ref.MarshalVT()
+		key, err := ref.MarshalKey()
 		if err != nil {
 			return nil, err
 		}

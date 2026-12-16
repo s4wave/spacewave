@@ -196,17 +196,62 @@ func (w *Walker) Transformer(conf *block_transform.Config) (block.Transformer, e
 	return xfrm, nil
 }
 
+// HeadTransformer returns the transformer of the block ref names under the
+// transform confs of head: the head's current conf for a ref without a
+// transform id, and the earlier conf the id names otherwise. The transformer
+// of a head that lists earlier confs is built once per conf table, and
+// resolves the transform id of every ref read below it.
+func (w *Walker) HeadTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (block.Transformer, error) {
+	// A head with one conf and no id reads as its conf alone.
+	if head.GetTransformConfId() == 0 && len(head.GetEarlierTransformConfs()) == 0 {
+		xfrm, err := w.Transformer(head.GetTransformConf())
+		if err != nil {
+			return nil, err
+		}
+		return block.ResolveRefTransformer(xfrm, ref)
+	}
+
+	// Reuse a transformer built for the same conf table.
+	table := &bucket.ObjectRef{
+		TransformConf:         head.GetTransformConf(),
+		TransformConfId:       head.GetTransformConfId(),
+		EarlierTransformConfs: head.GetEarlierTransformConfs(),
+	}
+	data, err := table.MarshalVT()
+	if err != nil {
+		return nil, err
+	}
+	key := "head:" + string(data)
+	xfrm, ok := w.xfrms[key]
+
+	// Build and cache the transformer of the table.
+	if !ok {
+		set, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: w.le}, transform_all.BuildFactorySet(), table)
+		if err != nil {
+			return nil, errors.Wrap(err, "build world transform")
+		}
+		xfrm = set
+		w.xfrms[key] = xfrm
+	}
+	return block.ResolveRefTransformer(xfrm, ref)
+}
+
 // WorldNode returns the node of the World at ref, read with the bucket and
-// transform of world.
+// transform confs of world.
 func (w *Walker) WorldNode(world *bucket.ObjectRef, ref *block.BlockRef) (Node, error) {
-	xfrm, err := w.Transformer(world.GetTransformConf())
+	// Resolve the conf the root's ref names among the head's confs.
+	xfrm, err := w.HeadTransformer(world, ref)
 	if err != nil {
 		return Node{}, err
 	}
+
+	// Read the World's objects through a head with the same confs.
 	at := &bucket.ObjectRef{
-		RootRef:       ref,
-		BucketId:      world.GetBucketId(),
-		TransformConf: world.GetTransformConf(),
+		RootRef:               ref,
+		BucketId:              world.GetBucketId(),
+		TransformConf:         world.GetTransformConf(),
+		TransformConfId:       world.GetTransformConfId(),
+		EarlierTransformConfs: world.GetEarlierTransformConfs(),
 	}
 	return Node{Ref: ref, Ctor: world_block.NewWorldBlock, Xfrm: xfrm, World: at}, nil
 }
@@ -251,9 +296,9 @@ func (w *Walker) TryWorldNode(ctx context.Context, world *bucket.ObjectRef, ref 
 	return n, true, nil
 }
 
-// BlobNode returns the node of a blob encoded with world's transform.
+// BlobNode returns the node of a blob encoded with world's transform confs.
 func (w *Walker) BlobNode(world *bucket.ObjectRef, ref *block.BlockRef) (Node, error) {
-	xfrm, err := w.Transformer(world.GetTransformConf())
+	xfrm, err := w.HeadTransformer(world, ref)
 	if err != nil {
 		return Node{}, err
 	}
@@ -389,7 +434,11 @@ func (w *Walker) queue(ctx context.Context, rd *Visit) ([]Node, error) {
 	if n.Untyped != "" {
 		out := make([]Node, len(rd.Refs))
 		for i, ref := range rd.Refs {
-			out[i] = Node{Ref: ref, Untyped: n.Untyped, Xfrm: n.Xfrm, World: n.World}
+			xfrm, err := block.ResolveRefTransformer(n.Xfrm, ref)
+			if err != nil {
+				return nil, errors.Wrapf(err, "ref %s of %s", ref.MarshalString(), n.Ref.MarshalString())
+			}
+			out[i] = Node{Ref: ref, Untyped: n.Untyped, Xfrm: xfrm, World: n.World}
 		}
 		return out, nil
 	}
@@ -745,7 +794,8 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 	}
 
 	// Queue each ref with the constructor its holder declares, or the
-	// tree's value constructor for a tree value.
+	// tree's value constructor for a tree value. A ref with a transform id
+	// reads under the conf the id names among those of its holder.
 	var out []Node
 	if holder, ok := blk.(block.BlockWithRefs); ok {
 		refs, err := holder.GetBlockRefs()
@@ -757,6 +807,10 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 			if ref.GetEmpty() {
 				continue
 			}
+			xfrm, err := block.ResolveRefTransformer(n.Xfrm, ref)
+			if err != nil {
+				return nil, errors.Wrapf(err, "ref %s of %s", ref.MarshalString(), n.Ref.MarshalString())
+			}
 			ctor := holder.GetBlockRefCtor(id)
 			if ctor == nil {
 				ctor = kvtx_block.TreeValueCtor(blk, id, values)
@@ -765,11 +819,11 @@ func (w *Walker) children(ctx context.Context, blk any, n Node, values block.Cto
 				reason := reflect.TypeOf(blk).String() + " ref " + strconv.FormatUint(uint64(id), 10)
 				w.count(reason, ref)
 				if w.scan {
-					out = append(out, Node{Ref: ref, Untyped: reason, Xfrm: n.Xfrm, World: n.World})
+					out = append(out, Node{Ref: ref, Untyped: reason, Xfrm: xfrm, World: n.World})
 				}
 				continue
 			}
-			out = append(out, Node{Ref: ref, Ctor: ctor, Xfrm: n.Xfrm, World: n.World, values: values})
+			out = append(out, Node{Ref: ref, Ctor: ctor, Xfrm: xfrm, World: n.World, values: values})
 		}
 	}
 
@@ -869,13 +923,16 @@ func (w *Walker) objectRoot(ctx context.Context, o *world_block.Object, n Node) 
 		}
 	}
 
-	// Decode the root with its own transform when the root contains one.
-	xfrm := n.Xfrm
-	if conf := root.GetTransformConf(); !conf.GetEmpty() {
-		xfrm, err = w.Transformer(conf)
-		if err != nil {
-			return nil, err
-		}
+	// Decode the root with its own transform confs when the root names
+	// them, and otherwise under the conf its ref names among the holder's.
+	var xfrm block.Transformer
+	if root.HasTransformTable() {
+		xfrm, err = w.HeadTransformer(root, ref)
+	} else {
+		xfrm, err = block.ResolveRefTransformer(n.Xfrm, ref)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	// Read a root with no type by its bytes.

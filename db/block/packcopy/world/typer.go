@@ -74,6 +74,11 @@ type nodeType struct {
 	xfrm block.Transformer
 	// xfrmConf is the config xfrm was built from, nil for none.
 	xfrmConf *block_transform.Config
+	// xfrmSet marks a transformer of a head that lists earlier transform
+	// confs, which resolves the transform id of each ref below it. A state
+	// file names a transform by one config, so it does not save such a type:
+	// a resume types the block again from its parent.
+	xfrmSet bool
 	// values constructs the values of the tree, nil for none.
 	values block.Ctor
 	// objectRoot marks the root of an Object, typed by the object's type.
@@ -170,11 +175,11 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		if h.GetRootRef().GetEmpty() {
 			continue
 		}
-		xfrm, err := t.transformer(h.GetTransformConf())
+		xfrm, set, err := t.headTransformer(h, h.GetRootRef())
 		if err != nil {
 			return nil, err
 		}
-		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{ctor: world_block.NewWorldBlock, xfrm: xfrm, xfrmConf: h.GetTransformConf()}
+		t.worlds[h.GetRootRef().MarshalString()] = &nodeType{ctor: world_block.NewWorldBlock, xfrm: xfrm, xfrmConf: h.GetTransformConf(), xfrmSet: set}
 	}
 	head := heads[0]
 
@@ -358,7 +363,8 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 	}
 
 	// Type each ref by the constructor its holder declares, or the tree's
-	// value constructor for a tree value.
+	// value constructor for a tree value. A ref with a transform id decodes
+	// under the conf the id names among those of its holder.
 	var out []packcopy.TypedRef
 	if holder, ok := blk.(block.BlockWithRefs); ok {
 		refs, err := holder.GetBlockRefs()
@@ -379,7 +385,11 @@ func (t *Typer) children(blk any, nt *nodeType, values block.Ctor) ([]packcopy.T
 				out = append(out, packcopy.TypedRef{Ref: ref})
 				continue
 			}
-			out = append(out, packcopy.TypedRef{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: nt.xfrm, xfrmConf: nt.xfrmConf, values: values}})
+			xfrm, err := block.ResolveRefTransformer(nt.xfrm, ref)
+			if err != nil {
+				return nil, errors.Wrapf(err, "ref %s", ref.MarshalString())
+			}
+			out = append(out, packcopy.TypedRef{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmSet: nt.xfrmSet, values: values}})
 		}
 	}
 
@@ -429,16 +439,66 @@ func (t *Typer) objectRoot(o *world_block.Object, nt *nodeType) ([]packcopy.Type
 		return []packcopy.TypedRef{{Ref: ref}}, nil
 	}
 
-	// Decode the root with its own transform when the root declares one.
-	xfrm, xfrmConf := nt.xfrm, nt.xfrmConf
-	if conf := root.GetTransformConf(); !conf.GetEmpty() {
-		var err error
-		if xfrm, err = t.transformer(conf); err != nil {
+	// Decode the root with its own transform confs when the root declares
+	// them, and otherwise under the conf its ref names among the holder's.
+	if root.HasTransformTable() {
+		xfrm, set, err := t.headTransformer(root, ref)
+		if err != nil {
 			return nil, err
 		}
-		xfrmConf = conf
+		return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: root.GetTransformConf(), xfrmSet: set, objectRoot: true}}}, nil
 	}
-	return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: xfrmConf, objectRoot: true}}}, nil
+	xfrm, err := block.ResolveRefTransformer(nt.xfrm, ref)
+	if err != nil {
+		return nil, errors.Wrapf(err, "object root %s", ref.MarshalString())
+	}
+	return []packcopy.TypedRef{{Ref: ref, Type: &nodeType{ctor: ctor, xfrm: xfrm, xfrmConf: nt.xfrmConf, xfrmSet: nt.xfrmSet, objectRoot: true}}}, nil
+}
+
+// headTransformer returns the transformer of the block ref names under the
+// transform confs of head, and whether head lists earlier confs: the head's
+// conf for a ref without a transform id, and the conf the id names
+// otherwise. The transformer of a conf table is built once per table.
+func (t *Typer) headTransformer(head *bucket.ObjectRef, ref *block.BlockRef) (block.Transformer, bool, error) {
+	// A head with one conf and no id reads as its conf alone.
+	if head.GetTransformConfId() == 0 && len(head.GetEarlierTransformConfs()) == 0 {
+		xfrm, err := t.transformer(head.GetTransformConf())
+		if err != nil {
+			return nil, false, err
+		}
+		xfrm, err = block.ResolveRefTransformer(xfrm, ref)
+		return xfrm, false, err
+	}
+
+	// Key the cache by the bytes of the conf table.
+	table := &bucket.ObjectRef{
+		TransformConf:         head.GetTransformConf(),
+		TransformConfId:       head.GetTransformConfId(),
+		EarlierTransformConfs: head.GetEarlierTransformConfs(),
+	}
+	data, err := table.MarshalVT()
+	if err != nil {
+		return nil, false, err
+	}
+	key := "head:" + string(data)
+
+	// Reuse a built transformer of the table, or build and keep one.
+	t.mtx.Lock()
+	xfrm, ok := t.xfrms[key]
+	if !ok {
+		set, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: t.le}, transform_all.BuildFactorySet(), table)
+		if err != nil {
+			t.mtx.Unlock()
+			return nil, false, errors.Wrap(err, "build world transform")
+		}
+		xfrm = set
+		t.xfrms[key] = xfrm
+	}
+	t.mtx.Unlock()
+
+	// Resolve the conf the ref names.
+	xfrm, err = block.ResolveRefTransformer(xfrm, ref)
+	return xfrm, true, err
 }
 
 // transformer returns the transformer for conf, built once per config.

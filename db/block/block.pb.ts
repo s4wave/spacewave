@@ -170,11 +170,20 @@ export interface BlockRef {
    * Hash is the hash of the object.
    */
   hash?: Hash
+  /**
+   * TransformId names the transform conf the referenced block and the
+   * subtree below it are encoded with, among the confs of the head they are
+   * read under. Zero means the conf of the block that holds this ref. It is
+   * not part of the ref's identity: two refs with the same hash name the same
+   * block, and no store key, map key or comparison of refs reads it.
+   */
+  transformId?: number
 }
 
 export const BlockRef: MessageType<BlockRef> =
   /* @__PURE__ */ createMessageType<BlockRef>('block.BlockRef', () => [
     [1, 'hash', 11, 0, Hash.codec],
+    [2, 'transform_id', 13],
   ])
 
 /**

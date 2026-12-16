@@ -259,8 +259,10 @@ func (p *Page) GetBlockRefs() (map[uint32]*block.BlockRef, error) {
 	arena := block.NewRefArena(count, digestBytes)
 	refs := make(map[uint32]*block.BlockRef, count)
 	for i := range p.index {
-		if hashType, digest, ok := parseRef(entryRef(p.kind(i), p.payload(i))); ok {
-			refs[refID(i)] = arena.Ref(hashType, digest)
+		if id, hashType, digest, ok := parseMarkedRef(entryRef(p.kind(i), p.payload(i))); ok {
+			ref := arena.Ref(hashType, digest)
+			ref.TransformId = id
+			refs[refID(i)] = ref
 		}
 	}
 	return refs, nil
@@ -335,6 +337,44 @@ func (p *Page) ApplyBlockRef(id uint32, ptr *block.BlockRef) error {
 	return nil
 }
 
+// RemapRefTransformIDs gives the transform id to to every reference of the
+// page whose id is from, and encodes the page again when one changed. The
+// block cursor calls it on a page no other reader holds: with from zero on a
+// page just decoded under the earlier conf to, before the page is shared, so
+// each entry names its block's conf wherever a split or a merge moves it, and
+// with to zero on a page just built, before it is encoded under the conf
+// from. One pass over the entries, and one more to encode: O(page), no store
+// read.
+func (p *Page) RemapRefTransformIDs(from, to uint32) error {
+	// Leave a page that holds no reference with the id as it is.
+	var found bool
+	for i := range p.index {
+		ref := entryRef(p.kind(i), p.payload(i))
+		if len(ref) != 0 && refTransformID(ref) == from {
+			found = true
+			break
+		}
+	}
+	if !found || from == to {
+		return nil
+	}
+
+	// Encode the page again with each such reference marked anew.
+	w := newPageWriter(p.level, len(p.data)+6*len(p.index), len(p.index))
+	var key, scratch []byte
+	for i := range p.index {
+		key = p.nextKey(key, i)
+		kind, payload := p.kind(i), p.payload(i)
+		if ref := entryRef(kind, payload); len(ref) != 0 && refTransformID(ref) == from {
+			scratch = appendMarkedRef(append(scratch[:0], payload[:len(payload)-len(ref)]...), ref, to)
+			payload = scratch
+		}
+		w.add(key, kind, payload)
+	}
+	*p = *w.finish()
+	return nil
+}
+
 // replaceRef returns the payload of an entry of the given kind with its
 // reference replaced by ref.
 func replaceRef(kind valueKind, payload []byte, ref *block.BlockRef) []byte {
@@ -347,11 +387,12 @@ func replaceRef(kind valueKind, payload []byte, ref *block.BlockRef) []byte {
 
 // _ is a type assertion
 var (
-	_ block.Block                   = (*Page)(nil)
-	_ block.BlockWithRefs           = (*Page)(nil)
-	_ block.BlockWithClone          = (*Page)(nil)
-	_ block.DecodedBlockCacheable   = (*Page)(nil)
-	_ block.DecodedBlockShareable   = (*Page)(nil)
-	_ block.DecodedBlockHeapSizer   = (*Page)(nil)
-	_ block.DecodedBlockUnmarshaler = (*Page)(nil)
+	_ block.Block                    = (*Page)(nil)
+	_ block.BlockWithRefs            = (*Page)(nil)
+	_ block.BlockWithClone           = (*Page)(nil)
+	_ block.DecodedBlockCacheable    = (*Page)(nil)
+	_ block.DecodedBlockShareable    = (*Page)(nil)
+	_ block.DecodedBlockHeapSizer    = (*Page)(nil)
+	_ block.DecodedBlockUnmarshaler  = (*Page)(nil)
+	_ block.BlockWithRefTransformIDs = (*Page)(nil)
 )

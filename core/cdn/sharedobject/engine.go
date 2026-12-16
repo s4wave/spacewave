@@ -87,11 +87,11 @@ func NewWorldEngine(
 	sfs := transform_all.BuildFactorySet()
 	transformConf := headRef.GetTransformConf()
 	xfrm := block_transform.NewTransformerWithSteps(nil)
-	if len(transformConf.GetSteps()) != 0 {
-		xfrm, err = block_transform.NewTransformer(
+	if len(transformConf.GetSteps()) != 0 || headRef.GetTransformConfId() != 0 {
+		xfrm, err = block_transform.NewTransformerForHead(
 			controller.ConstructOpts{Logger: le},
 			sfs,
-			transformConf,
+			headRef,
 		)
 		if err != nil {
 			return nil, errors.Wrap(err, "build transformer")

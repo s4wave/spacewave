@@ -21,7 +21,8 @@ type copyVerify = func(ctx context.Context, ref *block.BlockRef, data []byte, li
 
 // worldRefsVerifier returns the copy's Verify for the World under head while
 // refscan.CopyVerify is on, and nil while it is off or head's transform does not
-// build. It proves a block's refs under the World's transform, adding a
+// build. It proves a block's refs under the World's transform, or under the
+// earlier transform conf of the World that wrote the block, adding a
 // scanned hash only when store reports its block present
 // (refscan.Verify). A block under another transform, such as an object
 // root under its own, does not decode under the World's, and a World under a
@@ -31,7 +32,7 @@ func (a *ProviderAccount) worldRefsVerifier(store block.StoreOps, head *bucket.O
 	if !refscan.CopyVerify() {
 		return nil
 	}
-	xfrm, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: a.le}, a.GetStepFactorySet(), head.GetTransformConf())
+	xfrm, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: a.le}, a.GetStepFactorySet(), head)
 	if err != nil {
 		a.le.WithError(err).Warn("copying the World without verifying its refs: its transform does not build")
 		return nil

@@ -67,6 +67,24 @@
 // first key is the entry's key. A ref is the uvarint hash type followed by the
 // digest, which is a BlockRef without its message framing.
 //
+// A ref to a block encoded under another transform conf than its page carries
+// that conf's id, as BlockRef.transform_id does:
+//
+//	ref      = [marker id] hashtype digest
+//	marker   = 0x00                     no hash type is zero
+//	id       = uvarint                  nonzero id of an earlier conf
+//
+// A ref without a marker is encoded as before, and its block reads under the
+// conf of the page that holds it. A page decoded under an earlier conf marks
+// each of its unmarked refs with that conf's id before any reader holds it,
+// so an entry a split or a merge moves into a page of the current conf keeps
+// naming the conf of its subtree. A page written under the current conf
+// drops the markers that name it. The marker is no part of a block's
+// identity: comparisons, ChildID and the refs a put records use the hash
+// alone. A marker of a conf below 128 costs 2 bytes, which the page bounds
+// below do not count, so a page full of marked refs may pass 8 KiB by 2 bytes
+// an entry until its entries are written again.
+//
 // # Values
 //
 // A byte value of at most 1 KiB (InlineValueLimit) is stored inline in its

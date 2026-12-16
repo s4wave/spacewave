@@ -173,6 +173,12 @@ type BlockRef struct {
 	unknownFields []byte
 	// Hash is the hash of the object.
 	Hash *hash.Hash `protobuf:"bytes,1,opt,name=hash,proto3" json:"hash,omitempty"`
+	// TransformId names the transform conf the referenced block and the
+	// subtree below it are encoded with, among the confs of the head they are
+	// read under. Zero means the conf of the block that holds this ref. It is
+	// not part of the ref's identity: two refs with the same hash name the same
+	// block, and no store key, map key or comparison of refs reads it.
+	TransformId uint32 `protobuf:"varint,2,opt,name=transform_id,json=transformId,proto3" json:"transformId,omitempty"`
 }
 
 func (x *BlockRef) Reset() {
@@ -186,6 +192,13 @@ func (x *BlockRef) GetHash() *hash.Hash {
 		return x.Hash
 	}
 	return nil
+}
+
+func (x *BlockRef) GetTransformId() uint32 {
+	if x != nil {
+		return x.TransformId
+	}
+	return 0
 }
 
 // BlockObject is a block's bytes with its outgoing refs, as stored by
@@ -404,6 +417,7 @@ func (m *BlockRef) CloneVT() *BlockRef {
 		return (*BlockRef)(nil)
 	}
 	r := new(BlockRef)
+	r.TransformId = m.TransformId
 	r.Hash = protobuf_go_lite.CloneVTValue(m.Hash)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -497,6 +511,9 @@ func (this *BlockRef) EqualVT(that *BlockRef) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.Hash, that.Hash) {
+		return false
+	}
+	if this.TransformId != that.TransformId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1080,6 +1097,11 @@ func (m *BlockRef) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.TransformId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.TransformId))
+		i--
+		dAtA[i] = 0x10
+	}
 	if m.Hash != nil {
 		size, err := m.Hash.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -1344,6 +1366,7 @@ func (m *BlockRef) SizeVT() (n int) {
 		l = m.Hash.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.TransformId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1438,6 +1461,10 @@ func (x *BlockRef) MarshalProtoText() string {
 	if x.Hash != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "hash")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Hash)
+	}
+	if x.TransformId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "transform_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.TransformId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1625,6 +1652,15 @@ func (m *BlockRef) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TransformId", wireType)
+			}
+			m.TransformId = 0
+			m.TransformId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

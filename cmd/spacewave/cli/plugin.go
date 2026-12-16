@@ -289,9 +289,15 @@ func copyManifestBlock(
 		return errors.Wrapf(block.ErrNotFound, "block: %s", refStr)
 	}
 
-	// Decode before writing so the write records the block's refs.
+	// Decode before writing so the write records the block's refs. A ref
+	// with a transform id decodes under the conf the id names among those of
+	// the block that holds it.
 	var blk block.Block
 	if ctor != nil {
+		xfrm, err = block.ResolveRefTransformer(xfrm, ref)
+		if err != nil {
+			return errors.Wrapf(err, "resolve transform: %s", refStr)
+		}
 		decoded := data
 		if xfrm != nil {
 			decoded, err = xfrm.DecodeBlock(data)
@@ -311,7 +317,7 @@ func copyManifestBlock(
 
 	// Put a block the destination holds too: presence does not establish
 	// ownership, and the put is what holds it and its children.
-	putOpts := &block.PutOpts{ForceBlockRef: ref, Refs: refs, RefsKnown: blk != nil}
+	putOpts := &block.PutOpts{ForceBlockRef: block.IdentityRef(ref), Refs: block.IdentityRefs(refs), RefsKnown: blk != nil}
 	if _, _, err := dest.PutBlock(ctx, data, putOpts); err != nil {
 		return errors.Wrapf(err, "put block: %s", refStr)
 	}

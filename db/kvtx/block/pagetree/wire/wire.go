@@ -91,34 +91,97 @@ func UvarintLen(v uint64) int {
 	return binary.PutUvarint(buf[:], v)
 }
 
+// RefMarker is the first byte of an encoded reference that carries a
+// transform id. No hash type is zero, so an unmarked reference never starts
+// with it.
+const RefMarker = 0
+
 // AppendRef appends the encoding of ref to dst: its hash type as a uvarint
-// and its digest. An empty reference appends nothing.
+// and its digest, after a marker and the transform id when ref carries one.
+// An empty reference appends nothing.
 func AppendRef(dst []byte, ref *block.BlockRef) []byte {
+	// An empty reference has no encoding.
 	h := ref.GetHash()
 	if len(h.GetHash()) == 0 {
 		return dst
 	}
+
+	// Name the transform conf of a block that is not encoded as its page is.
+	if id := ref.GetTransformId(); id != 0 {
+		dst = binary.AppendUvarint(append(dst, RefMarker), uint64(id))
+	}
 	return append(binary.AppendUvarint(dst, uint64(h.GetHashType())), h.GetHash()...) //nolint:gosec // a hash type is a nonnegative enum
 }
 
-// ParseRef returns the hash type and digest an encoded reference holds. The
-// digest aliases data. An encoding with no digest is malformed.
-func ParseRef(data []byte) (hash.HashType, []byte, bool) {
+// AppendMarkedRef appends the encoding of the reference to the block that
+// the encoded reference data names, marked with the transform id, or
+// unmarked for id zero. data is a reference ParseMarkedRef accepts.
+func AppendMarkedRef(dst, data []byte, id uint32) []byte {
+	if id != 0 {
+		dst = binary.AppendUvarint(append(dst, RefMarker), uint64(id))
+	}
+	return append(dst, RefIdentity(data)...)
+}
+
+// ParseMarkedRef returns the transform id, the hash type and the digest an
+// encoded reference holds. The id is zero for a reference without a marker.
+// The digest aliases data. An encoding with no digest, and a marker with a
+// zero id, are malformed.
+func ParseMarkedRef(data []byte) (uint32, hash.HashType, []byte, bool) {
+	// Read the marker and the transform id of a marked reference.
+	var id uint64
+	if len(data) != 0 && data[0] == RefMarker {
+		var n int
+		id, n = binary.Uvarint(data[1:])
+		if n <= 0 || n != UvarintLen(id) || id == 0 || id > 1<<32-1 {
+			return 0, 0, nil, false
+		}
+		data = data[1+n:]
+	}
+
+	// Read the hash type, which the digest follows.
 	hashType, n := binary.Uvarint(data)
 	if n <= 0 || n != UvarintLen(hashType) || hashType == 0 || hashType > 1<<31-1 || n == len(data) {
-		return 0, nil, false
+		return 0, 0, nil, false
 	}
-	return hash.HashType(hashType), data[n:], true
+	return uint32(id), hash.HashType(hashType), data[n:], true //nolint:gosec // id is bounded above
+}
+
+// ParseRef returns the hash type and digest an encoded reference holds, which
+// name its block whatever transform id the reference carries. The digest
+// aliases data. An encoding with no digest is malformed.
+func ParseRef(data []byte) (hash.HashType, []byte, bool) {
+	_, hashType, digest, ok := ParseMarkedRef(data)
+	return hashType, digest, ok
+}
+
+// RefIdentity returns the hash type and digest of the encoded reference data
+// without its transform id: the bytes that name its block. It aliases data,
+// and returns data itself for a reference without a marker.
+func RefIdentity(data []byte) []byte {
+	if len(data) == 0 || data[0] != RefMarker {
+		return data
+	}
+	_, n := binary.Uvarint(data[1:])
+	return data[1+max(n, 0):]
+}
+
+// RefTransformID returns the transform id the encoded reference data
+// carries, or zero.
+func RefTransformID(data []byte) uint32 {
+	id, _, _, _ := ParseMarkedRef(data)
+	return id
 }
 
 // DecodeRef returns the reference encoded in data as a BlockRef that owns its
-// digest, or nil for the empty reference.
+// digest and carries the transform id of a marked reference, or nil for the
+// empty reference.
 func DecodeRef(data []byte) *block.BlockRef {
-	hashType, digest, ok := ParseRef(data)
+	id, hashType, digest, ok := ParseMarkedRef(data)
 	if !ok {
 		return nil
 	}
-	return &block.BlockRef{Hash: hash.NewHash(hashType, append([]byte(nil), digest...))}
+	return &block.BlockRef{Hash: hash.NewHash(hashType, append([]byte(nil), digest...)), TransformId: id}
 }
 
 // AppendSpilled appends the payload of a spilled value to dst: the value's

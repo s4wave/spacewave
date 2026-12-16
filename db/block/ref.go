@@ -98,7 +98,8 @@ func (b *BlockRef) Clone() *BlockRef {
 		return nil
 	}
 	return &BlockRef{
-		Hash: b.GetHash().Clone(),
+		Hash:        b.GetHash().Clone(),
+		TransformId: b.GetTransformId(),
 	}
 }
 
@@ -156,15 +157,38 @@ func (b *BlockRef) GetEmpty() bool {
 	return len(b.GetHash().GetHash()) == 0 || b.GetHash().GetHashType() == 0
 }
 
-// EqualsRef checks if two refs are equal.
+// EqualsRef checks if two refs name the same block. A ref's identity is its
+// hash, so two refs that differ only in their transform id are equal.
 func (b *BlockRef) EqualsRef(oref *BlockRef) bool {
-	return oref.EqualVT(b)
+	// Two missing refs are equal, and a missing ref equals no other.
+	if b == oref {
+		return true
+	}
+	if b == nil || oref == nil {
+		return false
+	}
+
+	// Compare the identities, so an unmarked ref compares as it always did.
+	bid, oid := b.identity(), oref.identity()
+	return bid.EqualVT(&oid)
 }
 
 // MarshalKey marshals the block ref for use as a key.
 // The format should be reproducible and identical between versions.
+// The key holds the ref's identity alone: a ref marked with a transform id
+// has the key of the unmarked ref to the same block.
 func (b *BlockRef) MarshalKey() ([]byte, error) {
-	return b.MarshalVT()
+	if b == nil {
+		return nil, nil
+	}
+	id := b.identity()
+	return id.MarshalVT()
+}
+
+// identity returns the ref without its transform id: the fields that name
+// the block. It shares the ref's hash and copies nothing else.
+func (b *BlockRef) identity() BlockRef {
+	return BlockRef{Hash: b.Hash, unknownFields: b.unknownFields}
 }
 
 // mapKeyStackBytes bounds the marshaled reference MapKey builds on the stack:
@@ -176,7 +200,11 @@ const mapKeyStackBytes = 128
 // for a printable form, so it suits a walk that keys every block it meets.
 func (b *BlockRef) MapKey() string {
 	// A nil or empty reference marshals to no bytes.
-	n := b.SizeVT()
+	if b == nil {
+		return ""
+	}
+	id := b.identity()
+	n := id.SizeVT()
 	if n == 0 {
 		return ""
 	}
@@ -190,11 +218,13 @@ func (b *BlockRef) MapKey() string {
 	} else {
 		buf = make([]byte, n)
 	}
-	_, _ = b.MarshalToSizedBufferVT(buf)
+	_, _ = id.MarshalToSizedBufferVT(buf)
 	return string(buf)
 }
 
-// MarshalString marshals the reference to a string form.
+// MarshalString marshals the reference's identity to a string form, as
+// MarshalKey does: a transform id is not part of it. MarshalWireString keeps
+// the id.
 func (b *BlockRef) MarshalString() string {
 	if b == nil {
 		return ""
@@ -202,6 +232,25 @@ func (b *BlockRef) MarshalString() string {
 	dat, err := b.MarshalKey()
 	if err != nil {
 		// MarshalString ignores err here.
+		// MarshalVT will not return an error for BlockRef.
+		return ""
+	}
+	return b58.Encode(dat)
+}
+
+// MarshalWireString marshals the whole reference, with its transform id, to
+// the string form ParseFromB58 and UnmarshalBlockRefB58 read. It is the form
+// for a ref that is stored or sent and followed later, and equals
+// MarshalString for a ref without a transform id.
+func (b *BlockRef) MarshalWireString() string {
+	// A missing reference has no string form.
+	if b == nil {
+		return ""
+	}
+
+	// Encode every field of the reference.
+	dat, err := b.MarshalVT()
+	if err != nil {
 		// MarshalVT will not return an error for BlockRef.
 		return ""
 	}
@@ -228,6 +277,7 @@ func (b *BlockRef) ApplyBlockRef(id uint32, ptr *BlockRef) error {
 		} else {
 			b.Hash = nil
 		}
+		b.TransformId = ptr.GetTransformId()
 	}
 	return nil
 }
@@ -284,7 +334,7 @@ func (b *BlockRef) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteNil()
 		return
 	}
-	s.WriteString(b.MarshalString())
+	s.WriteString(b.MarshalWireString())
 }
 
 // MarshalJSON marshals the BlockRef to JSON.
@@ -314,6 +364,8 @@ func (b *BlockRef) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			b.Hash = &hash.Hash{}
 			b.Hash.UnmarshalProtoJSON(s.WithField("hash", true))
+		case "transformId", "transform_id":
+			b.TransformId = s.ReadUint32()
 		}
 	})
 }

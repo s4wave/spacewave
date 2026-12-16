@@ -42,6 +42,12 @@ type Cursor struct {
 	xfrm block.Transformer
 	// transformConf is the transform conf used for xfrm.
 	transformConf *block_transform.Config
+	// transformConfID is the id of transformConf among the confs of the head
+	// the cursor reads under, or zero for a head that never switched its conf.
+	transformConfID uint32
+	// earlierConfs are the earlier transform confs of that head, which xfrm
+	// resolves the transform id of a block ref to.
+	earlierConfs []*block_transform.EarlierConfig
 	// decodedBlocks borrows decoded-block retention from the owning object lifecycle.
 	decodedBlocks *block.DecodedBlockCache
 	// transactionStore overrides the bucket store for block transactions.
@@ -114,7 +120,8 @@ func NewCursorWithRelease(
 		opArgs = &bucket.BucketOpArgs{}
 	}
 
-	// Bind implicit reference routing before publishing the cursor.
+	// Bind implicit reference routing before publishing the cursor. A ref
+	// that names its own transform confs supplies the table xfrm serves.
 	return &Cursor{
 		le:               le,
 		bus:              b,
@@ -124,6 +131,8 @@ func NewCursorWithRelease(
 		ref:              ref,
 		opArgs:           opArgs,
 		transformConf:    transformConf,
+		transformConfID:  ref.GetTransformConfId(),
+		earlierConfs:     ref.GetEarlierTransformConfs(),
 		rel:              rel,
 		bucketIDOverride: bucketIDOverride,
 	}
@@ -426,16 +435,26 @@ func (c *Cursor) FollowsInPlace(objRef *bucket.ObjectRef) bool {
 		return false
 	}
 
-	// Following a different transform config builds another transformer.
-	if tconf := objRef.GetTransformConf(); !tconf.GetEmpty() {
-		return c.transformConf.EqualVT(tconf)
+	// Following a different transform config builds another transformer, as
+	// does following other earlier confs of the same config.
+	if !objRef.HasTransformTable() {
+		return true
+	}
+	if !objRef.SameTransformTable(c.transformConfID, c.earlierConfs) {
+		return false
 	}
 	tconfRef := objRef.GetTransformConfRef()
 	if tconfRef.GetEmpty() {
-		return true
+		return sameTransformConf(c.transformConf, objRef.GetTransformConf())
 	}
 	cur := c.ref.GetTransformConfRef()
 	return !cur.GetEmpty() && cur.EqualsRef(tconfRef)
+}
+
+// sameTransformConf reports whether two transform confs describe the same
+// stored encoding. Nil and empty confs both describe raw blocks.
+func sameTransformConf(a, b *block_transform.Config) bool {
+	return (a.GetEmpty() && b.GetEmpty()) || a.EqualVT(b)
 }
 
 // FollowRefWithOpArgs attempts to follow a object reference.
@@ -474,6 +493,7 @@ func (c *Cursor) followRefWithOpArgs(
 	var rel func()
 	bkt, xfrm := c.bkt, c.xfrm
 	transformConf := c.transformConf
+	transformConfID, earlierConfs := c.transformConfID, c.earlierConfs
 	if opArgs == nil {
 		opArgs = c.opArgs.CloneVT()
 	} else {
@@ -521,22 +541,27 @@ func (c *Cursor) followRefWithOpArgs(
 	// use the previous bucket ref (transformed) to fetch it
 	// wrap bkRaw with the result
 	applyTransformConf := func(bc *block_transform.Config) error {
-		// Reuse the transformer when the configuration is unchanged.
-		if transformConf.EqualVT(bc) {
+		// Reuse the transformer when the configuration and the earlier
+		// confs listed with it are unchanged.
+		if transformConf.EqualVT(bc) && objRef.SameTransformTable(transformConfID, earlierConfs) {
 			// no-op equiv to old config
 			return nil
 		}
 
-		// Build the transformer for the replacement configuration.
-		blockXfrm, err := block_transform.NewTransformer(
+		// Build the transformer for the replacement configuration, which
+		// resolves marked block refs to the earlier confs the ref lists.
+		blockXfrm, err := block_transform.NewTransformerSet(
 			controller.ConstructOpts{Logger: c.le},
 			c.sfs,
 			bc,
+			objRef.GetTransformConfId(),
+			objRef.GetEarlierTransformConfs(),
 		)
 		if err != nil {
 			return err
 		}
 		transformConf, xfrm = bc, blockXfrm
+		transformConfID, earlierConfs = objRef.GetTransformConfId(), bucket.CloneEarlierTransformConfs(objRef.GetEarlierTransformConfs())
 
 		return nil
 	}
@@ -548,19 +573,23 @@ func (c *Cursor) followRefWithOpArgs(
 	refTconf := objRef.GetTransformConf()
 
 	// A cross-bucket reference with no transform metadata is raw in its
-	// destination bucket. Do not carry the source bucket's decoder across it.
+	// destination bucket. Do not carry the source bucket's decoder across it,
+	// nor the transform id a decode under an earlier conf stamped on its root.
+	var rawRoot bool
 	if c.opArgs.GetBucketId() != "" &&
 		c.opArgs.GetBucketId() != opArgs.GetBucketId() &&
-		refTconf.GetEmpty() && refTconfRef.GetEmpty() {
-		transformConf = nil
-		xfrm = nil
+		!objRef.HasTransformTable() {
+		transformConf, xfrm = nil, nil
+		transformConfID, earlierConfs = 0, nil
+		rawRoot = true
 	}
-	if !refTconf.GetEmpty() {
+	if !refTconf.GetEmpty() || (refTconfRef.GetEmpty() && objRef.GetTransformConfId() != 0) {
 		// apply in-line transform config
 		err = applyTransformConf(refTconf)
 	} else if !refTconfRef.GetEmpty() {
 		// referenced config: check if references are equal
-		if oldTconfRef.GetEmpty() || !oldTconfRef.EqualsRef(refTconfRef) {
+		if oldTconfRef.GetEmpty() || !oldTconfRef.EqualsRef(refTconfRef) ||
+			!objRef.SameTransformTable(transformConfID, earlierConfs) {
 			// transform config ref changed, fetch new transform config
 			// use old transformer to transform the conf
 			var bc *block_transform.Config
@@ -600,7 +629,11 @@ func (c *Cursor) followRefWithOpArgs(
 	// Return the cursor at the destination.
 	ncc.xfrm = xfrm
 	ncc.ref = objRef.Clone()
+	if rawRoot && ncc.ref != nil {
+		ncc.ref.RootRef = block.IdentityRef(ncc.ref.RootRef)
+	}
 	ncc.transformConf = transformConf
+	ncc.transformConfID, ncc.earlierConfs = transformConfID, earlierConfs
 	ncc.rel = rel
 	ncc.opArgs = opArgs
 
@@ -763,6 +796,8 @@ func (c *Cursor) GetRefWithOpArgs() *bucket.ObjectRef {
 	}
 	if ref.TransformConfRef.GetEmpty() {
 		ref.TransformConf = c.transformConf.Clone()
+		ref.TransformConfId = c.transformConfID
+		ref.EarlierTransformConfs = bucket.CloneEarlierTransformConfs(c.earlierConfs)
 	}
 	return ref
 }
@@ -778,6 +813,8 @@ func (c *Cursor) RefWithInlineTransform(ref *bucket.ObjectRef) *bucket.ObjectRef
 	}
 	out.TransformConf = c.transformConf.Clone()
 	out.TransformConfRef = nil
+	out.TransformConfId = c.transformConfID
+	out.EarlierTransformConfs = bucket.CloneEarlierTransformConfs(c.earlierConfs)
 	return out
 }
 
@@ -786,19 +823,41 @@ func (c *Cursor) RefWithInlineTransform(ref *bucket.ObjectRef) *bucket.ObjectRef
 // the source cursor alive and releases the returned cursor separately.
 // release, when non-nil, runs when the returned cursor is released.
 func (c *Cursor) Rebind(ctx context.Context, bkt bucket.BucketOps, ref *bucket.ObjectRef, opArgs *bucket.BucketOpArgs, release func()) *Cursor {
-	return NewCursorWithRelease(ctx, c.bus, c.le, c.sfs, bkt, c.xfrm, ref, opArgs, c.transformConf, release, c.bucketIDOverride)
+	// Build the cursor over the replacement bucket with the current decoder.
+	nc := NewCursorWithRelease(ctx, c.bus, c.le, c.sfs, bkt, c.xfrm, ref, opArgs, c.transformConf, release, c.bucketIDOverride)
+
+	// Keep the conf table the decoder serves, which ref may not name.
+	nc.transformConfID, nc.earlierConfs = c.transformConfID, c.earlierConfs
+	return nc
 }
 
 // SameTransform reports whether both cursors decode the same stored encoding.
 // Nil and empty configurations both describe raw blocks.
 func (c *Cursor) SameTransform(other *Cursor) bool {
-	return (c.transformConf.GetEmpty() && other.transformConf.GetEmpty()) || c.transformConf.EqualVT(other.transformConf)
+	// The current confs must match, and so must the earlier confs a marked
+	// block ref resolves to.
+	if !sameTransformConf(c.transformConf, other.transformConf) {
+		return false
+	}
+	return (&bucket.ObjectRef{TransformConfId: c.transformConfID, EarlierTransformConfs: c.earlierConfs}).
+		SameTransformTable(other.transformConfID, other.earlierConfs)
 }
 
 // TransformKey returns the serialized transform identity used to distinguish
 // traversals of stored blocks under different decoders.
 func (c *Cursor) TransformKey() (string, error) {
-	data, err := c.transformConf.MarshalVT()
+	// A head that never switched its conf is identified by the conf alone.
+	if c.transformConfID == 0 && len(c.earlierConfs) == 0 {
+		data, err := c.transformConf.MarshalVT()
+		return string(data), err
+	}
+
+	// Otherwise the earlier confs and the current conf's id are part of it.
+	data, err := (&bucket.ObjectRef{
+		TransformConf:         c.transformConf,
+		TransformConfId:       c.transformConfID,
+		EarlierTransformConfs: c.earlierConfs,
+	}).MarshalVT()
 	return string(data), err
 }
 
@@ -887,6 +946,8 @@ func (c *Cursor) clone() *Cursor {
 		sfs:              c.sfs,
 		bus:              c.bus,
 		transformConf:    c.transformConf.Clone(),
+		transformConfID:  c.transformConfID,
+		earlierConfs:     c.earlierConfs,
 		bkt:              c.bkt,
 		xfrm:             c.xfrm,
 		ref:              c.ref.Clone(),

@@ -83,7 +83,9 @@ func hashLeaf(key []byte, valueRef *block.BlockRef, valueIsBlob bool) ([]byte, e
 	var refData []byte
 	var err error
 	if valueRef != nil {
-		refData, err = valueRef.MarshalVT()
+		// The key is the ref's identity: a transform id is not part of it,
+		// so a stamped ref hashes as the stored one.
+		refData, err = valueRef.MarshalKey()
 		if err != nil {
 			return nil, err
 		}

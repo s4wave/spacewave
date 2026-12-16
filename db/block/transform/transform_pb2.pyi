@@ -12,6 +12,14 @@ class Config(_message.Message):
     steps: _containers.RepeatedCompositeFieldContainer[StepConfig]
     def __init__(self, steps: _Optional[_Iterable[_Union[StepConfig, _Mapping]]] = ...) -> None: ...
 
+class EarlierConfig(_message.Message):
+    __slots__ = ("id", "conf")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    CONF_FIELD_NUMBER: _ClassVar[int]
+    id: int
+    conf: Config
+    def __init__(self, id: _Optional[int] = ..., conf: _Optional[_Union[Config, _Mapping]] = ...) -> None: ...
+
 class StepConfig(_message.Message):
     __slots__ = ("id", "config")
     ID_FIELD_NUMBER: _ClassVar[int]

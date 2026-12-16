@@ -57,7 +57,10 @@ func (f *Factory) Open(ctx context.Context, store block.StoreOps, bucketID strin
 	if len(conf.GetSteps()) == 0 {
 		return nil, sobject.ErrEmptyTransformConfig
 	}
-	xfrm, err := f.Transformer(conf)
+	if err := ValidateTransform(conf); err != nil {
+		return nil, err
+	}
+	xfrm, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: f.le}, f.steps, head)
 	if err != nil {
 		return nil, err
 	}

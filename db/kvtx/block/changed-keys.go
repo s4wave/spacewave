@@ -514,7 +514,7 @@ func (n *diffTreeNode) load(ctx context.Context) error {
 		n.leaf = node.IsLeaf()
 		if n.leaf {
 			n.key, n.lower = node.GetKey(), node.GetKey()
-			n.value, err = node.MarshalVT()
+			n.value, err = iavlLeafValue(node)
 			return err
 		}
 		n.children = []*diffTreeNode{
@@ -574,6 +574,25 @@ func (n *diffTreeNode) load(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+// iavlLeafValue returns the bytes two IAVL leaves of one key are compared
+// by: the leaf's encoding with every ref named by its hash alone. A leaf
+// decoded under an earlier transform conf carries that conf's id on its
+// refs, which an equal leaf of the head's conf does not, so the ids are
+// stripped from a copy before it is encoded.
+func iavlLeafValue(node *iavl.Node) ([]byte, error) {
+	// A leaf with an unmarked value ref and no inline Blob encodes as it is.
+	if node.GetValueRef().GetTransformId() == 0 && node.GetValueBlob() == nil {
+		return node.MarshalVT()
+	}
+
+	// Encode a copy whose refs carry no transform id.
+	leaf := node.CloneVT()
+	if err := block.StripRefTransformIDs(leaf); err != nil {
+		return nil, err
+	}
+	return leaf.MarshalVT()
 }
 
 // refID names the block a ref points at, or returns empty for an empty ref.

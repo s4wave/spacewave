@@ -222,14 +222,18 @@ func adoptLogged(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume)
 // transforms the replay cursors stored in vol name, as
 // space_world.NewFrontProver describes.
 func openVolumeFrontProver(ctx context.Context, le *logrus.Entry, vol *volume_s4db.Volume) (block_gc.ProveFunc, error) {
-	// Read the World transforms the saved cursors name.
+	// Read the World transforms the saved cursors name, with the earlier
+	// transform confs their untouched blocks are still encoded with.
 	cursors, err := refrepair.ReadReplayCursors(ctx, volume_s4db.GetDB(vol), "")
 	if err != nil {
 		return nil, err
 	}
-	confs := make([]*block_transform.Config, len(cursors))
-	for i, c := range cursors {
-		confs[i] = c.Cursor.World().GetTransformConf()
+	confs := make([]*block_transform.Config, 0, len(cursors))
+	for _, c := range cursors {
+		confs = append(confs, c.Cursor.World().GetTransformConf())
+		for _, earlier := range c.Cursor.World().GetEarlierTransformConfs() {
+			confs = append(confs, earlier.GetConf())
+		}
 	}
 	return space_world.NewFrontProver(le, transform_all.BuildFactorySet(), confs)
 }

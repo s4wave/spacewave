@@ -60,6 +60,72 @@ type WalkObjectBlocksEntry struct {
 	// XfrmData is the transformed data at this entry if any.
 	// Empty if there is no read transformer or if Blk is nil (not decoded).
 	XfrmData []byte
+	// Xfrm is the transformer the entry's block decodes with, which the walk
+	// sets before it reads the block: the walk's read transformer for a ref
+	// without a transform id, and otherwise the transformer of the conf the
+	// id names among the confs of the block that holds the ref. A sub-block
+	// has the transformer of its block. Nil when the walk has none.
+	Xfrm block.Transformer
+	// xfrmSet records that the walk resolved Xfrm.
+	xfrmSet bool
+}
+
+// resolveTransformer sets the transformer of an entry the walk did not
+// derive from a parent, such as its root, from the walk's read transformer
+// and the transform id of the entry's ref. A ref that names a conf the
+// transformer does not list becomes the entry's error, so its block is never
+// decoded under another conf.
+func (e *WalkObjectBlocksEntry) resolveTransformer(readXfrm block.Transformer) {
+	// An entry derived from a parent already has its transformer.
+	if e.xfrmSet {
+		return
+	}
+	e.xfrmSet = true
+
+	// A sub-block entry carries the ref of its block, which was decoded.
+	if e.IsSubBlock {
+		e.Xfrm = readXfrm
+		return
+	}
+
+	// Resolve the conf the ref names.
+	xfrm, err := block.ResolveRefTransformer(readXfrm, e.Ref)
+	if err != nil {
+		if e.Err == nil {
+			e.Err = errors.Wrapf(err, "block %s", e.Ref.MarshalString())
+		}
+		return
+	}
+	e.Xfrm = xfrm
+}
+
+// newRefChild returns the entry of the block that ref, a ref of the entry's
+// block with the reference id, names. The child decodes with the transformer
+// of the conf the ref names among the confs of the entry's own transformer.
+func (e *WalkObjectBlocksEntry) newRefChild(refID uint32, ref *block.BlockRef, ctor block.Ctor) *WalkObjectBlocksEntry {
+	// Resolve the conf the ref names, and fail the child for an unknown one.
+	child := &WalkObjectBlocksEntry{RefID: refID, Ref: ref, Ctor: ctor, xfrmSet: true}
+	xfrm, err := block.ResolveRefTransformer(e.Xfrm, ref)
+	if err != nil {
+		child.Err = errors.Wrapf(err, "block %s", ref.MarshalString())
+		return child
+	}
+	child.Xfrm = xfrm
+	return child
+}
+
+// newSubBlockChild returns the entry of a sub-block of the entry's block with
+// the reference id, which shares the block's ref and transformer.
+func (e *WalkObjectBlocksEntry) newSubBlockChild(refID uint32, sub block.SubBlock) *WalkObjectBlocksEntry {
+	return &WalkObjectBlocksEntry{
+		RefID:      refID,
+		Ref:        e.Ref,
+		Blk:        sub,
+		IsSubBlock: true,
+		Found:      true,
+		Xfrm:       e.Xfrm,
+		xfrmSet:    true,
+	}
 }
 
 // BlockRefs returns the outgoing refs of the entry's block and what they
@@ -264,6 +330,9 @@ func (e *WalkObjectBlocksEntry) buildVisitFn(ctx context.Context, st *walkState)
 			defer workerTask.End()
 		}
 
+		// Resolve the transformer of a root entry from its ref.
+		e.resolveTransformer(st.readXfrm)
+
 		// Fetch the referenced block when the entry has no payload yet.
 		if !e.Found && e.Err == nil && !e.IsSubBlock && !e.Ref.GetEmpty() {
 			// returns nil, false, nil if reference was empty.
@@ -272,7 +341,7 @@ func (e *WalkObjectBlocksEntry) buildVisitFn(ctx context.Context, st *walkState)
 
 		// Decode the fetched block for child traversal.
 		if e.Found && e.Ctor != nil && e.Err == nil && !e.IsSubBlock {
-			err := e.decodeBlock(st.alwaysDecode, st.readXfrm)
+			err := e.decodeBlock(st.alwaysDecode)
 			if err != nil && e.Err == nil {
 				e.Err = err
 			}
@@ -305,14 +374,7 @@ func (e *WalkObjectBlocksEntry) buildVisitFn(ctx context.Context, st *walkState)
 		if withSubBlocks, ok := e.Blk.(block.BlockWithSubBlocks); ok {
 			for refID, subBlk := range withSubBlocks.GetSubBlocks() {
 				if subBlk != nil && !subBlk.IsNil() {
-					enqueueEntry(&WalkObjectBlocksEntry{
-						Depth:      e.Depth + 1,
-						Ref:        e.Ref,
-						RefID:      refID,
-						Blk:        subBlk,
-						IsSubBlock: true,
-						Found:      true,
-					})
+					enqueueEntry(e.newSubBlockChild(refID, subBlk))
 				}
 			}
 		}
@@ -329,14 +391,12 @@ func (e *WalkObjectBlocksEntry) buildVisitFn(ctx context.Context, st *walkState)
 					IsSubBlock: e.IsSubBlock,
 					Found:      true,
 					Data:       e.Data,
+					Xfrm:       e.Xfrm,
+					xfrmSet:    true,
 				})
 			}
 			for refID, ref := range blkRefs {
-				enqueueEntry(&WalkObjectBlocksEntry{
-					RefID: refID,
-					Ref:   ref,
-					Ctor:  withRefs.GetBlockRefCtor(refID),
-				})
+				enqueueEntry(e.newRefChild(refID, ref, withRefs.GetBlockRefCtor(refID)))
 			}
 		}
 
@@ -365,8 +425,8 @@ func (e *WalkObjectBlocksEntry) buildVisitFn(ctx context.Context, st *walkState)
 	}
 }
 
-// decodeBlock conditionally decodes the block.
-func (e *WalkObjectBlocksEntry) decodeBlock(alwaysDecode bool, readXfrm block.Transformer) error {
+// decodeBlock conditionally decodes the block with the entry's transformer.
+func (e *WalkObjectBlocksEntry) decodeBlock(alwaysDecode bool) error {
 	// Construct a decoder only for an available block with a constructor.
 	if !e.Found || e.Ctor == nil || e.Err != nil {
 		return nil
@@ -383,10 +443,10 @@ func (e *WalkObjectBlocksEntry) decodeBlock(alwaysDecode bool, readXfrm block.Tr
 		}
 	}
 
-	// Decode the stored block bytes with the source transformer.
+	// Decode the stored block bytes with the transformer of the block's conf.
 	dat, err := e.Data, error(nil)
-	if readXfrm != nil {
-		dat, err = readXfrm.DecodeBlock(e.Data)
+	if e.Xfrm != nil {
+		dat, err = e.Xfrm.DecodeBlock(e.Data)
 	}
 	if err != nil {
 		if err != context.Canceled {

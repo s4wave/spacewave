@@ -30,11 +30,12 @@ func WalkObjectGraph(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		entry.resolveTransformer(xfrm)
 		if !entry.Found && entry.Err == nil && !entry.IsSubBlock && !entry.Ref.GetEmpty() {
 			entry.Data, entry.Found, entry.Err = store.GetBlock(ctx, entry.Ref)
 		}
 		if entry.Err == nil && entry.Found && !entry.IsSubBlock {
-			entry.Err = entry.decodeBlock(false, xfrm)
+			entry.Err = entry.decodeBlock(false)
 		}
 		if visit != nil {
 			proceed, err := visit(entry)
@@ -50,7 +51,7 @@ func WalkObjectGraph(
 		if sub, ok := entry.Blk.(block.BlockWithSubBlocks); ok {
 			for id, child := range sub.GetSubBlocks() {
 				if child != nil && !child.IsNil() {
-					children = append(children, &WalkObjectBlocksEntry{RefID: id, Ref: entry.Ref, Blk: child, IsSubBlock: true, Found: true})
+					children = append(children, entry.newSubBlockChild(id, child))
 				}
 			}
 		}
@@ -61,7 +62,7 @@ func WalkObjectGraph(
 			}
 			for id, ref := range childrenRefs {
 				if !ref.GetEmpty() {
-					children = append(children, &WalkObjectBlocksEntry{RefID: id, Ref: ref, Ctor: refs.GetBlockRefCtor(id)})
+					children = append(children, entry.newRefChild(id, ref, refs.GetBlockRefCtor(id)))
 				}
 			}
 		}

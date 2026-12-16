@@ -148,7 +148,7 @@ func (r *FSHandleResource) UploadTree(
 		return nil, err
 	}
 	for _, v := range versions {
-		version, err := v.Version.MarshalVT()
+		version, err := v.Version.MarshalKey()
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +168,7 @@ func (r *FSHandleResource) uploadTreeConflict(conflict *unixfs_world.FileConflic
 	var version []byte
 	if conflict.Version != nil {
 		var err error
-		if version, err = conflict.Version.MarshalVT(); err != nil {
+		if version, err = conflict.Version.MarshalKey(); err != nil {
 			return nil, err
 		}
 	}

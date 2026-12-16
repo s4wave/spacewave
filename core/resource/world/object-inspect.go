@@ -141,7 +141,14 @@ func walkObjectBlocks(
 	// Seed the queue and visited set with the root ref.
 	resp := &s4wave_world.InspectObjectStorageResponse{}
 	seen := map[string]struct{}{root.MarshalString(): {}}
-	queue := []*block.BlockRef{root}
+	type queued struct {
+		// ref is the block to read.
+		ref *block.BlockRef
+		// xfrm decodes the block that holds ref, and so ref's block unless
+		// ref names another transform conf.
+		xfrm block.Transformer
+	}
+	queue := []queued{{ref: root, xfrm: xfrm}}
 	var missing []*block.BlockRef
 	deadline := time.Now().Add(inspectStorageBudget)
 
@@ -152,7 +159,7 @@ func walkObjectBlocks(
 			resp.Truncated = true
 			break
 		}
-		ref := queue[0]
+		ref, holder := queue[0].ref, queue[0].xfrm
 		queue = queue[1:]
 		visited++
 
@@ -170,7 +177,13 @@ func walkObjectBlocks(
 		resp.StoredBlocks++
 		resp.StoredBytes += uint64(len(data))
 
-		hits, _, err := refscan.Read(xfrm, data)
+		// Decode under the conf the ref names among those of its holder, so
+		// a block an earlier transform conf wrote still gives its children.
+		blockXfrm, err := block.ResolveRefTransformer(holder, ref)
+		if err != nil {
+			continue
+		}
+		hits, _, err := refscan.Read(blockXfrm, data)
 		if err != nil {
 			continue
 		}
@@ -180,7 +193,7 @@ func walkObjectBlocks(
 				continue
 			}
 			seen[k] = struct{}{}
-			queue = append(queue, hit.Ref)
+			queue = append(queue, queued{ref: hit.Ref, xfrm: blockXfrm})
 		}
 	}
 

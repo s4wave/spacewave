@@ -1,9 +1,13 @@
 package bucket
 
 import (
+	"cmp"
+	"slices"
+
 	jsoniter "github.com/aperturerobotics/json-iterator-lite"
 	"github.com/aperturerobotics/protobuf-go-lite/json"
 	b58 "github.com/mr-tron/base58/base58"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	transform "github.com/s4wave/spacewave/db/block/transform"
 )
@@ -77,6 +81,7 @@ func (o *ObjectRef) ParseFromB58(ref string) error {
 
 // Validate cursorily validates the object ref.
 func (o *ObjectRef) Validate() error {
+	// Validate the root ref and the conf block ref when present.
 	if !o.GetRootRef().GetEmpty() {
 		if err := o.GetRootRef().Validate(false); err != nil {
 			return err
@@ -87,10 +92,150 @@ func (o *ObjectRef) Validate() error {
 			return err
 		}
 	}
+
+	// Validate the current conf, then the earlier confs and their ids.
 	if len(o.GetTransformConf().GetSteps()) != 0 {
 		if err := o.GetTransformConf().Validate(); err != nil {
 			return err
 		}
+	}
+	if err := transform.ValidateEarlierConfigs(o.GetTransformConfId(), o.GetEarlierTransformConfs()); err != nil {
+		return err
+	}
+	for i, ec := range o.GetEarlierTransformConfs() {
+		if len(ec.GetConf().GetSteps()) == 0 {
+			continue
+		}
+		if err := ec.GetConf().Validate(); err != nil {
+			return errors.Wrapf(err, "earlier_transform_confs[%d]", i)
+		}
+	}
+	return nil
+}
+
+// HasTransformTable reports whether the ref names its own transform confs:
+// an inline conf, a conf block, or a conf id. The root block of such a ref,
+// and the transform id on its root ref, read under the ref's own confs. A
+// ref without one reads under the confs of the object that holds it.
+func (o *ObjectRef) HasTransformTable() bool {
+	return !o.GetTransformConf().GetEmpty() ||
+		!o.GetTransformConfRef().GetEmpty() ||
+		o.GetTransformConfId() != 0
+}
+
+// SameTransformTable reports whether the ref's current conf id and earlier
+// transform confs equal the given ones.
+func (o *ObjectRef) SameTransformTable(id uint32, earlier []*transform.EarlierConfig) bool {
+	return o.GetTransformConfId() == id && equalEarlierConfs(o.GetEarlierTransformConfs(), earlier)
+}
+
+// equalEarlierConfs reports whether two lists of earlier transform confs
+// hold equal confs under equal ids in the same order.
+func equalEarlierConfs(a, b []*transform.EarlierConfig) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !a[i].EqualVT(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// SwitchTransformConf returns a copy of the head ref o that writes under
+// conf from now on and still reads every block o reaches. The conf o wrote
+// under moves to the earlier transform confs under its id, and the root ref
+// is marked with that id, so the root and every block below it decode under
+// the conf they were written with until a write replaces them. conf gets the
+// next unused id, or its old id when it is one of the earlier confs.
+//
+// It reads and writes no block: the switch costs one head ref, whatever the
+// head reaches. o must carry its conf inline, since a conf block is encoded
+// under the conf of the object that holds the ref.
+func (o *ObjectRef) SwitchTransformConf(conf *transform.Config) (*ObjectRef, error) {
+	// A conf block cannot be listed as an earlier conf of this ref.
+	if !o.GetTransformConfRef().GetEmpty() {
+		return nil, errors.New("switch transform conf: ref names its conf by block")
+	}
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+
+	// The conf o already writes under needs no switch.
+	out := o.Clone()
+	if out == nil {
+		out = &ObjectRef{}
+	}
+	oldConf := out.GetTransformConf()
+	if (oldConf.GetEmpty() && conf.GetEmpty()) || oldConf.EqualVT(conf) {
+		return out, nil
+	}
+
+	// Name the old conf, and find the id of conf: its own when the head
+	// returns to an earlier conf, and otherwise one above every id in use.
+	oldID := out.GetTransformConfId()
+	if oldID == 0 {
+		oldID = 1
+	}
+	newID := oldID + 1
+	earlier := make([]*transform.EarlierConfig, 0, len(out.GetEarlierTransformConfs())+1)
+	var reused bool
+	for _, ec := range out.GetEarlierTransformConfs() {
+		if !reused && ((ec.GetConf().GetEmpty() && conf.GetEmpty()) || ec.GetConf().EqualVT(conf)) {
+			newID, reused = ec.GetId(), true
+			continue
+		}
+		if !reused && ec.GetId() >= newID {
+			newID = ec.GetId() + 1
+		}
+		earlier = append(earlier, ec)
+	}
+
+	// List the old conf among the earlier ones, in ascending id order.
+	earlier = append(earlier, &transform.EarlierConfig{Id: oldID, Conf: oldConf.Clone()})
+	slices.SortFunc(earlier, func(a, b *transform.EarlierConfig) int {
+		return cmp.Compare(a.GetId(), b.GetId())
+	})
+	out.TransformConf = conf.Clone()
+	out.TransformConfId = newID
+	out.EarlierTransformConfs = earlier
+
+	// The root keeps its encoding: an unmarked root was written under the
+	// old conf, and a root marked with the returning conf is now current.
+	if root := out.GetRootRef(); !root.GetEmpty() {
+		switch root.GetTransformId() {
+		case 0:
+			out.RootRef = block.WithTransformID(root, oldID)
+		case newID:
+			out.RootRef = block.IdentityRef(root)
+		}
+	}
+	return out, nil
+}
+
+// RemapRefTransformIDs sets the transform id of each ref of o that reads
+// under the confs of the block holding o, when the ref's id is from, to the
+// id to. The conf block ref always does. The root ref does unless o names its
+// own transform confs, whose ids the root ref then carries. A ref is replaced
+// rather than changed, so a decoded block sharing it is untouched.
+func (o *ObjectRef) RemapRefTransformIDs(from, to uint32) error {
+	// A missing ref holds nothing to remap.
+	if o == nil {
+		return nil
+	}
+
+	// The conf block is encoded as the block that holds this ref.
+	if ref := o.GetTransformConfRef(); !ref.GetEmpty() && ref.GetTransformId() == from {
+		o.TransformConfRef = block.WithTransformID(ref, to)
+	}
+
+	// The root is too, unless this ref names the confs it reads under.
+	if o.HasTransformTable() {
+		return nil
+	}
+	if ref := o.GetRootRef(); !ref.GetEmpty() && ref.GetTransformId() == from {
+		o.RootRef = block.WithTransformID(ref, to)
 	}
 	return nil
 }
@@ -131,6 +276,7 @@ func (o *ObjectRef) checkEqual(ot *ObjectRef, ignoreRootRef bool) bool {
 	case o.GetTransformConfRef().GetEmpty() != ot.GetTransformConfRef().GetEmpty():
 	case !o.GetTransformConfRef().EqualsRef(ot.GetTransformConfRef()):
 	case o.GetBucketId() != ot.GetBucketId():
+	case !o.SameTransformTable(ot.GetTransformConfId(), ot.GetEarlierTransformConfs()):
 	default:
 		return true
 	}
@@ -158,6 +304,21 @@ func (o *ObjectRef) CopyFrom(ot *ObjectRef) {
 	o.RootRef = ot.GetRootRef().Clone()
 	o.TransformConf = ot.GetTransformConf().Clone()
 	o.TransformConfRef = ot.GetTransformConfRef().Clone()
+	o.TransformConfId = ot.GetTransformConfId()
+	o.EarlierTransformConfs = CloneEarlierTransformConfs(ot.GetEarlierTransformConfs())
+}
+
+// CloneEarlierTransformConfs returns a deep copy of a list of earlier
+// transform confs, or nil for an empty list.
+func CloneEarlierTransformConfs(earlier []*transform.EarlierConfig) []*transform.EarlierConfig {
+	if len(earlier) == 0 {
+		return nil
+	}
+	out := make([]*transform.EarlierConfig, len(earlier))
+	for i, ec := range earlier {
+		out[i] = ec.CloneVT()
+	}
+	return out
 }
 
 // MarshalString marshals the reference to a string form.
@@ -253,7 +414,7 @@ func (o *ObjectRef) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 
-	// Write the object reference fields selected for JSON output.
+	// Write the root ref and bucket selected for JSON output.
 	s.WriteObjectStart()
 	var wroteField bool
 	if !o.RootRef.GetEmpty() || s.HasField("rootRef") {
@@ -266,6 +427,8 @@ func (o *ObjectRef) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("bucketId")
 		s.WriteString(o.BucketId)
 	}
+
+	// Write the current transform conf, by block or inline, and its id.
 	if !o.TransformConfRef.GetEmpty() || s.HasField("transformConfRef") {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("transformConfRef")
@@ -275,6 +438,24 @@ func (o *ObjectRef) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("transformConf")
 		o.TransformConf.MarshalProtoJSON(s.WithField("transformConf"))
+	}
+	if o.TransformConfId != 0 || s.HasField("transformConfId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("transformConfId")
+		s.WriteUint32(o.TransformConfId)
+	}
+
+	// Write the earlier transform confs as an array, then end the object.
+	if len(o.EarlierTransformConfs) != 0 || s.HasField("earlierTransformConfs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("earlierTransformConfs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, ec := range o.EarlierTransformConfs {
+			s.WriteMoreIf(&wroteElement)
+			ec.MarshalProtoJSON(s.WithField("earlierTransformConfs"))
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -323,6 +504,28 @@ func (o *ObjectRef) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			o.TransformConf = &transform.Config{}
 			o.TransformConf.UnmarshalProtoJSON(s.WithField("transform_conf", true))
+		case "transform_conf_id", "transformConfId":
+			s.AddField("transform_conf_id")
+			o.TransformConfId = s.ReadUint32()
+		case "earlier_transform_confs", "earlierTransformConfs":
+			s.AddField("earlier_transform_confs")
+			if s.ReadNil() {
+				o.EarlierTransformConfs = nil
+				return
+			}
+			s.ReadArray(func() {
+				// Keep a null element, and append each decoded earlier conf.
+				if s.ReadNil() {
+					o.EarlierTransformConfs = append(o.EarlierTransformConfs, nil)
+					return
+				}
+				ec := &transform.EarlierConfig{}
+				ec.UnmarshalProtoJSON(s.WithField("earlier_transform_confs", false))
+				if s.Err() != nil {
+					return
+				}
+				o.EarlierTransformConfs = append(o.EarlierTransformConfs, ec)
+			})
 		}
 	})
 }
@@ -333,6 +536,8 @@ func (o *ObjectRef) UnmarshalJSON(b []byte) error {
 }
 
 var _ block.BlockWithHeldRefs = (*ObjectRef)(nil)
+
+var _ block.BlockWithRefTransformIDs = (*ObjectRef)(nil)
 
 // _ is a type assertion
 var (

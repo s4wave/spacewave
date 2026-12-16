@@ -600,7 +600,7 @@ func readAtVersion(ctx context.Context, handle *unixfs.FSHandle, offset int64, d
 		version = nil
 		if refer, ok := ops.(nodeRefer); ok && !refer.GetNodeRef().GetEmpty() {
 			var merr error
-			if version, merr = refer.GetNodeRef().MarshalVT(); merr != nil {
+			if version, merr = refer.GetNodeRef().MarshalKey(); merr != nil {
 				return merr
 			}
 		}

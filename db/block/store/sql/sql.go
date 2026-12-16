@@ -526,7 +526,7 @@ func hashKey(ref *block.BlockRef) ([]byte, error) {
 func encodeRefs(refs []*block.BlockRef) ([]byte, error) {
 	out := make([]byte, 0, len(refs)*40)
 	for _, ref := range refs {
-		data, err := ref.MarshalVT()
+		data, err := ref.MarshalKey()
 		if err != nil {
 			return nil, err
 		}

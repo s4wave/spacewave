@@ -40,6 +40,9 @@ func OpenFrontProver(
 			continue
 		}
 		confs = append(confs, cursor.World().GetTransformConf())
+		for _, earlier := range cursor.World().GetEarlierTransformConfs() {
+			confs = append(confs, earlier.GetConf())
+		}
 	}
 	return NewFrontProver(le, sfs, confs)
 }

@@ -63,7 +63,7 @@ func NewReadCursor(ctx context.Context, source *Cursor, ref *BlockRef) *ReadCurs
 func (r ReadCursor) FollowRef(id uint32, ref *BlockRef) ReadCursor {
 	// Borrow only a link whose stored reference matches this exact parent edge.
 	link := r.edge(id)
-	if link != nil && link.ref.EqualsRef(ref) {
+	if link != nil && link.ref.EqualsRef(ref) && link.ref.GetTransformId() == ref.GetTransformId() {
 		return ReadCursor{source: r.source, cache: r.cache, ref: link.ref, link: link}
 	}
 
@@ -75,17 +75,22 @@ func (r ReadCursor) FollowRef(id uint32, ref *BlockRef) ReadCursor {
 // digest, as FollowRef does for a reference. It lets a parent that stores its
 // references flat follow a memoized edge without building a BlockRef: only an
 // unmemoized edge copies the digest, so the caller may reuse its bytes.
-func (r ReadCursor) FollowDigest(id uint32, hashType hash.HashType, digest []byte) ReadCursor {
+// transformID is the transform id the parent stores with the reference, zero
+// for a block of the head's current conf.
+func (r ReadCursor) FollowDigest(id uint32, hashType hash.HashType, digest []byte, transformID uint32) ReadCursor {
 	// Borrow only a link whose stored reference matches this exact parent edge.
 	link := r.edge(id)
 	if link != nil {
-		if h := link.ref.GetHash(); h.GetHashType() == hashType && bytes.Equal(h.GetHash(), digest) {
+		h := link.ref.GetHash()
+		if h.GetHashType() == hashType && bytes.Equal(h.GetHash(), digest) && link.ref.GetTransformId() == transformID {
 			return ReadCursor{source: r.source, cache: r.cache, ref: link.ref, link: link}
 		}
 	}
 
 	// Unmemoized references own a copy of the digest, in one allocation.
-	return ReadCursor{source: r.source, cache: r.cache, ref: newDigestRef(hashType, digest)}
+	ref := newDigestRef(hashType, digest)
+	ref.TransformId = transformID
+	return ReadCursor{source: r.source, cache: r.cache, ref: ref}
 }
 
 // digestRef holds a BlockRef with its Hash and digest bytes, so a reference
@@ -225,7 +230,7 @@ func UnmarshalReadBlock[T any, PT Ptr[T]](ctx context.Context, reader ReadCursor
 	if reader.link != nil {
 		ctx = cursor.decodedBlockCacheContext(ctx)
 		cache := decodedBlockCacheFromContext(ctx)
-		key, ok := decodedBlockCacheKeyFor(reader.ref, out, cursor.transformer())
+		key, ok := decodedBlockCacheKeyFor(reader.ref, out, cursor.cacheTransformer(reader.ref))
 		if ok && cache == reader.cache {
 			if slot := cache.readSlot(key); slot != nil {
 				reader.link.slot.Store(slot)

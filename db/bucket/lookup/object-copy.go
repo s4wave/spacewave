@@ -270,7 +270,7 @@ func copyObjectToBucket(
 				refs, source, err = ent.BlockRefs(ctx, readStore)
 			}
 			if err == nil && verify && !source.Asserted() {
-				refs, source, err = verifyListed(ctx, readXfrm, ent.Data, refs, source, proofStore)
+				refs, source, err = verifyListed(ctx, ent.Xfrm, ent.Data, refs, source, proofStore)
 			}
 			if err != nil {
 				return false, err
@@ -290,7 +290,7 @@ func copyObjectToBucket(
 				if len(ent.Data) > maxPendingBytes {
 					batchTarget = target
 				}
-				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: ent.Ref, Data: ent.Data, Refs: refs, RefsKnown: source.Asserted()}})
+				_, err = batchTarget.PutBlockBatch(ctx, []*block.PutBatchEntry{{Ref: block.IdentityRef(ent.Ref), Data: ent.Data, Refs: block.IdentityRefs(refs), RefsKnown: source.Asserted()}})
 			}
 			if err != nil && err != context.Canceled {
 				err = errors.Wrapf(err, "write ref %s", ent.Ref.MarshalString())

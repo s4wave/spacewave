@@ -30,14 +30,20 @@ import (
 // imageCursor returns a cursor on store at image's root that reads and writes
 // blocks through image's transform. The caller releases it.
 func imageCursor(ctx context.Context, le *logrus.Entry, store bucket.BucketOps, image *bucket.ObjectRef) (*bucket_lookup.Cursor, error) {
-	// Build the image's transformer, then a cursor in the image bucket.
+	// Build the image's transformer, then a cursor in the image bucket that
+	// keeps the earlier transform confs the image lists.
 	sfs := transform_all.BuildFactorySet()
 	conf := image.GetTransformConf()
-	xfrm, err := block_transform.NewTransformer(controller.ConstructOpts{Logger: le}, sfs, conf)
+	xfrm, err := block_transform.NewTransformerForHead(controller.ConstructOpts{Logger: le}, sfs, image)
 	if err != nil {
 		return nil, err
 	}
-	head := &bucket.ObjectRef{BucketId: imageBucket, RootRef: image.GetRootRef()}
+	head := &bucket.ObjectRef{
+		BucketId:              imageBucket,
+		RootRef:               image.GetRootRef(),
+		TransformConfId:       image.GetTransformConfId(),
+		EarlierTransformConfs: image.GetEarlierTransformConfs(),
+	}
 	return bucket_lookup.NewCursor(ctx, nil, le, sfs, store, xfrm, head, &bucket.BucketOpArgs{BucketId: imageBucket}, conf), nil
 }
 

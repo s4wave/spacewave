@@ -50,7 +50,7 @@ func Switch(ctx context.Context, cfg SwitchConfig) (SwitchResult, error) {
 		clear(states)
 		drop := make([]bool, len(refs))
 		for i, ref := range refs {
-			key, err := ref.MarshalVT()
+			key, err := ref.MarshalKey()
 			if err != nil {
 				return nil, err
 			}
@@ -70,7 +70,7 @@ func Switch(ctx context.Context, cfg SwitchConfig) (SwitchResult, error) {
 	// Queue the World blocks no pack holds, and none that is bad.
 	kept := func(_ context.Context, _ kvtx.Tx, ref *block.BlockRef, value []byte) ([]volume_kvtx.CopyKey, error) {
 		// Look up what the log said about the block.
-		key, err := ref.MarshalVT()
+		key, err := ref.MarshalKey()
 		if err != nil {
 			return nil, err
 		}

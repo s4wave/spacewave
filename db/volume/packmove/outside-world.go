@@ -68,7 +68,7 @@ type outsideWalk struct {
 // set.
 func (w *outsideWalk) queue(refs []*block.BlockRef) {
 	for _, ref := range refs {
-		key, err := ref.MarshalVT()
+		key, err := ref.MarshalKey()
 		if err != nil {
 			continue
 		}
@@ -91,7 +91,7 @@ func expandBlocks(ctx context.Context, tx kvtx.Tx, keys *store_kvkey.KVKey, refs
 			return nil, 0, errors.Wrapf(err, "read references of %s", ref.MarshalString())
 		}
 		children = append(children, list)
-		key, err := ref.MarshalVT()
+		key, err := ref.MarshalKey()
 		if err != nil {
 			return nil, 0, err
 		}

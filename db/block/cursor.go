@@ -685,8 +685,13 @@ func (c *Cursor) fetchAt(ctx context.Context, ref *BlockRef) ([]byte, int, bool,
 	// Keep the stored length for the caller's decoded-block cache.
 	stored := len(data)
 
-	// Decode the stored data with the transformer, if any.
-	if xfrm := c.transformer(); xfrm != nil {
+	// Decode the stored data with the transformer of the conf the ref names,
+	// if any. A ref naming a conf the head does not list is not decoded.
+	xfrm, err := c.refTransformer(ref)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if xfrm != nil {
 		if trace.IsEnabled() {
 			_, task := trace.NewTask(ctx, "db/block/cursor/fetch/decode")
 			data, err = xfrm.DecodeBlock(data)
@@ -787,8 +792,14 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 
 	// Identify the block cache entry using its concrete decoded type. A
 	// shareable block comes from the cache without a clone.
+	// The key names the conf the ref's block is encoded with, so a block of
+	// an earlier conf never answers a read under another one.
 	ctx = c.decodedBlockCacheContext(ctx)
-	cacheKey, cacheable := decodedBlockCacheKeyFor(c.pos.ref, b, c.transformer())
+	xfrm, err := c.refTransformer(c.pos.ref)
+	if err != nil {
+		return nil, err
+	}
+	cacheKey, cacheable := decodedBlockCacheKeyFor(c.pos.ref, b, xfrm)
 	if !cacheable {
 		ContextReadCounter(ctx).recordUncacheable()
 	}
@@ -844,12 +855,21 @@ func (c *Cursor) Unmarshal(ctx context.Context, ctor func() Block) (Block, error
 			}
 		}
 
+		// Mark the refs of a block of an earlier conf with that conf, so
+		// each still names its block's encoding when it moves into a block
+		// of another conf. The cache shares the block with its marks.
+		if id := TransformID(xfrm); id != TransformID(c.transformer()) {
+			if err := StampDecodedRefs(b, id); err != nil {
+				return nil, err
+			}
+		}
+
 		// Hand the decoded refs to a store that served the block without
 		// them, so it can keep the block. These are the refs a write of the
-		// block records.
+		// block records, by identity.
 		if keep := mark.takeKeep(); keep != nil {
 			if refs, err := ExtractBlockRefs(b); err == nil {
-				keep(context.WithoutCancel(ctx), refs)
+				keep(context.WithoutCancel(ctx), IdentityRefs(refs))
 			}
 		}
 
@@ -908,6 +928,39 @@ func (c *Cursor) transformer() Transformer {
 		return nil
 	}
 	return c.t.xfrm
+}
+
+// refTransformer returns the transformer of the block ref names: the
+// transaction's own for a ref without a transform id, and otherwise that of
+// the earlier conf the id names. A ref at a cursor position carries the id
+// of its block's conf, since decoding marks the refs of earlier blocks.
+func (c *Cursor) refTransformer(ref *BlockRef) (Transformer, error) {
+	return ResolveRefTransformer(c.transformer(), ref)
+}
+
+// cacheTransformer returns the transformer that keys the decoded block of
+// ref, or nil when ref names a conf the head does not list. No block decodes
+// under a nil conf of such a ref, so its key finds nothing.
+func (c *Cursor) cacheTransformer(ref *BlockRef) Transformer {
+	xfrm, err := c.refTransformer(ref)
+	if err != nil {
+		return unknownTransformer{}
+	}
+	return xfrm
+}
+
+// unknownTransformer stands for the conf of a ref the head does not list. It
+// has no decoded-block cache key, so no cached block answers such a ref.
+type unknownTransformer struct{}
+
+// EncodeBlock returns ErrUnknownTransformID.
+func (unknownTransformer) EncodeBlock([]byte) ([]byte, error) {
+	return nil, ErrUnknownTransformID
+}
+
+// DecodeBlock returns ErrUnknownTransformID.
+func (unknownTransformer) DecodeBlock([]byte) ([]byte, error) {
+	return nil, ErrUnknownTransformID
 }
 
 // setUnmarshaledBlock caches the unmarshaled block on the cursor

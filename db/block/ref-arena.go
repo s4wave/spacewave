@@ -43,6 +43,7 @@ func (a *RefArena) Ref(hashType hash.HashType, digest []byte) *BlockRef {
 
 // Clone returns an owned copy of ref, or nil for nil. A reference carrying
 // unknown fields is cloned in full, since the arena copies only the known ones.
+// The copy keeps the transform id of ref.
 func (a *RefArena) Clone(ref *BlockRef) *BlockRef {
 	// Copy only a reference the arena can copy exactly.
 	if ref == nil {
@@ -58,5 +59,6 @@ func (a *RefArena) Clone(ref *BlockRef) *BlockRef {
 	if out.Hash.SizeVT() != h.SizeVT() {
 		return ref.Clone()
 	}
+	out.TransformId = ref.GetTransformId()
 	return out
 }

@@ -48,6 +48,13 @@ func (p *Page) FollowChild(cursor *block.Cursor, i int) *block.Cursor {
 	return cursor.FollowRef(refID(i), decodeRef(p.payload(i)))
 }
 
+// equalPayloads reports whether two payloads of one kind hold the same value:
+// the same bytes before the reference, and a reference to the same block.
+func equalPayloads(kind valueKind, a, b []byte) bool {
+	refA, refB := entryRef(kind, a), entryRef(kind, b)
+	return bytes.Equal(a[:len(a)-len(refA)], b[:len(b)-len(refB)]) && bytes.Equal(refIdentity(refA), refIdentity(refB))
+}
+
 // EqualValues reports whether two leaf entries hold the same value. Two
 // values of one kind are equal exactly when their payloads are: the bytes of
 // an inline value, or the reference of an external one. An inline value and a
@@ -55,9 +62,10 @@ func (p *Page) FollowChild(cursor *block.Cursor, i int) *block.Cursor {
 // full it is, so those two are compared by length and then by reading the
 // spilled Blob, which is the one block this reads.
 func EqualValues(ctx context.Context, a, b LeafValue) (bool, error) {
-	// Compare two values of one kind by their payloads.
-	if a.Page.kind(a.Index) == b.Page.kind(b.Index) {
-		return bytes.Equal(a.Page.payload(a.Index), b.Page.payload(b.Index)), nil
+	// Compare two values of one kind by their payloads. A reference names
+	// its block by hash alone, so its transform id is left out.
+	if kind := a.Page.kind(a.Index); kind == b.Page.kind(b.Index) {
+		return equalPayloads(kind, a.Page.payload(a.Index), b.Page.payload(b.Index)), nil
 	}
 
 	// Only an inline value and a spilled one of its length can be equal

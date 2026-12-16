@@ -1986,6 +1986,12 @@ func (a *arenaPage) count2(dAtA []byte) bool {
 			}
 			a.n[3]++
 			iNdEx = end
+		case 2:
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return false
+			}
+			iNdEx += skippy
 		default:
 			return false
 		}
@@ -2025,6 +2031,15 @@ func (a *arenaPage) decode2(m *block.BlockRef, dAtA []byte) error {
 			}
 			m.Hash = v
 			iNdEx = postIndex
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TransformId", wireType)
+			}
+			m.TransformId = 0
+			m.TransformId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("proto: BlockRef: unknown field %d in arena decode", fieldNum)
 		}
