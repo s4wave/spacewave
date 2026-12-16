@@ -36,6 +36,10 @@ type Mark struct {
 	// AbsentRefs lists every absent block a held root reaches: a root with
 	// no lease, or whose lease has not lapsed.
 	AbsentRefs []*block.BlockRef
+	// AbsentRoots names, for each entry of AbsentRefs at the same index, the
+	// first held root in scan order whose walk reached it. Another root may
+	// reach it too: the walk visits each block once.
+	AbsentRoots []FrontRoot
 	// LapsedRefs lists every absent block that only roots whose lease
 	// lapsed reach, such as the child of a parent a dead process's stage
 	// stored ahead of it. No live holder references one. Absent counts them
@@ -64,8 +68,9 @@ type StoredFunc = func(ctx context.Context, ref *block.BlockRef) (bool, error)
 func Reachable(ctx context.Context, rec *Records, now time.Time, stored StoredFunc) (*Mark, error) {
 	// Seed one walk with the held roots and another with the lapsed ones.
 	var held, lapsed []*block.BlockRef
+	var heldRoots []FrontRoot
 	leases := make(map[string]int64)
-	err := rec.ScanRoots(ctx, func(_, _ string, entry *RootEntry) error {
+	err := rec.ScanRoots(ctx, func(bucketID, name string, entry *RootEntry) error {
 		// Parse the block the root holds. An attested root holds nothing
 		// here: seeding it would report its block absent, a hole.
 		if entry.GetHeld() == nil {
@@ -86,16 +91,24 @@ func Reachable(ctx context.Context, rec *Records, now time.Time, stored StoredFu
 			return nil
 		}
 		held = append(held, ref)
+		heldRoots = append(heldRoots, FrontRoot{BucketID: bucketID, Name: name})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	// Walk the held roots, then what only the lapsed ones reach.
+	// Walk the held roots one at a time, so each absent block names the
+	// first root that reached it, then what only the lapsed ones reach. The
+	// reached set is shared, so the roots together visit each block once.
 	mark := &Mark{Live: make(map[string]struct{})}
-	if err := mark.walk(ctx, rec, held, stored, &mark.AbsentRefs); err != nil {
-		return nil, err
+	for i, ref := range held {
+		if err := mark.walk(ctx, rec, []*block.BlockRef{ref}, stored, &mark.AbsentRefs); err != nil {
+			return nil, err
+		}
+		for len(mark.AbsentRoots) < len(mark.AbsentRefs) {
+			mark.AbsentRoots = append(mark.AbsentRoots, heldRoots[i])
+		}
 	}
 	if err := mark.walk(ctx, rec, lapsed, stored, &mark.LapsedRefs); err != nil {
 		return nil, err

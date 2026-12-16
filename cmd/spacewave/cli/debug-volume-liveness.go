@@ -76,6 +76,9 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 	// List every hole and owed block, so a rehearsal compares them by
 	// identity, then a sample of the blocks behind each other finding.
 	fields = appendRefSample(fields, "Hole", res.HoleRefs)
+	for i, root := range res.Mark.AbsentRoots {
+		fields = append(fields, [2]string{"Absent under root", res.Mark.AbsentRefs[i].MarshalString() + " " + root.BucketID + " " + root.Name})
+	}
 	fields = appendRefSample(fields, "Owed", res.OwedRefs)
 	fields = appendRefSample(fields, "Live queued sample", res.LiveQueuedSample)
 	fields = appendRefSample(fields, "Undercount sample", res.UndercountSample)
@@ -249,6 +252,7 @@ func newDebugVolumeAuditCommand() *cli.Command {
 			"does not free. An absent block the settle front holds, whose count still carries the implied holder of a " +
 			"block never born, is owed: a put of it keeps every namer counted, so it is no hole. Every other absent " +
 			"block a holder references is a hole. It lists every hole and owed block by ref. " +
+			"Each absent block also prints the bucket and name of the first held root that reaches it. " +
 			"It opens the volume read-only and writes nothing, so it records no hole; debug " +
 			"volume-write-off and debug payload-restore run the same walk and record each hole under a live root. " +
 			"It keeps the reached set in memory, so run it on a copy host. " +

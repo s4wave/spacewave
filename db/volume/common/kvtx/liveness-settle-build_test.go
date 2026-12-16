@@ -476,6 +476,8 @@ func testLivenessSettleBuild(t *testing.T,
 			punchHole(t, v, q)
 			if res, err := v.Audit(ctx); err != nil || res.Holes != 2 || res.Owed != 0 || len(res.HoleRefs) != 2 {
 				t.Fatalf("audit recorded %d holes, listed %d, %d owed, err %v, want 2 holes and none owed", res.Holes, len(res.HoleRefs), res.Owed, err)
+			} else if roots := res.Mark.AbsentRoots; len(roots) != 2 || roots[0].Name == "" || roots[0] != roots[1] {
+				t.Fatalf("audit named roots %v for the absent blocks, want the one root that reaches both", roots)
 			}
 			holes := func() (int, int) {
 				t.Helper()
