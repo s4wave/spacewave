@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
@@ -64,7 +65,8 @@ func Standing() StartOption {
 // when it does not exist yet. Call it in a write transaction: Devices that
 // race to create the run commit one transaction after another, and the later
 // one replays and finds the run the first made. Only the creating call reads
-// clusterKey and placement.
+// clusterKey and placement. It does not read the graph of an existing run: use
+// RepinStandingRun to move the run onto the Flowgraph's current revision.
 func StandingRun(
 	ctx context.Context,
 	ws world.WorldState,
@@ -236,6 +238,133 @@ func ResumeRun(ctx context.Context, ws world.WorldState, runKey string) error {
 	return err
 }
 
+// RepinStandingRun moves a Flowgraph's standing run onto the Flowgraph's
+// current revision, so an edit to the graph reaches a run that never ends. It
+// returns whether it wrote the run: a run already on the current graph and
+// placements is left as it is. It fails when the Flowgraph has no standing
+// run. Call it in a write transaction.
+//
+// Like ResumeRun it drops the arrivals the new graph no longer accepts. It
+// also drops, for each Step or event-source node the new graph removes or
+// rebinds, what the run holds for it: the Step's visits and paused branches,
+// its unfinished activation, whose Task or child run is cancelled as
+// CancelRun does so it never routes into the new graph, and an event source's
+// cursor. The cursors of event sources that stay bound to the same object are
+// kept, so each event is still delivered once. A Step with no inputs that the
+// old graph lacked gets a start arrival, as StartRun gives each source Step.
+// The run controller reads the pinned graph on every run update, so its event
+// source watchers follow the new graph at once. Unfinished activations of
+// Steps that stay finish and route along the new graph's connections.
+func RepinStandingRun(ctx context.Context, ws world.WorldState, flowgraphKey string) (bool, error) {
+	// Read the standing run once and verify it belongs to flowgraphKey.
+	runKey := StandingRunKey(flowgraphKey)
+	found, err := ws.HasObject(ctx, runKey)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, errors.Wrapf(world.ErrObjectNotFound, "flowgraph %q has no standing run", flowgraphKey)
+	}
+	obj, run, previous, err := readRun(ctx, ws, runKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return false, err
+	}
+	if !run.GetStanding() || run.GetFlowgraphKey() != flowgraphKey {
+		return false, errors.Errorf("object %q is not the standing run of flowgraph %q", runKey, flowgraphKey)
+	}
+
+	// Read the Flowgraph's current revision.
+	snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, flowgraphKey)
+	if err != nil {
+		return false, err
+	}
+	graph := snapshot.GetState()
+
+	// Leave a run already on this graph and these placements as it is.
+	if run.GetFlowgraphRevision() == snapshot.GetRevision() &&
+		maps.EqualFunc(run.GetPlacements(), snapshot.GetPlacements(), (*s4wave_flowgraph.FlowgraphPlacements).EqualVT) && previous.EqualVT(graph) {
+		return false, nil
+	}
+
+	// Drop what the run holds for nodes the new graph removes or rebinds.
+	next := run.CloneVT()
+	gone := func(id string) bool { return graph.GetNodes()[id].GetTypeId() != s4wave_flowgraph.StepNodeTypeID }
+	for id := range next.GetVisits() {
+		if gone(id) {
+			delete(next.Visits, id)
+		}
+	}
+	for id := range next.GetCursor() {
+		node, was := graph.GetNodes()[id], previous.GetNodes()[id]
+		if node == nil || node.GetObjectKey() != was.GetObjectKey() || node.GetTypeId() != was.GetTypeId() {
+			delete(next.Cursor, id)
+		}
+	}
+	next.PausedBranches = slices.DeleteFunc(next.PausedBranches, func(branch *s4wave_flowgraph.FlowgraphPausedBranch) bool {
+		step := graph.GetNodes()[branch.GetNodeId()].GetStep()
+		was := previous.GetNodes()[branch.GetNodeId()].GetStep()
+		return gone(branch.GetNodeId()) ||
+			was.GetKeyed() != step.GetKeyed() || (!step.GetKeyed() && branch.GetKey() != "") ||
+			(branch.GetGateObjectKey() != "" && branch.GetGateObjectKey() != strings.TrimSpace(step.GetGateObjectKey()))
+	})
+	if next.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_PAUSED {
+		if branches := next.GetPausedBranches(); len(branches) != 0 {
+			next.PausedNode, next.PauseReason = branches[0].GetNodeId(), branches[0].GetReason()
+		} else {
+			next.State = s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_RUNNING
+			next.PausedNode, next.PauseReason = "", ""
+		}
+	} else if next.GetPausedNode() != "" && gone(next.GetPausedNode()) {
+		next.PausedNode, next.PauseReason = "", ""
+	}
+	next.Arrivals = slices.DeleteFunc(next.Arrivals, func(arrival *s4wave_flowgraph.FlowgraphArrival) bool {
+		return !accepts(graph, arrival)
+	})
+
+	// End the unfinished activations of removed nodes without routing them.
+	for _, activation := range next.GetActivations() {
+		if activation.GetDone() {
+			continue
+		}
+		if !gone(activation.GetNodeId()) {
+			activation.Inbox = slices.DeleteFunc(activation.Inbox, func(input *s4wave_flowgraph.FlowgraphLiveInput) bool {
+				return !accepts(graph, input.GetArrival())
+			})
+			continue
+		}
+		if childKey := activation.GetChildRunKey(); childKey != "" {
+			if err := cancelChildRun(ctx, ws, childKey); err != nil {
+				return false, err
+			}
+		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
+			return false, err
+		}
+		activation.Done = true
+	}
+
+	// Start each Step with no inputs that the old graph did not have.
+	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
+		node := graph.GetNodes()[id]
+		if node.GetTypeId() != s4wave_flowgraph.StepNodeTypeID || len(inputPorts(graph, id)) != 0 {
+			continue
+		}
+		if was := previous.GetNodes()[id]; was.GetTypeId() == s4wave_flowgraph.StepNodeTypeID && len(inputPorts(previous, id)) == 0 {
+			continue
+		}
+		next.Arrivals = append(next.Arrivals, &s4wave_flowgraph.FlowgraphArrival{NodeId: id})
+	}
+
+	// Write the run with the graph pinned at the current revision.
+	_, _, err = world.AccessObjectState(ctx, obj, true, func(cursor *block.Cursor) error {
+		cursor.SetBlock(next, true)
+		next.Placements = snapshot.GetPlacements()
+		next.SetGraph(cursor, graph, snapshot.GetRevision())
+		return nil
+	})
+	return err == nil, err
+}
+
 // CancelRun ends a running or paused run for its owner. Each activation not
 // yet routed is ended without routing its output, even when its Task has
 // already succeeded: the Task's unfinished Passes are asked to cancel and an
@@ -268,7 +397,7 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 			continue
 		}
 		if childKey := activation.GetChildRunKey(); childKey != "" {
-			if err := CancelRun(ctx, ws, childKey); err != nil {
+			if err := cancelChildRun(ctx, ws, childKey); err != nil {
 				return err
 			}
 		} else if err := cancelTask(ctx, ws, activation.GetTaskKey()); err != nil {
@@ -289,6 +418,22 @@ func CancelRun(ctx context.Context, ws world.WorldState, runKey string) error {
 		return nil
 	})
 	return err
+}
+
+// cancelChildRun cancels a child run, leaving one that already settled.
+func cancelChildRun(ctx context.Context, ws world.WorldState, childKey string) error {
+	// Read the child run.
+	obj, child, _, err := readRun(ctx, ws, childKey)
+	world.ReleaseObjectState(obj)
+	if err != nil {
+		return err
+	}
+
+	// Leave a complete run its result, and cancel any other run.
+	if child.GetState() == s4wave_flowgraph.FlowgraphRunState_FLOWGRAPH_RUN_STATE_COMPLETE {
+		return nil
+	}
+	return CancelRun(ctx, ws, childKey)
 }
 
 // cancelTask asks the unfinished current Pass of a Task to cancel, so its

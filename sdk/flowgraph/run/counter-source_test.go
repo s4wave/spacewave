@@ -31,6 +31,12 @@ type counterSource struct {
 	// watching is the number of open WatchEvents streams. It is guarded by
 	// bcast.
 	watching int
+	// opened is the number of WatchEvents streams ever opened. It is guarded
+	// by bcast.
+	opened int
+	// params is the parameters of the last stream opened. It is guarded by
+	// bcast.
+	params map[string]string
 }
 
 // emit adds n events.
@@ -60,12 +66,35 @@ func (s *counterSource) waitWatching(ctx context.Context, n int) error {
 	}
 }
 
+// waitOpened waits until n WatchEvents streams have been opened in total and
+// returns the parameters of the last one.
+func (s *counterSource) waitOpened(ctx context.Context, n int) (map[string]string, error) {
+	for {
+		var opened int
+		var params map[string]string
+		var wait <-chan struct{}
+		s.bcast.HoldLock(func(_ func(), getWait func() <-chan struct{}) {
+			opened, params, wait = s.opened, s.params, getWait()
+		})
+		if opened >= n {
+			return params, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
+	}
+}
+
 // WatchEvents sends the events after the cursor, then each batch as events are
 // emitted, until the stream's context ends.
 func (s *counterSource) WatchEvents(req *flowgraph_eventsource.WatchEventsRequest, strm flowgraph_eventsource.SRPCEventSourceService_WatchEventsStream) error {
 	// Count the open stream until it ends.
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		s.watching++
+		s.opened++
+		s.params = req.GetParameters()
 		broadcast()
 	})
 	defer s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {

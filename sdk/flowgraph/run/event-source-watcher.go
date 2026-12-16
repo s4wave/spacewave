@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/aperturerobotics/util/keyed"
@@ -21,6 +23,9 @@ type eventSourceKey struct {
 	nodeID string
 	// objectKey is the World object the node binds.
 	objectKey string
+	// parameters is the node's authored parameters, sorted, so an edit of
+	// them restarts the watcher.
+	parameters string
 }
 
 // eventSourceKeys lists the event-source nodes the standing run's pinned graph
@@ -45,7 +50,11 @@ func eventSourceKeys(ctx context.Context, ws world.WorldState, runKey string) ([
 	for _, id := range slices.Sorted(maps.Keys(graph.GetNodes())) {
 		node := graph.GetNodes()[id]
 		if node.GetTypeId() == s4wave_flowgraph.EventSourceNodeTypeID && node.GetObjectKey() != "" {
-			keys = append(keys, eventSourceKey{nodeID: id, objectKey: node.GetObjectKey()})
+			params := make([]string, 0, len(node.GetParameters()))
+			for _, k := range slices.Sorted(maps.Keys(node.GetParameters())) {
+				params = append(params, strconv.Quote(k)+"="+strconv.Quote(node.GetParameters()[k]))
+			}
+			keys = append(keys, eventSourceKey{nodeID: id, objectKey: node.GetObjectKey(), parameters: strings.Join(params, ",")})
 		}
 	}
 	return keys, nil
