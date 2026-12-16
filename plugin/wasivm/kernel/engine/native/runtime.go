@@ -47,12 +47,11 @@ func (r *Runtime) open(fn func() error) error {
 
 // New creates a Runtime.
 //
-// DWARF is off. Every process exit panics through the guest, and wazero
-// builds a stack trace for each panic that unwinds guest frames before the
-// kernel sees the exit; with DWARF on, each frame's source line lookup scans
-// the debug entries from the start. Traps still name each frame from the
-// name section, without file and line, and compiled modules do not keep the
-// DWARF sections in memory.
+// DWARF is off: with it on, the rootfs shell's compiled modules kept 3.6 MB
+// more live heap and 6.8 MB more disk cache per kernel, and exec20 ran about
+// 10% slower. Traps still name each frame from the name section, without
+// file and line. A process exit panics with *kernel.ProcessExitError, whose
+// ExitCode method makes wazero return it without building a stack trace.
 //
 // cache, when not nil, holds compiled programs for every Runtime given it,
 // and through its directory for later processes, so that a program compiles

@@ -37,3 +37,10 @@ type ProcessExitError struct {
 func (e *ProcessExitError) Error() string {
 	return "process exited with code " + strconv.Itoa(e.Code)
 }
+
+// ExitCode returns the exit status. wazero returns a panic value with this
+// method unwrapped and skips building its stack trace, so an exit does not
+// walk the guest frames for a trace the kernel would discard.
+func (e *ProcessExitError) ExitCode() uint32 {
+	return uint32(e.Code)
+}
