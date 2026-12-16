@@ -58,9 +58,10 @@ func (c *copier) walkBatched(ctx context.Context) error {
 			return nil
 		}
 
-		// Expand local hits from the DFS stack until remotePending fills or
-		// the stack empties.
-		for len(c.queue) > 0 && len(remotePending) < remoteBatchMax {
+		// Expand local hits from the DFS stack until remotePending fills,
+		// the stack empties, or the local hits waiting to be placed behind
+		// the remote misses reach the placement limit.
+		for len(c.queue) > 0 && len(remotePending) < remoteBatchMax && (len(remotePending) == 0 || !c.placeFull()) {
 			if err := context.Cause(ctx); err != nil {
 				return err
 			}
@@ -90,7 +91,8 @@ func (c *copier) walkBatched(ctx context.Context) error {
 	}
 }
 
-// popBatch pops take nodes from the top of the LIFO DFS queue in DFS order.
+// popBatch pops take nodes from the top of the LIFO DFS queue in DFS order,
+// giving each its pop sequence.
 func (c *copier) popBatch(take int) []*node {
 	batch := make([]*node, take)
 	for i := range take {
@@ -98,6 +100,7 @@ func (c *copier) popBatch(take int) []*node {
 		batch[i] = c.queue[last]
 		c.queue[last] = nil
 		c.queue = c.queue[:last]
+		c.pop(batch[i])
 	}
 	return batch
 }

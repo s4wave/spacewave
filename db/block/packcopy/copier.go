@@ -103,6 +103,7 @@ type Result struct {
 // proven, so the next run resumes from there. Copy returns only after every
 // reader has returned and the last pack is durable.
 func Copy(ctx context.Context, opts *Options) (*Result, error) {
+	// Size the walk from the options and the target's packs.
 	c := &copier{
 		opts:    opts,
 		reads:   opts.Reads,
@@ -113,6 +114,7 @@ func Copy(ctx context.Context, opts *Options) (*Result, error) {
 		flushes: make(chan *flush, 1),
 		result:  Result{Holes: make(map[string]uint64)},
 	}
+	c.order.limit = max(int(c.limits.Bytes), minPlaceBytes)
 	if c.reads <= 0 {
 		c.reads = DefaultReads
 	}
@@ -146,7 +148,10 @@ type copier struct {
 	batch []*block.PutBatchEntry
 	// batchBytes is the size of batch.
 	batchBytes int
-	// proofs lists the blocks proven since the last flush.
+	// order places read blocks in pop order and holds proofs until the
+	// blocks under them are placed.
+	order placeOrder
+	// proofs lists the released proofs since the last flush.
 	proofs []*block.BlockRef
 
 	// provingMtx guards proving.
@@ -179,6 +184,15 @@ type node struct {
 	holed bool
 	// typ is the block's type for the Typer, nil when unknown.
 	typ any
+	// seq is the block's place in pop order, set when it leaves the queue.
+	seq uint64
+	// ride is the block's pack entry while it waits for its first child to
+	// be placed, as placeOrder describes, and rideSize its pack bytes.
+	ride     *block.PutBatchEntry
+	rideSize int
+	// under is the block that first listed this one, whose ride enters the
+	// batch before this block's entry. Cleared once this block is placed.
+	under *node
 }
 
 // flush is one pack and the proofs it makes durable.
@@ -223,7 +237,10 @@ func (c *copier) run(ctx context.Context) (*Result, error) {
 	}()
 
 	// Walk, then hand over the rest. A pack smaller than full goes only here.
+	// A stopped walk still writes the blocks it read; the proofs waiting on
+	// unread blocks stay unreleased.
 	err := c.walk(walkCtx)
+	c.spill()
 	c.flushes <- c.takeFlush()
 	close(c.flushes)
 	if ferr := <-flushed; ferr != nil {
@@ -286,6 +303,7 @@ func (c *copier) walk(ctx context.Context) error {
 		for stop == nil && inFlight < c.reads && len(c.queue) != 0 {
 			n := c.queue[len(c.queue)-1]
 			c.queue = c.queue[:len(c.queue)-1]
+			c.pop(n)
 			inFlight++
 			go func() { results <- c.read(ctx, n) }()
 		}
@@ -406,6 +424,7 @@ func (c *copier) handle(ctx context.Context, res readResult) error {
 
 	// A hole marks the blocks above it.
 	if res.stored == nil {
+		c.place(res.node, nil, 0)
 		res.node.holed = true
 		c.count(func(r *Result) { r.Holes[res.reason]++ })
 		if err := c.opts.Holes(res.node.ref, res.reason); err != nil {
@@ -415,33 +434,35 @@ func (c *copier) handle(ctx context.Context, res readResult) error {
 		return nil
 	}
 
-	// Add the block to the next pack, parents first.
+	// Place the block in pop order, parents first. A pack never marks a
+	// list and reads its refs back as listed, so recorded refs may be
+	// declared known.
 	if res.held {
 		c.count(func(r *Result) { r.Held++ })
+		c.place(res.node, nil, 0)
 	} else {
 		c.count(func(r *Result) {
 			r.Read++
 			r.ReadBytes += uint64(len(res.stored.Data))
 		})
-		c.addBlock(res.node.ref, res.stored)
+		entry := &block.PutBatchEntry{Ref: res.node.ref, Data: res.stored.Data, Refs: res.stored.Refs, RefsKnown: res.stored.RefsSource.Recorded()}
+		c.place(res.node, entry, entryBytes(res.stored))
 	}
 
 	// Follow the refs.
 	return c.expand(ctx, res.node, res.stored.Refs, res.kids)
 }
 
-// addBlock appends a block to the batch, first sending the batch when the
-// block would overfill it.
-func (c *copier) addBlock(ref *block.BlockRef, stored *block.StoredBlock) {
-	// Send a full batch, counting the refs a pack stores beside the data.
-	size := entryBytes(stored)
+// addEntry appends a block of size pack bytes to the batch, first sending the
+// batch when the block would overfill it.
+func (c *copier) addEntry(entry *block.PutBatchEntry, size int) {
+	// Send a full batch.
 	if len(c.batch) != 0 && (int64(c.batchBytes+size) > c.limits.Bytes || (c.limits.Blocks != 0 && len(c.batch) >= c.limits.Blocks)) {
 		c.flushes <- c.takeFlush()
 	}
 
-	// Hold the block for the next pack. A pack never marks a list and reads
-	// its refs back as listed, so recorded refs may be declared known.
-	c.batch = append(c.batch, &block.PutBatchEntry{Ref: ref, Data: stored.Data, Refs: stored.Refs, RefsKnown: stored.RefsSource.Recorded()})
+	// Hold the block for the next pack.
+	c.batch = append(c.batch, entry)
 	c.batchBytes += size
 }
 
@@ -459,9 +480,10 @@ func entryBytes(stored *block.StoredBlock) int {
 	return size
 }
 
-// takeFlush returns the batch and the proofs so far. Every block under a proof
-// was added to this batch or an earlier one, or was proven before it, so the
-// proofs are true once the batch is durable.
+// takeFlush returns the batch and the released proofs so far. placeOrder
+// releases a proof only once every block under it was added to this batch or
+// an earlier one, or was proven before it, so the proofs are true once the
+// batch is durable.
 func (c *copier) takeFlush() *flush {
 	f := &flush{batch: c.batch, bytes: c.batchBytes, proofs: c.proofs}
 	c.batch, c.batchBytes, c.proofs = nil, 0, nil
@@ -480,7 +502,7 @@ func (c *copier) expand(ctx context.Context, n *node, refs []*block.BlockRef, ki
 		key := ref.MarshalString()
 		child := c.nodes[key]
 		if child == nil {
-			child = &node{ref: ref, typ: kids[key]}
+			child = &node{ref: ref, typ: kids[key], under: n}
 			c.nodes[key] = child
 			fresh = append(fresh, child)
 		}
@@ -589,7 +611,9 @@ func (c *copier) finish(n *node) {
 		// Complete the block.
 		n := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
+		// Queue a block still riding to be placed before its proof.
 		n.done = true
+		c.finishRide(n)
 		if !n.holed {
 			c.prove(n)
 		}
@@ -608,10 +632,12 @@ func (c *copier) finish(n *node) {
 
 // prove records a block as proven in this run and forgets it.
 func (c *copier) prove(n *node) {
-	// Move the block from the walk to the next pack's proofs.
+	// Move the block from the walk to the proofs waiting for their blocks'
+	// places. Every block under it was popped before now.
 	key := n.ref.MarshalString()
 	delete(c.nodes, key)
-	c.proofs = append(c.proofs, n.ref)
+	c.order.proofs = append(c.order.proofs, heldProof{ref: n.ref, need: c.order.next})
+	c.releaseProofs()
 
 	// Mark it pending until the proof commits.
 	c.provingMtx.Lock()
