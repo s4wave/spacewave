@@ -231,6 +231,9 @@ func (c *SessionClient) addStandaloneParticipant(
 			}
 			postedEpoch = epoch
 			postedEpoch.Grants = append(postedEpoch.GetGrants(), grant)
+			if err := sobject.KeyEpochsFit(epochs, postedEpoch); err != nil {
+				return sobject.SOParticipantAddOutcome_SOParticipantAddOutcome_UNKNOWN, 0, err
+			}
 		}
 
 		// Build recovery envelopes for the resulting participant configuration.
@@ -367,6 +370,9 @@ func (c *SessionClient) addStandalonePeerParticipant(
 			}
 			postedEpoch = epoch
 			postedEpoch.Grants = append(postedEpoch.GetGrants(), grant)
+			if err := sobject.KeyEpochsFit(epochs, postedEpoch); err != nil {
+				return false, err
+			}
 		}
 
 		// Seal the recovery envelopes for the resulting config.

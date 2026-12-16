@@ -137,7 +137,7 @@ func (i *SOCheckpointInner) Validate() error {
 	if i.GetReplayVersion() != SOReplayVersion {
 		return errors.Errorf("unsupported checkpoint replay version %d", i.GetReplayVersion())
 	}
-	if len(i.GetStateData()) > MaxCheckpointBytes {
+	if len(i.GetStateData()) > MaxStateDataBytes {
 		return ErrMaxSizeExceeded
 	}
 

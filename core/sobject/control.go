@@ -19,7 +19,7 @@ const MaxVotingWeight = 1 << 16
 
 // maxControlValueSize bounds the value a control message carries: a
 // checkpoint body with its state, or a control record.
-const maxControlValueSize = MaxCheckpointBytes + 1024*1024
+const maxControlValueSize = MaxControlValueBytes
 
 // soControlMessageHashDomain separates control message hashes from other
 // SHA-256 digests.

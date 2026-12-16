@@ -1193,6 +1193,9 @@ func (s *SharedObject) addParticipantLocked(
 		// Publish an epoch only when this attempt added a grant.
 		var postedEpoch *sobject.SOKeyEpoch
 		if !grantExists {
+			if err := s.host.checkKeyEpochRoom(epoch); err != nil {
+				return nil, 0, 0, err
+			}
 			postedEpoch = epoch
 		}
 

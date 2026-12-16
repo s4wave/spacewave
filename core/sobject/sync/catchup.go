@@ -1053,12 +1053,23 @@ func (s *SOSync) prepareResponse(ctx context.Context, state *sobject.SOState, re
 	response.snapshot = &SOSyncSnapshot{Revision: request.GetRevision(), BaseHash: bytes.Clone(request.GetBaseHash())}
 	state = state.Clone()
 	state.Invites = nil
-	if err := omitRequestHeld(state, request, response.snapshot); err != nil {
+	omitted := *state
+	if err := omitRequestHeld(&omitted, request, response.snapshot); err != nil {
 		return nil, err
 	}
-	response.snapshot.SoState, err = state.MarshalVT()
+	response.snapshot.SoState, err = omitted.MarshalVT()
 	if err != nil {
 		return nil, err
+	}
+
+	// Send the whole state when the runs that put the omitted records back
+	// take as many bytes as the records: a run is larger than a small record.
+	if response.snapshot.Restore.SizeVT() != 0 && len(response.snapshot.SoState)+response.snapshot.Restore.SizeVT() >= state.SizeVT() {
+		response.snapshot.Restore = nil
+		response.snapshot.SoState, err = state.MarshalVT()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Reject a snapshot that exceeds the frame budget.

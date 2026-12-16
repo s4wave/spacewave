@@ -329,6 +329,13 @@ func (h *cloudSOHost) commitConfigState(
 	epoch *sobject.SOKeyEpoch,
 	envelopes []*sobject.SOEntityRecoveryEnvelope,
 ) error {
+	// Refuse an epoch that outgrows the key epochs a state holds.
+	if epoch != nil {
+		if err := h.checkKeyEpochRoom(epoch); err != nil {
+			return err
+		}
+	}
+
 	// Build the request the cloud commits atomically.
 	entryData, err := entry.MarshalVT()
 	if err != nil {
@@ -362,8 +369,14 @@ func (h *cloudSOHost) submitConfig(ctx context.Context, _ string, base, next *so
 		return func(context.Context) error { return nil }, nil
 	}
 
-	// Read the key epoch and invites the change carries.
+	// Read the key epoch and invites the change carries, and refuse an epoch
+	// that outgrows the key epochs a state holds.
 	current, epoch, invites := h.configCarried(base, next)
+	if epoch != nil {
+		if err := h.checkKeyEpochRoom(epoch); err != nil {
+			return nil, err
+		}
+	}
 	return func(ctx context.Context) error {
 		// Serialize with other configuration writers outside writeMu.
 		release, err := h.configMu.Lock(ctx)

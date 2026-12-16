@@ -70,7 +70,11 @@ func (s *SOState) validate(sharedObjectID string, v *SOOperationVerifier, checkP
 		}
 	}
 
-	// Key epochs ascend, and each grants one key to each distinct reader.
+	// Key epochs fit their share of a snapshot, ascend, and each grants one key
+	// to each distinct reader.
+	if KeyEpochsSize(s.GetKeyEpochs()) > MaxKeyEpochsBytes {
+		return errors.Wrap(ErrMaxSizeExceeded, "key epochs")
+	}
 	for i, epoch := range s.GetKeyEpochs() {
 		if i > 0 && s.GetKeyEpochs()[i-1].GetEpoch() >= epoch.GetEpoch() {
 			return errors.New("key epochs must be strictly sorted by epoch")
@@ -458,20 +462,55 @@ func (t *pendingTally) overAuthorCap() map[string]uint64 {
 	return budget
 }
 
-// PeerSnapshot returns the state a peer sync advertises: s itself when no
-// author's pending operations exceed MaxPeerPendingBytes, otherwise a copy
-// that keeps each such author's longest nonce prefix within it, and drops
-// every operation, of any author, that links to a dropped one. A receiver
-// takes no more than that from one author and never takes an operation
-// without the operations it links to (mergeSnapshotOps), so the rest would
-// only grow the snapshot: an offline writer's unordered operations are not
-// byte capped, and the whole state must fit one sync frame or MaxStateBytes.
-// The copy shares every other field and every kept operation with s. The
-// sender keeps the dropped operations, and its next snapshot carries them
-// once a checkpoint covers the prefix. Each call reads every operation's
-// author and size once; only over the cap does it parse and hash every
-// operation, order them parent first and copy the state.
+// PeerSnapshot returns the state a peer sync advertises: s itself when every
+// part fits its snapshot budget, otherwise a copy that trims the parts the
+// budget (snapshot-budget.go) trims, so the state fits one sync frame. The
+// config, key epochs and checkpoint are bounded where they are validated and
+// are never trimmed.
+//
+// The operations keep within each author's MaxPeerPendingBytes and within
+// SnapshotOpsBytes in all: each author's longest nonce prefix that fits, and
+// every operation, of any author, that links to a dropped one is dropped too.
+// A receiver takes no more than that from one author and never takes an
+// operation without the operations it links to (mergeSnapshotOps), so the rest
+// would only grow the snapshot: an offline writer's unordered operations are
+// not byte capped. The sequence keeps its longest prefix within
+// SnapshotSequenceBytes, and the control messages the newest rounds that fit
+// SnapshotControlBytes. The copy shares every other field and every kept
+// record with s. The sender keeps what it drops, and its next snapshot carries
+// it once a checkpoint covers the operations or the decision moves on. Each
+// call reads every record's size once; only over a budget does it parse and
+// hash every operation, order them parent first and copy the state.
 func (s *SOState) PeerSnapshot() (*SOState, error) {
+	// Trim each list to its budget.
+	ops, err := s.snapshotOps()
+	if err != nil {
+		return nil, err
+	}
+	sequence := s.snapshotSequence()
+	control, err := s.snapshotControlMessages()
+	if err != nil {
+		return nil, err
+	}
+	if len(ops) == len(s.GetOps()) && len(sequence) == len(s.GetSequence()) && len(control) == len(s.GetControlMessages()) &&
+		len(s.GetInvites()) == 0 && len(s.unknownFields) == 0 {
+		return s, nil
+	}
+
+	// Copy the state around the kept records, without the invites, which are
+	// local capabilities, and the fields this build does not know, which
+	// nothing bounds. The copy shares every other field with s, which is
+	// immutable once accepted.
+	next := *s
+	next.Ops, next.Sequence, next.ControlMessages = ops, sequence, control
+	next.Invites, next.unknownFields = nil, nil
+	return &next, nil
+}
+
+// snapshotOps returns the operations of s a peer snapshot carries, in hash
+// order: all of them when no author is above MaxPeerPendingBytes and their
+// encoding fits SnapshotOpsBytes.
+func (s *SOState) snapshotOps() ([]*SOOperation, error) {
 	// Find the authors above the per author cap. budget holds each such
 	// author's bytes left within the cap, and tracks only those authors.
 	tally, err := newPendingTally(s.GetOps(), "")
@@ -479,8 +518,13 @@ func (s *SOState) PeerSnapshot() (*SOState, error) {
 		return nil, err
 	}
 	budget := tally.overAuthorCap()
-	if len(budget) == 0 {
-		return s, nil
+	room := SnapshotOpsBytes
+	framed := 0
+	for _, op := range s.GetOps() {
+		framed += framedSize(op.SizeVT())
+	}
+	if len(budget) == 0 && framed <= room {
+		return s.GetOps(), nil
 	}
 
 	// Parse every operation's links. A link outside the state is left to the
@@ -498,17 +542,24 @@ func (s *SOState) PeerSnapshot() (*SOState, error) {
 	// Keep the operations parent first. A capped author's operations come
 	// in nonce order along its chain, and its first operation over its
 	// budget empties the budget, so every later one is dropped too; an
-	// operation linking to a dropped one is never offered, so it is dropped.
+	// operation that does not fit the room left is dropped, and so is every
+	// operation linking to a dropped one, which is never offered.
 	keep := make([]bool, len(nodes))
 	kept := 0
 	for i, more := q.next(); more; i, more = q.next() {
 		author := nodes[i].inner.GetPeerId()
-		if left, capped := budget[author]; capped {
-			size := operationByteSize(nodes[i].op)
-			if size > left {
-				budget[author] = 0
-				continue
-			}
+		size := operationByteSize(nodes[i].op)
+		left, capped := budget[author]
+		if capped && size > left {
+			budget[author] = 0
+			continue
+		}
+		fs := framedSize(int(size)) //nolint:gosec
+		if fs > room {
+			continue
+		}
+		room -= fs
+		if capped {
 			budget[author] = left - size
 		}
 		keep[i] = true
@@ -516,16 +567,115 @@ func (s *SOState) PeerSnapshot() (*SOState, error) {
 		q.take(i)
 	}
 
-	// Copy the state around the kept operations, in hash order. The copy
-	// shares every other field with s, which is immutable once accepted.
-	next := *s
-	next.Ops = make([]*SOOperation, 0, kept)
+	// Return the kept operations in hash order.
+	ops := make([]*SOOperation, 0, kept)
 	for i, op := range s.GetOps() {
 		if keep[i] {
-			next.Ops = append(next.Ops, op)
+			ops = append(ops, op)
 		}
 	}
-	return &next, nil
+	return ops, nil
+}
+
+// snapshotSequence returns the longest prefix of the sequence positions of s
+// that encodes in at most SnapshotSequenceBytes. Positions chain by height, so
+// a prefix keeps the chain a receiver verifies.
+func (s *SOState) snapshotSequence() []*SOSequence {
+	size := 0
+	for i, record := range s.GetSequence() {
+		size += framedSize(record.SizeVT())
+		if size > SnapshotSequenceBytes {
+			return s.GetSequence()[:i:i]
+		}
+	}
+	return s.GetSequence()
+}
+
+// snapshotControlMessages returns the control messages of s a peer snapshot
+// carries, in hash order: all of them within SnapshotControlBytes, otherwise
+// the first that fit in this order, skipping a message that does not:
+//
+//  1. the newest round's messages, and the prevotes of the round each
+//     proposal among them names as its valid round, which justify it,
+//  2. the voters' locks, the precommits for a value,
+//  3. the agreements to config changes, which stand while the config does,
+//  4. every other message, the newest round first.
+//
+// Within a class the newest round comes first, then hash order, so every peer
+// holding the same messages trims them alike.
+func (s *SOState) snapshotControlMessages() ([]*SOControlMessage, error) {
+	// Keep every message when they fit.
+	msgs := s.GetControlMessages()
+	total := 0
+	for _, msg := range msgs {
+		total += framedSize(msg.SizeVT())
+	}
+	if total <= SnapshotControlBytes {
+		return msgs, nil
+	}
+
+	// Decode each message and find the newest round and the rounds that
+	// justify its proposals.
+	inners := make([]*SOControlMessageInner, len(msgs))
+	var newest uint32
+	for i, msg := range msgs {
+		inner, err := msg.body()
+		if err != nil {
+			return nil, err
+		}
+		inners[i] = inner
+		newest = max(newest, inner.GetRound())
+	}
+	justifying := make(map[uint32]struct{})
+	for _, inner := range inners {
+		if inner.GetRound() == newest && inner.GetType() == SOControlMessageType_SO_CONTROL_MESSAGE_TYPE_PROPOSAL && inner.GetValidRound() != 0 {
+			justifying[inner.GetValidRound()] = struct{}{}
+		}
+	}
+
+	// Rank the messages by class, then newest round first, then hash order.
+	class := func(inner *SOControlMessageInner) int {
+		_, justifies := justifying[inner.GetRound()]
+		switch {
+		case inner.GetRound() == newest, justifies && inner.GetType() == SOControlMessageType_SO_CONTROL_MESSAGE_TYPE_PREVOTE:
+			return 0
+		case inner.GetType() == SOControlMessageType_SO_CONTROL_MESSAGE_TYPE_PRECOMMIT && len(inner.GetValueHash()) != 0:
+			return 1
+		case inner.GetType() == SOControlMessageType_SO_CONTROL_MESSAGE_TYPE_AGREE:
+			return 2
+		default:
+			return 3
+		}
+	}
+	ranked := make([]int, len(msgs))
+	for i := range ranked {
+		ranked[i] = i
+	}
+	slices.SortStableFunc(ranked, func(a, b int) int {
+		if c := cmp.Compare(class(inners[a]), class(inners[b])); c != 0 {
+			return c
+		}
+		return cmp.Compare(inners[b].GetRound(), inners[a].GetRound())
+	})
+
+	// Keep each message that fits the room left, and return them in hash order.
+	keep := make([]bool, len(msgs))
+	room := SnapshotControlBytes
+	kept := 0
+	for _, i := range ranked {
+		if size := framedSize(msgs[i].SizeVT()); size <= room {
+			room -= size
+			keep[i] = true
+			kept++
+		}
+	}
+	out := make([]*SOControlMessage, 0, kept)
+	for i, msg := range msgs {
+		if keep[i] {
+			out = append(out, msg)
+		}
+	}
+	return out, nil
 }
 
 // operationByteSize returns the encoded byte size of op counted against
@@ -808,7 +958,8 @@ func (s *SOState) adoptCheckpoint(v *SOOperationVerifier, next *SOCheckpoint) er
 // RotateSOHostKeyEpoch adds one only when no other peer can issue epochs. So
 // merging concurrent config branches never meets two keys.
 func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) error {
-	// Drop the grants of removed readers.
+	// Work on a copy of the held epochs, so a merge that does not fit leaves
+	// the state as it was.
 	cfg := s.GetConfig()
 	readers := make(map[string]struct{}, len(cfg.GetParticipants()))
 	for _, p := range cfg.GetParticipants() {
@@ -820,14 +971,22 @@ func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) er
 		_, ok := readers[grant.GetPeerId()]
 		return !ok
 	}
-	for _, epoch := range s.GetKeyEpochs() {
-		epoch.Grants = slices.DeleteFunc(epoch.Grants, removed)
+	work := &SOState{KeyEpochs: slices.Clone(s.GetKeyEpochs())}
+
+	// Drop the grants of removed readers from a copy of each epoch that held
+	// one.
+	for i, epoch := range work.KeyEpochs {
+		if slices.ContainsFunc(epoch.GetGrants(), removed) {
+			epoch = epoch.CloneVT()
+			epoch.Grants = slices.DeleteFunc(epoch.Grants, removed)
+			work.KeyEpochs[i] = epoch
+		}
 	}
 
 	// Merge each incoming epoch into the held one.
 	for _, epoch := range epochs {
 		// Start from the held epoch, or a new one.
-		merged := s.GetKeyEpoch(epoch.GetEpoch()).CloneVT()
+		merged := work.GetKeyEpoch(epoch.GetEpoch()).CloneVT()
 		if merged == nil {
 			merged = &SOKeyEpoch{Epoch: epoch.GetEpoch(), ConfigChainSeqno: epoch.GetConfigChainSeqno()}
 		}
@@ -859,9 +1018,15 @@ func (s *SOState) MergeKeyEpochs(sharedObjectID string, epochs []*SOKeyEpoch) er
 			changed = true
 		}
 		if changed {
-			s.SetKeyEpoch(merged)
+			work.SetKeyEpoch(merged)
 		}
 	}
+
+	// Refuse epochs that outgrow their share of a snapshot, then keep them.
+	if KeyEpochsSize(work.KeyEpochs) > MaxKeyEpochsBytes {
+		return errors.Wrap(ErrMaxSizeExceeded, "key epochs")
+	}
+	s.KeyEpochs = work.KeyEpochs
 	return nil
 }
 

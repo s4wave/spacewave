@@ -105,6 +105,9 @@ func (c *SessionClient) SelfEnrollSpacePeer(
 			return false, errors.Wrap(err, "build self-enroll grant")
 		}
 		epoch.Grants = append(epoch.GetGrants(), grant)
+		if err := sobject.KeyEpochsFit(epochs, epoch); err != nil {
+			return false, err
+		}
 
 		// Build a participant change when this session has no participant yet.
 		var (

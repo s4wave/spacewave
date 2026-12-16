@@ -51,8 +51,8 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 	}
 
 	// Reject a checkpoint whose history is too large to verify.
-	if checkpoint.SizeVT() > sobject.MaxCheckpointBytes || len(checkpoint.GetConfigLineage()) > sobject.MaxConfigSuffixEntries {
-		return nil, sobject.ErrConfigHistoryUnavailable
+	if err := validateTransitionBounds(checkpoint); err != nil {
+		return nil, err
 	}
 
 	// Mount the settings object and hash the delivered history.
@@ -125,6 +125,20 @@ func (a *ProviderAccount) DeliverAccountTransition(ctx context.Context, checkpoi
 		return nil, err
 	}
 	return &provider_migration.AccountTransitionReceipt{}, nil
+}
+
+// maxTransitionBytes bounds the encoded size of a delivered shared object: its
+// state, at most one sync frame, and its config lineage, at most
+// MaxConfigSuffixBytes. It is not the size of one checkpoint.
+const maxTransitionBytes = sobject.MaxSyncStateSize + sobject.MaxConfigSuffixBytes
+
+// validateTransitionBounds rejects a delivered shared object whose state and
+// config lineage are too large to verify.
+func validateTransitionBounds(checkpoint *pairing.SharedObject) error {
+	if checkpoint.SizeVT() > maxTransitionBytes || len(checkpoint.GetConfigLineage()) > sobject.MaxConfigSuffixEntries {
+		return sobject.ErrConfigHistoryUnavailable
+	}
+	return nil
 }
 
 // deliverAccountTransitions sends retained signed redirects when an old Session

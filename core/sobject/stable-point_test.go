@@ -310,7 +310,7 @@ func TestCarriedBudget(t *testing.T) {
 // verifies with the newest entries that fit.
 func TestCarriedRoom(t *testing.T) {
 	// The held checkpoint carries entries for 56 authors that never
-	// acknowledge, about a megabyte in all and within carriedBudget.
+	// acknowledge, about 210 KiB in all and within carriedBudget.
 	peers := createMockPeers(t, 57)
 	keys := mustPrivKeys(t, peers)
 	state, _ := newTestSOState(t, peers[:1])
@@ -330,7 +330,7 @@ func TestCarriedRoom(t *testing.T) {
 			return &SOOperationPosition{PeerId: id, Nonce: nonce, OpHash: h[:]}
 		}
 		entry := &SOCheckpointCarried{PeerId: id, From: pos(1), Height: uint64(1 + i)}
-		for n := range uint64(190) {
+		for n := range uint64(40) {
 			entry.Refused = append(entry.Refused, pos(2+n))
 		}
 		held.Authors = append(held.Authors, pos(300))
@@ -356,10 +356,16 @@ func TestCarriedRoom(t *testing.T) {
 	}
 	state.Checkpoint = checkpoint
 
-	// State data takes all but half of carriedBudget, so the next checkpoint
-	// keeps only the newest entries that fit and still signs and verifies.
-	stateData := make([]byte, MaxCheckpointBytes-carriedBudget/2)
-	next, err := state.signStableCheckpoint(mockSharedObjectID, mustOperationSet(t, state), keys[0], nil, stateData, &SOCheckpointOutcomes{})
+	// State data takes its limit and the refusals the next checkpoint records
+	// take all but half of carriedBudget, so it keeps only the newest entries
+	// that fit and still signs and verifies.
+	stateData := make([]byte, MaxStateDataBytes)
+	filler := (MaxCheckpointBytes - MaxStateDataBytes - carriedReserve - carriedBudget/2) / 100
+	outcomes := &SOCheckpointOutcomes{}
+	for n := range filler {
+		outcomes.Refused = append(outcomes.Refused, &SOOperationPosition{PeerId: held.Authors[0].GetPeerId(), Nonce: uint64(n + 1), OpHash: prevHash[:]})
+	}
+	next, err := state.signStableCheckpoint(mockSharedObjectID, mustOperationSet(t, state), keys[0], nil, stateData, outcomes)
 	if err != nil {
 		t.Fatalf("sign the checkpoint over nearly full state data: %v", err)
 	}

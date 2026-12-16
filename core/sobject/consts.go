@@ -23,7 +23,7 @@ const (
 	// and the peer snapshot merge, which takes each author's longest nonce
 	// prefix within the caps and does not count the replica's own
 	// operations. A peer's sync snapshot carries at most MaxPeerPendingBytes
-	// of each author (PeerSnapshot). A local write (AddAcceptedOperation) is never
+	// of each author and SnapshotOpsBytes in all (PeerSnapshot). A local write (AddAcceptedOperation) is never
 	// refused for it, since a refused write is lost; the Cloud's refusal of a
 	// published batch keeps the batch pending until a checkpoint frees room
 	// (PendingByteCap.tla).
@@ -33,17 +33,6 @@ const (
 	// the checkpoint for one author, matching Spacewave Cloud. Enforced on the
 	// same boundaries as MaxPendingBytes.
 	MaxPeerPendingBytes = MaxPendingBytes / 4
-
-	// MaxCheckpointBytes is the one size limit of a checkpoint: Verify refuses
-	// a checkpoint whose encoding, signatures or commit included, exceeds it,
-	// and CoSign refuses to sign one, so every checkpoint a writer builds also
-	// loads. It also bounds the checkpoint's state data.
-	MaxCheckpointBytes = 10 * 1024 * 1024
-
-	// MaxConfigBytes bounds an encoded SharedObjectConfig. The participant
-	// list has no count of its own, so this bounds it, and with it the voting
-	// weight sums and the work of verifying a config.
-	MaxConfigBytes = 10 * 1024 * 1024
 
 	// MaxStateBytes is the largest encoded state a peer import accepts as a
 	// candidate, and the most bytes the pieces of transfers in flight may

@@ -98,7 +98,7 @@ func TestOnlineLargeWriteBurst(t *testing.T) {
 	g := newGroupHost(t.Context(), state)
 	le := logrus.New().WithField("test", t.Name())
 	so := &testDriverSharedObject{peerID: ownerID}
-	driver := NewBodyDriver(le, so, &testBody{}, nil, NewBodyCheckpointer(g.host, keys[0], testStepFactorySet(), CheckpointDeadline))
+	driver := NewBodyDriver(le, so, &testBody{hashed: true}, nil, NewBodyCheckpointer(g.host, keys[0], testStepFactorySet(), CheckpointDeadline))
 
 	// Write the burst, stepping the driver after each write.
 	const writes, size = 40, 192 << 10

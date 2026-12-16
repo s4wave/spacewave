@@ -250,24 +250,62 @@ func TestValidateRejectsMalformedState(t *testing.T) {
 }
 
 // TestCheckpointSizeBound checks that every checkpoint a writer can build
-// loads: one at MaxCheckpointBytes passes Verify, and a byte more of state data
-// is refused when it is signed rather than when it is loaded.
+// loads: state data at MaxStateDataBytes and a checkpoint at MaxCheckpointBytes
+// pass Verify, and a byte more of either is refused when it is signed rather
+// than when it is loaded.
 func TestCheckpointSizeBound(t *testing.T) {
-	// Measure the encoding around the state data near the limit.
+	// Build checkpoints with the given state data and refusals.
 	peers := createMockPeers(t, 1)
 	owner := mustPrivKeys(t, peers)[0]
 	configHash := bytes.Repeat([]byte{1}, 32)
-	build := func(n int) (*SOCheckpoint, error) {
-		return BuildGenesisSOCheckpoint(owner, mockSharedObjectID, configHash, make([]byte, n))
+	prevHash := bytes.Repeat([]byte{2}, 32)
+	build := func(data, refused int) (*SOCheckpoint, error) {
+		inner := &SOCheckpointInner{
+			SharedObjectId:     mockSharedObjectID,
+			Height:             1,
+			PrevCheckpointHash: prevHash,
+			ConfigHash:         configHash,
+			StateData:          make([]byte, data),
+			ReplayVersion:      SOReplayVersion,
+			Outcomes:           &SOCheckpointOutcomes{},
+		}
+		for n := range refused {
+			inner.Outcomes.Refused = append(inner.Outcomes.Refused, &SOOperationPosition{PeerId: peers[0].GetPeerID().String(), Nonce: uint64(n + 1), OpHash: prevHash})
+		}
+		return BuildSOCheckpoint(owner, inner)
 	}
-	probe, err := build(MaxCheckpointBytes - 1024)
+
+	// State data at its limit loads, and a byte more is refused.
+	cp, err := build(MaxStateDataBytes, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	largest := MaxCheckpointBytes - 1024 + MaxCheckpointBytes - probe.SizeVT()
+	if _, _, err := cp.Verify(mockSharedObjectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := build(MaxStateDataBytes+1, 0); !errors.Is(err, ErrMaxSizeExceeded) {
+		t.Fatalf("one byte of state data over: got %v, want ErrMaxSizeExceeded", err)
+	}
+
+	// Measure the encoding with refusals that fill the rest of the checkpoint,
+	// and probe near the limit so the length prefixes match.
+	refused := (MaxCheckpointBytes-MaxStateDataBytes)/90 + 200
+	base, err := build(0, refused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probeData := MaxCheckpointBytes - base.SizeVT() - 1024
+	if probeData <= 0 || probeData > MaxStateDataBytes {
+		t.Fatalf("probe state data %d outside the state data limit", probeData)
+	}
+	probe, err := build(probeData, refused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	largest := probeData + MaxCheckpointBytes - probe.SizeVT()
 
 	// The largest checkpoint fills the limit exactly and loads.
-	cp, err := build(largest)
+	cp, err = build(largest, refused)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +317,7 @@ func TestCheckpointSizeBound(t *testing.T) {
 	}
 
 	// One byte more is refused by the writer.
-	if _, err := build(largest + 1); !errors.Is(err, ErrMaxSizeExceeded) {
+	if _, err := build(largest+1, refused); !errors.Is(err, ErrMaxSizeExceeded) {
 		t.Fatalf("one byte over: got %v, want ErrMaxSizeExceeded", err)
 	}
 }

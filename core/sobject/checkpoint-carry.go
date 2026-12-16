@@ -22,20 +22,6 @@ func CarriedOutcomesOff() bool {
 	return os.Getenv(CarriedOutcomesEnv) == "off"
 }
 
-// carriedBudget bounds the encoded size of a checkpoint's carried entries,
-// about ten thousand refusals, so they never crowd out the state data. A
-// signer over budget drops whole entries, the oldest by Height first. By
-// invariant 3 that costs only unknown outcomes.
-const carriedBudget = MaxCheckpointBytes / 10
-
-// carriedReserve is the part of MaxCheckpointBytes that carriedRoom leaves for
-// what is added to a checkpoint body after its carried entries: the
-// signatures, and the growth of the enclosing length prefixes. A signature
-// takes about a hundred bytes for an ed25519 key and about a kilobyte for
-// RSA-4096, so the reserve holds hundreds of ed25519 co-signers or about sixty
-// RSA-4096 ones.
-const carriedReserve = 64 * 1024
-
 // carriedRoom returns the encoded size the carried entries of inner may take.
 // inner holds none yet. CoSign and Verify refuse a checkpoint larger than
 // MaxCheckpointBytes, and the state data alone may take nearly all of it, so

@@ -722,11 +722,19 @@ func (s *SOHost) ApplyConfigChange(ctx context.Context, entry *SOConfigChange, f
 		next.Config = config
 		next.pruneControlMessages()
 
-		// Include the caller's associated state changes.
+		// Include the caller's associated state changes, which may grant
+		// the key epochs to a reader, and refuse a result whose key epochs
+		// no longer fit a snapshot.
 		if fn == nil {
 			return nil
 		}
-		return fn(next)
+		if err := fn(next); err != nil {
+			return err
+		}
+		if KeyEpochsSize(next.GetKeyEpochs()) > MaxKeyEpochsBytes {
+			return errors.Wrap(ErrMaxSizeExceeded, "key epochs")
+		}
+		return nil
 	}
 
 	// Commit the change and its associated state in one provider write.

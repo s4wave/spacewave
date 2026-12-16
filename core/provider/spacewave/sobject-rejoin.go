@@ -117,6 +117,9 @@ func (t *sobjectTracker) tryRecoverMissingSharedObjectPeer(
 				return errors.Wrap(err, "build self-enroll grant")
 			}
 			epoch.Grants = append(epoch.GetGrants(), grant)
+			if err := so.host.checkKeyEpochRoom(epoch); err != nil {
+				return err
+			}
 
 			// Build the signed participant change when the peer is absent.
 			var entry *sobject.SOConfigChange

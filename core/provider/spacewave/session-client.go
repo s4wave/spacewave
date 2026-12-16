@@ -466,6 +466,12 @@ func (c *SessionClient) PostConfigState(
 
 // PostConfigStateRequest posts a built config-state request.
 func (c *SessionClient) PostConfigStateRequest(ctx context.Context, soID string, req *api.PostConfigStateRequest) error {
+	// Refuse an epoch no state can hold before it is posted.
+	if req.GetKeyEpoch().SizeVT() != 0 {
+		if err := sobject.KeyEpochsFit(nil, req.GetKeyEpoch()); err != nil {
+			return err
+		}
+	}
 	var resp api.PostConfigStateResponse
 	err := c.postMessage(ctx, path.Join("/api/sobject", soID, "config-state"), req, &resp, SeedReasonMutation)
 	return errors.Wrap(err, "post config state")
@@ -495,6 +501,10 @@ func (c *SessionClient) PostKeyEpoch(
 	epoch *sobject.SOKeyEpoch,
 	recoveryEnvelopes []*sobject.SOEntityRecoveryEnvelope,
 ) error {
+	// Refuse an epoch no state can hold before it is posted.
+	if err := sobject.KeyEpochsFit(nil, epoch); err != nil {
+		return err
+	}
 	req := &api.PostKeyEpochRequest{
 		KeyEpoch:          epoch,
 		RecoveryEnvelopes: recoveryEnvelopes,

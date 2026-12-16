@@ -39,8 +39,10 @@ const CheckpointDeadline = 2 * time.Second
 // at which the checkpointer drops the roster members that lag behind it. It is
 // a retention policy, not a transfer limit: a lagging member holds the
 // operations above the checkpoint, and every replay applies them, so past
-// this size the checkpointer stops waiting for it.
-const RosterDropBytes = 2560 * 1024
+// this size the checkpointer stops waiting for it. It is SnapshotOpsBytes, the
+// most operations a snapshot carries, so a lagging member never holds more
+// operations than a peer receives.
+const RosterDropBytes = SnapshotOpsBytes
 
 // Size returns the encoded size in bytes of the operations the set holds above
 // the checkpoint.

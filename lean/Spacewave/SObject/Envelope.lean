@@ -27,8 +27,9 @@ namespace Spacewave.SObject
 /-- maxInnerBytes mirrors Go `MaxInnerDataSize`. -/
 def maxInnerBytes : Nat := 1024 * 1024
 
-/-- maxStateBytes mirrors Go `MaxStateDataSize`. -/
-def maxStateBytes : Nat := 10 * 1024 * 1024
+/-- maxStateBytes mirrors Go `MaxStateDataBytes`: the 1984 KiB of state data a
+    checkpoint holds within MaxCheckpointBytes (core/sobject/snapshot-budget.go). -/
+def maxStateBytes : Nat := 1984 * 1024
 
 /-- maxParents mirrors Go `MaxSOOperationParents`. -/
 def maxParents : Nat := 256

@@ -15,6 +15,7 @@ import (
 
 	"github.com/s4wave/spacewave/core/sobject"
 	sobject_stateindex "github.com/s4wave/spacewave/core/sobject/stateindex"
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/protocol"
 	stream_packet "github.com/s4wave/spacewave/net/stream/packet"
@@ -274,15 +275,19 @@ func testOversizedReceiverAdoptsTrimmedPeer(t *testing.T, proto protocol.ID) {
 	const soID = "oversized-receiver"
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
 
-	// Both sides hold a state larger than one frame (within per-author op limits).
-	initial := authenticationState(t, soID, owner, reader)
-	checkpoint, err := initial.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
+	// Both sides hold a state larger than one frame: four authors each hold
+	// 3.5 MiB of operations, within the per-author and total pending limits.
+	writers := []crypto.PrivKey{mustKeyPair(t), mustKeyPair(t), mustKeyPair(t)}
+	initial := authenticationStateWithWriters(t, soID, owner, reader, writers...)
+	checkpoint, err := initial.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 1<<20))
 	if err != nil {
 		t.Fatal(err)
 	}
 	initial.Checkpoint, initial.Ops = checkpoint, nil
-	for range 4 {
-		writeSyncOp(t, soID, initial, owner, strings.Repeat("x", 512<<10))
+	for _, author := range append([]crypto.PrivKey{owner}, writers...) {
+		for range 7 {
+			writeSyncOp(t, soID, initial, author, strings.Repeat("x", 512<<10))
+		}
 	}
 	if initial.SizeVT() <= maxMessageSize {
 		t.Fatalf("state is %d bytes, want more than %d", initial.SizeVT(), maxMessageSize)
@@ -349,17 +354,16 @@ func TestOversizedSnapshotEndsStreamAsTooLarge(t *testing.T) {
 	const soID = "oversized-snapshot"
 	owner, reader := mustKeyPair(t), mustKeyPair(t)
 
-	// The sender holds a configuration change and a state larger than a frame.
+	// The sender holds a configuration change and a state larger than a
+	// frame. No valid state is: the limits of every part fit the frame, so the
+	// state holds a key epoch over MaxKeyEpochsBytes that only a sender
+	// without the limits writes.
 	initial := authenticationState(t, soID, owner, reader)
 	big := initial.CloneVT()
-	checkpoint, err := big.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	big.Checkpoint, big.Ops = checkpoint, nil
-	for range 4 {
-		writeSyncOp(t, soID, big, owner, strings.Repeat("x", 512<<10))
-	}
+	big.KeyEpochs = append(big.KeyEpochs, &sobject.SOKeyEpoch{
+		Epoch:  1,
+		Grants: []*sobject.SOGrant{{InnerData: bytes.Repeat([]byte("g"), maxMessageSize+1)}},
+	})
 	recovery := make(chan peer.ID, 1)
 	local := newAuthenticationPeer(t, soID, owner, big)
 	remote := newObservedPeer(t, soID, reader, initial, requiredRecoveryRecorder{required: recovery})
@@ -421,29 +425,15 @@ func forEachSyncProtocol(t *testing.T, test func(t *testing.T, proto protocol.ID
 	}
 }
 
-// TestTransferCarriesStateBeyondOneFrame syncs a 9 MiB checkpoint and 4 MiB of
-// operations behind a config change. SyncProtocolID refuses the state as too
-// large for one frame. TransferProtocolID fetches it in pieces, and resumes a
-// transfer cut halfway from the pieces the first stream staged.
-func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
-	// The sender changes the config and holds a state larger than one frame.
+// TestTransferResumesCutStream syncs the largest state a snapshot carries, a
+// checkpoint with state data at its limit and operations, behind a config
+// change. TransferProtocolID fetches it in pieces, and resumes a transfer cut
+// halfway from the pieces the first stream staged.
+func TestTransferResumesCutStream(t *testing.T) {
+	// The sender changes the config and holds a large state.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	local, newReceiver, target := largeTransferSender(ctx, t, "transfer-beyond-frame")
-
-	// SyncProtocolID cannot carry the state.
-	stale := newReceiver(nopPeerObserver{})
-	left, right := net.Pipe()
-	localDone := make(chan error, 1)
-	go func() {
-		localDone <- local.runStream(ctx, gateLogger(), left, SyncProtocolID, "transport-a", "transport-b")
-	}()
-	go func() { _ = stale.runStream(ctx, gateLogger(), right, SyncProtocolID, "transport-b", "transport-a") }()
-	if err := <-localDone; !errors.Is(err, sobject.ErrStateTooLarge) {
-		t.Fatalf("snapshot over one frame: %v", err)
-	}
-	left.Close()
-	right.Close()
+	local, newReceiver, target := largeTransferSender(ctx, t, "transfer-resumes")
 
 	// Cut a TransferProtocolID stream once the sender completed five pieces.
 	// The receiver keeps the pieces it staged.
@@ -466,7 +456,7 @@ func TestTransferCarriesStateBeyondOneFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("transfer did not converge: %v", err)
 	}
-	if len(accepted.GetOps()) != 8 || accepted.GetConfig().GetConfigChainSeqno() != target.GetConfig().GetConfigChainSeqno() {
+	if len(accepted.GetOps()) != 3 || accepted.GetConfig().GetConfigChainSeqno() != target.GetConfig().GetConfigChainSeqno() {
 		t.Fatalf("accepted %d ops at config seqno %d", len(accepted.GetOps()), accepted.GetConfig().GetConfigChainSeqno())
 	}
 	second.close()
@@ -607,8 +597,8 @@ func TestTransferFetchesOneStateAtATime(t *testing.T) {
 }
 
 // largeTransferSender returns a sender whose state, behind a config change,
-// holds a ~9.25 MiB checkpoint and 8 operations (~3.9 MiB), more than one
-// frame, with a constructor of receivers that hold the state before the change
+// holds a checkpoint with state data at its limit and 3 operations (~1.5 MiB),
+// the largest state a snapshot carries, with a constructor of receivers that hold the state before the change
 // and report to observer.
 func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSync, func(observer PeerObserver) *SOSync, *sobject.SOState) {
 	// Change the config.
@@ -625,12 +615,12 @@ func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSyn
 
 	// Write the checkpoint and operations.
 	if err := local.soHost.UpdateSOState(ctx, func(state *sobject.SOState) error {
-		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), 9<<20+256<<10))
+		checkpoint, err := state.BuildNextCheckpoint(soID, owner, bytes.Repeat([]byte("c"), sobject.MaxStateDataBytes-4096))
 		if err != nil {
 			return err
 		}
 		state.Checkpoint, state.Ops = checkpoint, nil
-		for range 8 {
+		for range 3 {
 			writeSyncOp(t, soID, state, owner, strings.Repeat("o", 500<<10))
 		}
 		return nil
@@ -641,8 +631,8 @@ func largeTransferSender(ctx context.Context, t *testing.T, soID string) (*SOSyn
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target.SizeVT() < 13<<20 {
-		t.Fatalf("state is %d bytes, want at least 13 MiB", target.SizeVT())
+	if target.SizeVT() < 3<<20 {
+		t.Fatalf("state is %d bytes, want at least 3 MiB", target.SizeVT())
 	}
 	return local, func(observer PeerObserver) *SOSync { return newObservedPeer(t, soID, reader, initial, observer) }, target
 }

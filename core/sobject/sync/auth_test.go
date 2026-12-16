@@ -113,8 +113,14 @@ func newObservedPeer(t *testing.T, soID string, key crypto.PrivKey, state *sobje
 
 // authenticationState establishes the trusted participants before the stream exists.
 func authenticationState(t *testing.T, soID string, owner, reader crypto.PrivKey) *sobject.SOState {
+	t.Helper()
+	return authenticationStateWithWriters(t, soID, owner, reader)
+}
 
-	// Mark the test helper.
+// authenticationStateWithWriters is authenticationState with a writer for each
+// of writers.
+func authenticationStateWithWriters(t *testing.T, soID string, owner, reader crypto.PrivKey, writers ...crypto.PrivKey) *sobject.SOState {
+	// Name the owner, the reader and each writer as participants.
 	t.Helper()
 	state := &sobject.SOState{
 		Config: &sobject.SharedObjectConfig{Participants: []*sobject.SOParticipantConfig{
@@ -122,6 +128,11 @@ func authenticationState(t *testing.T, soID string, owner, reader crypto.PrivKey
 			participantCfg(mustPeerIDStr(t, reader), sobject.SOParticipantRole_SOParticipantRole_READER),
 		}},
 	}
+	for _, writer := range writers {
+		state.Config.Participants = append(state.Config.Participants, participantCfg(mustPeerIDStr(t, writer), sobject.SOParticipantRole_SOParticipantRole_WRITER))
+	}
+
+	// Trust the config as the owner signed it.
 	trustSnapshotConfig(t, soID, state, owner)
 	return state
 }

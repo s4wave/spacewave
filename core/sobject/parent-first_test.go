@@ -83,23 +83,24 @@ func TestMergeAdmitsCrossAuthorParentFirst(t *testing.T) {
 }
 
 // TestPeerSnapshotDropsChildrenOfTrimmedOperations checks that the sender's
-// trim (SOState.PeerSnapshot) drops an operation of an author under the cap
-// that links to an operation trimmed from an author over it, and keeps one
-// that links to a kept operation.
+// trim (SOState.PeerSnapshot) drops an operation that links to an operation
+// trimmed from the snapshot budget, and keeps one that links to a kept
+// operation.
 func TestPeerSnapshotDropsChildrenOfTrimmedOperations(t *testing.T) {
-	// Hold author A at its cap and one more A operation over it.
+	// Hold author A just within SnapshotOpsBytes and one more A operation
+	// that no longer fits.
 	peers := createMockPeers(t, 3)
 	keys := mustPrivKeys(t, peers)
 	state, _ := newTestSOState(t, peers)
-	nonce, prev := fillAuthorPendingBytes(t, state, keys[0], 0, nil, MaxPeerPendingBytes)
+	nonce, prev := fillAuthorPendingBytes(t, state, keys[0], 0, nil, SnapshotOpsBytes-8192)
 	kept := mustOp(t, state, prev)
-	over := buildSizedTestOp(t, state, keys[0], nonce+1, prev, 1024)
+	over := buildSizedTestOp(t, state, keys[0], nonce+1, prev, 16<<10)
 	if _, err := state.AddAcceptedOperation(mockSharedObjectID, over); err != nil {
 		t.Fatal(err)
 	}
 
 	// B links one operation to A's last kept one and another to the one
-	// over the cap.
+	// over the budget.
 	toKept := buildSizedLinkedTestOp(t, state, keys[1], 1, nil, []*SOOperationPosition{opPosition(t, kept)}, 1024)
 	toOver := buildSizedLinkedTestOp(t, state, keys[1], 2, toKept.Hash(), []*SOOperationPosition{opPosition(t, over)}, 1024)
 	for _, op := range []*SOOperation{toKept, toOver} {

@@ -1140,6 +1140,23 @@ func rebaseLocalWrite(sharedObjectID string, base, written, current *sobject.SOS
 	return next, added, nil
 }
 
+// checkKeyEpochRoom returns sobject.ErrMaxSizeExceeded when posting epoch, which
+// adds to or replaces a held epoch, would take the key epochs past
+// sobject.MaxKeyEpochsBytes. A writer checks it before it posts, since the
+// server and every replica refuse a state over the limit.
+func (h *cloudSOHost) checkKeyEpochRoom(epoch *sobject.SOKeyEpoch) error {
+	// Read the verified epochs, or the accepted state's on a cold seed that
+	// has verified none yet.
+	var held []*sobject.SOKeyEpoch
+	h.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		held = h.keyEpochs
+	})
+	if len(held) == 0 && h.stateCtr != nil {
+		held = h.stateCtr.GetValue().GetKeyEpochs()
+	}
+	return sobject.KeyEpochsFit(held, epoch)
+}
+
 // applyKeyEpoch updates the cached key-epoch state after a successful write.
 func (h *cloudSOHost) applyKeyEpoch(ctx context.Context, epoch *sobject.SOKeyEpoch) {
 	// Serialize epoch acceptance with state and authority publications.
@@ -1711,6 +1728,11 @@ func (h *cloudSOHost) publishKeyEpoch(
 	transformConf *block_transform.Config,
 	epoch *sobject.SOKeyEpoch,
 ) error {
+	// Refuse an epoch that outgrows the key epochs a state holds.
+	if err := h.checkKeyEpochRoom(epoch); err != nil {
+		return err
+	}
+
 	// Build the recovery envelopes for the epoch's key.
 	recoveryEnvelopes, err := buildSORecoveryEnvelopes(
 		ctx,
@@ -1790,6 +1812,9 @@ func (h *cloudSOHost) rotateOwnerKeyEpoch(ctx context.Context) (*sobject.SOKeyEp
 	// Seal and check the epoch after the server's newest one.
 	transformConf, epoch, err := sobject.PlanOwnerKeyRotation(h.privKey, resolver, h.soID, cfg, serverEpoch)
 	if err != nil {
+		return nil, err
+	}
+	if err := sobject.KeyEpochsFit(resp.GetKeyEpochs(), epoch); err != nil {
 		return nil, err
 	}
 

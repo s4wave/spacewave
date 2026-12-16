@@ -467,6 +467,11 @@ func (h *cloudSOHost) publishConfigChange(ctx context.Context, prev, next *sobje
 	// Carry a changed current key epoch and changed invites, and seal the
 	// read key for each entity of the next configuration.
 	current, epoch, invites := h.configCarried(prev, next)
+	if epoch != nil {
+		if err := h.checkKeyEpochRoom(epoch); err != nil {
+			return err
+		}
+	}
 	envelopes, err := h.configEnvelopes(ctx, current, epoch, entry)
 	if err != nil {
 		return err
