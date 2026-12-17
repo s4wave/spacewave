@@ -20,9 +20,11 @@ import (
 	"github.com/pkg/errors"
 	block_mock "github.com/s4wave/spacewave/db/block/mock"
 	"github.com/s4wave/spacewave/db/coord"
+	store_kvtx "github.com/s4wave/spacewave/db/store/kvtx"
 	sqlite_common "github.com/s4wave/spacewave/db/store/kvtx/sqlite/common"
 	"github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/volume"
+	volume_controller "github.com/s4wave/spacewave/db/volume/controller"
 	volume_s4db "github.com/s4wave/spacewave/db/volume/s4db"
 	volume_sqlite "github.com/s4wave/spacewave/db/volume/sqlite"
 	"github.com/s4wave/spacewave/db/world"
@@ -70,7 +72,7 @@ func TestWriteAmplification(t *testing.T) {
 	}
 
 	// Open the World on the Volume and seed it.
-	w := openAmpWorld(ctx, t, kind, path, int32(envInt(writeAmpEnv+"_PAGE", 0)))
+	w := openAmpWorld(ctx, t, kind, path, ampOptions{page: int32(envInt(writeAmpEnv+"_PAGE", 0))})
 	closed := false
 	defer func() {
 		if !closed {
@@ -193,9 +195,9 @@ type ampWorld struct {
 // openAmpWorld opens the World in the file at path as Hyperline opens its
 // World's file: s4db with defaults, or SQLite with a 64 GiB mmap and no cache
 // size. The testbed starts the Volume from its Config alone, so SQLite keeps
-// the store's 64 MiB WAL bound where Hyperline sets 512 MiB. A nonzero page sets a fresh SQLite file's page
-// size.
-func openAmpWorld(ctx context.Context, t *testing.T, kind, path string, page int32) *ampWorld {
+// the store's 64 MiB WAL bound where Hyperline sets 512 MiB. opts adds the
+// store and controller settings a test needs.
+func openAmpWorld(ctx context.Context, t *testing.T, kind, path string, opts ampOptions) *ampWorld {
 	// Pick the Volume.
 	log := logrus.New()
 	log.SetLevel(logrus.WarnLevel)
@@ -203,10 +205,13 @@ func openAmpWorld(ctx context.Context, t *testing.T, kind, path string, page int
 	var conf testbed.Option
 	switch kind {
 	case "s4db":
-		conf = testbed.WithVolumeConfig(&volume_s4db.Config{Path: path})
+		conf = testbed.WithVolumeConfig(&volume_s4db.Config{Path: path, StoreConfig: opts.store, VolumeConfig: opts.controller})
 	case "", "sqlite":
 		kind = "sqlite"
-		conf = testbed.WithVolumeConfig(&volume_sqlite.Config{Path: path, Table: "world", MmapSize: 64 << 30, PageSize: page})
+		conf = testbed.WithVolumeConfig(&volume_sqlite.Config{
+			Path: path, Table: "world", MmapSize: 64 << 30, PageSize: opts.page,
+			StoreConfig: opts.store, VolumeConfig: opts.controller,
+		})
 	default:
 		t.Fatalf("unknown volume %q", kind)
 	}
@@ -243,6 +248,16 @@ func openAmpWorld(ctx context.Context, t *testing.T, kind, path string, page int
 		t.Fatal(err)
 	}
 	return w
+}
+
+// ampOptions is how a test opens its World's Volume beyond the file.
+type ampOptions struct {
+	// page sets a fresh SQLite file's page size. Zero keeps the default.
+	page int32
+	// store configures the Volume's store. Nil keeps the defaults.
+	store *store_kvtx.Config
+	// controller configures the Volume's controller. Nil keeps the defaults.
+	controller *volume_controller.Config
 }
 
 // close releases the engine, the cursors and the testbed.
