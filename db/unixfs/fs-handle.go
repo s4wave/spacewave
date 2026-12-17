@@ -743,6 +743,10 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 	var relSrcLoc, relDestParent func()
 	var err error
 	lockedNodes := make(map[*fsInode]func())
+
+	// staleTries counts moves retried because an ops object was released
+	// under them, bounded by fsInodeTries as accessInode bounds its retries.
+	var staleTries int
 	relLockedNodes := func() {
 		for i, rel := range lockedNodes {
 			rel()
@@ -918,8 +922,28 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 			continue
 		}
 
+		// retryStale reports if a move failed because an ops object was
+		// released after the checks above, as over RPC when the server
+		// releases a cursor before the client hears of it. The caller then
+		// unlocks and resolves the ops again.
+		retryStale := func(err error) bool {
+			// Retry only a release seen by an ops object, within the bound.
+			if err != unixfs_errors.ErrReleased || staleTries >= fsInodeTries {
+				return false
+			}
+			if !fsOpsSrc.CheckReleased() && !fsOpsDest.CheckReleased() {
+				return false
+			}
+			staleTries++
+			relLockedNodes()
+			return true
+		}
+
 		// Try the optimized move from src -> dest.
 		done, err := fsOpsSrc.MoveTo(ctx, fsOpsDest, destName, ts)
+		if retryStale(err) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -929,6 +953,9 @@ func (h *FSHandle) Rename(ctx context.Context, dest *FSHandle, destName string, 
 
 		// Try the optimized move from dest <- src.
 		done, err = fsOpsDest.MoveFrom(ctx, destName, fsOpsSrc, ts)
+		if retryStale(err) {
+			continue
+		}
 		if err != nil {
 			return err
 		}

@@ -461,6 +461,80 @@ func TestRenameResolvesReleasedDestOps(t *testing.T) {
 	}
 }
 
+// staleMoveOps is a source whose MoveTo fails with ErrReleased and marks it
+// released, as the RPC client does when the server released the cursor before
+// the client heard of it.
+type staleMoveOps struct {
+	fakeOps
+	moves *atomic.Int32
+}
+
+// MoveTo counts the move, marks the ops released and reports the release.
+func (o *staleMoveOps) MoveTo(ctx context.Context, dest FSCursorOps, destName string, ts time.Time) (bool, error) {
+	o.moves.Add(1)
+	o.released.Store(true)
+	return false, unixfs_errors.ErrReleased
+}
+
+// staleMoveCursor serves stale source ops until heal of them were served,
+// then live ones.
+type staleMoveCursor struct {
+	fakeCursor
+	heal   int32
+	served atomic.Int32
+	moves  atomic.Int32
+}
+
+// GetCursorOps serves stale ops until heal, then live ones.
+func (c *staleMoveCursor) GetCursorOps(ctx context.Context) (FSCursorOps, error) {
+	if c.served.Add(1) > c.heal {
+		return &fakeOps{}, nil
+	}
+	return &staleMoveOps{moves: &c.moves}, nil
+}
+
+// TestRenameRetriesMoveOnStaleOps tests that a move failing with ErrReleased
+// on ops released under it resolves the ops again and retries, and that a
+// source which stays stale fails the call with ErrReleased after
+// fsInodeTries retries instead of looping.
+func TestRenameRetriesMoveOnStaleOps(t *testing.T) {
+	// rename moves a source served by src into a live destination.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rename := func(src *staleMoveCursor) error {
+		srcHandle, err := NewFSHandle(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srcHandle.Release()
+		destHandle, err := NewFSHandle(&fakeCursor{ops: &fakeOps{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer destHandle.Release()
+		return srcHandle.Rename(ctx, destHandle, "moved.txt", time.Now())
+	}
+
+	// A stale move retries with fresh ops, which reach the unsupported
+	// cross-location move.
+	src := &staleMoveCursor{heal: 1}
+	if err := rename(src); !errors.Is(err, unixfs_errors.ErrCrossFsRename) {
+		t.Fatalf("rename after a stale move = %v; want ErrCrossFsRename", err)
+	}
+	if n := src.moves.Load(); n != 1 {
+		t.Fatalf("stale source moved %d times; want 1", n)
+	}
+
+	// A source that stays stale fails after the bound.
+	src = &staleMoveCursor{heal: 1 << 30}
+	if err := rename(src); !errors.Is(err, unixfs_errors.ErrReleased) {
+		t.Fatalf("rename with an always stale source = %v; want ErrReleased", err)
+	}
+	if n := src.moves.Load(); n != fsInodeTries+1 {
+		t.Fatalf("always stale source moved %d times; want %d", n, fsInodeTries+1)
+	}
+}
+
 // TestReleaseAfterChildRelease tests that released descendant inodes do not
 // keep their ancestors alive: releasing a deep child releases the
 // intermediate inodes, and releasing the root handle then releases the root
