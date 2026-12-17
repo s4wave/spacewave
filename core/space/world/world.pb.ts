@@ -235,6 +235,45 @@ export const SpaceSettings: MessageType<SpaceSettings> =
   )
 
 /**
+ * CatalogManifestRef references a plugin manifest hosted in another mounted
+ * Space approved in DevicePolicy.plugin_catalog_space.
+ *
+ * @generated from message space.world.CatalogManifestRef
+ */
+export interface CatalogManifestRef {
+  /**
+   * CatalogSpaceId is the shared object ID of the catalog Space.
+   */
+  catalogSpaceId?: string
+  /**
+   * FollowLatest follows the newest compatible manifest revision published for
+   * this plugin in the catalog Space, watching only bldr/manifest type quads.
+   */
+  followLatest?: boolean
+  /**
+   * ManifestKey pins a specific immutable manifest object key in the catalog
+   * Space when follow_latest is false.
+   */
+  manifestKey?: string
+  /**
+   * ManifestRef optionally pins the expected base58 content-addressed manifest
+   * root hash when follow_latest is false.
+   */
+  manifestRef?: string
+}
+
+export const CatalogManifestRef: MessageType<CatalogManifestRef> =
+  /* @__PURE__ */ createMessageType<CatalogManifestRef>(
+    'space.world.CatalogManifestRef',
+    () => [
+      [1, 'catalog_space_id', 9],
+      [2, 'follow_latest', 8],
+      [3, 'manifest_key', 9],
+      [4, 'manifest_ref', 9],
+    ],
+  )
+
+/**
  * SpacePluginInstallation retains explicit installation choices across reopen.
  *
  * @generated from message space.world.SpacePluginInstallation
@@ -245,12 +284,21 @@ export interface SpacePluginInstallation {
    * Earlier choices recover a working plugin when the requested version fails.
    */
   manifestKeys?: string[]
+  /**
+   * CatalogRefs references shared plugin manifests in Device-approved catalog
+   * Spaces, evaluated ahead of local manifest_keys (which act as ordered
+   * fallback when the catalog Space is absent or unapproved).
+   */
+  catalogRefs?: CatalogManifestRef[]
 }
 
 export const SpacePluginInstallation: MessageType<SpacePluginInstallation> =
   /* @__PURE__ */ createMessageType<SpacePluginInstallation>(
     'space.world.SpacePluginInstallation',
-    () => [[1, 'manifest_keys', 9, 1]],
+    () => [
+      [1, 'manifest_keys', 9, 1],
+      [2, 'catalog_refs', 11, 1, CatalogManifestRef.codec],
+    ],
   )
 
 /**

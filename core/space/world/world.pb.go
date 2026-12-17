@@ -277,12 +277,67 @@ func (x *SpaceSettings) GetChangelogEnabled() bool {
 	return false
 }
 
+// CatalogManifestRef references a plugin manifest hosted in another mounted
+// Space approved in DevicePolicy.plugin_catalog_space.
+type CatalogManifestRef struct {
+	unknownFields []byte
+	// CatalogSpaceId is the shared object ID of the catalog Space.
+	CatalogSpaceId string `protobuf:"bytes,1,opt,name=catalog_space_id,json=catalogSpaceId,proto3" json:"catalogSpaceId,omitempty"`
+	// FollowLatest follows the newest compatible manifest revision published for
+	// this plugin in the catalog Space, watching only bldr/manifest type quads.
+	FollowLatest bool `protobuf:"varint,2,opt,name=follow_latest,json=followLatest,proto3" json:"followLatest,omitempty"`
+	// ManifestKey pins a specific immutable manifest object key in the catalog
+	// Space when follow_latest is false.
+	ManifestKey string `protobuf:"bytes,3,opt,name=manifest_key,json=manifestKey,proto3" json:"manifestKey,omitempty"`
+	// ManifestRef optionally pins the expected base58 content-addressed manifest
+	// root hash when follow_latest is false.
+	ManifestRef string `protobuf:"bytes,4,opt,name=manifest_ref,json=manifestRef,proto3" json:"manifestRef,omitempty"`
+}
+
+func (x *CatalogManifestRef) Reset() {
+	*x = CatalogManifestRef{}
+}
+
+func (*CatalogManifestRef) ProtoMessage() {}
+
+func (x *CatalogManifestRef) GetCatalogSpaceId() string {
+	if x != nil {
+		return x.CatalogSpaceId
+	}
+	return ""
+}
+
+func (x *CatalogManifestRef) GetFollowLatest() bool {
+	if x != nil {
+		return x.FollowLatest
+	}
+	return false
+}
+
+func (x *CatalogManifestRef) GetManifestKey() string {
+	if x != nil {
+		return x.ManifestKey
+	}
+	return ""
+}
+
+func (x *CatalogManifestRef) GetManifestRef() string {
+	if x != nil {
+		return x.ManifestRef
+	}
+	return ""
+}
+
 // SpacePluginInstallation retains explicit installation choices across reopen.
 type SpacePluginInstallation struct {
 	unknownFields []byte
 	// ManifestKeys lists immutable artifacts, newest installation first.
 	// Earlier choices recover a working plugin when the requested version fails.
 	ManifestKeys []string `protobuf:"bytes,1,rep,name=manifest_keys,json=manifestKeys,proto3" json:"manifestKeys,omitempty"`
+	// CatalogRefs references shared plugin manifests in Device-approved catalog
+	// Spaces, evaluated ahead of local manifest_keys (which act as ordered
+	// fallback when the catalog Space is absent or unapproved).
+	CatalogRefs []*CatalogManifestRef `protobuf:"bytes,2,rep,name=catalog_refs,json=catalogRefs,proto3" json:"catalogRefs,omitempty"`
 }
 
 func (x *SpacePluginInstallation) Reset() {
@@ -294,6 +349,13 @@ func (*SpacePluginInstallation) ProtoMessage() {}
 func (x *SpacePluginInstallation) GetManifestKeys() []string {
 	if x != nil {
 		return x.ManifestKeys
+	}
+	return nil
+}
+
+func (x *SpacePluginInstallation) GetCatalogRefs() []*CatalogManifestRef {
+	if x != nil {
+		return x.CatalogRefs
 	}
 	return nil
 }
@@ -1806,12 +1868,32 @@ func (m *SpaceSettings) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *CatalogManifestRef) CloneVT() *CatalogManifestRef {
+	if m == nil {
+		return (*CatalogManifestRef)(nil)
+	}
+	r := new(CatalogManifestRef)
+	r.CatalogSpaceId = m.CatalogSpaceId
+	r.FollowLatest = m.FollowLatest
+	r.ManifestKey = m.ManifestKey
+	r.ManifestRef = m.ManifestRef
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CatalogManifestRef) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *SpacePluginInstallation) CloneVT() *SpacePluginInstallation {
 	if m == nil {
 		return (*SpacePluginInstallation)(nil)
 	}
 	r := new(SpacePluginInstallation)
 	r.ManifestKeys = protobuf_go_lite.CloneSlice(m.ManifestKeys)
+	r.CatalogRefs = protobuf_go_lite.CloneVTSlice(m.CatalogRefs)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2677,6 +2759,35 @@ func (this *SpaceSettings) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *CatalogManifestRef) EqualVT(that *CatalogManifestRef) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.CatalogSpaceId != that.CatalogSpaceId {
+		return false
+	}
+	if this.FollowLatest != that.FollowLatest {
+		return false
+	}
+	if this.ManifestKey != that.ManifestKey {
+		return false
+	}
+	if this.ManifestRef != that.ManifestRef {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CatalogManifestRef) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CatalogManifestRef)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *SpacePluginInstallation) EqualVT(that *SpacePluginInstallation) bool {
 	if this == that {
 		return true
@@ -2684,6 +2795,9 @@ func (this *SpacePluginInstallation) EqualVT(that *SpacePluginInstallation) bool
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.ManifestKeys, that.ManifestKeys) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.CatalogRefs, that.CatalogRefs, func() *CatalogManifestRef { return &CatalogManifestRef{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -4184,6 +4298,72 @@ func (x *SpaceSettings) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the CatalogManifestRef message to JSON.
+func (x *CatalogManifestRef) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.CatalogSpaceId != "" || s.HasField("catalogSpaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogSpaceId")
+		s.WriteString(x.CatalogSpaceId)
+	}
+	if x.FollowLatest || s.HasField("followLatest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("followLatest")
+		s.WriteBool(x.FollowLatest)
+	}
+	if x.ManifestKey != "" || s.HasField("manifestKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("manifestKey")
+		s.WriteString(x.ManifestKey)
+	}
+	if x.ManifestRef != "" || s.HasField("manifestRef") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("manifestRef")
+		s.WriteString(x.ManifestRef)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CatalogManifestRef to JSON.
+func (x *CatalogManifestRef) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CatalogManifestRef message from JSON.
+func (x *CatalogManifestRef) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "catalog_space_id", "catalogSpaceId":
+			s.AddField("catalog_space_id")
+			x.CatalogSpaceId = s.ReadString()
+		case "follow_latest", "followLatest":
+			s.AddField("follow_latest")
+			x.FollowLatest = s.ReadBool()
+		case "manifest_key", "manifestKey":
+			s.AddField("manifest_key")
+			x.ManifestKey = s.ReadString()
+		case "manifest_ref", "manifestRef":
+			s.AddField("manifest_ref")
+			x.ManifestRef = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CatalogManifestRef from JSON.
+func (x *CatalogManifestRef) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the SpacePluginInstallation message to JSON.
 func (x *SpacePluginInstallation) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -4196,6 +4376,17 @@ func (x *SpacePluginInstallation) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("manifestKeys")
 		s.WriteStringArray(x.ManifestKeys)
+	}
+	if len(x.CatalogRefs) > 0 || s.HasField("catalogRefs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("catalogRefs")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.CatalogRefs {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("catalogRefs"))
+		}
+		s.WriteArrayEnd()
 	}
 	s.WriteObjectEnd()
 }
@@ -4221,6 +4412,24 @@ func (x *SpacePluginInstallation) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.ManifestKeys = s.ReadStringArray()
+		case "catalog_refs", "catalogRefs":
+			s.AddField("catalog_refs")
+			if s.ReadNil() {
+				x.CatalogRefs = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.CatalogRefs = append(x.CatalogRefs, nil)
+					return
+				}
+				v := &CatalogManifestRef{}
+				v.UnmarshalProtoJSON(s.WithField("catalog_refs", false))
+				if s.Err() != nil {
+					return
+				}
+				x.CatalogRefs = append(x.CatalogRefs, v)
+			})
 		}
 	})
 }
@@ -6645,6 +6854,58 @@ func (m *SpaceSettings) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *CatalogManifestRef) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CatalogManifestRef) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CatalogManifestRef) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ManifestRef) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ManifestRef)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.ManifestKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ManifestKey)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.FollowLatest {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.FollowLatest)
+		i--
+		dAtA[i] = 0x10
+	}
+	if len(m.CatalogSpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CatalogSpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SpacePluginInstallation) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -6673,6 +6934,18 @@ func (m *SpacePluginInstallation) MarshalToSizedBufferVT(dAtA []byte) (int, erro
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.CatalogRefs) > 0 {
+		for iNdEx := len(m.CatalogRefs) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.CatalogRefs[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x12
+		}
 	}
 	if len(m.ManifestKeys) > 0 {
 		for iNdEx := len(m.ManifestKeys) - 1; iNdEx >= 0; iNdEx-- {
@@ -8705,6 +8978,20 @@ func (m *SpaceSettings) SizeVT() (n int) {
 	return n
 }
 
+func (m *CatalogManifestRef) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CatalogSpaceId)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.FollowLatest)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ManifestKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ManifestRef)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *SpacePluginInstallation) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -8712,6 +8999,10 @@ func (m *SpacePluginInstallation) SizeVT() (n int) {
 	var l int
 	_ = l
 	n += protobuf_go_lite.SizeStringSlice(1, m.ManifestKeys)
+	for _, e := range m.CatalogRefs {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -9587,6 +9878,35 @@ func (x *SpaceSettings) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *CatalogManifestRef) MarshalProtoText() string {
+	if x == nil {
+		return "CatalogManifestRef {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CatalogManifestRef")
+	if x.CatalogSpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "catalog_space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CatalogSpaceId)
+	}
+	if x.FollowLatest != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "follow_latest")
+		protobuf_go_lite.TextWriteBool(&sb, x.FollowLatest)
+	}
+	if x.ManifestKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "manifest_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ManifestKey)
+	}
+	if x.ManifestRef != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "manifest_ref")
+		protobuf_go_lite.TextWriteString(&sb, x.ManifestRef)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CatalogManifestRef) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *SpacePluginInstallation) MarshalProtoText() string {
 	if x == nil {
 		return "SpacePluginInstallation {}"
@@ -9598,6 +9918,18 @@ func (x *SpacePluginInstallation) MarshalProtoText() string {
 		for i, v := range x.ManifestKeys {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.CatalogRefs) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "catalog_refs")
+		for i, v := range x.CatalogRefs {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &CatalogManifestRef{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
@@ -10862,6 +11194,89 @@ func (m *SpaceSettings) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *CatalogManifestRef) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CatalogManifestRef: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CatalogManifestRef: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogSpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CatalogSpaceId = v
+		case 2:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field FollowLatest", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.FollowLatest = bool(v)
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ManifestKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ManifestKey = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ManifestRef", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ManifestRef = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *SpacePluginInstallation) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -10892,6 +11307,19 @@ func (m *SpacePluginInstallation) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ManifestKeys = append(m.ManifestKeys, v)
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CatalogRefs", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CatalogRefs = append(m.CatalogRefs, &CatalogManifestRef{})
+			if err := m.CatalogRefs[len(m.CatalogRefs)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

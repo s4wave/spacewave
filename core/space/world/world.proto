@@ -57,11 +57,31 @@ message SpaceSettings {
   bool changelog_enabled = 5;
 }
 
+// CatalogManifestRef references a plugin manifest hosted in another mounted
+// Space approved in DevicePolicy.plugin_catalog_space.
+message CatalogManifestRef {
+  // CatalogSpaceId is the shared object ID of the catalog Space.
+  string catalog_space_id = 1;
+  // FollowLatest follows the newest compatible manifest revision published for
+  // this plugin in the catalog Space, watching only bldr/manifest type quads.
+  bool follow_latest = 2;
+  // ManifestKey pins a specific immutable manifest object key in the catalog
+  // Space when follow_latest is false.
+  string manifest_key = 3;
+  // ManifestRef optionally pins the expected base58 content-addressed manifest
+  // root hash when follow_latest is false.
+  string manifest_ref = 4;
+}
+
 // SpacePluginInstallation retains explicit installation choices across reopen.
 message SpacePluginInstallation {
   // ManifestKeys lists immutable artifacts, newest installation first.
   // Earlier choices recover a working plugin when the requested version fails.
   repeated string manifest_keys = 1;
+  // CatalogRefs references shared plugin manifests in Device-approved catalog
+  // Spaces, evaluated ahead of local manifest_keys (which act as ordered
+  // fallback when the catalog Space is absent or unapproved).
+  repeated CatalogManifestRef catalog_refs = 2;
 }
 
 // Config configures the World engine of a Space: a SharedObject whose body is

@@ -29,6 +29,10 @@ message DevicePolicy {
   // to reach one target Space on this Device under typed read and service
   // scopes, bounded by this Device's SharedObject role in the target Space.
   repeated CrossSpaceGrant cross_space_grant = 6;
+  // PluginCatalogSpace lists the Device-approved catalog Spaces from which
+  // other Spaces on this Device may load plugins via
+  // SpacePluginInstallation.catalog_refs without copying manifest binaries.
+  repeated SpaceAddress plugin_catalog_space = 7;
 }
 
 // DeviceFillPolicy is the daemon-local policy controlling whether this Device

@@ -1676,7 +1676,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/device/policy": {
-          "hash": "0369b831afdc575259b675be15910a85f95f4be4a83ca19eb308bdb6e780d2f2",
+          "hash": "4624bb7e79575dbb399763618e75a65292c932f4a11ceff979a1d5a8b7f605c1",
           "generatedFiles": [
             "core/device/policy/policy.pb.go",
             "core/device/policy/policy.pb.ts",
@@ -2188,7 +2188,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/space/world": {
-          "hash": "1b4426506127b147231caa890ad89dcd198b41b01981d66ba3b7609cabbf892f",
+          "hash": "65d74b65bb00a36f3b6d53f9c4e2faecac277ea6dc2fee8e019dbd7e45655a37",
           "generatedFiles": [
             "core/space/world/world.pb.go",
             "core/space/world/world.pb.ts",

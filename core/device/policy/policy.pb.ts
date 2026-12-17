@@ -47,6 +47,12 @@ export interface DevicePolicy {
    * scopes, bounded by this Device's SharedObject role in the target Space.
    */
   crossSpaceGrant?: CrossSpaceGrant[]
+  /**
+   * PluginCatalogSpace lists the Device-approved catalog Spaces from which
+   * other Spaces on this Device may load plugins via
+   * SpacePluginInstallation.catalog_refs without copying manifest binaries.
+   */
+  pluginCatalogSpace?: SpaceAddress[]
 }
 
 export const DevicePolicy: MessageType<DevicePolicy> =
@@ -59,6 +65,7 @@ export const DevicePolicy: MessageType<DevicePolicy> =
       [4, 'served_space', 11, 1, ServedSpace.codec],
       [5, 'fill_policy', 11, 0, DeviceFillPolicy.codec],
       [6, 'cross_space_grant', 11, 1, CrossSpaceGrant.codec],
+      [7, 'plugin_catalog_space', 11, 1, SpaceAddress.codec],
     ],
   )
 

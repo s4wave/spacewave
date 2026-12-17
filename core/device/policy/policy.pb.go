@@ -40,6 +40,10 @@ type DevicePolicy struct {
 	// to reach one target Space on this Device under typed read and service
 	// scopes, bounded by this Device's SharedObject role in the target Space.
 	CrossSpaceGrant []*CrossSpaceGrant `protobuf:"bytes,6,rep,name=cross_space_grant,json=crossSpaceGrant,proto3" json:"crossSpaceGrant,omitempty"`
+	// PluginCatalogSpace lists the Device-approved catalog Spaces from which
+	// other Spaces on this Device may load plugins via
+	// SpacePluginInstallation.catalog_refs without copying manifest binaries.
+	PluginCatalogSpace []*SpaceAddress `protobuf:"bytes,7,rep,name=plugin_catalog_space,json=pluginCatalogSpace,proto3" json:"pluginCatalogSpace,omitempty"`
 }
 
 func (x *DevicePolicy) Reset() {
@@ -86,6 +90,13 @@ func (x *DevicePolicy) GetFillPolicy() *DeviceFillPolicy {
 func (x *DevicePolicy) GetCrossSpaceGrant() []*CrossSpaceGrant {
 	if x != nil {
 		return x.CrossSpaceGrant
+	}
+	return nil
+}
+
+func (x *DevicePolicy) GetPluginCatalogSpace() []*SpaceAddress {
+	if x != nil {
+		return x.PluginCatalogSpace
 	}
 	return nil
 }
@@ -495,6 +506,7 @@ func (m *DevicePolicy) CloneVT() *DevicePolicy {
 	r.ServedSpace = protobuf_go_lite.CloneVTSlice(m.ServedSpace)
 	r.FillPolicy = protobuf_go_lite.CloneVTValue(m.FillPolicy)
 	r.CrossSpaceGrant = protobuf_go_lite.CloneVTSlice(m.CrossSpaceGrant)
+	r.PluginCatalogSpace = protobuf_go_lite.CloneVTSlice(m.PluginCatalogSpace)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -719,6 +731,9 @@ func (this *DevicePolicy) EqualVT(that *DevicePolicy) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualVTSliceImplicit(this.CrossSpaceGrant, that.CrossSpaceGrant, func() *CrossSpaceGrant { return &CrossSpaceGrant{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.PluginCatalogSpace, that.PluginCatalogSpace, func() *SpaceAddress { return &SpaceAddress{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1056,6 +1071,17 @@ func (x *DevicePolicy) MarshalProtoJSON(s *json.MarshalState) {
 		}
 		s.WriteArrayEnd()
 	}
+	if len(x.PluginCatalogSpace) > 0 || s.HasField("pluginCatalogSpace") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pluginCatalogSpace")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.PluginCatalogSpace {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("pluginCatalogSpace"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1143,6 +1169,24 @@ func (x *DevicePolicy) UnmarshalProtoJSON(s *json.UnmarshalState) {
 					return
 				}
 				x.CrossSpaceGrant = append(x.CrossSpaceGrant, v)
+			})
+		case "plugin_catalog_space", "pluginCatalogSpace":
+			s.AddField("plugin_catalog_space")
+			if s.ReadNil() {
+				x.PluginCatalogSpace = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.PluginCatalogSpace = append(x.PluginCatalogSpace, nil)
+					return
+				}
+				v := &SpaceAddress{}
+				v.UnmarshalProtoJSON(s.WithField("plugin_catalog_space", false))
+				if s.Err() != nil {
+					return
+				}
+				x.PluginCatalogSpace = append(x.PluginCatalogSpace, v)
 			})
 		}
 	})
@@ -1843,6 +1887,18 @@ func (m *DevicePolicy) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.PluginCatalogSpace) > 0 {
+		for iNdEx := len(m.PluginCatalogSpace) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.PluginCatalogSpace[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
 	if len(m.CrossSpaceGrant) > 0 {
 		for iNdEx := len(m.CrossSpaceGrant) - 1; iNdEx >= 0; iNdEx-- {
 			size, err := m.CrossSpaceGrant[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
@@ -2452,6 +2508,10 @@ func (m *DevicePolicy) SizeVT() (n int) {
 		l = e.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	for _, e := range m.PluginCatalogSpace {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -2660,6 +2720,18 @@ func (x *DevicePolicy) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			if v == nil {
 				protobuf_go_lite.TextWriteTextMarshaler(&sb, &CrossSpaceGrant{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.PluginCatalogSpace) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "plugin_catalog_space")
+		for i, v := range x.PluginCatalogSpace {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &SpaceAddress{})
 			} else {
 				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
 			}
@@ -3050,6 +3122,19 @@ func (m *DevicePolicy) UnmarshalVT(dAtA []byte) error {
 			}
 			m.CrossSpaceGrant = append(m.CrossSpaceGrant, &CrossSpaceGrant{})
 			if err := m.CrossSpaceGrant[len(m.CrossSpaceGrant)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PluginCatalogSpace", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PluginCatalogSpace = append(m.PluginCatalogSpace, &SpaceAddress{})
+			if err := m.PluginCatalogSpace[len(m.PluginCatalogSpace)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex
