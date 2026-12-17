@@ -1,0 +1,109 @@
+syntax = "proto3";
+package s4wave.space.bridge;
+
+import "github.com/aperturerobotics/starpc/rpcstream/rpcstream.proto";
+import "github.com/s4wave/spacewave/core/device/policy/policy.proto";
+
+option go_package = "github.com/s4wave/spacewave/sdk/space/bridge;s4wave_space_bridge";
+
+// CrossSpaceReach describes whether a source Space plugin can currently reach
+// a target Space through CrossSpaceBridge on this Device.
+enum CrossSpaceReach {
+  // CROSS_SPACE_REACH_UNKNOWN is the unset default value.
+  CROSS_SPACE_REACH_UNKNOWN = 0;
+  // CROSS_SPACE_REACH_UNBRIDGED reports that no Device-local grant covers this
+  // source, plugin, and target.
+  CROSS_SPACE_REACH_UNBRIDGED = 1;
+  // CROSS_SPACE_REACH_TARGET_UNMOUNTED reports that a grant exists, but the
+  // target Space is not currently mounted or unlocked on this Device.
+  CROSS_SPACE_REACH_TARGET_UNMOUNTED = 2;
+  // CROSS_SPACE_REACH_TARGET_DENIED reports that a grant exists and the target
+  // is mounted, but this Device's SharedObject role in the target lacks read
+  // permission or was authoritatively denied.
+  CROSS_SPACE_REACH_TARGET_DENIED = 3;
+  // CROSS_SPACE_REACH_READY reports that a grant exists, the target is mounted,
+  // and this Device's SharedObject role permits bridge access.
+  CROSS_SPACE_REACH_READY = 4;
+}
+
+// CrossSpaceBridgeService is served per Space generation as an allowed host
+// service. The host derives source Space and calling plugin identity from the
+// generation and lookup server ID so a plugin never names its own identity.
+service CrossSpaceBridgeService {
+  // WatchReach streams reachability snapshots for requested target Spaces (or
+  // all granted targets when targets is empty) whenever DevicePolicy, target
+  // mount state, or target SharedObject role changes.
+  rpc WatchReach(WatchReachRequest) returns (stream WatchReachResponse);
+
+  // OpenWorldView opens a read-only World Engine resource scoped to the
+  // caller's WorldReadScope entries for the target Space, bound to the
+  // generation lease table.
+  rpc OpenWorldView(OpenWorldViewRequest) returns (OpenWorldViewResponse);
+
+  // OpenService opens a lease-bound rpcstream channel to one granted service
+  // served by one granted plugin in the target Space. The stream init
+  // component_id encodes OpenServiceTarget.
+  rpc OpenService(stream rpcstream.RpcStreamPacket) returns (stream rpcstream.RpcStreamPacket);
+}
+
+// WatchReachRequest selects the target Spaces whose reachability should be
+// streamed. An empty targets list streams every target granted to this plugin.
+message WatchReachRequest {
+  // Targets lists specific target Space addresses to observe, including
+  // unbridged targets for which the bridge emits UNBRIDGED and a CLI hint.
+  repeated s4wave.device.policy.SpaceAddress targets = 1;
+}
+
+// WatchReachResponse delivers one complete reachability snapshot.
+message WatchReachResponse {
+  // PolicyRevision is the DevicePolicy revision reflected in this snapshot.
+  uint64 policy_revision = 1;
+  // Reaches reports the reach state of each observed target Space.
+  repeated GrantReach reaches = 2;
+}
+
+// GrantReach reports the current reachability and effective scope for one
+// target Space on this Device.
+message GrantReach {
+  // GrantId is the matched DevicePolicy grant ID, empty when UNBRIDGED.
+  string grant_id = 1;
+  // Target is the target Space address on this Device.
+  s4wave.device.policy.SpaceAddress target = 2;
+  // Reach is the current reach state of Target for the calling plugin.
+  CrossSpaceReach reach = 3;
+  // Reason provides a human-readable explanation when Reach is not READY.
+  string reason = 4;
+  // CliHint provides a copy-paste spacewave device bridge grant command when
+  // Reach is UNBRIDGED.
+  string cli_hint = 5;
+  // WorldRead carries the effective read-only ObjectType scopes of the grant.
+  repeated s4wave.device.policy.WorldReadScope world_read = 6;
+  // ServiceCall carries the effective target service scopes of the grant.
+  repeated s4wave.device.policy.ServiceCallScope service_call = 7;
+}
+
+// OpenWorldViewRequest opens a type-scoped read-only World handle on target.
+message OpenWorldViewRequest {
+  // Target is the target Space address to open.
+  s4wave.device.policy.SpaceAddress target = 1;
+}
+
+// OpenWorldViewResponse returns the Resource ID of the read-only World Engine
+// resource added to the caller's Resource connection.
+message OpenWorldViewResponse {
+  // ResourceId is the child Resource ID serving EngineResourceService.
+  uint32 resource_id = 1;
+  // GrantId is the matched DevicePolicy grant ID governing this lease.
+  string grant_id = 2;
+}
+
+// OpenServiceTarget identifies the target Space, plugin, and service addressed
+// by an OpenService rpcstream init packet.
+message OpenServiceTarget {
+  // Target is the target Space address on this Device.
+  s4wave.device.policy.SpaceAddress target = 1;
+  // PluginId is the target plugin ID in Target.
+  string plugin_id = 2;
+  // ServiceId is the exact SRPC service ID served by PluginId.
+  string service_id = 3;
+}

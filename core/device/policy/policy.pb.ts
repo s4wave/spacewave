@@ -40,6 +40,13 @@ export interface DevicePolicy {
    * fill work and caps its Forge Worker queue depth before fill pauses.
    */
   fillPolicy?: DeviceFillPolicy
+  /**
+   * CrossSpaceGrant lists the Device-local directional cross-Space bridges
+   * this Device allows. Each grant authorizes one plugin in one source Space
+   * to reach one target Space on this Device under typed read and service
+   * scopes, bounded by this Device's SharedObject role in the target Space.
+   */
+  crossSpaceGrant?: CrossSpaceGrant[]
 }
 
 export const DevicePolicy: MessageType<DevicePolicy> =
@@ -51,6 +58,7 @@ export const DevicePolicy: MessageType<DevicePolicy> =
       [3, 'launch_approval', 11, 1, LaunchApproval.codec],
       [4, 'served_space', 11, 1, ServedSpace.codec],
       [5, 'fill_policy', 11, 0, DeviceFillPolicy.codec],
+      [6, 'cross_space_grant', 11, 1, CrossSpaceGrant.codec],
     ],
   )
 
@@ -171,6 +179,171 @@ export const LaunchApproval: MessageType<LaunchApproval> =
       [3, 'allowed_child_models', 9, 1],
       [4, 'secret_plugin_ids', 9, 1],
       [5, 'session_gateway_plugin_ids', 9, 1],
+    ],
+  )
+
+/**
+ * SpaceAddress names a mounted Space on this Device by provider, account, and
+ * Space shared object ID. Naming both provider and account prevents ambiguity
+ * when one Device holds multiple accounts.
+ *
+ * @generated from message s4wave.device.policy.SpaceAddress
+ */
+export interface SpaceAddress {
+  /**
+   * ProviderId is the Spacewave provider ID (for example, "spacewave" or "local").
+   */
+  providerId?: string
+  /**
+   * AccountId is the provider account ID holding the Space on this Device.
+   */
+  accountId?: string
+  /**
+   * SpaceId is the Space shared object ID.
+   */
+  spaceId?: string
+}
+
+export const SpaceAddress: MessageType<SpaceAddress> =
+  /* @__PURE__ */ createMessageType<SpaceAddress>(
+    's4wave.device.policy.SpaceAddress',
+    () => [
+      [1, 'provider_id', 9],
+      [2, 'account_id', 9],
+      [3, 'space_id', 9],
+    ],
+  )
+
+/**
+ * CrossSpaceGrant is one Device-local directional bridge authorization from a
+ * plugin running in a source Space to a target Space on the same Device.
+ *
+ * @generated from message s4wave.device.policy.CrossSpaceGrant
+ */
+export interface CrossSpaceGrant {
+  /**
+   * GrantId uniquely identifies this grant within the Device policy.
+   */
+  grantId?: string
+  /**
+   * Source names the Space where the calling plugin runs.
+   */
+  source?: SpaceAddress
+  /**
+   * PluginId is the plugin ID in Source authorized to use this grant.
+   */
+  pluginId?: string
+  /**
+   * Target names the target Space on this Device that the bridge may access.
+   */
+  target?: SpaceAddress
+  /**
+   * WorldRead lists the read-only World ObjectType scopes admitted through
+   * OpenWorldView. An empty list grants no direct World reads.
+   */
+  worldRead?: WorldReadScope[]
+  /**
+   * ServiceCall lists the target plugin services admitted through OpenService.
+   * An empty list grants no cross-Space plugin RPCs.
+   */
+  serviceCall?: ServiceCallScope[]
+}
+
+export const CrossSpaceGrant: MessageType<CrossSpaceGrant> =
+  /* @__PURE__ */ createMessageType<CrossSpaceGrant>(
+    's4wave.device.policy.CrossSpaceGrant',
+    () => [
+      [1, 'grant_id', 9],
+      [2, 'source', 11, 0, SpaceAddress.codec],
+      [3, 'plugin_id', 9],
+      [4, 'target', 11, 0, SpaceAddress.codec],
+      [5, 'world_read', 11, 1, WorldReadScope.codec],
+      [6, 'service_call', 11, 1, ServiceCallScope.codec],
+    ],
+  )
+
+/**
+ * WorldReadScope admits read-only access to one World ObjectType in the target
+ * Space, optionally narrowed by an object key prefix.
+ *
+ * @generated from message s4wave.device.policy.WorldReadScope
+ */
+export interface WorldReadScope {
+  /**
+   * TypeId is the required World ObjectType ID (for example, "glados/goal").
+   */
+  typeId?: string
+  /**
+   * KeyPrefix optionally restricts access to object keys with this prefix
+   * within TypeId. Empty admits every object typed as TypeId.
+   */
+  keyPrefix?: string
+}
+
+export const WorldReadScope: MessageType<WorldReadScope> =
+  /* @__PURE__ */ createMessageType<WorldReadScope>(
+    's4wave.device.policy.WorldReadScope',
+    () => [
+      [1, 'type_id', 9],
+      [2, 'key_prefix', 9],
+    ],
+  )
+
+/**
+ * ServiceCallScope admits OpenService RPCs to one exact service served by one
+ * exact plugin in the target Space, with typed scope parameters.
+ *
+ * @generated from message s4wave.device.policy.ServiceCallScope
+ */
+export interface ServiceCallScope {
+  /**
+   * PluginId is the target plugin ID in the target Space (for example, "glados-core").
+   */
+  pluginId?: string
+  /**
+   * ServiceId is the exact SRPC service ID served by PluginId.
+   */
+  serviceId?: string
+  /**
+   * Params carries typed key/value scope rules enforced by the target service
+   * or source outbound filter (for example, provider=claude-code/default or
+   * mail_class=FOCUS_FLOW).
+   */
+  params?: ScopeParam[]
+}
+
+export const ServiceCallScope: MessageType<ServiceCallScope> =
+  /* @__PURE__ */ createMessageType<ServiceCallScope>(
+    's4wave.device.policy.ServiceCallScope',
+    () => [
+      [1, 'plugin_id', 9],
+      [2, 'service_id', 9],
+      [3, 'params', 11, 1, ScopeParam.codec],
+    ],
+  )
+
+/**
+ * ScopeParam is one typed key/value scope parameter on a ServiceCallScope.
+ *
+ * @generated from message s4wave.device.policy.ScopeParam
+ */
+export interface ScopeParam {
+  /**
+   * Key names the parameter (for example, "provider" or "mail_class").
+   */
+  key?: string
+  /**
+   * Value is the admitted parameter value.
+   */
+  value?: string
+}
+
+export const ScopeParam: MessageType<ScopeParam> =
+  /* @__PURE__ */ createMessageType<ScopeParam>(
+    's4wave.device.policy.ScopeParam',
+    () => [
+      [1, 'key', 9],
+      [2, 'value', 9],
     ],
   )
 

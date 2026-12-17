@@ -1676,7 +1676,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/device/policy": {
-          "hash": "f403318fef29e22eb65c5f80e356e793990c22f47f00e6b705ca65a92a52baa3",
+          "hash": "0369b831afdc575259b675be15910a85f95f4be4a83ca19eb308bdb6e780d2f2",
           "generatedFiles": [
             "core/device/policy/policy.pb.go",
             "core/device/policy/policy.pb.ts",
@@ -5197,6 +5197,18 @@
           ],
           "protoFiles": [
             "sdk/space/space.proto"
+          ]
+        },
+        "github.com/s4wave/spacewave/sdk/space/bridge": {
+          "hash": "523d97d27406261c0f60e013166ad7126bdcafe2d99b784cfa0dcf4c360b91b9",
+          "generatedFiles": [
+            "sdk/space/bridge/bridge.pb.go",
+            "sdk/space/bridge/bridge.pb.ts",
+            "sdk/space/bridge/bridge_srpc.pb.go",
+            "sdk/space/bridge/bridge_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "sdk/space/bridge/bridge.proto"
           ]
         },
         "github.com/s4wave/spacewave/sdk/sql/query": {

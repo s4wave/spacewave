@@ -24,6 +24,11 @@ message DevicePolicy {
   // FillPolicy controls whether this Device accepts low-priority background
   // fill work and caps its Forge Worker queue depth before fill pauses.
   DeviceFillPolicy fill_policy = 5;
+  // CrossSpaceGrant lists the Device-local directional cross-Space bridges
+  // this Device allows. Each grant authorizes one plugin in one source Space
+  // to reach one target Space on this Device under typed read and service
+  // scopes, bounded by this Device's SharedObject role in the target Space.
+  repeated CrossSpaceGrant cross_space_grant = 6;
 }
 
 // DeviceFillPolicy is the daemon-local policy controlling whether this Device
@@ -78,6 +83,68 @@ message LaunchApproval {
   // Matrix gateway (glados-matrix). Every other plugin outside the host set is
   // pinned to its own Space and account.
   repeated string session_gateway_plugin_ids = 5;
+}
+
+// SpaceAddress names a mounted Space on this Device by provider, account, and
+// Space shared object ID. Naming both provider and account prevents ambiguity
+// when one Device holds multiple accounts.
+message SpaceAddress {
+  // ProviderId is the Spacewave provider ID (for example, "spacewave" or "local").
+  string provider_id = 1;
+  // AccountId is the provider account ID holding the Space on this Device.
+  string account_id = 2;
+  // SpaceId is the Space shared object ID.
+  string space_id = 3;
+}
+
+// CrossSpaceGrant is one Device-local directional bridge authorization from a
+// plugin running in a source Space to a target Space on the same Device.
+message CrossSpaceGrant {
+  // GrantId uniquely identifies this grant within the Device policy.
+  string grant_id = 1;
+  // Source names the Space where the calling plugin runs.
+  SpaceAddress source = 2;
+  // PluginId is the plugin ID in Source authorized to use this grant.
+  string plugin_id = 3;
+  // Target names the target Space on this Device that the bridge may access.
+  SpaceAddress target = 4;
+  // WorldRead lists the read-only World ObjectType scopes admitted through
+  // OpenWorldView. An empty list grants no direct World reads.
+  repeated WorldReadScope world_read = 5;
+  // ServiceCall lists the target plugin services admitted through OpenService.
+  // An empty list grants no cross-Space plugin RPCs.
+  repeated ServiceCallScope service_call = 6;
+}
+
+// WorldReadScope admits read-only access to one World ObjectType in the target
+// Space, optionally narrowed by an object key prefix.
+message WorldReadScope {
+  // TypeId is the required World ObjectType ID (for example, "glados/goal").
+  string type_id = 1;
+  // KeyPrefix optionally restricts access to object keys with this prefix
+  // within TypeId. Empty admits every object typed as TypeId.
+  string key_prefix = 2;
+}
+
+// ServiceCallScope admits OpenService RPCs to one exact service served by one
+// exact plugin in the target Space, with typed scope parameters.
+message ServiceCallScope {
+  // PluginId is the target plugin ID in the target Space (for example, "glados-core").
+  string plugin_id = 1;
+  // ServiceId is the exact SRPC service ID served by PluginId.
+  string service_id = 2;
+  // Params carries typed key/value scope rules enforced by the target service
+  // or source outbound filter (for example, provider=claude-code/default or
+  // mail_class=FOCUS_FLOW).
+  repeated ScopeParam params = 3;
+}
+
+// ScopeParam is one typed key/value scope parameter on a ServiceCallScope.
+message ScopeParam {
+  // Key names the parameter (for example, "provider" or "mail_class").
+  string key = 1;
+  // Value is the admitted parameter value.
+  string value = 2;
 }
 
 // DevicePolicyService serves the Device policy to local clients of the daemon

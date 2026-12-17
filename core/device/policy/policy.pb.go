@@ -35,6 +35,11 @@ type DevicePolicy struct {
 	// FillPolicy controls whether this Device accepts low-priority background
 	// fill work and caps its Forge Worker queue depth before fill pauses.
 	FillPolicy *DeviceFillPolicy `protobuf:"bytes,5,opt,name=fill_policy,json=fillPolicy,proto3" json:"fillPolicy,omitempty"`
+	// CrossSpaceGrant lists the Device-local directional cross-Space bridges
+	// this Device allows. Each grant authorizes one plugin in one source Space
+	// to reach one target Space on this Device under typed read and service
+	// scopes, bounded by this Device's SharedObject role in the target Space.
+	CrossSpaceGrant []*CrossSpaceGrant `protobuf:"bytes,6,rep,name=cross_space_grant,json=crossSpaceGrant,proto3" json:"crossSpaceGrant,omitempty"`
 }
 
 func (x *DevicePolicy) Reset() {
@@ -74,6 +79,13 @@ func (x *DevicePolicy) GetServedSpace() []*ServedSpace {
 func (x *DevicePolicy) GetFillPolicy() *DeviceFillPolicy {
 	if x != nil {
 		return x.FillPolicy
+	}
+	return nil
+}
+
+func (x *DevicePolicy) GetCrossSpaceGrant() []*CrossSpaceGrant {
+	if x != nil {
+		return x.CrossSpaceGrant
 	}
 	return nil
 }
@@ -230,6 +242,215 @@ func (x *LaunchApproval) GetSessionGatewayPluginIds() []string {
 	return nil
 }
 
+// SpaceAddress names a mounted Space on this Device by provider, account, and
+// Space shared object ID. Naming both provider and account prevents ambiguity
+// when one Device holds multiple accounts.
+type SpaceAddress struct {
+	unknownFields []byte
+	// ProviderId is the Spacewave provider ID (for example, "spacewave" or "local").
+	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"providerId,omitempty"`
+	// AccountId is the provider account ID holding the Space on this Device.
+	AccountId string `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"accountId,omitempty"`
+	// SpaceId is the Space shared object ID.
+	SpaceId string `protobuf:"bytes,3,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+}
+
+func (x *SpaceAddress) Reset() {
+	*x = SpaceAddress{}
+}
+
+func (*SpaceAddress) ProtoMessage() {}
+
+func (x *SpaceAddress) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *SpaceAddress) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SpaceAddress) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+// CrossSpaceGrant is one Device-local directional bridge authorization from a
+// plugin running in a source Space to a target Space on the same Device.
+type CrossSpaceGrant struct {
+	unknownFields []byte
+	// GrantId uniquely identifies this grant within the Device policy.
+	GrantId string `protobuf:"bytes,1,opt,name=grant_id,json=grantId,proto3" json:"grantId,omitempty"`
+	// Source names the Space where the calling plugin runs.
+	Source *SpaceAddress `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	// PluginId is the plugin ID in Source authorized to use this grant.
+	PluginId string `protobuf:"bytes,3,opt,name=plugin_id,json=pluginId,proto3" json:"pluginId,omitempty"`
+	// Target names the target Space on this Device that the bridge may access.
+	Target *SpaceAddress `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`
+	// WorldRead lists the read-only World ObjectType scopes admitted through
+	// OpenWorldView. An empty list grants no direct World reads.
+	WorldRead []*WorldReadScope `protobuf:"bytes,5,rep,name=world_read,json=worldRead,proto3" json:"worldRead,omitempty"`
+	// ServiceCall lists the target plugin services admitted through OpenService.
+	// An empty list grants no cross-Space plugin RPCs.
+	ServiceCall []*ServiceCallScope `protobuf:"bytes,6,rep,name=service_call,json=serviceCall,proto3" json:"serviceCall,omitempty"`
+}
+
+func (x *CrossSpaceGrant) Reset() {
+	*x = CrossSpaceGrant{}
+}
+
+func (*CrossSpaceGrant) ProtoMessage() {}
+
+func (x *CrossSpaceGrant) GetGrantId() string {
+	if x != nil {
+		return x.GrantId
+	}
+	return ""
+}
+
+func (x *CrossSpaceGrant) GetSource() *SpaceAddress {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *CrossSpaceGrant) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *CrossSpaceGrant) GetTarget() *SpaceAddress {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *CrossSpaceGrant) GetWorldRead() []*WorldReadScope {
+	if x != nil {
+		return x.WorldRead
+	}
+	return nil
+}
+
+func (x *CrossSpaceGrant) GetServiceCall() []*ServiceCallScope {
+	if x != nil {
+		return x.ServiceCall
+	}
+	return nil
+}
+
+// WorldReadScope admits read-only access to one World ObjectType in the target
+// Space, optionally narrowed by an object key prefix.
+type WorldReadScope struct {
+	unknownFields []byte
+	// TypeId is the required World ObjectType ID (for example, "glados/goal").
+	TypeId string `protobuf:"bytes,1,opt,name=type_id,json=typeId,proto3" json:"typeId,omitempty"`
+	// KeyPrefix optionally restricts access to object keys with this prefix
+	// within TypeId. Empty admits every object typed as TypeId.
+	KeyPrefix string `protobuf:"bytes,2,opt,name=key_prefix,json=keyPrefix,proto3" json:"keyPrefix,omitempty"`
+}
+
+func (x *WorldReadScope) Reset() {
+	*x = WorldReadScope{}
+}
+
+func (*WorldReadScope) ProtoMessage() {}
+
+func (x *WorldReadScope) GetTypeId() string {
+	if x != nil {
+		return x.TypeId
+	}
+	return ""
+}
+
+func (x *WorldReadScope) GetKeyPrefix() string {
+	if x != nil {
+		return x.KeyPrefix
+	}
+	return ""
+}
+
+// ServiceCallScope admits OpenService RPCs to one exact service served by one
+// exact plugin in the target Space, with typed scope parameters.
+type ServiceCallScope struct {
+	unknownFields []byte
+	// PluginId is the target plugin ID in the target Space (for example, "glados-core").
+	PluginId string `protobuf:"bytes,1,opt,name=plugin_id,json=pluginId,proto3" json:"pluginId,omitempty"`
+	// ServiceId is the exact SRPC service ID served by PluginId.
+	ServiceId string `protobuf:"bytes,2,opt,name=service_id,json=serviceId,proto3" json:"serviceId,omitempty"`
+	// Params carries typed key/value scope rules enforced by the target service
+	// or source outbound filter (for example, provider=claude-code/default or
+	// mail_class=FOCUS_FLOW).
+	Params []*ScopeParam `protobuf:"bytes,3,rep,name=params,proto3" json:"params,omitempty"`
+}
+
+func (x *ServiceCallScope) Reset() {
+	*x = ServiceCallScope{}
+}
+
+func (*ServiceCallScope) ProtoMessage() {}
+
+func (x *ServiceCallScope) GetPluginId() string {
+	if x != nil {
+		return x.PluginId
+	}
+	return ""
+}
+
+func (x *ServiceCallScope) GetServiceId() string {
+	if x != nil {
+		return x.ServiceId
+	}
+	return ""
+}
+
+func (x *ServiceCallScope) GetParams() []*ScopeParam {
+	if x != nil {
+		return x.Params
+	}
+	return nil
+}
+
+// ScopeParam is one typed key/value scope parameter on a ServiceCallScope.
+type ScopeParam struct {
+	unknownFields []byte
+	// Key names the parameter (for example, "provider" or "mail_class").
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// Value is the admitted parameter value.
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *ScopeParam) Reset() {
+	*x = ScopeParam{}
+}
+
+func (*ScopeParam) ProtoMessage() {}
+
+func (x *ScopeParam) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ScopeParam) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 // ReloadDevicePolicyRequest requests a reload of the policy file.
 type ReloadDevicePolicyRequest struct {
 	unknownFields []byte
@@ -273,6 +494,7 @@ func (m *DevicePolicy) CloneVT() *DevicePolicy {
 	r.LaunchApproval = protobuf_go_lite.CloneVTSlice(m.LaunchApproval)
 	r.ServedSpace = protobuf_go_lite.CloneVTSlice(m.ServedSpace)
 	r.FillPolicy = protobuf_go_lite.CloneVTValue(m.FillPolicy)
+	r.CrossSpaceGrant = protobuf_go_lite.CloneVTSlice(m.CrossSpaceGrant)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -336,6 +558,97 @@ func (m *LaunchApproval) CloneVT() *LaunchApproval {
 }
 
 func (m *LaunchApproval) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SpaceAddress) CloneVT() *SpaceAddress {
+	if m == nil {
+		return (*SpaceAddress)(nil)
+	}
+	r := new(SpaceAddress)
+	r.ProviderId = m.ProviderId
+	r.AccountId = m.AccountId
+	r.SpaceId = m.SpaceId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SpaceAddress) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *CrossSpaceGrant) CloneVT() *CrossSpaceGrant {
+	if m == nil {
+		return (*CrossSpaceGrant)(nil)
+	}
+	r := new(CrossSpaceGrant)
+	r.GrantId = m.GrantId
+	r.PluginId = m.PluginId
+	r.Source = protobuf_go_lite.CloneVTValue(m.Source)
+	r.Target = protobuf_go_lite.CloneVTValue(m.Target)
+	r.WorldRead = protobuf_go_lite.CloneVTSlice(m.WorldRead)
+	r.ServiceCall = protobuf_go_lite.CloneVTSlice(m.ServiceCall)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *CrossSpaceGrant) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WorldReadScope) CloneVT() *WorldReadScope {
+	if m == nil {
+		return (*WorldReadScope)(nil)
+	}
+	r := new(WorldReadScope)
+	r.TypeId = m.TypeId
+	r.KeyPrefix = m.KeyPrefix
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WorldReadScope) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ServiceCallScope) CloneVT() *ServiceCallScope {
+	if m == nil {
+		return (*ServiceCallScope)(nil)
+	}
+	r := new(ServiceCallScope)
+	r.PluginId = m.PluginId
+	r.ServiceId = m.ServiceId
+	r.Params = protobuf_go_lite.CloneVTSlice(m.Params)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ServiceCallScope) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ScopeParam) CloneVT() *ScopeParam {
+	if m == nil {
+		return (*ScopeParam)(nil)
+	}
+	r := new(ScopeParam)
+	r.Key = m.Key
+	r.Value = m.Value
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ScopeParam) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -403,6 +716,9 @@ func (this *DevicePolicy) EqualVT(that *DevicePolicy) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.FillPolicy, that.FillPolicy) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.CrossSpaceGrant, that.CrossSpaceGrant, func() *CrossSpaceGrant { return &CrossSpaceGrant{} }) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -494,6 +810,139 @@ func (this *LaunchApproval) EqualVT(that *LaunchApproval) bool {
 
 func (this *LaunchApproval) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*LaunchApproval)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SpaceAddress) EqualVT(that *SpaceAddress) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ProviderId != that.ProviderId {
+		return false
+	}
+	if this.AccountId != that.AccountId {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SpaceAddress) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SpaceAddress)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *CrossSpaceGrant) EqualVT(that *CrossSpaceGrant) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.GrantId != that.GrantId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Source, that.Source) {
+		return false
+	}
+	if this.PluginId != that.PluginId {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Target, that.Target) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.WorldRead, that.WorldRead, func() *WorldReadScope { return &WorldReadScope{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.ServiceCall, that.ServiceCall, func() *ServiceCallScope { return &ServiceCallScope{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *CrossSpaceGrant) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*CrossSpaceGrant)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WorldReadScope) EqualVT(that *WorldReadScope) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.TypeId != that.TypeId {
+		return false
+	}
+	if this.KeyPrefix != that.KeyPrefix {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WorldReadScope) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WorldReadScope)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ServiceCallScope) EqualVT(that *ServiceCallScope) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.PluginId != that.PluginId {
+		return false
+	}
+	if this.ServiceId != that.ServiceId {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Params, that.Params, func() *ScopeParam { return &ScopeParam{} }) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ServiceCallScope) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ServiceCallScope)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ScopeParam) EqualVT(that *ScopeParam) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Value != that.Value {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ScopeParam) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ScopeParam)
 	if !ok {
 		return false
 	}
@@ -596,6 +1045,17 @@ func (x *DevicePolicy) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("fillPolicy")
 		x.FillPolicy.MarshalProtoJSON(s.WithField("fillPolicy"))
 	}
+	if len(x.CrossSpaceGrant) > 0 || s.HasField("crossSpaceGrant") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("crossSpaceGrant")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.CrossSpaceGrant {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("crossSpaceGrant"))
+		}
+		s.WriteArrayEnd()
+	}
 	s.WriteObjectEnd()
 }
 
@@ -666,6 +1126,24 @@ func (x *DevicePolicy) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.FillPolicy = &DeviceFillPolicy{}
 			x.FillPolicy.UnmarshalProtoJSON(s.WithField("fill_policy", true))
+		case "cross_space_grant", "crossSpaceGrant":
+			s.AddField("cross_space_grant")
+			if s.ReadNil() {
+				x.CrossSpaceGrant = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.CrossSpaceGrant = append(x.CrossSpaceGrant, nil)
+					return
+				}
+				v := &CrossSpaceGrant{}
+				v.UnmarshalProtoJSON(s.WithField("cross_space_grant", false))
+				if s.Err() != nil {
+					return
+				}
+				x.CrossSpaceGrant = append(x.CrossSpaceGrant, v)
+			})
 		}
 	})
 }
@@ -877,6 +1355,375 @@ func (x *LaunchApproval) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the SpaceAddress message to JSON.
+func (x *SpaceAddress) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ProviderId != "" || s.HasField("providerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("providerId")
+		s.WriteString(x.ProviderId)
+	}
+	if x.AccountId != "" || s.HasField("accountId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("accountId")
+		s.WriteString(x.AccountId)
+	}
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SpaceAddress to JSON.
+func (x *SpaceAddress) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SpaceAddress message from JSON.
+func (x *SpaceAddress) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "provider_id", "providerId":
+			s.AddField("provider_id")
+			x.ProviderId = s.ReadString()
+		case "account_id", "accountId":
+			s.AddField("account_id")
+			x.AccountId = s.ReadString()
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SpaceAddress from JSON.
+func (x *SpaceAddress) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the CrossSpaceGrant message to JSON.
+func (x *CrossSpaceGrant) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.GrantId != "" || s.HasField("grantId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("grantId")
+		s.WriteString(x.GrantId)
+	}
+	if x.Source != nil || s.HasField("source") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("source")
+		x.Source.MarshalProtoJSON(s.WithField("source"))
+	}
+	if x.PluginId != "" || s.HasField("pluginId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pluginId")
+		s.WriteString(x.PluginId)
+	}
+	if x.Target != nil || s.HasField("target") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("target")
+		x.Target.MarshalProtoJSON(s.WithField("target"))
+	}
+	if len(x.WorldRead) > 0 || s.HasField("worldRead") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("worldRead")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.WorldRead {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("worldRead"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.ServiceCall) > 0 || s.HasField("serviceCall") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("serviceCall")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.ServiceCall {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("serviceCall"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the CrossSpaceGrant to JSON.
+func (x *CrossSpaceGrant) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the CrossSpaceGrant message from JSON.
+func (x *CrossSpaceGrant) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "grant_id", "grantId":
+			s.AddField("grant_id")
+			x.GrantId = s.ReadString()
+		case "source":
+			if s.ReadNil() {
+				x.Source = nil
+				return
+			}
+			x.Source = &SpaceAddress{}
+			x.Source.UnmarshalProtoJSON(s.WithField("source", true))
+		case "plugin_id", "pluginId":
+			s.AddField("plugin_id")
+			x.PluginId = s.ReadString()
+		case "target":
+			if s.ReadNil() {
+				x.Target = nil
+				return
+			}
+			x.Target = &SpaceAddress{}
+			x.Target.UnmarshalProtoJSON(s.WithField("target", true))
+		case "world_read", "worldRead":
+			s.AddField("world_read")
+			if s.ReadNil() {
+				x.WorldRead = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.WorldRead = append(x.WorldRead, nil)
+					return
+				}
+				v := &WorldReadScope{}
+				v.UnmarshalProtoJSON(s.WithField("world_read", false))
+				if s.Err() != nil {
+					return
+				}
+				x.WorldRead = append(x.WorldRead, v)
+			})
+		case "service_call", "serviceCall":
+			s.AddField("service_call")
+			if s.ReadNil() {
+				x.ServiceCall = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.ServiceCall = append(x.ServiceCall, nil)
+					return
+				}
+				v := &ServiceCallScope{}
+				v.UnmarshalProtoJSON(s.WithField("service_call", false))
+				if s.Err() != nil {
+					return
+				}
+				x.ServiceCall = append(x.ServiceCall, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the CrossSpaceGrant from JSON.
+func (x *CrossSpaceGrant) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WorldReadScope message to JSON.
+func (x *WorldReadScope) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.TypeId != "" || s.HasField("typeId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("typeId")
+		s.WriteString(x.TypeId)
+	}
+	if x.KeyPrefix != "" || s.HasField("keyPrefix") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyPrefix")
+		s.WriteString(x.KeyPrefix)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WorldReadScope to JSON.
+func (x *WorldReadScope) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WorldReadScope message from JSON.
+func (x *WorldReadScope) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "type_id", "typeId":
+			s.AddField("type_id")
+			x.TypeId = s.ReadString()
+		case "key_prefix", "keyPrefix":
+			s.AddField("key_prefix")
+			x.KeyPrefix = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WorldReadScope from JSON.
+func (x *WorldReadScope) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ServiceCallScope message to JSON.
+func (x *ServiceCallScope) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.PluginId != "" || s.HasField("pluginId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pluginId")
+		s.WriteString(x.PluginId)
+	}
+	if x.ServiceId != "" || s.HasField("serviceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("serviceId")
+		s.WriteString(x.ServiceId)
+	}
+	if len(x.Params) > 0 || s.HasField("params") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("params")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Params {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("params"))
+		}
+		s.WriteArrayEnd()
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ServiceCallScope to JSON.
+func (x *ServiceCallScope) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ServiceCallScope message from JSON.
+func (x *ServiceCallScope) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "plugin_id", "pluginId":
+			s.AddField("plugin_id")
+			x.PluginId = s.ReadString()
+		case "service_id", "serviceId":
+			s.AddField("service_id")
+			x.ServiceId = s.ReadString()
+		case "params":
+			s.AddField("params")
+			if s.ReadNil() {
+				x.Params = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Params = append(x.Params, nil)
+					return
+				}
+				v := &ScopeParam{}
+				v.UnmarshalProtoJSON(s.WithField("params", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Params = append(x.Params, v)
+			})
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ServiceCallScope from JSON.
+func (x *ServiceCallScope) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ScopeParam message to JSON.
+func (x *ScopeParam) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != "" || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteString(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ScopeParam to JSON.
+func (x *ScopeParam) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ScopeParam message from JSON.
+func (x *ScopeParam) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ScopeParam from JSON.
+func (x *ScopeParam) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the ReloadDevicePolicyRequest message to JSON.
 func (x *ReloadDevicePolicyRequest) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -995,6 +1842,18 @@ func (m *DevicePolicy) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.CrossSpaceGrant) > 0 {
+		for iNdEx := len(m.CrossSpaceGrant) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.CrossSpaceGrant[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x32
+		}
 	}
 	if m.FillPolicy != nil {
 		size, err := m.FillPolicy.MarshalToSizedBufferVT(dAtA[:i])
@@ -1202,6 +2061,277 @@ func (m *LaunchApproval) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *SpaceAddress) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SpaceAddress) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SpaceAddress) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.AccountId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.AccountId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ProviderId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProviderId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *CrossSpaceGrant) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *CrossSpaceGrant) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *CrossSpaceGrant) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ServiceCall) > 0 {
+		for iNdEx := len(m.ServiceCall) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.ServiceCall[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if len(m.WorldRead) > 0 {
+		for iNdEx := len(m.WorldRead) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.WorldRead[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
+	if m.Target != nil {
+		size, err := m.Target.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.PluginId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PluginId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.Source != nil {
+		size, err := m.Source.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.GrantId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.GrantId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WorldReadScope) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WorldReadScope) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WorldReadScope) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.KeyPrefix) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.KeyPrefix)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.TypeId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TypeId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ServiceCallScope) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ServiceCallScope) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ServiceCallScope) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Params) > 0 {
+		for iNdEx := len(m.Params) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Params[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1a
+		}
+	}
+	if len(m.ServiceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ServiceId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.PluginId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PluginId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ScopeParam) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ScopeParam) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ScopeParam) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Value) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Value)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *ReloadDevicePolicyRequest) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -1318,6 +2448,10 @@ func (m *DevicePolicy) SizeVT() (n int) {
 		l = m.FillPolicy.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	for _, e := range m.CrossSpaceGrant {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1359,6 +2493,87 @@ func (m *LaunchApproval) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringSlice(1, m.AllowedChildModels)
 	n += protobuf_go_lite.SizeStringSlice(1, m.SecretPluginIds)
 	n += protobuf_go_lite.SizeStringSlice(1, m.SessionGatewayPluginIds)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SpaceAddress) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProviderId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.AccountId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *CrossSpaceGrant) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GrantId)
+	if m.Source != nil {
+		l = m.Source.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PluginId)
+	if m.Target != nil {
+		l = m.Target.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.WorldRead {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	for _, e := range m.ServiceCall {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WorldReadScope) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TypeId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.KeyPrefix)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ServiceCallScope) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PluginId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ServiceId)
+	for _, e := range m.Params {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ScopeParam) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Value)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1438,6 +2653,18 @@ func (x *DevicePolicy) MarshalProtoText() string {
 	if x.FillPolicy != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "fill_policy")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.FillPolicy)
+	}
+	if len(x.CrossSpaceGrant) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "cross_space_grant")
+		for i, v := range x.CrossSpaceGrant {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &CrossSpaceGrant{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1538,6 +2765,159 @@ func (x *LaunchApproval) MarshalProtoText() string {
 }
 
 func (x *LaunchApproval) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SpaceAddress) MarshalProtoText() string {
+	if x == nil {
+		return "SpaceAddress {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SpaceAddress")
+	if x.ProviderId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "provider_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ProviderId)
+	}
+	if x.AccountId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "account_id")
+		protobuf_go_lite.TextWriteString(&sb, x.AccountId)
+	}
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SpaceAddress) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *CrossSpaceGrant) MarshalProtoText() string {
+	if x == nil {
+		return "CrossSpaceGrant {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "CrossSpaceGrant")
+	if x.GrantId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "grant_id")
+		protobuf_go_lite.TextWriteString(&sb, x.GrantId)
+	}
+	if x.Source != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Source)
+	}
+	if x.PluginId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "plugin_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PluginId)
+	}
+	if x.Target != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Target)
+	}
+	if len(x.WorldRead) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "world_read")
+		for i, v := range x.WorldRead {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &WorldReadScope{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.ServiceCall) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "service_call")
+		for i, v := range x.ServiceCall {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &ServiceCallScope{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *CrossSpaceGrant) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WorldReadScope) MarshalProtoText() string {
+	if x == nil {
+		return "WorldReadScope {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WorldReadScope")
+	if x.TypeId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "type_id")
+		protobuf_go_lite.TextWriteString(&sb, x.TypeId)
+	}
+	if x.KeyPrefix != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_prefix")
+		protobuf_go_lite.TextWriteString(&sb, x.KeyPrefix)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WorldReadScope) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ServiceCallScope) MarshalProtoText() string {
+	if x == nil {
+		return "ServiceCallScope {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ServiceCallScope")
+	if x.PluginId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "plugin_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PluginId)
+	}
+	if x.ServiceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "service_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ServiceId)
+	}
+	if len(x.Params) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "params")
+		for i, v := range x.Params {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &ScopeParam{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ServiceCallScope) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ScopeParam) MarshalProtoText() string {
+	if x == nil {
+		return "ScopeParam {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ScopeParam")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteString(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ScopeParam) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1657,6 +3037,19 @@ func (m *DevicePolicy) UnmarshalVT(dAtA []byte) error {
 				m.FillPolicy = &DeviceFillPolicy{}
 			}
 			if err := m.FillPolicy.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CrossSpaceGrant", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CrossSpaceGrant = append(m.CrossSpaceGrant, &CrossSpaceGrant{})
+			if err := m.CrossSpaceGrant[len(m.CrossSpaceGrant)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex
@@ -1897,6 +3290,400 @@ func (m *LaunchApproval) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SessionGatewayPluginIds = append(m.SessionGatewayPluginIds, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SpaceAddress) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SpaceAddress: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SpaceAddress: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProviderId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ProviderId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AccountId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AccountId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *CrossSpaceGrant) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: CrossSpaceGrant: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: CrossSpaceGrant: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field GrantId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.GrantId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Source", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Source == nil {
+				m.Source = &SpaceAddress{}
+			}
+			if err := m.Source.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PluginId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PluginId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Target", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Target == nil {
+				m.Target = &SpaceAddress{}
+			}
+			if err := m.Target.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field WorldRead", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.WorldRead = append(m.WorldRead, &WorldReadScope{})
+			if err := m.WorldRead[len(m.WorldRead)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ServiceCall", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ServiceCall = append(m.ServiceCall, &ServiceCallScope{})
+			if err := m.ServiceCall[len(m.ServiceCall)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WorldReadScope) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WorldReadScope: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WorldReadScope: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TypeId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TypeId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyPrefix", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.KeyPrefix = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ServiceCallScope) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ServiceCallScope: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ServiceCallScope: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PluginId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PluginId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ServiceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ServiceId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Params", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Params = append(m.Params, &ScopeParam{})
+			if err := m.Params[len(m.Params)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ScopeParam) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ScopeParam: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ScopeParam: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Value", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Value = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
