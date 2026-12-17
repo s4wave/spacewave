@@ -2,14 +2,16 @@
 @layer properties, theme, base, components, utilities;
 
 /* Tailwind CSS */
-@import 'tailwindcss';
-@source '../../app';
-@source '../../web';
-/* Automatic detection scans every non-ignored file under the repository on
-   each rebuild of this sheet. Go sources, specs and docs hold no markup (their
-   18 matched classes were false positives such as `if !hidden`) but are 10k of
-   the 13k scanned files. TSX outside app and web, such as plugin/, stays in. */
-@source not '../../**/*.{go,proto,tla,cfg,mmd,md,org,py,pyi,sh,star,txt,yml,yaml,toml,mod,sum}';
+/* Disable automatic repository-wide detection: with @import 'tailwindcss'
+   alone, @tailwindcss/vite registers ~544 directory glob watchers across the
+   monorepo and scans non-UI bundles such as sdk/app/stylecompile/compiler.mjs
+   (381 false-positive utility rules), turning app.css rebuilds into 14 to 34 s
+   on macOS. Explicit source globs over app/, web/ and plugin/ register 3 globs
+   and keep every UI component scanned. */
+@import 'tailwindcss' source(none);
+@source '../../app/**/*.{ts,tsx,js,jsx,html}';
+@source '../../web/**/*.{ts,tsx,js,jsx,html}';
+@source '../../plugin/**/*.{ts,tsx,js,jsx,html}';
 
 /* Custom variants and pane/container queries */
 @import './variants.css';
