@@ -12,42 +12,20 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/pkg/errors"
 	s4wave_provider "github.com/s4wave/spacewave/core/provider"
 	session_pb "github.com/s4wave/spacewave/core/session"
 	s4wave_provider_spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
 
 func TestRunLoginBrowserWithStreams(t *testing.T) {
-	// Save the login hooks and restore them after the test.
-	oldResolveStatePath := loginResolveStatePath
-	oldConnectDaemon := loginConnectDaemon
-	oldCloseClient := loginCloseClient
-	oldLoginWithEntityKey := loginWithEntityKey
-	oldBrowserHandoff := loginBrowserHandoff
-	t.Cleanup(func() {
-		// Restore the saved login hooks.
-		loginResolveStatePath = oldResolveStatePath
-		loginConnectDaemon = oldConnectDaemon
-		loginCloseClient = oldCloseClient
-		loginWithEntityKey = oldLoginWithEntityKey
-		loginBrowserHandoff = oldBrowserHandoff
-	})
+	t.Parallel()
+
+	// Build login dependencies that never reach a daemon.
+	deps := newTestLoginDeps(t)
 
 	// Stub state-path resolution, daemon connect, and browser handoff.
-	loginResolveStatePath = func(_ *cli.Context, statePath string) (string, error) {
-		if statePath != ".spacewave" {
-			t.Fatalf("unexpected state path: %s", statePath)
-		}
-		return "/tmp/state", nil
-	}
-	loginConnectDaemon = func(ctx context.Context, statePath string) (*sdkClient, error) {
-		if statePath != "/tmp/state" {
-			t.Fatalf("unexpected resolved state path: %s", statePath)
-		}
-		return &sdkClient{}, nil
-	}
-	loginCloseClient = func(*sdkClient) {}
-	loginBrowserHandoff = func(
+	deps.browserHandoff = func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
@@ -78,7 +56,7 @@ func TestRunLoginBrowserWithStreams(t *testing.T) {
 	}
 
 	// Parse the browser login command with the provider flag.
-	cmd := newLoginBrowserCommand()
+	cmd := newLoginDeps().newLoginBrowserCommand()
 	set := flagSet(t)
 	for _, fl := range cmd.Flags {
 		if err := fl.Apply(set); err != nil {
@@ -95,7 +73,7 @@ func TestRunLoginBrowserWithStreams(t *testing.T) {
 	// Run browser login and capture both streams.
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	if err := runLoginBrowserWithStreams(c, ".spacewave", "text", &stdout, &stderr); err != nil {
+	if err := deps.runLoginBrowserWithStreams(c, ".spacewave", "text", &stdout, &stderr); err != nil {
 		t.Fatalf("run login browser: %v", err)
 	}
 
@@ -113,33 +91,13 @@ func TestRunLoginBrowserWithStreams(t *testing.T) {
 }
 
 func TestRunBrowserSignupWithStreams(t *testing.T) {
-	// Save the signup hooks and restore them after the test.
-	oldResolveStatePath := loginResolveStatePath
-	oldConnectDaemon := loginConnectDaemon
-	oldCloseClient := loginCloseClient
-	oldBrowserHandoff := loginBrowserHandoff
-	t.Cleanup(func() {
-		loginResolveStatePath = oldResolveStatePath
-		loginConnectDaemon = oldConnectDaemon
-		loginCloseClient = oldCloseClient
-		loginBrowserHandoff = oldBrowserHandoff
-	})
+	t.Parallel()
+
+	// Build login dependencies that never reach a daemon.
+	deps := newTestLoginDeps(t)
 
 	// Stub state-path resolution, daemon connect, and browser handoff.
-	loginResolveStatePath = func(_ *cli.Context, statePath string) (string, error) {
-		if statePath != ".spacewave" {
-			t.Fatalf("unexpected state path: %s", statePath)
-		}
-		return "/tmp/state", nil
-	}
-	loginConnectDaemon = func(ctx context.Context, statePath string) (*sdkClient, error) {
-		if statePath != "/tmp/state" {
-			t.Fatalf("unexpected resolved state path: %s", statePath)
-		}
-		return &sdkClient{}, nil
-	}
-	loginCloseClient = func(*sdkClient) {}
-	loginBrowserHandoff = func(
+	deps.browserHandoff = func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
@@ -171,7 +129,7 @@ func TestRunBrowserSignupWithStreams(t *testing.T) {
 
 	// Parse the signup command with provider and username flags.
 	set := flagSet(t)
-	cmd := newAccountCreateSpacewaveCommand()
+	cmd := deps.newAccountCreateSpacewaveCommand()
 	for _, fl := range cmd.Flags {
 		if err := fl.Apply(set); err != nil {
 			t.Fatalf("apply flag: %v", err)
@@ -187,7 +145,7 @@ func TestRunBrowserSignupWithStreams(t *testing.T) {
 	// Run browser signup and capture both streams.
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	if err := runBrowserSignupWithStreams(c, ".spacewave", "text", &stdout, &stderr); err != nil {
+	if err := deps.runBrowserSignupWithStreams(c, ".spacewave", "text", &stdout, &stderr); err != nil {
 		t.Fatalf("run browser signup: %v", err)
 	}
 
@@ -204,33 +162,11 @@ func TestRunBrowserSignupWithStreams(t *testing.T) {
 }
 
 func TestRunLoginWithEntityKey(t *testing.T) {
-	// Save the entity-key login hooks and restore them after the test.
-	oldResolveStatePath := loginResolveStatePath
-	oldConnectDaemon := loginConnectDaemon
-	oldCloseClient := loginCloseClient
-	oldLoginWithEntityKey := loginWithEntityKey
-	t.Cleanup(func() {
-		loginResolveStatePath = oldResolveStatePath
-		loginConnectDaemon = oldConnectDaemon
-		loginCloseClient = oldCloseClient
-		loginWithEntityKey = oldLoginWithEntityKey
-	})
+	// Build login dependencies that never reach a daemon.
+	deps := newTestLoginDeps(t)
 
 	// Stub state-path resolution, daemon connect, and entity-key login.
-	loginResolveStatePath = func(_ *cli.Context, statePath string) (string, error) {
-		if statePath != ".spacewave" {
-			t.Fatalf("unexpected state path: %s", statePath)
-		}
-		return "/tmp/state", nil
-	}
-	loginConnectDaemon = func(ctx context.Context, statePath string) (*sdkClient, error) {
-		if statePath != "/tmp/state" {
-			t.Fatalf("unexpected resolved state path: %s", statePath)
-		}
-		return &sdkClient{}, nil
-	}
-	loginCloseClient = func(*sdkClient) {}
-	loginWithEntityKey = func(
+	deps.withEntityKey = func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
@@ -284,7 +220,7 @@ func TestRunLoginWithEntityKey(t *testing.T) {
 	t.Cleanup(func() { os.Stdout = oldStdout })
 
 	// Run the login and close the pipe.
-	runErr := runLogin(c, ".spacewave", "text", pemPath)
+	runErr := deps.runLogin(c, ".spacewave", "text", pemPath)
 	if err := w.Close(); err != nil {
 		t.Fatalf("close writer: %v", err)
 	}
@@ -300,6 +236,42 @@ func TestRunLoginWithEntityKey(t *testing.T) {
 	assertContains(t, string(out), "Logged in with PEM key.")
 	assertContains(t, string(out), "acct-pem")
 	assertContains(t, string(out), "sess-pem")
+}
+
+// newTestLoginDeps builds login dependencies whose daemon access fails the test
+// unless the test replaces it.
+func newTestLoginDeps(t *testing.T) *loginDeps {
+	// Mark the helper so failures point at the calling test.
+	t.Helper()
+
+	// Check state-path routing while keeping the command independent of a daemon.
+	return &loginDeps{
+		resolveStatePath: func(_ *cli.Context, statePath string) (string, error) {
+			if statePath != ".spacewave" {
+				t.Errorf("unexpected state path: %s", statePath)
+			}
+			return "/tmp/state", nil
+		},
+		connectDaemon: func(ctx context.Context, statePath string) (*sdkClient, error) {
+			if statePath != "/tmp/state" {
+				t.Errorf("unexpected resolved state path: %s", statePath)
+			}
+			return &sdkClient{}, nil
+		},
+		closeClient: func(*sdkClient) {},
+		withPassword: func(context.Context, *sdkClient, string, string, string) (*s4wave_provider_spacewave.LoginOrCreateAccountResponse, error) {
+			t.Error("withPassword not stubbed")
+			return nil, errors.New("withPassword not stubbed")
+		},
+		withEntityKey: func(context.Context, *sdkClient, string, []byte) (*session_pb.SessionListEntry, error) {
+			t.Error("withEntityKey not stubbed")
+			return nil, errors.New("withEntityKey not stubbed")
+		},
+		browserHandoff: func(context.Context, *sdkClient, string, *s4wave_provider_spacewave.StartBrowserHandoffRequest) (*session_pb.SessionListEntry, error) {
+			t.Error("browserHandoff not stubbed")
+			return nil, errors.New("browserHandoff not stubbed")
+		},
+	}
 }
 
 func flagSet(t *testing.T) *flag.FlagSet {

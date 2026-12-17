@@ -98,66 +98,86 @@ func (s *mountedAuthSession) GetSession() *s4wave_session.Session {
 	return s.session
 }
 
-var (
-	// authResolveStatePath resolves authentication commands against the selected daemon.
-	authResolveStatePath = resolveStatePathFromContext
-	// authConnectDaemon opens the selected daemon connection.
-	authConnectDaemon = connectDaemon
-	// authCloseClient releases the daemon connection after the command.
-	authCloseClient = func(client *sdkClient) { client.close() }
-	// authMountSession retains the session used by an authentication command.
-	authMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
-		sess, err := client.mountSession(ctx, idx)
-		if err != nil {
-			return nil, err
-		}
-		return &mountedAuthSession{
-			client:  client,
-			session: sess,
-		}, nil
+// authDeps carries the daemon access seams used by the authentication commands.
+type authDeps struct {
+	// resolveStatePath resolves authentication commands against the selected daemon.
+	resolveStatePath func(*cli.Context, string) (string, error)
+	// connectDaemon opens the selected daemon connection.
+	connectDaemon func(context.Context, string) (*sdkClient, error)
+	// closeClient releases the daemon connection after the command.
+	closeClient func(*sdkClient)
+	// mountSession retains the session used by an authentication command.
+	mountSession func(context.Context, *sdkClient, uint32) (authSessionHandle, error)
+	// accessMethodAccount mounts the account watches used to list authentication methods.
+	accessMethodAccount func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error)
+	// accessThresholdAccount mounts the account service used to read and change thresholds.
+	accessThresholdAccount func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error)
+}
+
+// newAuthDeps builds the authentication command dependencies backed by the daemon.
+func newAuthDeps() *authDeps {
+	return &authDeps{
+		resolveStatePath: resolveStatePathFromContext,
+		connectDaemon:    connectDaemon,
+		closeClient:      func(client *sdkClient) { client.close() },
+		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+			sess, err := client.mountSession(ctx, idx)
+			if err != nil {
+				return nil, err
+			}
+			return &mountedAuthSession{
+				client:  client,
+				session: sess,
+			}, nil
+		},
+		accessMethodAccount: func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
+			return client.accessAccount(ctx, providerID, accountID)
+		},
+		accessThresholdAccount: func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
+			return client.accessAccount(ctx, providerID, accountID)
+		},
 	}
-	// authAccessMethodAccount mounts the account watches used to list authentication methods.
-	authAccessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
-		return client.accessAccount(ctx, providerID, accountID)
-	}
-	// authAccessThresholdAccount mounts the account service used to read and change thresholds.
-	authAccessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
-		return client.accessAccount(ctx, providerID, accountID)
-	}
-)
+}
 
 // newAuthCommand builds the top-level auth command group.
 func newAuthCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
+	// Build the daemon-backed dependencies shared by every subcommand.
+	d := newAuthDeps()
+
+	// Assemble the auth command group from the subcommands.
 	return &cli.Command{
 		Name:  "auth",
 		Usage: "manage authentication, locking, and credentials",
 		Subcommands: []*cli.Command{
-			newAuthMethodCommand(),
-			newAuthPasswdCommand(),
-			newAuthLockCommand(),
-			newAuthUnlockCommand(),
-			newAuthThresholdCommand(),
-			newAuthBackupCommand(),
+			d.newAuthMethodCommand(),
+			d.newAuthPasswdCommand(),
+			d.newAuthLockCommand(),
+			d.newAuthUnlockCommand(),
+			d.newAuthThresholdCommand(),
+			d.newAuthBackupCommand(),
 		},
 	}
 }
 
 // newAuthBackupCommand builds the auth backup command group.
-func newAuthBackupCommand() *cli.Command {
+func (d *authDeps) newAuthBackupCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "backup",
 		Usage: "manage backup keys",
 		Subcommands: []*cli.Command{
-			newAuthBackupGenerateCommand(),
+			d.newAuthBackupGenerateCommand(),
 		},
 	}
 }
 
 // newAuthBackupGenerateCommand builds the auth backup generate command.
-func newAuthBackupGenerateCommand() *cli.Command {
+func (d *authDeps) newAuthBackupGenerateCommand() *cli.Command {
+	// Declare the shared client and PEM flag destinations.
 	var statePath string
 	var sessionIdx uint
 	var pemFile string
+
+	// Build the generate command bound to those flags.
 	return &cli.Command{
 		Name:  "generate",
 		Usage: "generate a backup key and save the PEM file",
@@ -171,24 +191,24 @@ func newAuthBackupGenerateCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runAuthBackupGenerate(c, statePath, sessionIndex32(sessionIdx), pemFile)
+			return d.runAuthBackupGenerate(c, statePath, sessionIndex32(sessionIdx), pemFile)
 		},
 	}
 }
 
 // runAuthBackupGenerate implements the auth backup generate command.
-func runAuthBackupGenerate(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
-	return generateAndSaveBackupKey(c, statePath, sessionIdx, authPemFile, c.String("output"))
+func (d *authDeps) runAuthBackupGenerate(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
+	return d.generateAndSaveBackupKey(c, statePath, sessionIdx, authPemFile, c.String("output"))
 }
 
 // generateAndSaveBackupKey performs the shared backup-key flow: prompt for a
 // credential, mount the session, access the account, call GenerateBackupKey,
 // write the PEM to outFile, and print a confirmation line. Used by both the
 // auth backup generate and auth method add backup subcommands.
-func generateAndSaveBackupKey(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, outFile string) error {
+func (d *authDeps) generateAndSaveBackupKey(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, outFile string) error {
 	// Resolve the state path.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -398,20 +418,20 @@ func pemFileFlag(dest *string) cli.Flag {
 // --- account auth method ---
 
 // newAuthMethodCommand builds the auth method command group.
-func newAuthMethodCommand() *cli.Command {
+func (d *authDeps) newAuthMethodCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "method",
 		Usage: "manage auth methods (entity keypairs)",
 		Subcommands: []*cli.Command{
-			newAuthMethodListCommand(),
-			newAuthMethodAddCommand(),
-			newAuthMethodRemoveCommand(),
+			d.newAuthMethodListCommand(),
+			d.newAuthMethodAddCommand(),
+			d.newAuthMethodRemoveCommand(),
 		},
 	}
 }
 
 // newAuthMethodListCommand builds the auth method list command.
-func newAuthMethodListCommand() *cli.Command {
+func (d *authDeps) newAuthMethodListCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -428,29 +448,29 @@ func newAuthMethodListCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runAuthMethodList(c, statePath, c.String("output"), sessionIndex32(sessionIdx))
+			return d.runAuthMethodList(c, statePath, c.String("output"), sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthMethodList implements the auth method list command.
-func runAuthMethodList(c *cli.Context, statePath, outputFormat string, sessionIdx uint32) error {
+func (d *authDeps) runAuthMethodList(c *cli.Context, statePath, outputFormat string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := authConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer authCloseClient(client)
+	defer d.closeClient(client)
 
 	// Mount the requested session on the daemon connection.
-	sess, err := authMountSession(ctx, client, sessionIdx)
+	sess, err := d.mountSession(ctx, client, sessionIdx)
 	if err != nil {
 		return err
 	}
@@ -467,7 +487,7 @@ func runAuthMethodList(c *cli.Context, statePath, outputFormat string, sessionId
 	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
 
 	// Access the account service for the session's provider account.
-	acctSvc, acctCleanup, err := authAccessMethodAccount(ctx, client, provID, acctID)
+	acctSvc, acctCleanup, err := d.accessMethodAccount(ctx, client, provID, acctID)
 	if err != nil {
 		return err
 	}
@@ -487,36 +507,39 @@ func runAuthMethodList(c *cli.Context, statePath, outputFormat string, sessionId
 }
 
 // newAuthMethodAddCommand builds the auth method add command group.
-func newAuthMethodAddCommand() *cli.Command {
+func (d *authDeps) newAuthMethodAddCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "add",
 		Usage: "add an authentication method",
 		Subcommands: []*cli.Command{
-			newAuthMethodAddPasswordCommand(),
-			newAuthMethodAddPemCommand(),
-			newAuthMethodAddBackupCommand(),
+			d.newAuthMethodAddPasswordCommand(),
+			d.newAuthMethodAddPemCommand(),
+			d.newAuthMethodAddBackupCommand(),
 		},
 	}
 }
 
 // newAuthMethodAddPasswordCommand builds the auth method add password command.
-func newAuthMethodAddPasswordCommand() *cli.Command {
+func (d *authDeps) newAuthMethodAddPasswordCommand() *cli.Command {
+	// Declare the shared client and PEM flag destinations.
 	var statePath string
 	var sessionIdx uint
 	var pemFile string
+
+	// Build the add password command bound to those flags.
 	return &cli.Command{
 		Name:  "password",
 		Usage: "add a new password-derived keypair",
 		Flags: append(clientFlags(&statePath, &sessionIdx), pemFileFlag(&pemFile)),
 		Action: func(c *cli.Context) error {
-			return runAuthMethodAddPassword(c, statePath, sessionIndex32(sessionIdx), pemFile)
+			return d.runAuthMethodAddPassword(c, statePath, sessionIndex32(sessionIdx), pemFile)
 		},
 	}
 }
 
 // runAuthMethodAddPassword implements the auth method add password command.
-func runAuthMethodAddPassword(c *cli.Context, statePath string, sessionIdx uint32, pemFile string) error {
-	return addAuthMethodFlow(c, statePath, sessionIdx, pemFile,
+func (d *authDeps) runAuthMethodAddPassword(c *cli.Context, statePath string, sessionIdx uint32, pemFile string) error {
+	return d.addAuthMethodFlow(c, statePath, sessionIdx, pemFile,
 		func(acctInfo *s4wave_account.WatchAccountInfoResponse) (*session_pb.EntityKeypair, string, error) {
 			// Prompt for the new password once the current credential is in hand.
 			newPassword, err := promptNewPassword("New password")
@@ -542,10 +565,13 @@ func runAuthMethodAddPassword(c *cli.Context, statePath string, sessionIdx uint3
 }
 
 // newAuthMethodAddPemCommand builds the auth method add pem command.
-func newAuthMethodAddPemCommand() *cli.Command {
+func (d *authDeps) newAuthMethodAddPemCommand() *cli.Command {
+	// Declare the shared client and PEM flag destinations.
 	var statePath string
 	var sessionIdx uint
 	var authPemFile string
+
+	// Build the add pem command bound to those flags.
 	return &cli.Command{
 		Name:  "pem",
 		Usage: "add a PEM backup key as an auth method",
@@ -559,13 +585,13 @@ func newAuthMethodAddPemCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runAuthMethodAddPem(c, statePath, sessionIndex32(sessionIdx), authPemFile)
+			return d.runAuthMethodAddPem(c, statePath, sessionIndex32(sessionIdx), authPemFile)
 		},
 	}
 }
 
 // runAuthMethodAddPem implements the auth method add pem command.
-func runAuthMethodAddPem(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
+func (d *authDeps) runAuthMethodAddPem(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
 	// Parse the supplied PEM key and derive its peer ID.
 	pemData, err := os.ReadFile(c.String("file"))
 	if err != nil {
@@ -585,7 +611,7 @@ func runAuthMethodAddPem(c *cli.Context, statePath string, sessionIdx uint32, au
 	if len(pidStr) > 16 {
 		pidStr = pidStr[:16] + "..."
 	}
-	return addAuthMethodFlow(c, statePath, sessionIdx, authPemFile,
+	return d.addAuthMethodFlow(c, statePath, sessionIdx, authPemFile,
 		func(_ *s4wave_account.WatchAccountInfoResponse) (*session_pb.EntityKeypair, string, error) {
 			kp := &session_pb.EntityKeypair{
 				PeerId:     peerID.String(),
@@ -599,7 +625,7 @@ func runAuthMethodAddPem(c *cli.Context, statePath string, sessionIdx uint32, au
 // flow. The buildKeypair callback runs after the credential is collected and
 // a WatchAccountInfo response is received, and returns the keypair to register
 // plus the success message to write.
-func addAuthMethodFlow(
+func (d *authDeps) addAuthMethodFlow(
 	c *cli.Context,
 	statePath string,
 	sessionIdx uint32,
@@ -608,7 +634,7 @@ func addAuthMethodFlow(
 ) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -679,7 +705,7 @@ func addAuthMethodFlow(
 }
 
 // newAuthMethodAddBackupCommand builds the auth method add backup command.
-func newAuthMethodAddBackupCommand() *cli.Command {
+func (d *authDeps) newAuthMethodAddBackupCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	var pemFile string
@@ -696,18 +722,18 @@ func newAuthMethodAddBackupCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runAuthMethodAddBackup(c, statePath, sessionIndex32(sessionIdx), pemFile)
+			return d.runAuthMethodAddBackup(c, statePath, sessionIndex32(sessionIdx), pemFile)
 		},
 	}
 }
 
 // runAuthMethodAddBackup implements the auth method add backup command.
-func runAuthMethodAddBackup(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
-	return generateAndSaveBackupKey(c, statePath, sessionIdx, authPemFile, c.String("output-file"))
+func (d *authDeps) runAuthMethodAddBackup(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string) error {
+	return d.generateAndSaveBackupKey(c, statePath, sessionIdx, authPemFile, c.String("output-file"))
 }
 
 // newAuthMethodRemoveCommand builds the auth method remove command.
-func newAuthMethodRemoveCommand() *cli.Command {
+func (d *authDeps) newAuthMethodRemoveCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	var pemFile string
@@ -721,16 +747,16 @@ func newAuthMethodRemoveCommand() *cli.Command {
 			if pid == "" {
 				return errors.New("peer-id argument required")
 			}
-			return runAuthMethodRemove(c, statePath, sessionIndex32(sessionIdx), pemFile, pid)
+			return d.runAuthMethodRemove(c, statePath, sessionIndex32(sessionIdx), pemFile, pid)
 		},
 	}
 }
 
 // runAuthMethodRemove implements the auth method remove command.
-func runAuthMethodRemove(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, peerIDStr string) error {
+func (d *authDeps) runAuthMethodRemove(c *cli.Context, statePath string, sessionIdx uint32, authPemFile, peerIDStr string) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -787,7 +813,7 @@ func runAuthMethodRemove(c *cli.Context, statePath string, sessionIdx uint32, au
 // --- auth passwd ---
 
 // newAuthPasswdCommand builds the auth passwd command.
-func newAuthPasswdCommand() *cli.Command {
+func (d *authDeps) newAuthPasswdCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -795,16 +821,16 @@ func newAuthPasswdCommand() *cli.Command {
 		Usage: "change the account password",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Action: func(c *cli.Context) error {
-			return runChangePassword(c, statePath, sessionIndex32(sessionIdx))
+			return d.runChangePassword(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runChangePassword implements the password change flow (shared by password set and method replace password).
-func runChangePassword(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runChangePassword(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -873,7 +899,7 @@ func runChangePassword(c *cli.Context, statePath string, sessionIdx uint32) erro
 
 // newAuthLockCommand builds the auth lock command.
 // A bare invocation locks immediately. Subcommands configure the lock mode.
-func newAuthLockCommand() *cli.Command {
+func (d *authDeps) newAuthLockCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -881,18 +907,18 @@ func newAuthLockCommand() *cli.Command {
 		Usage: "lock the session (bare) or configure lock mode (pin, auto, status)",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Subcommands: []*cli.Command{
-			newAuthLockSetPinCommand(),
-			newAuthLockSetAutoCommand(),
-			newAuthLockStatusCommand(),
+			d.newAuthLockSetPinCommand(),
+			d.newAuthLockSetAutoCommand(),
+			d.newAuthLockStatusCommand(),
 		},
 		Action: func(c *cli.Context) error {
-			return runAuthLockNow(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthLockNow(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // newAuthLockSetPinCommand builds the auth lock set pin command.
-func newAuthLockSetPinCommand() *cli.Command {
+func (d *authDeps) newAuthLockSetPinCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -900,16 +926,16 @@ func newAuthLockSetPinCommand() *cli.Command {
 		Usage: "lock session with a PIN",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Action: func(c *cli.Context) error {
-			return runAuthLockSetPin(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthLockSetPin(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthLockSetPin implements the auth lock set pin command.
-func runAuthLockSetPin(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthLockSetPin(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -946,7 +972,7 @@ func runAuthLockSetPin(c *cli.Context, statePath string, sessionIdx uint32) erro
 }
 
 // newAuthLockSetAutoCommand builds the auth lock set auto command.
-func newAuthLockSetAutoCommand() *cli.Command {
+func (d *authDeps) newAuthLockSetAutoCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -954,16 +980,16 @@ func newAuthLockSetAutoCommand() *cli.Command {
 		Usage: "set session to auto-unlock mode",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Action: func(c *cli.Context) error {
-			return runAuthLockSetAuto(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthLockSetAuto(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthLockSetAuto implements the auth lock set auto command.
-func runAuthLockSetAuto(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthLockSetAuto(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -994,10 +1020,10 @@ func runAuthLockSetAuto(c *cli.Context, statePath string, sessionIdx uint32) err
 }
 
 // runAuthLockNow implements the lock now action.
-func runAuthLockNow(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthLockNow(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -1028,7 +1054,7 @@ func runAuthLockNow(c *cli.Context, statePath string, sessionIdx uint32) error {
 }
 
 // newAuthLockStatusCommand builds the auth lock status command.
-func newAuthLockStatusCommand() *cli.Command {
+func (d *authDeps) newAuthLockStatusCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -1036,16 +1062,16 @@ func newAuthLockStatusCommand() *cli.Command {
 		Usage: "show current lock mode and locked state",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Action: func(c *cli.Context) error {
-			return runAuthLockStatus(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthLockStatus(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthLockStatus implements the auth lock status command.
-func runAuthLockStatus(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthLockStatus(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -1095,7 +1121,7 @@ func runAuthLockStatus(c *cli.Context, statePath string, sessionIdx uint32) erro
 // --- account auth unlock ---
 
 // newAuthUnlockCommand builds the auth unlock command.
-func newAuthUnlockCommand() *cli.Command {
+func (d *authDeps) newAuthUnlockCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -1103,16 +1129,16 @@ func newAuthUnlockCommand() *cli.Command {
 		Usage: "unlock a PIN-locked session",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Action: func(c *cli.Context) error {
-			return runAuthUnlock(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthUnlock(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthUnlock implements the auth unlock command.
-func runAuthUnlock(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthUnlock(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
@@ -1144,7 +1170,7 @@ func runAuthUnlock(c *cli.Context, statePath string, sessionIdx uint32) error {
 // --- account auth threshold ---
 
 // newAuthThresholdCommand builds the auth threshold command group.
-func newAuthThresholdCommand() *cli.Command {
+func (d *authDeps) newAuthThresholdCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -1152,32 +1178,32 @@ func newAuthThresholdCommand() *cli.Command {
 		Usage: "show or set the multi-sig auth threshold",
 		Flags: clientFlags(&statePath, &sessionIdx),
 		Subcommands: []*cli.Command{
-			newAuthThresholdSetCommand(),
+			d.newAuthThresholdSetCommand(),
 		},
 		Action: func(c *cli.Context) error {
-			return runAuthThresholdShow(c, statePath, sessionIndex32(sessionIdx))
+			return d.runAuthThresholdShow(c, statePath, sessionIndex32(sessionIdx))
 		},
 	}
 }
 
 // runAuthThresholdShow prints the current auth threshold.
-func runAuthThresholdShow(c *cli.Context, statePath string, sessionIdx uint32) error {
+func (d *authDeps) runAuthThresholdShow(c *cli.Context, statePath string, sessionIdx uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := authConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer authCloseClient(client)
+	defer d.closeClient(client)
 
 	// Mount the requested session on the daemon connection.
-	sess, err := authMountSession(ctx, client, sessionIdx)
+	sess, err := d.mountSession(ctx, client, sessionIdx)
 	if err != nil {
 		return err
 	}
@@ -1195,7 +1221,7 @@ func runAuthThresholdShow(c *cli.Context, statePath string, sessionIdx uint32) e
 	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
 
 	// Access the account service for the session's provider account.
-	acctSvc, acctCleanup, err := authAccessThresholdAccount(ctx, client, provID, acctID)
+	acctSvc, acctCleanup, err := d.accessThresholdAccount(ctx, client, provID, acctID)
 	if err != nil {
 		return err
 	}
@@ -1220,7 +1246,7 @@ func runAuthThresholdShow(c *cli.Context, statePath string, sessionIdx uint32) e
 }
 
 // newAuthThresholdSetCommand builds the auth threshold set command.
-func newAuthThresholdSetCommand() *cli.Command {
+func (d *authDeps) newAuthThresholdSetCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	var pemFile string
@@ -1239,29 +1265,29 @@ func newAuthThresholdSetCommand() *cli.Command {
 			if err != nil {
 				return errors.Wrap(err, "parse threshold")
 			}
-			return runAuthThresholdSet(c, statePath, sessionIndex32(sessionIdx), pemFile, uint32(threshold))
+			return d.runAuthThresholdSet(c, statePath, sessionIndex32(sessionIdx), pemFile, uint32(threshold))
 		},
 	}
 }
 
 // runAuthThresholdSet implements the auth threshold set command.
-func runAuthThresholdSet(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string, threshold uint32) error {
+func (d *authDeps) runAuthThresholdSet(c *cli.Context, statePath string, sessionIdx uint32, authPemFile string, threshold uint32) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := authResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := authConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer authCloseClient(client)
+	defer d.closeClient(client)
 
 	// Mount the requested session on the daemon connection.
-	sess, err := authMountSession(ctx, client, sessionIdx)
+	sess, err := d.mountSession(ctx, client, sessionIdx)
 	if err != nil {
 		return err
 	}
@@ -1279,7 +1305,7 @@ func runAuthThresholdSet(c *cli.Context, statePath string, sessionIdx uint32, au
 	acctID := info.GetSessionRef().GetProviderResourceRef().GetProviderAccountId()
 
 	// Access the account service for the session's provider account.
-	acctSvc, acctCleanup, err := authAccessThresholdAccount(ctx, client, provID, acctID)
+	acctSvc, acctCleanup, err := d.accessThresholdAccount(ctx, client, provID, acctID)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/aperturerobotics/cli"
+	"github.com/pkg/errors"
 	s4wave_provider "github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	session_pb "github.com/s4wave/spacewave/core/session"
@@ -17,10 +18,9 @@ import (
 // TestRunBillingUsageTextOutput requests the selected account and explains its bill.
 func TestRunBillingUsageTextOutput(t *testing.T) {
 	// Supply a cloud Session whose watch records the requested billing account.
-	restore := stubBillingTestHooks(t)
-	defer restore()
+	deps := newTestBillingDeps(t)
 	var requestedBA string
-	billingMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
 		if idx != 2 {
 			t.Fatalf("unexpected session index: %d", idx)
 		}
@@ -39,7 +39,7 @@ func TestRunBillingUsageTextOutput(t *testing.T) {
 	c := cli.NewContext(nil, emptyFlagSet(t), nil)
 	c.Context = context.Background()
 	out, err := captureStdout(t, func() error {
-		return runBillingUsage(c, ".spacewave", "text", 2, "ba-selected")
+		return deps.runBillingUsage(c, ".spacewave", "text", 2, "ba-selected")
 	})
 	if err != nil {
 		t.Fatalf("run billing usage: %v", err)
@@ -125,9 +125,8 @@ func TestWriteBillingUsageYAMLOutput(t *testing.T) {
 // TestRunBillingUsageLocalSessionNotApplicable avoids cloud RPCs for local Sessions.
 func TestRunBillingUsageLocalSessionNotApplicable(t *testing.T) {
 	// Supply local identity without a cloud billing service.
-	restore := stubBillingTestHooks(t)
-	defer restore()
-	billingMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
+	deps := newTestBillingDeps(t)
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
 		return &fakeBillingSessionHandle{info: localBillingSessionInfo()}, nil
 	}
 
@@ -135,7 +134,7 @@ func TestRunBillingUsageLocalSessionNotApplicable(t *testing.T) {
 	c := cli.NewContext(nil, emptyFlagSet(t), nil)
 	c.Context = context.Background()
 	out, err := captureStdout(t, func() error {
-		return runBillingUsage(c, ".spacewave", "text", 1, "")
+		return deps.runBillingUsage(c, ".spacewave", "text", 1, "")
 	})
 	if err != nil {
 		t.Fatalf("run billing usage: %v", err)
@@ -161,42 +160,31 @@ func TestWriteBillingUsageNotApplicableJSON(t *testing.T) {
 	assertContains(t, out, `"reason":"cloud billing unavailable"`)
 }
 
-// stubBillingTestHooks replaces daemon access and returns restoration for the caller.
-func stubBillingTestHooks(t *testing.T) func() {
-	// Retain the production hooks until this test releases its replacements.
+// newTestBillingDeps builds billing dependencies whose daemon access fails the
+// test unless the test replaces it.
+func newTestBillingDeps(t *testing.T) *billingDeps {
+	// Mark the helper so failures point at the calling test.
 	t.Helper()
 
-	// Retain the production hooks until this test releases its replacements.
-	oldResolveStatePath := billingResolveStatePath
-	oldConnectDaemon := billingConnectDaemon
-	oldCloseClient := billingCloseClient
-	oldMountSession := billingMountSession
-
 	// Check state-path routing while keeping the command independent of a daemon.
-	billingResolveStatePath = func(_ *cli.Context, statePath string) (string, error) {
-		if statePath != ".spacewave" {
-			t.Fatalf("unexpected state path: %s", statePath)
-		}
-		return "/tmp/state", nil
-	}
-	billingConnectDaemon = func(ctx context.Context, statePath string) (*sdkClient, error) {
-		if statePath != "/tmp/state" {
-			t.Fatalf("unexpected resolved state path: %s", statePath)
-		}
-		return &sdkClient{}, nil
-	}
-	billingCloseClient = func(*sdkClient) {}
-	billingMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
-		t.Fatal("billingMountSession not stubbed")
-		return nil, nil
-	}
-
-	// Restore all shared hooks before another command test runs.
-	return func() {
-		billingResolveStatePath = oldResolveStatePath
-		billingConnectDaemon = oldConnectDaemon
-		billingCloseClient = oldCloseClient
-		billingMountSession = oldMountSession
+	return &billingDeps{
+		resolveStatePath: func(_ *cli.Context, statePath string) (string, error) {
+			if statePath != ".spacewave" {
+				t.Errorf("unexpected state path: %s", statePath)
+			}
+			return "/tmp/state", nil
+		},
+		connectDaemon: func(ctx context.Context, statePath string) (*sdkClient, error) {
+			if statePath != "/tmp/state" {
+				t.Errorf("unexpected resolved state path: %s", statePath)
+			}
+			return &sdkClient{}, nil
+		},
+		closeClient: func(*sdkClient) {},
+		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
+			t.Error("mountSession not stubbed")
+			return nil, errors.New("mountSession not stubbed")
+		},
 	}
 }
 

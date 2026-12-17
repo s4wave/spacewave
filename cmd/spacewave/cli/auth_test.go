@@ -11,6 +11,7 @@ import (
 
 	"github.com/aperturerobotics/cli"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/pkg/errors"
 	auth_password "github.com/s4wave/spacewave/auth/method/password"
 	s4wave_provider "github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
@@ -24,7 +25,7 @@ import (
 // subcommands and that pem requires its --file flag.
 func TestNewAuthMethodAddSubcommandShape(t *testing.T) {
 	// Require the add command and its method subcommands.
-	cmd := newAuthMethodAddCommand()
+	cmd := newAuthDeps().newAuthMethodAddCommand()
 	if cmd.Name != "add" {
 		t.Fatalf("add command name = %q, want %q", cmd.Name, "add")
 	}
@@ -55,19 +56,18 @@ func TestNewAuthMethodAddSubcommandShape(t *testing.T) {
 // TestRunAuthMethodListUsesUnifiedAuthMethods verifies auth method list reads
 // methods from WatchAuthMethods and formats password and backup PEM rows.
 func TestRunAuthMethodListUsesUnifiedAuthMethods(t *testing.T) {
-	// Stub the auth hooks.
-	restore := stubAuthTestHooks(t)
-	defer restore()
+	// Build auth dependencies that never reach a daemon.
+	deps := newTestAuthDeps(t)
 
 	// Stub session mount and method-account access.
-	authMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
 		if idx != 1 {
 			t.Fatalf("unexpected session index: %d", idx)
 		}
 		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
 	}
 	cleanupCalled := false
-	authAccessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
+	deps.accessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
 		if providerID != provider_local.ProviderID {
 			t.Fatalf("unexpected provider id: %s", providerID)
 		}
@@ -107,7 +107,7 @@ func TestRunAuthMethodListUsesUnifiedAuthMethods(t *testing.T) {
 
 	// Capture the method list output.
 	out, err := captureStdout(t, func() error {
-		return runAuthMethodList(c, ".spacewave", "text", 1)
+		return deps.runAuthMethodList(c, ".spacewave", "text", 1)
 	})
 	if err != nil {
 		t.Fatalf("run auth method list: %v", err)
@@ -124,15 +124,16 @@ func TestRunAuthMethodListUsesUnifiedAuthMethods(t *testing.T) {
 }
 
 func TestRunAuthThresholdShowLocalSessionMessage(t *testing.T) {
-	// Stub the auth hooks.
-	restore := stubAuthTestHooks(t)
-	defer restore()
+	t.Parallel()
+
+	// Build auth dependencies that never reach a daemon.
+	deps := newTestAuthDeps(t)
 
 	// Stub session mount and threshold-account access.
-	authMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
 		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
 	}
-	authAccessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
+	deps.accessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
 		t.Fatal("unexpected threshold account access for local session")
 		return nil, nil, nil
 	}
@@ -142,7 +143,7 @@ func TestRunAuthThresholdShowLocalSessionMessage(t *testing.T) {
 	c.Context = context.Background()
 
 	// Require the local-session threshold show message.
-	err := runAuthThresholdShow(c, ".spacewave", 1)
+	err := deps.runAuthThresholdShow(c, ".spacewave", 1)
 	if err == nil {
 		t.Fatal("expected local-session threshold show error")
 	}
@@ -152,15 +153,16 @@ func TestRunAuthThresholdShowLocalSessionMessage(t *testing.T) {
 }
 
 func TestRunAuthThresholdSetLocalSessionMessage(t *testing.T) {
-	// Stub the auth hooks.
-	restore := stubAuthTestHooks(t)
-	defer restore()
+	t.Parallel()
+
+	// Build auth dependencies that never reach a daemon.
+	deps := newTestAuthDeps(t)
 
 	// Stub session mount and threshold-account access.
-	authMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+	deps.mountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
 		return &fakeAuthSessionHandle{info: localAuthSessionInfo()}, nil
 	}
-	authAccessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
+	deps.accessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
 		t.Fatal("unexpected threshold account access for local session")
 		return nil, nil, nil
 	}
@@ -170,7 +172,7 @@ func TestRunAuthThresholdSetLocalSessionMessage(t *testing.T) {
 	c.Context = context.Background()
 
 	// Require the local-session threshold set message.
-	err := runAuthThresholdSet(c, ".spacewave", 1, "", 2)
+	err := deps.runAuthThresholdSet(c, ".spacewave", 1, "", 2)
 	if err == nil {
 		t.Fatal("expected local-session threshold set error")
 	}
@@ -179,53 +181,39 @@ func TestRunAuthThresholdSetLocalSessionMessage(t *testing.T) {
 	}
 }
 
-func stubAuthTestHooks(t *testing.T) func() {
+// newTestAuthDeps builds auth dependencies whose daemon access fails the test
+// unless the test replaces it.
+func newTestAuthDeps(t *testing.T) *authDeps {
 	// Mark the helper.
 	t.Helper()
 
-	// Save the auth hook functions.
-	oldResolveStatePath := authResolveStatePath
-	oldConnectDaemon := authConnectDaemon
-	oldCloseClient := authCloseClient
-	oldMountSession := authMountSession
-	oldAccessMethodAccount := authAccessMethodAccount
-	oldAccessThresholdAccount := authAccessThresholdAccount
-
-	// Install stub auth hooks.
-	authResolveStatePath = func(_ *cli.Context, statePath string) (string, error) {
-		if statePath != ".spacewave" {
-			t.Fatalf("unexpected state path: %s", statePath)
-		}
-		return "/tmp/state", nil
-	}
-	authConnectDaemon = func(ctx context.Context, statePath string) (*sdkClient, error) {
-		if statePath != "/tmp/state" {
-			t.Fatalf("unexpected resolved state path: %s", statePath)
-		}
-		return &sdkClient{}, nil
-	}
-	authCloseClient = func(*sdkClient) {}
-	authMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
-		t.Fatal("authMountSession not stubbed")
-		return nil, nil
-	}
-	authAccessMethodAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
-		t.Fatal("authAccessMethodAccount not stubbed")
-		return nil, nil, nil
-	}
-	authAccessThresholdAccount = func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
-		t.Fatal("authAccessThresholdAccount not stubbed")
-		return nil, nil, nil
-	}
-
-	return func() {
-		// Restore the saved auth hooks.
-		authResolveStatePath = oldResolveStatePath
-		authConnectDaemon = oldConnectDaemon
-		authCloseClient = oldCloseClient
-		authMountSession = oldMountSession
-		authAccessMethodAccount = oldAccessMethodAccount
-		authAccessThresholdAccount = oldAccessThresholdAccount
+	// Build fakes that check state-path routing and fail on unstubbed access.
+	return &authDeps{
+		resolveStatePath: func(_ *cli.Context, statePath string) (string, error) {
+			if statePath != ".spacewave" {
+				t.Errorf("unexpected state path: %s", statePath)
+			}
+			return "/tmp/state", nil
+		},
+		connectDaemon: func(ctx context.Context, statePath string) (*sdkClient, error) {
+			if statePath != "/tmp/state" {
+				t.Errorf("unexpected resolved state path: %s", statePath)
+			}
+			return &sdkClient{}, nil
+		},
+		closeClient: func(*sdkClient) {},
+		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (authSessionHandle, error) {
+			t.Error("mountSession not stubbed")
+			return nil, errors.New("mountSession not stubbed")
+		},
+		accessMethodAccount: func(ctx context.Context, client *sdkClient, providerID, accountID string) (authAccountService, func(), error) {
+			t.Error("accessMethodAccount not stubbed")
+			return nil, nil, errors.New("accessMethodAccount not stubbed")
+		},
+		accessThresholdAccount: func(ctx context.Context, client *sdkClient, providerID, accountID string) (authThresholdAccountService, func(), error) {
+			t.Error("accessThresholdAccount not stubbed")
+			return nil, nil, errors.New("accessThresholdAccount not stubbed")
+		},
 	}
 }
 

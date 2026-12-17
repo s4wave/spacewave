@@ -17,80 +17,129 @@ import (
 	"golang.org/x/term"
 )
 
-var (
-	loginResolveStatePath = resolveStatePathFromContext
-	loginConnectDaemon    = connectDaemon
-	loginCloseClient      = func(client *sdkClient) { client.close() }
-	loginWithPassword     = func(
+// loginDeps carries the daemon access seams used by the login commands.
+type loginDeps struct {
+	// resolveStatePath resolves login commands against the selected daemon.
+	resolveStatePath func(*cli.Context, string) (string, error)
+	// connectDaemon opens the selected daemon connection.
+	connectDaemon func(context.Context, string) (*sdkClient, error)
+	// closeClient releases the daemon connection after the command.
+	closeClient func(*sdkClient)
+	// withPassword logs in or creates an account with a username and password.
+	withPassword func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
 		username string,
 		password string,
-	) (*s4wave_provider_spacewave.LoginOrCreateAccountResponse, error) {
-		// Look up the Spacewave provider on the client.
-		swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
-		if err != nil {
-			return nil, errors.Wrap(err, "lookup spacewave provider")
-		}
-		defer cleanup()
-
-		// Log in or create the account with the username and password.
-		resp, err := swProv.LoginOrCreateAccount(ctx, username, password)
-		if err != nil {
-			return nil, err
-		}
-		return resp, nil
-	}
-	loginWithEntityKey = func(
+	) (*s4wave_provider_spacewave.LoginOrCreateAccountResponse, error)
+	// withEntityKey logs in with a PEM entity key.
+	withEntityKey func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
 		pemData []byte,
-	) (*session_pb.SessionListEntry, error) {
-		// Look up the Spacewave provider on the client.
-		swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
-		if err != nil {
-			return nil, errors.Wrap(err, "lookup spacewave provider")
-		}
-		defer cleanup()
-
-		// Log in with the PEM entity key.
-		resp, err := swProv.LoginWithEntityKey(ctx, pemData)
-		if err != nil {
-			return nil, err
-		}
-		return resp.GetSessionListEntry(), nil
-	}
-	loginBrowserHandoff = func(
+	) (*session_pb.SessionListEntry, error)
+	// browserHandoff starts the browser handoff and returns its session entry.
+	browserHandoff func(
 		ctx context.Context,
 		client *sdkClient,
 		providerID string,
 		req *s4wave_provider_spacewave.StartBrowserHandoffRequest,
-	) (*session_pb.SessionListEntry, error) {
-		// Look up the Spacewave provider on the client.
-		swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
-		if err != nil {
-			return nil, errors.Wrap(err, "lookup spacewave provider")
-		}
-		defer cleanup()
+	) (*session_pb.SessionListEntry, error)
+}
 
-		// Start the browser handoff and return its session entry.
-		resp, err := swProv.StartBrowserHandoff(ctx, req)
-		if err != nil {
-			return nil, errors.Wrap(err, "start browser handoff")
-		}
-		return resp.GetSessionListEntry(), nil
+// newLoginDeps builds the login command dependencies backed by the daemon.
+func newLoginDeps() *loginDeps {
+	return &loginDeps{
+		resolveStatePath: resolveStatePathFromContext,
+		connectDaemon:    connectDaemon,
+		closeClient:      func(client *sdkClient) { client.close() },
+		withPassword:     loginWithPassword,
+		withEntityKey:    loginWithEntityKey,
+		browserHandoff:   loginBrowserHandoff,
 	}
-)
+}
+
+// loginWithPassword logs in through the Spacewave provider with a username and password.
+func loginWithPassword(
+	ctx context.Context,
+	client *sdkClient,
+	providerID string,
+	username string,
+	password string,
+) (*s4wave_provider_spacewave.LoginOrCreateAccountResponse, error) {
+	// Look up the Spacewave provider on the client.
+	swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
+	if err != nil {
+		return nil, errors.Wrap(err, "lookup spacewave provider")
+	}
+	defer cleanup()
+
+	// Log in or create the account with the username and password.
+	resp, err := swProv.LoginOrCreateAccount(ctx, username, password)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+// loginWithEntityKey logs in through the Spacewave provider with a PEM entity key.
+func loginWithEntityKey(
+	ctx context.Context,
+	client *sdkClient,
+	providerID string,
+	pemData []byte,
+) (*session_pb.SessionListEntry, error) {
+	// Look up the Spacewave provider on the client.
+	swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
+	if err != nil {
+		return nil, errors.Wrap(err, "lookup spacewave provider")
+	}
+	defer cleanup()
+
+	// Log in with the PEM entity key.
+	resp, err := swProv.LoginWithEntityKey(ctx, pemData)
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetSessionListEntry(), nil
+}
+
+// loginBrowserHandoff starts the Spacewave provider's browser handoff.
+func loginBrowserHandoff(
+	ctx context.Context,
+	client *sdkClient,
+	providerID string,
+	req *s4wave_provider_spacewave.StartBrowserHandoffRequest,
+) (*session_pb.SessionListEntry, error) {
+	// Look up the Spacewave provider on the client.
+	swProv, cleanup, err := client.lookupSpacewaveProvider(ctx, providerID)
+	if err != nil {
+		return nil, errors.Wrap(err, "lookup spacewave provider")
+	}
+	defer cleanup()
+
+	// Start the browser handoff and return its session entry.
+	resp, err := swProv.StartBrowserHandoff(ctx, req)
+	if err != nil {
+		return nil, errors.Wrap(err, "start browser handoff")
+	}
+	return resp.GetSessionListEntry(), nil
+}
 
 // newLoginCommand builds the login command.
 func newLoginCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
+	// Build the daemon-backed dependencies shared by the login subcommands.
+	d := newLoginDeps()
+
 	// Declare the shared client and PEM flags.
 	var statePath string
 	var sessionIdx uint
 	var useBrowser bool
 	var pemFile string
+
+	// Build the login command bound to those flags.
 	return &cli.Command{
 		Name:  "login",
 		Usage: "add a Spacewave session to this device",
@@ -122,7 +171,7 @@ func newLoginCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		),
 		Subcommands: []*cli.Command{
 			newLoginLocalCommand(&statePath, &sessionIdx),
-			newLoginBrowserCommand(),
+			d.newLoginBrowserCommand(),
 			newLoginPairCommand(),
 			newLoginFileCommand(),
 		},
@@ -131,17 +180,17 @@ func newLoginCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 				return errors.New("--browser and --pem-file cannot be used together")
 			}
 			if useBrowser {
-				return runLoginBrowser(c, statePath, c.String("output"))
+				return d.runLoginBrowser(c, statePath, c.String("output"))
 			}
 			if pemFile == "" && c.String("username") == "" && c.String("password") == "" {
-				return runLoginChooser(c, statePath, c.String("output"))
+				return d.runLoginChooser(c, statePath, c.String("output"))
 			}
-			return runLogin(c, statePath, c.String("output"), pemFile)
+			return d.runLogin(c, statePath, c.String("output"), pemFile)
 		},
 	}
 }
 
-func runLoginChooser(c *cli.Context, statePath, outputFormat string) error {
+func (d *loginDeps) runLoginChooser(c *cli.Context, statePath, outputFormat string) error {
 	// Reject non-interactive terminals before prompting.
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return errors.New("choose a login method: spacewave login browser, spacewave login local, spacewave login p2p, or spacewave login file <path>")
@@ -164,7 +213,7 @@ func runLoginChooser(c *cli.Context, statePath, outputFormat string) error {
 	}
 	switch choice {
 	case 0:
-		return runLoginBrowser(c, statePath, outputFormat)
+		return d.runLoginBrowser(c, statePath, outputFormat)
 	case 1:
 		return runAccountCreateLocal(c, statePath, outputFormat)
 	case 2:
@@ -186,7 +235,7 @@ func newLoginLocalCommand(statePath *string, sessionIdx *uint) *cli.Command {
 }
 
 // newLoginBrowserCommand builds the login browser subcommand.
-func newLoginBrowserCommand() *cli.Command {
+func (d *loginDeps) newLoginBrowserCommand() *cli.Command {
 	var statePath string
 	var username string
 	return &cli.Command{
@@ -205,13 +254,13 @@ func newLoginBrowserCommand() *cli.Command {
 			},
 		},
 		Action: func(c *cli.Context) error {
-			return runLoginBrowser(c, statePath, c.String("output"))
+			return d.runLoginBrowser(c, statePath, c.String("output"))
 		},
 	}
 }
 
 // runLogin implements the login command logic.
-func runLogin(c *cli.Context, statePath, outputFormat, pemFile string) error {
+func (d *loginDeps) runLogin(c *cli.Context, statePath, outputFormat, pemFile string) error {
 	// Dispatch to the PEM login flow when a PEM file is given.
 	providerID := c.String("provider-id")
 	if pemFile != "" {
@@ -222,7 +271,7 @@ func runLogin(c *cli.Context, statePath, outputFormat, pemFile string) error {
 		if err != nil {
 			return errors.Wrap(err, "read PEM file")
 		}
-		return runLoginWithEntityKey(c, statePath, outputFormat, providerID, pemData)
+		return d.runLoginWithEntityKey(c, statePath, outputFormat, providerID, pemData)
 	}
 
 	// Prompt for the username when not supplied.
@@ -260,20 +309,20 @@ func runLogin(c *cli.Context, statePath, outputFormat, pemFile string) error {
 
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := loginResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := loginConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer loginCloseClient(client)
+	defer d.closeClient(client)
 
 	// Log in with the collected credentials.
-	resp, err := loginWithPassword(ctx, client, providerID, username, password)
+	resp, err := d.withPassword(ctx, client, providerID, username, password)
 	if err != nil {
 		if isBrowserAuthRequired(err) {
 			cmdName := c.App.Name
@@ -312,27 +361,27 @@ func runLogin(c *cli.Context, statePath, outputFormat, pemFile string) error {
 	return nil
 }
 
-func runLoginWithEntityKey(
+func (d *loginDeps) runLoginWithEntityKey(
 	c *cli.Context,
 	statePath, outputFormat, providerID string,
 	pemData []byte,
 ) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := loginResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := loginConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer loginCloseClient(client)
+	defer d.closeClient(client)
 
 	// Log in with the PEM entity key.
-	entry, err := loginWithEntityKey(ctx, client, providerID, pemData)
+	entry, err := d.withEntityKey(ctx, client, providerID, pemData)
 	if err != nil {
 		return errors.Wrap(err, "login with entity key")
 	}
@@ -362,29 +411,29 @@ func isBrowserAuthRequired(err error) bool {
 }
 
 // runLoginBrowser implements browser-delegated login for CLI clients.
-func runLoginBrowser(c *cli.Context, statePath, outputFormat string) error {
-	return runLoginBrowserWithStreams(c, statePath, outputFormat, os.Stdout, os.Stderr)
+func (d *loginDeps) runLoginBrowser(c *cli.Context, statePath, outputFormat string) error {
+	return d.runLoginBrowserWithStreams(c, statePath, outputFormat, os.Stdout, os.Stderr)
 }
 
 // runLoginBrowserWithStreams implements browser-delegated login for CLI clients.
-func runLoginBrowserWithStreams(
+func (d *loginDeps) runLoginBrowserWithStreams(
 	c *cli.Context,
 	statePath, outputFormat string,
 	stdout, stderr io.Writer,
 ) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := loginResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := loginConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer loginCloseClient(client)
+	defer d.closeClient(client)
 
 	// Read the provider ID and announce the browser flow.
 	providerID := c.String("provider-id")
@@ -394,7 +443,7 @@ func runLoginBrowserWithStreams(
 	}
 
 	// Start the browser handoff for login.
-	entry, err := loginBrowserHandoff(
+	entry, err := d.browserHandoff(
 		ctx,
 		client,
 		providerID,
@@ -429,24 +478,24 @@ func runLoginBrowserWithStreams(
 	return nil
 }
 
-func runBrowserSignupWithStreams(
+func (d *loginDeps) runBrowserSignupWithStreams(
 	c *cli.Context,
 	statePath, outputFormat string,
 	stdout, stderr io.Writer,
 ) error {
 	// Resolve the state path from the context or flag.
 	ctx := c.Context
-	resolved, err := loginResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
 
 	// Connect to the daemon with the resolved state path.
-	client, err := loginConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer loginCloseClient(client)
+	defer d.closeClient(client)
 
 	// Read the provider ID and announce the browser flow.
 	providerID := c.String("provider-id")
@@ -457,7 +506,7 @@ func runBrowserSignupWithStreams(
 	}
 
 	// Start the browser handoff for sign-up.
-	entry, err := loginBrowserHandoff(
+	entry, err := d.browserHandoff(
 		ctx,
 		client,
 		providerID,

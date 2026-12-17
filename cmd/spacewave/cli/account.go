@@ -16,6 +16,10 @@ import (
 
 // newAccountCommand builds the account command group.
 func newAccountCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
+	// Build the daemon-backed login dependencies used by account creation.
+	login := newLoginDeps()
+
+	// Assemble the account command group from the subcommands.
 	return &cli.Command{
 		Name:    "account",
 		Aliases: []string{"accounts"},
@@ -23,7 +27,7 @@ func newAccountCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 		Subcommands: []*cli.Command{
 			newAccountListCommand(),
 			newAccountInfoCommand(),
-			newAccountCreateCommand(),
+			login.newAccountCreateCommand(),
 			newAccountEmailCommand(),
 		},
 	}
@@ -219,13 +223,13 @@ func runAccountInfo(c *cli.Context, statePath, outputFormat string, sessionIdx u
 }
 
 // newAccountCreateCommand builds the account create command.
-func newAccountCreateCommand() *cli.Command {
+func (d *loginDeps) newAccountCreateCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "create",
 		Usage: "create an account and session on a provider",
 		Subcommands: []*cli.Command{
 			newAccountCreateLocalCommand(),
-			newAccountCreateSpacewaveCommand(),
+			d.newAccountCreateSpacewaveCommand(),
 		},
 	}
 }
@@ -267,7 +271,7 @@ func runAccountCreateLocal(c *cli.Context, statePath, outputFormat string) error
 }
 
 // newAccountCreateSpacewaveCommand builds the account create spacewave subcommand.
-func newAccountCreateSpacewaveCommand() *cli.Command {
+func (d *loginDeps) newAccountCreateSpacewaveCommand() *cli.Command {
 	var statePath string
 	var sessionIdx uint
 	return &cli.Command{
@@ -285,14 +289,14 @@ func newAccountCreateSpacewaveCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runAccountCreateSpacewave(c, statePath, c.String("output"))
+			return d.runAccountCreateSpacewave(c, statePath, c.String("output"))
 		},
 	}
 }
 
 // runAccountCreateSpacewave implements the account create spacewave command logic.
-func runAccountCreateSpacewave(c *cli.Context, statePath, outputFormat string) error {
-	return runBrowserSignupWithStreams(
+func (d *loginDeps) runAccountCreateSpacewave(c *cli.Context, statePath, outputFormat string) error {
+	return d.runBrowserSignupWithStreams(
 		c,
 		statePath,
 		outputFormat,

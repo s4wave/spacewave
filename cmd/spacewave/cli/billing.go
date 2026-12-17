@@ -87,40 +87,58 @@ func (c *billingSpacewaveSessionClient) WatchBillingState(
 	return c.client.WatchBillingState(ctx, req)
 }
 
-var (
-	// billingResolveStatePath resolves the daemon's persisted configuration.
-	billingResolveStatePath = resolveStatePathFromContext
-	// billingConnectDaemon opens the command's daemon connection.
-	billingConnectDaemon = connectDaemon
-	// billingCloseClient releases the command's daemon connection.
-	billingCloseClient = func(client *sdkClient) { client.close() }
-	// billingMountSession retains the requested Session for the command.
-	billingMountSession = func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
-		sess, err := client.mountSession(ctx, idx)
-		if err != nil {
-			return nil, err
-		}
-		return &mountedBillingSession{session: sess}, nil
+// billingDeps carries the daemon access seams used by the billing commands.
+type billingDeps struct {
+	// resolveStatePath resolves the daemon's persisted configuration.
+	resolveStatePath func(*cli.Context, string) (string, error)
+	// connectDaemon opens the command's daemon connection.
+	connectDaemon func(context.Context, string) (*sdkClient, error)
+	// closeClient releases the command's daemon connection.
+	closeClient func(*sdkClient)
+	// mountSession retains the requested Session for the command.
+	mountSession func(context.Context, *sdkClient, uint32) (billingSessionHandle, error)
+}
+
+// newBillingDeps builds the billing command dependencies backed by the daemon.
+func newBillingDeps() *billingDeps {
+	return &billingDeps{
+		resolveStatePath: resolveStatePathFromContext,
+		connectDaemon:    connectDaemon,
+		closeClient:      func(client *sdkClient) { client.close() },
+		mountSession: func(ctx context.Context, client *sdkClient, idx uint32) (billingSessionHandle, error) {
+			sess, err := client.mountSession(ctx, idx)
+			if err != nil {
+				return nil, err
+			}
+			return &mountedBillingSession{session: sess}, nil
+		},
 	}
-)
+}
 
 // newBillingCommand builds the billing command group.
 func newBillingCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
+	// Build the daemon-backed dependencies shared by the billing subcommands.
+	d := newBillingDeps()
+
+	// Assemble the billing command group from the subcommands.
 	return &cli.Command{
 		Name:  "billing",
 		Usage: "inspect billing and usage, and create billing accounts",
 		Subcommands: []*cli.Command{
-			newBillingUsageCommand(),
+			d.newBillingUsageCommand(),
 			newBillingCreateCommand(),
 		},
 	}
 }
 
 // newBillingUsageCommand builds the billing usage command.
-func newBillingUsageCommand() *cli.Command {
+func (d *billingDeps) newBillingUsageCommand() *cli.Command {
+	// Declare the shared client and billing account flag destinations.
 	var statePath string
 	var sessionIdx uint
 	var billingAccountID string
+
+	// Build the usage command bound to those flags.
 	return &cli.Command{
 		Name:  "usage",
 		Usage: "show current billing usage",
@@ -139,13 +157,13 @@ func newBillingUsageCommand() *cli.Command {
 			},
 		),
 		Action: func(c *cli.Context) error {
-			return runBillingUsage(c, statePath, c.String("output"), sessionIndex32(sessionIdx), billingAccountID)
+			return d.runBillingUsage(c, statePath, c.String("output"), sessionIndex32(sessionIdx), billingAccountID)
 		},
 	}
 }
 
 // runBillingUsage implements the billing usage command.
-func runBillingUsage(
+func (d *billingDeps) runBillingUsage(
 	c *cli.Context,
 	statePath string,
 	outputFormat string,
@@ -154,18 +172,18 @@ func runBillingUsage(
 ) error {
 	// Retain the configured daemon and Session for the whole request.
 	ctx := c.Context
-	resolved, err := billingResolveStatePath(c, statePath)
+	resolved, err := d.resolveStatePath(c, statePath)
 	if err != nil {
 		return err
 	}
-	client, err := billingConnectDaemon(ctx, resolved)
+	client, err := d.connectDaemon(ctx, resolved)
 	if err != nil {
 		return err
 	}
-	defer billingCloseClient(client)
+	defer d.closeClient(client)
 
 	// Mount the requested Session on the daemon connection.
-	sess, err := billingMountSession(ctx, client, sessionIdx)
+	sess, err := d.mountSession(ctx, client, sessionIdx)
 	if err != nil {
 		return err
 	}
