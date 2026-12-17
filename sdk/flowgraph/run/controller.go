@@ -3,6 +3,7 @@ package flowgraph_run
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
@@ -119,6 +120,14 @@ func (c *Controller) Execute(ctx context.Context) error {
 	c.gates.SetContext(ctx, true)
 	c.sources.SetContext(ctx, true)
 	c.engine.SetContext(ctx)
+
+	// Drain any historical completed activation Tasks in the background so
+	// startup never blocks on prior run history.
+	var historyWg sync.WaitGroup
+	historyWg.Go(func() {
+		c.retireCompletedHistory(ctx)
+	})
+	defer historyWg.Wait()
 
 	// Watch the run object until the context ends.
 	err := c.loop.Execute(ctx, world.NewEngineWorldState(c.engine, true))

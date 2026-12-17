@@ -437,17 +437,20 @@ func cancelChildRun(ctx context.Context, ws world.WorldState, childKey string) e
 }
 
 // cancelTask asks the unfinished current Pass of a Task to cancel, so its
-// Executions drain, and completes an unfinished Task as canceled. A complete
-// Task keeps its result.
+// Executions drain, completes an unfinished Task as canceled, and retires
+// worker demand for the Task. A complete Task keeps its result.
 func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error {
-	// Leave a complete Task as it is.
+	// Retire an already-complete Task without altering its result.
 	task, err := forge_task.LookupTaskBody(ctx, ws, taskKey)
-	if err != nil || task.IsComplete() {
+	if err != nil {
 		return err
+	}
+	if task.IsComplete() {
+		return forge_task.RetireTask(ctx, ws, taskKey, "")
 	}
 
 	// Cancel the Task's current Pass, the only one that can be unfinished,
-	// then complete the Task.
+	// then complete and retire the Task.
 	reason := errors.New("flowgraph run cancelled")
 	pass, passKey, err := forge_task.LookupCurrentTaskPass(ctx, ws, taskKey, task)
 	if err != nil {
@@ -459,8 +462,10 @@ func cancelTask(ctx context.Context, ws world.WorldState, taskKey string) error 
 			return err
 		}
 	}
-	_, _, err = ws.ApplyWorldOp(ctx, task_tx.NewTxComplete(taskKey, forge_value.NewResultWithCanceled(reason)), "")
-	return err
+	if _, _, err := ws.ApplyWorldOp(ctx, task_tx.NewTxComplete(taskKey, forge_value.NewResultWithCanceled(reason)), ""); err != nil {
+		return err
+	}
+	return forge_task.RetireTask(ctx, ws, taskKey, "")
 }
 
 // accepts reports whether an arrival reaches a Step input of the graph.

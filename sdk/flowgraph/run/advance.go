@@ -194,7 +194,12 @@ func (r *runner) route(ctx context.Context) error {
 				return err
 			}
 		}
+		// Mark the completed activation done and retire its one-shot Task so
+		// workers drop keypair demand while keeping its body and outputs.
 		activation.Done = true
+		if err := forge_task.RetireTask(ctx, r.ws, activation.GetTaskKey(), ""); err != nil {
+			return err
+		}
 		if failure != "" {
 			routed, err := r.routeFailure(ctx, activation, failure)
 			if err != nil {
