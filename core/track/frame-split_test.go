@@ -31,7 +31,7 @@ func (s *frameSplitStream) Close() error { return nil }
 // and guards against future Frame proto fields bypassing AppendSplitVT.
 func TestFrameSplitMatchesMarshal(t *testing.T) {
 	// Fail immediately if track.proto adds or renames a field on Frame.
-	ft := reflect.TypeOf(Frame{})
+	ft := reflect.TypeFor[Frame]()
 	gotFields := make([]string, ft.NumField())
 	for i := range ft.NumField() {
 		gotFields[i] = ft.Field(i).Name

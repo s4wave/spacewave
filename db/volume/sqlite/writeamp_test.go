@@ -250,8 +250,8 @@ func (w *ampWorld) close() {
 	if w.engine != nil {
 		_ = w.engine.Close()
 	}
-	for i := len(w.rels) - 1; i >= 0; i-- {
-		w.rels[i]()
+	for _, v := range slices.Backward(w.rels) {
+		v()
 	}
 	w.tb.Release()
 }

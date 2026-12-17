@@ -348,9 +348,7 @@ func TestSendMsgsConcurrentFramesDoNotInterleave(t *testing.T) {
 	sess := NewSession(buf, 1<<20)
 	var wg sync.WaitGroup
 	for id := range senders {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for r := range rounds {
 				payload := bytes.Repeat([]byte{byte(id + 1)}, 20<<10+r*100)
 				err := sess.SendMsgs(
@@ -362,7 +360,7 @@ func TestSendMsgsConcurrentFramesDoNotInterleave(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
