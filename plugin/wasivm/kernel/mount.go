@@ -1,6 +1,9 @@
 package kernel
 
-import "slices"
+import (
+	"context"
+	"slices"
+)
 
 // The mount flags the kernel reads.
 const (
@@ -60,10 +63,10 @@ func (k *Kernel) mountFS(dir *VNode, m *mount) {
 // sysMount mounts a new filesystem of fstype over the directory target, or
 // with MS_REMOUNT changes the flags and options of the filesystem mounted
 // there.
-func (p *Process) sysMount(source, target, fstype string, flags uint32, data string) uint64 {
+func (p *Process) sysMount(ctx context.Context, source, target, fstype string, flags uint32, data string) uint64 {
 	// Find the directory.
 	k := p.kernel
-	resolved := resolvePath(p.cwd, p.fds, atFDCWD, target)
+	resolved := p.resolve(ctx, atFDCWD, target)
 	dir := k.vfs.lookup(resolved)
 	switch {
 	case dir == nil:
@@ -96,10 +99,10 @@ func (p *Process) sysMount(source, target, fstype string, flags uint32, data str
 
 // sysUmount2 unmounts the filesystem mounted at target, uncovering the
 // directory it hid.
-func (p *Process) sysUmount2(target string) uint64 {
+func (p *Process) sysUmount2(ctx context.Context, target string) uint64 {
 	// Find the mount.
 	k := p.kernel
-	dir := k.vfs.lookup(resolvePath(p.cwd, p.fds, atFDCWD, target))
+	dir := k.vfs.lookup(p.resolve(ctx, atFDCWD, target))
 	if dir == nil {
 		return negErrno(ENOENT)
 	}

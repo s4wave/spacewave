@@ -32,7 +32,7 @@ func listenTestSocket(t *testing.T, p *Process, mem *memMemory, path string, typ
 	// Create, bind and listen.
 	t.Helper()
 	fd := uint32(p.sysSocket(guestAFUNIX, typ, 0))
-	if res := p.sysBind(fd, sockTestAddr, writeTestSockaddr(mem, path)); res != 0 {
+	if res := p.sysBind(context.Background(), fd, sockTestAddr, writeTestSockaddr(mem, path)); res != 0 {
 		t.Fatalf("bind(%s) = %#x", path, res)
 	}
 	if res := p.sysListen(fd); res != 0 {
@@ -69,7 +69,7 @@ func TestUnixSocketConnectAccept(t *testing.T) {
 	p, mem := fsTestProcess()
 	listener := listenTestSocket(t, p, mem, "/tmp/sock", guestSockStream)
 	client := uint32(p.sysSocket(guestAFUNIX, guestSockStream, 0))
-	if res := p.sysConnect(client, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != 0 {
+	if res := p.sysConnect(context.Background(), client, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != 0 {
 		t.Fatalf("connect = %#x", res)
 	}
 	server := p.sysAccept(context.Background(), listener, 0)
@@ -113,13 +113,13 @@ func TestUnixSocketAddressErrors(t *testing.T) {
 	p, mem := fsTestProcess()
 	listener := listenTestSocket(t, p, mem, "/tmp/sock", guestSockStream)
 	other := uint32(p.sysSocket(guestAFUNIX, guestSockStream, 0))
-	if res := p.sysBind(other, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != negErrno(EADDRINUSE) {
+	if res := p.sysBind(context.Background(), other, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != negErrno(EADDRINUSE) {
 		t.Fatalf("second bind = %#x, want EADDRINUSE", res)
 	}
 
 	// Connect after the listener closed.
 	_ = p.sysClose(listener)
-	if res := p.sysConnect(other, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != negErrno(ECONNREFUSED) {
+	if res := p.sysConnect(context.Background(), other, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != negErrno(ECONNREFUSED) {
 		t.Fatalf("connect to a closed listener = %#x, want ECONNREFUSED", res)
 	}
 	if res := p.sysSocket(guestAFUNIX+1, guestSockStream, 0); res != negErrno(EAFNOSUPPORT) {
@@ -127,10 +127,10 @@ func TestUnixSocketAddressErrors(t *testing.T) {
 	}
 
 	// Connect to and bind an abstract address.
-	if res := p.sysConnect(other, sockTestAddr, writeTestSockaddr(mem, "\x00/tmp/.X11-unix/X0")); res != negErrno(ECONNREFUSED) {
+	if res := p.sysConnect(context.Background(), other, sockTestAddr, writeTestSockaddr(mem, "\x00/tmp/.X11-unix/X0")); res != negErrno(ECONNREFUSED) {
 		t.Fatalf("connect to an abstract address = %#x, want ECONNREFUSED", res)
 	}
-	if res := p.sysBind(other, sockTestAddr, writeTestSockaddr(mem, "\x00/tmp/.X11-unix/X0")); res != negErrno(EINVAL) {
+	if res := p.sysBind(context.Background(), other, sockTestAddr, writeTestSockaddr(mem, "\x00/tmp/.X11-unix/X0")); res != negErrno(EINVAL) {
 		t.Fatalf("bind to an abstract address = %#x, want EINVAL", res)
 	}
 }
@@ -489,7 +489,7 @@ func TestSocketPeerCred(t *testing.T) {
 	listener := listenTestSocket(t, p, mem, "/tmp/sock", guestSockStream)
 	asTest(p, 21, 4000, 400)
 	client := uint32(p.sysSocket(guestAFUNIX, guestSockStream, 0))
-	if res := p.sysConnect(client, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != 0 {
+	if res := p.sysConnect(context.Background(), client, sockTestAddr, writeTestSockaddr(mem, "/tmp/sock")); res != 0 {
 		t.Fatalf("connect = %#x", res)
 	}
 	asTest(p, 22, 5000, 500)

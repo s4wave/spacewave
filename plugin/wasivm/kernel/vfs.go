@@ -452,6 +452,14 @@ func cleanPath(p string) string {
 	return path.Clean("/" + p)
 }
 
+// resolve resolves path as resolvePath does and warms the root filesystem
+// directories on it, before the call's first lookup.
+func (p *Process) resolve(ctx context.Context, dirfd uint32, path string) string {
+	resolved := resolvePath(p.cwd, p.fds, dirfd, path)
+	p.kernel.warmPath(ctx, resolved)
+	return resolved
+}
+
 // resolvePath resolves path against the directory of descriptor dirfd, or
 // against cwd for AT_FDCWD or an unknown descriptor.
 func resolvePath(cwd string, fds map[uint32]*OpenFile, dirfd uint32, p string) string {

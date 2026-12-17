@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"bytes"
+	"context"
 	"maps"
 	"slices"
 	"time"
@@ -13,8 +14,8 @@ import (
 // list encoding behave the same through each variant.
 
 // sysSetxattr sets an extended attribute on a path, following symlinks.
-func (p *Process) sysSetxattr(pathPtr, namePtr, valuePtr, size, flags uint32) uint64 {
-	node, errno := p.xattrPathNode(pathPtr, false)
+func (p *Process) sysSetxattr(ctx context.Context, pathPtr, namePtr, valuePtr, size, flags uint32) uint64 {
+	node, errno := p.xattrPathNode(ctx, pathPtr, false)
 	if errno != 0 {
 		return errno
 	}
@@ -22,8 +23,8 @@ func (p *Process) sysSetxattr(pathPtr, namePtr, valuePtr, size, flags uint32) ui
 }
 
 // sysGetxattr gets an extended attribute from a path, following symlinks.
-func (p *Process) sysGetxattr(pathPtr, namePtr, valuePtr, size uint32) uint64 {
-	node, errno := p.xattrPathNode(pathPtr, false)
+func (p *Process) sysGetxattr(ctx context.Context, pathPtr, namePtr, valuePtr, size uint32) uint64 {
+	node, errno := p.xattrPathNode(ctx, pathPtr, false)
 	if errno != 0 {
 		return errno
 	}
@@ -32,8 +33,8 @@ func (p *Process) sysGetxattr(pathPtr, namePtr, valuePtr, size uint32) uint64 {
 
 // sysListxattr lists the extended attribute names of a path, following
 // symlinks.
-func (p *Process) sysListxattr(pathPtr, listPtr, size uint32) uint64 {
-	node, errno := p.xattrPathNode(pathPtr, false)
+func (p *Process) sysListxattr(ctx context.Context, pathPtr, listPtr, size uint32) uint64 {
+	node, errno := p.xattrPathNode(ctx, pathPtr, false)
 	if errno != 0 {
 		return errno
 	}
@@ -42,13 +43,13 @@ func (p *Process) sysListxattr(pathPtr, listPtr, size uint32) uint64 {
 
 // xattrPathNode returns the node at the path at pathPtr. With noFollow, a
 // symlink at the end of the path is the node itself.
-func (p *Process) xattrPathNode(pathPtr uint32, noFollow bool) (*VNode, uint64) {
+func (p *Process) xattrPathNode(ctx context.Context, pathPtr uint32, noFollow bool) (*VNode, uint64) {
 	// Resolve the path.
 	path := readCString(p.inst.Memory(), pathPtr)
 	if path == "" {
 		return nil, negErrno(ENOENT)
 	}
-	resolved := resolvePath(p.cwd, p.fds, atFDCWD, path)
+	resolved := p.resolve(ctx, atFDCWD, path)
 
 	// Look up the node.
 	lookup := p.kernel.vfs.lookup

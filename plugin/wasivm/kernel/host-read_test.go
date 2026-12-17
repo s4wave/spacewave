@@ -5,6 +5,7 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"sync/atomic"
 	"testing"
 
@@ -324,5 +325,91 @@ func TestHostChangeReleasesKernelLock(t *testing.T) {
 				t.Fatal("changed node not marked local")
 			}
 		})
+	}
+}
+
+// gatedDirFS holds its first ReadDir once armed, as a listing of a root
+// filesystem directory waits for blocks the CDN has not delivered yet, and
+// counts the listings.
+type gatedDirFS struct {
+	billy.Filesystem
+	// armed starts gating, after the test's setup lists the root.
+	armed atomic.Bool
+	// listed counts the ReadDir calls made while armed.
+	listed atomic.Int32
+	// entered closes when the first armed ReadDir starts waiting.
+	entered chan struct{}
+	// gate releases the first armed ReadDir.
+	gate chan struct{}
+}
+
+// ReadDir waits on the gate the first time it is armed, then lists dir.
+func (g *gatedDirFS) ReadDir(dir string) ([]fs.DirEntry, error) {
+	// Hold the first armed listing until the gate closes.
+	if g.armed.Load() && g.listed.Add(1) == 1 {
+		close(g.entered)
+		<-g.gate
+	}
+	return g.Filesystem.ReadDir(dir)
+}
+
+// TestHostLookupReleasesKernelLock checks that a PATH search through cold
+// root filesystem directories fetches them without the kernel lock, then
+// finds the program, and that a second search fetches nothing.
+func TestHostLookupReleasesKernelLock(t *testing.T) {
+	// Back /usr/bin/tool with a gated root filesystem.
+	p, _ := newMemProcess(4 * wasmPageSize)
+	k := p.kernel
+	host := &gatedDirFS{Filesystem: memfs.New(), entered: make(chan struct{}), gate: make(chan struct{})}
+	if err := util.WriteFile(host, "/usr/bin/tool", []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	k.vfs = newVFS()
+	k.vfs.host = host
+	k.vfs.loadHostChildren(k.vfs.root, "/")
+	host.armed.Store(true)
+	p.env = map[string]string{"PATH": "/sbin:/usr/bin"}
+	ctx := context.WithValue(context.Background(), processContextKey{}, p)
+
+	// Start the search and wait for its fetch.
+	done := make(chan string)
+	go func() {
+		k.mu.Lock()
+		path := p.lookPath(ctx, "tool")
+		k.mu.Unlock()
+		done <- path
+	}()
+	select {
+	case <-host.entered:
+	case path := <-done:
+		t.Fatalf("returned %q without fetching the directories first", path)
+	}
+
+	// The kernel lock is free meanwhile.
+	locked := k.mu.TryLock()
+	if locked {
+		k.mu.Unlock()
+	}
+	close(host.gate)
+	if !locked {
+		t.Fatal("kernel lock held across a root filesystem fetch")
+	}
+
+	// The search finds the program and leaves its directories warm.
+	if path := <-done; path != "/usr/bin/tool" {
+		t.Fatalf("lookPath = %q", path)
+	}
+	usr := k.vfs.root.children["usr"]
+	if !usr.hostLocal || !usr.children["bin"].hostLocal {
+		t.Fatal("searched directories not marked warm")
+	}
+
+	// A second search lists nothing.
+	listed := host.listed.Load()
+	k.mu.Lock()
+	path := p.lookPath(ctx, "tool")
+	k.mu.Unlock()
+	if path != "/usr/bin/tool" || host.listed.Load() != listed {
+		t.Fatalf("second lookPath = %q after %d more listings", path, host.listed.Load()-listed)
 	}
 }

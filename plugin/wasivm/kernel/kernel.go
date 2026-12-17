@@ -195,7 +195,7 @@ func (k *Kernel) RunProcess(ctx context.Context, wasm []byte, args ...string) er
 	p := newProcess(k, pid, args)
 	if len(args) != 0 {
 		// Name the program by its absolute path, as /proc/self/exe does.
-		exe := cmp.Or(p.lookPath(args[0]), args[0])
+		exe := cmp.Or(p.lookPath(ctx, args[0]), args[0])
 		p.exe = resolvePath(p.cwd, p.fds, atFDCWD, exe)
 	}
 	k.procs.set(pid, p)

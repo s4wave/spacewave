@@ -88,7 +88,7 @@ func TestListenUnix(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := uint32(p.sysSocket(guestAFUNIX, guestSockStream, 0))
-	if res := p.sysConnect(client, sockTestAddr, writeTestSockaddr(mem, "/run/wayland-0")); res != 0 {
+	if res := p.sysConnect(context.Background(), client, sockTestAddr, writeTestSockaddr(mem, "/run/wayland-0")); res != 0 {
 		t.Fatalf("connect = %#x", res)
 	}
 	conn, err := l.AcceptUnix()
@@ -127,7 +127,7 @@ func TestListenUnix(t *testing.T) {
 		t.Fatalf("accept after close = %v, want net.ErrClosed", err)
 	}
 	other := uint32(p.sysSocket(guestAFUNIX, guestSockStream, 0))
-	if res := p.sysConnect(other, sockTestAddr, writeTestSockaddr(mem, "/run/wayland-0")); res != negErrno(ECONNREFUSED) {
+	if res := p.sysConnect(context.Background(), other, sockTestAddr, writeTestSockaddr(mem, "/run/wayland-0")); res != negErrno(ECONNREFUSED) {
 		t.Fatalf("connect to a closed listener = %#x, want ECONNREFUSED", res)
 	}
 	l, err = p.kernel.ListenUnix("/run/wayland-0")

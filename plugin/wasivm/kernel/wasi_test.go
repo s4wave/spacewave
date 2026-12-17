@@ -17,7 +17,7 @@ func TestWASIReadDirRoot(t *testing.T) {
 	fd := wasiTestOpen(t, p, mem, "/", wasiOflagsDirectory)
 
 	// List it.
-	if errno := p.wasiFDReadDir(mem, fd, 256, 4096, 0, 196); errno != wasiErrnoSuccess {
+	if errno := p.wasiFDReadDir(context.Background(), mem, fd, 256, 4096, 0, 196); errno != wasiErrnoSuccess {
 		t.Fatalf("fd_readdir(/): errno %d", errno)
 	}
 	names := readWASIDirentNames(t, mem, 256, 196)
@@ -46,7 +46,7 @@ func TestWASIFileStat(t *testing.T) {
 	}
 	for _, c := range cases {
 		pathPtr, pathLen := writeWASIPath(t, mem, c.path)
-		if errno := p.wasiPathFileStatGet(mem, wasiAtFDCWD, c.flags, pathPtr, pathLen, 512); errno != wasiErrnoSuccess {
+		if errno := p.wasiPathFileStatGet(context.Background(), mem, wasiAtFDCWD, c.flags, pathPtr, pathLen, 512); errno != wasiErrnoSuccess {
 			t.Errorf("path_filestat_get(%s): errno %d", c.path, errno)
 			continue
 		}

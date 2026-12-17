@@ -88,7 +88,7 @@ func TestMount(t *testing.T) {
 	// Leave a file in /tmp, then mount a tmpfs over it.
 	k, p := newProcTestKernel()
 	k.vfs.mkFile(k.vfs.lookup("/tmp"), "kept", []byte("kept"), 0o644)
-	if res := p.sysMount("none", "/tmp", "tmpfs", 0, "size=1m"); res != 0 {
+	if res := p.sysMount(context.Background(), "none", "/tmp", "tmpfs", 0, "size=1m"); res != 0 {
 		t.Fatalf("mount = %#x", res)
 	}
 	if k.vfs.lookup("/tmp/kept") != nil {
@@ -99,7 +99,7 @@ func TestMount(t *testing.T) {
 	}
 
 	// Remount it read-only.
-	if res := p.sysMount("", "/tmp", "", msRemount|msRdonly, ""); res != 0 {
+	if res := p.sysMount(context.Background(), "", "/tmp", "", msRemount|msRdonly, ""); res != 0 {
 		t.Fatalf("remount = %#x", res)
 	}
 	if got := readProcFile(t, p, "/proc/mounts"); !strings.HasSuffix(got, "none /tmp tmpfs ro 0 0\n") {
@@ -112,11 +112,11 @@ func TestMount(t *testing.T) {
 		res  uint64
 		want uint64
 	}{
-		{name: "unknown type", res: p.sysMount("/dev/sda", "/tmp", "ext4", 0, ""), want: negErrno(ENODEV)},
-		{name: "missing target", res: p.sysMount("none", "/missing", "tmpfs", 0, ""), want: negErrno(ENOENT)},
-		{name: "remount a plain dir", res: p.sysMount("", "/dev", "", msRemount, ""), want: negErrno(EINVAL)},
-		{name: "unmount a plain dir", res: p.sysUmount2("/dev"), want: negErrno(EINVAL)},
-		{name: "unmount the root", res: p.sysUmount2("/"), want: negErrno(EBUSY)},
+		{name: "unknown type", res: p.sysMount(context.Background(), "/dev/sda", "/tmp", "ext4", 0, ""), want: negErrno(ENODEV)},
+		{name: "missing target", res: p.sysMount(context.Background(), "none", "/missing", "tmpfs", 0, ""), want: negErrno(ENOENT)},
+		{name: "remount a plain dir", res: p.sysMount(context.Background(), "", "/dev", "", msRemount, ""), want: negErrno(EINVAL)},
+		{name: "unmount a plain dir", res: p.sysUmount2(context.Background(), "/dev"), want: negErrno(EINVAL)},
+		{name: "unmount the root", res: p.sysUmount2(context.Background(), "/"), want: negErrno(EBUSY)},
 	}
 	for _, tc := range tests {
 		if tc.res != tc.want {
@@ -125,7 +125,7 @@ func TestMount(t *testing.T) {
 	}
 
 	// Unmount it and find the file again.
-	if res := p.sysUmount2("/tmp"); res != 0 {
+	if res := p.sysUmount2(context.Background(), "/tmp"); res != 0 {
 		t.Fatalf("umount = %#x", res)
 	}
 	if k.vfs.lookup("/tmp/kept") == nil {

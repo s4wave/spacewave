@@ -219,7 +219,7 @@ const maxInterpDepth = 4
 func (p *Process) loadProgram(ctx context.Context, path string, args []string) (string, program, []string, uint64) {
 	for range maxInterpDepth + 1 {
 		// Find the file, which must be an executable regular file.
-		resolved := resolvePath(p.cwd, p.fds, atFDCWD, path)
+		resolved := p.resolve(ctx, atFDCWD, path)
 		node := p.kernel.vfs.lookup(resolved)
 		if node == nil {
 			return "", program{}, nil, negErrno(ENOENT)
@@ -400,7 +400,7 @@ const rusageSize = 72
 // posixExecvp runs a program found by name in the PATH directories, or at
 // file when file contains a path.
 func (p *Process) posixExecvp(ctx context.Context, file string, args []string) uint64 {
-	path := p.lookPath(file)
+	path := p.lookPath(ctx, file)
 	if path == "" {
 		return negErrno(ENOENT)
 	}
@@ -410,13 +410,13 @@ func (p *Process) posixExecvp(ctx context.Context, file string, args []string) u
 // lookPath returns file when file contains a path, and otherwise the first
 // PATH directory entry named file, or "" when there is none. An empty PATH
 // entry means the working directory.
-func (p *Process) lookPath(file string) string {
+func (p *Process) lookPath(ctx context.Context, file string) string {
 	if strings.Contains(file, "/") {
 		return file
 	}
 	for dir := range strings.SplitSeq(cmp.Or(p.env["PATH"], "/bin:/usr/bin"), ":") {
 		path := cmp.Or(dir, ".") + "/" + file
-		if p.kernel.vfs.lookup(resolvePath(p.cwd, p.fds, atFDCWD, path)) != nil {
+		if p.kernel.vfs.lookup(p.resolve(ctx, atFDCWD, path)) != nil {
 			return path
 		}
 	}

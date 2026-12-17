@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
-	"math"
 	"os"
 	"time"
 
@@ -324,51 +323,6 @@ func readHostAt(host billy.Filesystem, hostPath string, off int64, count int) ([
 	buf := make([]byte, count)
 	n, _ := f.ReadAt(buf, off)
 	return buf[:n], nil
-}
-
-// warmWhole is a warm length that reaches the end of any file.
-const warmWhole = math.MaxInt64
-
-// warmFile warms an open file's node as warmNode does. The reference keeps
-// the open file alive if another thread closes it while the lock is free.
-func (k *Kernel) warmFile(ctx context.Context, of *OpenFile, off, n int64) {
-	of.ref()
-	defer of.unref()
-	k.warmNode(ctx, of.node, off, n)
-}
-
-// warmNode fetches up to n bytes of a root filesystem regular file from off
-// without the kernel lock, for a host call of a process in ctx, so a locked
-// access that follows, such as the overlay's copy up, reads local blocks:
-// the CDN mount keeps what a read fetched, as the rootfs fill relies on. It
-// does nothing for other nodes, for a file the kernel has changed, or for
-// any other ctx. State the caller read before may change while the lock is
-// free.
-func (k *Kernel) warmNode(ctx context.Context, node *VNode, off, n int64) {
-	// Skip a node with nothing to fetch, or a call that cannot unlock.
-	if node == nil || node.hostPath == "" || node.hostLocal || node.mode&sIFMT != sIFREG || n <= 0 {
-		return
-	}
-	if _, ok := ctx.Value(processContextKey{}).(*Process); !ok {
-		return
-	}
-
-	// Read the range and drop the bytes.
-	host, hostPath := k.vfs.host, node.hostPath
-	blocking(ctx, func() { warmHost(host, hostPath, off, n) })
-}
-
-// warmHost reads up to n bytes of the root filesystem file at hostPath from
-// off and drops them. It touches no kernel state, so it runs without the
-// kernel lock. A failure is left for the locked access to report.
-func warmHost(host billy.Filesystem, hostPath string, off, n int64) {
-	// Open the file and read the range through a small buffer.
-	f, err := host.Open(hostPath)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = io.Copy(io.Discard, io.NewSectionReader(f, off, n))
 }
 
 // readAt returns a copy of up to count bytes of data from off.

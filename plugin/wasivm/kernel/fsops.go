@@ -82,10 +82,10 @@ func (p *Process) sysFstat(fd, statPtr uint32) uint64 {
 // statPtr. It replaces wasi-libc's __wasilibc_nocwd_fstatat, so dirfd and
 // path name the file as WASI path calls do. AT_SYMLINK_NOFOLLOW, in its Linux
 // or wasi-libc value, reports a final symlink itself.
-func (p *Process) sysFstatat(dirfd, pathPtr, statPtr, flags uint32) uint64 {
+func (p *Process) sysFstatat(ctx context.Context, dirfd, pathPtr, statPtr, flags uint32) uint64 {
 	// Resolve the path as the WASI path calls do.
 	mem := p.inst.Memory()
-	resolved, werr := p.wasiResolvePath(dirfd, readCString(mem, pathPtr))
+	resolved, werr := p.wasiResolvePath(ctx, dirfd, readCString(mem, pathPtr))
 	if werr != wasiErrnoSuccess {
 		return negErrno(linuxErrno(werr))
 	}
@@ -112,7 +112,7 @@ func (p *Process) sysFchmodat(ctx context.Context, dirfd, pathPtr, mode, flags u
 	}
 
 	// Set the mode of its node.
-	node, errno := p.lookup(resolvePath(p.cwd, p.fds, dirfd, path), flags)
+	node, errno := p.lookup(p.resolve(ctx, dirfd, path), flags)
 	if errno != 0 {
 		return errno
 	}
@@ -223,13 +223,13 @@ func (p *Process) writeStat(mem engine.Memory, ptr uint32, node *VNode) uint64 {
 
 // sysMknodat creates a regular file, FIFO or device node. A mode without a
 // file type creates a regular file.
-func (p *Process) sysMknodat(dirfd, pathPtr, mode, dev uint32) uint64 {
+func (p *Process) sysMknodat(ctx context.Context, dirfd, pathPtr, mode, dev uint32) uint64 {
 	// Find the directory that will hold the node.
 	path := readCString(p.inst.Memory(), pathPtr)
 	if path == "" {
 		return negErrno(ENOENT)
 	}
-	parent, name, errno := p.newEntry(resolvePath(p.cwd, p.fds, dirfd, path))
+	parent, name, errno := p.newEntry(p.resolve(ctx, dirfd, path))
 	if errno != 0 {
 		return errno
 	}
@@ -345,9 +345,9 @@ func (p *Process) unlinkResolved(resolved string, removeDir bool) uint64 {
 }
 
 // sysChdir changes the current working directory.
-func (p *Process) sysChdir(pathPtr uint32) uint64 {
+func (p *Process) sysChdir(ctx context.Context, pathPtr uint32) uint64 {
 	path := readCString(p.inst.Memory(), pathPtr)
-	return p.chdirResolved(resolvePath(p.cwd, p.fds, atFDCWD, path))
+	return p.chdirResolved(p.resolve(ctx, atFDCWD, path))
 }
 
 // sysGetcwd writes the working directory and its terminating NUL to buf and

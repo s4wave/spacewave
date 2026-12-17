@@ -79,7 +79,7 @@ func TestMknodat(t *testing.T) {
 		// Create the node.
 		const pathPtr = 2048
 		mem.writeCString(pathPtr, tc.path)
-		if res := p.sysMknodat(atFDCWD, pathPtr, tc.mode, 0); res != tc.want {
+		if res := p.sysMknodat(context.Background(), atFDCWD, pathPtr, tc.mode, 0); res != tc.want {
 			t.Fatalf("mknodat(%s, %#o) = %#x, want %#x", tc.path, tc.mode, res, tc.want)
 		}
 

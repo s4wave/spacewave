@@ -412,8 +412,8 @@ func posixFunctions() map[string]hostFunc {
 			p.umask = uint32(a[0]) & 0o777
 			return uint64(old)
 		}},
-		"chdir": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysChdir(uint32(a[0])))
+		"chdir": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysChdir(ctx, uint32(a[0])))
 		}},
 		"fchdir": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysFchdir(uint32(a[0])))
@@ -427,8 +427,8 @@ func posixFunctions() map[string]hostFunc {
 		"fstat": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysFstat(uint32(a[0]), uint32(a[1])))
 		}},
-		"__wasilibc_nocwd_fstatat": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysFstatat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"__wasilibc_nocwd_fstatat": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFstatat(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
 		"__posix_chmod": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysFchmodat(ctx, atFDCWD, uint32(a[0]), uint32(a[1]), 0))
@@ -442,20 +442,20 @@ func posixFunctions() map[string]hostFunc {
 		"sendfile": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysSendfile(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"mkfifo": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1])&0o7777|sIFIFO, 0))
+		"mkfifo": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMknodat(ctx, atFDCWD, uint32(a[0]), uint32(a[1])&0o7777|sIFIFO, 0))
 		}},
-		"mknod": {"iiij", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysMknodat(atFDCWD, uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"mknod": {"iiij", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMknodat(ctx, atFDCWD, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"getxattr": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysGetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"getxattr": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysGetxattr(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"listxattr": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysListxattr(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"listxattr": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysListxattr(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
-		"setxattr": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysSetxattr(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
+		"setxattr": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysSetxattr(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4])))
 		}},
 		"fchown": returns("iiii", 0),
 		"chown":  returns("iiii", 0),
@@ -464,7 +464,7 @@ func posixFunctions() map[string]hostFunc {
 		"sync":   returns("v", 0),
 
 		// Mounts.
-		"mount": {"iiiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
+		"mount": {"iiiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			// Read the strings, of which data may be null.
 			mem := p.inst.Memory()
 			source, target, fstype := readCString(mem, uint32(a[0])), readCString(mem, uint32(a[1])), readCString(mem, uint32(a[2]))
@@ -472,13 +472,13 @@ func posixFunctions() map[string]hostFunc {
 			if a[4] != 0 {
 				data = readCString(mem, uint32(a[4]))
 			}
-			return p.posixResult(p.sysMount(source, target, fstype, uint32(a[3]), data))
+			return p.posixResult(p.sysMount(ctx, source, target, fstype, uint32(a[3]), data))
 		}},
-		"umount": {"ii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
+		"umount": {"ii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysUmount2(ctx, readCString(p.inst.Memory(), uint32(a[0]))))
 		}},
-		"umount2": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysUmount2(readCString(p.inst.Memory(), uint32(a[0]))))
+		"umount2": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysUmount2(ctx, readCString(p.inst.Memory(), uint32(a[0]))))
 		}},
 
 		// Resources and time.
@@ -533,14 +533,14 @@ func posixFunctions() map[string]hostFunc {
 		"socketpair": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysSocketpair(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"bind": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysBind(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"bind": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysBind(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"listen": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysListen(uint32(a[0])))
 		}},
-		"connect": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysConnect(uint32(a[0]), uint32(a[1]), uint32(a[2])))
+		"connect": {"iiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysConnect(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2])))
 		}},
 		"getsockname": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysSockname(uint32(a[0]), uint32(a[1]), uint32(a[2]), false))

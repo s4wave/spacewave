@@ -2,7 +2,10 @@
 
 package kernel
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // Guest memory addresses of the xattr tests' arguments.
 const (
@@ -28,7 +31,7 @@ func xattrTestProcess() (*Process, *memMemory) {
 func setTestXattr(p *Process, mem *memMemory, name, value string, flags uint32) uint64 {
 	mem.writeCString(xattrNamePtr, name)
 	mem.Write(xattrValuePtr, []byte(value))
-	return p.sysSetxattr(xattrPathPtr, xattrNamePtr, xattrValuePtr, uint32(len(value)), flags)
+	return p.sysSetxattr(context.Background(), xattrPathPtr, xattrNamePtr, xattrValuePtr, uint32(len(value)), flags)
 }
 
 // TestSetxattrCreateAndReplace checks setxattr honors XATTR_CREATE and
@@ -74,7 +77,7 @@ func TestGetxattrSizes(t *testing.T) {
 		size uint32
 		want uint64
 	}{{0, 5}, {4, negErrno(ERANGE)}, {5, 5}} {
-		if res := p.sysGetxattr(xattrPathPtr, xattrNamePtr, xattrBufPtr, tc.size); res != tc.want {
+		if res := p.sysGetxattr(context.Background(), xattrPathPtr, xattrNamePtr, xattrBufPtr, tc.size); res != tc.want {
 			t.Fatalf("getxattr with %d bytes = %#x, want %#x", tc.size, res, tc.want)
 		}
 	}
@@ -100,7 +103,7 @@ func TestListxattrSortsNames(t *testing.T) {
 		size uint32
 		want uint64
 	}{{0, uint64(len(want))}, {uint32(len(want) - 1), negErrno(ERANGE)}, {uint32(len(want)), uint64(len(want))}} {
-		if res := p.sysListxattr(xattrPathPtr, xattrBufPtr, tc.size); res != tc.want {
+		if res := p.sysListxattr(context.Background(), xattrPathPtr, xattrBufPtr, tc.size); res != tc.want {
 			t.Fatalf("listxattr with %d bytes = %#x, want %#x", tc.size, res, tc.want)
 		}
 	}

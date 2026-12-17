@@ -125,8 +125,8 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_read": wasiFunc("iiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiFDRead(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]))
 		}),
-		"fd_readdir": wasiFunc("iiiiji", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiFDReadDir(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
+		"fd_readdir": wasiFunc("iiiiji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiFDReadDir(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
 		}),
 		"fd_renumber": wasiFunc("iii", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
 			return p.wasiFDRenumber(uint32(a[0]), uint32(a[1]))
@@ -143,35 +143,35 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_write": wasiFunc("iiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiFDWrite(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]))
 		}),
-		"path_create_directory": wasiFunc("iiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathCreateDirectory(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
+		"path_create_directory": wasiFunc("iiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathCreateDirectory(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
 		}),
-		"path_filestat_get": wasiFunc("iiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathFileStatGet(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]))
+		"path_filestat_get": wasiFunc("iiiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathFileStatGet(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]))
 		}),
 		"path_filestat_set_times": wasiFunc("iiiiijji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiPathFileStatSetTimes(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), a[4], a[5], uint32(a[6]))
 		}),
-		"path_link": wasiFunc("iiiiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathLink(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]), uint32(a[6]))
+		"path_link": wasiFunc("iiiiiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathLink(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]), uint32(a[6]))
 		}),
 		"path_open": wasiFunc("iiiiiijjii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiPathOpen(ctx, mem, uint32(a[0]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[7]), uint32(a[8]))
 		}),
-		"path_readlink": wasiFunc("iiiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathReadlink(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]))
+		"path_readlink": wasiFunc("iiiiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathReadlink(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]))
 		}),
-		"path_remove_directory": wasiFunc("iiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathRemoveDirectory(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
+		"path_remove_directory": wasiFunc("iiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathRemoveDirectory(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
 		}),
-		"path_rename": wasiFunc("iiiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathRename(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]))
+		"path_rename": wasiFunc("iiiiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathRename(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]))
 		}),
-		"path_symlink": wasiFunc("iiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathSymlink(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]))
+		"path_symlink": wasiFunc("iiiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathSymlink(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]))
 		}),
-		"path_unlink_file": wasiFunc("iiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathUnlinkFile(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
+		"path_unlink_file": wasiFunc("iiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathUnlinkFile(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]))
 		}),
 	}
 }
@@ -439,7 +439,7 @@ func (p *Process) wasiFDPwrite(ctx context.Context, mem engine.Memory, fd, iovsP
 // Each entry's cookie is the index of the entry after it. Reading from
 // cookie 0 takes a fresh listing of the directory. Subsequent reads continue
 // in the listing, skipping entries removed since.
-func (p *Process) wasiFDReadDir(mem engine.Memory, fd, bufPtr, bufLen uint32, cookie uint64, usedPtr uint32) uint32 {
+func (p *Process) wasiFDReadDir(ctx context.Context, mem engine.Memory, fd, bufPtr, bufLen uint32, cookie uint64, usedPtr uint32) uint32 {
 	// List the directory.
 	of, ok := p.fds[fd]
 	if !ok {
@@ -450,6 +450,11 @@ func (p *Process) wasiFDReadDir(mem engine.Memory, fd, bufPtr, bufLen uint32, co
 		return wasiErrno(ENOTDIR)
 	}
 	if of.dirNames == nil || cookie == 0 {
+		// The reference keeps the description alive if another thread closes
+		// it while the warm has the lock released.
+		of.ref()
+		p.kernel.warmDir(ctx, node)
+		of.unref()
 		p.kernel.vfs.refreshDirChildren(node)
 		of.dirNames = slices.Sorted(maps.Keys(node.children))
 	}
@@ -584,7 +589,7 @@ var wasiOpenFlags = [...]struct{ wasi, posix uint32 }{
 // openedPtr. The kernel does not enforce rights, so it ignores them.
 func (p *Process) wasiPathOpen(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen, oflags, fdflags, openedPtr uint32) uint32 {
 	// Resolve the path and translate the flags.
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -620,8 +625,8 @@ func (p *Process) wasiPathOpen(ctx context.Context, mem engine.Memory, dirfd, pa
 }
 
 // wasiPathFileStatGet writes the file status of a path to statPtr.
-func (p *Process) wasiPathFileStatGet(mem engine.Memory, dirfd, flags, pathPtr, pathLen, statPtr uint32) uint32 {
-	node, errno := p.wasiLookupPath(mem, dirfd, flags, pathPtr, pathLen)
+func (p *Process) wasiPathFileStatGet(ctx context.Context, mem engine.Memory, dirfd, flags, pathPtr, pathLen, statPtr uint32) uint32 {
+	node, errno := p.wasiLookupPath(ctx, mem, dirfd, flags, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -630,7 +635,7 @@ func (p *Process) wasiPathFileStatGet(mem engine.Memory, dirfd, flags, pathPtr, 
 
 // wasiPathFileStatSetTimes sets the file times of a path.
 func (p *Process) wasiPathFileStatSetTimes(ctx context.Context, mem engine.Memory, dirfd, flags, pathPtr, pathLen uint32, atim, mtim uint64, fstflags uint32) uint32 {
-	node, errno := p.wasiLookupPath(mem, dirfd, flags, pathPtr, pathLen)
+	node, errno := p.wasiLookupPath(ctx, mem, dirfd, flags, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -638,8 +643,8 @@ func (p *Process) wasiPathFileStatSetTimes(ctx context.Context, mem engine.Memor
 }
 
 // wasiPathCreateDirectory creates a directory.
-func (p *Process) wasiPathCreateDirectory(mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+func (p *Process) wasiPathCreateDirectory(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -647,8 +652,8 @@ func (p *Process) wasiPathCreateDirectory(mem engine.Memory, dirfd, pathPtr, pat
 }
 
 // wasiPathRemoveDirectory removes an empty directory.
-func (p *Process) wasiPathRemoveDirectory(mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+func (p *Process) wasiPathRemoveDirectory(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -656,8 +661,8 @@ func (p *Process) wasiPathRemoveDirectory(mem engine.Memory, dirfd, pathPtr, pat
 }
 
 // wasiPathUnlinkFile removes a file that is not a directory.
-func (p *Process) wasiPathUnlinkFile(mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+func (p *Process) wasiPathUnlinkFile(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen uint32) uint32 {
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -665,8 +670,8 @@ func (p *Process) wasiPathUnlinkFile(mem engine.Memory, dirfd, pathPtr, pathLen 
 }
 
 // wasiPathRename moves a path to another.
-func (p *Process) wasiPathRename(mem engine.Memory, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen uint32) uint32 {
-	oldResolved, newResolved, errno := p.wasiPathPair(mem, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen)
+func (p *Process) wasiPathRename(ctx context.Context, mem engine.Memory, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen uint32) uint32 {
+	oldResolved, newResolved, errno := p.wasiPathPair(ctx, mem, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -674,8 +679,8 @@ func (p *Process) wasiPathRename(mem engine.Memory, olddirfd, oldpathPtr, oldpat
 }
 
 // wasiPathLink creates a hard link at the new path to the old one.
-func (p *Process) wasiPathLink(mem engine.Memory, olddirfd, oldflags, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen uint32) uint32 {
-	oldResolved, newResolved, errno := p.wasiPathPair(mem, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen)
+func (p *Process) wasiPathLink(ctx context.Context, mem engine.Memory, olddirfd, oldflags, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen uint32) uint32 {
+	oldResolved, newResolved, errno := p.wasiPathPair(ctx, mem, olddirfd, oldpathPtr, oldpathLen, newdirfd, newpathPtr, newpathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -683,13 +688,13 @@ func (p *Process) wasiPathLink(mem engine.Memory, olddirfd, oldflags, oldpathPtr
 }
 
 // wasiPathSymlink creates a symlink at the new path pointing to the old one.
-func (p *Process) wasiPathSymlink(mem engine.Memory, oldpathPtr, oldpathLen, dirfd, newpathPtr, newpathLen uint32) uint32 {
+func (p *Process) wasiPathSymlink(ctx context.Context, mem engine.Memory, oldpathPtr, oldpathLen, dirfd, newpathPtr, newpathLen uint32) uint32 {
 	// Read the target as it is and resolve the link's path.
 	target, errno := wasiReadPath(mem, oldpathPtr, oldpathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
-	newResolved, errno := p.wasiPathFromMemory(mem, dirfd, newpathPtr, newpathLen)
+	newResolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, newpathPtr, newpathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -700,9 +705,9 @@ func (p *Process) wasiPathSymlink(mem engine.Memory, oldpathPtr, oldpathLen, dir
 
 // wasiPathReadlink writes a symlink's target, cut to bufLen bytes, to bufPtr
 // and its length to usedPtr.
-func (p *Process) wasiPathReadlink(mem engine.Memory, dirfd, pathPtr, pathLen, bufPtr, bufLen, usedPtr uint32) uint32 {
+func (p *Process) wasiPathReadlink(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen, bufPtr, bufLen, usedPtr uint32) uint32 {
 	// Find the target.
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -727,27 +732,37 @@ func (p *Process) wasiPathReadlink(mem engine.Memory, dirfd, pathPtr, pathLen, b
 
 // wasiPathPair reads and resolves the two paths of a call that takes an old
 // path and a new one.
-func (p *Process) wasiPathPair(mem engine.Memory, olddirfd, oldPtr, oldLen, newdirfd, newPtr, newLen uint32) (string, string, uint32) {
-	oldResolved, errno := p.wasiPathFromMemory(mem, olddirfd, oldPtr, oldLen)
+func (p *Process) wasiPathPair(ctx context.Context, mem engine.Memory, olddirfd, oldPtr, oldLen, newdirfd, newPtr, newLen uint32) (string, string, uint32) {
+	oldResolved, errno := p.wasiPathFromMemory(ctx, mem, olddirfd, oldPtr, oldLen)
 	if errno != wasiErrnoSuccess {
 		return "", "", errno
 	}
-	newResolved, errno := p.wasiPathFromMemory(mem, newdirfd, newPtr, newLen)
+	newResolved, errno := p.wasiPathFromMemory(ctx, mem, newdirfd, newPtr, newLen)
 	return oldResolved, newResolved, errno
 }
 
 // wasiPathFromMemory reads a path and resolves it against dirfd.
-func (p *Process) wasiPathFromMemory(mem engine.Memory, dirfd, pathPtr, pathLen uint32) (string, uint32) {
+func (p *Process) wasiPathFromMemory(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen uint32) (string, uint32) {
 	path, errno := wasiReadPath(mem, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return "", errno
 	}
-	return p.wasiResolvePath(dirfd, path)
+	return p.wasiResolvePath(ctx, dirfd, path)
 }
 
-// wasiResolvePath resolves path against the directory of dirfd, or against
-// the working directory when dirfd is wasiAtFDCWD.
-func (p *Process) wasiResolvePath(dirfd uint32, path string) (string, uint32) {
+// wasiResolvePath resolves path as wasiJoinPath does and warms the root
+// filesystem directories on it, before the call's first lookup.
+func (p *Process) wasiResolvePath(ctx context.Context, dirfd uint32, path string) (string, uint32) {
+	resolved, errno := p.wasiJoinPath(dirfd, path)
+	if errno == wasiErrnoSuccess {
+		p.kernel.warmPath(ctx, resolved)
+	}
+	return resolved, errno
+}
+
+// wasiJoinPath resolves path against the directory of dirfd, or against the
+// working directory when dirfd is wasiAtFDCWD.
+func (p *Process) wasiJoinPath(dirfd uint32, path string) (string, uint32) {
 	// Take an absolute path as it is.
 	if path == "" {
 		return "", wasiErrno(ENOENT)
@@ -772,9 +787,9 @@ func (p *Process) wasiResolvePath(dirfd uint32, path string) (string, uint32) {
 
 // wasiLookupPath returns the node at a path, following a final symlink when
 // flags ask for it.
-func (p *Process) wasiLookupPath(mem engine.Memory, dirfd, flags, pathPtr, pathLen uint32) (*VNode, uint32) {
+func (p *Process) wasiLookupPath(ctx context.Context, mem engine.Memory, dirfd, flags, pathPtr, pathLen uint32) (*VNode, uint32) {
 	// Resolve the path.
-	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
+	resolved, errno := p.wasiPathFromMemory(ctx, mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return nil, errno
 	}

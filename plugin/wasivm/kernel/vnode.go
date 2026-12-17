@@ -29,10 +29,11 @@ type VNode struct {
 	tty *tty
 	// hostPath is the root filesystem path of a host-backed node, or empty.
 	hostPath string
-	// hostLocal is set once the kernel has written, resized or changed the
-	// attributes of a host-backed file, so the root filesystem holds it in
-	// its writable layer and changing it fetches nothing. It is a hint: a
-	// node that loses it only warms again.
+	// hostLocal is set once the root filesystem holds what the kernel reads
+	// of this host-backed node locally: a file the kernel has written,
+	// resized or changed the attributes of, which sits in the writable
+	// layer, or a directory a warm has listed. It is a hint: a node that
+	// lacks it only warms again.
 	hostLocal bool
 	// gen generates a synthesized file's content, which each open takes a
 	// snapshot of.

@@ -237,7 +237,7 @@ func (p *Process) sysSocketpair(domain, typ, protocol, svPtr uint32) uint64 {
 // addrPtr. It returns the path as given and resolved against the working
 // directory. The kernel has no abstract namespace: an abstract address, a name
 // after a leading null byte, returns abstract set and no path.
-func (p *Process) readSockaddrPath(addrPtr, addrLen uint32) (path, resolved string, abstract bool, errno uint64) {
+func (p *Process) readSockaddrPath(ctx context.Context, addrPtr, addrLen uint32) (path, resolved string, abstract bool, errno uint64) {
 	// Read the address.
 	if addrLen <= sockaddrPathOffset || addrLen > sockaddrUnSize {
 		return "", "", false, negErrno(EINVAL)
@@ -262,7 +262,7 @@ func (p *Process) readSockaddrPath(addrPtr, addrLen uint32) (path, resolved stri
 		return "", "", false, negErrno(EINVAL)
 	}
 	path = string(name)
-	return path, resolvePath(p.cwd, p.fds, atFDCWD, path), false, 0
+	return path, p.resolve(ctx, atFDCWD, path), false, 0
 }
 
 // writeSockaddr writes a sockaddr_un holding path to addrPtr, truncated to
@@ -288,7 +288,7 @@ func (p *Process) writeSockaddr(path string, addrPtr, lenPtr uint32) uint64 {
 }
 
 // sysBind binds a socket to a path, creating a socket node there.
-func (p *Process) sysBind(fd, addrPtr, addrLen uint32) uint64 {
+func (p *Process) sysBind(ctx context.Context, fd, addrPtr, addrLen uint32) uint64 {
 	// Read the address of an unbound socket.
 	of, errno := p.socketFile(fd)
 	if errno != 0 {
@@ -297,7 +297,7 @@ func (p *Process) sysBind(fd, addrPtr, addrLen uint32) uint64 {
 	if of.sock.path != "" {
 		return negErrno(EINVAL)
 	}
-	path, resolved, abstract, errno := p.readSockaddrPath(addrPtr, addrLen)
+	path, resolved, abstract, errno := p.readSockaddrPath(ctx, addrPtr, addrLen)
 	switch {
 	case errno != 0:
 		return errno
@@ -341,7 +341,7 @@ func (p *Process) sysListen(fd uint32) uint64 {
 // sysConnect connects a socket to the listener bound at a path. An abstract
 // address refuses the connection, as Linux does for a name no socket binds, so
 // a client such as libxcb falls back to the path.
-func (p *Process) sysConnect(fd, addrPtr, addrLen uint32) uint64 {
+func (p *Process) sysConnect(ctx context.Context, fd, addrPtr, addrLen uint32) uint64 {
 	// Read the address of an unconnected socket.
 	of, errno := p.socketFile(fd)
 	switch {
@@ -352,7 +352,7 @@ func (p *Process) sysConnect(fd, addrPtr, addrLen uint32) uint64 {
 	case of.sock.listener != nil:
 		return negErrno(EINVAL)
 	}
-	_, resolved, abstract, errno := p.readSockaddrPath(addrPtr, addrLen)
+	_, resolved, abstract, errno := p.readSockaddrPath(ctx, addrPtr, addrLen)
 	switch {
 	case errno != 0:
 		return errno
