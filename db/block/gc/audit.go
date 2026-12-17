@@ -51,6 +51,16 @@ type AuditResult struct {
 	Owed uint64
 	// OwedRefs lists every block Owed counts.
 	OwedRefs []*block.BlockRef
+	// ForeignRefs lists every absent block a holder references that the
+	// records of a format 13 store track as a held-only child never born
+	// on this Volume, and the settle front does not owe. It is no hole.
+	ForeignRefs []*block.BlockRef
+	// PeerRefs lists every such block the records track as held by a peer,
+	// which a fill or a read through still owes.
+	PeerRefs []*block.BlockRef
+	// PendingRefs lists every such block the records track as declared
+	// pending by a parent-first writer that has not put it yet.
+	PendingRefs []*block.BlockRef
 	// LapsedHoles counts the recorded holes that only roots whose lease
 	// lapsed reach, as Mark.LapsedRefs describes. Holes counts them too.
 	// Such a hole references nothing a World or a live reader refers to,
@@ -354,7 +364,10 @@ type holeCount struct {
 // same snapshot, and marks each lapsed when only lapsed roots reach it. It
 // lists each hole in res.HoleRefs, and sets apart in res.OwedRefs each block
 // the settle front owes a read, as owedRead describes, which it returns no
-// count for. trusted reports that the counts compare with the tally: the
+// count for. It lists a block that is not owed and that a format 13 store
+// tracks as foreign, peer-held or pending under that kind instead, as
+// listAbsent describes, and returns the same count for it, which recordHole
+// skips while the record stands. trusted reports that the counts compare with the tally: the
 // Volume is adopted and owes no recount.
 //
 // Invariant: in an adopted Volume, a hole's netted holders change after the
@@ -388,7 +401,9 @@ func (res *AuditResult) holeCounts(
 		// Before the collector nets, keep the tally as the least holders.
 		if !adopted {
 			holes = append(holes, holeCount{ref: ref, floor: named, lapsed: lapsed, namers: namers[string(key)]})
-			res.HoleRefs = append(res.HoleRefs, ref)
+			if err := res.listAbsent(ctx, rec, key, ref); err != nil {
+				return nil, err
+			}
 			continue
 		}
 
@@ -410,7 +425,9 @@ func (res *AuditResult) holeCounts(
 				continue
 			}
 		}
-		res.HoleRefs = append(res.HoleRefs, ref)
+		if err := res.listAbsent(ctx, rec, key, ref); err != nil {
+			return nil, err
+		}
 		missing := int64(named) - counted //nolint:gosec // counts stay far below the int64 range.
 		h := holeCount{ref: ref, lapsed: lapsed, namers: namers[string(key)]}
 		if missing > 0 {
@@ -419,6 +436,44 @@ func (res *AuditResult) holeCounts(
 		holes = append(holes, h)
 	}
 	return holes, nil
+}
+
+// listAbsent lists the absent block ref at key, which holders reference and
+// the settle front does not owe, in res: under the kind the records of a
+// format 13 store track it as, foreign, peer-held or pending, and as a hole
+// otherwise. A block with a hole record stays a hole, and a store before
+// format 13 tracks none. recordHole skips the same kinds, so a block listed
+// under one is a block no audit records as a hole while its record stands.
+//
+// Cost: up to four point reads for each such block.
+func (res *AuditResult) listAbsent(ctx context.Context, rec *Records, key []byte, ref *block.BlockRef) error {
+	// A recorded hole stays one, and a store before format 13 tracks none.
+	tracked := []struct {
+		kind byte
+		refs *[]*block.BlockRef
+	}{
+		{kindHole, &res.HoleRefs},
+		{kindForeign, &res.ForeignRefs},
+		{kindPeer, &res.PeerRefs},
+		{kindPending, &res.PendingRefs},
+	}
+	if !rec.HeldFormat() {
+		tracked = nil
+	}
+
+	// List it under the first kind with a record, or as a hole.
+	for _, t := range tracked {
+		ok, err := rec.tx.Exists(ctx, rec.key(t.kind, key))
+		if err != nil {
+			return err
+		}
+		if ok {
+			*t.refs = append(*t.refs, ref)
+			return nil
+		}
+	}
+	res.HoleRefs = append(res.HoleRefs, ref)
+	return nil
 }
 
 // owedRead reports whether the absent block at key, which has no child list

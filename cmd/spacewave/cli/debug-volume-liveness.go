@@ -66,6 +66,9 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 		{"Absent only lapsed leases reach", strconv.Itoa(len(res.Mark.LapsedRefs))},
 		{"Owed on the settle front", strconv.FormatUint(res.Owed, 10)},
 		{"Holes, absent and not owed", strconv.Itoa(len(res.HoleRefs))},
+		{"Absent foreign children, never born here", strconv.Itoa(len(res.ForeignRefs))},
+		{"Absent peer-held children", strconv.Itoa(len(res.PeerRefs))},
+		{"Absent pending children", strconv.Itoa(len(res.PendingRefs))},
 		{"Holes recorded", strconv.FormatUint(res.Holes, 10)},
 		{"Holes recorded only lapsed leases reach", strconv.FormatUint(res.LapsedHoles, 10)},
 		{"Leaked", strconv.FormatUint(res.Leaked, 10)},
@@ -75,10 +78,17 @@ func auditFields(path string, res block_gc.AuditResult) [][2]string {
 	}
 
 	// List every hole and owed block, so a rehearsal compares them by
-	// identity, then a sample of the blocks behind each other finding.
+	// identity.
 	fields = appendRefSample(fields, "Hole", res.HoleRefs)
 	fields = appendAbsentRoots(fields, res.Mark)
 	fields = appendRefSample(fields, "Owed", res.OwedRefs)
+
+	// List the absent blocks a format 13 volume tracks, which are no holes.
+	fields = appendRefSample(fields, "Foreign", res.ForeignRefs)
+	fields = appendRefSample(fields, "Peer-held", res.PeerRefs)
+	fields = appendRefSample(fields, "Pending", res.PendingRefs)
+
+	// List a sample of the blocks behind each other finding.
 	fields = appendRefSample(fields, "Live queued sample", res.LiveQueuedSample)
 	fields = appendRefSample(fields, "Undercount sample", res.UndercountSample)
 	fields = appendRefSample(fields, "Unlisted sample", res.UnlistedSample)
@@ -274,7 +284,9 @@ func newDebugVolumeAuditCommand() *cli.Command {
 			"are errors in the counts that would free a live block; leaked and unlisted blocks are garbage the collector " +
 			"does not free. An absent block the settle front holds, whose count still carries the implied holder of a " +
 			"block never born, is owed: a put of it keeps every namer counted, so it is no hole. Every other absent " +
-			"block a holder references is a hole. It lists every hole and owed block by ref. " +
+			"block a holder references is a hole, except one a format 13 volume already tracks as a foreign child " +
+			"never born here, as held by a peer, or as pending its writer's put: those are counted and listed apart " +
+			"and need no write-off. It lists every hole and owed block by ref. " +
 			"Each absent block also prints the bucket and name of the first held root that reaches it. " +
 			"An absent ref with a SHA-1 hash is a Git object ID an older scan recorded as a child, not a missing block; " +
 			"those print as Absent Git ID and are counted on their own line. " +
