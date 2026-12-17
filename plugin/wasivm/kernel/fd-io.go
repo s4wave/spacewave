@@ -202,7 +202,13 @@ func (p *Process) writeVFS(of *OpenFile, buf []byte) uint64 {
 		return negErrno(EIO)
 	}
 
-	// Write a regular file the seals allow and advance the offset.
+	// Write a regular file the seals allow and advance the offset. An
+	// appending description writes at the file's current end, which another
+	// description or a truncate may have moved since.
+	if of.flags&oAPPEND != 0 {
+		p.kernel.vfs.refreshHost(of.node)
+		of.offset = of.node.size
+	}
 	if errno := of.node.checkWrite(of.offset, len(buf)); errno != 0 {
 		return errno
 	}
