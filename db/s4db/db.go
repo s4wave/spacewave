@@ -125,6 +125,32 @@ type DB struct {
 	// waitMax is the longest a commit of this handle waited for the writer
 	// lock while a background step held it, in nanoseconds.
 	waitMax atomic.Int64
+	// recovery is the torn log tail this handle's open cut, or nil. The open
+	// sets it before the handle is returned, and nothing writes it after.
+	recovery *TornTailRecovery
+}
+
+// TornTailRecovery reports a torn log tail that a writable open cut.
+type TornTailRecovery struct {
+	// Offset is the file offset of the first record cut, where the log now
+	// ends.
+	Offset uint64
+	// BytesCut is the encoded length of the log records cut: the torn record
+	// and any later records that no longer chain from the log's end.
+	BytesCut uint64
+	// ReplayedRecords is the number of log records the open replayed after
+	// the superblock before reaching the torn record.
+	ReplayedRecords uint64
+}
+
+// LastRecovery returns the torn log tail the open of db cut, or false when
+// the open found a clean log. A read-only handle cuts nothing and reports
+// false.
+func (db *DB) LastRecovery() (TornTailRecovery, bool) {
+	if db.recovery == nil {
+		return TornTailRecovery{}, false
+	}
+	return *db.recovery, true
 }
 
 // open claims writer ownership before recovering the database, closing s on failure.
@@ -246,9 +272,15 @@ func (db *DB) load() error {
 	if err != nil {
 		return err
 	}
-	if torn && !db.opts.ReadOnly {
+	if torn != nil && !db.opts.ReadOnly {
 		if st, err = db.cutTorn(st); err != nil {
 			return err
+		}
+
+		// Report the cut once it is durable.
+		db.recovery = torn
+		if db.opts.OnRecovery != nil {
+			db.opts.OnRecovery(*torn)
 		}
 	}
 
@@ -373,8 +405,8 @@ func (db *DB) writeSuper(sb superblock) error {
 // tail returns st advanced to the end of the valid log, or st itself when
 // nothing changed. With verify set it checks the values of records the writer
 // had not flushed, stopping before the first record whose values are torn
-// and reporting it.
-func (db *DB) tail(st *state, verify bool) (*state, bool, error) {
+// and describing the cut it needs, or nil when the log is whole.
+func (db *DB) tail(st *state, verify bool) (*state, *TornTailRecovery, error) {
 	// Read the records after the state.
 	var recs []*record
 	var durable uint64
@@ -389,20 +421,27 @@ func (db *DB) tail(st *state, verify bool) (*state, bool, error) {
 		durable = max(durable, r.durable)
 	}
 	if len(recs) == 0 {
-		return st, false, nil
+		return st, nil, nil
 	}
 
 	// Keep the records before the first unflushed one whose values are
 	// missing, when asked to check.
 	kept := recs
-	torn := false
+	var torn *TornTailRecovery
 	for i, r := range recs {
 		if verify && r.kind == kindCommit && r.seq > max(durable, st.logged) && !db.verify(r.ops) {
-			kept, torn = recs[:i], true
+			kept = recs[:i]
+			torn = &TornTailRecovery{ReplayedRecords: uint64(i)}
+			for _, cut := range recs[i:] {
+				torn.BytesCut += uint64(cut.size) // #nosec G115 -- record sizes are not negative.
+			}
 			break
 		}
 	}
 	if len(kept) == 0 {
+		if torn != nil {
+			torn.Offset = st.pos
+		}
 		return st, torn, nil
 	}
 
@@ -417,11 +456,15 @@ func (db *DB) tail(st *state, verify bool) (*state, bool, error) {
 			db.runs.forget(r.removed)
 		}
 	}
+	if torn != nil {
+		torn.Offset = next.pos
+	}
 	return next, torn, nil
 }
 
 // cutTorn erases the record after st whose values a crash tore, so reader
 // tails end the log where recovery did. Writer ownership excludes new appends.
+// The bytes it writes are the same whether or not the open reports the cut.
 func (db *DB) cutTorn(st *state) (*state, error) {
 	// Recovery already found the torn record under lifetime writer ownership.
 	if _, err := db.s.WriteAt(make([]byte, recordHeader), fileOff(st.pos)); err != nil {

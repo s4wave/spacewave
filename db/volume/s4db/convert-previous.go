@@ -62,6 +62,9 @@ func openDatabase(ctx context.Context, le *logrus.Entry, path string, opts s4db.
 		return nil, err
 	}
 
+	// Log a torn log tail the open cuts, then pass it to the caller's hook.
+	opts.OnRecovery = logTornTail(le, path, opts.OnRecovery)
+
 	// Sync the directory after a writable open binds its file and before
 	// the file takes a write: a bolt conversion's rename, made by this
 	// process or another, may not be durable yet and keeps no claim that
@@ -117,6 +120,23 @@ func openDatabase(ctx context.Context, le *logrus.Entry, path string, opts s4db.
 		return nil, err
 	}
 	return open()
+}
+
+// logTornTail returns a recovery hook that logs the torn log tail an open cut
+// at info level with its offset, the bytes cut and the records replayed, then
+// calls next if it is set.
+func logTornTail(le *logrus.Entry, path string, next func(s4db.TornTailRecovery)) func(s4db.TornTailRecovery) {
+	return func(r s4db.TornTailRecovery) {
+		le.WithFields(logrus.Fields{
+			"path":             path,
+			"offset":           r.Offset,
+			"bytes-cut":        r.BytesCut,
+			"replayed-records": r.ReplayedRecords,
+		}).Info("s4db cut a torn log tail during recovery")
+		if next != nil {
+			next(r)
+		}
+	}
 }
 
 // resolvePath follows the symbolic links of path, returning path itself when

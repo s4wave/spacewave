@@ -24,6 +24,12 @@ type Options struct {
 	// inode lock the writer's next write waits on. Set it to go back to the
 	// earlier writes.
 	WritePartialPages bool
+	// OnRecovery, when set, is called once from a writable open that cut a
+	// torn log tail, after the cut is durable and before the open returns.
+	// It is never called for a clean log, a new file or a read-only open,
+	// and does not change what recovery cuts or replays. It must not call
+	// the database being opened.
+	OnRecovery func(TornTailRecovery)
 
 	// memtable is the memtable budget written into a new file's header, a
 	// constant of the file every process flushes at. Zero selects 64 MiB.
