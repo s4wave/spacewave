@@ -299,14 +299,14 @@ func (t *seekGuardTx) check(prefix, from, to []byte, reverse, advance bool) erro
 // in one transaction, so that each record is counted once against the Lands
 // between slices. The lease rotation lists every root of the lapsed lease in
 // the commit that moves them to the new one, which keeps the roots held
-// across the rotation. The stage release lists the stage's roots in the
-// commit that releases them.
+// across the rotation. The stage release lists the next slice of the stage's roots, from
+// the last one it released, in the commit that releases them.
 var writerScans = map[string][]string{
 	gcPackage + ".(*adoption).settleLists": {gcPackage + ".(*Records).scanAfter", gcPackage + ".(*Records).scanThrough"},
 	gcPackage + ".scanLists":               {gcPackage + ".(*Records).scanAfter", gcPackage + ".(*Records).scanThrough"},
 	gcPackage + ".(*adoption).countRoots":  {gcPackage + ".(*Records).scanNamesAfter"},
 	kvtxPackage + ".rehold":                {gcPackage + ".(*Records).ListLeaseRoots"},
-	kvtxPackage + ".listStageRoots":        {gcPackage + ".(*Records).ListRoots"},
+	kvtxPackage + ".listStageRootsAfter":   {gcPackage + ".(*Records).ListRootsAfter"},
 }
 
 // gcPackage and kvtxPackage are the import paths of the functions writerScans
@@ -388,7 +388,7 @@ func TestNamedScan(t *testing.T) {
 		},
 		{
 			name:  "a scan in the callback of the stage release's list",
-			stack: []string{iter, scan, kvtxPackage + ".listStageRoots.func1", gcPackage + ".(*Records).ListRoots", kvtxPackage + ".listStageRoots"},
+			stack: []string{iter, scan, kvtxPackage + ".listStageRootsAfter.func1", gcPackage + ".(*Records).ListRootsAfter", kvtxPackage + ".listStageRootsAfter"},
 		},
 		{
 			name:  "a scan no entry names",

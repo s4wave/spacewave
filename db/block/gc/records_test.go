@@ -3,6 +3,7 @@ package block_gc
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -947,5 +948,55 @@ func TestMissingChildrenErrorRefsAndPaceBoundary(t *testing.T) {
 	p.observe(sliceTarget/4 - time.Nanosecond)
 	if p.shift != 0 {
 		t.Fatalf("pace.observe(sliceTarget/4-1ns) shifted to %d, want 0", p.shift)
+	}
+}
+
+// TestListRootsAfter checks that ListRootsAfter lists the roots under a prefix
+// that sort after a name: from the start for an empty name or one that sorts
+// before the prefix, none for one that sorts after every name under it, and
+// past the named root for one within it.
+func TestListRootsAfter(t *testing.T) {
+	// Seed three roots under one prefix and two beside it.
+	ctx := t.Context()
+	data := store_kvtx_inmem.NewStore()
+	tx, err := data.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	rec := NewRecords(tx, []byte("l/"))
+	ref, err := block.BuildBlockRef([]byte("root block"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"stage:a/1", "stage:a/2", "stage:a/3", "stage:b/1", "other"} {
+		if err := rec.SetRoot(ctx, "", name, &RootEntry{Target: &RootEntry_Held{Held: BlockKey(ref)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// List after each name and compare with the roots that sort after it.
+	for _, c := range []struct {
+		name, after string
+		want        []string
+	}{
+		{"from the start", "", []string{"stage:a/1", "stage:a/2", "stage:a/3"}},
+		{"within the prefix", "stage:a/1", []string{"stage:a/2", "stage:a/3"}},
+		{"at the last root", "stage:a/3", nil},
+		{"the prefix itself", "stage:a/", []string{"stage:a/1", "stage:a/2", "stage:a/3"}},
+		{"before the prefix", "other", []string{"stage:a/1", "stage:a/2", "stage:a/3"}},
+		{"after the prefix", "stage:b/1", nil},
+	} {
+		var got []string
+		err := rec.ListRootsAfter(ctx, "", "stage:a/", c.after, func(name string, _ *RootEntry) error {
+			got = append(got, name)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: listed %v after %q, want %v", c.name, got, c.after, c.want)
+		}
 	}
 }

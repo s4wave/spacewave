@@ -19,6 +19,10 @@ type openStage struct {
 	// released records that the stage's release was called. The next
 	// changing direct transaction releases its roots.
 	released bool
+	// drained is the name of the last root a committed transaction released
+	// of the released stage, where the next slice resumes, guarded by
+	// rootPinMu.
+	drained string
 	// mu guards roots and moving, apart from rootPinMu, so a staged batch's
 	// lookups never hold the lock every changing transaction takes. It is
 	// taken after rootPinMu, never before.
@@ -242,7 +246,8 @@ func (v *Volume) releaseStage(stage string) {
 	defer unlock()
 	if st := v.stages[stage]; st != nil && !st.released {
 		st.released = true
-		v.releasedStages[stage] = struct{}{}
+		v.releasedStages = append(v.releasedStages, stage)
+		v.wakeStageDrain()
 	}
 }
 
@@ -266,10 +271,28 @@ func (v *Volume) useStage(ctx context.Context, stage string) (*openStage, error)
 	return st, nil
 }
 
+// errStageSliceFull ends the list of a stage's roots at the slice's limit.
+var errStageSliceFull = errors.New("stage slice full")
+
 // listStageRoots returns a release of every root stage holds in p.
 func listStageRoots(ctx context.Context, p *physicalTx, stage string) ([]block.NamedRoot, error) {
+	releases, _, err := listStageRootsAfter(ctx, p, stage, "", 0)
+	return releases, err
+}
+
+// listStageRootsAfter returns a release of the roots stage holds in p after
+// the root named after, in name order, at most limit of them, or all with a
+// zero limit. It seeks to after rather than walking the roots a committed
+// slice released, so each slice costs its own roots. done reports that the
+// list reached the stage's last root.
+func listStageRootsAfter(ctx context.Context, p *physicalTx, stage, after string, limit int) ([]block.NamedRoot, bool, error) {
+	// List the roots after the cursor, stopping at the limit.
 	var releases []block.NamedRoot
-	err := p.rec.ListRoots(ctx, "", stage+"/", func(name string, entry *block_gc.RootEntry) error {
+	err := p.rec.ListRootsAfter(ctx, "", stage+"/", after, func(name string, entry *block_gc.RootEntry) error {
+		// Stop at the limit once a root past it shows the list is not done.
+		if limit != 0 && len(releases) == limit {
+			return errStageSliceFull
+		}
 		ref, _, err := block_gc.ParseBlockKey(entry.TargetKey())
 		if err != nil {
 			return err
@@ -277,7 +300,12 @@ func listStageRoots(ctx context.Context, p *physicalTx, stage string) ([]block.N
 		releases = append(releases, block.NamedRoot{Name: name, Previous: ref})
 		return nil
 	})
-	return releases, err
+
+	// A list that stopped at the limit is not done.
+	if errors.Is(err, errStageSliceFull) {
+		return releases, false, nil
+	}
+	return releases, err == nil, err
 }
 
 // PrepareStagedBlock stores a block the open stage holds. It returns
@@ -560,6 +588,13 @@ func (v *Volume) landStagedOnce(ctx context.Context, stage string, entries []*bl
 	var existed []bool
 	var opened time.Time
 	err = v.withProcessLease(ctx, func(p *physicalTx, lease string) error {
+		// Refuse once the stage is released: its release queued the stage's
+		// roots for slices that no root landed after may join, so a root
+		// this transaction moved in would outlive them.
+		if _, err := v.useStage(ctx, stage); err != nil {
+			return err
+		}
+
 		// Land the entries, holding the stage's new roots under the lease.
 		opened = time.Now()
 		roots = stageMoves(names, move.held, lease)
@@ -710,6 +745,12 @@ func (v *Volume) HoldStageCompleteRoots(ctx context.Context, stage string, refs 
 	complete := make([]bool, len(refs))
 	var holds []block.NamedRoot
 	err = v.withProcessLease(ctx, func(p *physicalTx, lease string) error {
+		// Refuse once the stage is released, as landStagedOnce does, so no
+		// root lands behind the cursor of the stage's release.
+		if _, err := v.useStage(ctx, stage); err != nil {
+			return err
+		}
+
 		// Hold each root whose proof is recorded or pending.
 		holds = nil
 		clear(complete)

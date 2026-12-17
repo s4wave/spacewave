@@ -1486,8 +1486,26 @@ func (r *Records) DeleteRoot(ctx context.Context, bucketID, name string) error {
 // ListRoots calls fn with each root of bucketID whose name starts with
 // prefix, in name order.
 func (r *Records) ListRoots(ctx context.Context, bucketID, prefix string, fn func(name string, entry *RootEntry) error) error {
+	return r.ListRootsAfter(ctx, bucketID, prefix, "", fn)
+}
+
+// ListRootsAfter calls fn with each root of bucketID whose name starts with
+// prefix and sorts after the name after, in name order, until fn returns an
+// error. An empty after lists from the first root. It seeks to the name, so a
+// caller that lists a prefix in slices crosses none of the roots it already
+// deleted, which a scan from the prefix's start walks one by one until the
+// store checkpoints.
+func (r *Records) ListRootsAfter(ctx context.Context, bucketID, prefix, after string, fn func(name string, entry *RootEntry) error) error {
+	// Seek past after: the smallest key that follows its root's own.
 	under := append(r.namedKey(kindRoot, bucketID, ""), prefix...)
-	return r.scan(ctx, under, nil, func(key []byte, value func() ([]byte, error)) (bool, error) {
+	var from []byte
+	if after != "" && bytes.HasPrefix([]byte(after), []byte(prefix)) {
+		from = append([]byte(after[len(prefix):]), 0)
+	} else if after > prefix {
+		// Every name under prefix sorts before after.
+		return nil
+	}
+	return r.scan(ctx, under, from, func(key []byte, value func() ([]byte, error)) (bool, error) {
 		entry, err := decodeMsg[RootEntry](value)
 		if err != nil {
 			return false, err

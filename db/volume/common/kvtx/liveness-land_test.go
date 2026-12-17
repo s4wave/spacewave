@@ -765,10 +765,16 @@ func testStageSlices(t *testing.T, mode sliceMode) {
 	if mode != sliceOneTransaction {
 		v.stageSlice = 3
 	}
+
+	// Leave the release of the stage to the next direct transaction: the idle
+	// drain would open a write transaction of its own between slices.
+	stopStageDrain(t, v)
 	stage, release, err := v.OpenStage(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Build seven leaves and their parent.
 	tr := testTree{}
 	leaves := []string{"C0", "C1", "C2", "C3", "C4", "C5", "C6"}
 	for _, name := range leaves {

@@ -168,23 +168,44 @@ func (v *Volume) noteIdle(name string, pin *rootPin) {
 	}
 }
 
+// stageReleaseRoots bounds the roots of released stages one changing direct
+// transaction releases, and the released stages it looks at. The next
+// transaction, or the Volume's idle drain, releases the rest, so an unrelated
+// writer pays at most this many root moves for a stage another released.
+const stageReleaseRoots = 1024
+
+// stageSlice is the part of one released stage's roots a transaction releases.
+type stageSlice struct {
+	// stage is the stage's name.
+	stage string
+	// after is the name of the last root the slice releases, where the next
+	// slice resumes, or the cursor it started at when it releases none.
+	after string
+	// roots is how many roots the slice releases.
+	roots int
+	// done is set when the slice reached the end of the stage's roots, so
+	// the stage has none left once the transaction commits.
+	done bool
+}
+
 // deferredEdits are the deferred edits one direct transaction carries.
 type deferredEdits struct {
 	// unpins are the released pins whose releases the transaction carries,
 	// keyed by root name.
 	unpins map[string]*rootPin
-	// stages are the released stages whose roots the transaction releases.
-	stages []string
+	// stages are the slices of the released stages whose roots the
+	// transaction releases, oldest stage first.
+	stages []stageSlice
 	// proofs are the block keys of the pending proofs the transaction
 	// carries.
 	proofs []string
 }
 
-// applyDeferred writes into p the releases of the idle reader pins and the
-// released stages, reading only those, not every pin and stage of the
-// process, and up to rootProofRide pending root proofs. A proof whose root is
-// gone is dropped. The caller settles the returned edits once the transaction
-// ends, also on error.
+// applyDeferred writes into p the releases of the idle reader pins, up to
+// stageReleaseRoots roots of the released stages, oldest stage first, and up
+// to rootProofRide pending root proofs, reading only those, not every pin and
+// stage of the process. A proof whose root is gone is dropped. The caller
+// settles the returned edits once the transaction ends, also on error.
 func (v *Volume) applyDeferred(ctx context.Context, p *physicalTx) (deferredEdits, error) {
 	// Reserve each idle pin.
 	var edits deferredEdits
@@ -202,27 +223,19 @@ func (v *Volume) applyDeferred(ctx context.Context, p *physicalTx) (deferredEdit
 		releases = append(releases, block.NamedRoot{Name: name, Previous: pin.ref})
 	}
 	clear(v.idlePins)
-
-	// Take the released stages.
-	for stage := range v.releasedStages {
-		edits.stages = append(edits.stages, stage)
-	}
-	clear(v.releasedStages)
 	unlock()
 
-	// Release every root of each released stage, and each released pin the
-	// collector has not released for a lapsed lease.
+	// Release each released pin the collector has not released for a lapsed
+	// lease, then the roots of the oldest released stages.
 	releases, err = heldRoots(ctx, p, releases)
 	if err != nil {
 		return edits, err
 	}
-	for _, stage := range edits.stages {
-		stageRoots, err := listStageRoots(ctx, p, stage)
-		if err != nil {
-			return edits, err
-		}
-		releases = append(releases, stageRoots...)
+	stageRoots, err := v.takeStageRoots(ctx, p, &edits)
+	if err != nil {
+		return edits, err
 	}
+	releases = append(releases, stageRoots...)
 	if len(releases) != 0 {
 		if _, err := v.land(ctx, p, "", nil, releases); err != nil {
 			return edits, err
@@ -234,10 +247,62 @@ func (v *Volume) applyDeferred(ctx context.Context, p *physicalTx) (deferredEdit
 	return edits, err
 }
 
+// takeStageRoots lists up to stageReleaseRoots roots of the oldest released
+// stages in p, from each stage's cursor, and records in edits the slice taken
+// of each stage, before its list, so a failed list still hands the stage back.
+// The stages it takes leave the queue until settleDeferred.
+func (v *Volume) takeStageRoots(ctx context.Context, p *physicalTx, edits *deferredEdits) ([]block.NamedRoot, error) {
+	var releases []block.NamedRoot
+	for len(releases) < stageReleaseRoots && len(edits.stages) < stageReleaseRoots {
+		// Take the oldest released stage from the queue.
+		stage, after, ok, err := v.popReleasedStage(ctx)
+		if err != nil || !ok {
+			return releases, err
+		}
+		edits.stages = append(edits.stages, stageSlice{stage: stage, after: after})
+		slice := &edits.stages[len(edits.stages)-1]
+
+		// List its next roots, within what the transaction has left.
+		roots, done, err := listStageRootsAfter(ctx, p, stage, after, stageReleaseRoots-len(releases))
+		if err != nil {
+			return releases, err
+		}
+		slice.done, slice.roots = done, len(roots)
+		if len(roots) != 0 {
+			slice.after = roots[len(roots)-1].Name
+		}
+		releases = append(releases, roots...)
+	}
+	return releases, nil
+}
+
+// popReleasedStage removes the oldest released stage from the queue and
+// returns it with the name of the last root a committed slice released, empty
+// before the first. ok is false when no released stage waits.
+func (v *Volume) popReleasedStage(ctx context.Context) (stage, after string, ok bool, err error) {
+	// Take the lock the queue is guarded by.
+	unlock, err := v.rootPinMu.Lock(ctx)
+	if err != nil {
+		return "", "", false, err
+	}
+	defer unlock()
+
+	// Skip a stage Close forgot, and take the first one the Volume still holds.
+	for len(v.releasedStages) != 0 {
+		stage, v.releasedStages = v.releasedStages[0], v.releasedStages[1:]
+		if st := v.stages[stage]; st != nil {
+			return stage, st.drained, true, nil
+		}
+	}
+	return "", "", false, nil
+}
+
 // settleDeferred finishes a transaction's deferred edits. A committed
-// transaction forgets its released pins, stages and pending proofs. Otherwise
-// the pins are idle and the stages released again, and the next changing
-// transaction carries them with the proofs.
+// transaction forgets its released pins and pending proofs, the stages it
+// released to their end, and moves the cursor of a stage it released part of.
+// Otherwise the pins are idle and the stages go back to the queue's front, in
+// their order and at their old cursors, and the next changing transaction
+// carries them with the proofs. A stage left over wakes the idle drain.
 func (v *Volume) settleDeferred(edits deferredEdits, committed bool) {
 	// Settle the released pins, forgetting them only after a commit, and
 	// forget the proofs a committed transaction wrote.
@@ -248,20 +313,32 @@ func (v *Volume) settleDeferred(edits deferredEdits, committed bool) {
 		v.forgetRootProofs(edits.proofs)
 	}
 
-	// Forget the released stages a committed transaction released, and hand
-	// the others back.
+	// Forget the stages a committed transaction released to their end, and
+	// hand the others back, ahead of the stages released since. A slice that
+	// found no root has nothing to release, so it is done whatever the commit.
 	if len(edits.stages) == 0 {
 		return
 	}
 	unlock, _ := v.rootPinMu.Lock(context.Background())
 	defer unlock()
-	for _, stage := range edits.stages {
+	var back []string
+	for _, slice := range edits.stages {
+		st := v.stages[slice.stage]
 		switch {
-		case committed:
-			delete(v.stages, stage)
-		case v.stages[stage] != nil:
-			v.releasedStages[stage] = struct{}{}
+		case slice.done && (committed || slice.roots == 0):
+			delete(v.stages, slice.stage)
+		case st == nil:
+			// Close forgot the stage.
+		default:
+			if committed {
+				st.drained = slice.after
+			}
+			back = append(back, slice.stage)
 		}
+	}
+	v.releasedStages = append(back, v.releasedStages...)
+	if len(v.releasedStages) != 0 {
+		v.wakeStageDrain()
 	}
 }
 
@@ -287,7 +364,7 @@ func (v *Volume) closeRootPins() error {
 	clear(v.rootPins)
 	clear(v.idlePins)
 	clear(v.stages)
-	clear(v.releasedStages)
+	v.releasedStages = nil
 	unlock()
 	if (len(releases) == 0 && len(stages) == 0) || !v.HoldsRoots() {
 		return nil

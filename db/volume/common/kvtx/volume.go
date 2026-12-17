@@ -157,9 +157,22 @@ type Volume struct {
 	// stages are the open stages by name, and released stages whose roots no
 	// commit has released yet.
 	stages map[string]*openStage
-	// releasedStages records the released stages whose roots no commit has
-	// released yet.
-	releasedStages map[string]struct{}
+	// releasedStages queues the released stages whose roots no commit has
+	// released yet, oldest first, guarded by rootPinMu. A transaction takes a
+	// stage off the queue while it releases a slice of the stage's roots and
+	// returns it to the front unless it released the stage to its end.
+	releasedStages []string
+	// stageWake holds one pending request for the idle drain of the released
+	// stages.
+	stageWake chan struct{}
+	// drainCancel stops the idle drain of released stages, nil without one.
+	drainCancel context.CancelFunc
+	// drainDone closes when the idle drain has stopped.
+	drainDone chan struct{}
+	// drainPass, when set before a stage is released, is called with the
+	// result of each transaction of the idle drain, once its edits settled.
+	// Tests use it to wait for a pass instead of polling.
+	drainPass func(err error)
 	// rootPinsClosed records that Close released the reader pins.
 	rootPinsClosed bool
 	// renewCancel stops the renewal of leased roots, nil without one.
@@ -585,6 +598,11 @@ func (v *Volume) startLiveness(ctx context.Context, state *block_gc.LivenessStat
 	renewCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	v.renewCancel, v.renewDone = cancel, make(chan struct{})
 	go v.runRootRenewal(renewCtx)
+
+	// Drain the released stages while no writer carries them.
+	drainCtx, cancelDrain := context.WithCancel(context.WithoutCancel(ctx))
+	v.drainCancel, v.drainDone = cancelDrain, make(chan struct{})
+	go v.runStageDrain(drainCtx)
 	return nil
 }
 
@@ -679,7 +697,7 @@ func initVolume(
 	v.rootPins = make(map[string]*rootPin)
 	v.idlePins = make(map[string]*rootPin)
 	v.stages = make(map[string]*openStage)
-	v.releasedStages = make(map[string]struct{})
+	v.stageWake = make(chan struct{}, 1)
 	return v, nil
 }
 
@@ -1121,6 +1139,10 @@ func (v *Volume) Close() error {
 	if v.renewCancel != nil {
 		v.renewCancel()
 		<-v.renewDone
+	}
+	if v.drainCancel != nil {
+		v.drainCancel()
+		<-v.drainDone
 	}
 
 	// Release root pins and join direct Volume transactions.
