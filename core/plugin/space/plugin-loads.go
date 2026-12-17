@@ -18,6 +18,8 @@ type pluginLoads struct {
 	hosted hostedManifests
 	// pinned is each pinned plugin's resolved installation, by plugin ID.
 	pinned map[string]pinnedManifests
+	// catalog resolves Device-approved shared plugin catalog references.
+	catalog *catalogManifestResolver
 	// gate admits the World manifests a load specifies.
 	gate *admissionGate
 }

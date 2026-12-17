@@ -101,3 +101,26 @@ func TestCrossSpaceGrantValidationAndCoverage(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginCatalogSpaceValidation verifies catalog Space validation,
+// duplicate rejection, and approval lookup.
+func TestPluginCatalogSpaceValidation(t *testing.T) {
+	cat := &SpaceAddress{ProviderId: "spacewave", AccountId: "acct-1", SpaceId: "aperture"}
+	p := &DevicePolicy{PluginCatalogSpace: []*SpaceAddress{cat}}
+	if err := Validate(p); err != nil {
+		t.Fatalf("Validate valid catalog: %v", err)
+	}
+	if !IsPluginCatalogSpaceApproved(p, cat) {
+		t.Fatal("expected aperture to be approved catalog")
+	}
+	if got := ApprovedPluginCatalogSpace(p, "aperture"); !SpaceAddressEqual(got, cat) {
+		t.Fatalf("ApprovedPluginCatalogSpace = %v, want %v", got, cat)
+	}
+	if ApprovedPluginCatalogSpace(p, "unapproved") != nil {
+		t.Fatal("expected unapproved space to return nil")
+	}
+	dup := &DevicePolicy{PluginCatalogSpace: []*SpaceAddress{cat, cat.CloneVT()}}
+	if err := Validate(dup); err == nil {
+		t.Fatal("expected duplicate plugin_catalog_space to fail validation")
+	}
+}

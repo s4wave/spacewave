@@ -252,8 +252,11 @@ func Validate(policy *DevicePolicy) error {
 		}
 	}
 
-	// Validate directional cross-Space bridge grants.
+	// Validate directional cross-Space bridge grants and approved plugin catalogs.
 	if err := validateCrossSpaceGrants(policy.GetCrossSpaceGrant()); err != nil {
+		return err
+	}
+	if err := ValidatePluginCatalogSpaces(policy.GetPluginCatalogSpace()); err != nil {
 		return err
 	}
 	return nil

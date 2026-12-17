@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/errors"
 	manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	plugin_list "github.com/s4wave/spacewave/core/plugin/list"
 	process_binding "github.com/s4wave/spacewave/core/plugin/process"
 	"github.com/s4wave/spacewave/core/plugin/space/loadedplugins"
@@ -111,6 +112,9 @@ type Controller struct {
 	resolverBcast broadcast.Broadcast
 	// manifestSource resolves listed manifests from the parent bus.
 	manifestSource bus.Bus
+	// policyStore optionally injects the Device PolicyStore (used in tests);
+	// when nil, catalog resolution looks up PolicyStore on manifestSource.
+	policyStore *device_policy.PolicyStore
 	// loadTarget receives listed LoadPlugin directives when Space runs in a plugin.
 	loadTarget bus.Bus
 	// demanded reports whether a listed plugin should stay loaded.
@@ -191,6 +195,7 @@ type FactoryOption func(*factoryConfig)
 type factoryConfig struct {
 	manifestSource  bus.Bus
 	loadTarget      bus.Bus
+	policyStore     *device_policy.PolicyStore
 	demanded        func(pluginID string) bool
 	accountPlugins  func() []string
 	replayPlugins   func() []string
@@ -237,6 +242,13 @@ func WithProcessBindingsChanged(notify func()) FactoryOption {
 	return func(conf *factoryConfig) { conf.bindingsChanged = notify }
 }
 
+// WithPolicyStore injects a Device PolicyStore directly for catalog Space
+// approval checks in tests. Production callers look up PolicyStore on
+// manifestSource automatically.
+func WithPolicyStore(store *device_policy.PolicyStore) FactoryOption {
+	return func(conf *factoryConfig) { conf.policyStore = store }
+}
+
 // NewFactory constructs the component factory.
 func NewFactory(b bus.Bus, opts ...FactoryOption) controller.Factory {
 	factoryConf := factoryConfig{}
@@ -264,6 +276,7 @@ func newController(base *bus.BusController[*Config], factoryConf factoryConfig) 
 	c := &Controller{
 		BusController:   base,
 		manifestSource:  factoryConf.manifestSource,
+		policyStore:     factoryConf.policyStore,
 		loadTarget:      factoryConf.loadTarget,
 		demanded:        factoryConf.demanded,
 		accountPlugins:  factoryConf.accountPlugins,
@@ -466,16 +479,23 @@ func (c *Controller) runWorldWatchLoop(ctx context.Context, engineID string) err
 	// Release the process set and plugin references when the loop ends.
 	le := c.GetLogger()
 	var watchLoop *world_control.WatchLoop
+	catalogBus := c.manifestSource
+	if catalogBus == nil {
+		catalogBus = c.GetBus()
+	}
 	loads := &pluginLoads{
-		refs:   make(map[string]pluginReference),
-		pinned: make(map[string]pinnedManifests),
-		gate:   newAdmissionGate(c.GetBus(), c.GetConfig().GetSessionPeerId(), func() { watchLoop.Wake() }),
+		refs:    make(map[string]pluginReference),
+		pinned:  make(map[string]pinnedManifests),
+		catalog: newCatalogManifestResolver(ctx, catalogBus, le, c.policyStore, func() { watchLoop.Wake() }),
+		gate:    newAdmissionGate(c.GetBus(), c.GetConfig().GetSessionPeerId(), func() { watchLoop.Wake() }),
 	}
 	defer func() {
+		// Tear down processes, plugin loads, catalog watchers, and admission gate.
 		c.processes.ClearContext()
 		for _, ref := range loads.refs {
 			ref.release()
 		}
+		loads.catalog.release()
 		loads.gate.release()
 		c.loadedPlugins.Reset()
 	}()
@@ -593,30 +613,32 @@ func (c *Controller) reconcilePlugins(ctx context.Context, ws world.WorldState, 
 	// Select the World's manifests for unpinned plugins of a hosted Space.
 	installs := settings.GetPluginInstallations()
 	if c.loadTarget != nil && slices.ContainsFunc(ids, func(pid string) bool {
-		return len(installs[pid].GetManifestKeys()) == 0
+		inst := installs[pid]
+		return len(inst.GetManifestKeys()) == 0 && len(inst.GetCatalogRefs()) == 0
 	}) {
 		loads.hosted.refresh(ctx, c, ws)
 	}
+	activeFollowCatalogs := make(map[string]struct{})
+	defer loads.catalog.pruneWatchers(activeFollowCatalogs)
 
 	// Add a replacement demand before releasing the previous one. The scheduler
 	// retains the admitted worker while preparing this exact installation target.
 	for _, pid := range ids {
-		// Specify the World manifests the gate admits: a pinned
-		// plugin's installation, or the hosted selection of an unpinned
-		// one, including a plugin only a waiting replay asks for. While
-		// the gate has not answered for a root, a new load specifies
-		// every candidate not refused, admitted and pending alike, and
-		// an existing load is kept. With none admitted and none
-		// pending, an existing load on roots outside the selection that
-		// were never refused keeps running. Otherwise an unpinned
-		// plugin gets a plain load, from which the host starts only the
-		// release's or development build's own build, or a root the
-		// device's person allowed. A refused Space root never starts.
-		installKeys := installs[pid].GetManifestKeys()
+		// Specify the World manifests the gate admits: catalog references
+		// ahead of local installation keys (which act as ordered fallback), or
+		// the hosted selection of an unpinned plugin.
+		inst := installs[pid]
+		catalogRefs := inst.GetCatalogRefs()
+		installKeys := inst.GetManifestKeys()
 		var candidates []*manifest.ManifestRef
 		switch {
-		case len(installKeys) != 0:
-			candidates = loads.lookupPinned(ctx, c, ws, pid, installKeys)
+		case len(catalogRefs) != 0 || len(installKeys) != 0:
+			if len(catalogRefs) != 0 {
+				candidates = append(candidates, loads.catalog.resolveRefs(ctx, pid, catalogRefs, activeFollowCatalogs)...)
+			}
+			if len(installKeys) != 0 {
+				candidates = append(candidates, loads.lookupPinned(ctx, c, ws, pid, installKeys)...)
+			}
 			if len(candidates) == 0 {
 				continue
 			}

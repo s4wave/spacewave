@@ -244,3 +244,50 @@ func scopeParamsCover(admitted, required []*ScopeParam) bool {
 	}
 	return true
 }
+
+// ValidatePluginCatalogSpaces verifies every approved catalog SpaceAddress is
+// well-formed and has no duplicate (provider_id, account_id, space_id) entries.
+func ValidatePluginCatalogSpaces(spaces []*SpaceAddress) error {
+	// Validate each address and reject duplicate catalog Space entries.
+	seen := make(map[string]struct{}, len(spaces))
+	for _, addr := range spaces {
+		if err := ValidateSpaceAddress(addr, "plugin_catalog_space"); err != nil {
+			return err
+		}
+		key := addr.GetProviderId() + "\x00" + addr.GetAccountId() + "\x00" + addr.GetSpaceId()
+		if _, dup := seen[key]; dup {
+			return errors.Errorf("duplicate plugin_catalog_space entry for %s", addr.GetSpaceId())
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+// ApprovedPluginCatalogSpace returns the first Device-approved catalog
+// SpaceAddress matching spaceID, or nil if no catalog Space with spaceID is
+// approved in policy.
+func ApprovedPluginCatalogSpace(p *DevicePolicy, spaceID string) *SpaceAddress {
+	if p == nil || spaceID == "" {
+		return nil
+	}
+	for _, addr := range p.GetPluginCatalogSpace() {
+		if addr.GetSpaceId() == spaceID {
+			return addr.CloneVT()
+		}
+	}
+	return nil
+}
+
+// IsPluginCatalogSpaceApproved reports whether addr is listed in
+// policy.plugin_catalog_space.
+func IsPluginCatalogSpaceApproved(p *DevicePolicy, addr *SpaceAddress) bool {
+	if p == nil || addr == nil {
+		return false
+	}
+	for _, approved := range p.GetPluginCatalogSpace() {
+		if SpaceAddressEqual(approved, addr) {
+			return true
+		}
+	}
+	return false
+}
