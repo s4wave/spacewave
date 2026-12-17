@@ -21,8 +21,10 @@ var ErrCrashed = errors.New("device crashed")
 // durable image as of the last flush and the calls made since, so PowerLoss
 // can build any image a crash could leave.
 type Memory struct {
-	// mtx guards the fields below.
-	mtx sync.Mutex
+	// mtx guards the fields below. Read and List take it shared, since they only
+	// read files and crashed; every call that changes the image or the crash
+	// state takes it exclusive.
+	mtx sync.RWMutex
 	// files is the current image every read sees.
 	files map[string][]byte
 	// durable is the image as of the last completed flush.
@@ -138,16 +140,17 @@ func (m *Memory) Remove(ctx context.Context, names []string) error {
 	return m.mutate(ctx, ops, false)
 }
 
-// Read fills every read from the current image.
+// Read fills every read from the current image. Concurrent reads overlap; a
+// write, truncate or remove waits for them and is seen whole or not at all.
 func (m *Memory) Read(ctx context.Context, reads []Read) error {
 	// Honor cancellation before reading the memory device image.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	// Require an operational memory device while holding its lock.
-	m.mtx.Lock()
-	defer m.mtx.Unlock()
+	// Require an operational memory device while holding its shared lock.
+	m.mtx.RLock()
+	defer m.mtx.RUnlock()
 	if m.crashed {
 		return ErrCrashed
 	}
@@ -171,9 +174,9 @@ func (m *Memory) List(ctx context.Context) ([]File, error) {
 		return nil, err
 	}
 
-	// Require an operational memory device while holding its lock.
-	m.mtx.Lock()
-	defer m.mtx.Unlock()
+	// Require an operational memory device while holding its shared lock.
+	m.mtx.RLock()
+	defer m.mtx.RUnlock()
 	if m.crashed {
 		return nil, ErrCrashed
 	}

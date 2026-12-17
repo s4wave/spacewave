@@ -17,8 +17,11 @@ type RawBlockDevice struct {
 	file *os.File
 	// name is the single logical s4db file name mapped onto the raw partition.
 	name string
-	// mtx serializes logical size tracking alongside positional I/O.
-	mtx sync.Mutex
+	// mtx guards file, logicalSize and capacity. Read and List take it shared
+	// and use only positional reads, so concurrent reads overlap down to the
+	// backing file; every call that writes or changes the size, and Close,
+	// takes it exclusive.
+	mtx sync.RWMutex
 	// logicalSize tracks the active byte length of the single s4db file.
 	logicalSize int64
 	// capacity is the maximum byte capacity of the underlying block device.
@@ -104,14 +107,15 @@ func (d *RawBlockDevice) Write(ctx context.Context, writes []Write, flush bool) 
 	return nil
 }
 
-// Read fills every read directly from the raw block device.
+// Read fills every read directly from the raw block device with positional
+// reads, which do not move a file offset, so concurrent reads overlap.
 func (d *RawBlockDevice) Read(ctx context.Context, reads []Read) error {
 	// Check cancellation before issuing positional reads.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	d.mtx.Lock()
-	defer d.mtx.Unlock()
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
 	if d.file == nil {
 		return errors.New("raw block device is closed")
 	}
@@ -174,8 +178,8 @@ func (d *RawBlockDevice) List(ctx context.Context) ([]File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	d.mtx.Lock()
-	defer d.mtx.Unlock()
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
 	if d.logicalSize == 0 {
 		return nil, nil
 	}

@@ -18,8 +18,11 @@ import (
 type Dir struct {
 	// root is the directory holding the files.
 	root string
-	// mtx guards the fields below and serializes calls.
-	mtx sync.Mutex
+	// mtx guards the fields below. Read takes it shared while every file it
+	// reads is already open, and List takes it shared, so concurrent reads
+	// overlap down to pread. A call that opens a file, writes, truncates or
+	// removes takes it exclusive.
+	mtx sync.RWMutex
 	// files holds the open handles by name.
 	files map[string]*os.File
 	// dirty holds files written or truncated since the last flush.
@@ -99,33 +102,68 @@ func (d *Dir) Write(ctx context.Context, writes []Write, flush bool) error {
 	return nil
 }
 
-// Read fills every read.
+// Read fills every read. Reads of files that are already open run under the
+// shared lock and overlap; the first read of a file opens it under the
+// exclusive lock.
 func (d *Dir) Read(ctx context.Context, reads []Read) error {
 	// Honor cancellation before reading directory device files.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	// Fill the requested ranges under the device lock and report short reads.
-	d.mtx.Lock()
-	defer d.mtx.Unlock()
-	for _, r := range reads {
-		f, err := d.open(r.Name, false)
-		if errors.Is(err, os.ErrNotExist) {
-			return errors.Wrapf(ErrShortRead, "%s at %d", r.Name, r.Offset)
-		}
-		if err != nil {
+	// Read under the shared lock, opening a file the cache lacks under the
+	// exclusive lock and trying again, since a remove may close it meanwhile.
+	for {
+		cold, err := d.readOpen(reads)
+		if err != nil || cold < 0 {
 			return err
 		}
-		_, err = f.ReadAt(r.Data, r.Offset)
-		if errors.Is(err, io.EOF) {
-			return errors.Wrapf(ErrShortRead, "%s at %d", r.Name, r.Offset)
-		}
-		if err != nil {
+		if err := d.openForRead(reads[cold]); err != nil {
 			return err
 		}
 	}
-	return nil
+}
+
+// openForRead opens the file r reads and caches its handle. A missing file is
+// a short read.
+func (d *Dir) openForRead(r Read) error {
+	// Open the file under the exclusive lock.
+	d.mtx.Lock()
+	defer d.mtx.Unlock()
+	_, err := d.open(r.Name, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.Wrapf(ErrShortRead, "%s at %d", r.Name, r.Offset)
+	}
+	return err
+}
+
+// readOpen fills the reads under the shared lock. It returns the index of the
+// first read whose file is not open, having read nothing, or -1 when every
+// read was filled.
+func (d *Dir) readOpen(reads []Read) (int, error) {
+	// Find the files the reads name, leaving at the first one not open.
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
+	handles := make([]*os.File, len(reads))
+	for i, r := range reads {
+		handles[i] = d.files[r.Name]
+		if handles[i] == nil {
+			return i, nil
+		}
+	}
+
+	// Fill the requested ranges and report short reads.
+	for i, r := range reads {
+		f := handles[i]
+		_, err := f.ReadAt(r.Data, r.Offset)
+		if errors.Is(err, io.EOF) {
+			return -1, errors.Wrapf(ErrShortRead, "%s at %d", r.Name, r.Offset)
+		}
+		if err != nil {
+			return -1, err
+		}
+	}
+	return -1, nil
 }
 
 // Truncate sets a file's length.
@@ -184,9 +222,10 @@ func (d *Dir) List(ctx context.Context) ([]File, error) {
 		return nil, err
 	}
 
-	// Read directory entries under the device lock.
-	d.mtx.Lock()
-	defer d.mtx.Unlock()
+	// Read directory entries under the shared lock, which no call that changes
+	// the directory holds.
+	d.mtx.RLock()
+	defer d.mtx.RUnlock()
 	entries, err := os.ReadDir(d.root)
 	if err != nil {
 		return nil, err
