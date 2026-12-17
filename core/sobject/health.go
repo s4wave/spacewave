@@ -110,6 +110,55 @@ func (h *SharedObjectHealth) WithSyncPeerConnection(peerID string, connected boo
 	return next
 }
 
+// WithSyncPeersPruned returns a snapshot retaining only sync peer entries
+// (SyncPeers, SyncDeniedPeerIds, SyncRecoveryPeerIds) for which keep returns
+// true. When every held entry is kept, h is returned unchanged.
+func (h *SharedObjectHealth) WithSyncPeersPruned(keep func(peerID string) bool) *SharedObjectHealth {
+	// Return h unchanged when every sync peer entry is still kept.
+	if keep == nil {
+		return h
+	}
+	drop := false
+	for _, p := range h.GetSyncPeers() {
+		if !keep(p.GetPeerId()) {
+			drop = true
+			break
+		}
+	}
+	if !drop {
+		for _, id := range h.GetSyncDeniedPeerIds() {
+			if !keep(id) {
+				drop = true
+				break
+			}
+		}
+	}
+	if !drop {
+		for _, id := range h.GetSyncRecoveryPeerIds() {
+			if !keep(id) {
+				drop = true
+				break
+			}
+		}
+	}
+	if !drop {
+		return h
+	}
+
+	// Copy the snapshot with departed peers removed from every sync peer list.
+	next := h.edit()
+	next.SyncPeers = slices.DeleteFunc(next.SyncPeers, func(p *SOSyncPeer) bool {
+		return !keep(p.GetPeerId())
+	})
+	next.SyncDeniedPeerIds = slices.DeleteFunc(next.SyncDeniedPeerIds, func(id string) bool {
+		return !keep(id)
+	})
+	next.SyncRecoveryPeerIds = slices.DeleteFunc(next.SyncRecoveryPeerIds, func(id string) bool {
+		return !keep(id)
+	})
+	return next
+}
+
 // WithReplay returns a snapshot showing what the body driver reports of this
 // device's replay: its revoked edits, a checkpoint whose state differs from
 // the replayed one, the edits the sequencer has not placed, where replay

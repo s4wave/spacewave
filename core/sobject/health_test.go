@@ -109,3 +109,35 @@ func TestSyncPeerConnectionRecordsGap(t *testing.T) {
 		t.Fatalf("resumed peer = %v", got)
 	}
 }
+
+// TestSharedObjectHealthWithSyncPeersPruned verifies that pruning departed
+// peers removes them from SyncPeers, SyncDeniedPeerIds, and
+// SyncRecoveryPeerIds while returning the snapshot unchanged when all entries
+// remain kept.
+func TestSharedObjectHealthWithSyncPeersPruned(t *testing.T) {
+	// Populate all three sync peer lists with a remaining peer and a departed peer.
+	start := time.Unix(2000, 0)
+	health := NewSharedObjectReadyHealth(SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT).
+		WithSyncPeerConnection("peer-keep", true, nil, start).
+		WithSyncPeerConnection("peer-gone", false, errors.New("access denied"), start).
+		WithSyncPeerAdmission("peer-gone", false).
+		WithSyncPeerRecovery("peer-gone", true).
+		WithSyncPeerRecovery("peer-keep", true)
+
+	// Keeping every peer returns the exact same snapshot pointer.
+	if unchanged := health.WithSyncPeersPruned(func(string) bool { return true }); unchanged != health {
+		t.Fatal("keeping every peer produced a new snapshot")
+	}
+
+	// Pruning peer-gone removes it from every list while preserving peer-keep.
+	pruned := health.WithSyncPeersPruned(func(id string) bool { return id != "peer-gone" })
+	if len(pruned.GetSyncPeers()) != 1 || pruned.GetSyncPeers()[0].GetPeerId() != "peer-keep" {
+		t.Fatalf("SyncPeers = %v, want [peer-keep]", pruned.GetSyncPeers())
+	}
+	if len(pruned.GetSyncDeniedPeerIds()) != 0 {
+		t.Fatalf("SyncDeniedPeerIds = %v, want empty", pruned.GetSyncDeniedPeerIds())
+	}
+	if len(pruned.GetSyncRecoveryPeerIds()) != 1 || pruned.GetSyncRecoveryPeerIds()[0] != "peer-keep" {
+		t.Fatalf("SyncRecoveryPeerIds = %v, want [peer-keep]", pruned.GetSyncRecoveryPeerIds())
+	}
+}

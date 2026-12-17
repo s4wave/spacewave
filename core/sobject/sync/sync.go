@@ -141,6 +141,13 @@ type PeerObserver interface {
 	PeerState(remoteID peer.ID, stateHash []byte)
 }
 
+// ParticipantObserver is an optional extension of PeerObserver notified when
+// the local held config drops a participant so departed peers leave the sync
+// peer health set instead of remaining as disconnected errors.
+type ParticipantObserver interface {
+	PrunePeers(keep func(peerID string) bool)
+}
+
 // HealthObserver records admission, recovery and connection events in a
 // SharedObjectHealth snapshot through the swap function the observer is.
 // The swap must apply fn atomically to the current snapshot. PeerState is
@@ -171,6 +178,13 @@ func (o HealthObserver) PeerConnection(remoteID peer.ID, connected bool, err err
 // PeerState ignores the advertised digest.
 func (HealthObserver) PeerState(peer.ID, []byte) {}
 
+// PrunePeers removes sync peer entries for peers keep rejects.
+func (o HealthObserver) PrunePeers(keep func(peerID string) bool) {
+	o(func(h *sobject.SharedObjectHealth) *sobject.SharedObjectHealth {
+		return h.WithSyncPeersPruned(keep)
+	})
+}
+
 // WithPeerState returns observer with its PeerState events sent to fn instead.
 func WithPeerState(observer PeerObserver, fn func(remoteID peer.ID, stateHash []byte)) PeerObserver {
 	return peerStateObserver{PeerObserver: observer, state: fn}
@@ -186,6 +200,13 @@ type peerStateObserver struct {
 // PeerState sends the advertised digest to state.
 func (o peerStateObserver) PeerState(remoteID peer.ID, stateHash []byte) {
 	o.state(remoteID, stateHash)
+}
+
+// PrunePeers forwards participant pruning when the wrapped observer supports it.
+func (o peerStateObserver) PrunePeers(keep func(peerID string) bool) {
+	if po, ok := o.PeerObserver.(ParticipantObserver); ok {
+		po.PrunePeers(keep)
+	}
 }
 
 // NewSOSync constructs a new SOSync.
@@ -251,10 +272,23 @@ func (s *SOSync) Execute(ctx context.Context) error {
 	streamsCtx, cancel := context.WithCancel(ctx)
 	streams := newPeerStreams(streamsCtx, s)
 
+	// Prune departed participants from sync peer health as held configs commit.
+	var participantsDone chan struct{}
+	if po, ok := s.observer.(ParticipantObserver); ok {
+		participantsDone = make(chan struct{})
+		go func() {
+			defer close(participantsDone)
+			s.watchParticipants(streamsCtx, po)
+		}()
+	}
+
 	// Keep the standing offer to every peer for the whole lifetime.
 	ref, err := s.addSolicitation(streamsCtx, streams, "")
 	if err != nil {
 		streams.stop(cancel)
+		if participantsDone != nil {
+			<-participantsDone
+		}
 		return err
 	}
 
@@ -263,6 +297,9 @@ func (s *SOSync) Execute(ctx context.Context) error {
 	<-ctx.Done()
 	ref.Release()
 	streams.stop(cancel)
+	if participantsDone != nil {
+		<-participantsDone
+	}
 	return ctx.Err()
 }
 
@@ -451,12 +488,74 @@ func (s *SOSync) nextStep(err error, mark heldMark) (step endStep, ready func(*s
 // localReadable reports whether state grants the local participant readable
 // access.
 func (s *SOSync) localReadable(state *sobject.SOState) bool {
+	return isReadableParticipantID(state, s.localObjectPeerID.String())
+}
+
+// isReadableParticipantID reports whether state grants peerID (base58 string)
+// readable access.
+func isReadableParticipantID(state *sobject.SOState, peerID string) bool {
 	for _, participant := range state.GetConfig().GetParticipants() {
-		if participant.GetPeerId() == s.localObjectPeerID.String() && sobject.CanReadState(participant.GetRole()) {
+		if participant.GetPeerId() == peerID && sobject.CanReadState(participant.GetRole()) {
 			return true
 		}
 	}
 	return false
+}
+
+// watchParticipants watches held state updates and prunes any sync peer health
+// entries for peers that no longer hold a readable participant role.
+func (s *SOSync) watchParticipants(ctx context.Context, po ParticipantObserver) {
+	// Subscribe to the held authority container.
+	if s.soHost == nil {
+		return
+	}
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer release()
+
+	// Prune departed peers whenever the held state advances.
+	var previous *sobject.SOHeld
+	for {
+		current, err := states.WaitValueChange(ctx, previous, nil)
+		if err != nil {
+			return
+		}
+		if state := current.GetState(); state != nil {
+			po.PrunePeers(func(id string) bool {
+				return isReadableParticipantID(state, id)
+			})
+		}
+		previous = current
+	}
+}
+
+// pruneDepartedPeer removes remoteID from sync peer health and returns true
+// when the current held state no longer grants remoteID readable access.
+func (s *SOSync) pruneDepartedPeer(ctx context.Context, remoteID peer.ID) bool {
+	// Check whether the observer supports pruning and read the current held state.
+	po, ok := s.observer.(ParticipantObserver)
+	if !ok || s.soHost == nil {
+		return false
+	}
+	states, release, err := s.soHost.GetHeldCtr(ctx, nil)
+	if err != nil {
+		return false
+	}
+	held := states.GetValue()
+	release()
+
+	// Prune only when the held config no longer names remoteID as readable.
+	state := held.GetState()
+	remoteStr := remoteID.String()
+	if state == nil || isReadableParticipantID(state, remoteStr) {
+		return false
+	}
+	po.PrunePeers(func(id string) bool {
+		return id != remoteStr
+	})
+	return true
 }
 
 // heldMark is the held authority one stream ran against: the config head and
@@ -531,7 +630,9 @@ func (s *SOSync) runStream(
 	remoteTransport peer.ID,
 ) (rerr error) {
 	// Preserve the local authorization failure when closing transport
-	// interrupts I/O.
+	// interrupts I/O. Keep parentCtx live for post-stream cleanup while the
+	// syncer is running, and canceled on Execute shutdown.
+	parentCtx := ctx
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer strm.Close()
@@ -547,8 +648,9 @@ func (s *SOSync) runStream(
 		return err
 	}
 	remoteID, err := s.authenticate(authCtx, stream_packet.NewSession(strm, authMessageSize), localTransport, remoteTransport)
+	pruned := false
 	defer func() {
-		if remoteID != "" && errors.Is(rerr, sobject.ErrConfigHistoryUnavailable) {
+		if !pruned && remoteID != "" && errors.Is(rerr, sobject.ErrConfigHistoryUnavailable) {
 			s.observer.PeerRecovery(remoteID, true)
 		}
 	}()
@@ -562,12 +664,19 @@ func (s *SOSync) runStream(
 
 	// Report the authenticated stream until it ends. A stream that yielded
 	// to a TransferProtocolID stream reports no end, since its peer stays
-	// connected through that stream.
+	// connected through that stream. A stream that ended after the remote
+	// participant left the held config prunes that peer instead of leaving a
+	// stale disconnected error row.
 	s.observer.PeerConnection(remoteID, true, nil)
 	defer func() {
-		if !errors.Is(context.Cause(ctx), errYielded) {
-			s.observer.PeerConnection(remoteID, false, rerr)
+		if errors.Is(context.Cause(ctx), errYielded) {
+			return
 		}
+		if s.pruneDepartedPeer(parentCtx, remoteID) {
+			pruned = true
+			return
+		}
+		s.observer.PeerConnection(remoteID, false, rerr)
 	}()
 	if err := strm.SetDeadline(time.Time{}); err != nil {
 		return err
@@ -1071,6 +1180,8 @@ func (r *peerRenewal) stop() {
 
 // _ is a type assertion.
 var (
-	_ PeerObserver = HealthObserver(nil)
-	_ PeerObserver = peerStateObserver{}
+	_ PeerObserver        = HealthObserver(nil)
+	_ PeerObserver        = peerStateObserver{}
+	_ ParticipantObserver = HealthObserver(nil)
+	_ ParticipantObserver = peerStateObserver{}
 )
