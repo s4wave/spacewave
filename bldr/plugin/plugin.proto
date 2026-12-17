@@ -226,6 +226,16 @@ service Plugin {
   rpc PluginRpc(stream .rpcstream.RpcStreamPacket) returns (stream .rpcstream.RpcStreamPacket);
 }
 
+// PluginCallerParam is one host-stamped key/value scope parameter copied from
+// the DevicePolicy ServiceCallScope that authorized a cross-Space OpenService
+// call.
+message PluginCallerParam {
+  // Key is the scope parameter name (for example "provider" or "mail_class").
+  string key = 1;
+  // Value is the scope parameter value.
+  string value = 2;
+}
+
 // PluginCaller identifies the plugin making a call that another plugin serves.
 // The host writes it as the PluginRpc component ID from the identity it bound
 // when it built the caller's host services. The caller never supplies it.
@@ -236,6 +246,15 @@ message PluginCaller {
   string binding_key = 2;
   // HostSet is true when the host itself starts the caller.
   bool host_set = 3;
+  // CrossSpaceGrantId is non-empty when the call arrived through
+  // CrossSpaceBridge.OpenService under this DevicePolicy grant ID.
+  string cross_space_grant_id = 4;
+  // CrossSpaceParams holds the ScopeParam entries of the matched
+  // ServiceCallScope for cross-Space calls.
+  repeated PluginCallerParam cross_space_params = 5;
+  // CrossSpaceSourceSpaceId is the authenticated source Space ID for
+  // cross-Space calls.
+  string cross_space_source_space_id = 6;
 }
 
 // UpdateGuard is implemented by plugins whose owned work must quiesce before

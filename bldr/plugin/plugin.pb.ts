@@ -509,6 +509,33 @@ export const PluginStatusSnapshot: MessageType<PluginStatusSnapshot> =
   )
 
 /**
+ * PluginCallerParam is one host-stamped key/value scope parameter copied from
+ * the DevicePolicy ServiceCallScope that authorized a cross-Space OpenService
+ * call.
+ *
+ * @generated from message bldr.plugin.PluginCallerParam
+ */
+export interface PluginCallerParam {
+  /**
+   * Key is the scope parameter name (for example "provider" or "mail_class").
+   */
+  key?: string
+  /**
+   * Value is the scope parameter value.
+   */
+  value?: string
+}
+
+export const PluginCallerParam: MessageType<PluginCallerParam> =
+  /* @__PURE__ */ createMessageType<PluginCallerParam>(
+    'bldr.plugin.PluginCallerParam',
+    () => [
+      [1, 'key', 9],
+      [2, 'value', 9],
+    ],
+  )
+
+/**
  * PluginCaller identifies the plugin making a call that another plugin serves.
  * The host writes it as the PluginRpc component ID from the identity it bound
  * when it built the caller's host services. The caller never supplies it.
@@ -528,6 +555,21 @@ export interface PluginCaller {
    * HostSet is true when the host itself starts the caller.
    */
   hostSet?: boolean
+  /**
+   * CrossSpaceGrantId is non-empty when the call arrived through
+   * CrossSpaceBridge.OpenService under this DevicePolicy grant ID.
+   */
+  crossSpaceGrantId?: string
+  /**
+   * CrossSpaceParams holds the ScopeParam entries of the matched
+   * ServiceCallScope for cross-Space calls.
+   */
+  crossSpaceParams?: PluginCallerParam[]
+  /**
+   * CrossSpaceSourceSpaceId is the authenticated source Space ID for
+   * cross-Space calls.
+   */
+  crossSpaceSourceSpaceId?: string
 }
 
 export const PluginCaller: MessageType<PluginCaller> =
@@ -537,6 +579,9 @@ export const PluginCaller: MessageType<PluginCaller> =
       [1, 'plugin_id', 9],
       [2, 'binding_key', 9],
       [3, 'host_set', 8],
+      [4, 'cross_space_grant_id', 9],
+      [5, 'cross_space_params', 11, 1, PluginCallerParam.codec],
+      [6, 'cross_space_source_space_id', 9],
     ],
   )
 

@@ -748,6 +748,37 @@ func (x *PluginStatusSnapshot) GetExecutions() []*PluginExecutionStatus {
 	return nil
 }
 
+// PluginCallerParam is one host-stamped key/value scope parameter copied from
+// the DevicePolicy ServiceCallScope that authorized a cross-Space OpenService
+// call.
+type PluginCallerParam struct {
+	unknownFields []byte
+	// Key is the scope parameter name (for example "provider" or "mail_class").
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// Value is the scope parameter value.
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+}
+
+func (x *PluginCallerParam) Reset() {
+	*x = PluginCallerParam{}
+}
+
+func (*PluginCallerParam) ProtoMessage() {}
+
+func (x *PluginCallerParam) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *PluginCallerParam) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 // PluginCaller identifies the plugin making a call that another plugin serves.
 // The host writes it as the PluginRpc component ID from the identity it bound
 // when it built the caller's host services. The caller never supplies it.
@@ -759,6 +790,15 @@ type PluginCaller struct {
 	BindingKey string `protobuf:"bytes,2,opt,name=binding_key,json=bindingKey,proto3" json:"bindingKey,omitempty"`
 	// HostSet is true when the host itself starts the caller.
 	HostSet bool `protobuf:"varint,3,opt,name=host_set,json=hostSet,proto3" json:"hostSet,omitempty"`
+	// CrossSpaceGrantId is non-empty when the call arrived through
+	// CrossSpaceBridge.OpenService under this DevicePolicy grant ID.
+	CrossSpaceGrantId string `protobuf:"bytes,4,opt,name=cross_space_grant_id,json=crossSpaceGrantId,proto3" json:"crossSpaceGrantId,omitempty"`
+	// CrossSpaceParams holds the ScopeParam entries of the matched
+	// ServiceCallScope for cross-Space calls.
+	CrossSpaceParams []*PluginCallerParam `protobuf:"bytes,5,rep,name=cross_space_params,json=crossSpaceParams,proto3" json:"crossSpaceParams,omitempty"`
+	// CrossSpaceSourceSpaceId is the authenticated source Space ID for
+	// cross-Space calls.
+	CrossSpaceSourceSpaceId string `protobuf:"bytes,6,opt,name=cross_space_source_space_id,json=crossSpaceSourceSpaceId,proto3" json:"crossSpaceSourceSpaceId,omitempty"`
 }
 
 func (x *PluginCaller) Reset() {
@@ -786,6 +826,27 @@ func (x *PluginCaller) GetHostSet() bool {
 		return x.HostSet
 	}
 	return false
+}
+
+func (x *PluginCaller) GetCrossSpaceGrantId() string {
+	if x != nil {
+		return x.CrossSpaceGrantId
+	}
+	return ""
+}
+
+func (x *PluginCaller) GetCrossSpaceParams() []*PluginCallerParam {
+	if x != nil {
+		return x.CrossSpaceParams
+	}
+	return nil
+}
+
+func (x *PluginCaller) GetCrossSpaceSourceSpaceId() string {
+	if x != nil {
+		return x.CrossSpaceSourceSpaceId
+	}
+	return ""
 }
 
 // CheckActivationRequest queries the running generation's replacement contract.
@@ -1563,6 +1624,23 @@ func (m *PluginStatusSnapshot) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
+func (m *PluginCallerParam) CloneVT() *PluginCallerParam {
+	if m == nil {
+		return (*PluginCallerParam)(nil)
+	}
+	r := new(PluginCallerParam)
+	r.Key = m.Key
+	r.Value = m.Value
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PluginCallerParam) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (m *PluginCaller) CloneVT() *PluginCaller {
 	if m == nil {
 		return (*PluginCaller)(nil)
@@ -1571,6 +1649,9 @@ func (m *PluginCaller) CloneVT() *PluginCaller {
 	r.PluginId = m.PluginId
 	r.BindingKey = m.BindingKey
 	r.HostSet = m.HostSet
+	r.CrossSpaceGrantId = m.CrossSpaceGrantId
+	r.CrossSpaceSourceSpaceId = m.CrossSpaceSourceSpaceId
+	r.CrossSpaceParams = protobuf_go_lite.CloneVTSlice(m.CrossSpaceParams)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2300,6 +2381,29 @@ func (this *PluginStatusSnapshot) EqualMessageVT(thatMsg any) bool {
 	return this.EqualVT(that)
 }
 
+func (this *PluginCallerParam) EqualVT(that *PluginCallerParam) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Key != that.Key {
+		return false
+	}
+	if this.Value != that.Value {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PluginCallerParam) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PluginCallerParam)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
 func (this *PluginCaller) EqualVT(that *PluginCaller) bool {
 	if this == that {
 		return true
@@ -2313,6 +2417,15 @@ func (this *PluginCaller) EqualVT(that *PluginCaller) bool {
 		return false
 	}
 	if this.HostSet != that.HostSet {
+		return false
+	}
+	if this.CrossSpaceGrantId != that.CrossSpaceGrantId {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.CrossSpaceParams, that.CrossSpaceParams, func() *PluginCallerParam { return &PluginCallerParam{} }) {
+		return false
+	}
+	if this.CrossSpaceSourceSpaceId != that.CrossSpaceSourceSpaceId {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -3700,6 +3813,56 @@ func (x *PluginStatusSnapshot) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the PluginCallerParam message to JSON.
+func (x *PluginCallerParam) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Key != "" || s.HasField("key") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("key")
+		s.WriteString(x.Key)
+	}
+	if x.Value != "" || s.HasField("value") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("value")
+		s.WriteString(x.Value)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PluginCallerParam to JSON.
+func (x *PluginCallerParam) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PluginCallerParam message from JSON.
+func (x *PluginCallerParam) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "key":
+			s.AddField("key")
+			x.Key = s.ReadString()
+		case "value":
+			s.AddField("value")
+			x.Value = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PluginCallerParam from JSON.
+func (x *PluginCallerParam) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 // MarshalProtoJSON marshals the PluginCaller message to JSON.
 func (x *PluginCaller) MarshalProtoJSON(s *json.MarshalState) {
 	if x == nil {
@@ -3722,6 +3885,27 @@ func (x *PluginCaller) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("hostSet")
 		s.WriteBool(x.HostSet)
+	}
+	if x.CrossSpaceGrantId != "" || s.HasField("crossSpaceGrantId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("crossSpaceGrantId")
+		s.WriteString(x.CrossSpaceGrantId)
+	}
+	if len(x.CrossSpaceParams) > 0 || s.HasField("crossSpaceParams") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("crossSpaceParams")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.CrossSpaceParams {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("crossSpaceParams"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.CrossSpaceSourceSpaceId != "" || s.HasField("crossSpaceSourceSpaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("crossSpaceSourceSpaceId")
+		s.WriteString(x.CrossSpaceSourceSpaceId)
 	}
 	s.WriteObjectEnd()
 }
@@ -3749,6 +3933,30 @@ func (x *PluginCaller) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "host_set", "hostSet":
 			s.AddField("host_set")
 			x.HostSet = s.ReadBool()
+		case "cross_space_grant_id", "crossSpaceGrantId":
+			s.AddField("cross_space_grant_id")
+			x.CrossSpaceGrantId = s.ReadString()
+		case "cross_space_params", "crossSpaceParams":
+			s.AddField("cross_space_params")
+			if s.ReadNil() {
+				x.CrossSpaceParams = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.CrossSpaceParams = append(x.CrossSpaceParams, nil)
+					return
+				}
+				v := &PluginCallerParam{}
+				v.UnmarshalProtoJSON(s.WithField("cross_space_params", false))
+				if s.Err() != nil {
+					return
+				}
+				x.CrossSpaceParams = append(x.CrossSpaceParams, v)
+			})
+		case "cross_space_source_space_id", "crossSpaceSourceSpaceId":
+			s.AddField("cross_space_source_space_id")
+			x.CrossSpaceSourceSpaceId = s.ReadString()
 		}
 	})
 }
@@ -5381,6 +5589,48 @@ func (m *PluginStatusSnapshot) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	return len(dAtA) - i, nil
 }
 
+func (m *PluginCallerParam) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PluginCallerParam) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PluginCallerParam) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Value) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Value)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Key) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Key)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *PluginCaller) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -5409,6 +5659,28 @@ func (m *PluginCaller) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.CrossSpaceSourceSpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CrossSpaceSourceSpaceId)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.CrossSpaceParams) > 0 {
+		for iNdEx := len(m.CrossSpaceParams) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.CrossSpaceParams[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
+	if len(m.CrossSpaceGrantId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CrossSpaceGrantId)
+		i--
+		dAtA[i] = 0x22
 	}
 	if m.HostSet {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.HostSet)
@@ -6438,6 +6710,18 @@ func (m *PluginStatusSnapshot) SizeVT() (n int) {
 	return n
 }
 
+func (m *PluginCallerParam) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Key)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Value)
+	n += len(m.unknownFields)
+	return n
+}
+
 func (m *PluginCaller) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -6447,6 +6731,12 @@ func (m *PluginCaller) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PluginId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BindingKey)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.HostSet)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CrossSpaceGrantId)
+	for _, e := range m.CrossSpaceParams {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CrossSpaceSourceSpaceId)
 	n += len(m.unknownFields)
 	return n
 }
@@ -7068,6 +7358,27 @@ func (x *PluginStatusSnapshot) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *PluginCallerParam) MarshalProtoText() string {
+	if x == nil {
+		return "PluginCallerParam {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PluginCallerParam")
+	if x.Key != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key")
+		protobuf_go_lite.TextWriteString(&sb, x.Key)
+	}
+	if x.Value != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "value")
+		protobuf_go_lite.TextWriteString(&sb, x.Value)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PluginCallerParam) String() string {
+	return x.MarshalProtoText()
+}
+
 func (x *PluginCaller) MarshalProtoText() string {
 	if x == nil {
 		return "PluginCaller {}"
@@ -7085,6 +7396,26 @@ func (x *PluginCaller) MarshalProtoText() string {
 	if x.HostSet != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "host_set")
 		protobuf_go_lite.TextWriteBool(&sb, x.HostSet)
+	}
+	if x.CrossSpaceGrantId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cross_space_grant_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CrossSpaceGrantId)
+	}
+	if len(x.CrossSpaceParams) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "cross_space_params")
+		for i, v := range x.CrossSpaceParams {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &PluginCallerParam{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.CrossSpaceSourceSpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "cross_space_source_space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CrossSpaceSourceSpaceId)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -8530,6 +8861,69 @@ func (m *PluginStatusSnapshot) UnmarshalVT(dAtA []byte) error {
 	return nil
 }
 
+func (m *PluginCallerParam) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PluginCallerParam: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PluginCallerParam: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Key", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Key = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Value", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Value = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
 func (m *PluginCaller) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -8580,6 +8974,39 @@ func (m *PluginCaller) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.HostSet = bool(v)
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CrossSpaceGrantId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CrossSpaceGrantId = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CrossSpaceParams", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CrossSpaceParams = append(m.CrossSpaceParams, &PluginCallerParam{})
+			if err := m.CrossSpaceParams[len(m.CrossSpaceParams)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CrossSpaceSourceSpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CrossSpaceSourceSpaceId = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
