@@ -310,6 +310,14 @@ export class DevelopmentEnvironment {
       },
       async load(id) {
         if (this.environment?.name === 'backend') return null
+        // Vite pre-transforms every static import whose resolved id is not a
+        // URL, including the bare ids resolveId marks external above, and logs
+        // a failed load for each (hundreds per page). The document import map
+        // serves these ids and bindDevelopmentImports rewrites every import of
+        // them, so this body only answers the warmup. It throws if a missed
+        // rewrite ever makes the browser evaluate it.
+        if (isExternal(id) && (isWebPkgModule(id) || inPackages(id, canonical)))
+          return `throw new Error(${JSON.stringify(id + ' is served by the import map')})\n`
         // Wrap each configured entrypoint in a self-accepting view boundary so
         // an unaccepted update remounts only that view instead of the document.
         if (id.startsWith(viewWrapperVirtual)) {
@@ -455,7 +463,10 @@ export class DevelopmentEnvironment {
           ? null
           : {
               ...config.server?.watch,
+              // Matching .bldr* itself keeps the watcher from descending into
+              // the state directory, which holds sockets it cannot open.
               ignored: config.server?.watch?.ignored ?? [
+                '**/.bldr*',
                 '**/.bldr*/**',
                 '**/.tmp/**',
                 '**/vendor/**',

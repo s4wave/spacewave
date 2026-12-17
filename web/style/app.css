@@ -5,6 +5,11 @@
 @import 'tailwindcss';
 @source '../../app';
 @source '../../web';
+/* Automatic detection scans every non-ignored file under the repository on
+   each rebuild of this sheet. Go sources, specs and docs hold no markup (their
+   18 matched classes were false positives such as `if !hidden`) but are 10k of
+   the 13k scanned files. TSX outside app and web, such as plugin/, stays in. */
+@source not '../../**/*.{go,proto,tla,cfg,mmd,md,org,py,pyi,sh,star,txt,yml,yaml,toml,mod,sum}';
 
 /* Custom variants and pane/container queries */
 @import './variants.css';

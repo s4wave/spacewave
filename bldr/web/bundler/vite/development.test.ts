@@ -131,6 +131,11 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
     const optimizeExclude = environment['server']?.config.optimizeDeps.exclude
     expect(optimizeExclude).toContain('@s4wave/web')
     expect(optimizeExclude).not.toContain('@local/ui')
+    // Vite warms up import-map externals; the warmup succeeds instead of
+    // logging a failed load, and the body refuses evaluation.
+    const warmed =
+      await environment['server']?.environments.client.transformRequest('react')
+    expect(warmed?.code).toContain('react is served by the import map')
     const updates = environment.watch(undefined, abort.signal)
     expect((await updates.next()).value?.session?.routePrefix).toBe(
       '/b/fe/test/',
