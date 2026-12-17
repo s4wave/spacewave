@@ -223,7 +223,7 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 		// Capture the roots and the wait for their next change together.
 		var root *block.BlockRef
 		var seqno uint64
-		var roots []*block.BlockRef
+		var roots, retained []*block.BlockRef
 		var recheck, ready bool
 		var waitCh <-chan struct{}
 		b.a.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
@@ -242,9 +242,10 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 			if !root.GetEmpty() {
 				roots = append(roots, root)
 			}
-			for _, retained := range b.a.headState.GetRetainedRoots() {
-				roots = append(roots, retained.GetRootRef())
+			for _, held := range b.a.headState.GetRetainedRoots() {
+				retained = append(retained, held.GetRootRef())
 			}
+			roots = append(roots, retained...)
 		})
 
 		// Copy and hold them when they changed or holes are due a retry,
@@ -252,9 +253,19 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 		changed := !published || seqno != copiedSeqno || !slices.EqualFunc(roots, copied, refEqual)
 		if ready && (recheck || pause.due(changed)) {
 			start := time.Now()
-			holes, err := b.copy(ctx, roots, recheck)
+			holes, ok, err := b.copyPinned(ctx, retained, roots, recheck)
 			if err != nil {
 				return err
+			}
+			if !ok {
+				// Wait for holdRetained or a new head broadcast rather than
+				// spinning on an expired hole-retry pause.
+				select {
+				case <-ctx.Done():
+					return context.Canceled
+				case <-waitCh:
+					continue
+				}
 			}
 			b.a.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 				b.recheck = b.recheck && !recheck
@@ -265,8 +276,8 @@ func (b *spaceBackfill) execute(ctx context.Context, _ bool) error {
 			copied, copiedSeqno, published = roots, seqno, true
 			b.state.SetValue(&BackfillState{Root: root, Holes: holes, Seqno: seqno})
 
-			// Pause after a copy that left holes, and end the pause after a
-			// complete one.
+			// Pause after a copy that left holes, and end the pause after
+			// a complete one.
 			pause.next(holes, time.Since(start))
 		}
 
@@ -324,6 +335,31 @@ func (p *backfillPause) wait(ctx context.Context, waitCh <-chan struct{}) error 
 	return nil
 }
 
+// copyPinned copies roots as copy does, while it holds a pin on each of the
+// retained roots among them that the retained set holds, so a replacement of
+// the retained set cannot free a retained World the copy is still reading. The
+// pins end once the copy has moved the backfill root onto the roots. It reports
+// false, having copied nothing, while a retained root is not published yet:
+// the install that retains it wakes the copy again once it is.
+func (b *spaceBackfill) copyPinned(ctx context.Context, retained, roots []*block.BlockRef, recheck bool) (uint32, bool, error) {
+	// Pin the retained roots the set holds.
+	unpin, pending, err := b.a.pinRetained(ctx, retained)
+	if err != nil {
+		return 0, false, err
+	}
+	defer unpin()
+	if pending {
+		return 0, false, nil
+	}
+
+	// Copy under the pins.
+	holes, err := b.copy(ctx, roots, recheck)
+	if err != nil {
+		return 0, false, err
+	}
+	return holes, true, nil
+}
+
 // copy copies the graph of each root into the local store and holds them all
 // under the backfill root, and returns the number of blocks no reachable store
 // held. A copy skips each subtree its stage holds, which a completion proof
@@ -336,7 +372,8 @@ func (p *backfillPause) wait(ctx context.Context, waitCh <-chan struct{}) error 
 // Invariant: each copied block is held from before it is stored until a later
 // copy's root move takes the backfill root off it, first by the stage the copy
 // writes under and then by the backfill root, so the collector frees no block
-// of the copied World or a retained root while backfill holds it.
+// of the copied World or a retained root while backfill holds it. A retained
+// root the copy has yet to stage is held by copyPinned's pin until then.
 func (b *spaceBackfill) copy(ctx context.Context, roots []*block.BlockRef, recheck bool) (uint32, error) {
 	// Release the root when there is nothing to copy.
 	if len(roots) == 0 {

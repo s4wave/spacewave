@@ -2,6 +2,7 @@ package space_world
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -305,6 +306,9 @@ func (a *Adapter) holdRetained(ctx context.Context, roots []*RetainedRoot) error
 		return err
 	}
 	a.retained.roots = slices.Clone(roots)
+	a.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		broadcast()
+	})
 
 	// Keep the waits of the roots the set still lists, as the retrier left
 	// them, and add the roots no source served as missing.
@@ -321,6 +325,65 @@ func (a *Adapter) holdRetained(ctx context.Context, roots []*RetainedRoot) error
 	}
 	a.logMissing(a.retained.setWaits(next))
 	return nil
+}
+
+// pinRetained pins each of the retained roots that RootRetained holds and the
+// store has, so a later replacement of the retained set does not free them
+// before the caller releases the pins. The pins are taken under rootMtx, while
+// RootRetained holds each root: a pin needs a holder that reaches the root while
+// it is taken. A root that waits for a source is not pinned, since pinning it
+// would fetch it while rootMtx is held, and nothing of it is stored to free.
+// It reports pending, with no pins held, when a root is not in the set yet:
+// installHead publishes the head before holdRetained lands the set, and
+// holdRetained wakes bcast when it does.
+func (a *Adapter) pinRetained(ctx context.Context, retained []*block.BlockRef) (release func(), pending bool, err error) {
+	// Take the root lock for the pins' authority.
+	unlock, err := a.lockRootMtx(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer unlock()
+
+	// Index the roots the set holds and those it waits for.
+	h := &a.retained
+	listed := make(map[string]struct{}, len(h.roots))
+	for _, root := range h.roots {
+		listed[root.GetRootRef().MarshalString()] = struct{}{}
+	}
+	h.mtx.Lock()
+	waiting := make(map[string]struct{}, len(h.waits))
+	for _, w := range h.waits {
+		waiting[w.root.GetRootRef().MarshalString()] = struct{}{}
+	}
+	h.mtx.Unlock()
+
+	// Pin each one that is held and stored.
+	var unpins []func()
+	release = func() {
+		for _, unpin := range unpins {
+			unpin()
+		}
+	}
+	for _, ref := range retained {
+		key := ref.MarshalString()
+		if _, ok := listed[key]; !ok {
+			release()
+			return func() {}, true, nil
+		}
+		if _, ok := waiting[key]; ok {
+			continue
+		}
+		unpin, err := a.pages.PinRoot(ctx, ref)
+		if errors.Is(err, block.ErrNotFound) || errors.Is(err, block.ErrUnavailable) {
+			continue
+		}
+		if err != nil {
+			release()
+			return nil, false, err
+		}
+		unpins = append(unpins, unpin)
+	}
+	return release, false, nil
 }
 
 // retryRetained tries once to hold each waiting root, off the install path,
