@@ -586,11 +586,9 @@ func TestBufferedStoreConcurrentRepeatedPutsReadsAndFlushes(t *testing.T) {
 	var wg sync.WaitGroup
 	var written atomic.Int32
 	errCh := make(chan error, 16)
-	for w := 0; w < writers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < rounds; i++ {
+	for w := range writers {
+		wg.Go(func() {
+			for i := range rounds {
 				page := (w + i) % len(pages)
 				opts := &PutOpts{}
 				if i%2 == 1 {
@@ -602,7 +600,7 @@ func TestBufferedStoreConcurrentRepeatedPutsReadsAndFlushes(t *testing.T) {
 				}
 				written.Add(1)
 			}
-		}()
+		})
 	}
 
 	// Publish borrowed entries the way a publisher does, writing then
