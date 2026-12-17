@@ -248,6 +248,26 @@ func (o *OverlayFSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FS
 }
 
 // ReaddirAll implements FSCursorOps.
+//
+// Entries arrive upper layer first, in name order, then the lower layer in the
+// lower cursor's own order (it need not be sorted); skip counts across both.
+// The order is stable while neither layer changes, so skip paginates.
+//
+// Locking: the overlay mutex is held only while the upper layer is indexed. The
+// lower layer is streamed, and cb runs, with no overlay lock held: v86fs
+// re-enters Lookup/GetCursorOps from cb, which take the mutex.
+//
+// Lifetime: the lower layer is read through o.lowerOps, the operations the
+// overlay cursor captured from its lower cursor. That cursor is released only by
+// OverlayFSCursor.Release, so an in-flight listing sees the layer's own
+// ErrReleased if the overlay is released meanwhile, never a freed handle.
+//
+// Complexity: memory is O(upper entries) plus one lower entry at a time. The
+// lower layer is read only as far as the page needs, so a page costs O(upper +
+// skipped + delivered lower entries), not the size of the lower directory.
+//
+// The listing is not atomic across layers: a name added to or whited out of the
+// upper layer after it was indexed is not reflected until the next listing.
 func (o *OverlayFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent unixfs.FSCursorDirent) error) error {
 	// Require a live overlay directory and a callback for reading entries.
 	if o.CheckReleased() {
@@ -260,88 +280,99 @@ func (o *OverlayFSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb fun
 		return nil
 	}
 
-	// Snapshot the visible overlay directory entries before invoking callbacks.
-	ents, err := o.readdirSnapshotLocked(ctx)
+	// Index the upper layer under the overlay lock, then drop the lock.
+	upper, err := o.indexUpper(ctx)
 	if err != nil {
 		return err
 	}
 
-	// The overlay mutex must not be held while invoking the caller callback:
-	// v86fs readdir re-enters Lookup/GetCursorOps, which re-locks it.
-	for idx, ent := range ents {
-		if uint64(idx) < skip {
+	// Deliver the upper entries after the skipped ones.
+	for _, ent := range upper.ents {
+		if skip > 0 {
+			skip--
 			continue
 		}
 		if err := cb(ent); err != nil {
 			return err
 		}
 	}
-	return nil
+
+	// Stop when no lower entry can be visible through the upper directory.
+	if o.lowerOps == nil || upper.opaque {
+		return nil
+	}
+
+	// Without upper names to filter, the lower layer can apply the offset itself.
+	lowerSkip := uint64(0)
+	if len(upper.hidden) == 0 {
+		lowerSkip, skip = skip, 0
+	}
+
+	// Stream the lower layer past the upper index, stopping when cb stops.
+	return o.lowerOps.ReaddirAll(ctx, lowerSkip, func(ent unixfs.FSCursorDirent) error {
+		// Hide a lower entry shadowed by an upper entry or a whiteout.
+		if _, ok := upper.hidden[ent.GetName()]; ok {
+			return nil
+		}
+		if skip > 0 {
+			skip--
+			return nil
+		}
+		return cb(overlayDirentFrom(ent))
+	})
 }
 
-func (o *OverlayFSCursorOps) readdirSnapshotLocked(ctx context.Context) ([]unixfs.FSCursorDirent, error) {
-	// Hold the overlay lock while merging directory entries.
+// upperIndex is the part of the upper directory the lower listing must respect.
+type upperIndex struct {
+	// ents are the visible upper entries in name order.
+	ents []unixfs.FSCursorDirent
+	// hidden holds the names of lower entries the upper layer shadows: each
+	// visible upper name and each whiteout target.
+	hidden map[string]struct{}
+	// opaque reports that the upper directory hides every lower entry.
+	opaque bool
+}
+
+// indexUpper reads the upper directory's entries, whiteouts and opacity marker.
+//
+// It holds the overlay lock for the read and calls no caller code. Its cost is
+// the size of the upper directory only.
+func (o *OverlayFSCursorOps) indexUpper(ctx context.Context) (*upperIndex, error) {
+	// Hold the overlay lock so the upper layer is read consistently.
 	o.c.state.mtx.Lock()
 	defer o.c.state.mtx.Unlock()
 
-	// Prepare visible entries and upper-layer visibility markers.
-	entries := map[string]unixfs.FSCursorDirent{}
-	whiteouts := map[string]struct{}{}
-	opaque := false
+	// Nothing to index when the directory exists only in the lower layer.
+	idx := &upperIndex{hidden: map[string]struct{}{}}
+	if o.upperOps == nil {
+		return idx, nil
+	}
 
-	// Collect upper entries and their whiteout and opacity markers.
-	if o.upperOps != nil {
-		err := o.upperOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-			// Classify the upper directory entry as a marker or visible node.
-			name := ent.GetName()
-			if name == opaqueMarker {
-				opaque = true
-				return nil
-			}
-			if after, ok := strings.CutPrefix(name, whiteoutPrefix); ok {
-				whiteouts[after] = struct{}{}
-				return nil
-			}
-			entries[name] = overlayDirentFrom(ent)
+	// Classify each upper entry as the opacity marker, a whiteout or a visible node.
+	err := o.upperOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
+		// Record a marker, or keep a visible entry and hide its lower namesake.
+		name := ent.GetName()
+		if name == opaqueMarker {
+			idx.opaque = true
 			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
-	}
-
-	// Merge lower entries when the upper directory is transparent.
-	if o.lowerOps != nil && !opaque {
-		err := o.lowerOps.ReaddirAll(ctx, 0, func(ent unixfs.FSCursorDirent) error {
-			// Retain lower entries absent from the upper entries and whiteouts.
-			name := ent.GetName()
-			if _, ok := entries[name]; ok {
-				return nil
-			}
-			if _, ok := whiteouts[name]; ok {
-				return nil
-			}
-			entries[name] = overlayDirentFrom(ent)
+		if after, ok := strings.CutPrefix(name, whiteoutPrefix); ok {
+			idx.hidden[after] = struct{}{}
 			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
+		idx.hidden[name] = struct{}{}
+		idx.ents = append(idx.ents, overlayDirentFrom(ent))
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	// Sort visible entry names for stable directory traversal.
-	names := make([]string, 0, len(entries))
-	for name := range entries {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-
-	// Build the directory entry snapshot in name order.
-	ents := make([]unixfs.FSCursorDirent, 0, len(names))
-	for _, name := range names {
-		ents = append(ents, entries[name])
-	}
-	return ents, nil
+	// Order the visible upper entries by name for a stable listing.
+	slices.SortFunc(idx.ents, func(a, b unixfs.FSCursorDirent) int {
+		return strings.Compare(a.GetName(), b.GetName())
+	})
+	return idx, nil
 }
 
 // Mknod implements FSCursorOps.
