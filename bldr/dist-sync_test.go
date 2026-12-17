@@ -3,6 +3,7 @@
 package bldr
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,5 +62,48 @@ replace github.com/aperturerobotics/logrus => github.com/aperturerobotics/logrus
 	}
 	if got := string(formatted); !strings.Contains(got, "github.com/aperturerobotics/controllerbus => "+wantLocal) {
 		t.Fatalf("formatted go.mod does not contain absolute local replace:\n%s", got)
+	}
+}
+
+func TestDistSyncHashCoversGoSourcesOnly(t *testing.T) {
+	// Prepare a dist tree with one Go source and one TypeScript source.
+	distRoot := t.TempDir()
+	goPath := filepath.Join(distRoot, "plugin", "plugin.go")
+	tsPath := filepath.Join(distRoot, "web", "index.ts")
+	for filePath, data := range map[string]string{
+		goPath: "package plugin\n",
+		tsPath: "export const a = 1\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filePath, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hash := func() string {
+		t.Helper()
+		got, err := distSyncHash(distRoot, []byte("module dist\n"), []byte("sum\n"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	base := hash()
+
+	// A TypeScript edit cannot change what tidy and vendor produce.
+	if err := os.WriteFile(tsPath, []byte("export const a = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := hash(); got != base {
+		t.Fatal("typescript edit changed the dist sync hash")
+	}
+
+	// A Go edit can change the imports tidy resolves.
+	if err := os.WriteFile(goPath, []byte("package plugin\n\nimport _ \"embed\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := hash(); got == base {
+		t.Fatal("go edit kept the dist sync hash")
 	}
 }

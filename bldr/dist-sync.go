@@ -140,7 +140,7 @@ func SyncDistSources(ctx context.Context, le *logrus.Entry, conf DistSourceSyncC
 	}
 
 	// Tidy and vendor read the dist go.mod and go.sum and the imports of the
-	// synced dist sources. The vendor tree is reused while all three match.
+	// synced dist Go sources. The vendor tree is reused while all three match.
 	hashStr, err := distSyncHash(conf.DistRoot, updatedDistGoMod, sourceGoSumData, conf.BldrSum)
 	if err != nil {
 		return err
@@ -219,7 +219,12 @@ func SyncDistSources(ctx context.Context, le *logrus.Entry, conf DistSourceSyncC
 }
 
 // distSyncHash digests the inputs of tidy and vendor: the dist go.mod, the repo
-// go.sum, the Bldr module checksum and every synced dist source file.
+// go.sum, the Bldr module checksum and every synced dist Go source file.
+//
+// Tidy resolves the imports of the dist module's Go files, and vendor copies
+// the packages those imports reach from other modules. Neither reads the
+// TypeScript, proto or other files synced beside them, so a change to one of
+// those keeps the vendor tree.
 func distSyncHash(distRoot string, distGoMod, goSum []byte, bldrSum string) (string, error) {
 	// Digest the fixed inputs: the dist go.mod, the repo go.sum and the Bldr sum.
 	h := sha256.New()
@@ -231,7 +236,7 @@ func distSyncHash(distRoot string, distGoMod, goSum []byte, bldrSum string) (str
 	writeField("go.sum", goSum)
 	writeField("bldr-sum", []byte(bldrSum))
 
-	// Walk the dist tree and hash every regular file outside the owned paths.
+	// Walk the dist tree and hash every Go file outside the owned paths.
 	root, err := os.OpenRoot(distRoot)
 	if err != nil {
 		return "", err
@@ -254,8 +259,8 @@ func distSyncHash(distRoot string, distGoMod, goSum []byte, bldrSum string) (str
 			return nil
 		}
 
-		// Hash each regular file's contents under its path.
-		if !d.Type().IsRegular() {
+		// Hash each Go file's contents under its path.
+		if !d.Type().IsRegular() || !strings.HasSuffix(p, ".go") {
 			return nil
 		}
 		data, err := root.ReadFile(p)
