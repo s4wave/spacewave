@@ -165,7 +165,7 @@ func wasiTestOpen(t *testing.T, p *Process, mem *memMemory, path string, oflags 
 	// Open the path and read back the descriptor.
 	t.Helper()
 	pathPtr, pathLen := writeWASIPath(t, mem, path)
-	if errno := p.wasiPathOpen(mem, wasiAtFDCWD, pathPtr, pathLen, oflags, 0, 128); errno != wasiErrnoSuccess {
+	if errno := p.wasiPathOpen(context.Background(), mem, wasiAtFDCWD, pathPtr, pathLen, oflags, 0, 128); errno != wasiErrnoSuccess {
 		t.Fatalf("path_open(%s): errno %d", path, errno)
 	}
 	fd, _ := mem.ReadUint32Le(128)

@@ -430,14 +430,14 @@ func posixFunctions() map[string]hostFunc {
 		"__wasilibc_nocwd_fstatat": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysFstatat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
-		"__posix_chmod": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysFchmodat(atFDCWD, uint32(a[0]), uint32(a[1]), 0))
+		"__posix_chmod": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmodat(ctx, atFDCWD, uint32(a[0]), uint32(a[1]), 0))
 		}},
-		"__posix_fchmod": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysFchmod(uint32(a[0]), uint32(a[1])))
+		"__posix_fchmod": {"iii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmod(ctx, uint32(a[0]), uint32(a[1])))
 		}},
-		"__posix_fchmodat": {"iiiii", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysFchmodat(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
+		"__posix_fchmodat": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysFchmodat(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))
 		}},
 		"sendfile": {"iiiii", func(ctx context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysSendfile(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3])))

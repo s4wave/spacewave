@@ -215,10 +215,10 @@ func TestMemfdSeals(t *testing.T) {
 	if res := p.sysFcntl(fd, fADD_SEALS, sealShrink|sealGrow); res != 0 {
 		t.Fatalf("add size seals = %#x", res)
 	}
-	if res := p.wasiFDFileStatSetSize(fd, 2); res != wasiErrnoFromResult(negErrno(EPERM)) {
+	if res := p.wasiFDFileStatSetSize(context.Background(), fd, 2); res != wasiErrnoFromResult(negErrno(EPERM)) {
 		t.Fatalf("shrink = %d, want EPERM", res)
 	}
-	if res := p.wasiFDFileStatSetSize(fd, 8); res != wasiErrnoFromResult(negErrno(EPERM)) {
+	if res := p.wasiFDFileStatSetSize(context.Background(), fd, 8); res != wasiErrnoFromResult(negErrno(EPERM)) {
 		t.Fatalf("grow = %d, want EPERM", res)
 	}
 	of.offset = 2

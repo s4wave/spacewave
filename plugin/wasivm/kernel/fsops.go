@@ -104,7 +104,7 @@ func (p *Process) sysFstatat(dirfd, pathPtr, statPtr, flags uint32) uint64 {
 // sysFchmodat sets the permission bits of the file at path, relative to
 // dirfd. Linux cannot change a symlink's mode, so AT_SYMLINK_NOFOLLOW on one
 // fails.
-func (p *Process) sysFchmodat(dirfd, pathPtr, mode, flags uint32) uint64 {
+func (p *Process) sysFchmodat(ctx context.Context, dirfd, pathPtr, mode, flags uint32) uint64 {
 	// Resolve the path.
 	path := readCString(p.inst.Memory(), pathPtr)
 	if path == "" {
@@ -116,16 +116,16 @@ func (p *Process) sysFchmodat(dirfd, pathPtr, mode, flags uint32) uint64 {
 	if errno != 0 {
 		return errno
 	}
-	return p.chmodNode(node, mode)
+	return p.chmodNode(ctx, node, mode)
 }
 
 // sysFchmod sets the permission bits of descriptor fd's file.
-func (p *Process) sysFchmod(fd, mode uint32) uint64 {
+func (p *Process) sysFchmod(ctx context.Context, fd, mode uint32) uint64 {
 	node, errno := p.fdNode(fd)
 	if errno != 0 {
 		return errno
 	}
-	return p.chmodNode(node, mode)
+	return p.chmodNode(ctx, node, mode)
 }
 
 // fdNode returns the node of descriptor fd. A pipe or socket has no node,
@@ -164,7 +164,7 @@ func (p *Process) lookup(resolved string, flags uint32) (*VNode, uint64) {
 
 // chmodNode sets a node's permission bits, on the root filesystem too for a
 // host-backed file. A file sealed with sealExec keeps its execute bits.
-func (p *Process) chmodNode(node *VNode, mode uint32) uint64 {
+func (p *Process) chmodNode(ctx context.Context, node *VNode, mode uint32) uint64 {
 	// Refuse a symlink and a sealed change.
 	mode &= 0o7777
 	switch {
@@ -174,11 +174,14 @@ func (p *Process) chmodNode(node *VNode, mode uint32) uint64 {
 		return negErrno(EPERM)
 	}
 
-	// Set the mode on the root filesystem, then the node.
+	// Set the mode on the root filesystem, fetching a file the overlay copies
+	// up without the kernel lock first, then on the node.
 	if node.hostPath != "" {
+		p.kernel.warmNode(ctx, node, 0, warmWhole)
 		if err := p.kernel.vfs.chmodHost(node.hostPath, mode); err != nil {
 			return negErrno(EIO)
 		}
+		node.hostLocal = true
 	}
 	node.mode = node.mode&sIFMT | mode
 	node.ctime = time.Now()

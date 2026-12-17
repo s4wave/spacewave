@@ -31,7 +31,7 @@ func newProcTestKernel() (*Kernel, *Process) {
 func readProcFile(t *testing.T, p *Process, path string) string {
 	// Open the file, then read it whole.
 	t.Helper()
-	res := p.openResolved(path, oRDONLY, 0)
+	res := p.openResolved(context.Background(), path, oRDONLY, 0)
 	if int64(res) < 0 {
 		t.Fatalf("open %s: %#x", path, res)
 	}

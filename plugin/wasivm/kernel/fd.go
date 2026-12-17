@@ -1,12 +1,15 @@
 package kernel
 
-import "os"
+import (
+	"context"
+	"os"
+)
 
 // openResolved opens an already-resolved VFS path and installs it in the
 // process fd table, close-on-exec with O_CLOEXEC. POSIX openat and WASI
 // path_open share this owner path so descriptors are readable, seekable, and
 // closeable through either ABI.
-func (p *Process) openResolved(resolved string, flags, mode uint32) uint64 {
+func (p *Process) openResolved(ctx context.Context, resolved string, flags, mode uint32) uint64 {
 	// Take O_CLOEXEC, which marks the descriptor rather than the file.
 	cloexec := flags&oCLOEXEC != 0
 	flags &^= oCLOEXEC
@@ -30,7 +33,7 @@ func (p *Process) openResolved(resolved string, flags, mode uint32) uint64 {
 		return negErrno(ENOTDIR)
 	}
 	if flags&oTRUNC != 0 && node.mode&sIFMT == sIFREG {
-		_ = p.truncateNode(node, 0)
+		_ = p.truncateNode(ctx, node, 0)
 	}
 
 	// Open a terminal device.

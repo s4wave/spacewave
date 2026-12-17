@@ -250,8 +250,10 @@ func (p *Process) writeTerminal(ctx context.Context, of *OpenFile, buf []byte) u
 }
 
 // truncateNode resizes a file to size, zero-extending it or dropping its
-// tail, unless a seal forbids it. truncate and ftruncate share it.
-func (p *Process) truncateNode(node *VNode, size int64) uint64 {
+// tail, unless a seal forbids it. truncate and ftruncate share it. A root
+// filesystem file the overlay has not copied up yet is fetched without the
+// kernel lock first, since the copy up reads all of it.
+func (p *Process) truncateNode(ctx context.Context, node *VNode, size int64) uint64 {
 	// Refuse a sealed change.
 	if errno := node.checkTruncate(size); errno != 0 {
 		return errno
@@ -259,10 +261,12 @@ func (p *Process) truncateNode(node *VNode, size int64) uint64 {
 
 	// Resize a host file.
 	if node.hostPath != "" {
+		p.kernel.warmNode(ctx, node, 0, warmWhole)
 		if err := p.kernel.vfs.truncateHost(node.hostPath, size); err != nil {
 			return negErrno(EIO)
 		}
 		node.size = size
+		node.hostLocal = true
 		return 0
 	}
 
@@ -322,20 +326,27 @@ func readHostAt(host billy.Filesystem, hostPath string, off int64, count int) ([
 	return buf[:n], nil
 }
 
-// warmWhole is a warmFile length that reaches the end of any file.
+// warmWhole is a warm length that reaches the end of any file.
 const warmWhole = math.MaxInt64
 
-// warmFile fetches up to n bytes of a root filesystem file from off without
-// the kernel lock, for a host call of a process in ctx, so a locked access
-// that follows reads local blocks: the CDN mount keeps what a read fetched,
-// as the rootfs fill relies on. It does nothing for other files, for a file
-// the kernel has written, or for any other ctx. The reference keeps the open
-// file alive if another thread closes it meanwhile. State the caller read
-// before may change while the lock is free.
+// warmFile warms an open file's node as warmNode does. The reference keeps
+// the open file alive if another thread closes it while the lock is free.
 func (k *Kernel) warmFile(ctx context.Context, of *OpenFile, off, n int64) {
-	// Skip a file with nothing to fetch, or a call that cannot unlock.
-	node := of.node
-	if node == nil || node.hostPath == "" || node.hostLocal || n <= 0 {
+	of.ref()
+	defer of.unref()
+	k.warmNode(ctx, of.node, off, n)
+}
+
+// warmNode fetches up to n bytes of a root filesystem regular file from off
+// without the kernel lock, for a host call of a process in ctx, so a locked
+// access that follows, such as the overlay's copy up, reads local blocks:
+// the CDN mount keeps what a read fetched, as the rootfs fill relies on. It
+// does nothing for other nodes, for a file the kernel has changed, or for
+// any other ctx. State the caller read before may change while the lock is
+// free.
+func (k *Kernel) warmNode(ctx context.Context, node *VNode, off, n int64) {
+	// Skip a node with nothing to fetch, or a call that cannot unlock.
+	if node == nil || node.hostPath == "" || node.hostLocal || node.mode&sIFMT != sIFREG || n <= 0 {
 		return
 	}
 	if _, ok := ctx.Value(processContextKey{}).(*Process); !ok {
@@ -344,8 +355,6 @@ func (k *Kernel) warmFile(ctx context.Context, of *OpenFile, off, n int64) {
 
 	// Read the range and drop the bytes.
 	host, hostPath := k.vfs.host, node.hostPath
-	of.ref()
-	defer of.unref()
 	blocking(ctx, func() { warmHost(host, hostPath, off, n) })
 }
 

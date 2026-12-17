@@ -31,14 +31,14 @@ func TestPtyPair(t *testing.T) {
 
 	// The slave opens once unlocked. An open with O_NOCTTY leaves it free,
 	// and one without makes it the controlling terminal.
-	if res := p.openResolved("/dev/pts/0", oRDWR, 0); res != negErrno(EIO) {
+	if res := p.openResolved(context.Background(), "/dev/pts/0", oRDWR, 0); res != negErrno(EIO) {
 		t.Fatalf("open of a locked slave = %#x, want EIO", res)
 	}
 	mem.WriteUint32Le(arg, 0)
 	if res := p.sysIoctl(master, tiocsptlck, arg); res != 0 {
 		t.Fatalf("TIOCSPTLCK = %#x", res)
 	}
-	if res := p.openResolved("/dev/pts/0", oRDWR|oNOCTTY, 0); errnoFailed(res) || p.ctty != nil {
+	if res := p.openResolved(context.Background(), "/dev/pts/0", oRDWR|oNOCTTY, 0); errnoFailed(res) || p.ctty != nil {
 		t.Fatalf("open with O_NOCTTY = %#x, controlling terminal %v", res, p.ctty)
 	}
 	slave := openTestFD(t, p, "/dev/pts/0")
@@ -130,7 +130,7 @@ func TestPtyMasterReadsSlaveClose(t *testing.T) {
 // openTestFD opens path read-write as p and returns the descriptor.
 func openTestFD(t *testing.T, p *Process, path string) uint32 {
 	t.Helper()
-	res := p.openResolved(path, oRDWR, 0)
+	res := p.openResolved(context.Background(), path, oRDWR, 0)
 	if errnoFailed(res) {
 		t.Fatalf("open %s: %#x", path, res)
 	}

@@ -82,8 +82,8 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_advise": wasiFunc("iijji", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
 			return p.wasiFDCheck(uint32(a[0]))
 		}),
-		"fd_allocate": wasiFunc("iijj", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
-			return p.wasiFDAllocate(uint32(a[0]), a[1], a[2])
+		"fd_allocate": wasiFunc("iijj", func(ctx context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
+			return p.wasiFDAllocate(ctx, uint32(a[0]), a[1], a[2])
 		}),
 		"fd_close": wasiFunc("ii", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
 			return wasiErrnoFromResult(p.sysClose(uint32(a[0])))
@@ -103,11 +103,11 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_filestat_get": wasiFunc("iii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiFDFileStatGet(mem, uint32(a[0]), uint32(a[1]))
 		}),
-		"fd_filestat_set_size": wasiFunc("iij", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
-			return p.wasiFDFileStatSetSize(uint32(a[0]), a[1])
+		"fd_filestat_set_size": wasiFunc("iij", func(ctx context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
+			return p.wasiFDFileStatSetSize(ctx, uint32(a[0]), a[1])
 		}),
-		"fd_filestat_set_times": wasiFunc("iijji", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
-			return p.wasiFDFileStatSetTimes(uint32(a[0]), a[1], a[2], uint32(a[3]))
+		"fd_filestat_set_times": wasiFunc("iijji", func(ctx context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
+			return p.wasiFDFileStatSetTimes(ctx, uint32(a[0]), a[1], a[2], uint32(a[3]))
 		}),
 		"fd_pread": wasiFunc("iiiiji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiFDPread(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
@@ -149,14 +149,14 @@ func wasiFSFunctions() map[string]hostFunc {
 		"path_filestat_get": wasiFunc("iiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiPathFileStatGet(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]))
 		}),
-		"path_filestat_set_times": wasiFunc("iiiiijji", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathFileStatSetTimes(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), a[4], a[5], uint32(a[6]))
+		"path_filestat_set_times": wasiFunc("iiiiijji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathFileStatSetTimes(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), a[4], a[5], uint32(a[6]))
 		}),
 		"path_link": wasiFunc("iiiiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiPathLink(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]), uint32(a[6]))
 		}),
-		"path_open": wasiFunc("iiiiiijjii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiPathOpen(mem, uint32(a[0]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[7]), uint32(a[8]))
+		"path_open": wasiFunc("iiiiiijjii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiPathOpen(ctx, mem, uint32(a[0]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[7]), uint32(a[8]))
 		}),
 		"path_readlink": wasiFunc("iiiiiii", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiPathReadlink(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), uint32(a[5]))
@@ -279,7 +279,7 @@ func (p *Process) wasiFDFileStatGet(mem engine.Memory, fd, statPtr uint32) uint3
 }
 
 // wasiFDFileStatSetSize truncates or extends a descriptor's file to size.
-func (p *Process) wasiFDFileStatSetSize(fd uint32, size uint64) uint32 {
+func (p *Process) wasiFDFileStatSetSize(ctx context.Context, fd uint32, size uint64) uint32 {
 	of, ok := p.fds[fd]
 	switch {
 	case size > math.MaxInt64:
@@ -287,16 +287,16 @@ func (p *Process) wasiFDFileStatSetSize(fd uint32, size uint64) uint32 {
 	case !ok || of.node == nil:
 		return wasiErrnoBadf
 	}
-	return wasiErrnoFromResult(p.truncateNode(of.node, int64(size)))
+	return wasiErrnoFromResult(p.truncateNode(ctx, of.node, int64(size)))
 }
 
 // wasiFDFileStatSetTimes sets a descriptor's file times.
-func (p *Process) wasiFDFileStatSetTimes(fd uint32, atim, mtim uint64, flags uint32) uint32 {
+func (p *Process) wasiFDFileStatSetTimes(ctx context.Context, fd uint32, atim, mtim uint64, flags uint32) uint32 {
 	node, errno := p.wasiFDNode(fd)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
-	return p.wasiSetNodeTimes(node, atim, mtim, flags)
+	return p.wasiSetNodeTimes(ctx, node, atim, mtim, flags)
 }
 
 // wasiTransfer moves data through the iovecs at iovsPtr, calling move with
@@ -551,7 +551,7 @@ func (p *Process) wasiFDTell(mem engine.Memory, fd, offsetPtr uint32) uint32 {
 }
 
 // wasiFDAllocate extends a regular file to cover length bytes at offset.
-func (p *Process) wasiFDAllocate(fd uint32, offset, length uint64) uint32 {
+func (p *Process) wasiFDAllocate(ctx context.Context, fd uint32, offset, length uint64) uint32 {
 	// Find the file.
 	if offset > math.MaxInt64 || length > math.MaxInt64-offset {
 		return wasiErrnoOverflow
@@ -569,7 +569,7 @@ func (p *Process) wasiFDAllocate(fd uint32, offset, length uint64) uint32 {
 	if of.node.size >= end {
 		return wasiErrnoSuccess
 	}
-	return wasiErrnoFromResult(p.truncateNode(of.node, end))
+	return wasiErrnoFromResult(p.truncateNode(ctx, of.node, end))
 }
 
 // wasiOpenFlags pairs each WASI open flag with the open(2) flag it maps to.
@@ -582,7 +582,7 @@ var wasiOpenFlags = [...]struct{ wasi, posix uint32 }{
 
 // wasiPathOpen opens a path read-write and writes the new descriptor to
 // openedPtr. The kernel does not enforce rights, so it ignores them.
-func (p *Process) wasiPathOpen(mem engine.Memory, dirfd, pathPtr, pathLen, oflags, fdflags, openedPtr uint32) uint32 {
+func (p *Process) wasiPathOpen(ctx context.Context, mem engine.Memory, dirfd, pathPtr, pathLen, oflags, fdflags, openedPtr uint32) uint32 {
 	// Resolve the path and translate the flags.
 	resolved, errno := p.wasiPathFromMemory(mem, dirfd, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
@@ -608,7 +608,7 @@ func (p *Process) wasiPathOpen(mem engine.Memory, dirfd, pathPtr, pathLen, oflag
 	}
 
 	// Open the file and report its descriptor.
-	fd, errno := wasiResult(p.openResolved(resolved, flags, wasiDefaultCreatedPerm&^p.umask))
+	fd, errno := wasiResult(p.openResolved(ctx, resolved, flags, wasiDefaultCreatedPerm&^p.umask))
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
@@ -629,12 +629,12 @@ func (p *Process) wasiPathFileStatGet(mem engine.Memory, dirfd, flags, pathPtr, 
 }
 
 // wasiPathFileStatSetTimes sets the file times of a path.
-func (p *Process) wasiPathFileStatSetTimes(mem engine.Memory, dirfd, flags, pathPtr, pathLen uint32, atim, mtim uint64, fstflags uint32) uint32 {
+func (p *Process) wasiPathFileStatSetTimes(ctx context.Context, mem engine.Memory, dirfd, flags, pathPtr, pathLen uint32, atim, mtim uint64, fstflags uint32) uint32 {
 	node, errno := p.wasiLookupPath(mem, dirfd, flags, pathPtr, pathLen)
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
-	return p.wasiSetNodeTimes(node, atim, mtim, fstflags)
+	return p.wasiSetNodeTimes(ctx, node, atim, mtim, fstflags)
 }
 
 // wasiPathCreateDirectory creates a directory.
@@ -793,7 +793,7 @@ func (p *Process) wasiLookupPath(mem engine.Memory, dirfd, flags, pathPtr, pathL
 // wasiSetNodeTimes sets a node's access and modification times as fstflags
 // directs, and its change time to now. A host-backed file's times change on
 // the root filesystem too.
-func (p *Process) wasiSetNodeTimes(node *VNode, atim, mtim uint64, fstflags uint32) uint32 {
+func (p *Process) wasiSetNodeTimes(ctx context.Context, node *VNode, atim, mtim uint64, fstflags uint32) uint32 {
 	// Work out the new times.
 	now := time.Now()
 	atime, ok1 := wasiSetTime(fstflags, wasiFilestatSetAtim, wasiFilestatSetAtimNow, atim, now, node.atime)
@@ -802,11 +802,14 @@ func (p *Process) wasiSetNodeTimes(node *VNode, atim, mtim uint64, fstflags uint
 		return wasiErrnoInval
 	}
 
-	// Set them on the root filesystem, then the node.
+	// Set them on the root filesystem, fetching a file the overlay copies up
+	// without the kernel lock first, then on the node.
 	if node.hostPath != "" && node.mode&sIFMT != sIFLNK {
+		p.kernel.warmNode(ctx, node, 0, warmWhole)
 		if err := p.kernel.vfs.chtimesHost(node.hostPath, cmp.Or(atime, now), cmp.Or(mtime, now)); err != nil {
 			return wasiErrnoIo
 		}
+		node.hostLocal = true
 	}
 	node.atime, node.mtime, node.ctime = atime, mtime, now
 	return wasiErrnoSuccess

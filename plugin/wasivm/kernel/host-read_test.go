@@ -240,3 +240,89 @@ func TestHostMmapReleasesKernelLock(t *testing.T) {
 		t.Fatalf("mapped = %q, want abcdefgh", got)
 	}
 }
+
+// TestHostChangeReleasesKernelLock checks that truncating a root filesystem
+// file, at open or through its descriptor, and changing its mode or times
+// fetch the file without the kernel lock before the overlay copies it up.
+func TestHostChangeReleasesKernelLock(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// change runs the operation on /tmp/f, open as fd.
+		change func(ctx context.Context, p *Process, fd uint32) uint64
+		// want is the file's content afterward.
+		want string
+	}{{
+		name: "open-trunc",
+		change: func(ctx context.Context, p *Process, _ uint32) uint64 {
+			return p.openResolved(ctx, "/tmp/f", oWRONLY|oTRUNC, 0)
+		},
+	}, {
+		name: "ftruncate",
+		change: func(ctx context.Context, p *Process, fd uint32) uint64 {
+			return uint64(p.wasiFDFileStatSetSize(ctx, fd, 2))
+		},
+		want: "ab",
+	}, {
+		name: "fchmod",
+		change: func(ctx context.Context, p *Process, fd uint32) uint64 {
+			return p.sysFchmod(ctx, fd, 0o600)
+		},
+		want: "abcd",
+	}, {
+		name: "futimes",
+		change: func(ctx context.Context, p *Process, fd uint32) uint64 {
+			return uint64(p.wasiFDFileStatSetTimes(ctx, fd, 0, 0, wasiFilestatSetMtimNow))
+		},
+		want: "abcd",
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Back /tmp/f with a gated root filesystem file.
+			p, _ := fsTestProcess()
+			k := p.kernel
+			host := &gatedFS{Filesystem: memfs.New(), entered: make(chan struct{}), gate: make(chan struct{})}
+			if err := util.WriteFile(host, "f", []byte("abcd"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			k.vfs.host = host
+			fd, node := openTestFile(p, "f", nil)
+			node.hostPath, node.size = "f", 4
+			ctx := context.WithValue(context.Background(), processContextKey{}, p)
+
+			// Start the change and wait for its fetch.
+			done := make(chan uint64)
+			go func() {
+				k.mu.Lock()
+				res := tc.change(ctx, p, fd)
+				k.mu.Unlock()
+				done <- res
+			}()
+			select {
+			case <-host.entered:
+			case res := <-done:
+				t.Fatalf("returned %#x without fetching the file first", res)
+			}
+
+			// The kernel lock is free meanwhile.
+			locked := k.mu.TryLock()
+			if locked {
+				k.mu.Unlock()
+			}
+			close(host.gate)
+			if !locked {
+				t.Fatal("kernel lock held across a root filesystem fetch")
+			}
+
+			// The change lands.
+			if res := <-done; errnoFailed(res) {
+				t.Fatalf("change = %#x", res)
+			}
+			got, err := util.ReadFile(host.Filesystem, "f")
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("file = %q, %v; want %q", got, err, tc.want)
+			}
+			if !node.hostLocal {
+				t.Fatal("changed node not marked local")
+			}
+		})
+	}
+}
