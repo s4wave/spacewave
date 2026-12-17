@@ -414,8 +414,24 @@ func (c *Controller) BuildManifest(
 	var viteOutputMeta []*bldr_web_bundler_vite.ViteOutputMeta
 	var startupInputPaths []string
 
+	// On the live path, classify provider packages so source packages are
+	// served by the live Vite graph and only node_modules packages are built.
+	viteWebPkgs := webPkgs
+	hasLiveNodeProviders := false
+	if liveFrontend && providesWebPkgs {
+		viteWebPkgs, hasLiveNodeProviders = filterLiveProviderWebPkgs(builderConf.GetSourcePath(), webPkgs)
+	}
+
+	// Drop the assets an earlier build left that this build does not write,
+	// since the manifest commits the whole assets directory.
+	buildsEsbuild := len(esbuildBundleMetas) != 0
+	buildsVite := len(viteBundleMetas) != 0 || hasLiveNodeProviders
+	if err := pruneStaleAssets(outAssetsPath, buildsEsbuild, buildsVite); err != nil {
+		return nil, err
+	}
+
 	// Build Esbuild bundles if configured
-	if len(esbuildBundleMetas) != 0 {
+	if buildsEsbuild {
 		le.Info("building esbuild bundles")
 		esbuildBundlerConf := &bldr_web_bundler_esbuild_compiler.Config{
 			Bundles:      esbuildBundleMetas,
@@ -447,16 +463,8 @@ func (c *Controller) BuildManifest(
 		startupInputPaths = append(startupInputPaths, esbuildSrcFiles...)
 	}
 
-	// On the live path, classify provider packages so source packages are
-	// served by the live Vite graph and only node_modules packages are built.
-	viteWebPkgs := webPkgs
-	hasLiveNodeProviders := false
-	if liveFrontend && providesWebPkgs {
-		viteWebPkgs, hasLiveNodeProviders = filterLiveProviderWebPkgs(builderConf.GetSourcePath(), webPkgs)
-	}
-
 	// Build Vite bundles if configured or when live node_modules providers need building.
-	if len(viteBundleMetas) != 0 || hasLiveNodeProviders {
+	if buildsVite {
 		le.Info("building vite bundles")
 		viteBundlerConf := &bldr_web_bundler_vite_compiler.Config{
 			Bundles:              viteBundleMetas,
