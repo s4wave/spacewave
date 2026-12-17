@@ -152,3 +152,29 @@ func TestSharedCacheHandles(t *testing.T) {
 	}
 	models[1].check(t, dbs[1])
 }
+
+// TestBlockCacheSetBudget verifies that lowering a cache's budget evicts
+// excess entries down to the new limit and leaves the reader shards consistent.
+func TestBlockCacheSetBudget(t *testing.T) {
+	// Fill a 64 KiB cache with 16 blocks of 4 KiB each.
+	c := newBlockCache(64 << 10)
+	for i := range uint64(16) {
+		c.put(cacheKey{run: 1, off: i}, make([]byte, 4<<10))
+	}
+	if c.bytes != 64<<10 {
+		t.Fatalf("filled bytes = %d, want %d", c.bytes, 64<<10)
+	}
+
+	// Lower the budget to 16 KiB and confirm held bytes and shards match it.
+	c.setBudget(16 << 10)
+	if c.bytes > 16<<10 {
+		t.Fatalf("bytes after shrink = %d, want <= %d", c.bytes, 16<<10)
+	}
+	var shardBytes int64
+	c.rangeBlocks(func(_ cacheKey, blk *cacheBlock) {
+		shardBytes += int64(len(blk.data))
+	})
+	if shardBytes != c.bytes {
+		t.Fatalf("shard bytes = %d, cache bytes = %d", shardBytes, c.bytes)
+	}
+}

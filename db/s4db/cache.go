@@ -16,6 +16,22 @@ var sharedCache = sync.OnceValue(func() *blockCache {
 	return newBlockCache(defaultCacheBytes)
 })
 
+// SetSharedCacheBytes sets the byte budget of the process-wide shared block
+// cache used by handles opened with a zero CacheBytes option, evicting any
+// excess entries down to the new budget. Non-positive budgets are ignored.
+func SetSharedCacheBytes(budget int64) {
+	if budget <= 0 {
+		return
+	}
+	sharedCache().setBudget(budget)
+}
+
+// SharedCacheBytes returns the byte budget of the process-wide shared block
+// cache.
+func SharedCacheBytes() int64 {
+	return sharedCache().budgetBytes()
+}
+
 // lastCacheDB numbers the DB handles of the process, so handles sharing a
 // cache never share a key.
 var lastCacheDB atomic.Uint64
@@ -255,12 +271,36 @@ func (c *blockCache) insert(k cacheKey, data []byte, meta bool) {
 	}
 
 	// Evict until the cache is within budget.
+	c.evictLocked()
+}
+
+// budgetBytes returns the cache's current byte limit.
+func (c *blockCache) budgetBytes() int64 {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.budget
+}
+
+// setBudget updates the cache's byte limit and evicts entries above it.
+func (c *blockCache) setBudget(budget int64) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	c.budget = budget
+	c.evictLocked()
+}
+
+// evictLocked drops entries until the cache's held bytes fit within c.budget.
+// The caller must hold c.mtx.
+func (c *blockCache) evictLocked() {
 	for c.bytes > c.budget {
 		if c.smallBytes > c.budget/10 && c.small.len() != 0 {
 			c.evictSmall()
 			continue
 		}
 		if c.main.len() == 0 {
+			if c.small.len() == 0 {
+				break
+			}
 			c.evictSmall()
 			continue
 		}
