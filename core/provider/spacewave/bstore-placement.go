@@ -250,6 +250,11 @@ func waitWritebackFlushed(ctx context.Context, wb *block_store_writeback.Store) 
 		if status.Pending == 0 {
 			return nil
 		}
+		// Only held blocks remain: they keep their markers until repaired, so
+		// the flush cannot finish.
+		if status.Held != nil && status.Pending <= status.Held.Count {
+			return status.Held
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
