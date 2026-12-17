@@ -206,7 +206,10 @@ type WalkBlockReader interface {
 // most walkSliceChildren named blocks and their log deltas, walkSliceEdges
 // edges, or walkClassBound blocks of one hole's class walk. Each check view
 // reads the logs past the walk's last copy of them, so a long tail slows
-// the walk, never a writer.
+// the walk, never a writer. A walk that ends with ErrWalkBehind also returns
+// a partial result: its Counts hold what the run completed, and its Behind
+// names the phase and the block of the slice that stayed behind. Any other
+// error returns no result.
 func Walk(ctx context.Context, store WalkStore, scratch kvtx.Store, opts WalkOptions) (*WalkResult, error) {
 	w, err := openWalk(ctx, store, scratch, opts)
 	if err != nil {
@@ -237,6 +240,10 @@ func Walk(ctx context.Context, store WalkStore, scratch kvtx.Store, opts WalkOpt
 			err = errBadWalkRecord
 		}
 		if err != nil {
+			// A walk behind its writers reports what it completed.
+			if errors.Is(err, ErrWalkBehind) {
+				return w.behindResult(ctx), err
+			}
 			return nil, err
 		}
 	}
@@ -772,7 +779,7 @@ func (w *walker) check(ctx context.Context) error {
 		return err
 	}
 	if t.behind {
-		return w.behindOr(ctx, t)
+		return w.behindOr(ctx, t, keys[0], false)
 	}
 	w.behind = 0
 
@@ -854,7 +861,7 @@ func (w *walker) checkWide(ctx context.Context, key []byte) error {
 		return err
 	}
 	if t.behind {
-		return w.behindOr(ctx, t)
+		return w.behindOr(ctx, t, key, true)
 	}
 	w.behind = 0
 	total := w.prog.GetCounts()
@@ -884,10 +891,14 @@ func (w *walker) checkWide(ctx context.Context, key []byte) error {
 }
 
 // behindOr keeps the copy of a view t found behind its writers and waits
-// before the next view, up to walkBehindViews such views in a row.
-func (w *walker) behindOr(ctx context.Context, t *tally) error {
+// before the next view, up to walkBehindViews such views in a row. first is
+// the key of the first block of the slice the view checks, and wide is
+// whether that block is checked alone across views. Past the bound it
+// records them in the result's Behind.
+func (w *walker) behindOr(ctx context.Context, t *tally, first []byte, wide bool) error {
 	// Give up past the bound, otherwise keep the copy and wait.
 	if w.behind++; w.behind > walkBehindViews {
+		w.res.Behind = w.behindAt(first, wide)
 		return errors.Wrapf(ErrWalkBehind, "%d views past %d entries", walkBehindViews, walkBacklogEntries)
 	}
 	recs := t.past(nil)
@@ -897,6 +908,43 @@ func (w *walker) behindOr(ctx context.Context, t *tally) error {
 		return err
 	}
 	return w.opts.Wait(ctx, walkBehindWait)
+}
+
+// behindAt describes the slice that stayed behind: the phase the walk
+// stopped in, the first block of the slice and the last block the phase
+// finished before it. The walk's progress record and block keys are decoded
+// here and nowhere else.
+func (w *walker) behindAt(first []byte, wide bool) *WalkBehind {
+	// Decode the slice's first block and the last block finished before it.
+	b := &WalkBehind{Phase: w.prog.GetPhase(), Wide: wide}
+	if ref, _, err := ParseBlockKey(first); err == nil {
+		b.Block = ref
+	}
+	if after := w.prog.GetAfter(); len(after) != 0 {
+		if ref, _, err := ParseBlockKey(after); err == nil {
+			b.After = ref
+		}
+	}
+	return b
+}
+
+// behindResult returns the partial result of a walk that ended behind its
+// writers: the counts the run made so far, as the progress record holds them,
+// and the Volume's adoption when it can be read.
+func (w *walker) behindResult(ctx context.Context) *WalkResult {
+	// Copy the run's progress into the result.
+	w.res.Counts = w.prog.GetCounts()
+	w.res.Started = time.UnixMilli(w.prog.GetStartedUnixMilli())
+	w.res.Resumes = w.prog.GetResumes()
+
+	// Read the adoption if the Volume answers, since a partial result is
+	// still worth reporting when it does not.
+	_ = w.view(ctx, func(rec *Records) error {
+		state, err := rec.GetState(ctx)
+		w.res.Adoption = state.GetAdoption()
+		return err
+	})
+	return w.res
 }
 
 // bytesCheck is a named block whose bytes the walk reads after the view

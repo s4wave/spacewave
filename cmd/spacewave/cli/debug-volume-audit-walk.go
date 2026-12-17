@@ -4,12 +4,14 @@ package spacewave_cli
 
 import (
 	"context"
+	"io"
 	"os"
 	"strconv"
 	"time"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/block"
 	block_gc "github.com/s4wave/spacewave/db/block/gc"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 	"github.com/sirupsen/logrus"
@@ -66,19 +68,29 @@ func (a *debugVolumeAuditWalkArgs) Run(c *cli.Context) error {
 	path := c.Args().First()
 	le := logrus.NewEntry(logrus.New())
 	res, err := auditWalkVolume(c.Context, le, path, a.scratch, block_gc.WalkOptions{Run: a.run, Delay: a.delay, Log: le, ReadBytes: a.readBytes})
-	if err != nil {
+	return reportAuditWalk(os.Stdout, path, res, err)
+}
+
+// reportAuditWalk prints the findings of an audit walk to w and returns the
+// walk's error. A walk that ended with block_gc.ErrWalkBehind prints the
+// partial result it returned, then still returns the error, so the command
+// exits non-zero. Any other error prints nothing.
+func reportAuditWalk(w io.Writer, path string, res *block_gc.WalkResult, err error) error {
+	// Fail without a report unless the walk is behind with a partial result.
+	if err != nil && (res == nil || !errors.Is(err, block_gc.ErrWalkBehind)) {
 		return err
 	}
 
-	// Print the findings.
-	writeFields(os.Stdout, auditWalkFields(path, res))
-	return nil
+	// Print the findings, partial or complete, and return the walk's error.
+	writeFields(w, auditWalkFields(path, res))
+	return err
 }
 
 // auditWalkVolume walks the stopped volume at path read-only with its scratch
 // store at scratch. The function removes the scratch store once the walk
 // finishes. A walk that fails keeps the scratch store, so the same run resumes
-// the walk.
+// the walk. A walk that ends with block_gc.ErrWalkBehind returns its partial
+// result with the error.
 func auditWalkVolume(ctx context.Context, le *logrus.Entry, path, scratch string, opts block_gc.WalkOptions) (*block_gc.WalkResult, error) {
 	// Open the stopped volume read-only and the scratch store.
 	vol, err := openStoppedVolume(ctx, le, path, volumeReadOnly)
@@ -95,6 +107,9 @@ func auditWalkVolume(ctx context.Context, le *logrus.Entry, path, scratch string
 	res, err := vol.AuditWalk(ctx, store, opts)
 	if cerr := store.Close(); err == nil {
 		err = cerr
+	}
+	if errors.Is(err, block_gc.ErrWalkBehind) {
+		return res, err
 	}
 	if err != nil {
 		return nil, err
@@ -163,6 +178,16 @@ func auditWalkFields(path string, res *block_gc.WalkResult) [][2]string {
 		)
 	}
 
+	// Name the slice that stayed behind and the phase it stopped in.
+	if b := res.Behind; b != nil {
+		fields = append(fields,
+			[2]string{"Walk stayed behind in phase", b.Phase.String()},
+			[2]string{"Lagging block", refString(b.Block)},
+			[2]string{"Last block finished before it", refString(b.After)},
+			[2]string{"Lagging block is wide", strconv.FormatBool(b.Wide)},
+		)
+	}
+
 	// Give the longest view of the Volume in each phase.
 	for _, phase := range []block_gc.WalkPhase{
 		block_gc.WalkPhase_WALK_PHASE_ROOTS,
@@ -184,6 +209,14 @@ func auditWalkFields(path string, res *block_gc.WalkResult) [][2]string {
 		fields = append(fields, [2]string{"Unconfirmed sample", h.Ref.MarshalString() + " " + h.Class.String()})
 	}
 	return fields
+}
+
+// refString formats a block ref for the field table, or "none".
+func refString(ref *block.BlockRef) string {
+	if ref == nil {
+		return "none"
+	}
+	return ref.MarshalString()
 }
 
 // newDebugVolumeAuditWalkCommand returns the streaming audit walk command.

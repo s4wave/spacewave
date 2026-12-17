@@ -1,8 +1,10 @@
 package kvtx
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +18,9 @@ import (
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 )
 
+// auditWalkBehind enables testAuditWalkBehind.
+var auditWalkBehind = flag.Bool("audit-walk-behind", false, "run the audit walk on a stalled copy to ErrWalkBehind")
+
 // testLivenessAudit checks audits beside concurrent writers and stalled netting.
 func testLivenessAudit(t *testing.T) {
 	t.Helper()
@@ -26,6 +31,10 @@ func testLivenessAudit(t *testing.T) {
 
 	t.Run("streaming audit under stalled netting", func(t *testing.T) {
 		testAuditWalkStalled(t)
+	})
+
+	t.Run("streaming audit stays behind a stopped copy", func(t *testing.T) {
+		testAuditWalkBehind(t)
 	})
 
 	t.Run("streaming audit reads bytes", func(t *testing.T) {
@@ -418,8 +427,99 @@ func testAuditWalk(t *testing.T) {
 // view of S then finds more copies than its budget: the walk must stay behind
 // rather than read them all in one view.
 func testAuditWalkStalled(t *testing.T) {
+	// Land S under about 76,000 parents while netting stalls.
+	v, _ := newStalledVolume(t)
+	ctx := t.Context()
+
+	// Walk without netting. The copy of the up log ends within 20 views, so
+	// a walk still behind at its 40th wait reads S's copies against the
+	// budget; stop it there. Use the audit walk's disposable scratch
+	// settings so each check does not flush its scratch writes to disk.
+	scratch, err := openAuditScratch(t, "stalled.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	errStalled := errors.New("still behind")
+	var waits int
+	wait := func(context.Context, time.Duration) error {
+		if waits++; waits == 40 {
+			return errStalled
+		}
+		return nil
+	}
+	res, err := v.AuditWalk(ctx, scratch, block_gc.WalkOptions{Run: "stalled", Delay: -1, Wait: wait})
+	if !errors.Is(err, errStalled) {
+		t.Fatalf("walk under stalled netting returned %v with %+v after %d waits, want it behind at 40", err, res, waits)
+	}
+}
+
+// testAuditWalkBehind runs the walk on the stalled copy of
+// testAuditWalkStalled to its end. No collector nets the logs, so the slice
+// holding S stays behind in every view, and the walk ends with ErrWalkBehind
+// and a partial result: the counts of the work before the slice, the check
+// phase, and the block the slice stopped at.
+func testAuditWalkBehind(t *testing.T) {
+	// Skip unless asked: 256 views past the budget of 65,536 entries each
+	// take minutes of reads under the race detector.
+	if !*auditWalkBehind {
+		t.Skip("pass -audit-walk-behind to run the walk to ErrWalkBehind on a stalled copy")
+	}
+
+	// Land S under about 76,000 parents while netting stalls.
+	v, sRef := newStalledVolume(t)
+	ctx := t.Context()
+	scratch, err := openAuditScratch(t, "behind.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+
+	// Walk with no wait, so every view behind spends the budget at once.
+	noWait := func(context.Context, time.Duration) error { return nil }
+	res, err := v.AuditWalk(ctx, scratch, block_gc.WalkOptions{Run: "behind", Delay: -1, Wait: noWait})
+	if !errors.Is(err, block_gc.ErrWalkBehind) {
+		t.Fatalf("walk under stalled netting returned %v, want ErrWalkBehind", err)
+	}
+	if res == nil || res.Behind == nil {
+		t.Fatalf("walk ended behind with result %+v, want a partial result naming the slice", res)
+	}
+
+	// The walk finished its roots and lists before the check stayed behind.
+	if res.Behind.Phase != block_gc.WalkPhase_WALK_PHASE_CHECK {
+		t.Fatalf("behind in phase %v, want the check phase", res.Behind.Phase)
+	}
+	if c := res.Counts; c.GetRoots() != 38 || c.GetLists() == 0 || c.GetEdges() == 0 || c.GetTailPairs() == 0 {
+		t.Fatalf("partial counts %v, want 38 roots and the lists, edges and log copies read", c)
+	}
+
+	// The slice that stayed behind holds S, so it starts at or before S, and
+	// past the last block the check finished.
+	if res.Behind.Block == nil {
+		t.Fatal("the lagging block is not named")
+	}
+	lagging, sKey := block_gc.BlockKey(res.Behind.Block), block_gc.BlockKey(sRef)
+	if bytes.Compare(lagging, sKey) > 0 {
+		t.Fatalf("lagging block %v sorts after S %v, want the slice that holds S", res.Behind.Block, sRef)
+	}
+	if res.Behind.After != nil && bytes.Compare(block_gc.BlockKey(res.Behind.After), lagging) >= 0 {
+		t.Fatalf("last finished block %v sorts at or after the lagging block %v", res.Behind.After, res.Behind.Block)
+	}
+
+	// The scratch store holds the copy, so a second run ends the same way.
+	again, err := v.AuditWalk(ctx, scratch, block_gc.WalkOptions{Run: "behind", Delay: -1, Wait: noWait})
+	if !errors.Is(err, block_gc.ErrWalkBehind) || again == nil || again.Behind == nil || !again.Behind.Block.EqualVT(res.Behind.Block) {
+		t.Fatalf("second run returned %v with %+v, want the same slice behind", err, again)
+	}
+}
+
+// newStalledVolume lands one shared block S under about 76,000 parents while
+// netting stalls, and returns the Volume and S. The up log past the cursor
+// then holds more entries of S than one check view may read.
+func newStalledVolume(t *testing.T) (*Volume, *block.BlockRef) {
 	// Land S, then batches of 2,000 parents of S under one root each. Every
 	// batch after the first logs an up of S per parent.
+	t.Helper()
 	v, _ := newLivenessVolume(t, true)
 	ctx := t.Context()
 	s := []byte("stalled shared leaf")
@@ -449,28 +549,7 @@ func testAuditWalkStalled(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-
-	// Walk without netting. The copy of the up log ends within 20 views, so
-	// a walk still behind at its 40th wait reads S's copies against the
-	// budget; stop it there. Use the audit walk's disposable scratch
-	// settings so each check does not flush its scratch writes to disk.
-	scratch, err := openAuditScratch(t, "stalled.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer scratch.Close()
-	errStalled := errors.New("still behind")
-	var waits int
-	wait := func(context.Context, time.Duration) error {
-		if waits++; waits == 40 {
-			return errStalled
-		}
-		return nil
-	}
-	res, err := v.AuditWalk(ctx, scratch, block_gc.WalkOptions{Run: "stalled", Delay: -1, Wait: wait})
-	if !errors.Is(err, errStalled) {
-		t.Fatalf("walk under stalled netting returned %v with %+v after %d waits, want it behind at 40", err, res, waits)
-	}
+	return v, sRef
 }
 
 // walkHookStore is a walk's view of a Volume that calls hook with the walk's
