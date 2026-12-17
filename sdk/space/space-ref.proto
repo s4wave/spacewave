@@ -1,0 +1,16 @@
+syntax = "proto3";
+package s4wave.space;
+
+// CrossSpaceRef addresses an object (or optional nested subpath) in another
+// Space using Device-portable coordinates: no local Session index, peer ID,
+// or storage path appears in the reference.
+message CrossSpaceRef {
+  // SpaceId is the target Space identifier.
+  string space_id = 1;
+  // ObjectKey is the target World object key.
+  string object_key = 2;
+  // Subpath is an optional nested path within the object.
+  string subpath = 3;
+  // Label is an optional human-readable display label.
+  string label = 4;
+}

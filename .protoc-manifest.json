@@ -5188,14 +5188,19 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/space": {
-          "hash": "69d886e914807719d5f94ddf382bf6338d70a9b80cfd02c15b935980267d18cc",
+          "hash": "cf39a901f0fa1d17f053660dfea6a5b0abbb8ae3e0673232de588078482a0e15",
           "generatedFiles": [
+            "sdk/space/space-ref.pb.go",
+            "sdk/space/space-ref.pb.ts",
+            "sdk/space/space-ref.pb.go",
+            "sdk/space/space-ref.pb.ts",
             "sdk/space/space.pb.go",
             "sdk/space/space.pb.ts",
             "sdk/space/space_srpc.pb.go",
             "sdk/space/space_srpc.pb.ts"
           ],
           "protoFiles": [
+            "sdk/space/space-ref.proto",
             "sdk/space/space.proto"
           ]
         },
