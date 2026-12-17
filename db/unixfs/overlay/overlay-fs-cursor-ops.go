@@ -405,12 +405,22 @@ func (o *OverlayFSCursorOps) Mknod(ctx context.Context, checkExist bool, names [
 		}
 	}
 
-	// Copy the directory up and remove whiteouts for the new nodes.
+	// Copy the directory up and remove whiteouts for the new nodes, noting
+	// the names a whiteout hid.
 	upperOps, err := o.ensureUpperLocked(ctx, ts)
 	if err != nil {
 		return err
 	}
+	var hidden []string
 	for _, name := range names {
+		wh, err := hasUpperChildLocked(ctx, o.c.upper, whiteoutName(name))
+		if err != nil {
+			return err
+		}
+		if !wh {
+			continue
+		}
+		hidden = append(hidden, name)
 		if err := upperOps.Remove(ctx, []string{whiteoutName(name)}, ts); err != nil {
 			return err
 		}
@@ -419,8 +429,36 @@ func (o *OverlayFSCursorOps) Mknod(ctx context.Context, checkExist bool, names [
 			return err
 		}
 	}
+
+	// Create the nodes.
 	o.released.Store(true)
-	return upperOps.Mknod(ctx, false, names, nodeType, permissions, ts)
+	if err := upperOps.Mknod(ctx, false, names, nodeType, permissions, ts); err != nil {
+		return err
+	}
+	for _, name := range names {
+		o.c.state.changes.Record(o.c.childPath(name))
+	}
+
+	// A directory created where a whiteout hid a lower entry starts empty:
+	// mark it opaque so the lower directory's entries stay hidden.
+	if !nodeType.GetIsDirectory() {
+		return nil
+	}
+	for _, name := range hidden {
+		dir, err := lookupChildLocked(ctx, o.c.upper, name)
+		if err != nil {
+			return err
+		}
+		dirOps, err := cursorOps(ctx, dir)
+		if err == nil {
+			err = dirOps.MknodWithContent(ctx, opaqueMarker, unixfs.NewFSCursorNodeType_File(), 0, bytes.NewReader(nil), 0, ts)
+		}
+		dir.Release()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Symlink implements FSCursorOps.
@@ -460,8 +498,14 @@ func (o *OverlayFSCursorOps) Symlink(ctx context.Context, checkExist bool, name 
 	if err != nil {
 		return err
 	}
+
+	// Create the symbolic link and invalidate the cursors at its name.
 	o.released.Store(true)
-	return upperOps.Symlink(ctx, false, name, target, targetIsAbsolute, ts)
+	if err := upperOps.Symlink(ctx, false, name, target, targetIsAbsolute, ts); err != nil {
+		return err
+	}
+	o.c.state.changes.Record(o.c.childPath(name))
+	return nil
 }
 
 // Readlink implements FSCursorOps.
@@ -562,8 +606,10 @@ func (o *OverlayFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSC
 		}
 	}
 
-	// Invalidate the source operations after the completed move.
+	// Invalidate the source operations and the cursors at both names after
+	// the completed move.
 	o.released.Store(true)
+	o.c.state.changes.Record(o.c.path, tgtOps.c.childPath(tgtName))
 	return true, nil
 }
 
@@ -636,6 +682,7 @@ func (o *OverlayFSCursorOps) Remove(ctx context.Context, names []string, ts time
 				return err
 			}
 			o.released.Store(true)
+			o.c.state.changes.Record(o.c.childPath(name))
 			continue
 		}
 
@@ -649,6 +696,7 @@ func (o *OverlayFSCursorOps) Remove(ctx context.Context, names []string, ts time
 				return err
 			}
 			o.released.Store(true)
+			o.c.state.changes.Record(o.c.childPath(name))
 		}
 	}
 
@@ -681,8 +729,14 @@ func (o *OverlayFSCursorOps) MknodWithContent(ctx context.Context, name string, 
 	if err != nil {
 		return err
 	}
+
+	// Create the file and invalidate the cursors at its name.
 	o.released.Store(true)
-	return upperOps.MknodWithContent(ctx, name, nodeType, dataLen, rdr, permissions, ts)
+	if err := upperOps.MknodWithContent(ctx, name, nodeType, dataLen, rdr, permissions, ts); err != nil {
+		return err
+	}
+	o.c.state.changes.Record(o.c.childPath(name))
+	return nil
 }
 
 func (o *OverlayFSCursorOps) ensureUpperLocked(ctx context.Context, ts time.Time) (unixfs.FSCursorOps, error) {
@@ -738,6 +792,7 @@ func (c *OverlayFSCursor) ensureUpperLocked(ctx context.Context, ts time.Time) e
 	}
 	if upperChild, err := parentUpperOps.Lookup(ctx, c.name); err == nil {
 		c.upper = upperChild
+		c.attachedUpperLocked()
 		return nil
 	} else if !isNotExist(err) {
 		return err
@@ -814,6 +869,7 @@ func (c *OverlayFSCursor) ensureUpperLocked(ctx context.Context, ts time.Time) e
 		return err
 	}
 	c.upper = upperChild
+	c.attachedUpperLocked()
 
 	// Restore the lower node timestamp on the upper copy.
 	upperOps, err := cursorOps(ctx, c.upper)
@@ -822,6 +878,18 @@ func (c *OverlayFSCursor) ensureUpperLocked(ctx context.Context, ts time.Time) e
 	}
 	_ = upperOps.SetModTimestamp(ctx, mtime)
 	return nil
+}
+
+// attachedUpperLocked records that the entry at c now has an upper node.
+// Other cursors at c's path cached its absence and report released; c itself
+// stays live unless an earlier change had already made it stale.
+// caller must hold state.mtx.
+func (c *OverlayFSCursor) attachedUpperLocked() {
+	stale := c.mark.Changed(&c.state.changes, c.path)
+	gen := c.state.changes.RecordEntry(c.path)
+	if !stale {
+		c.mark.Set(gen)
+	}
 }
 
 func (c *OverlayFSCursor) isHiddenByParentLocked(ctx context.Context) (bool, error) {

@@ -24,6 +24,10 @@ type FSHandle struct {
 	inode atomic.Pointer[fsInode]
 	// relCbs is an atomic last-in-first-out set of callbacks.
 	relCbs cqueue.AtomicLIFO[func()]
+	// pinned marks a pin reference the tree holds, which is not counted
+	// as a caller handle.
+	// immutable.
+	pinned bool
 }
 
 // FSHandleBuilder satisfies the refcount resolver with a FSHandle.
@@ -431,7 +435,10 @@ func (h *FSHandle) LookupPathPts(ctx context.Context, pathParts []string) (*FSHa
 			continue
 		}
 
+		// Pin each traversed inode, so the next lookup through it reuses its
+		// resolved cursors and decoded node.
 		nh, err := outHandle.Lookup(ctx, pathPart)
+		outHandle.pin(ctx)
 		if err != nil {
 			return outHandle, pathParts[:i], err
 		}
@@ -1082,6 +1089,14 @@ func (h *FSHandle) Release() {
 		inode.removeRefLocked(h)
 		rel()
 		inode.releaseParentsIfNecessary()
+	}
+
+	// Release the tree's pins with its last caller handle, which releases
+	// the inodes they kept.
+	if !h.pinned {
+		for _, ph := range inode.root().pins.dropHandle() {
+			ph.Release()
+		}
 	}
 
 	// Run the release callbacks.

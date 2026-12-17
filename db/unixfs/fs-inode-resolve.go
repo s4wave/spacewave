@@ -197,13 +197,17 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 		}
 	}
 
-	// remove any released cursors from last -> first
+	// Drop the released cursors and those above them, releasing each: a
+	// cursor may report released before it has freed what it holds.
 	cursorStack := i.fsCursors
 	for i, v := range slices.Backward(cursorStack) {
 		prevCursor := v
 		if prevCursor.CheckReleased() {
 			cursorStack = cursorStack[:i]
 		}
+	}
+	for _, v := range slices.Backward(i.fsCursors[len(cursorStack):]) {
+		v.Release()
 	}
 	i.fsCursors = cursorStack
 	cursorStack = slices.Clone(cursorStack)
@@ -218,12 +222,13 @@ func (i *fsInode) resolveOpsRoutineLocked(ctx context.Context, fsWait chan struc
 		}
 	}
 
-	// popReleased drops a cursor that reported ErrReleased from the top of
-	// the stack. The caller clears the error: an emptied stack resolves the
-	// inode again through its parent's Lookup instead of failing it. The
-	// stack is the walk's own clone, so clearing the slot does not touch the
-	// inode's cursors.
+	// popReleased drops and releases a cursor that reported ErrReleased from
+	// the top of the stack. The caller clears the error: an emptied stack
+	// resolves the inode again through its parent's Lookup instead of failing
+	// it. The stack is the walk's own clone, so clearing the slot does not
+	// touch the inode's cursors.
 	popReleased := func() {
+		cursorStack[len(cursorStack)-1].Release()
 		cursorStack[len(cursorStack)-1] = nil
 		cursorStack = cursorStack[:len(cursorStack)-1]
 		owned = min(owned, len(cursorStack))

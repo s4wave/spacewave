@@ -80,8 +80,10 @@ func (c *BillyFSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, e
 		return nil, unixfs_errors.ErrReleased
 	}
 
-	// Read stable metadata even on a backend whose Stat accesses mutable files.
+	// Read stable metadata even on a backend whose Stat accesses mutable files,
+	// with the path change generation it reflects.
 	c.state.readMtx.Lock()
+	gen := c.state.changes.Gen()
 	fi, err := billyLstat(c.state.bfs, c.path)
 	c.state.readMtx.Unlock()
 	if err != nil {
@@ -92,10 +94,9 @@ func (c *BillyFSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, e
 	}
 
 	// Retain the metadata snapshot for subsequent operations on this cursor.
-	return &BillyFSCursorOps{
-		c:  c,
-		fi: fi,
-	}, nil
+	ops := &BillyFSCursorOps{c: c, fi: fi}
+	ops.mark.Set(gen)
+	return ops, nil
 }
 
 // Release releases the filesystem cursor.

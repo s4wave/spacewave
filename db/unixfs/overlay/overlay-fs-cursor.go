@@ -2,6 +2,7 @@ package unixfs_overlay
 
 import (
 	"context"
+	"path"
 	"sync"
 	"sync/atomic"
 
@@ -15,12 +16,23 @@ type OverlayFSCursor struct {
 	state    *overlayFSState
 	parent   *OverlayFSCursor
 	name     string
-	lower    unixfs.FSCursor
-	upper    unixfs.FSCursor
+	// path is the slash separated path from the overlay root, "" at the root.
+	path string
+	// mark is the path change generation the cursor's layers were resolved at.
+	mark  unixfs.PathChangeMark
+	lower unixfs.FSCursor
+	upper unixfs.FSCursor
 }
 
+// overlayFSState is shared by the cursors of one overlay tree.
 type overlayFSState struct {
+	// mtx serializes overlay lookups and mutations.
 	mtx sync.Mutex
+	// changes records the overlay paths removed, renamed, created or copied
+	// up. A cursor resolved before a change at its path or an ancestor caches
+	// layers that may no longer describe the entry, so it reports released and
+	// its inode looks it up again. Recorded only while mtx is held.
+	changes unixfs.PathChanges
 }
 
 // NewOverlayFSCursor constructs an overlay cursor from lower and upper root cursors.
@@ -39,18 +51,30 @@ func newOverlayFSCursor(
 	lower unixfs.FSCursor,
 	upper unixfs.FSCursor,
 ) *OverlayFSCursor {
-	return &OverlayFSCursor{
+	// Mark the generation the caller resolved the layers at.
+	// caller must hold state.mtx.
+	c := &OverlayFSCursor{
 		state:  state,
 		parent: parent,
 		name:   name,
+		path:   path.Join(parent.path, name),
 		lower:  lower,
 		upper:  upper,
 	}
+	c.mark.Set(state.changes.Gen())
+	return c
 }
 
-// CheckReleased checks if the fs cursor is currently released.
+// CheckReleased checks if the fs cursor is currently released. A cursor whose
+// entry changed since it was resolved reports released, so the inode holding
+// it releases it and looks the entry up again. It does not release itself:
+// an operation in flight may still be using its layers.
 func (c *OverlayFSCursor) CheckReleased() bool {
+	// Check the flag, then the path changes since the layers were resolved.
 	if c == nil || c.released.Load() {
+		return true
+	}
+	if c.mark.Changed(&c.state.changes, c.path) {
 		return true
 	}
 	if c.lower != nil && c.lower.CheckReleased() {
@@ -137,12 +161,17 @@ func (c *OverlayFSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps,
 	return nil, unixfs_errors.ErrNotExist
 }
 
+// childPath returns the overlay path of the child name of c.
+func (c *OverlayFSCursor) childPath(name string) string {
+	return path.Join(c.path, name)
+}
+
 // Release releases the filesystem cursor.
 func (c *OverlayFSCursor) Release() {
-	if c == nil {
+	// Release the layer cursors once.
+	if c == nil || !c.released.CompareAndSwap(false, true) {
 		return
 	}
-	c.released.Store(true)
 	if c.lower != nil {
 		c.lower.Release()
 	}

@@ -24,11 +24,24 @@ type BillyFSCursorOps struct {
 	c *BillyFSCursor
 	// fi is the metadata snapshot that determines the entry's node type.
 	fi os.FileInfo
+	// mark is the path change generation fi was read at.
+	mark unixfs.PathChangeMark
 }
 
-// CheckReleased implements FSCursorOps.
+// CheckReleased implements FSCursorOps. Operations are released by their own
+// mutation, by their cursor's release, and by a later removal, rename or
+// replacement of their path or an ancestor, after which the entry they
+// describe may be gone or a different one.
 func (o *BillyFSCursorOps) CheckReleased() bool {
-	return o.released.Load() || o.c.released.Load()
+	// Check the flags, then the path changes since the metadata was read.
+	if o.released.Load() || o.c.released.Load() {
+		return true
+	}
+	if o.mark.Changed(&o.c.state.changes, o.c.path) {
+		o.released.Store(true)
+		return true
+	}
+	return false
 }
 
 // CopyFrom implements FSCursorOps.
@@ -176,6 +189,7 @@ func (o *BillyFSCursorOps) Mknod(ctx context.Context, checkExist bool, names []s
 	// Create each requested node and invalidate the cursor before mutation.
 	for _, childPath := range childPaths {
 		o.released.Store(true) // release the cursor just before filesystem modification
+		o.c.state.changes.Record(childPath)
 		if createDir {
 			if err := dirFs.MkdirAll(childPath, permissions); err != nil {
 				return err
@@ -226,9 +240,10 @@ func (o *BillyFSCursorOps) MoveTo(ctx context.Context, tgtCursorOps unixfs.FSCur
 	}
 
 	// Rename the Billy entry under the filesystem lock and invalidate the cursor.
-	o.released.Store(true) // release the cursor just before filesystem modification
 	o.c.state.mtx.Lock()
 	defer o.c.state.mtx.Unlock()
+	o.released.Store(true) // release the cursor just before filesystem modification
+	o.c.state.changes.Record(o.c.path, newPath)
 	if err := o.c.state.bfs.Rename(o.c.path, newPath); err != nil {
 		return false, err
 	}
@@ -429,6 +444,7 @@ func (o *BillyFSCursorOps) Remove(ctx context.Context, names []string, ts time.T
 	defer o.c.state.mtx.Unlock()
 	for _, removePath := range removePaths {
 		o.released.Store(true) // release the cursor just before filesystem modification
+		o.c.state.changes.Record(removePath)
 		err := o.c.state.bfs.Remove(removePath)
 		if err != nil && !os.IsNotExist(err) && err != unixfs_errors.ErrNotExist {
 			return err
@@ -525,6 +541,7 @@ func (o *BillyFSCursorOps) Symlink(ctx context.Context, checkExist bool, name st
 
 	// Create the symbolic link and invalidate the cursor before mutation.
 	o.released.Store(true) // release the cursor just before filesystem modification
+	o.c.state.changes.Record(fpath)
 	return symlinkFs.Symlink(unixfs.JoinPath(target, targetIsAbsolute), fpath)
 }
 
@@ -621,9 +638,10 @@ func (o *BillyFSCursorOps) MknodWithContent(ctx context.Context, name string, no
 	}
 
 	// Create the Billy file under the filesystem lock and invalidate the cursor.
-	o.released.Store(true) // release the cursor just before filesystem modification
 	o.c.state.mtx.Lock()
 	defer o.c.state.mtx.Unlock()
+	o.released.Store(true) // release the cursor just before filesystem modification
+	o.c.state.changes.Record(fpath)
 	f, err := o.c.state.bfs.OpenFile(fpath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, permissions)
 	if err != nil {
 		return err

@@ -221,11 +221,7 @@ func (i *fsInode) syncTree(ctx context.Context) error {
 
 // tree returns the write tracking of the tree holding i, kept on the root.
 func (i *fsInode) tree() *fsTreeWrites {
-	root := i
-	for root.parent != nil {
-		root = root.parent
-	}
-	return &root.treeWrites
+	return &i.root().treeWrites
 }
 
 // mark adds or removes an inode from the pending set.

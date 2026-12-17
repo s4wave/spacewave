@@ -41,6 +41,9 @@ type fsInode struct {
 	// treeWrites tracks buffered writes and unreported flush failures.
 	// used on the root inode only.
 	treeWrites fsTreeWrites
+	// pins keeps traversed inodes resolved between lookups.
+	// used on the root inode only.
+	pins fsTreePins
 
 	// rmtx is the read/write mutex for the inode (fields below) and children.
 	// always lock parent -> child in breath-first order sorted by name.
@@ -121,8 +124,25 @@ func (i *fsInode) addReferenceLocked(checkReleased bool) (*FSHandle, error) {
 		}
 	}
 
-	// Attach the new handle to the inode reference list.
+	// Attach the new handle to the inode reference list and count it as a
+	// caller handle of the tree.
 	ref := &FSHandle{}
+	ref.inode.Store(i)
+	i.refs = append(i.refs, ref)
+	i.root().pins.handles.Add(1)
+	return ref, nil
+}
+
+// addPinLocked adds a pin reference to a live inode. Unlike a caller handle,
+// a pin does not keep the tree's pins open.
+func (i *fsInode) addPinLocked() (*FSHandle, error) {
+	// Require a live inode.
+	if _, relErr := i.checkReleasedWithErr(); relErr != nil {
+		return nil, relErr
+	}
+
+	// Attach the pin handle to the inode reference list.
+	ref := &FSHandle{pinned: true}
 	ref.inode.Store(i)
 	i.refs = append(i.refs, ref)
 	return ref, nil
@@ -136,10 +156,20 @@ func (i *fsInode) mergeReferencesLocked(refs []*FSHandle) {
 		return
 	}
 
-	// if i is released, release all refs instead of appending.
+	// if i is released, release all refs instead of appending. A caller
+	// handle released here is uncounted from the tree; the pins that frees
+	// are released outside the held locks, since releasing takes them.
 	if i.checkReleased() {
 		for _, ref := range refs {
-			ref.isReleased.Store(true)
+			if !ref.isReleased.Swap(true) && !ref.pinned {
+				if pins := i.root().pins.dropHandle(); len(pins) != 0 {
+					go func() {
+						for _, ph := range pins {
+							ph.Release()
+						}
+					}()
+				}
+			}
 			for {
 				relCb := ref.relCbs.Pop()
 				if relCb == nil {

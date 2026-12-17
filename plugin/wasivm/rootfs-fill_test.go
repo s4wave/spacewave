@@ -146,7 +146,7 @@ func newFillFixture(t *testing.T) *fillFixture {
 // writePublishedImage writes files as the root filesystem of a published
 // image in lw, with /bin/ls a relative link to busybox and /usr/bin/env an
 // absolute one.
-func writePublishedImage(t *testing.T, lw *publisher.LocalWorld, files fstest.MapFS) {
+func writePublishedImage(t testing.TB, lw *publisher.LocalWorld, files fstest.MapFS) {
 	// Open a write transaction.
 	ctx := t.Context()
 	tx, err := lw.Engine.NewTransaction(ctx, true)
