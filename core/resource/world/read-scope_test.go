@@ -382,14 +382,12 @@ func BenchmarkOpenWorldViewUnrelatedCommits(b *testing.B) {
 			scopes := []*device_policy.WorldReadScope{{TypeId: "glados/goal"}}
 			for range watchers {
 				scoped := resource_world.NewReadScopedEngine(watchCtx, counter, scopes)
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					_ = scoped.WatchChanges(watchCtx, startSeq, nil, func(_ uint64, _ *world.ChangeSet) error {
 						wakes.Add(1)
 						return nil
 					})
-				}()
+				})
 			}
 			if watchers > 0 {
 				time.Sleep(50 * time.Millisecond)
@@ -443,14 +441,12 @@ func BenchmarkOpenWorldViewMatchingCommits(b *testing.B) {
 			scopes := []*device_policy.WorldReadScope{{TypeId: "glados/goal"}}
 			for range watchers {
 				scoped := resource_world.NewReadScopedEngine(watchCtx, counter, scopes)
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					_ = scoped.WatchChanges(watchCtx, startSeq, nil, func(_ uint64, _ *world.ChangeSet) error {
 						wakes.Add(1)
 						return nil
 					})
-				}()
+				})
 			}
 			if watchers > 0 {
 				time.Sleep(50 * time.Millisecond)

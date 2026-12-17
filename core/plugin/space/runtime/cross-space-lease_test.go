@@ -473,8 +473,7 @@ func seedTestSpaceObject(ctx context.Context, t *testing.T, engine world.Engine,
 // and terminates immediately with cross-space/revoked on policy revoke.
 func TestCrossSpaceOpenWorldViewEndToEnd(t *testing.T) {
 	// Start a parent bus and a real target Space World Engine for aperture.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 	parentBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
 	if err != nil {
@@ -706,8 +705,7 @@ func (*staticPluginLoaderController) Close() error {
 // cancels in-flight RPCs immediately when PolicyStore revokes the grant.
 func TestCrossSpaceOpenServiceEndToEnd(t *testing.T) {
 	// Set up parent bus and register a fake target plugin for aperture.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 	parentBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
 	if err != nil {

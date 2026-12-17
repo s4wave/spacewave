@@ -123,12 +123,7 @@ func (s *worldReadScope) hasTypePrefixNarrowing(typeID string) bool {
 	if !ok {
 		return true
 	}
-	for _, p := range prefixes {
-		if p == "" {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(prefixes, "")
 }
 
 // couldAllowKey reports whether key matches at least one scope's key_prefix.
