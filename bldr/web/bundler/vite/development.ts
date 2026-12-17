@@ -29,7 +29,7 @@ import {
   DevelopmentConfig,
   DevelopmentResult,
 } from './vite.pb.js'
-import { buildConfig, createSilentViteLogger } from './build.js'
+import { buildConfig, createDevelopmentViteLogger } from './build.js'
 import {
   adaptDevelopmentClient,
   bindDevelopmentImports,
@@ -420,7 +420,7 @@ export class DevelopmentEnvironment {
       mode: 'development',
       clearScreen: false,
       oxc: config.oxc === false ? false : { target: 'es2022', ...config.oxc },
-      customLogger: createSilentViteLogger(),
+      customLogger: createDevelopmentViteLogger(),
       plugins: [
         adapter,
         ...(config.plugins ?? []),
@@ -434,8 +434,16 @@ export class DevelopmentEnvironment {
       optimizeDeps: {
         ...config.optimizeDeps,
         entries: this.config.entrypoints,
+        // Shared packages with editable source resolve through the adapter
+        // to project files, so they stay scannable. Vite's scanner treats an
+        // excluded id as external and never crawls it, which hid their
+        // dependencies until the page imported them and forced a dependency
+        // rebundle and full reload during cold start.
         exclude: [
-          ...new Set([...(config.optimizeDeps?.exclude ?? []), ...external]),
+          ...new Set([
+            ...(config.optimizeDeps?.exclude ?? []),
+            ...external.filter((id) => !sourcePkgIDs.includes(id)),
+          ]),
         ],
       },
       server: {

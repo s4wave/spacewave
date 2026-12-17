@@ -4,7 +4,12 @@ import path from 'node:path'
 import os from 'node:os'
 import type { Rollup } from 'vite'
 
-import { analyzeManifest, buildAndAnalyze, buildConfig } from './build.js'
+import {
+  analyzeManifest,
+  buildAndAnalyze,
+  buildConfig,
+  createDevelopmentViteLogger,
+} from './build.js'
 import { makeModulePreloadHelperWorkerSafe } from './module-preload.js'
 
 describe('Vite Build - Transitive Dependency Tracking', () => {
@@ -609,5 +614,25 @@ describe('Vite build input tracking', () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('createDevelopmentViteLogger', () => {
+  it('reports optimizer reloads, warnings, and errors but not update chatter', () => {
+    const lines: string[] = []
+    const logger = createDevelopmentViteLogger((line) => lines.push(line))
+    logger.info('\x1b[32m✨ new dependencies optimized: react-window\x1b[39m')
+    logger.info('✨ optimized dependencies changed. reloading')
+    logger.info('hmr update /app/App.tsx')
+    logger.warnOnce('stale dep')
+    logger.warnOnce('stale dep')
+    logger.error('transform failed')
+    expect(lines).toEqual([
+      'vite info: ✨ new dependencies optimized: react-window',
+      'vite info: ✨ optimized dependencies changed. reloading',
+      'vite warn: stale dep',
+      'vite error: transform failed',
+    ])
+    expect(logger.hasWarned).toBe(true)
   })
 })

@@ -124,8 +124,13 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
     expect(result.refreshRuntime).toContain('injectIntoGlobalHook')
     expect(result.webPkgImports).toEqual({
       'bldr-web-pkg/@s4wave/web/': '/b/pkg/@s4wave/web/',
-      'bldr-web-pkg/@local/ui/': '/b/fe/test/@bldr-web-pkg/@local/ui/',
+      'bldr-web-pkg/@local/ui/': '/b/fe/facade/@local/ui/',
     })
+    // The editable package stays scannable so its dependencies are found at
+    // startup; the prebuilt shared package stays excluded.
+    const optimizeExclude = environment['server']?.config.optimizeDeps.exclude
+    expect(optimizeExclude).toContain('@s4wave/web')
+    expect(optimizeExclude).not.toContain('@local/ui')
     const updates = environment.watch(undefined, abort.signal)
     expect((await updates.next()).value?.session?.routePrefix).toBe(
       '/b/fe/test/',

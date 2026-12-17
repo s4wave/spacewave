@@ -9,6 +9,7 @@ import type {
 } from 'vite'
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import type { ConfigEnv } from 'vitest/config'
 
 // isBundleError checks if an unknown error is a Vite 8 BundleError with an errors array.
@@ -30,6 +31,47 @@ export function isRollupError(err: unknown): err is Rollup.RollupError {
     'watchFiles' in err &&
     Array.isArray((err as Rollup.RollupError).watchFiles)
   )
+}
+
+// developmentLogPattern matches the dependency optimizer's info messages. Each
+// one explains a full reload or a held module request, so the development
+// server reports them while dropping per-file update chatter.
+const developmentLogPattern = /dependenc/i
+
+// createDevelopmentViteLogger reports the development server's warnings,
+// errors, and dependency optimizer messages as plain lines through write.
+// The compiler's stderr reaches the Bldr log, which otherwise never shows
+// why Vite reloaded every page.
+export function createDevelopmentViteLogger(
+  write: (line: string) => void = (line) => process.stderr.write(line + '\n'),
+): Logger {
+  const warned = new Set<string>()
+  const emit = (level: string, msg: string) => {
+    write(`vite ${level}: ${stripVTControlCharacters(msg).trim()}`)
+  }
+  return {
+    hasWarned: false,
+    info(msg: string, _options?: LogOptions): void {
+      if (developmentLogPattern.test(msg)) emit('info', msg)
+    },
+    warn(msg: string, _options?: LogOptions): void {
+      this.hasWarned = true
+      emit('warn', msg)
+    },
+    warnOnce(msg: string, _options?: LogOptions): void {
+      this.hasWarned = true
+      if (warned.has(msg)) return
+      warned.add(msg)
+      emit('warn', msg)
+    },
+    error(msg: string, _options?: LogErrorOptions): void {
+      emit('error', msg)
+    },
+    clearScreen(_type: 'error' | 'warn' | 'info'): void {},
+    hasErrorLogged(_error: Error | Rollup.RollupError): boolean {
+      return false
+    },
+  }
 }
 
 // createSilentViteLogger suppresses build output while retaining warning state.
