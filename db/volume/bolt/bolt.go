@@ -87,7 +87,7 @@ func NewBolt(
 		kvkey,
 		vstore,
 		conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(),
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(),
 		conf.GetNoWriteKey(),
 		func(ctx context.Context) (*volume.StorageStats, error) {
 			// Measure the Bolt file size for the volume statistics.

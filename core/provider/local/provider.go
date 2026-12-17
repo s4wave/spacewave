@@ -3,6 +3,7 @@ package provider_local
 import (
 	"context"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -68,6 +69,11 @@ type Provider struct {
 	// account after the account is published.
 	linkedCloudAccountLoader func(context.Context, *ProviderAccount) (string, error)
 
+	// creatingMtx guards creatingAccounts.
+	creatingMtx sync.Mutex
+	// creatingAccounts holds the accounts whose next tracker may generate its
+	// volume's peer key, as CreateProviderAccount sets.
+	creatingAccounts map[string]struct{}
 	// seedKeysMtx guards seedKeys.
 	seedKeysMtx csync.Mutex
 	// seedKeys holds session private key PEMs seeded by
@@ -203,7 +209,7 @@ func (p *Provider) CreateLocalAccountAndSessionWithKey(ctx context.Context, clou
 func (p *Provider) createAccountSession(ctx context.Context, localAccountID, localSessionID, cloudAccountID string, keyPEM []byte) (*session.SessionRef, error) {
 	// Create the provider account.
 	// For the local provider, the account is created on first mount.
-	provAcc, relProvAcc, err := p.AccessProviderAccount(ctx, localAccountID, nil)
+	provAcc, relProvAcc, err := p.CreateProviderAccount(ctx, localAccountID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +319,69 @@ func (a *ProviderAccount) writeLinkedCloudAccountID(ctx context.Context, session
 	return errors.Wrap(err, "write linked cloud account id")
 }
 
+// CreateProviderAccount mounts a new account, the first mount of accountID:
+// its volume generates the peer key it finds none stored. AccessProviderAccount
+// opens an existing account and refuses a volume with no stored key instead.
+// Only the first mount that builds the account's tracker generates a key, so a
+// call for an account that is already mounted opens it as AccessProviderAccount
+// does. released may be nil.
+func (p *Provider) CreateProviderAccount(ctx context.Context, accountID string, released func()) (provider.ProviderAccount, func(), error) {
+	// Allow the tracker that this call builds to generate the key, and only
+	// that one.
+	p.markCreatingAccount(accountID)
+	defer p.takeCreatingAccount(accountID)
+	return p.AccessProviderAccount(ctx, accountID, released)
+}
+
+// markCreatingAccount records that the next tracker built for accountID may
+// generate its volume's peer key.
+func (p *Provider) markCreatingAccount(accountID string) {
+	// Hold the lock the marks are guarded by.
+	p.creatingMtx.Lock()
+	defer p.creatingMtx.Unlock()
+
+	// Record the account's mark.
+	if p.creatingAccounts == nil {
+		p.creatingAccounts = make(map[string]struct{})
+	}
+	p.creatingAccounts[accountID] = struct{}{}
+}
+
+// takeCreatingAccount clears and returns the mark of markCreatingAccount.
+func (p *Provider) takeCreatingAccount(accountID string) bool {
+	// Hold the lock the marks are guarded by.
+	p.creatingMtx.Lock()
+	defer p.creatingMtx.Unlock()
+
+	// Read the mark and clear it.
+	_, creating := p.creatingAccounts[accountID]
+	delete(p.creatingAccounts, accountID)
+	return creating
+}
+
 // AccessProviderAccount accesses a provider account.
 // If accountID is empty, AccessProviderAccount will use the default account
 // or prompt the user.
+// An account the provider mounts for the first time through
+// CreateProviderAccount generates its peer key. Any other mount refuses with
+// volume.ErrPeerKeyMissing when its volume holds no key, since a store that
+// lost its key is a lost identity.
 // released may be nil.
 func (p *Provider) AccessProviderAccount(ctx context.Context, accountID string, released func()) (provider.ProviderAccount, func(), error) {
+	// Acquire a reference to the account tracker.
 	ref, providerAccTkr, _ := p.accountRc.AddKeyRef(accountID)
-	providerAcc, err := providerAccTkr.accCtr.WaitValue(ctx, nil)
+
+	// Return the error that stops the volume from opening for good, instead of
+	// waiting out its retries.
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	refused := make(chan error, 1)
+	go func() {
+		if err, werr := providerAccTkr.refusal.WaitValue(waitCtx, nil); werr == nil {
+			refused <- err
+		}
+	}()
+	providerAcc, err := providerAccTkr.accCtr.WaitValue(ctx, refused)
 	if err != nil {
 		ref.Release()
 		return nil, nil, err

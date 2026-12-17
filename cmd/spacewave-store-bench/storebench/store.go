@@ -128,11 +128,11 @@ func OpenStore(ctx context.Context, le *logrus.Entry, conf *StoreConfig, create 
 	s.rels = append(s.rels, provRef.Release)
 
 	// Open the account and find, or create, the World's SharedObject.
-	acc, accRef, err := provider.ExAccessProviderAccount(ctx, b, "local", conf.AccountID, false, nil)
+	acc, accRel, err := provider.ExCreateProviderAccount(ctx, b, "local", conf.AccountID, false, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "open account "+conf.AccountID)
 	}
-	s.rels = append(s.rels, accRef.Release)
+	s.rels = append(s.rels, accRel)
 	if localAcc, ok := acc.(*provider_local.ProviderAccount); ok {
 		s.Volume = localAcc.GetVolume()
 	}

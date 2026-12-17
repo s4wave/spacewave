@@ -27,6 +27,13 @@ type Config struct {
 	// DisableLookupBlockStore disables resolving LookupBlockStore when using the
 	// volume ID for the store_id field.
 	DisableLookupBlockStore bool `protobuf:"varint,7,opt,name=disable_lookup_block_store,json=disableLookupBlockStore,proto3" json:"disableLookupBlockStore,omitempty"`
+	// NoGenerateKey refuses to open a volume that stores no peer private key,
+	// rather than generating one. A volume that holds an account's identity opens
+	// with it set once the account exists: a store that lost its key is a lost
+	// identity, not an empty new one. It has no effect when the volume has a
+	// stored key. A backend that has its own no_generate_key also refuses when
+	// either is set.
+	NoGenerateKey bool `protobuf:"varint,11,opt,name=no_generate_key,json=noGenerateKey,proto3" json:"noGenerateKey,omitempty"`
 	// GcIntervalDur is the interval between GC sweeps.
 	// Default: 1m. Set to 0s to disable periodic GC.
 	// Example: 1m
@@ -67,6 +74,13 @@ func (x *Config) GetDisableLookupBlockStore() bool {
 	return false
 }
 
+func (x *Config) GetNoGenerateKey() bool {
+	if x != nil {
+		return x.NoGenerateKey
+	}
+	return false
+}
+
 func (x *Config) GetGcIntervalDur() string {
 	if x != nil {
 		return x.GcIntervalDur
@@ -82,6 +96,7 @@ func (m *Config) CloneVT() *Config {
 	r.DisableEventBlockRm = m.DisableEventBlockRm
 	r.DisablePeer = m.DisablePeer
 	r.DisableLookupBlockStore = m.DisableLookupBlockStore
+	r.NoGenerateKey = m.NoGenerateKey
 	r.GcIntervalDur = m.GcIntervalDur
 	r.VolumeIdAlias = protobuf_go_lite.CloneSlice(m.VolumeIdAlias)
 	if len(m.unknownFields) > 0 {
@@ -113,6 +128,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.GcIntervalDur != that.GcIntervalDur {
+		return false
+	}
+	if this.NoGenerateKey != that.NoGenerateKey {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -159,6 +177,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("gcIntervalDur")
 		s.WriteString(x.GcIntervalDur)
 	}
+	if x.NoGenerateKey || s.HasField("noGenerateKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("noGenerateKey")
+		s.WriteBool(x.NoGenerateKey)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -195,6 +218,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "gc_interval_dur", "gcIntervalDur":
 			s.AddField("gc_interval_dur")
 			x.GcIntervalDur = s.ReadString()
+		case "no_generate_key", "noGenerateKey":
+			s.AddField("no_generate_key")
+			x.NoGenerateKey = s.ReadBool()
 		}
 	})
 }
@@ -232,6 +258,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.NoGenerateKey {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.NoGenerateKey)
+		i--
+		dAtA[i] = 0x58
 	}
 	if len(m.GcIntervalDur) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.GcIntervalDur)
@@ -274,6 +305,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisablePeer)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.DisableLookupBlockStore)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.GcIntervalDur)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.NoGenerateKey)
 	n += len(m.unknownFields)
 	return n
 }
@@ -307,6 +339,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.GcIntervalDur != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "gc_interval_dur")
 		protobuf_go_lite.TextWriteString(&sb, x.GcIntervalDur)
+	}
+	if x.NoGenerateKey != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "no_generate_key")
+		protobuf_go_lite.TextWriteBool(&sb, x.NoGenerateKey)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -385,6 +421,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.GcIntervalDur = v
+		case 11:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NoGenerateKey", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.NoGenerateKey = bool(v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

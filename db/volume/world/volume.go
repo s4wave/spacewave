@@ -65,7 +65,7 @@ func NewVolumeWithEngine(
 	// Construct the common kvtx volume over the logged store.
 	bvol, err := common_kvtx.NewVolume(
 		ctx, ControllerID, keys, loggedStore, conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(), conf.GetNoWriteKey(), nil, nil,
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(), conf.GetNoWriteKey(), nil, nil,
 		func() error {
 			// Delete the volume's object in one engine transaction.
 			tx, err := engine.NewTransaction(ctx, true)

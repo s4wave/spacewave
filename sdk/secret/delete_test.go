@@ -628,16 +628,16 @@ func openSecondAccount(
 ) (sobject.SharedObjectProvider, *provider.ProviderResourceRef, func()) {
 	t.Helper()
 	ref := &provider.ProviderResourceRef{ProviderId: "local", ProviderAccountId: "test-member-" + sobject.NewSOOperationLocalID()}
-	acc, accRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, ref.GetProviderId(), ref.GetProviderAccountId(), false, nil)
+	acc, accRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, ref.GetProviderId(), ref.GetProviderAccountId(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, acc)
 	if err != nil {
-		accRef.Release()
+		accRel()
 		t.Fatal(err)
 	}
-	return soProvider, ref, accRef.Release
+	return soProvider, ref, accRel
 }
 
 // copyToAccount creates a SharedObject at the Secret's nested id in another

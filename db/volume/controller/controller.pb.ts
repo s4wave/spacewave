@@ -31,6 +31,15 @@ export interface Config {
    */
   disableLookupBlockStore?: boolean
   /**
+   * NoGenerateKey refuses to open a volume that stores no peer private key,
+   * rather than generating one. A volume that holds an account's identity opens
+   * with it set once the account exists: a store that lost its key is a lost
+   * identity, not an empty new one. It has no effect when the volume has a
+   * stored key. A backend that has its own no_generate_key also refuses when
+   * either is set.
+   */
+  noGenerateKey?: boolean
+  /**
    * GcIntervalDur is the interval between GC sweeps.
    * Default: 1m. Set to 0s to disable periodic GC.
    * Example: 1m
@@ -45,4 +54,5 @@ export const Config: MessageType<Config> =
     [4, 'disable_peer', 8],
     [7, 'disable_lookup_block_store', 8],
     [10, 'gc_interval_dur', 9],
+    [11, 'no_generate_key', 8],
   ])

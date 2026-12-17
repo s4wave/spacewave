@@ -3181,7 +3181,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/volume/controller": {
-          "hash": "bfd559dea0b13ddbb949ed1a602695b9dd1d9f160d6783aed08d743313269f26",
+          "hash": "788f94898cc300a52c17bdf34a7d680c782c7ec1a2100b9239a28223f140d4a8",
           "generatedFiles": [
             "db/volume/controller/controller.pb.go",
             "db/volume/controller/controller.pb.ts"

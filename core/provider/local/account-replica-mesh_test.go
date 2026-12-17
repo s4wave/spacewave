@@ -134,7 +134,7 @@ func enrollMeshReplica(ctx context.Context, t *testing.T, source *ProviderAccoun
 	}
 
 	// The receiver opens the offered account.
-	account, releaseAccount, err := receiving.t.p.AccessProviderAccount(ctx, source.GetAccountID(), nil)
+	account, releaseAccount, err := receiving.t.p.CreateProviderAccount(ctx, source.GetAccountID(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

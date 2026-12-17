@@ -193,11 +193,11 @@ func mountTestSpace(t *testing.T) world.Engine {
 	t.Cleanup(spaceSobjectCtrlRef.Release)
 
 	// Access the test provider account.
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, "test-account", false, nil)
+	provAcc, provAccRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, "test-account", false, nil)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
-	t.Cleanup(provAccRef.Release)
+	t.Cleanup(provAccRel)
 
 	// Fetch the shared-object feature from the provider account.
 	wsProv, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)

@@ -444,7 +444,7 @@ func setupSecretTest(
 
 	// Open the provider account and obtain its SharedObject feature.
 	accountID := "test-account-" + sobject.NewSOOperationLocalID()
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
+	provAcc, provAccRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
 	if err != nil {
 		provCtrlRef.Release()
 		tb.Release()
@@ -452,14 +452,14 @@ func setupSecretTest(
 	}
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)
 	if err != nil {
-		provAccRef.Release()
+		provAccRel()
 		provCtrlRef.Release()
 		tb.Release()
 		t.Fatal(err)
 	}
 
 	return tb, soProvider, func() {
-		provAccRef.Release()
+		provAccRel()
 		provCtrlRef.Release()
 		tb.Release()
 	}

@@ -84,7 +84,7 @@ func TestAccountMergeReturningSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	merged, releaseDestination, err := b.t.p.AccessProviderAccount(ctx, a.GetAccountID(), nil)
+	merged, releaseDestination, err := b.t.p.CreateProviderAccount(ctx, a.GetAccountID(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestAccountMergeReturningSession(t *testing.T) {
 	}
 
 	// Complete both copies on the returning machine before removing its source.
-	account, releaseAccount, err := c.t.p.AccessProviderAccount(ctx, a.GetAccountID(), nil)
+	account, releaseAccount, err := c.t.p.CreateProviderAccount(ctx, a.GetAccountID(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

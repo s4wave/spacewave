@@ -98,7 +98,7 @@ func openVolume(ctx context.Context, conf *Config, openDev deviceOpener, deleteF
 	op.Handoff()
 	return volume_kvtx.NewVolume(
 		ctx, ControllerID, keys, s.Domain([]byte(volumePrefix)), conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(), conf.GetNoWriteKey(), stats, closeStore, deleteFn,
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(), conf.GetNoWriteKey(), stats, closeStore, deleteFn,
 	)
 }
 

@@ -46,7 +46,7 @@ func NewKVTxInmem(
 		kvkey,
 		s,
 		conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(),
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(),
 		conf.GetNoWriteKey(),
 		nil,
 		nil,

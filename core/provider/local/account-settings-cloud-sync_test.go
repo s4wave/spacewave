@@ -380,7 +380,7 @@ func TestLoadLinkedCloudAccountID(t *testing.T) {
 
 	// Open the local account.
 	localProv := prov.(*Provider)
-	accIface, accRel, err := localProv.AccessProviderAccount(
+	accIface, accRel, err := localProv.CreateProviderAccount(
 		ctx,
 		"local-account-123",
 		nil,

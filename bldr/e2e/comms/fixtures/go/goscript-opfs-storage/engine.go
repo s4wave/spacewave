@@ -181,7 +181,7 @@ func produceEngineGraph(ctx context.Context, tb *db_testbed.Testbed, name string
 	}
 
 	// Mount an independently credentialed Session on the selected account.
-	account, releaseAccount, err := p.AccessProviderAccount(ctx, accountID, nil)
+	account, releaseAccount, err := p.CreateProviderAccount(ctx, accountID, nil)
 	if err != nil {
 		return nil, nil, err
 	}

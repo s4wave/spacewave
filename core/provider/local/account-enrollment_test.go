@@ -66,7 +66,7 @@ func TestAccountReplicaEnrollment(t *testing.T) {
 	// Prepare a fresh Session in the same logical account on the receiving store.
 	ref := sourceSession.GetSessionRef().CloneVT()
 	ref.ProviderResourceRef.Id = ulid.NewULID()
-	account, releaseAccount, err := receiver.t.p.AccessProviderAccount(ctx, source.GetAccountID(), nil)
+	account, releaseAccount, err := receiver.t.p.CreateProviderAccount(ctx, source.GetAccountID(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestAccountPairingExchange(t *testing.T) {
 			}
 
 			// Open the offered account on the receiving store.
-			account, releaseAccount, err := receiver.t.p.AccessProviderAccount(ctx, source.GetAccountID(), nil)
+			account, releaseAccount, err := receiver.t.p.CreateProviderAccount(ctx, source.GetAccountID(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

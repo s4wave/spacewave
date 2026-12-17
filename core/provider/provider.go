@@ -26,6 +26,31 @@ type Provider interface {
 	Execute(ctx context.Context) error
 }
 
+// AccountCreator is implemented by providers whose AccessProviderAccount
+// refuses to initialize a volume with no stored peer key, requiring explicit
+// creation when mounting a new account on this device for the first time.
+type AccountCreator interface {
+	CreateProviderAccount(
+		ctx context.Context,
+		accountID string,
+		released func(),
+	) (ProviderAccount, func(), error)
+}
+
+// CreateOrAccessAccount creates accountID on p when p implements
+// AccountCreator, and otherwise falls back to AccessProviderAccount.
+func CreateOrAccessAccount(
+	ctx context.Context,
+	p Provider,
+	accountID string,
+	released func(),
+) (ProviderAccount, func(), error) {
+	if creator, ok := p.(AccountCreator); ok {
+		return creator.CreateProviderAccount(ctx, accountID, released)
+	}
+	return p.AccessProviderAccount(ctx, accountID, released)
+}
+
 // ProviderHandler manages a Provider and receives event callbacks.
 // This is typically fulfilled by the provider controller.
 type ProviderHandler any

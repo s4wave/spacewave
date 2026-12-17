@@ -19,6 +19,11 @@ var (
 	// storage needs a conversion or a format upgrade, which only a writable
 	// open makes.
 	ErrReadOnlyUpgrade = errors.New("volume needs a format upgrade, which a read-only open cannot write")
+	// ErrPeerKeyMissing is returned by an open that must not generate an
+	// identity, such as the reopen of an account's volume, when the store holds
+	// no peer private key: the store was deleted, lost or reset, and a new key
+	// would orphan the identity and data it held.
+	ErrPeerKeyMissing = errors.New("volume has no stored peer private key, so it cannot be reopened under its old identity")
 	// ErrFormatUpgradeRefused is returned by a writable open of a volume
 	// whose data is at an older format when its configuration refuses the
 	// upgrade, as the spacewave development CLI does unless the operator

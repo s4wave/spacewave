@@ -39,6 +39,15 @@ type providerAccountTracker struct {
 	accCtr *ccontainer.CContainer[*ProviderAccount]
 	// accountInfo is the account info to create if absent from the world.
 	accountInfo *provider.ProviderAccountInfo
+	// generateKey allows the account's volume to generate its peer key when
+	// none is stored. It is set only for a new account's first mount, and
+	// clears once the volume opens: a reopen of a registered account whose
+	// store lost its key refuses rather than start an empty account under a
+	// new identity.
+	generateKey atomic.Bool
+	// refusal holds the error that stopped the volume from opening for good,
+	// nil while the account mounts or has mounted.
+	refusal *ccontainer.CContainer[error]
 }
 
 // ProviderAccount implements the local provider account.
@@ -206,8 +215,20 @@ func (p *Provider) buildProviderAccountTracker(accountID string) (keyed.Routine,
 		p:           p,
 		accCtr:      accCtr,
 		accountInfo: NewProviderAccountInfo(p.info.GetProviderId(), accountID),
+		refusal:     ccontainer.NewCContainer[error](nil),
 	}
+	tracker.generateKey.Store(p.takeCreatingAccount(accountID))
 	return tracker.executeProviderAccountTracker, tracker
+}
+
+// refuseMount records a volume open that failed for good, so a caller waiting
+// for the account gets the error, and returns err. A transient failure is left
+// to the tracker's retry.
+func (t *providerAccountTracker) refuseMount(ctx context.Context, err error) error {
+	if ctx.Err() == nil && volume.IsPermanent(err) {
+		t.refusal.SetValue(errors.Wrap(err, "open volume of account "+t.accountInfo.GetProviderAccountId()))
+	}
+	return err
 }
 
 // executeProviderAccountTracker executes the provider account tracker routine.
@@ -239,20 +260,26 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 			StorageVolumeId: storageVolumeID,
 			VolumeConfig: &volume_controller.Config{
 				VolumeIdAlias: []string{volumeID},
+				// Only a new account's first mount generates its key.
+				NoGenerateKey: !t.generateKey.Load(),
 			},
 		}),
 		ctxCancel,
 	)
 	if err != nil {
-		return err
+		return t.refuseMount(ctx, err)
 	}
 	defer volCtrlRef.Release()
 
 	// Acquire the mounted volume.
 	vol, err := volCtrl.GetVolume(ctx)
 	if err != nil {
-		return err
+		return t.refuseMount(ctx, err)
 	}
+
+	// The volume holds its key now, so a later open must find it stored.
+	t.generateKey.Store(false)
+	t.refusal.SetValue(nil)
 
 	// Construct the ProviderAccount and keyed trackers.
 	le := t.p.le.WithField("account-id", t.accountInfo.GetProviderAccountId())

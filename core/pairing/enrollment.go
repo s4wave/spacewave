@@ -148,7 +148,7 @@ func (e *Engine) prepare(ctx context.Context, active *attempt, stream *stream_pa
 		releaseProvider.Release()
 		return nil, errors.New("the selected account provider is not configured")
 	}
-	account, releaseAccount, err := p.AccessProviderAccount(ctx, offer.GetAccountId(), nil)
+	account, releaseAccount, err := provider.CreateOrAccessAccount(ctx, p, offer.GetAccountId(), nil)
 	if err != nil {
 		releaseProvider.Release()
 		return nil, err

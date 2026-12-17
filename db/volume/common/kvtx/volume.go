@@ -671,7 +671,7 @@ func initVolume(
 	// mount of the same store committed one first.
 	if peerPriv == nil {
 		if noGenerateKey {
-			return nil, errors.New("peer private key doesn't exist")
+			return nil, volume.Permanent(volume.ErrPeerKeyMissing)
 		}
 		peerPriv, _, err = crypto.GenerateEd25519Key(rand.Reader)
 		if err != nil {

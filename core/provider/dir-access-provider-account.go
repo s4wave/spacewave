@@ -54,6 +54,43 @@ func ExAccessProviderAccount(
 	return av.GetValue(), avRef, nil
 }
 
+// ExCreateProviderAccount looks up providerID on b and creates or accesses
+// accountID via CreateOrAccessAccount. The caller invokes the returned
+// release function when done with both the account and the provider lookup.
+func ExCreateProviderAccount(
+	ctx context.Context,
+	b bus.Bus,
+	providerID,
+	accountID string,
+	returnIfIdle bool,
+	valDisposeCb func(),
+) (ProviderAccount, func(), error) {
+	// Look up the target provider on the bus.
+	p, pRef, err := ExLookupProvider(ctx, b, providerID, returnIfIdle, valDisposeCb)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p == nil {
+		if pRef != nil {
+			pRef.Release()
+		}
+		return nil, nil, nil
+	}
+
+	// Create or access the account on the resolved provider.
+	acc, relAcc, err := CreateOrAccessAccount(ctx, p, accountID, valDisposeCb)
+	if err != nil {
+		pRef.Release()
+		return nil, nil, err
+	}
+	return acc, func() {
+		if relAcc != nil {
+			relAcc()
+		}
+		pRef.Release()
+	}, nil
+}
+
 // accessProviderAccount implements AccessProviderAccount.
 type accessProviderAccount struct {
 	providerID string

@@ -190,11 +190,11 @@ func setupSecretTest(ctx context.Context, t *testing.T) (*testbed.Testbed, sobje
 
 	// Open the provider account and obtain its SharedObject feature.
 	accountID := "test-account-" + sobject.NewSOOperationLocalID()
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
+	provAcc, provAccRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(provAccRef.Release)
+	t.Cleanup(provAccRel)
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)
 	if err != nil {
 		t.Fatal(err)

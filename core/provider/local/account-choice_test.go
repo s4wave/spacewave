@@ -163,7 +163,7 @@ func TestPairingAccountChoice(t *testing.T) {
 			}
 
 			// The receiver mounts the source Space.
-			account, releaseAccount, err := accounts[receiving].t.p.AccessProviderAccount(ctx, accounts[source].GetAccountID(), nil)
+			account, releaseAccount, err := accounts[receiving].t.p.CreateProviderAccount(ctx, accounts[source].GetAccountID(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -134,7 +134,7 @@ func (f *VolumeFactory) openVolume(ctx context.Context, conf *VolumeConfig) (vol
 		kvkey,
 		store,
 		st.storeConf,
-		false,
+		conf.GetVolumeConfig().GetNoGenerateKey(),
 		false,
 		nil,
 		func() error {

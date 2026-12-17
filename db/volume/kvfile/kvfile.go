@@ -51,7 +51,7 @@ func NewKVFile(
 		kvkey,
 		s,
 		conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(),
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(),
 		true,
 		nil,
 		closeFn,

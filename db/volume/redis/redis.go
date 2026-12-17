@@ -65,7 +65,7 @@ func NewRedis(
 		kvkey,
 		vstore,
 		conf.GetStoreConfig(),
-		conf.GetNoGenerateKey(),
+		conf.GetNoGenerateKey() || conf.GetVolumeConfig().GetNoGenerateKey(),
 		conf.GetNoWriteKey(),
 		nil,
 		store.Close,

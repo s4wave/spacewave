@@ -120,7 +120,7 @@ func (s *Session) followAccountTransition(ctx context.Context, ref *sobject.Shar
 		if p == nil {
 			return errors.New("destination account provider is not configured")
 		}
-		account, releaseAccount, err := p.AccessProviderAccount(ctx, transition.GetDestination().GetProviderAccountId(), nil)
+		account, releaseAccount, err := provider.CreateOrAccessAccount(ctx, p, transition.GetDestination().GetProviderAccountId(), nil)
 		if err != nil {
 			return err
 		}

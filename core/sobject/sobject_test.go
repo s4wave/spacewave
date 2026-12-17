@@ -51,11 +51,11 @@ func TestSharedObject(t *testing.T) {
 
 	// Acquire a provider account handle.
 	accountID := "test-account-" + sobject.NewSOOperationLocalID()
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
+	provAcc, provAccRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
 	if err != nil {
 		t.Fatal(err.Error())
 	}
-	defer provAccRef.Release()
+	defer provAccRel()
 
 	// Get the provider account feature.
 	wsProv, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)

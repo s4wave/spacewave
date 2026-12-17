@@ -242,12 +242,12 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 		t.Fatal(err)
 	}
 	t.Cleanup(provRef.Release)
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, "local", "test-account", false, nil)
+	provAcc, provAccRel, err := provider.ExCreateProviderAccount(ctx, tb.Bus, "local", "test-account", false, nil)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
-	t.Cleanup(provAccRef.Release)
+	t.Cleanup(provAccRel)
 	soProv, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)
 	if err != nil {
 		cancel()
@@ -256,7 +256,7 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 	f.tb, f.acc = tb, provAcc.(*provider_local.ProviderAccount)
 	f.volume = f.acc.GetVolume()
 	f.halt = func() {
-		provAccRef.Release()
+		provAccRel()
 		provRef.Release()
 		cancel()
 		tb.Release()

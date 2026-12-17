@@ -15,6 +15,14 @@ message Config {
   // volume ID for the store_id field.
   bool disable_lookup_block_store = 7;
 
+  // NoGenerateKey refuses to open a volume that stores no peer private key,
+  // rather than generating one. A volume that holds an account's identity opens
+  // with it set once the account exists: a store that lost its key is a lost
+  // identity, not an empty new one. It has no effect when the volume has a
+  // stored key. A backend that has its own no_generate_key also refuses when
+  // either is set.
+  bool no_generate_key = 11;
+
   // GcIntervalDur is the interval between GC sweeps.
   // Default: 1m. Set to 0s to disable periodic GC.
   // Example: 1m
