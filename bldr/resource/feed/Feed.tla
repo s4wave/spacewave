@@ -30,7 +30,15 @@ Expire == /\ expired # 0
           /\ pending' = IF pending = expired THEN 0 ELSE pending
           /\ expired' = 0
           /\ UNCHANGED <<joined,version,delivered,generation>>
+\* Done ends a run: the generation bound is spent, no linger timer is pending,
+\* the source has published every version or never started, and every joined
+\* reader has caught up.
+Done == /\ generation = 3 /\ pending = 0 /\ expired = 0
+        /\ running => version = 3
+        /\ \A r \in joined: delivered[r] = version
+        /\ UNCHANGED vars
 Next == (\E r \in Readers: Join(r) \/ Leave(r) \/ Deliver(r)) \/ Publish \/ CaptureTimer \/ Expire
+        \/ Done
 Spec == Init /\ [][Next]_vars
 JoinedHasSource == joined # {} => running
 KnownPublications == \A r \in Readers: delivered[r] <= version

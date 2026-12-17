@@ -32,7 +32,10 @@ Admit == /\ phase = "pressure" /\ (~pressure \/ waited = 3) /\ ~cancelled
          /\ phase' = "admitted" /\ UNCHANGED <<cancelled,paused,due,pressure,waited>>
 Cancel == /\ phase \notin {"admitted","cancelled"} /\ cancelled' = TRUE
           /\ phase' = "cancelled" /\ UNCHANGED <<paused,due,pressure,waited>>
+\* Done ends a run: the batch has its outcome, admitted or cancelled.
+Done == phase \in {"admitted","cancelled"} /\ UNCHANGED vars
 Next == Start \/ Acquire \/ RatePass \/ RateChange \/ PauseChange \/ Backoff \/ Recover \/ Admit \/ Cancel
+        \/ Done
 Spec == Init /\ [][Next]_vars
 PauseHolds == phase = "admitted" => ~paused
 RateHeld == phase = "admitted" => ~due

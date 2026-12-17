@@ -16,7 +16,9 @@ Cleanup == /\ phase = "installed" /\ previous' = FALSE /\ phase' = "done"
            /\ UNCHANGED <<current,staging>>
 Crash == /\ phase \in {"ready","displaced","installed"} /\ phase' = "crashed"
          /\ UNCHANGED <<current,previous,staging>>
-Next == Displace \/ Install \/ Refuse \/ Cleanup \/ Crash
+\* Done ends a run: the publication finished, was refused, or the process crashed.
+Done == phase \in {"done","failed","crashed"} /\ UNCHANGED vars
+Next == Displace \/ Install \/ Refuse \/ Cleanup \/ Crash \/ Done
 Spec == Init /\ [][Next]_vars
 DataRetained == current # "none" \/ previous
 PublishedIsComplete == current = "new" => ~staging
