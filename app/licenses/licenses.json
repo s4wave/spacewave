@@ -973,7 +973,7 @@
     },
     {
       "name": "github.com/aperturerobotics/starpc",
-      "version": "v0.52.6-0.20261213123113-732e64bd64b4",
+      "version": "v0.52.6",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/starpc",
