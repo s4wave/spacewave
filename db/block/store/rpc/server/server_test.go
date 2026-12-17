@@ -47,6 +47,7 @@ func TestBlockStoreRPCServer(t *testing.T) {
 	serviceID := block_rpc.SRPCBlockStoreServiceID
 	serverCtrl := NewController(serverTb.Bus, &Config{
 		BlockStoreId: serverVol.GetID(),
+		Write:        true,
 		ServiceId:    serviceID,
 	})
 	serverRel, err := serverTb.Bus.AddController(ctx, serverCtrl, nil)

@@ -2,10 +2,12 @@ package block_store_rpc_server
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/controller"
 	"github.com/aperturerobotics/starpc/srpc"
+	"github.com/s4wave/spacewave/db/block"
 	block_rpc "github.com/s4wave/spacewave/db/block/rpc"
 	block_rpc_server "github.com/s4wave/spacewave/db/block/rpc/server"
 	block_store "github.com/s4wave/spacewave/db/block/store"
@@ -28,6 +30,13 @@ type Controller = bifrost_rpc.RpcServiceController
 
 // NewController constructs a new rpc handler controller.
 func NewController(b bus.Bus, conf *Config) *Controller {
+	// Restrict the service to the configured server IDs, failing closed on an
+	// invalid pattern so a bad config never serves every server.
+	serverIdRe, err := conf.ParseServerIdRe()
+	if err != nil {
+		serverIdRe = regexp.MustCompile(`[^\s\S]`)
+	}
+
 	return bifrost_rpc.NewRpcServiceController(
 		controller.NewInfo(
 			ControllerID,
@@ -39,7 +48,7 @@ func NewController(b bus.Bus, conf *Config) *Controller {
 		false,
 		nil,
 		[]string{conf.GetServiceId()},
-		nil,
+		serverIdRe,
 	)
 }
 
@@ -52,11 +61,17 @@ func NewRpcServiceBuilder(b bus.Bus, conf *Config) bifrost_rpc.RpcServiceBuilder
 			return nil, nil, err
 		}
 
+		// Reject writes server-side unless the config enables the write endpoints.
+		var store block.StoreOps = bsv
+		if !conf.GetWrite() {
+			store = block.NewReadOnlyStore(bsv)
+		}
+
 		// Register the block store RPC service on the mux and release a failed binding.
 		mux := srpc.NewMux()
 		if err := mux.Register(
 			block_rpc.NewSRPCBlockStoreHandler(
-				block_rpc_server.NewBlockStore(bsv),
+				block_rpc_server.NewBlockStore(store),
 				conf.GetServiceId(),
 			),
 		); err != nil {

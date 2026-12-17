@@ -57,6 +57,7 @@ func TestBlockStoreBucketRPCServer(t *testing.T) {
 	serverCtrl := NewController(serverTb.Bus, &Config{
 		BucketId:  bucketID,
 		VolumeId:  serverVol.GetID(),
+		Write:     true,
 		ServiceId: serviceID,
 	})
 	serverRel, err := serverTb.Bus.AddController(ctx, serverCtrl, nil)
