@@ -15,6 +15,7 @@ import (
 	manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_sync "github.com/s4wave/spacewave/db/unixfs/sync"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
@@ -95,6 +96,32 @@ func (c *BuilderConfig) CommitManifest(
 	distFs,
 	assetsFs billy.Filesystem,
 ) (*manifest.Manifest, *bucket.ObjectRef, error) {
+	return c.CommitManifestWithWriters(
+		ctx,
+		le,
+		ws,
+		meta,
+		entrypointFilename,
+		func(ctx context.Context, bcs *block.Cursor, ts *timestamp.Timestamp) error {
+			return unixfs_block.CreateFromBillyFS(ctx, bcs, distFs, ts)
+		},
+		func(ctx context.Context, bcs *block.Cursor, ts *timestamp.Timestamp) error {
+			return unixfs_block.CreateFromBillyFS(ctx, bcs, assetsFs, ts)
+		},
+	)
+}
+
+// CommitManifestWithWriters creates and applies a manifest whose dist and
+// assets UnixFS roots are written by callbacks inside the staged block cursor.
+func (c *BuilderConfig) CommitManifestWithWriters(
+	ctx context.Context,
+	le *logrus.Entry,
+	ws world.WorldState,
+	meta *manifest.ManifestMeta,
+	entrypointFilename string,
+	writeDist,
+	writeAssets manifest.ManifestTreeWriter,
+) (*manifest.Manifest, *bucket.ObjectRef, error) {
 	// Parse the peer id and capture the fixed commit timestamp.
 	pid, err := c.parsePeerID()
 	if err != nil {
@@ -102,7 +129,7 @@ func (c *BuilderConfig) CommitManifest(
 	}
 	ts := ManifestCommitTimestamp(ctx)
 
-	// Create the manifest with the dist and assets filesystems through a stage
+	// Create the manifest with the dist and assets writers through a stage
 	// held until the store op adopts it.
 	stage, err := ws.StageWorldState(ctx)
 	if err != nil {
@@ -118,7 +145,7 @@ func (c *BuilderConfig) CommitManifest(
 		}
 	}
 	manifestRef, err := world.AccessObject(ctx, stage.AccessWorldState, nil, func(bcs *block.Cursor) error {
-		return manifest.CreateManifestWithBilly(ctx, bcs, manifestValue, distFs, assetsFs, ts)
+		return manifest.CreateManifestWithWriters(ctx, bcs, manifestValue, writeDist, writeAssets, ts)
 	})
 	if err != nil {
 		return nil, manifestRef, err

@@ -101,6 +101,35 @@ func UnmarshalManifest(ctx context.Context, bcs *block.Cursor) (*Manifest, error
 	return block.UnmarshalBlock[Manifest](ctx, bcs)
 }
 
+// ManifestTreeWriter populates a dist or assets UnixFS root at bcs.
+type ManifestTreeWriter func(ctx context.Context, bcs *block.Cursor, ts *timestamp.Timestamp) error
+
+// CreateManifestWithWriters writes the manifest at the block cursor using
+// optional callbacks to populate its dist and assets UnixFS roots. A nil
+// writer initializes that root as an empty directory, matching
+// CreateManifestWithBilly.
+func CreateManifestWithWriters(
+	ctx context.Context,
+	bcs *block.Cursor,
+	manifest *Manifest,
+	writeDist, writeAssets ManifestTreeWriter,
+	ts *timestamp.Timestamp,
+) error {
+	// Attach the manifest block before populating its dist and assets roots.
+	bcs.SetBlock(manifest, true)
+	if writeDist != nil {
+		if err := writeDist(ctx, bcs.FollowRef(3, nil), ts); err != nil {
+			return err
+		}
+	} else if err := unixfs_block.CreateFromBillyFS(ctx, bcs.FollowRef(3, nil), nil, ts); err != nil {
+		return err
+	}
+	if writeAssets != nil {
+		return writeAssets(ctx, bcs.FollowRef(4, nil), ts)
+	}
+	return unixfs_block.CreateFromBillyFS(ctx, bcs.FollowRef(4, nil), nil, ts)
+}
+
 // CreateManifestWithBilly writes the manifest at the block cursor with billy
 // filesystem instances for its dist and assets trees.
 // Note: supports symlinks if the fs implements billy.Symlink.

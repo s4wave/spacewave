@@ -4,6 +4,7 @@ package bldr_plugin_compiler_js
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
 	"os"
@@ -18,8 +19,10 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller/configset"
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
 	protobuf_go_lite_json "github.com/aperturerobotics/protobuf-go-lite/json"
+	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/aperturerobotics/util/fsutil"
+	"github.com/go-git/go-billy/v6/osfs"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/bldr/distpath"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
@@ -39,6 +42,8 @@ import (
 	web_pkg_external "github.com/s4wave/spacewave/bldr/web/pkg/external"
 	bldr_web_plugin "github.com/s4wave/spacewave/bldr/web/plugin"
 	web_view "github.com/s4wave/spacewave/bldr/web/view"
+	"github.com/s4wave/spacewave/db/block"
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
@@ -422,15 +427,14 @@ func (c *Controller) BuildManifest(
 		viteWebPkgs, hasLiveNodeProviders = filterLiveProviderWebPkgs(builderConf.GetSourcePath(), webPkgs)
 	}
 
-	// Drop the assets an earlier build left that this build does not write,
-	// since the manifest commits the whole assets directory.
+	// Build Esbuild and Vite sub-manifests, keeping their stored asset tree
+	// references so the plugin manifest composes them in the store without a
+	// checkout-and-recommit round trip.
 	buildsEsbuild := len(esbuildBundleMetas) != 0
 	buildsVite := len(viteBundleMetas) != 0 || hasLiveNodeProviders
-	if err := pruneStaleAssets(outAssetsPath, buildsEsbuild, buildsVite); err != nil {
-		return nil, err
-	}
+	var subManifestAssets []bldr_plugin_compiler.SubManifestAssets
 
-	// Build Esbuild bundles if configured
+	// Build Esbuild bundles if configured.
 	if buildsEsbuild {
 		le.Info("building esbuild bundles")
 		esbuildBundlerConf := &bldr_web_bundler_esbuild_compiler.Config{
@@ -447,20 +451,20 @@ func (c *Controller) BuildManifest(
 			return nil, errors.Wrap(err, "failed to marshal esbuild bundler config")
 		}
 
-		esbuildWebPkgRefs, esbuildSrcFiles, esbuildOutMeta, err := bldr_plugin_compiler.BuildAndCheckoutEsbuildSubManifest(
+		esbuildBuild, err := bldr_plugin_compiler.BuildEsbuildSubManifest(
 			ctx,
 			le,
 			host,
-			buildWorld,
-			outAssetsPath,
 			esbuildBuilderProto,
 		)
 		if err != nil {
 			return nil, err
 		}
-		esbuildOutputMeta = esbuildOutMeta
-		allWebPkgRefs = append(allWebPkgRefs, esbuildWebPkgRefs...)
-		startupInputPaths = append(startupInputPaths, esbuildSrcFiles...)
+		le.Debug("esbuild sub-manifest build complete, composing assets")
+		esbuildOutputMeta = esbuildBuild.OutputMeta
+		allWebPkgRefs = append(allWebPkgRefs, esbuildBuild.WebPkgRefs...)
+		startupInputPaths = append(startupInputPaths, esbuildBuild.SrcFiles...)
+		subManifestAssets = append(subManifestAssets, esbuildBuild.AssetsRef())
 	}
 
 	// Build Vite bundles if configured or when live node_modules providers need building.
@@ -482,34 +486,28 @@ func (c *Controller) BuildManifest(
 			return nil, errors.Wrap(err, "failed to marshal vite bundler config")
 		}
 
-		viteWebPkgRefs, viteSrcFiles, viteOutMeta, err := bldr_plugin_compiler.BuildAndCheckoutViteSubManifest(
+		viteBuild, err := bldr_plugin_compiler.BuildViteSubManifest(
 			ctx,
 			le,
 			host,
-			buildWorld,
-			outAssetsPath,
 			viteBuilderProto,
 		)
 		if err != nil {
 			return nil, err
 		}
-		viteOutputMeta = viteOutMeta
-		allWebPkgRefs = append(allWebPkgRefs, viteWebPkgRefs...)
-		startupInputPaths = append(startupInputPaths, viteSrcFiles...)
+		le.Debug("vite sub-manifest build complete, composing assets")
+		viteOutputMeta = viteBuild.OutputMeta
+		allWebPkgRefs = append(allWebPkgRefs, viteBuild.WebPkgRefs...)
+		startupInputPaths = append(startupInputPaths, viteBuild.SrcFiles...)
+		subManifestAssets = append(subManifestAssets, viteBuild.AssetsRef())
 	}
 
-	// Asset consumers discover source bindings through the same entrypoint manifest.
-	if len(frontendBindings) != 0 {
-		preserve := slices.ContainsFunc(viteBundleMetas, func(bundle *bldr_web_bundler_vite_compiler.ViteBundleMeta) bool { return bundle.GetId() == "fe" })
-		if err := writeFrontendBindings(outAssetsPath, frontendBindings, preserve); err != nil {
-			return nil, err
-		}
-	}
-
-	// Snapshot entries identify emitted bytes. Live entries retain their
-	// binding.
-	backendEntrypoints, frontendEntrypoints, err = CreateEntrypointsFromViteOutputs(
-		outAssetsPath,
+	// Snapshot entries identify emitted bytes directly from the stored
+	// sub-manifest assets. Live entries retain their binding.
+	preserveFrontendBindings := slices.ContainsFunc(viteBundleMetas, func(bundle *bldr_web_bundler_vite_compiler.ViteBundleMeta) bool { return bundle.GetId() == "fe" })
+	assetsReader := newSubManifestAssetsFS(ctx, le, buildWorld.AccessWorldState, subManifestAssets, outAssetsPath)
+	backendEntrypoints, frontendEntrypoints, err = createEntrypointsFromViteOutputsFS(
+		assetsReader,
 		snapshotModules,
 		viteOutputMeta,
 		backendEntrypoints,
@@ -518,7 +516,7 @@ func (c *Controller) BuildManifest(
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateFrontendEntrypointAssetClosure(outAssetsPath, frontendEntrypoints); err != nil {
+	if err := validateFrontendEntrypointAssetClosureFS(assetsReader, frontendEntrypoints); err != nil {
 		return nil, err
 	}
 
@@ -757,18 +755,52 @@ func (c *Controller) BuildManifest(
 	}
 	defer tx.Discard()
 
-	// Commit manifest with assets.
-	// Dist path and entrypoint name are empty for JS plugins, as the primary
-	// entrypoint is the compiled asset specified in InputManifestMeta.
+	// Commit manifest with dist from disk and assets composed directly from
+	// the sub-manifest stored trees.
 	le.Debug("committing assets to manifest")
-	committedManifest, committedManifestRef, err := builderConf.CommitManifestWithPaths(
+	distFs := osfs.New(outDistPath, osfs.WithBoundOS())
+	committedManifest, committedManifestRef, err := builderConf.CommitManifestWithWriters(
 		ctx,
 		le,
 		tx,
 		meta,
 		compiledEntrypointRelPath,
-		outDistPath,
-		outAssetsPath,
+		func(ctx context.Context, bcs *block.Cursor, ts *timestamp.Timestamp) error {
+			return unixfs_block.CreateFromBillyFS(ctx, bcs, distFs, ts)
+		},
+		func(ctx context.Context, bcs *block.Cursor, ts *timestamp.Timestamp) error {
+			// Initialize the fresh assets root directory for this build.
+			rootNode := unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0, ts)
+			bcs.SetBlock(rootNode, true)
+			assetsTree, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+			if err != nil {
+				return err
+			}
+
+			// Overlay any files a pre-build hook placed in outAssetsPath.
+			hookEntries, err := os.ReadDir(outAssetsPath)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if len(hookEntries) != 0 {
+				if err := unixfs_block.CopyBillyFSToFSTree(ctx, osfs.New(outAssetsPath, osfs.WithBoundOS()), assetsTree, nil, ts); err != nil {
+					return err
+				}
+			}
+
+			// Compose sub-manifest stored asset trees by reference.
+			if err := bldr_plugin_compiler.ComposeSubManifestAssets(ctx, assetsTree, subManifestAssets, ts); err != nil {
+				return err
+			}
+
+			// Write live frontend binding metadata into the composed tree.
+			if len(frontendBindings) != 0 {
+				if err := writeFrontendBindingsToFSTree(ctx, assetsTree, frontendBindings, preserveFrontendBindings, ts); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 	)
 	if err != nil {
 		return nil, err
@@ -823,6 +855,24 @@ func keepSourceInputs(sourcePath string, paths []string) []string {
 // Vite outputs. Local frontend script URLs identify the exact emitted bytes.
 func CreateEntrypointsFromViteOutputs(
 	assetsDir string,
+	modules []*JsModule,
+	viteOutputMeta []*bldr_web_bundler_vite.ViteOutputMeta,
+	existingBackendEntrypoints []*BackendEntrypoint,
+	existingFrontendEntrypoints []*FrontendEntrypoint,
+) ([]*BackendEntrypoint, []*FrontendEntrypoint, error) {
+	return createEntrypointsFromViteOutputsFS(
+		os.DirFS(assetsDir).(assetReadStatFS),
+		modules,
+		viteOutputMeta,
+		existingBackendEntrypoints,
+		existingFrontendEntrypoints,
+	)
+}
+
+// createEntrypointsFromViteOutputsFS builds backend and frontend entrypoints
+// from Vite outputs, reading local frontend scripts through assetsFS.
+func createEntrypointsFromViteOutputsFS(
+	assetsFS assetReadStatFS,
 	modules []*JsModule,
 	viteOutputMeta []*bldr_web_bundler_vite.ViteOutputMeta,
 	existingBackendEntrypoints []*BackendEntrypoint,
@@ -923,18 +973,17 @@ func CreateEntrypointsFromViteOutputs(
 			continue
 		}
 
-		identity, err := bldr_manifest_builder.CaptureFileIdentity(
-			filepath.Join(assetsDir, filepath.FromSlash(scriptPath)),
-		)
+		scriptBytes, err := assetsFS.ReadFile(scriptPath)
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "capture frontend entrypoint content identity %q", scriptPath)
 		}
+		digest := sha256.Sum256(scriptBytes)
 		scriptURL, err := url.Parse(setRenderMode.GetScriptPath())
 		if err != nil {
 			return nil, nil, errors.Wrapf(err, "parse frontend entrypoint script URL %q", setRenderMode.GetScriptPath())
 		}
 		query := scriptURL.Query()
-		query.Set("bldr_content", hex.EncodeToString(identity.GetSha256()))
+		query.Set("bldr_content", hex.EncodeToString(digest[:]))
 		scriptURL.RawQuery = query.Encode()
 		setRenderMode.ScriptPath = scriptURL.String()
 	}
@@ -947,10 +996,19 @@ func ValidateFrontendEntrypointAssetClosure(
 	assetsDir string,
 	frontendEntrypoints []*FrontendEntrypoint,
 ) error {
+	return validateFrontendEntrypointAssetClosureFS(os.DirFS(assetsDir).(assetReadStatFS), frontendEntrypoints)
+}
+
+// validateFrontendEntrypointAssetClosureFS verifies that renderer assets exist
+// in assetsFS and are regular files.
+func validateFrontendEntrypointAssetClosureFS(
+	assetsFS assetReadStatFS,
+	frontendEntrypoints []*FrontendEntrypoint,
+) error {
 	for idx, entrypoint := range frontendEntrypoints {
 		if setRenderMode := entrypoint.GetSetRenderMode(); setRenderMode.SizeVT() != 0 && setRenderMode.GetFrontendBinding().GetEntrypoint() == "" {
-			if err := validateFrontendAssetPath(
-				assetsDir,
+			if err := validateFrontendAssetPathFS(
+				assetsFS,
 				setRenderMode.GetScriptPath(),
 				"frontend entrypoint script",
 				idx,
@@ -959,8 +1017,8 @@ func ValidateFrontendEntrypointAssetClosure(
 			}
 		}
 		for key, link := range entrypoint.GetSetHtmlLinks().GetSetLinks() {
-			if err := validateFrontendAssetPath(
-				assetsDir,
+			if err := validateFrontendAssetPathFS(
+				assetsFS,
 				link.GetHref(),
 				"frontend html link "+key,
 				idx,
@@ -972,8 +1030,8 @@ func ValidateFrontendEntrypointAssetClosure(
 	return nil
 }
 
-func validateFrontendAssetPath(assetsDir, assetPath, label string, entrypointIdx int) error {
-	// Resolve the advertised frontend asset against the asset directory.
+func validateFrontendAssetPathFS(assetsFS assetReadStatFS, assetPath, label string, entrypointIdx int) error {
+	// Resolve the advertised frontend asset against the asset filesystem.
 	cleanPath, ok, err := normalizeFrontendAssetPath(assetPath)
 	if err != nil {
 		return errors.Wrapf(err, "%s[%d]", label, entrypointIdx)
@@ -981,10 +1039,9 @@ func validateFrontendAssetPath(assetsDir, assetPath, label string, entrypointIdx
 	if !ok {
 		return nil
 	}
-	statPath := filepath.Join(assetsDir, filepath.FromSlash(cleanPath))
-	info, err := os.Stat(statPath)
+	info, err := assetsFS.Stat(cleanPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if isAssetNotExist(err) {
 			return errors.Errorf("%s[%d] advertises missing asset %q in assets filesystem", label, entrypointIdx, cleanPath)
 		}
 		return errors.Wrapf(err, "%s[%d] stat advertised asset %q", label, entrypointIdx, cleanPath)

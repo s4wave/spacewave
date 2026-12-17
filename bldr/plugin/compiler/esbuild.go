@@ -21,6 +21,26 @@ const (
 // EsbuildAssetSubdir is the sub-directory for esbuild assets within the assets dir.
 var EsbuildAssetSubdir = "esb"
 
+// BuildEsbuildSubManifest builds the esbuild sub-manifest without checking its
+// assets out to disk. The caller is responsible for constructing and validating
+// esbuildBuilderProto.
+func BuildEsbuildSubManifest(
+	ctx context.Context,
+	le *logrus.Entry,
+	host bldr_manifest_builder.BuildManifestHost,
+	esbuildBuilderProto *configset_proto.ControllerConfig,
+) (*SubManifestBuild[[]*bldr_web_bundler_esbuild.EsbuildOutputMeta], error) {
+	return BuildSubManifest(
+		ctx,
+		le,
+		host,
+		esbuildSubManifestID,
+		esbuildBuilderProto,
+		EsbuildAssetSubdir,
+		parseEsbuildSubManifestMeta,
+	)
+}
+
 // BuildAndCheckoutEsbuildSubManifest builds the esbuild sub-manifest and checks out the results.
 // It returns the web package references, source files, and esbuild output metadata extracted from the sub-manifest.
 // The caller is responsible for constructing and validating the esbuildBuilderProto.
@@ -41,12 +61,14 @@ func BuildAndCheckoutEsbuildSubManifest(
 		esbuildSubManifestID,
 		esbuildBuilderProto,
 		EsbuildAssetSubdir,
-		func(metadata []byte) (web_pkg.WebPkgRefSlice, []*bldr_web_bundler_esbuild.EsbuildOutputMeta, error) {
-			subManifestInputMeta := &bldr_web_bundler_esbuild_compiler.InputManifestMeta{}
-			if err := subManifestInputMeta.UnmarshalVT(metadata); err != nil {
-				return nil, nil, errors.Wrap(err, "unable to parse esbuild sub-manifest input metadata")
-			}
-			return subManifestInputMeta.GetWebPkgRefs(), subManifestInputMeta.GetEsbuildOutputs(), nil
-		},
+		parseEsbuildSubManifestMeta,
 	)
+}
+
+func parseEsbuildSubManifestMeta(metadata []byte) (web_pkg.WebPkgRefSlice, []*bldr_web_bundler_esbuild.EsbuildOutputMeta, error) {
+	subManifestInputMeta := &bldr_web_bundler_esbuild_compiler.InputManifestMeta{}
+	if err := subManifestInputMeta.UnmarshalVT(metadata); err != nil {
+		return nil, nil, errors.Wrap(err, "unable to parse esbuild sub-manifest input metadata")
+	}
+	return subManifestInputMeta.GetWebPkgRefs(), subManifestInputMeta.GetEsbuildOutputs(), nil
 }
