@@ -7,11 +7,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"maps"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	configset_proto "github.com/aperturerobotics/controllerbus/controller/configset/proto"
@@ -369,22 +373,149 @@ func addSubManifestResultForStartupReuse(
 	return nil
 }
 
-// validateStartupFiles validates cached file identities against the filesystem.
+// startupValidateMaxWorkers bounds concurrent SHA-256 reads during startup
+// cache validation so hashing scales without saturating file descriptors.
+const startupValidateMaxWorkers = 8
+
+// validateStartupFiles validates cached file identities against the filesystem
+// using a bounded worker pool while preserving deterministic first-mismatch
+// error reporting.
 func validateStartupFiles(sourcePath string, inputManifest *bldr_manifest_builder.InputManifest) error {
-	for _, inputFile := range inputManifest.GetFiles() {
-		if inputFile.GetIdentity().SizeVT() == 0 {
-			return errors.Errorf("startup file %q is missing cached identity", inputFile.GetPath())
+	// Check every recorded file using the bounded worker helper.
+	_, err := findFirstInvalidStartupFile(
+		inputManifest.GetFiles(),
+		func(inputFile *bldr_manifest_builder.InputManifest_File) error {
+			return validateStartupFile(sourcePath, inputFile)
+		},
+	)
+	return err
+}
+
+// findFirstInvalidStartupFile runs check over files using a bounded worker pool
+// and returns the lowest-index file and error that failed, stopping early once
+// a failure is recorded.
+func findFirstInvalidStartupFile(
+	files []*bldr_manifest_builder.InputManifest_File,
+	check func(*bldr_manifest_builder.InputManifest_File) error,
+) (*bldr_manifest_builder.InputManifest_File, error) {
+	// Handle empty and single-file manifests inline without spawning goroutines.
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if len(files) == 1 {
+		if err := check(files[0]); err != nil {
+			return files[0], err
 		}
-		filePath := resolveStartupInputPath(sourcePath, inputFile.GetPath())
-		match, err := inputFile.MatchesPath(filePath)
-		if err != nil {
-			return errors.Wrapf(err, "validate startup file %q", inputFile.GetPath())
-		}
-		if !match {
-			return errors.Errorf("startup file %q changed", inputFile.GetPath())
-		}
+		return nil, nil
+	}
+
+	// Prepare atomic work distribution and lowest-index error tracking.
+	workers := min(len(files), min(max(runtime.GOMAXPROCS(0), 1), startupValidateMaxWorkers))
+	var nextIdx atomic.Int64
+	var firstErrIdx atomic.Int64
+	firstErrIdx.Store(math.MaxInt64)
+	var errMtx sync.Mutex
+	var firstFile *bldr_manifest_builder.InputManifest_File
+	var firstErr error
+
+	// Run bounded workers until all files are checked or an earlier failure wins.
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			// Claim file indices in order and stop once an earlier index failed.
+			defer wg.Done()
+			for {
+				idx := int(nextIdx.Add(1) - 1)
+				if idx >= len(files) || int64(idx) >= firstErrIdx.Load() {
+					return
+				}
+				inputFile := files[idx]
+				if err := check(inputFile); err != nil {
+					errMtx.Lock()
+					if int64(idx) < firstErrIdx.Load() {
+						firstErrIdx.Store(int64(idx))
+						firstFile = inputFile
+						firstErr = err
+					}
+					errMtx.Unlock()
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	return firstFile, firstErr
+}
+
+// validateStartupFile validates one recorded input file's SHA-256 identity.
+func validateStartupFile(sourcePath string, inputFile *bldr_manifest_builder.InputManifest_File) error {
+	// Require a recorded digest before reading the file on disk.
+	if inputFile.GetIdentity().SizeVT() == 0 {
+		return errors.Errorf("startup file %q is missing cached identity", inputFile.GetPath())
+	}
+
+	// Compare the live SHA-256 digest against the recorded identity.
+	filePath := resolveStartupInputPath(sourcePath, inputFile.GetPath())
+	match, err := inputFile.MatchesPath(filePath)
+	if err != nil {
+		return errors.Wrapf(err, "validate startup file %q", inputFile.GetPath())
+	}
+	if !match {
+		return errors.Errorf("startup file %q changed", inputFile.GetPath())
 	}
 	return nil
+}
+
+// recheckStartupFilesAfterWatch checks for any input file modified between
+// validateStart and watch registration. Untouched files with unchanged size and
+// older mtime are skipped after stat; any changed, missing, DirSuffix, or
+// recently-touched file is verified with its full SHA-256 digest.
+func recheckStartupFilesAfterWatch(
+	sourcePath string,
+	inputManifest *bldr_manifest_builder.InputManifest,
+	validateStart time.Time,
+) (*bldr_manifest_builder.InputManifest_File, error) {
+	// Re-verify any file that changed or was modified near validation start.
+	recentCutoff := validateStart.Add(-time.Second)
+	return findFirstInvalidStartupFile(
+		inputManifest.GetFiles(),
+		func(inputFile *bldr_manifest_builder.InputManifest_File) error {
+			return recheckStartupFileAfterWatch(sourcePath, inputFile, recentCutoff)
+		},
+	)
+}
+
+// recheckStartupFileAfterWatch verifies one input file after watch setup.
+func recheckStartupFileAfterWatch(
+	sourcePath string,
+	inputFile *bldr_manifest_builder.InputManifest_File,
+	recentCutoff time.Time,
+) error {
+	// DirSuffix inputs always re-check directory listings.
+	if inputFile.GetDirSuffix() != "" {
+		return validateStartupFile(sourcePath, inputFile)
+	}
+	recorded := inputFile.GetIdentity()
+	if recorded.SizeVT() == 0 {
+		return errors.Errorf("startup file %q is missing cached identity", inputFile.GetPath())
+	}
+
+	// Fast-path skip when stat matches recorded size+mtime and predates validation.
+	filePath := resolveStartupInputPath(sourcePath, inputFile.GetPath())
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return errors.Wrapf(err, "stat startup file %q", inputFile.GetPath())
+	}
+	if !info.IsDir() &&
+		info.Size() >= 0 &&
+		// #nosec G115 -- info.Size() is checked non-negative immediately above.
+		uint64(info.Size()) == recorded.GetSizeBytes() &&
+		info.ModTime().UnixNano() == recorded.GetModTimeUnixNano() &&
+		info.ModTime().Before(recentCutoff) {
+		return nil
+	}
+	return validateStartupFile(sourcePath, inputFile)
 }
 
 // validateStartupInputs validates typed non-file startup inputs.

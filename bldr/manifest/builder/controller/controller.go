@@ -221,6 +221,8 @@ func (c *Controller) Execute(ctx context.Context) error {
 
 	// Create the build owner and loop until the context ends.
 	var startupValidated bool
+	var watchArmed bool
+	var startupValidateStart time.Time
 	buildOwner := newManifestBuildOwner(c.resultPromise, builderConfig)
 
 	// Watch sources across builds, so edits made during a build are kept.
@@ -250,6 +252,7 @@ func (c *Controller) Execute(ctx context.Context) error {
 		// On the first attempt, try to reuse the startup cache result.
 		if !startupValidated {
 			startupValidated = true
+			startupValidateStart = time.Now()
 			startupValidationResult, startupErr := c.validateStartupBuilderResult(ctx, le, builderCtrl)
 			if startupErr != nil {
 				c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
@@ -448,13 +451,36 @@ func (c *Controller) Execute(ctx context.Context) error {
 		for filePath, v := range watchedFiles {
 			watchedSourcePaths[filepath.Join(builderConfig.GetSourcePath(), filePath)] = v
 		}
+		watchStart := time.Now()
 		if err := sourceWatcher.SetPaths(watchedSourcePaths); err != nil {
 			attempt.release()
 			return err
 		}
+		watchDur := time.Since(watchStart)
+
+		// On the first watch setup after a startup cache hit, verify no input
+		// changed between startup validation and watch registration.
+		if !watchArmed {
+			watchArmed = true
+			if cacheHit && len(result.GetInputManifest().GetFiles()) != 0 {
+				changedFile, recheckErr := recheckStartupFilesAfterWatch(
+					builderConfig.GetSourcePath(),
+					result.GetInputManifest(),
+					startupValidateStart,
+				)
+				if recheckErr != nil {
+					le.WithError(recheckErr).Info("startup input changed before watch setup; rebuilding")
+					if changedFile != nil {
+						buildOwner.setChangedFiles([]*bldr_manifest_builder.InputManifest_File{changedFile})
+					}
+					attempt.release()
+					continue
+				}
+			}
+		}
 
 		// Wait for a quiet period after the watched files change.
-		le.Debugf("watching for changes in %d files and %d directories and %d sub-manifests", len(watchedFiles), sourceWatcher.GetDirCount(), subManifestCount)
+		le.WithField("dur", watchDur.String()).Debugf("watching for changes in %d files and %d directories and %d sub-manifests", len(watchedFiles), sourceWatcher.GetDirCount(), subManifestCount)
 		c.setLifecycleStatus(ManifestBuilderLifecycleStatus{
 			State:                   ManifestBuilderLifecycleStateDone,
 			CacheHit:                cacheHit,

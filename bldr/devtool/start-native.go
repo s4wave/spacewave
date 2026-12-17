@@ -145,7 +145,8 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 	}
 	if len(startPlugins) != 0 {
 		le.WithField("plugin-count", len(startPlugins)).Info("preflighting startup manifests")
-		_, _, err = projCtrl.BuildManifests(
+		var releasePreflight func()
+		_, _, releasePreflight, err = projCtrl.BuildAndRetainManifests(
 			ctx,
 			preflightRemote,
 			startPlugins,
@@ -155,6 +156,7 @@ func (a *DevtoolArgs) ExecuteNativeProject(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
+		defer releasePreflight()
 	}
 
 	// Bind the scheduler to the devtool World and the project's startup plugins.

@@ -242,13 +242,40 @@ func (c *Controller) BuildManifestBuilderConfigs(
 	ctx context.Context,
 	manifestBuilderConfigs []*ManifestBuilderConfig,
 ) ([]*bldr_manifest.ManifestRef, []string, error) {
+	manifestRefs, manifestObjKeys, release, err := c.BuildAndRetainManifestBuilderConfigs(ctx, manifestBuilderConfigs)
+	if release != nil {
+		defer release()
+	}
+	return manifestRefs, manifestObjKeys, err
+}
+
+// BuildAndRetainManifestBuilderConfigs compiles a set of manifests and keeps
+// their builder references alive until the returned release callback runs, so
+// downstream FetchManifest callers can reuse the validated watching builders
+// without re-validating or losing file watches in between.
+func (c *Controller) BuildAndRetainManifestBuilderConfigs(
+	ctx context.Context,
+	manifestBuilderConfigs []*ManifestBuilderConfig,
+) ([]*bldr_manifest.ManifestRef, []string, func(), error) {
 	// Register the complete build before a compiler can fetch a dependency.
 	refs, err := c.addManifestBuilderRefs(manifestBuilderConfigs, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	defer releaseManifestBuilderRefs(refs)
-	return awaitManifestBuilderRefs(ctx, refs)
+	manifestRefs, manifestObjKeys, err := awaitManifestBuilderRefs(ctx, refs)
+	if err != nil {
+		releaseManifestBuilderRefs(refs)
+		return manifestRefs, manifestObjKeys, nil, err
+	}
+
+	// Return an idempotent release callback for the retained builder references.
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			releaseManifestBuilderRefs(refs)
+		})
+	}
+	return manifestRefs, manifestObjKeys, release, nil
 }
 
 // awaitManifestBuilderRefs awaits each retained build and returns the

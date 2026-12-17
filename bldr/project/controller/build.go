@@ -41,10 +41,32 @@ func (c *Controller) BuildManifests(
 	buildType bldr_manifest.BuildType,
 	manifestOverrides map[string]*configset_proto.ControllerConfig,
 ) ([]*bldr_manifest.ManifestRef, []string, error) {
+	manifestRefs, manifestObjKeys, release, err := c.BuildAndRetainManifests(
+		ctx,
+		remote,
+		manifestIDs,
+		buildType,
+		manifestOverrides,
+	)
+	if release != nil {
+		defer release()
+	}
+	return manifestRefs, manifestObjKeys, err
+}
+
+// BuildAndRetainManifests compiles the given manifest IDs for the native
+// platform and retains their builders until the returned release function runs.
+func (c *Controller) BuildAndRetainManifests(
+	ctx context.Context,
+	remote string,
+	manifestIDs []string,
+	buildType bldr_manifest.BuildType,
+	manifestOverrides map[string]*configset_proto.ControllerConfig,
+) ([]*bldr_manifest.ManifestRef, []string, func(), error) {
 	// Resolve the native desktop platform for manifest compilation.
 	np, err := bldr_platform.ParseNativePlatform("desktop")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	platformID := np.GetPlatformID()
 
@@ -67,7 +89,7 @@ func (c *Controller) BuildManifests(
 		confs = append(confs, mbc)
 	}
 
-	return c.BuildManifestBuilderConfigs(ctx, confs)
+	return c.BuildAndRetainManifestBuilderConfigs(ctx, confs)
 }
 
 // BuildTargets compiles the given build target(s).
