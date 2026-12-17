@@ -538,7 +538,16 @@ func (c *Controller) BuildManifest(
 	for _, id := range allWebPkgRefs.ToWebPkgIDList() {
 		frontendWebPkgPaths[id] = ""
 	}
-	for id := range excludedIDs {
+
+	// The live Vite graph serves source packages at its own route and no
+	// plugin provides them, so a live renderer binds only the packages a
+	// provider plugin serves. Binding a source package would hold the document
+	// on a lookup that never resolves.
+	boundIDs := excludedIDs
+	if liveFrontend {
+		boundIDs = liveBoundWebPkgIDs(builderConf.GetSourcePath(), excludedIDs)
+	}
+	for id := range boundIDs {
 		frontendWebPkgPaths[id] = ""
 	}
 	for _, entrypoint := range frontendEntrypoints {

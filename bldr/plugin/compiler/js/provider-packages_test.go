@@ -61,3 +61,37 @@ func TestFilterLiveProviderWebPkgs(t *testing.T) {
 		t.Fatalf("got sonner entrypoints %v, want %v", got, want)
 	}
 }
+
+// TestLiveBoundWebPkgIDs verifies that a live renderer binds node_modules and
+// Bldr dist packages but not source packages, which no plugin provides on the
+// live path and whose lookup would never resolve.
+func TestLiveBoundWebPkgIDs(t *testing.T) {
+	// Create a temporary project with one installed node_modules package.
+	root := t.TempDir()
+	sonnerDir := filepath.Join(root, "node_modules", "sonner")
+	if err := os.MkdirAll(sonnerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sonnerDir, "package.json"), []byte(`{"name": "sonner"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Bind one source package, one node_modules package and one dist package.
+	distID := bldr_web_bundler.GetBldrDistWebPkgRefConfigs()[0].GetId()
+	bound := liveBoundWebPkgIDs(root, map[string]struct{}{
+		"@s4wave/web": {},
+		"sonner":      {},
+		distID:        {},
+	})
+
+	// Verify only the source package is dropped.
+	if _, ok := bound["@s4wave/web"]; ok {
+		t.Fatal("expected source package @s4wave/web to be unbound on live path")
+	}
+	if _, ok := bound["sonner"]; !ok {
+		t.Fatal("expected node_modules package sonner to stay bound")
+	}
+	if _, ok := bound[distID]; !ok {
+		t.Fatalf("expected dist package %s to stay bound", distID)
+	}
+}
