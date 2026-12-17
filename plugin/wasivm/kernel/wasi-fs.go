@@ -119,8 +119,8 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_prestat_get": wasiFunc("iii", func(context.Context, *Process, engine.Memory, []uint64) uint32 {
 			return wasiErrnoBadf
 		}),
-		"fd_pwrite": wasiFunc("iiiiji", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiFDPwrite(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
+		"fd_pwrite": wasiFunc("iiiiji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiFDPwrite(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
 		}),
 		"fd_read": wasiFunc("iiiii", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
 			return p.wasiFDRead(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]))
@@ -402,7 +402,7 @@ func (p *Process) wasiFDPread(ctx context.Context, mem engine.Memory, fd, iovsPt
 
 // wasiFDPwrite writes the iovecs at iovsPtr to a file at offset without
 // moving the descriptor's offset.
-func (p *Process) wasiFDPwrite(mem engine.Memory, fd, iovsPtr, iovsLen uint32, offset uint64, nwrittenPtr uint32) uint32 {
+func (p *Process) wasiFDPwrite(ctx context.Context, mem engine.Memory, fd, iovsPtr, iovsLen uint32, offset uint64, nwrittenPtr uint32) uint32 {
 	// Find the file.
 	if offset > math.MaxInt64 {
 		return wasiErrnoOverflow
@@ -412,7 +412,9 @@ func (p *Process) wasiFDPwrite(mem engine.Memory, fd, iovsPtr, iovsLen uint32, o
 		return errno
 	}
 
-	// Write each buffer after the last buffer.
+	// Fetch a root filesystem file the overlay has not copied up yet, then
+	// write each buffer after the last buffer.
+	p.kernel.warmFile(ctx, of, 0, warmWhole)
 	pos := int64(offset)
 	return wasiTransfer(mem, iovsPtr, iovsLen, nwrittenPtr, func(base, length uint32) (uint32, uint32) {
 		// Write the buffer to the file if the seals allow it.

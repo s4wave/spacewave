@@ -125,3 +125,118 @@ func TestHostReadGivesBackShortRead(t *testing.T) {
 		t.Fatalf("offset = %d, want 3", off)
 	}
 }
+
+// TestHostWriteReleasesKernelLock checks that a first write to a root
+// filesystem file fetches it without the kernel lock, and that an appending
+// write takes the file's end only after the fetch, so it lands after a write
+// another description made meanwhile.
+func TestHostWriteReleasesKernelLock(t *testing.T) {
+	// Back two appending descriptions of /tmp/log with a gated file.
+	p, _ := fsTestProcess()
+	k := p.kernel
+	host := &gatedFS{Filesystem: memfs.New(), entered: make(chan struct{}), gate: make(chan struct{})}
+	if err := util.WriteFile(host, "log", []byte("base"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k.vfs.host = host
+	fd1, node := openTestFile(p, "log", nil)
+	node.hostPath, node.size = "log", 4
+	p.fds[fd1].flags = oWRONLY | oAPPEND
+	fd2 := p.installFD(&OpenFile{node: node, path: "/tmp/log", flags: oWRONLY | oAPPEND}, false)
+	ctx := context.WithValue(context.Background(), processContextKey{}, p)
+
+	// Start a write that waits for the fetch.
+	done := make(chan uint64)
+	go func() {
+		k.mu.Lock()
+		res := p.writeOutBytes(ctx, fd1, []byte("ab"))
+		k.mu.Unlock()
+		done <- res
+	}()
+	select {
+	case <-host.entered:
+	case res := <-done:
+		t.Fatalf("write returned %#x without fetching the file first", res)
+	}
+	defer func() {
+		select {
+		case <-host.gate:
+		default:
+			close(host.gate)
+		}
+	}()
+
+	// The kernel lock is free meanwhile, and the other description appends.
+	if !k.mu.TryLock() {
+		t.Fatal("kernel lock held across a root filesystem fetch for a write")
+	}
+	if res := p.writeOutBytes(ctx, fd2, []byte("xy")); res != 2 {
+		t.Fatalf("second write = %#x, want 2", res)
+	}
+	k.mu.Unlock()
+
+	// The first write appends after the second.
+	close(host.gate)
+	if res := <-done; res != 2 {
+		t.Fatalf("first write = %#x, want 2", res)
+	}
+	got, err := util.ReadFile(host.Filesystem, "log")
+	if err != nil || string(got) != "basexyab" {
+		t.Fatalf("file = %q, %v; want basexyab", got, err)
+	}
+	if !node.hostLocal {
+		t.Fatal("written node not marked local")
+	}
+}
+
+// TestHostMmapReleasesKernelLock checks that mmap of a root filesystem file
+// fetches its range without the kernel lock, then fills the memory.
+func TestHostMmapReleasesKernelLock(t *testing.T) {
+	// Back /tmp/map with a gated root filesystem file.
+	p, mem := fsTestProcess()
+	k := p.kernel
+	host := &gatedFS{Filesystem: memfs.New(), entered: make(chan struct{}), gate: make(chan struct{})}
+	if err := util.WriteFile(host, "map", []byte("abcdefgh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k.vfs.host = host
+	fd, node := openTestFile(p, "map", nil)
+	node.hostPath, node.size = "map", 8
+	ctx := context.WithValue(context.Background(), processContextKey{}, p)
+
+	// Start a private mapping that waits for the fetch.
+	done := make(chan uint64)
+	go func() {
+		k.mu.Lock()
+		res := p.sysMmap(ctx, mmapTestAddr, 8, 0, 0x2, fd, 0)
+		k.mu.Unlock()
+		done <- res
+	}()
+	select {
+	case <-host.entered:
+	case res := <-done:
+		t.Fatalf("mmap returned %#x without fetching the file first", res)
+	}
+	defer func() {
+		select {
+		case <-host.gate:
+		default:
+			close(host.gate)
+		}
+	}()
+
+	// The kernel lock is free meanwhile.
+	if !k.mu.TryLock() {
+		t.Fatal("kernel lock held across a root filesystem fetch for mmap")
+	}
+	k.mu.Unlock()
+
+	// The mapping holds the file.
+	close(host.gate)
+	if res := <-done; res != 0 {
+		t.Fatalf("mmap = %#x, want 0", res)
+	}
+	if got, _ := mem.Read(mmapTestAddr, 8); string(got) != "abcdefgh" {
+		t.Fatalf("mapped = %q, want abcdefgh", got)
+	}
+}

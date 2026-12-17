@@ -81,8 +81,9 @@ func (k *Kernel) newMemfd(name string) *OpenFile {
 
 // sysMmap fills the length bytes at addr with the file of fd from off, as the
 // processes' mappings show it, zero past its end, for the C library's mmap of
-// a file into memory it allocated. A writable shared mapping is recorded.
-func (p *Process) sysMmap(addr, length, prot, flags, fd uint32, off int64) uint64 {
+// a file into memory it allocated. A writable shared mapping is recorded. A
+// root filesystem file is fetched without the kernel lock first.
+func (p *Process) sysMmap(ctx context.Context, addr, length, prot, flags, fd uint32, off int64) uint64 {
 	// Check the file and the access a writable shared mapping needs.
 	of, ok := p.fds[fd]
 	shared := flags&guestMapType == guestMapShared && prot&guestProtWrite != 0
@@ -99,7 +100,9 @@ func (p *Process) sysMmap(addr, length, prot, flags, fd uint32, off int64) uint6
 		return negErrno(EPERM)
 	}
 
-	// Copy the file into the memory.
+	// Fetch a root filesystem file's range without the kernel lock, then copy
+	// the file into the memory.
+	p.kernel.warmFile(ctx, of, off, int64(length))
 	data, errno := p.kernel.readMapped(of, off, int(length))
 	if errno != 0 {
 		return errno

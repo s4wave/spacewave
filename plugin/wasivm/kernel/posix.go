@@ -337,8 +337,8 @@ func posixFunctions() map[string]hostFunc {
 		"memfd_create": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysMemfdCreate(uint32(a[0]), uint32(a[1])))
 		}},
-		"__wasivm_mmap": {"iiiiiij", func(_ context.Context, p *Process, a []uint64) uint64 {
-			return p.posixResult(p.sysMmap(uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), int64(a[5])))
+		"__wasivm_mmap": {"iiiiiij", func(ctx context.Context, p *Process, a []uint64) uint64 {
+			return p.posixResult(p.sysMmap(ctx, uint32(a[0]), uint32(a[1]), uint32(a[2]), uint32(a[3]), uint32(a[4]), int64(a[5])))
 		}},
 		"__wasivm_msync": {"iii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysMsync(uint32(a[0]), uint32(a[1])))

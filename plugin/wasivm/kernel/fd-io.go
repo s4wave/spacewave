@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"math"
 	"os"
 	"time"
 
@@ -156,7 +157,7 @@ func (p *Process) writeOutBytes(ctx context.Context, fd uint32, buf []byte) uint
 	case of.sock != nil:
 		return negErrno(ENOTCONN)
 	case of.node != nil:
-		return p.writeVFS(of, buf)
+		return p.writeVFS(ctx, of, buf)
 	}
 	return negErrno(EBADF)
 }
@@ -192,7 +193,10 @@ func (p *Process) writePipe(ctx context.Context, of *OpenFile, buf []byte, files
 }
 
 // writeVFS writes to a device or regular file at the descriptor's offset.
-func (p *Process) writeVFS(of *OpenFile, buf []byte) uint64 {
+// A first write to a root filesystem file fetches it without the kernel lock
+// before taking the offset, so the overlay's copy up under the lock reads
+// local blocks and an appending write stays atomic.
+func (p *Process) writeVFS(ctx context.Context, of *OpenFile, buf []byte) uint64 {
 	// Write a character device.
 	if of.node.mode&sIFMT == sIFCHR {
 		switch of.node.rdev {
@@ -201,6 +205,9 @@ func (p *Process) writeVFS(of *OpenFile, buf []byte) uint64 {
 		}
 		return negErrno(EIO)
 	}
+
+	// Fetch a root filesystem file the overlay has not copied up yet.
+	p.kernel.warmFile(ctx, of, 0, warmWhole)
 
 	// Write a regular file the seals allow and advance the offset. An
 	// appending description writes at the file's current end, which another
@@ -315,6 +322,46 @@ func readHostAt(host billy.Filesystem, hostPath string, off int64, count int) ([
 	return buf[:n], nil
 }
 
+// warmWhole is a warmFile length that reaches the end of any file.
+const warmWhole = math.MaxInt64
+
+// warmFile fetches up to n bytes of a root filesystem file from off without
+// the kernel lock, for a host call of a process in ctx, so a locked access
+// that follows reads local blocks: the CDN mount keeps what a read fetched,
+// as the rootfs fill relies on. It does nothing for other files, for a file
+// the kernel has written, or for any other ctx. The reference keeps the open
+// file alive if another thread closes it meanwhile. State the caller read
+// before may change while the lock is free.
+func (k *Kernel) warmFile(ctx context.Context, of *OpenFile, off, n int64) {
+	// Skip a file with nothing to fetch, or a call that cannot unlock.
+	node := of.node
+	if node == nil || node.hostPath == "" || node.hostLocal || n <= 0 {
+		return
+	}
+	if _, ok := ctx.Value(processContextKey{}).(*Process); !ok {
+		return
+	}
+
+	// Read the range and drop the bytes.
+	host, hostPath := k.vfs.host, node.hostPath
+	of.ref()
+	defer of.unref()
+	blocking(ctx, func() { warmHost(host, hostPath, off, n) })
+}
+
+// warmHost reads up to n bytes of the root filesystem file at hostPath from
+// off and drops them. It touches no kernel state, so it runs without the
+// kernel lock. A failure is left for the locked access to report.
+func warmHost(host billy.Filesystem, hostPath string, off, n int64) {
+	// Open the file and read the range through a small buffer.
+	f, err := host.Open(hostPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = io.Copy(io.Discard, io.NewSectionReader(f, off, n))
+}
+
 // readAt returns a copy of up to count bytes of data from off.
 func readAt(data []byte, off int64, count int) []byte {
 	if off >= int64(len(data)) {
@@ -348,6 +395,7 @@ func (k *Kernel) writeNodeBytes(of *OpenFile, off int64, data []byte) (int, uint
 			node.size = info.Size()
 		}
 		node.mtime = time.Now()
+		node.hostLocal = true
 		return n, 0
 	}
 

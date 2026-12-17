@@ -68,7 +68,7 @@ func TestMmapShared(t *testing.T) {
 	fd := memfdTest(t, p, mem, "abcdefgh")
 	f := hostFileTest(p, fd)
 	defer f.Close()
-	if res := p.sysMmap(mmapTestAddr, 16, guestProtWrite, guestMapShared, fd, 0); res != 0 {
+	if res := p.sysMmap(context.Background(), mmapTestAddr, 16, guestProtWrite, guestMapShared, fd, 0); res != 0 {
 		t.Fatalf("mmap = %#x", res)
 	}
 	if got, _ := mem.Read(mmapTestAddr, 16); string(got) != "abcdefgh\x00\x00\x00\x00\x00\x00\x00\x00" {
@@ -84,7 +84,7 @@ func TestMmapShared(t *testing.T) {
 	if got := fileBytesTest(t, f); got != "abcdefgh" {
 		t.Fatalf("file before msync %q, want abcdefgh", got)
 	}
-	if res := p.sysMmap(mmapTestAddr+64, 8, 0, 0x2, fd, 0); res != 0 {
+	if res := p.sysMmap(context.Background(), mmapTestAddr+64, 8, 0, 0x2, fd, 0); res != 0 {
 		t.Fatalf("second mmap = %#x", res)
 	}
 	if got, _ := mem.Read(mmapTestAddr+64, 8); string(got) != "abXYZfgh" {
@@ -120,7 +120,7 @@ func TestMmapPrivate(t *testing.T) {
 	fd := memfdTest(t, p, mem, "abcd")
 	f := hostFileTest(p, fd)
 	defer f.Close()
-	if res := p.sysMmap(mmapTestAddr, 4, guestProtWrite, 0x2, fd, 0); res != 0 {
+	if res := p.sysMmap(context.Background(), mmapTestAddr, 4, guestProtWrite, 0x2, fd, 0); res != 0 {
 		t.Fatalf("private mmap = %#x", res)
 	}
 	mem.Write(mmapTestAddr, []byte("Z"))
@@ -130,7 +130,7 @@ func TestMmapPrivate(t *testing.T) {
 
 	// A write-only descriptor maps nothing.
 	p.fds[fd].flags = oWRONLY
-	if res := p.sysMmap(mmapTestAddr, 4, 0, guestMapShared, fd, 0); res != negErrno(EACCES) {
+	if res := p.sysMmap(context.Background(), mmapTestAddr, 4, 0, guestMapShared, fd, 0); res != negErrno(EACCES) {
 		t.Fatalf("mmap of a write-only descriptor = %#x, want EACCES", res)
 	}
 }
@@ -144,7 +144,7 @@ func TestMmapForkExit(t *testing.T) {
 	fd := memfdTest(t, p, mem, "abcd")
 	f := hostFileTest(p, fd)
 	defer f.Close()
-	if res := p.sysMmap(mmapTestAddr, 4, guestProtWrite, guestMapShared, fd, 0); res != 0 {
+	if res := p.sysMmap(context.Background(), mmapTestAddr, 4, guestProtWrite, guestMapShared, fd, 0); res != 0 {
 		t.Fatalf("mmap = %#x", res)
 	}
 
@@ -205,7 +205,7 @@ func TestMemfdSeals(t *testing.T) {
 	if res := p.sysFcntl(fd, fGET_SEALS, 0); res != 0 {
 		t.Fatalf("seals of a new memfd = %#x, want none", res)
 	}
-	p.sysMmap(mmapTestAddr, 4, guestProtWrite, guestMapShared, fd, 0)
+	p.sysMmap(context.Background(), mmapTestAddr, 4, guestProtWrite, guestMapShared, fd, 0)
 	if res := p.sysFcntl(fd, fADD_SEALS, sealWrite); res != negErrno(EBUSY) {
 		t.Fatalf("write seal while mapped = %#x, want EBUSY", res)
 	}
@@ -222,10 +222,10 @@ func TestMemfdSeals(t *testing.T) {
 		t.Fatalf("grow = %d, want EPERM", res)
 	}
 	of.offset = 2
-	if res := p.writeVFS(of, []byte("xy")); res != 2 {
+	if res := p.writeVFS(context.Background(), of, []byte("xy")); res != 2 {
 		t.Fatalf("write within the file = %#x, want 2", res)
 	}
-	if res := p.writeVFS(of, []byte("z")); res != negErrno(EPERM) {
+	if res := p.writeVFS(context.Background(), of, []byte("z")); res != negErrno(EPERM) {
 		t.Fatalf("write past the end = %#x, want EPERM", res)
 	}
 
