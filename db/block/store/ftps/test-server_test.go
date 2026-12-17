@@ -41,8 +41,19 @@ type testServer struct {
 	// spendPartial ends the session of a client that closes a download
 	// before its end, as ProFTPD does.
 	spendPartial bool
-	// dialDelay delays each greeting, and readDelay each download read.
-	dialDelay, readDelay time.Duration
+	// onGreet, when set, runs as each client is greeted, before the greeting
+	// is sent, so a test can hold or count dials.
+	onGreet func()
+	// onDownload, when set, runs with the file name at the first read of each
+	// download, before it reads, so a test can hold or count downloads.
+	onDownload func(name string)
+}
+
+// setHooks sets the greeting and download hooks, or clears them with nil.
+func (s *testServer) setHooks(onGreet func(), onDownload func(name string)) {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	s.onGreet, s.onDownload = onGreet, onDownload
 }
 
 // startTestServer starts a testServer until the test ends. It returns the
@@ -107,9 +118,11 @@ func (s *testServer) GetSettings() (*ftpserver.Settings, error) {
 // ClientConnected greets the client.
 func (s *testServer) ClientConnected(ftpserver.ClientContext) (string, error) {
 	s.mtx.Lock()
-	delay := s.dialDelay
+	onGreet := s.onGreet
 	s.mtx.Unlock()
-	time.Sleep(delay)
+	if onGreet != nil {
+		onGreet()
+	}
 	return "test server", nil
 }
 
@@ -208,13 +221,21 @@ type spendFile struct {
 	afero.File
 	fs  *spendFs
 	eof bool
+	// started is set once the download was announced to onDownload.
+	started bool
 }
 
 func (f *spendFile) Read(p []byte) (int, error) {
-	f.fs.srv.mtx.Lock()
-	delay := f.fs.srv.readDelay
-	f.fs.srv.mtx.Unlock()
-	time.Sleep(delay)
+	// Announce the download at its first read.
+	if !f.started {
+		f.started = true
+		f.fs.srv.mtx.Lock()
+		onDownload := f.fs.srv.onDownload
+		f.fs.srv.mtx.Unlock()
+		if onDownload != nil {
+			onDownload(f.Name())
+		}
+	}
 	n, err := f.File.Read(p)
 	if err == io.EOF {
 		f.eof = true

@@ -3,14 +3,18 @@ package block_store_ftps
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/s4wave/spacewave/db/block/store/s3/s3test"
 
@@ -215,77 +219,206 @@ func TestClientPool(t *testing.T) {
 		t.Fatalf("tail reads logged in %d times; want at most the pool's first session", n)
 	}
 
-	// With slow dials and slow reads, the spare dialed during a read hides
-	// the dial of the next one.
+	// Check the spare session and the refill flood against held reads.
+	checkSpareHidesDial(t, ctx, srv, one)
+	checkRefillFlood(t, ctx, srv, addr, tlsConf, logins)
+}
+
+// checkSpareHidesDial checks that the spare dialed during a spending read
+// hides the dial of the next one: while each read is held inside the server,
+// a spare session is greeted, so the next read finds its session ready. The
+// server holds each read until the test releases it, so the order of events
+// is checked, not their speed.
+func checkSpareHidesDial(t *testing.T, ctx context.Context, srv *testServer, one *Client) {
+	t.Helper()
+
+	// Store an object longer than the ranges, so each read ends early.
 	if err := one.PutObject(ctx, "b", "big", bytes.Repeat([]byte{'x'}, 5000), ""); err != nil {
 		t.Fatal(err)
 	}
-	srv.mtx.Lock()
-	srv.dialDelay, srv.readDelay = 400*time.Millisecond, 200*time.Millisecond
-	srv.mtx.Unlock()
-	one.Close()
-	start := time.Now()
-	for range 4 {
-		if got, err := one.GetObjectRange(ctx, "b", "big", 10, 20); err != nil || len(got) != 20 {
-			t.Fatalf("range = %d bytes, %v", len(got), err)
-		}
-	}
-	// Each read takes two delayed server reads, 0.4s. Without spares: 4 dials
-	// and 4 reads, 3.2s. With spares: one dial, 4 reads, 2s.
-	if took := time.Since(start); took > 2600*time.Millisecond {
-		t.Fatalf("4 spending reads took %s; want the spare to hide the dials", took)
-	}
 
-	// Refills flooding the pool hold at most all but two slots, so an
-	// interactive read, and a refill an interactive reader raised, each take
-	// a slot at once and finish within about one round trip of 0.4s, where
-	// the queue of refills ahead of them would take seconds.
-	srv.mtx.Lock()
-	srv.dialDelay = 0
-	srv.mtx.Unlock()
+	// Count greetings and hold each download in the server until released.
+	greeted := make(chan struct{}, 64)
+	downloads := make(chan string)
+	step := make(chan struct{})
+	var endSteps sync.Once
+	srv.setHooks(
+		func() { greeted <- struct{}{} },
+		func(name string) {
+			downloads <- name
+			<-step
+		},
+	)
+	t.Cleanup(func() {
+		srv.setHooks(nil, nil)
+		endSteps.Do(func() { close(step) })
+	})
+	one.Close()
+
+	// Read four ranges one after another, each held in the server.
+	seen := 0
+	for i := range 4 {
+		// Start a read that does not reach the end of the object.
+		done := make(chan error, 1)
+		go func() {
+			got, err := one.GetObjectRange(ctx, "b", "big", 10, 20)
+			if err == nil && len(got) != 20 {
+				err = errors.Errorf("range = %d bytes", len(got))
+			}
+			done <- err
+		}()
+
+		// With the read held in the server, wait for the spare to be greeted.
+		// The first read also dialed its own session.
+		awaitRecv(t, ctx, downloads, "read "+strconv.Itoa(i)+" to reach the server")
+		for seen < i+2 {
+			awaitRecv(t, ctx, greeted, "the spare session of read "+strconv.Itoa(i)+" to be greeted")
+			seen++
+		}
+
+		// Release the read and wait for it to finish, and for the logout of
+		// the session it spent: its token frees only then, and the next
+		// read dials its spare only while a token is free.
+		step <- struct{}{}
+		if err := awaitRecv(t, ctx, done, "read "+strconv.Itoa(i)+" to finish"); err != nil {
+			t.Fatal(err)
+		}
+		one.quits.Wait()
+	}
+}
+
+// checkRefillFlood checks that refills flooding the pool hold at most all but
+// two slots, so an interactive read, and a refill an interactive reader
+// raised, each take a slot at once while the queue of refills ahead of them
+// waits. The server holds every refill read, so a read that waited for the
+// queue could not finish, and the pool's counts show that no refill was
+// admitted ahead of the two reads.
+func checkRefillFlood(t *testing.T, ctx context.Context, srv *testServer, addr string, tlsConf *tls.Config, logins []Login) {
+	t.Helper()
+
+	// Hold every download of the flood object in the server.
+	holding := make(chan struct{}, 64)
+	holdFlood := make(chan struct{})
+	var releaseFlood sync.Once
+	srv.setHooks(nil, func(name string) {
+		if strings.HasSuffix(name, "/flood") {
+			holding <- struct{}{}
+			<-holdFlood
+		}
+	})
+	t.Cleanup(func() { srv.setHooks(nil, nil) })
+
+	// Open a pool of five slots, which leaves refills three.
 	five := NewClient(Config{Addr: addr, Logins: logins, TLSConfig: tlsConf, ConnsPerLogin: 4, MaxSessions: 6})
 	t.Cleanup(five.Close)
 	if five.Conns() != 5 {
 		t.Fatalf("conns = %d; want 5", five.Conns())
 	}
+	for _, key := range []string{"big", "flood"} {
+		if err := five.PutObject(ctx, "b", key, bytes.Repeat([]byte{'y'}, 5000), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Flood the pool with twenty refill readers, counting the reads they finish.
 	floodCtx, stopFlood := context.WithCancel(block.WithReadClass(ctx, block.ReadRefill))
 	var flood errgroup.Group
+	var floodDone atomic.Int64
 	for range 20 {
 		flood.Go(func() error {
 			for floodCtx.Err() == nil {
-				_, _ = five.GetObjectRange(floodCtx, "b", "big", 10, 20)
+				if _, err := five.GetObjectRange(floodCtx, "b", "flood", 10, 20); err == nil {
+					floodDone.Add(1)
+				}
 			}
 			return nil
 		})
 	}
-	for {
+	t.Cleanup(func() {
+		stopFlood()
+		releaseFlood.Do(func() { close(holdFlood) })
+		_ = flood.Wait()
+	})
+
+	// Wait until three refills are held in the server and the other
+	// seventeen wait for a slot: the pool lets refills hold at most three.
+	for range 3 {
+		awaitRecv(t, ctx, holding, "a refill read to reach the server")
+	}
+	awaitState(t, ctx, "three refills held and seventeen queued", func() bool {
 		held, queued := five.pool.Held()
 		if held > 3 {
 			t.Fatalf("refills hold %d slots; want at most 3", held)
 		}
-		if held == 3 && queued > 10 {
-			break
+		return held == 3 && queued == 17
+	})
+	checkFlood := func(what string) {
+		t.Helper()
+		if n := floodDone.Load(); n != 0 {
+			t.Fatalf("%s: %d refills finished first; want none ahead of it", what, n)
 		}
-		time.Sleep(10 * time.Millisecond)
+		if held, queued := five.pool.Held(); held != 3 || queued != 17 {
+			t.Fatalf("%s: refills hold %d slots with %d queued; want 3 and 17", what, held, queued)
+		}
 	}
-	start = time.Now()
+
+	// An interactive read finishes while every refill is still held.
 	if got, err := five.GetObjectRange(ctx, "b", "big", 10, 20); err != nil || len(got) != 20 {
 		t.Fatalf("interactive range = %d bytes, %v", len(got), err)
 	}
-	if took := time.Since(start); took > 800*time.Millisecond {
-		t.Fatalf("interactive read under a refill flood took %s; want about one round trip", took)
-	}
+	checkFlood("interactive read")
+
+	// Queue a refill behind the flood and raise it once it waits.
 	raised := make(chan struct{})
-	start = time.Now()
-	time.AfterFunc(20*time.Millisecond, func() { close(raised) })
-	if got, err := five.GetObjectRange(block.WithRaise(floodCtx, raised), "b", "big", 10, 20); err != nil || len(got) != 20 {
-		t.Fatalf("raised range = %d bytes, %v", len(got), err)
+	raisedDone := make(chan error, 1)
+	go func() {
+		got, err := five.GetObjectRange(block.WithRaise(floodCtx, raised), "b", "big", 10, 20)
+		if err == nil && len(got) != 20 {
+			err = errors.Errorf("range = %d bytes", len(got))
+		}
+		raisedDone <- err
+	}()
+	awaitState(t, ctx, "the refill to queue behind the flood", func() bool {
+		_, queued := five.pool.Held()
+		return queued == 18
+	})
+	close(raised)
+
+	// The raised refill finishes with every flood read still held: it left
+	// the refill queue for a free slot.
+	if err := awaitRecv(t, ctx, raisedDone, "the raised refill to finish"); err != nil {
+		t.Fatalf("raised range: %v", err)
 	}
-	if took := time.Since(start); took > 800*time.Millisecond {
-		t.Fatalf("raised refill under a refill flood took %s; want about one round trip", took)
-	}
+	checkFlood("raised refill")
+
+	// Release the flood.
 	stopFlood()
+	releaseFlood.Do(func() { close(holdFlood) })
 	_ = flood.Wait()
+}
+
+// awaitRecv receives from ch, failing the test if ctx ends first. It waits on
+// the event itself, so a loaded host only makes it slower.
+func awaitRecv[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-ctx.Done():
+		t.Fatalf("test ended while waiting for %s", what)
+		panic("unreachable")
+	}
+}
+
+// awaitState yields until cond holds, failing the test if ctx ends first.
+func awaitState(t *testing.T, ctx context.Context, what string, cond func() bool) {
+	t.Helper()
+	for !cond() {
+		if ctx.Err() != nil {
+			t.Fatalf("test ended while waiting for %s", what)
+		}
+		runtime.Gosched()
+	}
 }
 
 // srvLogins returns the logins the server has seen for user.
