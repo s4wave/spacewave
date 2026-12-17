@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -481,6 +482,184 @@ func TestMoveSpaceStorageRoundTrip(t *testing.T) {
 			p.checkLocalGraph(ctx, t, bs)
 		})
 	}
+}
+
+// keepListlessParent leaves the root stored in the account's Volume with its
+// bytes and no child list, as a store before format 7 does, and the child
+// absent from the Volume, so only the bucket holds the child.
+func (p *placedStoreTest) keepListlessParent(ctx context.Context, t *testing.T) {
+	// Remove the child from the Volume and the root's list.
+	t.Helper()
+	if err := p.acc.GetVolume().RmBlock(ctx, p.childRef); err != nil {
+		t.Fatal(err)
+	}
+	p.dropRootList(ctx, t)
+
+	// Require the old-format state: the root stored with no list, no child.
+	vol := p.acc.GetVolume()
+	found, err := vol.GetBlockExistsBatch(ctx, []*block.BlockRef{p.rootRef, p.childRef})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, listed, err := vol.(interface {
+		GetChildren(context.Context, *block.BlockRef) ([]*block.BlockRef, bool, error)
+	}).GetChildren(ctx, p.rootRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(found, []bool{true, false}) || listed {
+		t.Fatalf("fixture: stored = %v, root listed = %v, want the root stored without a list and no child", found, listed)
+	}
+}
+
+// TestMoveSpaceStorageKeepsChildOfListlessParent moves a Space off its backend
+// while the Volume stores the root with no child list and lacks the child,
+// which only the bucket holds. The walk stops at the root, so the move reads
+// the root's refs from the bucket, fetches the child, and holds the whole
+// graph before the switch releases the bucket's copy.
+func TestMoveSpaceStorageKeepsChildOfListlessParent(t *testing.T) {
+	// Bound the move and build the old-format parent.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	p := setupPlacedStore(ctx, t)
+	p.keepListlessParent(ctx, t)
+
+	// Move the Space home.
+	p.phases = nil
+	unheld := unheldPuts(p.acc.GetVolume())
+	if err := p.acc.MoveSpaceStorage(ctx, p.soID, "", p.record); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.phases, []MovePhase{MovePhaseFetch, MovePhaseDone}) {
+		t.Fatalf("phases = %v, want fetch then done", p.phases)
+	}
+	if n := unheldPuts(p.acc.GetVolume()) - unheld; n != 0 {
+		t.Fatalf("the fetch stored %d blocks nothing held", n)
+	}
+
+	// The destination holds the child and the root's recorded edge, and the
+	// store reads both after the switch.
+	bs, err := p.tkr.bstoreCtr.WaitValue(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.checkLocalGraph(ctx, t, bs)
+	settings, err := p.acc.readAccountSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.FindBlockStorePlacement(p.tkr.id).GetStorageBackendId(); got != "" {
+		t.Fatalf("placement = %q after the move, want local storage", got)
+	}
+}
+
+// checkRefusedMove requires that a failed move left the backend placement and
+// the bucket's objects as they were.
+func (p *placedStoreTest) checkRefusedMove(ctx context.Context, t *testing.T, objects map[string][]byte) {
+	// Read the placement and the releases the settings record.
+	t.Helper()
+	settings, err := p.acc.readAccountSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.FindBlockStorePlacement(p.tkr.id).GetStorageBackendId(); got != p.backendID {
+		t.Fatalf("placement = %q after the refused move, want %q", got, p.backendID)
+	}
+	if n := len(settings.GetStorageReleases()); n != 0 {
+		t.Fatalf("settings record %d releases, want none", n)
+	}
+
+	// The bucket still holds every object.
+	p.bucket.mtx.Lock()
+	remaining := maps.Clone(p.bucket.objects)
+	p.bucket.mtx.Unlock()
+	if !maps.EqualFunc(remaining, objects, bytes.Equal) {
+		t.Fatal("the refused move changed the bucket's objects")
+	}
+}
+
+// TestMoveSpaceStorageRefusesUnrecordedListlessParent loses the bucket's
+// copy of a listless parent: no source records the parent's children, so the
+// move cannot prove the destination holds them. It fails before the switch and
+// keeps the placement and the bucket's objects.
+func TestMoveSpaceStorageRefusesUnrecordedListlessParent(t *testing.T) {
+	// Build the old-format parent, then empty the bucket of its blocks.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	p := setupPlacedStore(ctx, t)
+	p.keepListlessParent(ctx, t)
+	p.bucket.mtx.Lock()
+	for key := range p.bucket.objects {
+		if strings.Contains(key, "/packs/") {
+			delete(p.bucket.objects, key)
+		}
+	}
+	kept := maps.Clone(p.bucket.objects)
+	p.bucket.mtx.Unlock()
+
+	// The move refuses and changes nothing.
+	p.phases = nil
+	err := p.acc.MoveSpaceStorage(ctx, p.soID, "", p.record)
+	if err == nil || slices.Contains(p.phases, MovePhaseDone) {
+		t.Fatalf("move with the parent's refs unrecorded = %v, phases %v; want a failure before done", err, p.phases)
+	}
+	p.checkRefusedMove(ctx, t, kept)
+}
+
+// TestMoveSpaceStorageRefusesMissingChildOfListlessParent moves a Space whose
+// root the Volume stores with no child list, and whose bucket records the
+// root's refs but holds no block for the child. The move fetches the root's
+// refs, finds no source for the child, and fails before the switch, keeping
+// the placement and the bucket's objects.
+func TestMoveSpaceStorageRefusesMissingChildOfListlessParent(t *testing.T) {
+	// Build the old-format parent, then replace the bucket's pack with one
+	// holding only the root, whose recorded refs name the child.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	p := setupPlacedStore(ctx, t)
+	p.keepListlessParent(ctx, t)
+	var buf bytes.Buffer
+	written := false
+	res, err := writer.PackBlocks(&buf, func() (*hash.Hash, *block.StoredBlock, error) {
+		// Yield the root once, with the ref it recorded for the child.
+		if written {
+			return nil, nil, nil
+		}
+		written = true
+		stored := &block.StoredBlock{Data: p.blocks[p.rootRef], Refs: []*block.BlockRef{p.childRef}, RefsSource: block.RefsAsserted}
+		return p.rootRef.GetHash(), stored, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Describe the pack in its entry object.
+	id := identity.NewPackID()
+	entry, err := (&packfile.PackfileEntry{Id: id, BlockCount: res.BlockCount, SizeBytes: res.BytesWritten, BloomFilter: res.BloomFilter, BloomFormatVersion: packfile.BloomFormatVersionV1}).MarshalVT()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Swap the objects under the placement's prefix.
+	p.bucket.mtx.Lock()
+	var dir string
+	for key := range p.bucket.objects {
+		dir, _, _ = strings.Cut(key, "/packs/")
+		dir, _, _ = strings.Cut(dir, "/entries/")
+		delete(p.bucket.objects, key)
+	}
+	p.bucket.objects[dir+"/packs/"+id] = buf.Bytes()
+	p.bucket.objects[dir+"/entries/"+id] = entry
+	kept := maps.Clone(p.bucket.objects)
+	p.bucket.mtx.Unlock()
+
+	// The move refuses and changes nothing.
+	p.phases = nil
+	err = p.acc.MoveSpaceStorage(ctx, p.soID, "", p.record)
+	if !errors.Is(err, block.ErrNotFound) || slices.Contains(p.phases, MovePhaseDone) {
+		t.Fatalf("move with the child lost = %v, phases %v; want ErrNotFound before done", err, p.phases)
+	}
+	p.checkRefusedMove(ctx, t, kept)
 }
 
 // coldMoveGate holds each of eight foreground GETs after it gained admission.

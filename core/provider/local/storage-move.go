@@ -50,6 +50,12 @@ type MoveProgress struct {
 	Upload UploadStatus
 }
 
+// childLister reads the child list a Volume records for a stored block, and
+// reports whether the block has one.
+type childLister interface {
+	GetChildren(ctx context.Context, ref *block.BlockRef) ([]*block.BlockRef, bool, error)
+}
+
 // ListBlockStoreRefs returns every block the block store holds: the blocks a
 // named root of the store's bucket reaches through child lists.
 func (a *ProviderAccount) ListBlockStoreRefs(ctx context.Context, blockStoreID string) ([]*block.BlockRef, error) {
@@ -172,9 +178,19 @@ func (a *ProviderAccount) lookupSharedObjectBlockStoreID(sharedObjectID string) 
 // fetch also checks each child a fetched block references that the walk did not
 // reach: the bucket may hold the only copy.
 //
-// Cost: one existence check per child of a fetched block, batched per chunk.
-// The walk already reached most children, so those children add only a map
-// lookup.
+// A block the Volume already stores is not read again when it has a child
+// list: the list names its children, which the fetch queues. One the Volume
+// stores without a list names no children, so the fetch reads it from the
+// sources for the refs they recorded and stores it again, which records its
+// list, and queues its children too. A block whose children no source
+// records fails the move before the placement changes, since the switch
+// releases the bucket's copy of a child the move never saw, and so does a
+// child that a block's list names and no source holds.
+//
+// Cost: one existence check per child of a fetched block, batched per chunk,
+// and one child-list read per block already stored. The walk already reached
+// most children, so those children add only a map lookup. A block read, from
+// the sources, happens only for a block that is missing or has no list.
 func (a *ProviderAccount) fetchPlacedBlocks(
 	ctx context.Context,
 	tkr *bstoreTracker,
@@ -242,6 +258,20 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 	}
 	defer release()
 
+	// Queue the children of a block the walk did not reach through.
+	queued := make(map[string]struct{})
+	queue := func(children []*block.BlockRef) {
+		for _, child := range children {
+			key := child.MarshalString()
+			if _, ok := seen[key]; !ok {
+				seen[key], queued[key] = struct{}{}, struct{}{}
+				refs = append(refs, child)
+				progress.Total++
+			}
+		}
+	}
+	lists, _ := a.GetVolume().(childLister)
+
 	// Copy each missing chunk.
 	for len(refs) != 0 {
 		chunk := refs[:min(len(refs), moveProgressInterval)]
@@ -251,19 +281,51 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 			return errors.Wrap(err, "check local blocks")
 		}
 
+		// Follow the child list of each block already stored, and mark the
+		// stored blocks without one, whose refs come from the sources.
+		unlisted := make([]bool, len(chunk))
+		for i, ref := range chunk {
+			if !found[i] || lists == nil {
+				continue
+			}
+			children, listed, err := lists.GetChildren(ctx, ref)
+			if err != nil {
+				return errors.Wrapf(err, "read child list of %s", ref.MarshalString())
+			}
+			unlisted[i] = !listed
+			queue(children)
+		}
+
 		// Read the missing blocks concurrently, then store them together.
 		entries := make([]*block.PutBatchEntry, len(chunk))
 		eg, egCtx := errgroup.WithContext(ctx)
 		eg.SetLimit(fetchConcurrency)
 		for i, ref := range chunk {
-			if found[i] {
+			if found[i] && !unlisted[i] {
 				continue
 			}
+
+			// Read the block and its recorded refs from the sources.
 			eg.Go(func() error {
+				// Read the block from the sources.
 				stored, err := remote.GetStoredBlock(egCtx, ref)
 				if err != nil {
 					return errors.Wrapf(err, "fetch block %s", ref.MarshalString())
 				}
+
+				// Refuse a stored block with no list whose children no source
+				// records, so the move cannot prove it holds them.
+				if stored == nil && found[i] {
+					return errors.Wrapf(block.ErrRefsUnknown, "stored block %s has no child list and no source records its children", ref.MarshalString())
+				}
+
+				// Refuse a child a parent's list names that no source holds, which
+				// leaves the graph incomplete in the destination.
+				if _, isQueued := queued[ref.MarshalString()]; stored == nil && isQueued {
+					return errors.Wrapf(block.ErrNotFound, "block %s is referenced by a stored block and no source holds it", ref.MarshalString())
+				}
+
+				// Keep the block with the refs the source recorded.
 				if stored != nil {
 					if !stored.RefsSource.Recorded() {
 						// A verified body is not a proof that the block is a leaf.
@@ -288,14 +350,7 @@ func (a *ProviderAccount) fetchPlacedBlocks(
 
 		// Queue the children of the fetched blocks the walk did not reach.
 		for _, entry := range entries {
-			for _, child := range entry.Refs {
-				key := child.MarshalString()
-				if _, ok := seen[key]; !ok {
-					seen[key] = struct{}{}
-					refs = append(refs, child)
-					progress.Total++
-				}
-			}
+			queue(entry.Refs)
 		}
 
 		progress.Fetched += len(chunk)
