@@ -22,11 +22,37 @@ type Handler struct {
 	le *logrus.Entry
 	// lookup constructs an empty operation for a type ID.
 	lookup world.LookupOp
+	// wrapClient wraps each call's attached resource client, in option order.
+	wrapClient []func(resource_client.ReferenceCreator) resource_client.ReferenceCreator
 }
 
-// NewHandler constructs a Handler for the operations lookup knows.
-func NewHandler(le *logrus.Entry, lookup world.LookupOp) *Handler {
-	return &Handler{le: le, lookup: lookup}
+// HandlerOption configures a Handler.
+type HandlerOption func(*Handler)
+
+// WithWrapAttachedClient wraps the client for resources attached to each
+// call before the handler opens the attached state through it, so a caller can
+// add diagnostics such as slow-call reports to every World call the operation
+// makes. The wrapper must hand each reference it creates, and its release, to
+// the client it wraps. Options apply in order, the first innermost. A nil
+// wrap is ignored, and a wrap that returns nil leaves the client unwrapped.
+func WithWrapAttachedClient(wrap func(resource_client.ReferenceCreator) resource_client.ReferenceCreator) HandlerOption {
+	return func(h *Handler) {
+		if wrap != nil {
+			h.wrapClient = append(h.wrapClient, wrap)
+		}
+	}
+}
+
+// NewHandler constructs a Handler for the operations lookup knows. A nil
+// option is ignored.
+func NewHandler(le *logrus.Entry, lookup world.LookupOp, opts ...HandlerOption) *Handler {
+	h := &Handler{le: le, lookup: lookup}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
 }
 
 // ApplyWorldOp applies an operation to the attached World state.
@@ -41,7 +67,7 @@ func (h *Handler) ApplyWorldOp(ctx context.Context, req *ApplyWorldOpRequest) (*
 	if req.GetAttachedWorldStateResourceId() == 0 {
 		return nil, errors.New("attached World state resource is required")
 	}
-	client, err := attachedClient(ctx)
+	client, err := h.attachedClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +101,7 @@ func (h *Handler) ApplyWorldObjectOp(ctx context.Context, req *ApplyWorldObjectO
 	if req.GetAttachedObjectStateResourceId() == 0 {
 		return nil, errors.New("attached object state resource is required")
 	}
-	client, err := attachedClient(ctx)
+	client, err := h.attachedClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +168,23 @@ func (h *Handler) decode(ctx context.Context, opTypeID string, data []byte, enco
 	return op, sender, nil
 }
 
-// attachedClient returns the client for resources attached to the call.
-func attachedClient(ctx context.Context) (*sdk_world_engine.AttachedResourceClient, error) {
+// attachedClient returns the client for resources attached to the call, with
+// the handler's wrappers applied.
+func (h *Handler) attachedClient(ctx context.Context) (resource_client.ReferenceCreator, error) {
+	// Require the resource context the registry attached to the call.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return sdk_world_engine.NewAttachedResourceClient(resourceCtx), nil
+
+	// Wrap the client, keeping it as is when a wrapper returns nil.
+	var client resource_client.ReferenceCreator = sdk_world_engine.NewAttachedResourceClient(resourceCtx)
+	for _, wrap := range h.wrapClient {
+		if wrapped := wrap(client); wrapped != nil {
+			client = wrapped
+		}
+	}
+	return client, nil
 }
 
 // attachedObjectKey reads the key of the attached object state.
