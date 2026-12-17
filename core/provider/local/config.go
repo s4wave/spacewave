@@ -3,9 +3,11 @@ package provider_local
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 )
@@ -21,7 +23,35 @@ func (c *Config) Validate() error {
 	if _, err := c.ParseSignalingURL(); err != nil {
 		return errors.Wrap(err, "signaling_url")
 	}
+	if _, err := c.ParseCheckpointDeadline(); err != nil {
+		return errors.Wrap(err, "checkpoint_deadline")
+	}
 	return nil
+}
+
+// ParseCheckpointDeadline returns the deadline of the checkpoints this device
+// signs, as NewBodyCheckpointer takes it: zero with checkpoint_count_only,
+// sobject.CheckpointDeadline when checkpoint_deadline is empty, and the
+// positive duration it names otherwise.
+func (c *Config) ParseCheckpointDeadline() (time.Duration, error) {
+	// Count-only has no deadline, and an empty one is the default.
+	if c.GetCheckpointCountOnly() {
+		return 0, nil
+	}
+	raw := strings.TrimSpace(c.GetCheckpointDeadline())
+	if raw == "" {
+		return sobject.CheckpointDeadline, nil
+	}
+
+	// Parse a positive duration.
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, err
+	}
+	if d <= 0 {
+		return 0, errors.Errorf("deadline %v is not positive", d)
+	}
+	return d, nil
 }
 
 // ParseSignalingURL accepts an absolute HTTP(S) URL or an origin-relative path

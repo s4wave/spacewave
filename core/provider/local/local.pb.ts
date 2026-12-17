@@ -142,6 +142,16 @@ export interface Config {
    * Space checkpoints 2 seconds after its first stable operation.
    */
   checkpointCountOnly?: boolean
+  /**
+   * CheckpointDeadline is how long a Space this device checkpoints lets its
+   * first stable operation above the checkpoint wait for the count before it
+   * checkpoints anyway, as a Go duration. Empty is 2 seconds. A deadline
+   * longer than the count takes under steady writes stores a World per count
+   * while still bounding how long a quiet Space's operations wait for a
+   * stored World, which a reader of its checkpoints, such as a backup, needs.
+   * checkpoint_count_only overrides it.
+   */
+  checkpointDeadline?: string
 }
 
 export const Config: MessageType<Config> =
@@ -154,6 +164,7 @@ export const Config: MessageType<Config> =
     [6, 'pack_dir', 9],
     [7, 'pack_divert_store_ids', 9, 1],
     [8, 'checkpoint_count_only', 8],
+    [9, 'checkpoint_deadline', 9],
   ])
 
 /**

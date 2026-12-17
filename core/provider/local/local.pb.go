@@ -143,6 +143,14 @@ type Config struct {
 	// since a deadline would store a World every few operations. Unset, a quiet
 	// Space checkpoints 2 seconds after its first stable operation.
 	CheckpointCountOnly bool `protobuf:"varint,8,opt,name=checkpoint_count_only,json=checkpointCountOnly,proto3" json:"checkpointCountOnly,omitempty"`
+	// CheckpointDeadline is how long a Space this device checkpoints lets its
+	// first stable operation above the checkpoint wait for the count before it
+	// checkpoints anyway, as a Go duration. Empty is 2 seconds. A deadline
+	// longer than the count takes under steady writes stores a World per count
+	// while still bounding how long a quiet Space's operations wait for a
+	// stored World, which a reader of its checkpoints, such as a backup, needs.
+	// checkpoint_count_only overrides it.
+	CheckpointDeadline string `protobuf:"bytes,9,opt,name=checkpoint_deadline,json=checkpointDeadline,proto3" json:"checkpointDeadline,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -205,6 +213,13 @@ func (x *Config) GetCheckpointCountOnly() bool {
 		return x.CheckpointCountOnly
 	}
 	return false
+}
+
+func (x *Config) GetCheckpointDeadline() string {
+	if x != nil {
+		return x.CheckpointDeadline
+	}
+	return ""
 }
 
 // AccountReplicaCopyState records local durability for one accepted World head.
@@ -417,6 +432,7 @@ func (m *Config) CloneVT() *Config {
 	r.SignalingEnvPrefix = m.SignalingEnvPrefix
 	r.PackDir = m.PackDir
 	r.CheckpointCountOnly = m.CheckpointCountOnly
+	r.CheckpointDeadline = m.CheckpointDeadline
 	r.PackDivertStoreIds = protobuf_go_lite.CloneSlice(m.PackDivertStoreIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -567,6 +583,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.CheckpointCountOnly != that.CheckpointCountOnly {
+		return false
+	}
+	if this.CheckpointDeadline != that.CheckpointDeadline {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -852,6 +871,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("checkpointCountOnly")
 		s.WriteBool(x.CheckpointCountOnly)
 	}
+	if x.CheckpointDeadline != "" || s.HasField("checkpointDeadline") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("checkpointDeadline")
+		s.WriteString(x.CheckpointDeadline)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -897,6 +921,9 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "checkpoint_count_only", "checkpointCountOnly":
 			s.AddField("checkpoint_count_only")
 			x.CheckpointCountOnly = s.ReadBool()
+		case "checkpoint_deadline", "checkpointDeadline":
+			s.AddField("checkpoint_deadline")
+			x.CheckpointDeadline = s.ReadString()
 		}
 	})
 }
@@ -1234,6 +1261,11 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.CheckpointDeadline) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CheckpointDeadline)
+		i--
+		dAtA[i] = 0x4a
+	}
 	if m.CheckpointCountOnly {
 		i = protobuf_go_lite.EncodeBool(dAtA, i, m.CheckpointCountOnly)
 		i--
@@ -1461,6 +1493,7 @@ func (m *Config) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PackDir)
 	n += protobuf_go_lite.SizeStringSlice(1, m.PackDivertStoreIds)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.CheckpointCountOnly)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CheckpointDeadline)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1604,6 +1637,10 @@ func (x *Config) MarshalProtoText() string {
 	if x.CheckpointCountOnly != false {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint_count_only")
 		protobuf_go_lite.TextWriteBool(&sb, x.CheckpointCountOnly)
+	}
+	if x.CheckpointDeadline != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "checkpoint_deadline")
+		protobuf_go_lite.TextWriteString(&sb, x.CheckpointDeadline)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -1980,6 +2017,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.CheckpointCountOnly = bool(v)
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CheckpointDeadline", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CheckpointDeadline = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

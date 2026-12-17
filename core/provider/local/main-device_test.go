@@ -166,7 +166,13 @@ func checkpointCadence(t *testing.T, countOnly bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prov.(*provider_local.Provider).SetCheckpointCountOnly(countOnly)
+
+	// Checkpoint in the mode.
+	deadline := sobject.CheckpointDeadline
+	if countOnly {
+		deadline = 0
+	}
+	prov.(*provider_local.Provider).SetCheckpointDeadline(deadline)
 	provRef.Release()
 	tb.StaticResolver.AddFactory(space_world.NewEngineFactory(tb.Bus, space_world.OpTypes{}))
 

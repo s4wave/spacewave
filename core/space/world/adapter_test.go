@@ -97,6 +97,8 @@ type fixtureOpts struct {
 	// operations, with no CheckpointDeadline, so a slow run cannot store a
 	// deadline checkpoint inside a measured commit.
 	countOnly bool
+	// deadline is the provider's checkpoint_deadline, empty for its default.
+	deadline string
 }
 
 // newAdapterFixture creates a Space on a local provider.
@@ -236,6 +238,7 @@ func (f *adapterFixture) boot(t *testing.T) sobject.SharedObjectProvider {
 		ProviderId:          "local",
 		PeerId:              tb.Volume.GetPeerID().String(),
 		CheckpointCountOnly: f.opts.countOnly,
+		CheckpointDeadline:  f.opts.deadline,
 	}), nil)
 	if err != nil {
 		cancel()

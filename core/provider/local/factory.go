@@ -7,6 +7,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/config"
 	"github.com/aperturerobotics/controllerbus/controller"
+	"github.com/pkg/errors"
 	provider "github.com/s4wave/spacewave/core/provider"
 	provider_controller "github.com/s4wave/spacewave/core/provider/controller"
 	"github.com/s4wave/spacewave/core/transport"
@@ -52,11 +53,15 @@ func (t *Factory) Construct(
 	le := opts.GetLogger()
 	cc := conf.(*Config)
 
-	// Reject a peer id that does not parse.
+	// Reject a peer id or a checkpoint deadline that does not parse.
 	if cc.GetPeerId() != "" {
 		if _, err := cc.ParsePeerID(); err != nil {
 			return nil, err
 		}
+	}
+	deadline, err := cc.ParseCheckpointDeadline()
+	if err != nil {
+		return nil, errors.Wrap(err, "checkpoint_deadline")
 	}
 
 	// Default an empty provider id to the local provider id.
@@ -91,7 +96,7 @@ func (t *Factory) Construct(
 				t.transportOptions...,
 			)
 			prov.SetPackDir(cc.GetPackDir(), cc.GetPackDivertStoreIds())
-			prov.SetCheckpointCountOnly(cc.GetCheckpointCountOnly())
+			prov.SetCheckpointDeadline(deadline)
 			return prov, nil
 		},
 	), nil

@@ -157,15 +157,13 @@ func (p *Provider) SetPackDir(dir string, divert []string) {
 	p.packs.Store(&PackaheadConfig{Dir: dir, DivertStoreIDs: slices.Clone(divert)})
 }
 
-// SetCheckpointCountOnly has SharedObjects mounted after the call checkpoint
-// only at sobject.MinCheckpointOperations stable operations or
-// sobject.CheckpointBytes, with no deadline, as Config.CheckpointCountOnly
+// SetCheckpointDeadline has SharedObjects mounted after the call checkpoint at
+// sobject.MinCheckpointOperations stable operations or
+// sobject.CheckpointBytes, or once the first stable one has waited deadline.
+// A zero deadline checkpoints by count only, as Config.CheckpointCountOnly
 // describes.
-func (p *Provider) SetCheckpointCountOnly(countOnly bool) {
-	p.checkpointDeadline = sobject.CheckpointDeadline
-	if countOnly {
-		p.checkpointDeadline = 0
-	}
+func (p *Provider) SetCheckpointDeadline(deadline time.Duration) {
+	p.checkpointDeadline = deadline
 }
 
 // getLocalProviderFeatures returns the slice of provider features implemented by the local provider.
