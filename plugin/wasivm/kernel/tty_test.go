@@ -5,7 +5,9 @@ package kernel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -16,7 +18,7 @@ func TestVirtualTerminalDiscipline(t *testing.T) {
 	var out bytes.Buffer
 	k := &Kernel{termFD: -1}
 	k.console = newTTY(k, true, true)
-	k.console.stdout = &onlcrWriter{term: k.console, inner: &out}
+	k.console.stdout = newOnlcrWriter(k.console, &out)
 	in := k.console.in
 
 	// Edit a line with erase and kill, then end it with a carriage return.
@@ -169,4 +171,82 @@ func (b *syncBuffer) Bytes() []byte {
 // String returns the buffered bytes as a string.
 func (b *syncBuffer) String() string {
 	return string(b.Bytes())
+}
+
+// blockedWriter blocks each Write until release closes, after closing
+// entered at the first.
+type blockedWriter struct {
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+// Write waits for release.
+func (w *blockedWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.entered) })
+	<-w.release
+	return len(p), nil
+}
+
+// TestConsoleWriteBlockedHostReleasesLock checks that a console write the
+// host stream blocks waits without the kernel lock, that a second write
+// queued behind it ends when its context does without writing, and that
+// the first, already handed over, returns its bytes as written when its
+// context ends, and that a write after close fails.
+func TestConsoleWriteBlockedHostReleasesLock(t *testing.T) {
+	// Give the console a host stream that blocks.
+	p, _ := newMemProcess(4 * wasmPageSize)
+	k := p.kernel
+	k.console = newTTY(k, false, false)
+	host := &blockedWriter{entered: make(chan struct{}), release: make(chan struct{})}
+	w := newOnlcrWriter(k.console, host)
+	defer w.close()
+	defer close(host.release)
+
+	// write runs one console write of a process under the kernel lock.
+	type result struct {
+		n   int
+		err error
+	}
+	write := func(s string) (context.CancelFunc, chan result) {
+		ctx, cancel := context.WithCancel(context.WithValue(context.Background(), processContextKey{}, p))
+		done := make(chan result, 1)
+		go func() {
+			k.mu.Lock()
+			n, err := w.writeContext(ctx, []byte(s))
+			k.mu.Unlock()
+			done <- result{n, err}
+		}()
+		return cancel, done
+	}
+
+	// The first write reaches the stream and blocks there, and a second
+	// queues behind it, both without the lock.
+	cancelOne, one := write("one")
+	<-host.entered
+	cancelTwo, two := write("two")
+	deadline := time.Now().Add(5 * time.Second)
+	for !k.mu.TryLock() {
+		if time.Now().After(deadline) {
+			t.Fatal("kernel lock held across a blocked console write")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	k.mu.Unlock()
+
+	// Ending the queued write returns it unwritten, and ending the first
+	// returns its bytes, while the stream still blocks.
+	cancelTwo()
+	if r := <-two; r.n != 0 || r.err == nil {
+		t.Fatalf("queued write = %d, %v; want 0 and an error", r.n, r.err)
+	}
+	cancelOne()
+	if r := <-one; r.n != 3 || r.err != nil {
+		t.Fatalf("taken write = %d, %v; want 3, nil", r.n, r.err)
+	}
+
+	// Close fails the writes that follow, which the console reports as EIO.
+	w.close()
+	if n, err := w.writeContext(context.Background(), []byte("three")); n != 0 || !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("write after close = %d, %v; want 0, os.ErrClosed", n, err)
+	}
 }

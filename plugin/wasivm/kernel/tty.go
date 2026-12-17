@@ -2,7 +2,7 @@ package kernel
 
 import (
 	"context"
-	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 
@@ -29,8 +29,8 @@ type tty struct {
 	// in is the input the terminal's readers take.
 	in *ttyInput
 	// stdout and stderr receive the console's output. A pty's are nil.
-	stdout io.Writer
-	stderr io.Writer
+	stdout *onlcrWriter
+	stderr *onlcrWriter
 
 	// fgPgid is the foreground process group, or 0 until a process sets one,
 	// when every process the terminal controls is in the foreground. The
@@ -232,9 +232,10 @@ func (t *tty) signalForeground(sig uint32) {
 }
 
 // write processes buf as terminal output and writes it: to the console's
-// stdout, or its stderr when stderr is set, or to a pty's master, waiting
-// while the master's queue is full until ctx ends. It returns the bytes of buf
-// written, and reports false once a pty's master has closed.
+// stdout, or its stderr when stderr is set, waiting for the host stream until
+// ctx ends, or to a pty's master, waiting while the master's queue is full
+// until ctx ends. It returns the bytes of buf written, and reports false once
+// a pty's master or the console has closed.
 func (t *tty) write(ctx context.Context, buf []byte, stderr bool) (int, bool) {
 	// Write the console's host stream, which processes the output.
 	if t.pty == nil {
@@ -242,8 +243,8 @@ func (t *tty) write(ctx context.Context, buf []byte, stderr bool) (int, bool) {
 		if stderr {
 			w = t.stderr
 		}
-		n, _ := w.Write(buf)
-		return n, true
+		n, err := w.writeContext(ctx, buf)
+		return n, err != os.ErrClosed
 	}
 
 	// Queue the processed output for the master.

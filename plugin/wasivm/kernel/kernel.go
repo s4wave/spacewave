@@ -139,8 +139,8 @@ func New(ctx context.Context, rt engine.Runtime, cfg *Config) (*Kernel, error) {
 	// return and newline while the terminal asks for it.
 	initTermOps(k)
 	k.console = newTTY(k, termFD >= 0 || cfg.VirtualTerminal, cfg.VirtualTerminal)
-	k.console.stdout = &onlcrWriter{term: k.console, inner: cmp.Or[io.Writer](cfg.Stdout, os.Stdout)}
-	k.console.stderr = &onlcrWriter{term: k.console, inner: cmp.Or[io.Writer](cfg.Stderr, os.Stderr)}
+	k.console.stdout = newOnlcrWriter(k.console, cmp.Or[io.Writer](cfg.Stdout, os.Stdout))
+	k.console.stderr = newOnlcrWriter(k.console, cmp.Or[io.Writer](cfg.Stderr, os.Stderr))
 
 	// Set up the filesystem and the host modules.
 	k.initVFS(cfg)
@@ -219,8 +219,12 @@ func (k *Kernel) RunProcess(ctx context.Context, wasm []byte, args ...string) er
 }
 
 // startChildProcess runs a registered child process in the background. run
-// runs its guest, as runProcess describes.
+// runs its guest, as runProcess describes. ctx may be the context of the
+// parent's host call, as for fork: the child drops the parent thread's call
+// from it, since a blocking call of the child that found it would park the
+// parent's thread and never get the baton back.
 func (k *Kernel) startChildProcess(ctx context.Context, p *Process, run func(ctx context.Context) error) {
+	ctx = context.WithValue(ctx, threadCallKey{}, (*threadCall)(nil))
 	k.procs.start(func() {
 		_ = k.runProcess(ctx, p, run)
 	})
@@ -474,8 +478,10 @@ func (k *Kernel) Close(ctx context.Context) error {
 	// End the processes.
 	killErr := k.procs.killAll(ctx)
 
-	// Stop the input and restore the terminal.
+	// Stop the input and the output writers, and restore the terminal.
 	k.console.in.close()
+	k.console.stdout.close()
+	k.console.stderr.close()
 	if k.termOldState != nil && k.termRestore != nil {
 		_ = k.termRestore(k.termFD, k.termOldState)
 		k.termOldState = nil
