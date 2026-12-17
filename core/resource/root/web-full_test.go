@@ -110,6 +110,9 @@ func TestWebListenerFullResourceService(t *testing.T) {
 	if calls := rootHandler.calls.Load(); calls != 2 {
 		t.Fatalf("root handler calls = %d, want 2", calls)
 	}
+	if stamped := rootHandler.stampedCalls.Load(); stamped != 0 {
+		t.Fatalf("full web listener stamped %d calls with PluginCaller, want 0", stamped)
+	}
 }
 
 // TestRenderFullBootShell checks a full listener loads the native app without

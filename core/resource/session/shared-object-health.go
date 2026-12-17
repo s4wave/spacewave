@@ -14,11 +14,14 @@ func (r *SessionResource) WatchSharedObjectHealth(
 	req *s4wave_session.WatchSharedObjectHealthRequest,
 	strm s4wave_session.SRPCSessionResourceService_WatchSharedObjectHealthStream,
 ) error {
-	// Require the SharedObject ID.
+	// Require the SharedObject ID and enforce plugin Space pinning.
 	ctx := strm.Context()
 	sharedObjectID := req.GetSharedObjectId()
 	if sharedObjectID == "" {
 		return errors.New("shared_object_id is required")
+	}
+	if err := r.checkPinnedSpaceID(ctx, sharedObjectID); err != nil {
+		return err
 	}
 	sender := sharedObjectHealthStreamSender{strm: strm}
 
@@ -111,6 +114,7 @@ type sharedObjectHealthStreamSender struct {
 	strm s4wave_session.SRPCSessionResourceService_WatchSharedObjectHealthStream
 }
 
+// SendHealth sends one SharedObjectHealth update on the stream.
 func (s sharedObjectHealthStreamSender) SendHealth(health *sobject.SharedObjectHealth) error {
 	return s.strm.Send(&s4wave_session.WatchSharedObjectHealthResponse{
 		Health: health,

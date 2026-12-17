@@ -354,9 +354,9 @@ func TestPluginCallerMethodsClassified(t *testing.T) {
 	}
 
 	// Every listed method must exist, so a renamed one cannot linger.
-	for _, key := range resource_root.PluginCallerDeniedMethods() {
+	for _, key := range resource_root.PluginCallerAllowListedMethods() {
 		if !walked[key] {
-			t.Errorf("denied %s is not served by a walked service", key)
+			t.Errorf("allow-listed %s is not served by a walked service", key)
 		}
 	}
 	for svc, methods := range pluginCallerAllowed {
@@ -434,15 +434,10 @@ var rootTreeHandlers = []srpc.Handler{
 	s4wave_worldop_registry.NewSRPCWorldOpRegistryResourceServiceHandler(nil, ""),
 }
 
-// pluginCallerAllowed lists, by service ID, the methods a plugin outside the
-// host set may call on the root Resource tree. Every method of
-// rootTreeHandlers is here or on the deny list, never both.
+// pluginCallerAllowed lists, by service ID, the methods an ungranted plugin
+// outside the host set may call on the root Resource tree. Every method of
+// rootTreeHandlers is here or refused by NewPluginCallerFilter, never both.
 var pluginCallerAllowed = map[string][]string{
-	s4wave_account.SRPCAccountResourceServiceServiceID: {
-		"WatchAccountInfo", "WatchAuthMethods", "WatchSessions",
-		"WatchKeybindingOverrides", "ReplaceKeybindingOverrideSet",
-		"WatchEntityKeypairs",
-	},
 	s4wave_block_cursor.SRPCBlockCursorResourceServiceServiceID: {
 		"Fetch", "SetBlock", "FollowRef", "GetRef", "IsDirty", "MarkDirty",
 		"GetBlock", "Unmarshal", "IsSubBlock", "FollowSubBlock", "SetAsSubBlock",
@@ -461,7 +456,7 @@ var pluginCallerAllowed = map[string][]string{
 		"GetCanvasState", "UpdateCanvas", "WatchCanvasState",
 	},
 	s4wave_cdn.SRPCCdnResourceServiceServiceID: {
-		"GetCdnSpaceId", "MountCdnSpace", "CopyV86ImageToSpace",
+		"GetCdnSpaceId", "MountCdnSpace",
 	},
 	spacewave_chat_rpc.SRPCChatResourceServiceServiceID: {
 		"GetChannelInfo", "WatchChannelInfo", "GetState", "GetMessage",
@@ -475,12 +470,6 @@ var pluginCallerAllowed = map[string][]string{
 	},
 	s4wave_configtype_registry.SRPCConfigTypeRegistryResourceServiceServiceID: {
 		"RegisterConfigType", "WatchConfigTypes",
-	},
-	s4wave_debugdb.SRPCDebugDbResourceServiceServiceID: {
-		"GetStorageInfo", "StartBenchmark",
-	},
-	s4wave_debugdb.SRPCDebugDbBenchmarkServiceServiceID: {
-		"WatchProgress", "GetResults",
 	},
 	s4wave_device.SRPCDeviceResourceServiceServiceID: {
 		"WatchDeviceState", "WatchDeviceAvailability", "ReportDeviceStatus",
@@ -524,69 +513,21 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_process.SRPCPersistentExecutionServiceServiceID: {
 		"Execute",
 	},
-	s4wave_provider_local.SRPCLocalProviderResourceServiceServiceID: {
-		"CreateAccount", "AttachAccount", "CompleteSpaceLinkEnrollment",
-	},
-	s4wave_provider.SRPCProviderResourceServiceServiceID: {
-		"GetProviderInfo", "AccessProviderAccount",
-	},
-	s4wave_provider_spacewave.SRPCSpacewaveProviderResourceServiceServiceID: {
-		"GetCloudProviderConfig", "GetLinkedCloudSession",
-		"GenerateAuthKeypairs", "WrapPemWithPin", "UnwrapPemWithPin",
-		"GeneratePasskeyPrfSalt", "WrapWithPasskeyPrf", "UnwrapWithPasskeyPrf",
-		"CreateAccount", "LoginAccount", "LoginAccountWithProgress",
-		"LoginOrCreateAccount",
-		"LoginWithEntityKey", "MountLinkedDeviceSession", "StartBrowserHandoff",
-		"SSOCodeExchange", "PrepareBrowserSSO", "SSONonceExchange",
-		"StartDesktopSSO", "ConfirmDesktopSSO", "PasskeyCheckUsername",
-		"PasskeyRegisterChallenge", "PasskeyConfirmSignup",
-		"PasskeyAuthOptions", "PasskeyAuthVerify", "StartDesktopPasskey",
-		"ConfirmDesktopPasskey", "RelayDesktopPasskey",
-	},
 	s4wave_quickstart_registry.SRPCQuickstartRegistryResourceServiceServiceID: {
 		"RegisterQuickstart", "ListQuickstarts", "WatchQuickstarts",
 		"ExecuteQuickstart",
 	},
 	s4wave_root.SRPCRootResourceServiceServiceID: {
-		"MountApp", "ListProviders", "LookupProvider", "MountSession",
-		"MountSessionByIdx", "ListSessions", "WatchSessions",
-		"WatchAllAccountStatuses", "GetSessionMetadata", "WatchSessionMetadata",
-		"AccessStateAtom", "WatchStateAtoms", "ListSpaceRootAliases",
-		"WatchSpaceRootAliases", "WatchSpaceRootRuntime", "MarshalHash",
-		"ParseHash", "HashSum", "HashValidate", "GetChangelog", "GatherMetrics",
-		"GetDebugDb", "GetCdn", "AccessWebListener", "WatchWebListeners",
-		"WatchListenerStatus",
+		"MountSession", "MountSessionByIdx", "ListSessions", "WatchSessions",
+		"MarshalHash", "ParseHash", "HashSum", "HashValidate", "GetCdn",
 	},
 	s4wave_secret.SRPCSecretResourceServiceServiceID: {
 		"WatchState", "BeginReadPayload", "ReadPayload",
 	},
 	s4wave_session.SRPCSessionResourceServiceServiceID: {
-		"GetSessionInfo", "WatchResourcesList", "CreateSpace",
-		"MountSharedObject", "WatchSharedObjectHealth", "WatchSyncStatus",
-		"WatchStorageStats", "RenameSpace", "WatchLockState", "GetSASEmoji",
-		"AccessStateAtom", "AccessPeerTransport", "WatchStateAtoms",
-		"GetTransferInventory", "WatchTransferProgress", "GetTransferStatus",
-		"WatchPairingStatus", "ListSpaceInvites",
-		"ListSpaceParticipants", "WithdrawSpaceJoinRequest",
-		"CheckSpaceLegacyGrants",
-		"EnsureDeveloperSpace", "WatchPluginApprovals", "WatchStorageBackends",
-		"CheckStorageBackend", "WatchSpaceStorage", "WatchSpaceBackups",
-		"WatchKeepLinkedCopies",
-		"SetDisplayName", "WatchDisplayName", "PreviewSpaceLink",
-	},
-	s4wave_session.SRPCSharedObjectSelfEnrollmentResourceServiceServiceID: {
-		"WatchState",
-	},
-	s4wave_session.SRPCSpacewaveSessionResourceServiceServiceID: {
-		"WatchOnboardingStatus", "GetLinkedLocalSession",
-		"WatchSubscriptionStatus", "WatchBillingState", "WatchCheckoutStatus",
-		"RefreshBillingState", "ListManagedBillingAccounts",
-		"WatchOrganizations", "CreateOrganization", "WatchOrganizationState",
-		"ResolveUsername", "ListTargetedInvitations",
-		"WatchTargetedInvitations", "GetTargetedInvitation",
-		"RepairSharedObject", "RetrySharedObjectConfigChange",
-		"MountSharedObjectSelfEnrollment", "WatchEmails", "LookupInviteCode",
-		"GetAdminJson",
+		"GetSessionInfo", "WatchResourcesList", "MountSharedObject",
+		"WatchSharedObjectHealth", "WatchSyncStatus", "WatchLockState",
+		"WatchDisplayName",
 	},
 	s4wave_sobject.SRPCSharedObjectResourceServiceServiceID: {
 		"WatchSharedObjectHealth", "WatchSharedObjectParticipation",
@@ -596,9 +537,7 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_space.SRPCSpaceResourceServiceServiceID: {
 		"WatchSpaceState", "WatchProcessBindings", "WatchSpaceSharingState",
 		"AccessWorld", "MountSpaceContents", "HoldNodeTypePlugins",
-		"FetchPluginRepository", "ValidatePluginRepository", "OpenPluginFrontend",
-		"SetSpaceBackfill", "WatchSpaceBackfill", "WatchQuorumHealth",
-		"GetSneakernetPackStatus",
+		"WatchSpaceBackfill", "WatchQuorumHealth", "GetSneakernetPackStatus",
 	},
 	s4wave_space.SRPCSpaceContentsResourceServiceServiceID: {
 		"WatchState", "SetProcessBinding", "BindAttachedRpcService",
@@ -621,19 +560,11 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_sshhost.SRPCSshHostResourceServiceServiceID: {
 		"WatchSshHostState",
 	},
-	s4wave_status.SRPCSystemStatusServiceServiceID: {
-		"WatchControllers", "WatchDirectives", "WatchPlugins", "WatchNetworkStats",
-		"ReportRecoveryStatus", "WatchRecoveryStatus",
-	},
 	s4wave_terminal.SRPCTerminalResourceServiceServiceID: {
 		"WatchTerminalState", "ConnectTerminal",
 	},
 	s4wave_testbed.SRPCTestbedResourceServiceServiceID: {
 		"CreateWorld", "MarkTestResult", "AccessStateAtom",
-	},
-	s4wave_trace.SRPCTraceServiceServiceID: {
-		"StartTrace", "StopTrace", "CaptureCPUProfile", "CaptureMemoryProfile",
-		"CaptureGoroutineProfile",
 	},
 	s4wave_unixfs.SRPCFSHandleResourceServiceServiceID: {
 		"Lookup", "LookupPath", "ReadAt", "ReadStream", "WriteAt", "Truncate", "Sync",

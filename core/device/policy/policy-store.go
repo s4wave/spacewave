@@ -72,6 +72,21 @@ func (s *PolicyStore) PermitsSecretPlugin(spaceID, pluginID string) bool {
 	return permits
 }
 
+// PermitsSessionGatewayPlugin reports whether the current policy lets pluginID
+// list and mount Sessions and Spaces across accounts when spaceID loads it. It
+// reads the policy in place, without a copy, since core checks on every pinned
+// root and Session call a plugin makes.
+func (s *PolicyStore) PermitsSessionGatewayPlugin(spaceID, pluginID string) bool {
+	if s == nil {
+		return false
+	}
+	var permits bool
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		permits = s.policy.PermitsSessionGatewayPlugin(spaceID, pluginID)
+	})
+	return permits
+}
+
 // Reload rereads the policy file Load selected and broadcasts the new current
 // value.
 func (s *PolicyStore) Reload() error {

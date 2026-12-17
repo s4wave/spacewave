@@ -6,11 +6,14 @@ import (
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	"github.com/s4wave/spacewave/core/provider"
 	resource_account "github.com/s4wave/spacewave/core/resource/account"
 	resource_session "github.com/s4wave/spacewave/core/resource/session"
 	"github.com/s4wave/spacewave/core/session"
+	"github.com/s4wave/spacewave/core/sobject"
+	space "github.com/s4wave/spacewave/core/space"
 	s4wave_root "github.com/s4wave/spacewave/sdk/root"
 )
 
@@ -19,8 +22,11 @@ func (s *CoreRootServer) MountSession(
 	ctx context.Context,
 	req *s4wave_root.MountSessionRequest,
 ) (*s4wave_root.MountSessionResponse, error) {
-	// Validate the request and find the caller's resource client.
+	// Validate the request, check plugin account pinning, and find the caller's resource client.
 	if err := req.GetSessionRef().Validate(); err != nil {
+		return nil, err
+	}
+	if err := s.checkPinnedSessionRef(ctx, "MountSession", req.GetSessionRef()); err != nil {
 		return nil, err
 	}
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
@@ -53,13 +59,19 @@ func (s *CoreRootServer) MountSessionByIdx(
 	ctx context.Context,
 	req *s4wave_root.MountSessionByIdxRequest,
 ) (*s4wave_root.MountSessionByIdxResponse, error) {
+	// Refuse a pinned non-host caller with no Space binding before probing indexes.
+	pinnedRef, pinned := s.pinnedCallerSpace(ctx)
+	if pinned && pinnedRef == nil {
+		return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx"))
+	}
+
 	// Find the caller's resource client.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Resolve the Session at the index.
+	// Resolve the Session at the index and enforce plugin account pinning.
 	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, s.b, "", false, nil)
 	if err != nil {
 		return nil, err
@@ -70,7 +82,13 @@ func (s *CoreRootServer) MountSessionByIdx(
 		return nil, err
 	}
 	if sessInfo == nil {
+		if pinned {
+			return nil, errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, "MountSessionByIdx"))
+		}
 		return &s4wave_root.MountSessionByIdxResponse{NotFound: true}, nil
+	}
+	if err := s.checkPinnedSessionRef(ctx, "MountSessionByIdx", sessInfo.GetSessionRef()); err != nil {
+		return nil, err
 	}
 
 	// Mount the Session.
@@ -128,13 +146,78 @@ func (s *CoreRootServer) ListSessions(
 	}
 	defer sessionCtrlRef.Release()
 
-	// Read the configured Session entries.
+	// Read the configured Session entries and filter them to the caller's account when pinned.
 	entries, err := sessionCtrl.ListSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
+	entries = s.filterPinnedSessions(ctx, entries)
 
 	return &s4wave_root.ListSessionsResponse{Sessions: entries}, nil
+}
+
+// pinnedCallerSpace returns the Space SharedObjectRef a stamped non-host plugin
+// caller is pinned to, and whether pinning applies to ctx. Calls without a
+// PluginCaller, from the host set, or marked session-gateway approved by
+// NewPluginCallerFilter return (nil, false). A stamped non-host caller with no
+// valid Space binding returns (nil, true) so handle-mint methods refuse it.
+func (s *CoreRootServer) pinnedCallerSpace(ctx context.Context) (*sobject.SharedObjectRef, bool) {
+	// Skip pinning for native, host-set, and session-gateway approved callers.
+	caller := bldr_plugin.PluginCallerFromContext(ctx)
+	if caller == nil || caller.GetHostSet() || bldr_plugin.SessionGatewayApprovedFromContext(ctx) {
+		return nil, false
+	}
+
+	// Parse the caller's Space binding key.
+	ref, ok := space.SharedObjectRefFromEngineId(caller.GetBindingKey())
+	if !ok {
+		return nil, true
+	}
+	return ref, true
+}
+
+// checkPinnedSessionRef refuses a pinned non-host caller from mounting a
+// Session belonging to another provider or account.
+func (s *CoreRootServer) checkPinnedSessionRef(ctx context.Context, method string, sessRef *session.SessionRef) error {
+	// Allow unpinned callers without restriction.
+	pinnedRef, pinned := s.pinnedCallerSpace(ctx)
+	if !pinned {
+		return nil
+	}
+
+	// Require the target Session to belong to the caller's Space account.
+	pinnedProv := pinnedRef.GetProviderResourceRef()
+	targetProv := sessRef.GetProviderResourceRef()
+	if pinnedProv == nil || targetProv == nil ||
+		targetProv.GetProviderId() != pinnedProv.GetProviderId() ||
+		targetProv.GetProviderAccountId() != pinnedProv.GetProviderAccountId() {
+		return errors.Wrap(errPluginCallerDenied, webMethod(s4wave_root.SRPCRootResourceServiceServiceID, method))
+	}
+	return nil
+}
+
+// filterPinnedSessions narrows entries to the caller's own provider and account
+// when ctx carries a pinned non-host plugin caller.
+func (s *CoreRootServer) filterPinnedSessions(ctx context.Context, entries []*session.SessionListEntry) []*session.SessionListEntry {
+	// Return all entries for unpinned callers.
+	pinnedRef, pinned := s.pinnedCallerSpace(ctx)
+	if !pinned {
+		return entries
+	}
+
+	// Retain only sessions matching the caller's bound provider and account.
+	pinnedProv := pinnedRef.GetProviderResourceRef()
+	if pinnedProv == nil {
+		return nil
+	}
+	filtered := make([]*session.SessionListEntry, 0, 1)
+	for _, entry := range entries {
+		prov := entry.GetSessionRef().GetProviderResourceRef()
+		if prov.GetProviderId() == pinnedProv.GetProviderId() && prov.GetProviderAccountId() == pinnedProv.GetProviderAccountId() {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
 }
 
 // GetSessionMetadata returns metadata for a session by index.
@@ -325,6 +408,7 @@ func (s *CoreRootServer) WatchSessions(
 		if err != nil {
 			return err
 		}
+		entries = s.filterPinnedSessions(ctx, entries)
 		resp := &s4wave_root.WatchSessionsResponse{Sessions: entries}
 		if prev == nil || !resp.EqualVT(prev) {
 			if err := strm.Send(resp); err != nil {

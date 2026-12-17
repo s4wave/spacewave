@@ -38,6 +38,11 @@ func parsePluginCallerComponentID(componentID string) (*PluginCaller, error) {
 // pluginCallerKey is the context key for the PluginCaller.
 type pluginCallerKey struct{}
 
+// sessionGatewayApprovedKey is the context key recording that spacewave-core's
+// root plugin filter admitted the caller under Device-local session-gateway
+// approval. It is set only inside the core process and never read from the wire.
+type sessionGatewayApprovedKey struct{}
+
 // WithPluginCaller returns ctx carrying caller.
 func WithPluginCaller(ctx context.Context, caller *PluginCaller) context.Context {
 	return context.WithValue(ctx, pluginCallerKey{}, caller)
@@ -48,6 +53,19 @@ func WithPluginCaller(ctx context.Context, caller *PluginCaller) context.Context
 func PluginCallerFromContext(ctx context.Context) *PluginCaller {
 	caller, _ := ctx.Value(pluginCallerKey{}).(*PluginCaller)
 	return caller
+}
+
+// WithSessionGatewayApproved marks ctx as admitted by Device-local
+// session-gateway policy for cross-account Session and Space access.
+func WithSessionGatewayApproved(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sessionGatewayApprovedKey{}, true)
+}
+
+// SessionGatewayApprovedFromContext reports whether core's root plugin filter
+// marked ctx as holding Device-local session-gateway approval.
+func SessionGatewayApprovedFromContext(ctx context.Context) bool {
+	approved, _ := ctx.Value(sessionGatewayApprovedKey{}).(bool)
+	return approved
 }
 
 // ServePluginRpc serves a PluginRpc stream with the invoker for its caller.

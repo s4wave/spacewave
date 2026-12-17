@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	"github.com/s4wave/spacewave/core/sobject"
@@ -13,7 +15,16 @@ import (
 )
 
 // MountSharedObjectBody mounts the body of a shared object.
-func (r *SharedObjectResource) MountSharedObjectBody(ctx context.Context, req *s4wave_sobject.MountSharedObjectBodyRequest) (response *s4wave_sobject.MountSharedObjectBodyResponse, mountErr error) {
+func (r *SharedObjectResource) MountSharedObjectBody(
+	ctx context.Context,
+	req *s4wave_sobject.MountSharedObjectBodyRequest,
+) (response *s4wave_sobject.MountSharedObjectBodyResponse, mountErr error) {
+	// Refuse a pinned non-host caller mounting another Space's body before the
+	// health defer so the refusal returns as an RPC error.
+	if err := r.checkPinnedCaller(ctx); err != nil {
+		return nil, err
+	}
+
 	// Preserve health from all body providers, including failures before mounting.
 	defer func() {
 		if mountErr != nil && ctx.Err() == nil {
@@ -138,4 +149,20 @@ func mountSharedObjectBodyHealthResponse(err error) *s4wave_sobject.MountSharedO
 			Health: health,
 		},
 	}
+}
+
+// checkPinnedCaller refuses a stamped non-host plugin caller from mounting a
+// SharedObject body outside its own Space unless it holds session-gateway approval.
+func (r *SharedObjectResource) checkPinnedCaller(ctx context.Context) error {
+	// Skip pinning for native, host-set, and session-gateway approved callers.
+	caller := bldr_plugin.PluginCallerFromContext(ctx)
+	if caller == nil || caller.GetHostSet() || bldr_plugin.SessionGatewayApprovedFromContext(ctx) {
+		return nil
+	}
+
+	// Require the caller's binding key to match this SharedObject's Space.
+	if caller.GetBindingKey() == space.SpaceEngineId(r.ref) {
+		return nil
+	}
+	return errors.Errorf("plugin %q is not bound to this Space", caller.GetPluginId())
 }

@@ -50,6 +50,17 @@ func (p *DevicePolicy) PermitsSecretPlugin(spaceID, pluginID string) bool {
 	return false
 }
 
+// PermitsSessionGatewayPlugin reports whether the policy lets pluginID list and
+// mount Sessions and Spaces across accounts when spaceID loads it.
+func (p *DevicePolicy) PermitsSessionGatewayPlugin(spaceID, pluginID string) bool {
+	for _, approval := range p.GetLaunchApproval() {
+		if approval.GetSpaceId() == spaceID {
+			return slices.Contains(approval.GetSessionGatewayPluginIds(), pluginID)
+		}
+	}
+	return false
+}
+
 // HasSessionIdentity reports whether the entry names its session by account and
 // session ID. A legacy entry names it only by session index.
 func (s *ServedSpace) HasSessionIdentity() bool {
@@ -232,6 +243,12 @@ func Validate(policy *DevicePolicy) error {
 				return errors.Errorf("launch approval for space %q has an empty Secret plugin", approval.GetSpaceId())
 			}
 			return errors.Errorf("launch approval for space %q repeats Secret plugin %q", approval.GetSpaceId(), value)
+		}
+		if value, ok := firstInvalid(approval.GetSessionGatewayPluginIds()); ok {
+			if value == "" {
+				return errors.Errorf("launch approval for space %q has an empty session gateway plugin", approval.GetSpaceId())
+			}
+			return errors.Errorf("launch approval for space %q repeats session gateway plugin %q", approval.GetSpaceId(), value)
 		}
 	}
 	return nil

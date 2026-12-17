@@ -25,6 +25,8 @@ type devicePolicyLaunchArgs struct {
 	childModels cli.StringSlice
 	// secretPlugins are the plugins granted the Space's Secrets.
 	secretPlugins cli.StringSlice
+	// sessionGatewayPlugins are the plugins granted cross-account session gateway access.
+	sessionGatewayPlugins cli.StringSlice
 }
 
 // newDevicePolicyLaunchCommand builds the launch approval command group.
@@ -98,6 +100,11 @@ func (a *devicePolicyLaunchArgs) BuildApproveFlags() []cli.Flag {
 			Usage:       "let this plugin read, create and write the Space's Secrets when the Space loads it, such as glados-core",
 			Destination: &a.secretPlugins,
 		},
+		&cli.StringSliceFlag{
+			Name:        "allow-session-gateway-plugin",
+			Usage:       "let this plugin list and mount Sessions and Spaces across accounts when the Space loads it, such as glados-matrix",
+			Destination: &a.sessionGatewayPlugins,
+		},
 	)
 }
 
@@ -112,6 +119,10 @@ func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	sessionGatewayPlugins, err := uniqueFlagValues(a.sessionGatewayPlugins.Value(), "session gateway plugin ID")
+	if err != nil {
+		return err
+	}
 
 	// Replace the Space's entry, or append one.
 	return runDevicePolicyMutation(c, a.statePath, func(client *sdkClient, policy *device_policy.DevicePolicy) error {
@@ -123,10 +134,11 @@ func (a *devicePolicyLaunchArgs) RunApprove(c *cli.Context) error {
 
 		// Swap the Space's entry for the new profile.
 		approval := &device_policy.LaunchApproval{
-			SpaceId:            spaceID,
-			HostExecution:      a.hostExecution,
-			AllowedChildModels: models,
-			SecretPluginIds:    secretPlugins,
+			SpaceId:                 spaceID,
+			HostExecution:           a.hostExecution,
+			AllowedChildModels:      models,
+			SecretPluginIds:         secretPlugins,
+			SessionGatewayPluginIds: sessionGatewayPlugins,
 		}
 		policy.LaunchApproval = slices.DeleteFunc(policy.LaunchApproval, func(entry *device_policy.LaunchApproval) bool {
 			return entry.GetSpaceId() == spaceID

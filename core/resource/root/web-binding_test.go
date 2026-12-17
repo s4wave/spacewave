@@ -10,6 +10,7 @@ import (
 
 	"github.com/aperturerobotics/go-websocket"
 	"github.com/aperturerobotics/starpc/srpc"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	"github.com/s4wave/spacewave/core/provider"
@@ -23,9 +24,11 @@ import (
 )
 
 // testRootHandler answers MountSessionByIdx and AccessWebListener on the Root
-// service and counts the calls that reach it.
+// service and counts the calls that reach it, plus any call stamped with a
+// PluginCaller.
 type testRootHandler struct {
-	calls atomic.Int32
+	calls        atomic.Int32
+	stampedCalls atomic.Int32
 }
 
 func (h *testRootHandler) GetServiceID() string {
@@ -37,6 +40,9 @@ func (h *testRootHandler) GetMethodIDs() []string {
 }
 
 func (h *testRootHandler) InvokeMethod(_, methodID string, strm srpc.Stream) (bool, error) {
+	if bldr_plugin.PluginCallerFromContext(strm.Context()) != nil {
+		h.stampedCalls.Add(1)
+	}
 	switch methodID {
 	case "MountSessionByIdx":
 		req := &s4wave_root.MountSessionByIdxRequest{}
@@ -154,6 +160,9 @@ func TestWebListenerBoundResourceService(t *testing.T) {
 	}
 	if calls := rootHandler.calls.Load(); calls != 1 {
 		t.Fatalf("root handler calls = %d, want 1", calls)
+	}
+	if stamped := rootHandler.stampedCalls.Load(); stamped != 0 {
+		t.Fatalf("bound web listener stamped %d calls with PluginCaller, want 0", stamped)
 	}
 }
 

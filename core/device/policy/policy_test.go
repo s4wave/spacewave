@@ -54,16 +54,36 @@ func TestNodeTypeAllowList(t *testing.T) {
 		approvals []*LaunchApproval
 		want      string
 	}{
-		"no space":       {[]*LaunchApproval{{HostExecution: true}}, "space id is required"},
-		"repeated space": {[]*LaunchApproval{{SpaceId: "a"}, {SpaceId: "a"}}, "duplicate device policy launch approval"},
-		"empty model":    {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{""}}}, "empty child model"},
-		"repeated model": {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{"m", "m"}}}, "repeats child model"},
+		"no space":         {[]*LaunchApproval{{HostExecution: true}}, "space id is required"},
+		"repeated space":   {[]*LaunchApproval{{SpaceId: "a"}, {SpaceId: "a"}}, "duplicate device policy launch approval"},
+		"empty model":      {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{""}}}, "empty child model"},
+		"repeated model":   {[]*LaunchApproval{{SpaceId: "a", AllowedChildModels: []string{"m", "m"}}}, "repeats child model"},
+		"empty gateway":    {[]*LaunchApproval{{SpaceId: "a", SessionGatewayPluginIds: []string{""}}}, "empty session gateway plugin"},
+		"repeated gateway": {[]*LaunchApproval{{SpaceId: "a", SessionGatewayPluginIds: []string{"glados-matrix", "glados-matrix"}}}, "repeats session gateway plugin"},
 	}
 	for name, tc := range approvals {
 		err := Validate(&DevicePolicy{LaunchApproval: tc.approvals})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: expected %q error, got %v", name, tc.want, err)
 		}
+	}
+
+	// Verify session gateway plugin permissions round-trip and check space and plugin IDs.
+	gwPolicy := &DevicePolicy{LaunchApproval: []*LaunchApproval{
+		{SpaceId: "space-a", SessionGatewayPluginIds: []string{"glados-matrix"}},
+	}}
+	if err := WriteFile(stateRoot, gwPolicy); err != nil {
+		t.Fatal(err)
+	}
+	gwStore, err := NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gwStore.PermitsSessionGatewayPlugin("space-a", "glados-matrix") {
+		t.Fatal("expected glados-matrix gateway permission in space-a")
+	}
+	if gwStore.PermitsSessionGatewayPlugin("space-b", "glados-matrix") || gwStore.PermitsSessionGatewayPlugin("space-a", "glados-core") {
+		t.Fatal("unexpected gateway permission granted for wrong space or plugin")
 	}
 }
 

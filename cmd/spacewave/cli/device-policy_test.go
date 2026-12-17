@@ -31,7 +31,7 @@ func TestDevicePolicyCommandExposesSubcommandsAndFlags(t *testing.T) {
 
 	// Check the launch approval subcommands.
 	launchCmd := findTestSubcommand(t, policyCmd, "launch")
-	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "approve"), "state-path", "socket-path", "session-index", "space", "host-execution", "allow-child-model")
+	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "approve"), "state-path", "socket-path", "session-index", "space", "host-execution", "allow-child-model", "allow-secret-plugin", "allow-session-gateway-plugin")
 	assertCommandFlags(t, findTestSubcommand(t, launchCmd, "revoke"), "state-path", "socket-path", "session-index", "space")
 
 	// Check the background fill policy subcommand and flags.

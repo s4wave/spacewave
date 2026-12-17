@@ -679,6 +679,7 @@ func (r *SessionResource) WatchResourcesList(
 				return err
 			}
 			currentList = filterOutCdnSpace(list)
+			currentList = r.filterPinnedSpaces(ctx, currentList)
 
 			// Start a projection for each added or changed Space and stop the
 			// projections of the others, so a metadata change remounts nothing.
@@ -853,6 +854,12 @@ func (r *SessionResource) MountSharedObject(
 	ctx context.Context,
 	req *s4wave_session.MountSharedObjectRequest,
 ) (response *s4wave_session.MountSharedObjectResponse, mountErr error) {
+	// Refuse a pinned non-host caller mounting another Space before the health
+	// defer so the refusal returns as an RPC error rather than a health payload.
+	if err := r.checkPinnedSpaceID(ctx, req.GetSharedObjectId()); err != nil {
+		return nil, err
+	}
+
 	// Carry domain health through the RPC response without interpreting its text.
 	defer func() {
 		if mountErr != nil && ctx.Err() == nil {
