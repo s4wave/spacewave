@@ -67,6 +67,9 @@ type Reconciler struct {
 	interactiveLock func() (bool, string)
 	// atFunc schedules a lease deadline and returns its cancellation.
 	atFunc func(time.Time, func()) func()
+	// onPlacementSweep, when set, runs after each placement index sweep that
+	// succeeds. Tests use it to observe the backfill.
+	onPlacementSweep func()
 	// nextExpiry is the earliest lease deadline read by the current pass.
 	nextExpiry time.Time
 	// statusWaits holds the change channel of each node status the current
@@ -149,6 +152,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	eg.Go(func() error { return r.watchPolicy(egCtx) })
 	eg.Go(func() error { return r.watchDesktopLockFile(egCtx) })
 	eg.Go(func() error { return r.reconcileLoop(egCtx) })
+	eg.Go(func() error { return r.backfillPlacementIndex(egCtx) })
 	if err := eg.Wait(); ctx.Err() == nil {
 		return err
 	}

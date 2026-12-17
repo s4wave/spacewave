@@ -267,6 +267,12 @@ func UpdateBoundFlowgraph(ctx context.Context, ws world.WorldState, b bus.Bus, e
 		return nil, err
 	}
 
+	// Keep the graph's placement index edge in step with its nodes and
+	// placements, in the transaction that changes them.
+	if err := SetPlacementIndex(ctx, ws, key, state, next.Placements); err != nil {
+		return nil, err
+	}
+
 	// Sync the hold edges through a World op after the body and placements
 	// are written, since the op reads them from the World it applies to.
 	if err := syncControls(ctx, ws, key, previous, next); err != nil {

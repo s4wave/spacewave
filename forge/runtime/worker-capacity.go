@@ -263,6 +263,29 @@ func LookupWorkerCapacity(ctx context.Context, ws world.WorldState, workerObject
 	return capacity, nil
 }
 
+// ListWorkerCapacities reads the capacity record of every Worker in the World.
+// It reads one record per Worker, which scales with the Devices that host
+// Workers and not with the graphs or grants they hold.
+func ListWorkerCapacities(ctx context.Context, ws world.WorldState) ([]*WorkerCapacity, error) {
+	// List the capacity object keys, then read each record.
+	keys, err := listWorkerCapacityKeys(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	capacities := make([]*WorkerCapacity, 0, len(keys))
+	for _, key := range keys {
+		capacity, err := lookupWorkerCapacityBody(ctx, ws, key)
+		if errors.Is(err, world.ErrObjectNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		capacities = append(capacities, capacity)
+	}
+	return capacities, nil
+}
+
 // lookupWorkerCapacityBody loads one capacity record body by object key.
 func lookupWorkerCapacityBody(ctx context.Context, ws world.WorldState, objKey string) (*WorkerCapacity, error) {
 	return lookupRecord(ctx, ws, objKey, unmarshalLegacyWorkerCapacity)

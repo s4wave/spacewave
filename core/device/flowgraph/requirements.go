@@ -56,46 +56,94 @@ func (r *Reconciler) claimRequirements(ctx context.Context, declaration *s4wave_
 		return nil
 	}
 
+	// Read only the graphs that can need a copy placed or trimmed: the indexed
+	// candidates, and the graphs with a copy on a Device whose Worker lease
+	// lapsed. A graph with every node at its replica count is read by no pass.
+	graphKeys, err := r.readClaimCandidates(ctx, ws)
+	if err != nil {
+		return err
+	}
+
 	// Enter the writer to trim an overfull node or to claim a copy that fits.
-	var after string
-	for {
-		keys, more, err := ws.ListObjectsWithType(ctx, s4wave_flowgraph.FlowgraphTypeID, after, 64)
+	for _, graphKey := range graphKeys {
+		snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, graphKey)
+		if errors.Is(err, world.ErrObjectNotFound) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		for _, graphKey := range keys {
-			snapshot, err := s4wave_flowgraph.ReadFlowgraph(ctx, ws, graphKey)
+		for nodeID, node := range snapshot.GetState().GetNodes() {
+			if !waitsForPlacement(node) || !policy.PermitsNodeType(node.GetTypeId()) {
+				continue
+			}
+			copies, err := r.readRequirementCopies(ctx, ws, graphKey, nodeID, snapshot.GetPlacements()[nodeID])
 			if err != nil {
 				return err
 			}
-			for nodeID, node := range snapshot.GetState().GetNodes() {
-				if !waitsForPlacement(node) || !policy.PermitsNodeType(node.GetTypeId()) {
-					continue
-				}
-				copies, err := r.readRequirementCopies(ctx, ws, graphKey, nodeID, snapshot.GetPlacements()[nodeID])
-				if err != nil {
-					return err
-				}
-				requirements := node.GetRequirements()
-				overfull := len(copies) > int(requirements.ReplicaCount())
-				claim := r.claimable(node, policy, labels, copies)
-				if claim {
-					_, err := capacity.Admits(placementRequest(requirements, capacity))
-					claim = err == nil
-				}
-				if !overfull && !claim {
-					continue
-				}
-				if err := r.claimNode(ctx, graphKey, nodeID, declaration); err != nil {
-					return err
-				}
+			requirements := node.GetRequirements()
+			overfull := len(copies) > int(requirements.ReplicaCount())
+			claim := r.claimable(node, policy, labels, copies)
+			if claim {
+				_, err := capacity.Admits(placementRequest(requirements, capacity))
+				claim = err == nil
 			}
-			after = graphKey
-		}
-		if !more {
-			return nil
+			if !overfull && !claim {
+				continue
+			}
+			if err := r.claimNode(ctx, graphKey, nodeID, declaration); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
+}
+
+// readClaimCandidates returns the sorted keys of the graphs a claim pass reads.
+// The index lists the graphs with a node below or above its replica count. No
+// write marks a lapsed Worker lease, so the Worker leases are watched too,
+// and the graphs placed on each Device that owns a lapsed Worker are
+// candidates. The pass then replaces the lapsed copy.
+func (r *Reconciler) readClaimCandidates(ctx context.Context, ws world.WorldState) ([]string, error) {
+	// Read the indexed candidates.
+	keys, err := s4wave_flowgraph.ReadPlacementCandidates(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+
+	// Find the Workers whose lease lapsed, and wake when the next one does.
+	capacities, err := forge_runtime.ListWorkerCapacities(ctx, ws)
+	if err != nil {
+		return nil, err
+	}
+	lapsed := make(map[string]struct{})
+	for _, capacity := range capacities {
+		if capacity.GetOwnerLeaseExpiresAt().SizeVT() == 0 {
+			continue
+		}
+		expires := capacity.GetOwnerLeaseExpiresAt().AsTime()
+		if !r.now().Before(expires) {
+			if owner := capacity.GetOwnerDeviceObjectKey(); owner != "" {
+				lapsed[owner] = struct{}{}
+			}
+			continue
+		}
+		if r.nextExpiry.IsZero() || expires.Before(r.nextExpiry) {
+			r.nextExpiry = expires
+		}
+	}
+
+	// Add the graphs placed on each Device that owns a lapsed Worker, since
+	// only those may hold a copy on it. No healthy Device's graphs are read.
+	for deviceKey := range lapsed {
+		placed, err := readPlacedFlowgraphKeys(ctx, ws, deviceKey)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, placed...)
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys), nil
 }
 
 // claimNode atomically trims an overfull node, rechecks claimable under the
@@ -131,6 +179,9 @@ func (r *Reconciler) claimNode(ctx context.Context, graphKey, nodeID string, dec
 				}
 			}
 			copies = copies[:len(copies)-len(extra)]
+			if err := s4wave_flowgraph.SyncPlacementIndex(ctx, ws, graphKey); err != nil {
+				return err
+			}
 			if err := markPlacementChange(ctx, ws, graphKey); err != nil {
 				return err
 			}
@@ -191,8 +242,12 @@ func (r *Reconciler) claimNode(ctx context.Context, graphKey, nodeID string, dec
 			}
 		}
 
-		// Publish this copy's edge together with its capacity debit.
+		// Publish this copy's edge together with its capacity debit, and bring
+		// the graph's index edge to the copies it now holds.
 		if err := ws.SetGraphQuad(ctx, edge); err != nil {
+			return err
+		}
+		if err := s4wave_flowgraph.SyncPlacementIndex(ctx, ws, graphKey); err != nil {
 			return err
 		}
 		return markPlacementChange(ctx, ws, graphKey)
@@ -202,7 +257,7 @@ func (r *Reconciler) claimNode(ctx context.Context, graphKey, nodeID string, dec
 // waitsForPlacement reports whether node declares requirements and has no Step
 // yet, so Devices may claim copies of it.
 func waitsForPlacement(node *s4wave_flowgraph.FlowgraphNode) bool {
-	return node.GetRequirements() != nil && node.GetStep().SizeVT() == 0 && node.GetTypeId() != s4wave_flowgraph.StepNodeTypeID
+	return node.WaitsForPlacement()
 }
 
 // claimable is the rule both the read scan and the claim transaction apply: the
@@ -328,6 +383,9 @@ func (r *Reconciler) releasePlacement(ctx context.Context, key string) error {
 		// Wake graph Resource watches and close the placement-only history revision.
 		graphKey, err := world.GraphValueToKey(reservation.Placement.GetSubject())
 		if err != nil {
+			return err
+		}
+		if err := s4wave_flowgraph.SyncPlacementIndex(ctx, ws, graphKey); err != nil {
 			return err
 		}
 		return markPlacementChange(ctx, ws, graphKey)
