@@ -13,6 +13,13 @@ func NewChunkIndex(chunks []*Chunk) *ChunkIndex {
 	return &ChunkIndex{Chunks: chunks}
 }
 
+// DecodedBlockCacheTypeKey returns the decoded-block cache type key.
+func (r *ChunkIndex) DecodedBlockCacheTypeKey() string {
+	return "db/block/blob.ChunkIndex"
+}
+
+var _ block.DecodedBlockCacheable = (*ChunkIndex)(nil)
+
 // UnmarshalChunkIndex unmarshals a chunk index from a cursor.
 // If empty, returns nil, nil.
 func UnmarshalChunkIndex(ctx context.Context, bcs *block.Cursor) (*ChunkIndex, error) {

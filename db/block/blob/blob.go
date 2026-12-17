@@ -17,6 +17,16 @@ func NewBlobBlock() block.Block {
 	return &Blob{}
 }
 
+// DecodedBlockCacheTypeKey returns the decoded-block cache type key.
+// Blob is a pure protobuf value with no runtime handles; decoded-cache hits
+// clone on lookup so callers cannot mutate cached entries through RawData or
+// ChunkIndex slices.
+func (b *Blob) DecodedBlockCacheTypeKey() string {
+	return "db/block/blob.Blob"
+}
+
+var _ block.DecodedBlockCacheable = (*Blob)(nil)
+
 // NewBlobSubBlockCtor returns the sub-block constructor.
 func NewBlobSubBlockCtor(r **Blob) block.SubBlockCtor {
 	if r == nil {
