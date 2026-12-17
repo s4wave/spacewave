@@ -41,6 +41,10 @@ func testLivenessAudit(t *testing.T) {
 		testAuditWalkReadBytes(t)
 	})
 
+	t.Run("streaming audit rechecks absent listed blocks", func(t *testing.T) {
+		testAuditWalkRecheck(t)
+	})
+
 	for _, tc := range []struct {
 		name           string
 		audited, named bool
@@ -208,6 +212,87 @@ func testAuditWalkReadBytes(t *testing.T) {
 	}
 	if res.BlocksRead != 2 {
 		t.Fatalf("the walk read %d blocks, want R and D", res.BlocksRead)
+	}
+}
+
+// staleBlockStore reports the block stale absent from BlockStored, as a read
+// that raced a free outside the walk's view would, while its views read the
+// Volume as it is.
+type staleBlockStore struct {
+	collectorStore
+	// stale is the block BlockStored reports absent.
+	stale *block.BlockRef
+}
+
+// BlockStored reports stale absent and every other block as the Volume holds it.
+func (s staleBlockStore) BlockStored(ctx context.Context, ref *block.BlockRef) (bool, error) {
+	if s.stale.EqualsRef(ref) {
+		return false, nil
+	}
+	return s.collectorStore.BlockStored(ctx, ref)
+}
+
+// testAuditWalkRecheck checks that the walk counts a listed block as absent
+// only when one snapshot lacks its bytes: a stale BlockStored read of a
+// stored block counts nothing, and a block whose bytes are really gone still
+// counts.
+func testAuditWalkRecheck(t *testing.T) {
+	// Store C under the root R.
+	v, _ := newLivenessVolume(t, false)
+	ctx := t.Context()
+	tr := testTree{}
+	c := tr.add(t, "C")
+	tr.add(t, "R", "C")
+	if err := v.SetBucketRoots(ctx, "b", tr.entries("C", "R"), []block.NamedRoot{{Name: "main", Ref: tr["R"].Ref}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Walk with a stale absent read of the stored C.
+	scratch, err := openAuditScratch(t, "stale.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	opts := block_gc.WalkOptions{Run: "stale", Delay: -1, ReadBytes: true, Now: v.now}
+	res, err := block_gc.Walk(ctx, staleBlockStore{collectorStore: collectorStore{v: v}, stale: c}, scratch, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts.GetListedAbsent() != 0 || res.Counts.GetCandidates() != 0 || res.Unreadable != 0 {
+		t.Fatalf("the stale walk found %d listed blocks absent, %d candidates and %d unreadable, want none",
+			res.Counts.GetListedAbsent(), res.Counts.GetCandidates(), res.Unreadable)
+	}
+
+	// Remove C's bytes, keeping its list.
+	rm, err := c.MarshalKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := v.kvtxStore.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	if err := tx.Delete(ctx, v.kvKey.GetBlockKey(rm)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Walk again: C is listed without bytes in every snapshot.
+	gone, err := openAuditScratch(t, "gone.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gone.Close()
+	opts.Run = "gone"
+	res, err = v.AuditWalk(ctx, gone, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Counts.GetListedAbsent() != 1 || !slices.ContainsFunc(res.ListedAbsentSample, c.EqualsRef) {
+		t.Fatalf("the walk found %d listed blocks absent %v, want C", res.Counts.GetListedAbsent(), res.ListedAbsentSample)
 	}
 }
 

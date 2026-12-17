@@ -191,6 +191,17 @@ type WalkStore interface {
 	BlockStored(ctx context.Context, ref *block.BlockRef) (bool, error)
 }
 
+// WalkBlockViewer is a WalkStore that reads the liveness records and block
+// existence in one snapshot. BlockStored reads outside the check's view, so a
+// collector may free a block between the two. The walk rechecks here a listed
+// block that BlockStored or a byte read finds absent before it counts the
+// block as listed without bytes.
+type WalkBlockViewer interface {
+	// ViewBlocks runs fn with records and raw block reads from one read
+	// snapshot. fn must not open another transaction on the store.
+	ViewBlocks(ctx context.Context, fn func(rec *Records, blocks block.StoreOps) error) error
+}
+
 // WalkBlockReader is a WalkStore that reads block bytes, which
 // WalkOptions.ReadBytes needs.
 type WalkBlockReader interface {
@@ -963,18 +974,32 @@ type bytesCheck struct {
 // candidates appends to recs a candidate for each unlisted block of found
 // whose bytes the Volume lacks too and the front does not owe, counting the
 // owed ones apart and the rest as unknown, and counts each listed block of
-// found whose bytes the Volume lacks.
+// found whose bytes the Volume lacks in one snapshot, as recheck reads it.
 func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walkRecord) ([]walkRecord, error) {
 	total := w.prog.GetCounts()
 	now := millis(w.opts.Now().UnixMilli())
 	for _, check := range found {
+		// Read whether the Volume holds the bytes, and read them if asked.
 		stored, err := w.store.BlockStored(ctx, check.ref)
 		if err != nil {
 			return nil, err
 		}
 		if stored && w.opts.ReadBytes {
-			if err := w.readBytes(ctx, check.ref); err != nil {
+			if stored, err = w.readBytes(ctx, check.ref); err != nil {
 				return nil, err
+			}
+		}
+
+		// A collector may have freed a listed block since the check's
+		// view, so reread its list and bytes together before counting it.
+		// A free removes both at once, so a block no longer listed left
+		// the check's view, and a later walk classes it from its own.
+		if check.listed && !stored {
+			if check.listed, stored, err = w.recheck(ctx, check.ref); err != nil {
+				return nil, err
+			}
+			if !check.listed {
+				continue
 			}
 		}
 		switch {
@@ -994,33 +1019,58 @@ func (w *walker) candidates(ctx context.Context, found []bytesCheck, recs []walk
 	return recs, nil
 }
 
+// recheck reports whether ref has a child list and stored bytes in one
+// snapshot of the Volume. A store that cannot read both in one snapshot
+// leaves the block listed and absent, as the check found it.
+func (w *walker) recheck(ctx context.Context, ref *block.BlockRef) (listed, stored bool, err error) {
+	// Keep the check's finding when the store has no shared snapshot.
+	viewer, ok := w.store.(WalkBlockViewer)
+	if !ok {
+		return true, false, nil
+	}
+
+	// Read the list and the bytes from the same snapshot.
+	err = viewer.ViewBlocks(ctx, func(rec *Records, blocks block.StoreOps) error {
+		// Read the list, then the bytes, in the snapshot.
+		var err error
+		if listed, err = rec.HasChildren(ctx, ref); err != nil {
+			return err
+		}
+		stored, err = blocks.GetBlockExists(ctx, ref)
+		return err
+	})
+	return listed, stored, err
+}
+
 // readBytes reads the bytes of the stored block ref and counts the read, or
 // the block as unreadable when the read fails or its bytes do not match ref.
-// Only the end of ctx stops the walk.
-func (w *walker) readBytes(ctx context.Context, ref *block.BlockRef) error {
+// It reports false, counting nothing, when the bytes are gone, since a
+// collector may free a block after BlockStored reads it. Only the end of ctx
+// stops the walk.
+func (w *walker) readBytes(ctx context.Context, ref *block.BlockRef) (bool, error) {
 	// Read and verify the block, stopping only when ctx ends.
 	data, found, err := w.store.(WalkBlockReader).GetBlock(ctx, ref)
 	if cerr := ctx.Err(); cerr != nil {
-		return cerr
+		return false, cerr
+	}
+	if err == nil && !found {
+		return false, nil
 	}
 
 	// Count a verified read.
-	if err == nil && found {
+	if err == nil {
 		w.res.BlocksRead++
 		w.res.BytesRead += uint64(len(data))
-		return nil
+		return true, nil
 	}
 
 	// Count and sample a block that failed to read or verify.
-	if err == nil {
-		err = errors.New("block vanished after the check")
-	}
 	w.res.Unreadable++
 	w.res.UnreadableSample = sample(w.res.UnreadableSample, ref)
 	if w.opts.Log != nil {
 		w.opts.Log.WithError(err).WithField("block", ref.MarshalString()).Error("audit walk cannot read a stored block")
 	}
-	return nil
+	return true, nil
 }
 
 // resumeEdge returns the edge key, after the block key, that the next view
