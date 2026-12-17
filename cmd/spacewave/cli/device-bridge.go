@@ -406,7 +406,7 @@ func BuildCrossSpaceGrant(spec CrossSpaceGrantSpec) (*device_policy.CrossSpaceGr
 func splitCommaFlagValues(values []string) []string {
 	var out []string
 	for _, item := range values {
-		for _, part := range strings.Split(item, ",") {
+		for part := range strings.SplitSeq(item, ",") {
 			part = strings.TrimSpace(part)
 			if part != "" {
 				out = append(out, part)
