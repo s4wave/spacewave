@@ -258,20 +258,23 @@ func (p *Process) truncateNode(ctx context.Context, node *VNode, size int64) uin
 		return errno
 	}
 
-	// Resize a host file.
+	// Resize a host file, recording its times as Linux truncate changes
+	// them, since a stat over a private root filesystem reads them from the
+	// node.
+	now := time.Now()
 	if node.hostPath != "" {
 		p.kernel.warmNode(ctx, node, 0, warmWhole)
 		if err := p.kernel.vfs.truncateHost(node.hostPath, size); err != nil {
 			return negErrno(EIO)
 		}
-		node.size = size
+		node.size, node.mtime, node.ctime = size, now, now
 		node.hostLocal = true
 		return 0
 	}
 
 	// Resize an in-memory file.
 	node.data = resize(node.data, size)
-	node.size = size
+	node.size, node.mtime, node.ctime = size, now, now
 	return 0
 }
 

@@ -272,8 +272,7 @@ func (p *Process) newEntry(resolved string) (*VNode, string, uint64) {
 	}
 
 	// Check the name is free, including on the root filesystem.
-	vfs.refreshDirChildren(parent)
-	if parent.children[name] != nil {
+	if vfs.child(parent, name) != nil {
 		return nil, "", negErrno(EEXIST)
 	}
 	return parent, name, 0
@@ -294,12 +293,16 @@ func (p *Process) mkdirResolved(resolved string, mode uint32) uint64 {
 		return 0
 	}
 
-	// Create the directory on the root filesystem and load its node.
+	// Create the directory on the root filesystem and add its node, which
+	// is empty, so listed. A lookup would not load it from a listed parent.
 	hostPath := hostChildPath(parent.hostPath, name)
 	if err := vfs.host.MkdirAll(hostPath, os.FileMode(mode&0o7777)); err != nil {
 		return negErrno(EIO)
 	}
-	vfs.child(parent, name)
+	if node := vfs.vnodeFromHost(hostPath); node != nil {
+		node.listed = true
+		link(parent, name, node)
+	}
 	return 0
 }
 
@@ -314,8 +317,7 @@ func (p *Process) unlinkResolved(resolved string, removeDir bool) uint64 {
 	if parent == nil {
 		return negErrno(ENOENT)
 	}
-	vfs.refreshDirChildren(parent)
-	child := parent.children[name]
+	child := vfs.child(parent, name)
 	if child == nil {
 		return negErrno(ENOENT)
 	}
@@ -340,7 +342,7 @@ func (p *Process) unlinkResolved(resolved string, removeDir bool) uint64 {
 			return negErrno(EIO)
 		}
 	}
-	delete(parent.children, name)
+	vfs.unlinkChild(parent, name)
 	return 0
 }
 
@@ -391,8 +393,7 @@ func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved s
 	if oldParent == nil {
 		return negErrno(ENOENT)
 	}
-	vfs.refreshDirChildren(oldParent)
-	child := oldParent.children[oldName]
+	child := vfs.child(oldParent, oldName)
 	if child == nil {
 		return negErrno(ENOENT)
 	}
@@ -420,7 +421,7 @@ func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved s
 	}
 
 	// Move the node in the tree.
-	delete(oldParent.children, oldName)
+	vfs.unlinkChild(oldParent, oldName)
 	newParent.children[newName] = child
 	child.parent = newParent
 	return 0

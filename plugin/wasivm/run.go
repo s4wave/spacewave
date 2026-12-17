@@ -53,14 +53,15 @@ func Run(ctx context.Context, le *logrus.Entry, b bus.Bus, ws world.WorldState, 
 	env := kernel.DefaultEnv()
 	maps.Copy(env, conf.Env)
 	k, err := kernel.New(ctx, rt, &kernel.Config{
-		Stdout:     writerOrDiscard(conf.Stdout),
-		Stderr:     writerOrDiscard(conf.Stderr),
-		Stdin:      strings.NewReader(""),
-		TerminalFD: -1,
-		RootFS:     rootFS,
-		InitPath:   path,
-		InitArgs:   conf.Args,
-		Env:        env,
+		Stdout:        writerOrDiscard(conf.Stdout),
+		Stderr:        writerOrDiscard(conf.Stderr),
+		Stdin:         strings.NewReader(""),
+		TerminalFD:    -1,
+		RootFS:        rootFS,
+		RootFSPrivate: true,
+		InitPath:      path,
+		InitArgs:      conf.Args,
+		Env:           env,
 	})
 	if err != nil {
 		return 0, errors.Wrap(err, "create the kernel")

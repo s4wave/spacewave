@@ -25,6 +25,14 @@ type VFS struct {
 	nextIno uint64
 	// host is the root filesystem, or nil for a tree held only in memory.
 	host billy.Filesystem
+	// private is set when only the kernel changes host, as
+	// Config.RootFSPrivate states: the tree then answers a name a listed
+	// directory lacks, and a host file's size and times, without a host call.
+	private bool
+	// nameGen counts the names the kernel removed from directories. A
+	// listing read without the kernel lock is installed only if it is
+	// unchanged, since the listing may hold a name removed meanwhile.
+	nameGen uint64
 }
 
 // newVFS creates a VFS with an empty root directory.
@@ -129,9 +137,20 @@ func (v *VFS) vnodeFromHost(hostPath string) *VNode {
 }
 
 // vnodeFromInfo creates a node for the root filesystem path hostPath from its
-// Lstat info.
+// Lstat info, reading a symlink's target.
 func (v *VFS) vnodeFromInfo(hostPath string, info os.FileInfo) *VNode {
+	entry := hostEntry{info: info}
+	if info.Mode()&os.ModeSymlink != 0 {
+		entry.target, _ = v.host.Readlink(hostPath)
+	}
+	return v.vnodeFromEntry(hostPath, entry)
+}
+
+// vnodeFromEntry creates a node for the root filesystem path hostPath from a
+// listing's entry.
+func (v *VFS) vnodeFromEntry(hostPath string, entry hostEntry) *VNode {
 	// Create the node with the path's type, size and times.
+	info := entry.info
 	mode := uint32(info.Mode().Perm())
 	switch {
 	case info.IsDir():
@@ -152,17 +171,16 @@ func (v *VFS) vnodeFromInfo(hostPath string, info os.FileInfo) *VNode {
 		node.children = make(map[string]*VNode)
 		node.nlink = 2
 	case sIFLNK:
-		if target, err := v.host.Readlink(hostPath); err == nil {
-			node.setSymlink(target)
-		}
+		node.setSymlink(entry.target)
 	}
 	return node
 }
 
 // refreshHost updates a host-backed node's size and modification time from
-// the root filesystem.
+// the root filesystem. With a private root filesystem the node is current,
+// since the kernel records its own writes in it.
 func (v *VFS) refreshHost(node *VNode) {
-	if node.hostPath == "" {
+	if node.hostPath == "" || v.private {
 		return
 	}
 	if info, err := v.host.Lstat(node.hostPath); err == nil {
@@ -173,43 +191,83 @@ func (v *VFS) refreshHost(node *VNode) {
 
 // refreshDirChildren updates a synthesized directory's entries, or loads the
 // missing entries of a host-backed directory while preserving in-memory
-// overlays.
+// overlays. A listed directory over a private root filesystem has them all.
 func (v *VFS) refreshDirChildren(node *VNode) {
 	switch {
 	case node == nil || node.mode&sIFMT != sIFDIR:
 	case node.list != nil:
 		node.list(node)
-	case node.hostPath != "":
+	case node.hostPath != "" && (!v.private || !node.listed):
 		v.loadHostChildren(node, node.hostPath)
 	}
+}
+
+// hostEntry is an entry of a root filesystem directory listing: its name,
+// its info, and its target when it is a symlink.
+type hostEntry struct {
+	name   string
+	info   os.FileInfo
+	target string
+}
+
+// readHostDir lists the root filesystem directory at hostPath with each
+// entry's info and a symlink's target. It touches no kernel state, so it may
+// run without the kernel lock. It reports whether hostPath is a directory it
+// listed.
+func readHostDir(host billy.Filesystem, hostPath string) ([]hostEntry, bool) {
+	// List the directory, then read each entry as a node needs it.
+	entries, err := host.ReadDir(hostPath)
+	if err != nil {
+		return nil, false
+	}
+	out := make([]hostEntry, 0, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		e := hostEntry{name: entry.Name(), info: info}
+		if info.Mode()&os.ModeSymlink != 0 {
+			e.target, _ = host.Readlink(hostChildPath(hostPath, entry.Name()))
+		}
+		out = append(out, e)
+	}
+	return out, true
 }
 
 // loadHostChildren adds the entries of the root filesystem directory at
 // hostPath to node, keeping children node already has.
 func (v *VFS) loadHostChildren(node *VNode, hostPath string) {
-	// List the directory.
-	entries, err := v.host.ReadDir(hostPath)
-	if err != nil {
-		return
+	if entries, ok := readHostDir(v.host, hostPath); ok {
+		v.installHostChildren(node, hostPath, entries)
 	}
+}
+
+// installHostChildren adds the entries of a listing of the root filesystem
+// directory at hostPath to node, keeping children node already has, and
+// marks node listed. The listing must hold no name the kernel removed since
+// it was read.
+func (v *VFS) installHostChildren(node *VNode, hostPath string, entries []hostEntry) {
+	// Add the entries the tree lacks.
 	if node.children == nil {
 		node.children = make(map[string]*VNode)
 	}
-
-	// Add the entries the tree lacks, from the info the listing returned.
 	for _, entry := range entries {
-		name := entry.Name()
+		name := entry.name
 		if node.children[name] != nil {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		child := v.vnodeFromInfo(hostChildPath(hostPath, name), info)
+		child := v.vnodeFromEntry(hostChildPath(hostPath, name), entry)
 		child.parent = node
 		node.children[name] = child
 	}
+	node.listed = true
+}
+
+// unlinkChild removes the entry name from directory dir.
+func (v *VFS) unlinkChild(dir *VNode, name string) {
+	delete(dir.children, name)
+	v.nameGen++
 }
 
 // readFile returns a copy of a whole file, read from the root filesystem
@@ -369,11 +427,12 @@ func (v *VFS) lookupNoFollow(path string) *VNode {
 // child returns the entry name of directory dir, loading it from the root
 // filesystem when the tree lacks it, or nil.
 func (v *VFS) child(dir *VNode, name string) *VNode {
-	// Use the tree's entry, updating a synthesized directory first.
+	// Use the tree's entry, updating a synthesized directory first. A
+	// listed directory over a private root filesystem holds every entry.
 	if dir.list != nil {
 		dir.list(dir)
 	}
-	if child := dir.children[name]; child != nil || v.host == nil || dir.list != nil {
+	if child := dir.children[name]; child != nil || v.host == nil || dir.list != nil || (v.private && dir.listed) {
 		return child
 	}
 

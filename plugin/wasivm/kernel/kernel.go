@@ -515,6 +515,7 @@ func (k *Kernel) initVFS(cfg *Config) {
 	k.vfs = newVFS()
 	v := k.vfs
 	v.host = cfg.RootFS
+	v.private = cfg.RootFSPrivate
 
 	// Add the devices.
 	dev := v.mkDir(v.root, "dev")

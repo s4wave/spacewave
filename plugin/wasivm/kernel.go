@@ -63,6 +63,7 @@ func startKernel(
 		Stdin:           stdin,
 		VirtualTerminal: true,
 		RootFS:          rootFS,
+		RootFSPrivate:   true,
 		InitPath:        initPath,
 		InitArgs:        config.GetInitArgs(),
 		Env:             config.GetEnv(),

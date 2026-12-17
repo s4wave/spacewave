@@ -32,6 +32,12 @@ type Config struct {
 	// /tmp, overlay it, and writes to its files reach it. When nil, the
 	// filesystem is held only in memory. The kernel does not close it.
 	RootFS billy.Filesystem
+	// RootFSPrivate reports that nothing but this kernel changes RootFS while
+	// it runs, as with a private writable layer over a read-only image. The
+	// kernel then answers from its tree what it would otherwise ask RootFS
+	// again: a name missing from a directory it has listed, and a file's
+	// size and times. Leave it false for a directory others may change.
+	RootFSPrivate bool
 	// Files adds in-memory files, keyed by absolute path such as
 	// "/etc/hostname", creating their parent directories. A WebAssembly
 	// program is installed executable and any other file read-write.

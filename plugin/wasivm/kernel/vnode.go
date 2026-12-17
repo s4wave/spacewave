@@ -30,11 +30,14 @@ type VNode struct {
 	// hostPath is the root filesystem path of a host-backed node, or empty.
 	hostPath string
 	// hostLocal is set once the root filesystem holds what the kernel reads
-	// of this host-backed node locally: a file the kernel has written,
+	// of this host-backed file locally: a file the kernel has written,
 	// resized or changed the attributes of, which sits in the writable
-	// layer, or a directory a warm has listed. It is a hint: a node that
-	// lacks it only warms again.
+	// layer. It is a hint: a node that lacks it only warms again.
 	hostLocal bool
+	// listed is set on a host-backed directory once the tree holds every
+	// entry of its root filesystem listing. Over a private root filesystem
+	// the tree then answers every lookup in it.
+	listed bool
 	// gen generates a synthesized file's content, which each open takes a
 	// snapshot of.
 	gen func() []byte

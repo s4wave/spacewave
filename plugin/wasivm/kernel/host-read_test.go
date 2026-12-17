@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"io/fs"
 	"sync/atomic"
 	"testing"
@@ -411,8 +412,8 @@ func TestHostLookupReleasesKernelLock(t *testing.T) {
 		t.Fatalf("lookPath = %q", path)
 	}
 	usr := k.vfs.root.children["usr"]
-	if !usr.hostLocal || !usr.children["bin"].hostLocal {
-		t.Fatal("searched directories not marked warm")
+	if !usr.listed || !usr.children["bin"].listed {
+		t.Fatal("searched directories not listed")
 	}
 
 	// A second search lists nothing.
@@ -422,5 +423,90 @@ func TestHostLookupReleasesKernelLock(t *testing.T) {
 	k.mu.Unlock()
 	if path != "/usr/bin/tool" || host.listed.Load() != listed {
 		t.Fatalf("second lookPath = %q after %d more listings", path, host.listed.Load()-listed)
+	}
+}
+
+// TestPrivateRootFSAnswersFromTree checks that over a private root
+// filesystem a repeated PATH search for a missing program and a stat of a
+// host file ask the root filesystem nothing, and that the names the kernel
+// creates and removes in a listed directory are found and gone. Over a shared
+// root filesystem a program added from outside is found.
+func TestPrivateRootFSAnswersFromTree(t *testing.T) {
+	for _, private := range []bool{true, false} {
+		t.Run(fmt.Sprint("private=", private), func(t *testing.T) {
+			// Back /usr/bin/tool with a counting root filesystem.
+			p, mem := newMemProcess(4 * wasmPageSize)
+			k := p.kernel
+			host := &countingFS{Filesystem: memfs.New()}
+			if err := util.WriteFile(host.Filesystem, "/usr/bin/tool", []byte("x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			k.vfs = newVFS()
+			k.vfs.host = host
+			k.vfs.private = private
+			k.vfs.loadHostChildren(k.vfs.root, "/")
+			p.env = map[string]string{"PATH": "/usr/sbin:/usr/bin"}
+			ctx := context.WithValue(context.Background(), processContextKey{}, p)
+			k.mu.Lock()
+			defer k.mu.Unlock()
+
+			// Search twice for a missing program, then stat the tool.
+			if path := p.lookPath(ctx, "nosuch"); path != "" {
+				t.Fatalf("lookPath(nosuch) = %q", path)
+			}
+			calls := host.calls.Load()
+			if path := p.lookPath(ctx, "nosuch"); path != "" {
+				t.Fatalf("second lookPath(nosuch) = %q", path)
+			}
+			tool := k.vfs.lookup("/usr/bin/tool")
+			p.writeStat(mem, 0, tool)
+			if got := host.calls.Load() - calls; private && got != 0 {
+				t.Fatalf("second search and stat made %d root filesystem calls", got)
+			}
+
+			// A truncate records the size and a new modification time, which
+			// a shared root filesystem reports instead.
+			before := tool.mtime
+			if errno := p.truncateNode(ctx, tool, 0); errno != 0 {
+				t.Fatalf("truncate: %d", int64(errno))
+			}
+			p.writeStat(mem, 0, tool)
+			if tool.size != 0 || (private && !tool.mtime.After(before)) {
+				t.Fatalf("after truncate size %d, mtime %v not after %v", tool.size, tool.mtime, before)
+			}
+
+			// A program added from outside is found only over a shared root.
+			if err := util.WriteFile(host.Filesystem, "/usr/bin/nosuch", []byte("x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want := "/usr/bin/nosuch"
+			if private {
+				want = ""
+			}
+			if path := p.lookPath(ctx, "nosuch"); path != want {
+				t.Fatalf("lookPath(nosuch) after an outside write = %q, want %q", path, want)
+			}
+
+			// The kernel's own names are found in the listed directory, and
+			// a removed one is gone.
+			if errno := p.mkdirResolved("/usr/bin/sub", 0o755); errno != 0 {
+				t.Fatalf("mkdir: %d", int64(errno))
+			}
+			if _, errno := p.createFile("/usr/bin/sub/f", 0, 0o644); errno != 0 {
+				t.Fatalf("create: %d", int64(errno))
+			}
+			if _, errno := p.createFile("/usr/bin/new", 0, 0o755); errno != 0 {
+				t.Fatalf("create: %d", int64(errno))
+			}
+			if k.vfs.lookup("/usr/bin/sub/f") == nil || p.lookPath(ctx, "new") != "/usr/bin/new" {
+				t.Fatal("created names not found")
+			}
+			if errno := p.unlinkResolved("/usr/bin/new", false); errno != 0 {
+				t.Fatalf("unlink: %d", int64(errno))
+			}
+			if path := p.lookPath(ctx, "new"); path != "" {
+				t.Fatalf("lookPath(new) after unlink = %q", path)
+			}
+		})
 	}
 }

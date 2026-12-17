@@ -5,18 +5,20 @@ import (
 	"context"
 	"io"
 	"math"
-	"os"
 	"strings"
 
 	"github.com/go-git/go-billy/v6"
 )
 
 // The root filesystem fetches a file or directory the CDN has not delivered
-// over the network. A host call that would make the kernel read one under
-// its lock warms it first: it reads the same bytes with the lock released and
-// drops them, and the locked access that follows reads the blocks the CDN
-// mount kept, as the rootfs fill relies on. Warming changes no node but its
-// hints, so it is safe at any point before the call's first lookup.
+// over the network, and even a local lookup reads and decodes directory
+// blocks. A host call that would make the kernel read a file under its lock
+// warms it first: it reads the same bytes with the lock released and drops
+// them, and the locked access that follows reads the blocks the CDN mount
+// kept, as the rootfs fill relies on. A path walk lists each directory it
+// would look up in with the lock released, then installs the listings in the
+// tree, so the walk under the lock needs no host call. Warming is safe at any
+// point before the call's first lookup.
 
 // warmWhole is a warm length that reaches the end of any file.
 const warmWhole = math.MaxInt64
@@ -63,66 +65,84 @@ func warmHost(host billy.Filesystem, hostPath string, off, n int64) {
 	_, _ = io.Copy(io.Discard, io.NewSectionReader(f, off, n))
 }
 
-// warmPath fetches, without the kernel lock, each root filesystem directory
-// on the resolved path that no earlier call warmed: its listing with each
-// entry's attributes, which the locked walk of the path reads next. It walks
-// only the tree's cached nodes to find them, takes the remaining components
-// of the path when the tree lacks one, and stops at a symlink. Each directory
-// is warmed once per VM, so a walk through warm directories releases nothing.
+// maxWarmSymlinks is how many symlinks a warm of a path follows. A deeper
+// chain is left to the locked walk.
+const maxWarmSymlinks = 8
+
+// warmPath lists, without the kernel lock, each root filesystem directory a
+// walk of the resolved path would look up in that the tree has not listed,
+// and installs the listings. It walks only the tree's cached nodes to find
+// them, following symlinks the tree knows, and takes the remaining
+// components of the path when the tree lacks one. The listings are dropped
+// when the kernel removed a name while the lock was free, since one may hold
+// that name; the walk then loads what it needs under the lock as before.
 func (k *Kernel) warmPath(ctx context.Context, path string) {
-	// Find the cold directories, skipping a call that cannot unlock.
-	if k.vfs.host == nil {
+	// Find the unlisted directories, skipping a call that cannot unlock.
+	v := k.vfs
+	if v.host == nil {
 		return
 	}
 	if _, ok := ctx.Value(processContextKey{}).(*Process); !ok {
 		return
 	}
-	dirs := k.vfs.coldDirs(path)
+	dirs := v.coldDirs(path, 0, nil)
 	if len(dirs) == 0 {
 		return
 	}
 
 	// List them in order, stopping at the first that is not a directory,
-	// then mark them warm.
-	host := k.vfs.host
-	var warmed int
+	// then install the listings unless a name was removed meanwhile.
+	host, gen := v.host, v.nameGen
+	var lists [][]hostEntry
 	blocking(ctx, func() {
 		for _, dir := range dirs {
-			if !warmHostDir(host, dir) {
+			entries, ok := readHostDir(host, dir)
+			if !ok {
 				break
 			}
-			warmed++
+			lists = append(lists, entries)
 		}
 	})
-	k.vfs.markWarm(dirs[:warmed])
+	if v.nameGen != gen {
+		return
+	}
+	for i, entries := range lists {
+		if node := v.hostDir(dirs[i]); node != nil && !node.listed {
+			v.installHostChildren(node, dirs[i], entries)
+		}
+	}
 }
 
-// warmDir warms one root filesystem directory as warmPath does, before a
+// warmDir lists one root filesystem directory as warmPath does, before a
 // listing of it.
 func (k *Kernel) warmDir(ctx context.Context, node *VNode) {
 	// Skip a node with nothing to fetch, or a call that cannot unlock.
-	if node == nil || node.hostPath == "" || node.hostLocal || node.mode&sIFMT != sIFDIR {
+	if node == nil || node.hostPath == "" || node.listed || node.list != nil || node.mode&sIFMT != sIFDIR {
 		return
 	}
 	if _, ok := ctx.Value(processContextKey{}).(*Process); !ok {
 		return
 	}
 
-	// List it and mark it.
-	host, hostPath := k.vfs.host, node.hostPath
+	// List it and install the listing unless a name was removed meanwhile.
+	host, hostPath, gen := k.vfs.host, node.hostPath, k.vfs.nameGen
+	var entries []hostEntry
 	var ok bool
-	blocking(ctx, func() { ok = warmHostDir(host, hostPath) })
-	if ok {
-		node.hostLocal = true
+	blocking(ctx, func() { entries, ok = readHostDir(host, hostPath) })
+	if ok && k.vfs.nameGen == gen && !node.listed {
+		k.vfs.installHostChildren(node, hostPath, entries)
 	}
 }
 
-// coldDirs returns the root filesystem paths of the directories a walk of
-// path would fetch: each cached host directory on it not yet warm, then,
-// from the first component the tree lacks, each further prefix of the path.
-func (v *VFS) coldDirs(path string) []string {
+// coldDirs appends to dirs the root filesystem paths of the unlisted
+// directories a walk of path would look up in, after following depth
+// symlinks: each cached host directory on it, then, from the first component
+// the tree lacks, each further prefix of the path. Over a private root
+// filesystem a listed directory that lacks a component ends the walk, which
+// fails there. The final directory counts too, which a listing or an
+// emptiness check reads.
+func (v *VFS) coldDirs(path string, depth int, dirs []string) []string {
 	// Walk the cached components from the root.
-	var dirs []string
 	cur := v.root
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for i, name := range parts {
@@ -136,49 +156,47 @@ func (v *VFS) coldDirs(path string) []string {
 		if cur.list != nil || cur.mode&sIFMT != sIFDIR {
 			return dirs
 		}
-		if cur.hostPath != "" && !cur.hostLocal {
+		if cur.hostPath != "" && !cur.listed {
 			dirs = append(dirs, cur.hostPath)
 		}
 
 		// Take the rest of the path below a host directory that lacks the
-		// component, and stop at a symlink, whose target another walk takes.
+		// component.
 		child := cur.children[name]
 		if child == nil {
-			if cur.hostPath != "" {
-				dir := cur.hostPath
-				for _, rest := range parts[i : len(parts)-1] {
-					if rest == "" || rest == "." || rest == ".." {
-						return dirs
-					}
-					dir = hostChildPath(dir, rest)
-					dirs = append(dirs, dir)
+			if cur.hostPath == "" || (v.private && cur.listed) {
+				return dirs
+			}
+			dir := cur.hostPath
+			for _, rest := range parts[i : len(parts)-1] {
+				if rest == "" || rest == "." || rest == ".." {
+					return dirs
 				}
+				dir = hostChildPath(dir, rest)
+				dirs = append(dirs, dir)
 			}
 			return dirs
 		}
+
+		// Continue from a symlink's target with the rest of the path, as
+		// lookupDepth does.
 		if child.mode&sIFMT == sIFLNK {
-			return dirs
+			if depth >= maxWarmSymlinks {
+				return dirs
+			}
+			target := child.symlink
+			if !strings.HasPrefix(target, "/") {
+				target = v.nodePath(cur) + "/" + target
+			}
+			rest := append([]string{target}, parts[i+1:]...)
+			return v.coldDirs(cleanPath(strings.Join(rest, "/")), depth+1, dirs)
 		}
 		cur = child
 	}
-
-	// Take the final directory too, which a listing or an emptiness check
-	// reads.
-	if cur.hostPath != "" && !cur.hostLocal && cur.mode&sIFMT == sIFDIR && cur.list == nil {
+	if cur.hostPath != "" && !cur.listed && cur.mode&sIFMT == sIFDIR && cur.list == nil {
 		dirs = append(dirs, cur.hostPath)
 	}
 	return dirs
-}
-
-// markWarm sets the hint on each directory in dirs, the root filesystem
-// paths a warm listed. It loads a directory the tree lacks from the blocks
-// the warm left local, as the walk that follows would.
-func (v *VFS) markWarm(dirs []string) {
-	for _, dir := range dirs {
-		if node := v.hostDir(dir); node != nil {
-			node.hostLocal = true
-		}
-	}
 }
 
 // hostDir returns the node of the root filesystem directory at hostPath,
@@ -200,23 +218,4 @@ func (v *VFS) hostDir(hostPath string) *VNode {
 		return nil
 	}
 	return cur
-}
-
-// warmHostDir lists the root filesystem directory at hostPath with each
-// entry's attributes and a symlink's target, as loadHostChildren reads them,
-// and drops the result. It touches no kernel state, so it runs without the
-// kernel lock. It reports whether hostPath is a directory it listed.
-func warmHostDir(host billy.Filesystem, hostPath string) bool {
-	// List the directory and read each entry as a node needs it.
-	entries, err := host.ReadDir(hostPath)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			_, _ = host.Readlink(hostChildPath(hostPath, entry.Name()))
-		}
-	}
-	return true
 }

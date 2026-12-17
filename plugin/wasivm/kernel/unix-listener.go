@@ -23,12 +23,11 @@ func (k *Kernel) ListenUnix(socketPath string) (*UnixListener, error) {
 	if parent.mode&sIFMT != sIFDIR {
 		return nil, errors.Errorf("listen on %s: parent is not a directory", resolved)
 	}
-	k.vfs.refreshDirChildren(parent)
-	if old := parent.children[name]; old != nil {
+	if old := k.vfs.child(parent, name); old != nil {
 		if old.mode&sIFMT != sIFSOCK || old.socket != nil {
 			return nil, errors.Errorf("listen on %s: address in use", resolved)
 		}
-		delete(parent.children, name)
+		k.vfs.unlinkChild(parent, name)
 	}
 
 	// Bind and listen, waking the host dials.
