@@ -153,6 +153,13 @@ export interface LaunchApproval {
    * refuses those methods to every other plugin.
    */
   secretPluginIds?: string[]
+  /**
+   * SessionGatewayPluginIds are the plugins this Device lets list and mount
+   * Sessions and Spaces across accounts when this Space loads them, such as a
+   * Matrix gateway (glados-matrix). Every other plugin outside the host set is
+   * pinned to its own Space and account.
+   */
+  sessionGatewayPluginIds?: string[]
 }
 
 export const LaunchApproval: MessageType<LaunchApproval> =
@@ -163,6 +170,7 @@ export const LaunchApproval: MessageType<LaunchApproval> =
       [2, 'host_execution', 8],
       [3, 'allowed_child_models', 9, 1],
       [4, 'secret_plugin_ids', 9, 1],
+      [5, 'session_gateway_plugin_ids', 9, 1],
     ],
   )
 

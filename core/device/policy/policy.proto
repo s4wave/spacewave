@@ -73,6 +73,11 @@ message LaunchApproval {
   // this Space's Secrets when the Space itself loads them. The core root
   // refuses those methods to every other plugin.
   repeated string secret_plugin_ids = 4;
+  // SessionGatewayPluginIds are the plugins this Device lets list and mount
+  // Sessions and Spaces across accounts when this Space loads them, such as a
+  // Matrix gateway (glados-matrix). Every other plugin outside the host set is
+  // pinned to its own Space and account.
+  repeated string session_gateway_plugin_ids = 5;
 }
 
 // DevicePolicyService serves the Device policy to local clients of the daemon

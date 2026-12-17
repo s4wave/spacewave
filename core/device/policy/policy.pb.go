@@ -182,6 +182,11 @@ type LaunchApproval struct {
 	// this Space's Secrets when the Space itself loads them. The core root
 	// refuses those methods to every other plugin.
 	SecretPluginIds []string `protobuf:"bytes,4,rep,name=secret_plugin_ids,json=secretPluginIds,proto3" json:"secretPluginIds,omitempty"`
+	// SessionGatewayPluginIds are the plugins this Device lets list and mount
+	// Sessions and Spaces across accounts when this Space loads them, such as a
+	// Matrix gateway (glados-matrix). Every other plugin outside the host set is
+	// pinned to its own Space and account.
+	SessionGatewayPluginIds []string `protobuf:"bytes,5,rep,name=session_gateway_plugin_ids,json=sessionGatewayPluginIds,proto3" json:"sessionGatewayPluginIds,omitempty"`
 }
 
 func (x *LaunchApproval) Reset() {
@@ -214,6 +219,13 @@ func (x *LaunchApproval) GetAllowedChildModels() []string {
 func (x *LaunchApproval) GetSecretPluginIds() []string {
 	if x != nil {
 		return x.SecretPluginIds
+	}
+	return nil
+}
+
+func (x *LaunchApproval) GetSessionGatewayPluginIds() []string {
+	if x != nil {
+		return x.SessionGatewayPluginIds
 	}
 	return nil
 }
@@ -316,6 +328,7 @@ func (m *LaunchApproval) CloneVT() *LaunchApproval {
 	r.HostExecution = m.HostExecution
 	r.AllowedChildModels = protobuf_go_lite.CloneSlice(m.AllowedChildModels)
 	r.SecretPluginIds = protobuf_go_lite.CloneSlice(m.SecretPluginIds)
+	r.SessionGatewayPluginIds = protobuf_go_lite.CloneSlice(m.SessionGatewayPluginIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -471,6 +484,9 @@ func (this *LaunchApproval) EqualVT(that *LaunchApproval) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.SecretPluginIds, that.SecretPluginIds) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.SessionGatewayPluginIds, that.SessionGatewayPluginIds) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -803,6 +819,11 @@ func (x *LaunchApproval) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("secretPluginIds")
 		s.WriteStringArray(x.SecretPluginIds)
 	}
+	if len(x.SessionGatewayPluginIds) > 0 || s.HasField("sessionGatewayPluginIds") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sessionGatewayPluginIds")
+		s.WriteStringArray(x.SessionGatewayPluginIds)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -840,6 +861,13 @@ func (x *LaunchApproval) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.SecretPluginIds = s.ReadStringArray()
+		case "session_gateway_plugin_ids", "sessionGatewayPluginIds":
+			s.AddField("session_gateway_plugin_ids")
+			if s.ReadNil() {
+				x.SessionGatewayPluginIds = nil
+				return
+			}
+			x.SessionGatewayPluginIds = s.ReadStringArray()
 		}
 	})
 }
@@ -1140,6 +1168,13 @@ func (m *LaunchApproval) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.SessionGatewayPluginIds) > 0 {
+		for iNdEx := len(m.SessionGatewayPluginIds) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.SessionGatewayPluginIds[iNdEx])
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
 	if len(m.SecretPluginIds) > 0 {
 		for iNdEx := len(m.SecretPluginIds) - 1; iNdEx >= 0; iNdEx-- {
 			i = protobuf_go_lite.EncodeString(dAtA, i, m.SecretPluginIds[iNdEx])
@@ -1323,6 +1358,7 @@ func (m *LaunchApproval) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.HostExecution)
 	n += protobuf_go_lite.SizeStringSlice(1, m.AllowedChildModels)
 	n += protobuf_go_lite.SizeStringSlice(1, m.SecretPluginIds)
+	n += protobuf_go_lite.SizeStringSlice(1, m.SessionGatewayPluginIds)
 	n += len(m.unknownFields)
 	return n
 }
@@ -1485,6 +1521,14 @@ func (x *LaunchApproval) MarshalProtoText() string {
 	if len(x.SecretPluginIds) > 0 {
 		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "secret_plugin_ids")
 		for i, v := range x.SecretPluginIds {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.SessionGatewayPluginIds) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "session_gateway_plugin_ids")
+		for i, v := range x.SessionGatewayPluginIds {
 			protobuf_go_lite.TextWriteListSeparator(&sb, i)
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
@@ -1843,6 +1887,16 @@ func (m *LaunchApproval) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.SecretPluginIds = append(m.SecretPluginIds, v)
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SessionGatewayPluginIds", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SessionGatewayPluginIds = append(m.SessionGatewayPluginIds, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

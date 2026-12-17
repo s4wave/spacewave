@@ -243,6 +243,24 @@
         }
       }
     },
+    "439fb970836e3281500299187294a26ad65318aadf1ec5167a3e7c9a34e094f8": {
+      "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
+      "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
+      "packages": {
+        "github.com/s4wave/spacewave/core/device/policy": {
+          "hash": "f403318fef29e22eb65c5f80e356e793990c22f47f00e6b705ca65a92a52baa3",
+          "generatedFiles": [
+            "core/device/policy/policy.pb.go",
+            "core/device/policy/policy.pb.ts",
+            "core/device/policy/policy_srpc.pb.go",
+            "core/device/policy/policy_srpc.pb.ts"
+          ],
+          "protoFiles": [
+            "core/device/policy/policy.proto"
+          ]
+        }
+      }
+    },
     "48a60b3a3b83d68ff4f288f62fc2d3b440e34559d938cc60ab2e8921084fd776": {
       "protocFlagsHash": "f60c126929dea22bb34c7943348825cd0650bfdf1f02a74f8541bf7d5ea1b2c2",
       "toolVersions": "protoc=embedded,generator=h1:m7KYjdiWWAEgk2/4Bh1/J3H/jItKj8IFgPIX8hXw7RM=,protobuf-go-lite=v0.19.1-0.20261204193230-3c51edbb3592,starpc=v0.52.3,protobuf-es-lite=1.2.6",
@@ -1658,7 +1676,7 @@
           ]
         },
         "github.com/s4wave/spacewave/core/device/policy": {
-          "hash": "147412e38add183032bf660c44af3a67f6200ebdc9a712870e48baa9bfbb154c",
+          "hash": "f403318fef29e22eb65c5f80e356e793990c22f47f00e6b705ca65a92a52baa3",
           "generatedFiles": [
             "core/device/policy/policy.pb.go",
             "core/device/policy/policy.pb.ts",
