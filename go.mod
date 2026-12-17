@@ -18,7 +18,7 @@ replace (
 	github.com/pion/webrtc/v4 => github.com/aperturerobotics/pion-webrtc/v4 v4.2.16-0.20260922235615-c5c6104de130
 	github.com/prometheus/prometheus => github.com/aperturerobotics/prometheus-lite v1.8.2-0.20261019050928-a707a2bc1598 // master
 	github.com/sirupsen/logrus => github.com/aperturerobotics/logrus v1.10.2-0.20260922042813-73f013325281 // master
-	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261216102757-bfa802fb9704 // wazevo-check-exit-countdown
+	github.com/tetratelabs/wazero => github.com/aperturerobotics/wazero v0.0.0-20261217005928-53f98cbd8f03 // wazevo-check-exit-countdown
 )
 
 require (
@@ -46,7 +46,7 @@ require (
 	github.com/aperturerobotics/go-winjob v0.0.0-20261024222822-b7a5589690d2
 	github.com/aperturerobotics/json-iterator-lite v1.1.0 // latest
 	github.com/aperturerobotics/protobuf-go-lite v0.19.1-0.20261204193230-3c51edbb3592 // master
-	github.com/aperturerobotics/starpc v0.52.6-0.20261213123113-732e64bd64b4 // master
+	github.com/aperturerobotics/starpc v0.52.6 // master
 	github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e // master
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
