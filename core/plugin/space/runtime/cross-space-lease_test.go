@@ -13,6 +13,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/controller"
 	controllerbus_core "github.com/aperturerobotics/controllerbus/core"
 	"github.com/aperturerobotics/controllerbus/directive"
+	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
@@ -649,4 +650,244 @@ func TestCrossSpaceOpenWorldViewEndToEnd(t *testing.T) {
 	if _, err := remoteWorld.GetSeqno(ctx); err == nil {
 		t.Fatal("remoteWorld.GetSeqno succeeded after grant revocation, want error")
 	}
+}
+
+// staticRunningPlugin satisfies bldr_plugin.RunningPlugin for OpenService tests.
+type staticRunningPlugin struct {
+	client srpc.Client
+}
+
+// GetRpcClient returns the test plugin's SRPC client.
+func (p *staticRunningPlugin) GetRpcClient() srpc.Client {
+	return p.client
+}
+
+// staticPluginLoaderController resolves LoadPlugin directives for one
+// (pluginID, instanceKey) pair in OpenService tests.
+type staticPluginLoaderController struct {
+	pluginID    string
+	instanceKey string
+	running     bldr_plugin.RunningPlugin
+}
+
+// GetControllerInfo returns controller metadata.
+func (*staticPluginLoaderController) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("test/static-plugin-loader", controller.MustParseVersion("0.0.1"), "test plugin loader")
+}
+
+// Execute blocks until ctx ends.
+func (*staticPluginLoaderController) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+// HandleDirective resolves LoadPlugin matching pluginID and instanceKey.
+func (c *staticPluginLoaderController) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	d, ok := di.GetDirective().(bldr_plugin.LoadPlugin)
+	if !ok || d.LoadPluginID() != c.pluginID || d.LoadPluginInstanceKey() != c.instanceKey {
+		return nil, nil
+	}
+	return directive.R(directive.NewFuncResolver(func(ctx context.Context, handler directive.ResolverHandler) error {
+		handler.AddValue(c.running)
+		handler.MarkIdle(true)
+		<-ctx.Done()
+		return nil
+	}), nil)
+}
+
+// Close releases the test controller.
+func (*staticPluginLoaderController) Close() error {
+	return nil
+}
+
+// TestCrossSpaceOpenServiceEndToEnd verifies CrossSpaceBridge.OpenService
+// forwards only the granted service_id with host-stamped PluginCaller grant
+// metadata and ScopeParams, refuses ungranted services on the same stream, and
+// cancels in-flight RPCs immediately when PolicyStore revokes the grant.
+func TestCrossSpaceOpenServiceEndToEnd(t *testing.T) {
+	// Set up parent bus and register a fake target plugin for aperture.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	parentBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatalf("NewCoreBus: %v", err)
+	}
+
+	src := &device_policy.SpaceAddress{ProviderId: "local", AccountId: "acc1", SpaceId: "cjs"}
+	dst := &device_policy.SpaceAddress{ProviderId: "local", AccountId: "acc1", SpaceId: "aperture"}
+	dstRef := sobject.NewSharedObjectRef(dst.GetProviderId(), dst.GetAccountId(), dst.GetSpaceId(), dst.GetSpaceId())
+	dstEngineID := space.SpaceEngineId(dstRef)
+
+	// Build a target Plugin server serving one granted service and one forbidden service.
+	var capturedCaller *bldr_plugin.PluginCaller
+	var forbiddenCalled bool
+	blockStarted := make(chan struct{}, 1)
+	blockCanceled := make(chan struct{}, 1)
+	pluginMux := srpc.NewMux()
+	if err := bldr_plugin.SRPCRegisterPlugin(pluginMux, &testPluginRpcServer{
+		serve: func(strm bldr_plugin.SRPCPlugin_PluginRpcStream) error {
+			return bldr_plugin.ServePluginRpc(strm, func(_ *bldr_plugin.PluginCaller) srpc.Invoker {
+				return srpc.InvokerFunc(func(serviceID, methodID string, call srpc.Stream) (bool, error) {
+					switch serviceID {
+					case "glados.provider.RemoteProviderProxy":
+						capturedCaller = bldr_plugin.PluginCallerFromContext(call.Context())
+						if methodID == "Block" {
+							blockStarted <- struct{}{}
+							<-call.Context().Done()
+							blockCanceled <- struct{}{}
+							return true, call.Context().Err()
+						}
+						return true, call.MsgSend(&s4wave_space_bridge.OpenWorldViewResponse{GrantId: "ok"})
+					case "glados.secret.Forbidden":
+						forbiddenCalled = true
+						return true, nil
+					default:
+						return false, nil
+					}
+				})
+			})
+		},
+	}); err != nil {
+		t.Fatalf("SRPCRegisterPlugin: %v", err)
+	}
+	targetClient := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(pluginMux)))
+	addTestController(t, parentBus, &staticPluginLoaderController{
+		pluginID:    "glados-core",
+		instanceKey: dstEngineID,
+		running:     &staticRunningPlugin{client: targetClient},
+	})
+
+	// Configure PolicyStore granting cjs/glados-core access to RemoteProviderProxy with provider param.
+	stateRoot := t.TempDir()
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		Revision: 1,
+		CrossSpaceGrant: []*device_policy.CrossSpaceGrant{{
+			GrantId:  "cjs-to-aperture-llm",
+			Source:   src,
+			PluginId: "glados-core",
+			Target:   dst,
+			ServiceCall: []*device_policy.ServiceCallScope{{
+				PluginId:  "glados-core",
+				ServiceId: "glados.provider.RemoteProviderProxy",
+				Params:    []*device_policy.ScopeParam{{Key: "provider", Value: "claude-code/default"}},
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	store, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatalf("NewPolicyStore: %v", err)
+	}
+	observer := func(obsCtx context.Context, _ *device_policy.SpaceAddress, update func(crossSpaceTargetState)) {
+		update(crossSpaceTargetState{mounted: true, roleOK: true})
+		<-obsCtx.Done()
+	}
+
+	// Start crossSpaceBridgeService for cjs and wait for READY reach.
+	genBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatalf("NewCoreBus(gen): %v", err)
+	}
+	addTestController(t, genBus, newCrossSpaceBridgeService(le, parentBus, src, store, observer))
+	rc, err := resource_client.NewClient(ctx, resource.NewSRPCResourceServiceClientWithServiceID(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(srpc.NewMux(
+			bifrost_rpc.NewInvoker(genBus, bldr_plugin.PluginServerID("glados-core", ""), true),
+		)))),
+		s4wave_space_bridge.CrossSpaceBridgeServiceID,
+	))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	t.Cleanup(rc.Release)
+	rootRef := rc.AccessRootResource()
+	t.Cleanup(rootRef.Release)
+	rootClient, err := rootRef.GetClient()
+	if err != nil {
+		t.Fatalf("rootRef.GetClient: %v", err)
+	}
+	bridgeClient := s4wave_space_bridge.NewSRPCCrossSpaceBridgeServiceClient(rootClient)
+	reachStream, err := bridgeClient.WatchReach(ctx, &s4wave_space_bridge.WatchReachRequest{Targets: []*device_policy.SpaceAddress{dst}})
+	if err != nil {
+		t.Fatalf("WatchReach: %v", err)
+	}
+	for {
+		resp, err := reachStream.Recv()
+		if err != nil {
+			t.Fatalf("WatchReach Recv: %v", err)
+		}
+		if len(resp.GetReaches()) == 1 && resp.GetReaches()[0].GetReach() == s4wave_space_bridge.CrossSpaceReach_CROSS_SPACE_REACH_READY {
+			break
+		}
+	}
+
+	// Open an OpenService client targeting glados.provider.RemoteProviderProxy.
+	svcTarget := &s4wave_space_bridge.OpenServiceTarget{
+		Target:    dst,
+		PluginId:  "glados-core",
+		ServiceId: "glados.provider.RemoteProviderProxy",
+	}
+	svcClient := rpcstream.NewRpcStreamClient(bridgeClient.OpenService, svcTarget.ComponentID(), true)
+
+	// Verify an allowed call succeeds and stamps PluginCaller grant metadata and params.
+	out := &s4wave_space_bridge.OpenWorldViewResponse{}
+	if err := svcClient.ExecCall(ctx, "glados.provider.RemoteProviderProxy", "Ping", &s4wave_space_bridge.OpenWorldViewRequest{}, out); err != nil {
+		t.Fatalf("OpenService allowed call: %v", err)
+	}
+	if out.GetGrantId() != "ok" || capturedCaller == nil {
+		t.Fatalf("unexpected call outcome: out=%+v caller=%+v", out, capturedCaller)
+	}
+	if capturedCaller.GetPluginId() != "glados-core" ||
+		capturedCaller.GetCrossSpaceGrantId() != "cjs-to-aperture-llm" ||
+		capturedCaller.GetCrossSpaceSourceSpaceId() != "cjs" ||
+		!slices.Equal(bldr_plugin.PluginCallerParamValues(capturedCaller, "provider"), []string{"claude-code/default"}) {
+		t.Fatalf("unexpected stamped PluginCaller: %+v", capturedCaller)
+	}
+
+	// Verify calling a different service_id on the same stream is refused without reaching the target.
+	err = svcClient.ExecCall(ctx, "glados.secret.Forbidden", "Read", &s4wave_space_bridge.OpenWorldViewRequest{}, &s4wave_space_bridge.OpenWorldViewResponse{})
+	if s4wave_space_bridge.ErrorCode(err) != s4wave_space_bridge.ErrCodeUnbridged || forbiddenCalled {
+		t.Fatalf("forbidden service call = (%v, called=%v), want cross-space/unbridged and called=false", err, forbiddenCalled)
+	}
+
+	// Start an in-flight blocking RPC and confirm grant revocation cancels it immediately.
+	callDone := make(chan error, 1)
+	go func() {
+		callDone <- svcClient.ExecCall(ctx, "glados.provider.RemoteProviderProxy", "Block", &s4wave_space_bridge.OpenWorldViewRequest{}, &s4wave_space_bridge.OpenWorldViewResponse{})
+	}()
+	select {
+	case <-blockStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for blocking RPC to reach target plugin")
+	}
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{Revision: 2}); err != nil {
+		t.Fatalf("WriteFile revoke: %v", err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatalf("Reload revoke: %v", err)
+	}
+	select {
+	case <-blockCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for target plugin RPC context cancellation on grant revoke")
+	}
+	select {
+	case err := <-callDone:
+		if err == nil {
+			t.Fatal("blocking RPC returned nil after grant revoke, want error")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for client ExecCall to fail on grant revoke")
+	}
+}
+
+// testPluginRpcServer adapts a function to bldr_plugin.SRPCPluginServer.
+type testPluginRpcServer struct {
+	serve func(bldr_plugin.SRPCPlugin_PluginRpcStream) error
+}
+
+// PluginRpc delegates to serve.
+func (s *testPluginRpcServer) PluginRpc(strm bldr_plugin.SRPCPlugin_PluginRpcStream) error {
+	return s.serve(strm)
 }

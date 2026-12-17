@@ -55,6 +55,22 @@ func PluginCallerFromContext(ctx context.Context) *PluginCaller {
 	return caller
 }
 
+// PluginCallerParamValues returns all values stamped under key in caller's
+// cross_space_params. An empty result means no restriction was stamped for key.
+func PluginCallerParamValues(caller *PluginCaller, key string) []string {
+	// Collect matching values in order without mutating caller.
+	if caller == nil || key == "" {
+		return nil
+	}
+	var out []string
+	for _, p := range caller.GetCrossSpaceParams() {
+		if p.GetKey() == key && p.GetValue() != "" {
+			out = append(out, p.GetValue())
+		}
+	}
+	return out
+}
+
 // WithSessionGatewayApproved marks ctx as admitted by Device-local
 // session-gateway policy for cross-account Session and Space access.
 func WithSessionGatewayApproved(ctx context.Context) context.Context {

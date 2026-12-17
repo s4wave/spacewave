@@ -10,7 +10,6 @@ import (
 	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/rpcstream"
 	"github.com/aperturerobotics/starpc/srpc"
-	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
@@ -445,37 +444,215 @@ func (e *crossSpaceBridgePluginEndpoint) OpenWorldView(
 }
 
 // OpenService validates target component ID, grant, target mount, and target
-// role through the generation lease table. Phase 5 wires target plugin RPCs.
+// role through the generation lease table, then proxies only the granted
+// service_id to the target Space's plugin instance with a host-stamped
+// PluginCaller carrying the grant ID, source Space ID, and ScopeParam entries.
+// Revoking the grant or losing target readiness cancels the stream immediately.
 func (e *crossSpaceBridgePluginEndpoint) OpenService(
 	strm s4wave_space_bridge.SRPCCrossSpaceBridgeService_OpenServiceStream,
 ) error {
-	// Read the rpcstream init packet and validate the OpenServiceTarget.
-	pkt, err := strm.Recv()
-	if err != nil {
-		return err
-	}
-	initPkt, ok := pkt.GetBody().(*rpcstream.RpcStreamPacket_Init)
-	if !ok || initPkt.Init == nil {
-		return errors.New("open service stream must start with rpcstream init packet")
-	}
-	target, err := s4wave_space_bridge.ParseOpenServiceTargetComponentID(initPkt.Init.GetComponentId())
-	if err != nil {
-		return err
+	// Wrap the outer stream context so lease revocation cancels HandleRpcStream immediately.
+	leaseCtx, cancelLease := context.WithCancelCause(strm.Context())
+	stopGen := context.AfterFunc(e.svc.liveContext(), func() {
+		cancelLease(s4wave_space_bridge.NewError(
+			s4wave_space_bridge.ErrCodeRevoked,
+			"source Space generation ended",
+		))
+	})
+	defer func() {
+		stopGen()
+		cancelLease(nil)
+	}()
+	wrappedStrm := &leaseOpenServiceStream{
+		SRPCCrossSpaceBridgeService_OpenServiceStream: strm,
+		ctx: leaseCtx,
 	}
 
-	// Check lease admission through the single lease table.
-	leaseID, _, err := e.svc.table.openServiceLease(
-		e.pluginID,
-		target.GetTarget(),
-		target.GetPluginId(),
-		target.GetServiceId(),
-		nil,
-	)
-	if err != nil {
-		return err
+	// Serve the framed rpcstream bound to the single per-generation lease table.
+	err := rpcstream.HandleRpcStream(wrappedStrm, func(
+		openCtx context.Context,
+		componentID string,
+		_ func(),
+	) (srpc.Invoker, func(), error) {
+		// Parse and validate OpenServiceTarget from the rpcstream init component ID.
+		target, err := s4wave_space_bridge.ParseOpenServiceTargetComponentID(componentID)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		// Open a service lease in the generation table bound to cancelLease.
+		onRevoke := func(code string) {
+			cancelLease(s4wave_space_bridge.NewError(code, "cross-space service lease ended: "+code))
+		}
+		leaseID, grant, err := e.svc.table.openServiceLease(
+			e.pluginID,
+			target.GetTarget(),
+			target.GetPluginId(),
+			target.GetServiceId(),
+			onRevoke,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		// Resolve the target Space's instanced plugin on parent bus.
+		dst := target.GetTarget()
+		dstRef := sobject.NewSharedObjectRef(
+			dst.GetProviderId(),
+			dst.GetAccountId(),
+			dst.GetSpaceId(),
+			dst.GetSpaceId(),
+		)
+		dstEngineID := space.SpaceEngineId(dstRef)
+		if e.svc.parent == nil {
+			e.svc.table.closeLease(leaseID)
+			return nil, nil, s4wave_space_bridge.NewError(
+				s4wave_space_bridge.ErrCodeTargetUnmounted,
+				"target Space plugin "+target.GetPluginId()+" is unavailable",
+			)
+		}
+		dir := bldr_plugin.NewLoadPluginInstanced(target.GetPluginId(), dstEngineID)
+		running, _, clientRef, err := bus.ExecWaitValue[bldr_plugin.RunningPlugin](
+			openCtx, e.svc.parent, dir, bus.ReturnIfIdle(false), nil, nil,
+		)
+		if err != nil || running == nil {
+			if clientRef != nil {
+				clientRef.Release()
+			}
+			e.svc.table.closeLease(leaseID)
+			if leaseCtx.Err() != nil {
+				return nil, nil, context.Cause(leaseCtx)
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, nil, s4wave_space_bridge.NewError(
+				s4wave_space_bridge.ErrCodeTargetUnmounted,
+				"target Space plugin "+target.GetPluginId()+" is not running",
+			)
+		}
+
+		// Stamp the host-authenticated PluginCaller with grant ID, source Space ID, and scope params.
+		srcRef := sobject.NewSharedObjectRef(
+			e.svc.source.GetProviderId(),
+			e.svc.source.GetAccountId(),
+			e.svc.source.GetSpaceId(),
+			e.svc.source.GetSpaceId(),
+		)
+		caller := &bldr_plugin.PluginCaller{
+			PluginId:                e.pluginID,
+			BindingKey:              space.SpaceEngineId(srcRef),
+			CrossSpaceGrantId:       grant.GetGrantId(),
+			CrossSpaceParams:        extractGrantServiceParams(grant, target.GetPluginId(), target.GetServiceId()),
+			CrossSpaceSourceSpaceId: e.svc.source.GetSpaceId(),
+		}
+		targetPluginClient := bldr_plugin.NewSRPCPluginClient(running.GetRpcClient())
+		targetClient := rpcstream.NewRpcStreamClient(targetPluginClient.PluginRpc, caller.ComponentID(), true)
+		invoker := &crossSpaceServiceInvoker{
+			allowedServiceID: target.GetServiceId(),
+			leaseCtx:         leaseCtx,
+			next:             srpc.NewClientInvoker(targetClient),
+		}
+
+		// Release the target plugin reference and close the lease when the stream ends.
+		var relOnce sync.Once
+		release := func() {
+			relOnce.Do(func() {
+				clientRef.Release()
+				e.svc.table.closeLease(leaseID)
+			})
+		}
+		return invoker, release, nil
+	})
+	if leaseCtx.Err() != nil && strm.Context().Err() == nil {
+		return context.Cause(leaseCtx)
 	}
-	e.svc.table.closeLease(leaseID)
-	return errors.New("cross-space OpenService data path is not enabled yet")
+	return err
+}
+
+// extractGrantServiceParams copies the matched ServiceCallScope parameters from
+// grant for (pluginID, serviceID). If any matching scope has no params
+// (unrestricted), it returns nil so the target enforces no narrower param filter.
+func extractGrantServiceParams(
+	grant *device_policy.CrossSpaceGrant,
+	pluginID, serviceID string,
+) []*bldr_plugin.PluginCallerParam {
+	// Scan matching service call scopes and collect deduplicated parameters.
+	var out []*bldr_plugin.PluginCallerParam
+	seen := make(map[string]struct{})
+	for _, sc := range grant.GetServiceCall() {
+		if sc.GetPluginId() != pluginID {
+			continue
+		}
+		if sc.GetServiceId() != serviceID && sc.GetServiceId() != "*" {
+			continue
+		}
+		if len(sc.GetParams()) == 0 {
+			return nil
+		}
+		for _, p := range sc.GetParams() {
+			k := p.GetKey() + "\x00" + p.GetValue()
+			if _, dup := seen[k]; dup {
+				continue
+			}
+			seen[k] = struct{}{}
+			out = append(out, &bldr_plugin.PluginCallerParam{
+				Key:   p.GetKey(),
+				Value: p.GetValue(),
+			})
+		}
+	}
+	return out
+}
+
+// leaseOpenServiceStream overrides Context() on OpenServiceStream so lease
+// revocation immediately cancels rpcstream.HandleRpcStream.
+type leaseOpenServiceStream struct {
+	s4wave_space_bridge.SRPCCrossSpaceBridgeService_OpenServiceStream
+	ctx context.Context
+}
+
+// Context returns the lease-bound context.
+func (s *leaseOpenServiceStream) Context() context.Context {
+	return s.ctx
+}
+
+// crossSpaceServiceInvoker enforces exact service_id isolation and lease
+// cancellation on every RPC proxied over CrossSpaceBridge.OpenService.
+type crossSpaceServiceInvoker struct {
+	allowedServiceID string
+	leaseCtx         context.Context
+	next             srpc.Invoker
+}
+
+// InvokeMethod rejects any service other than allowedServiceID and binds the
+// proxied call context to leaseCtx.
+func (i *crossSpaceServiceInvoker) InvokeMethod(serviceID, methodID string, strm srpc.Stream) (bool, error) {
+	// Check lease status and enforce exact service_id match.
+	if i.leaseCtx.Err() != nil {
+		return true, context.Cause(i.leaseCtx)
+	}
+	if serviceID != i.allowedServiceID {
+		return true, s4wave_space_bridge.NewError(
+			s4wave_space_bridge.ErrCodeUnbridged,
+			"service "+serviceID+" is not granted on this OpenService stream",
+		)
+	}
+
+	// Bind the forwarded RPC context to both caller strm and leaseCtx.
+	callCtx, cancel := context.WithCancelCause(strm.Context())
+	stopLease := context.AfterFunc(i.leaseCtx, func() {
+		cancel(context.Cause(i.leaseCtx))
+	})
+	defer func() {
+		stopLease()
+		cancel(nil)
+	}()
+	ok, err := i.next.InvokeMethod(serviceID, methodID, srpc.NewStreamWithContext(strm, callCtx))
+	if i.leaseCtx.Err() != nil {
+		return true, context.Cause(i.leaseCtx)
+	}
+	return ok, err
 }
 
 // _ is a type assertion.
