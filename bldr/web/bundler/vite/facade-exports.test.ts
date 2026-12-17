@@ -37,6 +37,8 @@ describe('facade-exports', () => {
     expect(code).toContain('export let gamma = __bldrInit["gamma"]')
     expect(code).toContain('export let renamedBeta = __bldrInit["renamedBeta"]')
     expect(code).toContain('export { __bldrDefault as default }')
-    expect(code).toContain('registerFacade("@bldr-web-pkg/@s4wave/web/index.mjs"')
+    expect(code).toContain(
+      'registerFacade("@bldr-web-pkg/@s4wave/web/index.mjs"',
+    )
   })
 })

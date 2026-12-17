@@ -74,9 +74,7 @@ export function generateFacadeModule(
   lines.push(`let __bldrDefault = __bldrInit.default`)
   lines.push(`export { __bldrDefault as default }`)
   const assignments = [
-    ...named.map(
-      (name) => `  ${name} = __bldrNext[${JSON.stringify(name)}]`,
-    ),
+    ...named.map((name) => `  ${name} = __bldrNext[${JSON.stringify(name)}]`),
     `  __bldrDefault = __bldrNext.default`,
   ]
   lines.push(
