@@ -244,6 +244,7 @@
     "test:go:identity": "bun run go:aptre -- test ${GO_PACKAGES:-./identity/...}",
     "test:go:os": "bun run go:aptre -- test ${GO_PACKAGES:-./os/...}",
     "test:go:js": "bun scripts/test-go-js.ts",
+    "check:go:js-build": "bun scripts/check-go-js-build.ts",
     "test:go:net": "bun run go:aptre -- test ${GO_PACKAGES:-./net/...}",
     "bldr:test:e2e": "bunx playwright test --config bldr/e2e/playwright.config.ts",
     "bldr:test:e2e:headed": "bunx playwright test --config bldr/e2e/playwright.config.ts --headed",
