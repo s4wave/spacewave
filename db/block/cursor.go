@@ -1020,6 +1020,29 @@ func (c *Cursor) SetBlock(b any, dirty bool) {
 	}
 }
 
+// SetSharedBlock sets an immutable shared block at the location without marking
+// it dirty. Any subsequent write path clones the block through handle.ownBlock
+// before mutating it in place.
+func (c *Cursor) SetSharedBlock(b any) {
+	// Ignore a missing cursor when attaching its shared block.
+	if c == nil {
+		return
+	}
+
+	// Protect the cursor position while attaching the shared block.
+	if c.t != nil {
+		c.t.mtx.Lock()
+		defer c.t.mtx.Unlock()
+	}
+
+	// Attach the shared block and invalidate any previous write hook.
+	c.pos.blk, c.pos.shared = b, true
+	c.pos.blkPreWrite = nil
+	if b == nil {
+		c.pos.ref = nil
+	}
+}
+
 // GetAllRefs returns cursors to all references.
 //
 // If existingOnly, only returns references that have already been traversed.

@@ -33,7 +33,8 @@ type publishedHead struct {
 	root *bucket_lookup.Cursor
 	// ref is the head root reference, never changed.
 	ref *bucket.ObjectRef
-	// rootBlock is the decoded World root, or nil. Callers clone it before use.
+	// rootBlock is the immutable decoded World root, or nil. Read-only callers
+	// share it; write callers clone it before use.
 	rootBlock *World
 	// publication is the immutable local notice identity assigned before publication.
 	publication uint64

@@ -35,6 +35,10 @@ func (w *World) DecodedBlockCacheTypeKey() string {
 	return "db/world/block.World"
 }
 
+// SharesDecodedBlockWithReaders marks World as safe for read-only transactions
+// to share without cloning; write transactions still take a private copy.
+func (w *World) SharesDecodedBlockWithReaders() {}
+
 // BlockKind tags each stored World block for the page walk.
 func (w *World) BlockKind() block.BlockKind {
 	return kindWorld
@@ -148,10 +152,11 @@ func (w *World) GetTreeValueCtor(id uint32) block.Ctor {
 
 // _ is a type assertion
 var (
-	_ block_kvtx.TreeOwner        = (*World)(nil)
-	_ block.Block                 = (*World)(nil)
-	_ block.DecodedBlockCacheable = (*World)(nil)
-	_ block.BlockWithKind         = (*World)(nil)
-	_ block.BlockWithRefs         = (*World)(nil)
-	_ block.BlockWithSubBlocks    = (*World)(nil)
+	_ block_kvtx.TreeOwner            = (*World)(nil)
+	_ block.Block                     = (*World)(nil)
+	_ block.DecodedBlockCacheable     = (*World)(nil)
+	_ block.DecodedBlockReadShareable = (*World)(nil)
+	_ block.BlockWithKind             = (*World)(nil)
+	_ block.BlockWithRefs             = (*World)(nil)
+	_ block.BlockWithSubBlocks        = (*World)(nil)
 )

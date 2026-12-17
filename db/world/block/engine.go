@@ -1773,8 +1773,9 @@ func joinReleases(first, next func()) func() {
 // newWorldState builds a state at root over store. It reads no Engine fields
 // guarded by bcast, so a caller holding root and its pin may build without the
 // lock. The state owns holds, which are released on failure, and resolves
-// same-bucket objects locally. rootBlock, when set, is the decoded World root,
-// cloned so the state owns its mutable fields.
+// same-bucket objects locally. rootBlock, when set, is the immutable decoded
+// World root: read-only states share it directly, while write states clone it
+// so they own its mutable fields.
 func (e *Engine) newWorldState(
 	ctx context.Context,
 	readOnly bool,
@@ -1787,13 +1788,22 @@ func (e *Engine) newWorldState(
 	ctx, task := trace.NewTask(ctx, "hydra/world-block/engine/build-world-state")
 	defer task.End()
 
-	// Build the transaction and seed the decoded root.
+	// Build the transaction and seed the decoded root. Read-only states share
+	// the immutable root block without deep-cloning it on every open.
 	btx, bcs := root.BuildTransactionWithStore(nil, store)
 	switch {
 	case rootBlock != nil:
-		bcs.SetBlock(rootBlock.CloneVT(), false)
+		if readOnly {
+			bcs.SetSharedBlock(rootBlock)
+		} else {
+			bcs.SetBlock(rootBlock.CloneVT(), false)
+		}
 	case e.emptyRoot != nil && root.GetRef().GetRootRef().GetEmpty():
-		bcs.SetBlock(e.emptyRoot.CloneVT(), !readOnly)
+		if readOnly {
+			bcs.SetSharedBlock(e.emptyRoot)
+		} else {
+			bcs.SetBlock(e.emptyRoot.CloneVT(), true)
+		}
 	}
 
 	// Build the state. A read-only state writes nothing, so its transaction
