@@ -49,7 +49,8 @@ func (r *Registry) OnChange(changed func()) {
 }
 
 // BindLocked associates a comparable registration pointer with its generation.
-// A nil generation is a normal immediately visible registration. A generation
+// A nil generation is a normal immediately visible registration, as is an
+// implicit installation scope, which has no admission to wait for. A generation
 // accepts members while it prepares and while it is active: a member added to
 // the active generation is visible at once and hides with it, so a plugin can
 // register what it can serve only after starting, such as a handler that needs
@@ -58,6 +59,10 @@ func (r *Registry) OnChange(changed func()) {
 func (r *Registry) BindLocked(member any, generation *Generation) error {
 	// Refuse a generation this registry does not hold open.
 	if generation == nil {
+		return nil
+	}
+	if generation.implicit {
+		r.members[member] = generation
 		return nil
 	}
 	retired := generation.activated && r.active[generation.binding] != generation
@@ -75,10 +80,17 @@ func (r *Registry) ForgetLocked(member any) {
 }
 
 // CanReplaceUngroupedLocked permits in-place replacement only when neither
-// registration belongs to a generation. Generation members are replaced by
-// activating their complete generation. The caller runs in a Registry transaction.
+// registration belongs to a generation: both are global, or both are ungrouped
+// registrations of one plugin family in one installation. Generation members
+// are replaced by activating their complete generation. The caller runs in a
+// Registry transaction.
 func (r *Registry) CanReplaceUngroupedLocked(member any, candidate *Generation) bool {
-	return candidate == nil && r.members[member] == nil
+	previous := r.members[member]
+	if previous == nil || candidate == nil {
+		return previous == nil && candidate == nil
+	}
+	return previous.implicit && candidate.implicit &&
+		previous.instanceKey == candidate.instanceKey && previous.pluginID == candidate.pluginID
 }
 
 // InstanceKeyLocked returns the plugin instance that serves a registration,
@@ -93,11 +105,19 @@ func (r *Registry) InstanceKeyLocked(member any) string {
 
 // priorityLocked returns zero for hidden registrations, one for a global
 // registration, and two for this installation's registration. The caller runs in a Registry transaction. Scoped definitions take precedence over global defaults.
+// An ungrouped registration from a plugin bound to an installation ranks as
+// that installation's and is hidden from every other.
 func (r *Registry) priorityLocked(member any, instanceKey string) int {
 	// Rank the member by its admitted generation and installation scope.
 	generation := r.members[member]
 	if generation == nil {
 		return 1
+	}
+	if generation.implicit {
+		if generation.instanceKey == instanceKey {
+			return 2
+		}
+		return 0
 	}
 	if generation.closed || r.active[generation.binding] != generation {
 		return 0
@@ -144,22 +164,33 @@ func SelectLocked[T comparable, K comparable](r *Registry, members map[uint32]T,
 
 // CanShareNameLocked permits independent installation scopes and private
 // replacement candidates of the same family. It rejects duplicates within one
-// generation and competing families within one scope. The caller runs in a Registry transaction.
+// generation and competing families within one scope, including two ungrouped
+// registrations of one installation. One family's ungrouped registrations and
+// its prepared generation in one installation may coexist, as an old and a new
+// build do during handover. The caller runs in a Registry transaction.
 func (r *Registry) CanShareNameLocked(member any, candidate *Generation) bool {
-	// Compare installation scopes before checking a replacement within one family.
+	// Treat distinct installation keys, including global, as independent scopes.
 	previous := r.members[member]
-	var previousScope, candidateScope string
+	var previousKey, candidateKey string
 	if previous != nil {
-		previousScope = previous.instanceKey
+		previousKey = previous.instanceKey
 	}
 	if candidate != nil {
-		candidateScope = candidate.instanceKey
+		candidateKey = candidate.instanceKey
 	}
-	if previousScope != candidateScope {
+	if previousKey != candidateKey {
 		return true
 	}
-	return previous != nil && candidate != nil && previous != candidate &&
-		previous.registry == r && candidate.registry == r && previous.pluginID == candidate.pluginID
+
+	// Within one installation, share only between two scopes of one family:
+	// not two ungrouped scopes, and no prepared generation of another registry.
+	if previous == nil || candidate == nil || previous.implicit && candidate.implicit {
+		return false
+	}
+	if !previous.implicit && previous.registry != r || !candidate.implicit && candidate.registry != r {
+		return false
+	}
+	return previous != candidate && previous.pluginID == candidate.pluginID
 }
 
 // Register installs preparation on root. Private scopes forward the existing

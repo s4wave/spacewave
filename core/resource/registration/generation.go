@@ -5,6 +5,7 @@ import (
 
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	sdk_registration "github.com/s4wave/spacewave/sdk/plugin/registration"
 )
 
@@ -36,6 +37,26 @@ type Generation struct {
 	previous *Generation
 	// closed records release of the scope Resource.
 	closed bool
+	// implicit marks the scope of an ungrouped registration made by a plugin
+	// bound to an installation. It has no admission: its members are visible
+	// to that installation at once and are never grouped with a prepared
+	// generation.
+	implicit bool
+}
+
+// implicitScope returns the scope of an ungrouped registration made by caller,
+// or nil when the registration is global. A plugin the host bound to an
+// installation, such as a Space, serves only that installation, so its
+// ungrouped registrations rank as that installation's. A call from the host,
+// or from a plugin with no binding, registers globally.
+func implicitScope(caller *bldr_plugin.PluginCaller) *Generation {
+	if caller == nil || caller.GetBindingKey() == "" {
+		return nil
+	}
+	return &Generation{
+		binding:  binding{pluginID: caller.GetPluginId(), instanceKey: caller.GetBindingKey()},
+		implicit: true,
+	}
 }
 
 // ManifestRoot returns the exact implementation registered by this generation.
@@ -43,20 +64,42 @@ func (g *Generation) ManifestRoot() string {
 	return g.manifestRoot
 }
 
-// FromContext returns the private registration scope, or nil for ordinary
-// registrations. A named plugin must match the scope's family.
+// FromContext returns the registration scope of the call: the private
+// generation it was made through, or for an ungrouped call from a plugin bound
+// to an installation, an implicit scope of that installation. It returns nil
+// for a global registration, which is a call outside any installation. A named
+// plugin must match a private generation's family.
+//
+// The implicit scope keeps an ungrouped registration from a Space's plugin out
+// of every other Space. Old builds register this way, so the call is scoped
+// rather than refused.
 func FromContext(ctx context.Context, pluginID string) (*Generation, error) {
+	// Prefer the private generation the call was made through.
 	generation, _ := ctx.Value(generationKey{}).(*Generation)
-	if generation != nil && pluginID != "" && generation.pluginID != pluginID {
+	if generation != nil {
+		if pluginID != "" && generation.pluginID != pluginID {
+			return nil, errors.New("registration belongs to another plugin family")
+		}
+		return generation, nil
+	}
+
+	// Scope an ungrouped call to the installation its plugin is bound to. A
+	// named plugin must be the caller's own family, as for a prepared generation.
+	scope := implicitScope(bldr_plugin.PluginCallerFromContext(ctx))
+	if scope != nil && pluginID != "" && scope.pluginID != pluginID {
 		return nil, errors.New("registration belongs to another plugin family")
 	}
-	return generation, nil
+	return scope, nil
 }
 
 // Activate publishes the whole generation in one critical section. Retrying the
 // active generation succeeds, but a retired or closed generation cannot
 // supersede the active generation.
 func (g *Generation) Activate(ctx context.Context, req *sdk_registration.ActivateRequest) (*sdk_registration.ActivateResponse, error) {
+	// An implicit scope has no registry and no admission to activate.
+	if g == nil || g.registry == nil || g.implicit {
+		return nil, errors.New("registration scope is not a prepared generation")
+	}
 	var err error
 	g.registry.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Do not publish after the request or owning Resource was canceled.
@@ -89,6 +132,10 @@ func (g *Generation) Activate(ctx context.Context, req *sdk_registration.Activat
 // Close hides this generation. During handover, a failed candidate restores the
 // still-retained previous worker. Once that worker retires it cannot reappear.
 func (g *Generation) Close() {
+	// An implicit scope has no registry state to release.
+	if g == nil || g.registry == nil || g.implicit {
+		return
+	}
 	g.registry.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Release the generation once and detach retired groups from the handover chain.
 		if g.closed {
