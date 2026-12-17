@@ -13,6 +13,8 @@ const (
 	wasmExportFunc byte = 0x00
 	// wasmExportGlobal exports a global.
 	wasmExportGlobal byte = 0x03
+	// wasmImportTable imports a table.
+	wasmImportTable byte = 0x01
 )
 
 // wasmMagic is the header of every WebAssembly binary: the magic number and
@@ -200,29 +202,64 @@ type wasmImports struct {
 
 // imports counts the functions, tables and globals the module imports.
 func (m *guestModule) imports() (wasmImports, error) {
+	var n wasmImports
+	err := m.eachImport(func(_, _ string, kind byte) bool {
+		switch kind {
+		case wasmExportFunc:
+			n.funcs++
+		case wasmImportTable:
+			n.tables++
+		case wasmExportGlobal:
+			n.globals++
+		}
+		return true
+	})
+	return n, err
+}
+
+// importedFunc returns the function index of the function the module imports
+// as module.name, and whether it imports one.
+func (m *guestModule) importedFunc(module, name string) (uint32, bool, error) {
+	var fn uint32
+	found := false
+	err := m.eachImport(func(mod, nm string, kind byte) bool {
+		if kind != wasmExportFunc {
+			return true
+		}
+		if mod == module && nm == name {
+			found = true
+			return false
+		}
+		fn++
+		return true
+	})
+	return fn, found, err
+}
+
+// eachImport calls visit with each import's module, name and kind in order,
+// until visit returns false. Import kinds share the export kind encoding.
+func (m *guestModule) eachImport(visit func(module, name string, kind byte) bool) error {
 	// Read the import section, which a module without imports lacks.
 	r := &wasmReader{dat: m.payload(wasmSectionImport)}
-	var n wasmImports
 	if r.done() {
-		return n, nil
+		return nil
 	}
 
-	// Count each import by its kind.
+	// Visit each import, then step over its type.
 	for range r.readU32() {
-		r.readName()
-		r.readName()
-		switch r.readByte() {
-		case 0x00:
-			n.funcs++
+		module, name, kind := r.readName(), r.readName(), r.readByte()
+		if r.err != nil || !visit(module, name, kind) {
+			break
+		}
+		switch kind {
+		case wasmExportFunc:
 			r.readU32()
-		case 0x01:
-			n.tables++
+		case wasmImportTable:
 			r.readByte()
 			r.skipLimits()
 		case 0x02:
 			r.skipLimits()
-		case 0x03:
-			n.globals++
+		case wasmExportGlobal:
 			r.readBytes(2)
 		case 0x04:
 			r.readByte()
@@ -231,7 +268,65 @@ func (m *guestModule) imports() (wasmImports, error) {
 			r.fail()
 		}
 	}
-	return n, r.err
+	return r.err
+}
+
+// tableSlots returns the indices of table 0 that active element segments with
+// a constant offset fill with function fn. A segment whose offset is not a
+// constant, such as a position independent module's global.get of its table
+// base, cannot be resolved here and is skipped.
+func (m *guestModule) tableSlots(fn uint32) ([]uint32, error) {
+	// An absent section fills no slots.
+	r := &wasmReader{dat: m.payload(wasmSectionElement)}
+	if r.done() {
+		return nil, nil
+	}
+
+	// Read each segment's mode, table, offset and element kind; flag bit 0
+	// marks a passive or declarative segment, bit 1 an explicit table or
+	// element kind, and bit 2 elements given as expressions.
+	var slots []uint32
+	for range r.readU32() {
+		flags := r.readU32()
+		if flags > 7 {
+			r.fail()
+			break
+		}
+		active := flags&1 == 0
+		var table uint32
+		if active && flags&2 != 0 {
+			table = r.readU32()
+		}
+		var offOp byte
+		var offset uint32
+		if active {
+			offOp, offset = r.readConstExpr()
+		}
+		if flags&3 != 0 {
+			r.readByte()
+		}
+
+		// Record each element that is fn at a resolvable slot of table 0.
+		resolvable := active && table == 0 && offOp == 0x41
+		for i := range r.readU32() {
+			var elem uint32
+			isFunc := true
+			if flags&4 != 0 {
+				var op byte
+				op, elem = r.readConstExpr()
+				isFunc = op == 0xd2
+			} else {
+				elem = r.readU32()
+			}
+			if resolvable && isFunc && elem == fn && r.err == nil {
+				slots = append(slots, offset+i)
+			}
+		}
+		if r.err != nil {
+			break
+		}
+	}
+	return slots, r.err
 }
 
 // mutableGlobals returns the index of each mutable global the module

@@ -49,12 +49,15 @@ const (
 // guestSaSiginfo is the sigaction flag asking for a handler with siginfo.
 const guestSaSiginfo = 0x4
 
-// Signal dispositions below which a sigaction handler is a guest function.
+// Signal dispositions the kernel stores in sigAction.handler beside guest
+// handler table indices. A guest's SIG_IGN varies (musl's 1, or wasi-libc's
+// table slot of __SIG_IGN), so the kernel stores ignore as a value no table
+// index reaches and translates at sigaction; see Process.handlerFromGuest.
 const (
 	// sigDfl selects the signal's default action.
 	sigDfl = 0
 	// sigIgn ignores the signal.
-	sigIgn = 1
+	sigIgn = ^uint32(0)
 )
 
 // sigTerminateMask is the sigset of signals whose default action ends the

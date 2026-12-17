@@ -19,6 +19,8 @@ const (
 	wasmSectionGlobal byte = 6
 	// wasmSectionExport holds the exports.
 	wasmSectionExport byte = 7
+	// wasmSectionElement holds the element segments that fill tables.
+	wasmSectionElement byte = 9
 	// wasmSectionCode holds the body of each defined function.
 	wasmSectionCode byte = 10
 )

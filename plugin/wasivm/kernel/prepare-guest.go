@@ -15,20 +15,47 @@ const guestGlobalPrefix = "__wasivm_global_"
 // and calls the handler with the signal number.
 const guestSignalTrampoline = "__wasivm_deliver_signal"
 
+// guestSigIgnImport is the function wasi-libc's signal.h declares SIG_IGN as.
+// A guest built against it passes the table slot of that function, which the
+// kernel imports as a no-op, wherever musl passes 1.
+const guestSigIgnImport = "__SIG_IGN"
+
+// muslSigIgn is the SIG_IGN a guest passes when it does not import
+// guestSigIgnImport.
+var muslSigIgn = []uint32{1}
+
+// preparedGuest is a guest binary ready to compile and what the kernel needs
+// to know about it.
+type preparedGuest struct {
+	// wasm is the binary with the kernel's exports added.
+	wasm []byte
+	// globals are the export names of the mutable globals, which fork copies.
+	globals []string
+	// sigIgn holds the handler values the guest passes for SIG_IGN.
+	sigIgn []uint32
+}
+
 // prepareGuest returns the guest binary wasm with the exports the kernel
 // relies on: the C stack pointer, the thread-local storage base, every
 // mutable global, and the signal and thread trampolines when the guest has a
 // function table to hold handlers and thread entry functions. It also returns
-// the export names of the mutable globals, which fork copies.
-func prepareGuest(wasm []byte) ([]byte, []string, error) {
+// the export names of the mutable globals, which fork copies, and resolves
+// the guest's SIG_IGN value.
+func prepareGuest(wasm []byte) (preparedGuest, error) {
 	// Read the module and its exports.
 	m, err := parseGuestModule(wasm)
 	if err != nil {
-		return nil, nil, err
+		return preparedGuest{}, err
 	}
 	exports, err := m.exports()
 	if err != nil {
-		return nil, nil, err
+		return preparedGuest{}, err
+	}
+
+	// Resolve SIG_IGN before the edits below.
+	sigIgn, err := guestSigIgn(m)
+	if err != nil {
+		return preparedGuest{}, err
 	}
 	exportedGlobals := make(map[uint32]string)
 	for name, exp := range exports {
@@ -45,7 +72,7 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 		}
 		if index, ok := m.namedGlobal(name); ok {
 			if err := m.addExport(name, wasmExportGlobal, index); err != nil {
-				return nil, nil, err
+				return preparedGuest{}, err
 			}
 			exportedGlobals[index] = name
 		}
@@ -54,7 +81,7 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 	// Export the other mutable globals.
 	indices, err := m.mutableGlobals()
 	if err != nil {
-		return nil, nil, err
+		return preparedGuest{}, err
 	}
 	globals := make([]string, 0, len(indices))
 	for _, index := range indices {
@@ -62,7 +89,7 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 		if !ok {
 			name = guestGlobalPrefix + strconv.FormatUint(uint64(index), 10)
 			if err := m.addExport(name, wasmExportGlobal, index); err != nil {
-				return nil, nil, err
+				return preparedGuest{}, err
 			}
 		}
 		globals = append(globals, name)
@@ -71,17 +98,29 @@ func prepareGuest(wasm []byte) ([]byte, []string, error) {
 	// Add the signal trampoline.
 	if _, ok := exports[guestSignalTrampoline]; !ok {
 		if err := addSignalTrampoline(m); err != nil {
-			return nil, nil, err
+			return preparedGuest{}, err
 		}
 	}
 
 	// Add the thread trampoline.
 	if _, ok := exports[guestThreadStart]; !ok {
 		if err := addThreadTrampoline(m); err != nil {
-			return nil, nil, err
+			return preparedGuest{}, err
 		}
 	}
-	return m.encode(), globals, nil
+	return preparedGuest{wasm: m.encode(), globals: globals, sigIgn: sigIgn}, nil
+}
+
+// guestSigIgn returns the handler values m passes for SIG_IGN: the table
+// slots holding its guestSigIgnImport import when it has one, else musl's 1.
+// A guest that imports the function but never stores its address passes no
+// SIG_IGN, so slot 1 stays a handler.
+func guestSigIgn(m *guestModule) ([]uint32, error) {
+	fn, ok, err := m.importedFunc("env", guestSigIgnImport)
+	if err != nil || !ok {
+		return muslSigIgn, err
+	}
+	return m.tableSlots(fn)
 }
 
 // addThreadTrampoline defines and exports the thread trampoline in m. A

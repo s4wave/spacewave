@@ -102,20 +102,27 @@ func (p *Process) deliverSignal(sig uint32) {
 		return
 	}
 
-	// Count the delivery for rt_sigsuspend and take the disposition. SIGKILL
-	// and SIGSTOP always take the default disposition.
-	p.sigUnblockedDeliveries++
-	p.wakeSigWaitersLocked()
+	// Take the disposition; SIGKILL and SIGSTOP always take the default one.
+	// An ignored signal is discarded: it neither runs nor wakes
+	// rt_sigsuspend.
 	handler := p.sigActions[sig].handler
 	if bit&sigKillStopMask != 0 {
 		handler = sigDfl
 	}
+	if handler == sigIgn {
+		p.sigMu.Unlock()
+		return
+	}
+
+	// Count the delivery for rt_sigsuspend.
+	p.sigUnblockedDeliveries++
+	p.wakeSigWaitersLocked()
 	terminate := handler == sigDfl && bit&sigTerminateMask != 0
 
 	// Mark a signal with a guest handler caught and interrupt a blocking
 	// call.
 	switch {
-	case handler > sigIgn:
+	case caughtHandler(handler):
 		p.sigCaught |= bit
 		p.interruptOneLocked(bit)
 	case terminate:
@@ -132,7 +139,8 @@ func (p *Process) deliverSignal(sig uint32) {
 }
 
 // setSigAction installs act as the disposition of signum when act is not nil
-// and returns the previous disposition.
+// and returns the previous disposition. Installing SIG_IGN discards a pending
+// signum, as POSIX requires.
 func (p *Process) setSigAction(signum uint32, act *sigAction) sigAction {
 	// Swap the disposition.
 	p.sigMu.Lock()
@@ -140,8 +148,48 @@ func (p *Process) setSigAction(signum uint32, act *sigAction) sigAction {
 	old := p.sigActions[signum]
 	if act != nil {
 		p.sigActions[signum] = *act
+		if act.handler == sigIgn {
+			p.sigPending &^= sigBit(signum)
+		}
 	}
 	return old
+}
+
+// caughtHandler reports whether handler is a guest function rather than
+// SIG_DFL or SIG_IGN.
+func caughtHandler(handler uint32) bool {
+	return handler != sigDfl && handler != sigIgn
+}
+
+// handlerFromGuest returns the kernel's encoding of a handler the guest
+// passed to sigaction or signal: sigIgn for any of its binary's SIG_IGN
+// values, else the value itself.
+func (p *Process) handlerFromGuest(handler uint32) uint32 {
+	if slices.Contains(p.guestSigIgn(), handler) {
+		return sigIgn
+	}
+	return handler
+}
+
+// handlerToGuest returns the value the guest knows a stored handler by, so
+// a shell comparing an inherited disposition with its SIG_IGN sees a match.
+func (p *Process) handlerToGuest(handler uint32) uint32 {
+	if handler != sigIgn {
+		return handler
+	}
+	if vals := p.guestSigIgn(); len(vals) != 0 {
+		return vals[0]
+	}
+	return muslSigIgn[0]
+}
+
+// guestSigIgn returns the handler values p's binary passes for SIG_IGN. A
+// process without a compiled program, as in unit tests, uses musl's.
+func (p *Process) guestSigIgn() []uint32 {
+	if p.module == nil {
+		return muslSigIgn
+	}
+	return p.module.e.sigIgn
 }
 
 // sigInterrupt is one blocking call a caught signal interrupts.
@@ -245,7 +293,7 @@ func (p *Process) runCaughtSignals(ctx context.Context) error {
 		p.sigMu.Unlock()
 
 		// Run the handler unless the guest reset it in the meantime.
-		if handler <= sigIgn {
+		if !caughtHandler(handler) {
 			continue
 		}
 		p.handlerDepth++
@@ -609,13 +657,13 @@ func (p *Process) sysRtSigaction(signum, actPtr, oldActPtr uint32) uint64 {
 		if flags&guestSaSiginfo != 0 {
 			return negErrno(EINVAL)
 		}
-		act = &sigAction{handler: handler, flags: flags, mask: uint64(maskLo) | uint64(maskHi)<<32}
+		act = &sigAction{handler: p.handlerFromGuest(handler), flags: flags, mask: uint64(maskLo) | uint64(maskHi)<<32}
 	}
 
 	// Install it and report the old one.
 	old := p.setSigAction(signum, act)
 	if oldActPtr != 0 {
-		mem.WriteUint32Le(oldActPtr, old.handler)
+		mem.WriteUint32Le(oldActPtr, p.handlerToGuest(old.handler))
 		mem.WriteUint32Le(oldActPtr+4, old.flags)
 		mem.WriteUint32Le(oldActPtr+8, uint32(old.mask))
 		mem.WriteUint32Le(oldActPtr+12, uint32(old.mask>>32))

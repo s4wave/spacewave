@@ -105,6 +105,46 @@ func (r *wasmReader) skipConstExpr() {
 	}
 }
 
+// readConstExpr reads a constant expression through its end opcode. When the
+// expression is one i32.const or ref.func it returns that opcode and its
+// immediate; for any other valid expression, such as a global.get offset in
+// a position independent module, it returns op 0.
+func (r *wasmReader) readConstExpr() (op byte, val uint32) {
+	// Read instructions until end, keeping the first one's opcode and
+	// immediate.
+	for n := 0; ; n++ {
+		b := r.readByte()
+		var imm uint32
+		switch b {
+		case 0x0b:
+			if n != 1 || r.err != nil {
+				return 0, 0
+			}
+			return op, val
+		case 0x41, 0xd2, 0x23:
+			// i32.const, ref.func and global.get.
+			imm = r.readU32()
+		case 0x42:
+			r.skipLEB()
+		case 0x43:
+			r.readBytes(4)
+		case 0x44:
+			r.readBytes(8)
+		case 0xd0:
+			// ref.null.
+			r.readByte()
+		case 0x6a, 0x6b, 0x6c, 0x7c, 0x7d, 0x7e:
+			// The extended constant arithmetic takes no immediates.
+		default:
+			r.fail()
+			return 0, 0
+		}
+		if n == 0 && (b == 0x41 || b == 0xd2) {
+			op, val = b, imm
+		}
+	}
+}
+
 // skipLimits steps over the limits of a table or memory type.
 func (r *wasmReader) skipLimits() {
 	flags := r.readByte()

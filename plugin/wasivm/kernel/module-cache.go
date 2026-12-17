@@ -65,6 +65,9 @@ type moduleCacheEntry struct {
 	// globals are the export names of the module's mutable globals, which
 	// a fork copies.
 	globals []string
+	// sigIgn holds the handler values the binary passes for SIG_IGN. It is
+	// never modified.
+	sigIgn []uint32
 	// image is the binary mod was compiled from, before prepareGuest.
 	image []byte
 	// refs counts the moduleRefs held on this entry.
@@ -109,11 +112,11 @@ func (c *moduleCache) acquire(ctx context.Context, hostPath string, wasm []byte)
 	c.mtx.Unlock()
 
 	// Prepare and compile outside mtx; this is the cost a hit saves.
-	prepared, globals, err := prepareGuest(wasm)
+	prepared, err := prepareGuest(wasm)
 	if err != nil {
 		return nil, err
 	}
-	mod, err := c.rt.Compile(ctx, prepared)
+	mod, err := c.rt.Compile(ctx, prepared.wasm)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +129,7 @@ func (c *moduleCache) acquire(ctx context.Context, hostPath string, wasm []byte)
 		_ = mod.Close(ctx)
 		return ref, nil
 	}
-	e := &moduleCacheEntry{key: key, mod: mod, globals: globals, image: wasm, refs: 1, cached: true}
+	e := &moduleCacheEntry{key: key, mod: mod, globals: prepared.globals, sigIgn: prepared.sigIgn, image: wasm, refs: 1, cached: true}
 	c.entries[key] = c.lru.PushFront(e)
 	c.indexFileLocked(hostPath, e)
 	closed := c.evictLocked()

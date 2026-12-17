@@ -167,7 +167,8 @@ func posixFunctions() map[string]hostFunc {
 			if signum == 0 || signum >= 32 {
 				return fail
 			}
-			return uint64(p.setSigAction(signum, &sigAction{handler: uint32(a[1])}).handler)
+			old := p.setSigAction(signum, &sigAction{handler: p.handlerFromGuest(uint32(a[1]))})
+			return uint64(p.handlerToGuest(old.handler))
 		}},
 		"sigprocmask": {"iiii", func(_ context.Context, p *Process, a []uint64) uint64 {
 			return p.posixResult(p.sysRtSigprocmask(uint32(a[0]), uint32(a[1]), uint32(a[2])))

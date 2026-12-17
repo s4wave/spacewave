@@ -29,7 +29,7 @@ func TestSignalDisposition(t *testing.T) {
 		wantCaught uint64
 	}{
 		{name: "default", handler: 0, wantCancel: true},
-		{name: "ignore", handler: 1},
+		{name: "ignore", handler: sigIgn},
 		{name: "handler", handler: 0x1000, wantCaught: sigBit(SIGINT)},
 	}
 	for _, tc := range tests {
@@ -56,7 +56,7 @@ func TestSignalDisposition(t *testing.T) {
 func TestSigkillIgnoresDisposition(t *testing.T) {
 	// Ignore SIGKILL, then send it.
 	p := newSigTestProcess()
-	p.sigActions[SIGKILL] = sigAction{handler: 1}
+	p.sigActions[SIGKILL] = sigAction{handler: sigIgn}
 	cancelled := false
 	p.cancel = func() { cancelled = true }
 	if res := p.sysKill(sigTestPID, SIGKILL); res != 0 || !cancelled {

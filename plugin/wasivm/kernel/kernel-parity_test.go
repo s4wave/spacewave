@@ -59,6 +59,7 @@ func TestLinuxParity(t *testing.T) {
 		{name: "kill-child", script: `sh -c 'kill $$; echo no'; echo $?`, want: "143\n"},
 		{name: "sigint-status", script: `sh -c 'kill -INT $$'; echo $?`, want: "130\n"},
 		{name: "trap", script: `sh -c 'trap "echo caught" TERM; kill $$; echo after'`, want: "caught\nafter\n"},
+		{name: "exec-keeps-ignored", script: `sh -c 'trap "" TERM; exec sh -c "kill -TERM \$\$; echo after"'; echo $?`, want: "after\n0\n"},
 		{name: "background-wait", script: `sleep 0 & wait $!; echo $?`, want: "0\n"},
 		{name: "background-status", script: `(exit 3) & wait $!; echo $?`, want: "3\n"},
 		{name: "killed-background", script: `sleep 10 & kill $!; wait $!; echo $?`, want: "143\n"},
