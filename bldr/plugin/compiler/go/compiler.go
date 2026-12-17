@@ -1313,6 +1313,9 @@ func newGoScriptBuildFlags(buildPlatform bldr_platform.Platform, buildType bldr_
 
 // appendInputManifestFiles records paths of the given kind in the input manifest.
 // includeExternalSources permits local replacement paths outside the source root.
+// A path the manifest already holds keeps its first entry, because a file can be
+// both a compiled source and a go:embed input, and a manifest with a repeated
+// path fails validation and is never stored for the startup cache.
 func appendInputManifestFiles(
 	inputManifest *bldr_manifest_builder.InputManifest,
 	sourcePath string,
@@ -1345,8 +1348,16 @@ func appendInputManifestFiles(
 		return err
 	}
 
-	// Append one manifest file entry per source path.
+	// Append one manifest file entry per source path the manifest lacks.
+	seenPaths := make(map[string]struct{}, len(inputManifest.Files)+len(srcPaths))
+	for _, inputFile := range inputManifest.Files {
+		seenPaths[inputFile.GetPath()] = struct{}{}
+	}
 	for _, srcPath := range srcPaths {
+		if _, ok := seenPaths[srcPath]; ok {
+			continue
+		}
+		seenPaths[srcPath] = struct{}{}
 		inputManifest.Files = append(inputManifest.Files, &bldr_manifest_builder.InputManifest_File{
 			Path:     srcPath,
 			Metadata: metaBin,

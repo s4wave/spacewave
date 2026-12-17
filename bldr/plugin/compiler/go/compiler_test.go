@@ -350,3 +350,27 @@ func TestCloudflareAnalysisMatchesCompiledTarget(t *testing.T) {
 		t.Fatalf("analysis omitted Workers transport: %v", tags)
 	}
 }
+
+// TestAppendInputManifestFilesKeepsOnePathEntry requires a path listed as both a
+// compiled source and an embedded file to yield a manifest that validates.
+func TestAppendInputManifestFilesKeepsOnePathEntry(t *testing.T) {
+	// List one file twice in a call and once more as another kind.
+	sourcePath := filepath.Join(t.TempDir(), "app")
+	embeddedPath := filepath.Join(sourcePath, "bundle", "bundle-cache.go")
+	inputManifest := &bldr_manifest_builder.InputManifest{}
+	goPaths := []string{embeddedPath, filepath.Join(sourcePath, "dist.go"), embeddedPath}
+	if err := appendInputManifestFiles(inputManifest, sourcePath, InputFileKind_InputFileKind_GO, goPaths, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendInputManifestFiles(inputManifest, sourcePath, InputFileKind_InputFileKind_ASSET, []string{embeddedPath}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Require one entry per path so the build result can be stored.
+	if len(inputManifest.GetFiles()) != 2 {
+		t.Fatalf("input files = %d, want 2", len(inputManifest.GetFiles()))
+	}
+	if err := inputManifest.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
