@@ -3,6 +3,7 @@
 package kernel
 
 import (
+	"context"
 	"testing"
 )
 
@@ -37,7 +38,7 @@ func hostFileTest(p *Process, fd uint32) *File {
 // fileBytesTest reads the bytes stored in f's file, as a read would.
 func fileBytesTest(t *testing.T, f *File) string {
 	t.Helper()
-	data, errno := f.k.readNodeBytes(f.of, 0, 64)
+	data, errno := f.k.readNodeBytes(context.Background(), f.of, 0, 64)
 	if errno != 0 {
 		t.Fatalf("read = %#x", errno)
 	}

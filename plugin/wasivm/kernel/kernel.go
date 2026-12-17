@@ -162,7 +162,7 @@ func (k *Kernel) Boot(ctx context.Context) error {
 	if node == nil {
 		return ErrNoInit
 	}
-	wasm, err := k.vfs.readFile(node)
+	wasm, err := k.vfs.readFile(ctx, node)
 	if err != nil || len(wasm) == 0 {
 		return ErrNoInit
 	}

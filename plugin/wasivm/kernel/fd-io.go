@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/go-git/go-billy/v6"
 )
 
 // sysRead handles the read syscall. A blocking read returns EINTR when a
@@ -61,7 +63,7 @@ func (p *Process) readFile(ctx context.Context, of *OpenFile, count int) ([]byte
 	case of.node == nil:
 		return nil, negErrno(EBADF)
 	}
-	return p.readVFS(of, count)
+	return p.readVFS(ctx, of, count)
 }
 
 // readPipe reads up to count bytes from the pipe of a pipe, connected socket
@@ -91,7 +93,7 @@ func readStatus(ctx context.Context, of *OpenFile, n int, eof bool) uint64 {
 }
 
 // readVFS reads from a device or regular file at the descriptor's offset.
-func (p *Process) readVFS(of *OpenFile, count int) ([]byte, uint64) {
+func (p *Process) readVFS(ctx context.Context, of *OpenFile, count int) ([]byte, uint64) {
 	// Read a character device.
 	if of.node.mode&sIFMT == sIFCHR {
 		switch of.node.rdev {
@@ -107,12 +109,21 @@ func (p *Process) readVFS(of *OpenFile, count int) ([]byte, uint64) {
 		return nil, negErrno(EIO)
 	}
 
-	// Read a regular file and advance the offset.
-	data, errno := p.kernel.readNodeBytes(of, of.offset, count)
+	// Read a regular file and advance the offset. The offset moves past the
+	// whole request before a root filesystem read releases the kernel lock,
+	// so a concurrent read of the same description takes the bytes after
+	// it, as Linux's file position lock orders them. A short or failed read
+	// then gives back what it did not take, unless the offset moved since.
+	off := of.offset
+	reserved := off + int64(count)
+	of.offset = reserved
+	data, errno := p.kernel.readNodeBytes(ctx, of, off, count)
+	if of.offset == reserved {
+		of.offset = off + int64(len(data))
+	}
 	if errno != 0 {
 		return nil, errno
 	}
-	of.offset += int64(len(data))
 	return data, 0
 }
 
@@ -258,8 +269,10 @@ func resize(data []byte, size int64) []byte {
 
 // readNodeBytes reads up to count bytes of an open file at off. It returns
 // fewer bytes at the end of the file, or a negative errno. It does not move
-// the descriptor offset.
-func (k *Kernel) readNodeBytes(of *OpenFile, off int64, count int) ([]byte, uint64) {
+// the descriptor offset. A root filesystem read releases the kernel lock for
+// a host call of a process in ctx, since a file the CDN has not delivered
+// yet is fetched over the network; with any other ctx the lock stays held.
+func (k *Kernel) readNodeBytes(ctx context.Context, of *OpenFile, off int64, count int) ([]byte, uint64) {
 	// Read a synthesized file's snapshot or a host file.
 	node := of.node
 	switch {
@@ -268,18 +281,32 @@ func (k *Kernel) readNodeBytes(of *OpenFile, off int64, count int) ([]byte, uint
 	case node.gen != nil:
 		return readAt(of.data, off, count), 0
 	case node.hostPath != "":
-		f, err := k.vfs.host.Open(node.hostPath)
+		var buf []byte
+		var err error
+		host, hostPath := k.vfs.host, node.hostPath
+		blocking(ctx, func() { buf, err = readHostAt(host, hostPath, off, count) })
 		if err != nil {
 			return nil, negErrno(EIO)
 		}
-		defer f.Close()
-		buf := make([]byte, count)
-		n, _ := f.ReadAt(buf, off)
-		return buf[:n], 0
+		return buf, 0
 	}
 
 	// Copy from an in-memory file.
 	return readAt(node.data[:node.size], off, count), 0
+}
+
+// readHostAt reads up to count bytes of the root filesystem file at hostPath
+// from off. It touches no kernel state, so it runs without the kernel lock.
+func readHostAt(host billy.Filesystem, hostPath string, off int64, count int) ([]byte, error) {
+	// Open the file and read what it holds of the range.
+	f, err := host.Open(hostPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, count)
+	n, _ := f.ReadAt(buf, off)
+	return buf[:n], nil
 }
 
 // readAt returns a copy of up to count bytes of data from off.

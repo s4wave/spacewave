@@ -1,0 +1,127 @@
+//go:build !js || goscript
+
+package kernel
+
+import (
+	"bytes"
+	"context"
+	"sync/atomic"
+	"testing"
+
+	"github.com/go-git/go-billy/v6"
+	"github.com/go-git/go-billy/v6/memfs"
+	"github.com/go-git/go-billy/v6/util"
+)
+
+// gatedFS holds its first Open until gate closes, as a root filesystem read
+// waits for a block the CDN has not delivered yet.
+type gatedFS struct {
+	billy.Filesystem
+	// opened is set by the first Open, the only one the gate holds.
+	opened atomic.Bool
+	// entered closes when the first Open starts waiting.
+	entered chan struct{}
+	// gate releases the first Open.
+	gate chan struct{}
+}
+
+// Open waits on the gate the first time, then opens the file.
+func (g *gatedFS) Open(name string) (billy.File, error) {
+	// Hold the first Open until the gate closes.
+	if !g.opened.Swap(true) {
+		close(g.entered)
+		<-g.gate
+	}
+	return g.Filesystem.Open(name)
+}
+
+// TestHostReadReleasesKernelLock checks that a read of a root filesystem file
+// waits without the kernel lock, so other host calls run meanwhile, and that
+// it reserves its range of the offset first, so a second read of the same
+// description takes the following bytes.
+func TestHostReadReleasesKernelLock(t *testing.T) {
+	// Back /tmp/slow with a gated root filesystem file.
+	p, mem := fsTestProcess()
+	k := p.kernel
+	host := &gatedFS{Filesystem: memfs.New(), entered: make(chan struct{}), gate: make(chan struct{})}
+	if err := util.WriteFile(host, "slow", []byte("abcdefgh"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	k.vfs.host = host
+	fd, node := openTestFile(p, "slow", nil)
+	node.hostPath, node.size = "slow", 8
+	ctx := context.WithValue(context.Background(), processContextKey{}, p)
+
+	// Start a read that waits in the root filesystem.
+	const first, second = 1024, 2048
+	done := make(chan uint64)
+	go func() {
+		k.mu.Lock()
+		res := p.sysRead(ctx, fd, first, 4)
+		k.mu.Unlock()
+		done <- res
+	}()
+	<-host.entered
+	defer func() {
+		select {
+		case <-host.gate:
+		default:
+			close(host.gate)
+		}
+	}()
+
+	// The kernel lock is free while it waits, and the offset is past its range.
+	if !k.mu.TryLock() {
+		t.Fatal("kernel lock held across a root filesystem read")
+	}
+	of := p.fds[fd]
+	if of.offset != 4 {
+		t.Fatalf("offset during the read = %d, want 4", of.offset)
+	}
+
+	// A second read of the description takes the next four bytes.
+	if res := p.sysRead(ctx, fd, second, 4); res != 4 {
+		t.Fatalf("second read = %#x, want 4", res)
+	}
+	k.mu.Unlock()
+
+	// Let the first read finish and check both reads and the offset.
+	close(host.gate)
+	if res := <-done; res != 4 {
+		t.Fatalf("first read = %#x, want 4", res)
+	}
+	got1, _ := mem.Read(first, 4)
+	got2, _ := mem.Read(second, 4)
+	if !bytes.Equal(got1, []byte("abcd")) || !bytes.Equal(got2, []byte("efgh")) {
+		t.Fatalf("reads = %q, %q; want abcd, efgh", got1, got2)
+	}
+	if of.offset != 8 {
+		t.Fatalf("offset after both reads = %d, want 8", of.offset)
+	}
+}
+
+// TestHostReadGivesBackShortRead checks that a read past the end of a root
+// filesystem file leaves the offset at the end of the bytes it took.
+func TestHostReadGivesBackShortRead(t *testing.T) {
+	// Back /tmp/short with a root filesystem file of three bytes.
+	p, _ := fsTestProcess()
+	host := memfs.New()
+	if err := util.WriteFile(host, "short", []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.kernel.vfs.host = host
+	fd, node := openTestFile(p, "short", nil)
+	node.hostPath, node.size = "short", 3
+
+	// Read more than it holds.
+	ctx := context.WithValue(context.Background(), processContextKey{}, p)
+	p.kernel.mu.Lock()
+	res := p.sysRead(ctx, fd, 1024, 16)
+	p.kernel.mu.Unlock()
+	if res != 3 {
+		t.Fatalf("read = %#x, want 3", res)
+	}
+	if off := p.fds[fd].offset; off != 3 {
+		t.Fatalf("offset = %d, want 3", off)
+	}
+}

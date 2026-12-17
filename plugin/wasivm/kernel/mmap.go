@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 )
@@ -200,7 +201,9 @@ func (k *Kernel) fileSize(node *VNode) int64 {
 // mapping of the file, oldest first. The caller holds the kernel lock.
 func (k *Kernel) readMapped(of *OpenFile, off int64, count int) ([]byte, uint64) {
 	// Read the file.
-	data, errno := k.readNodeBytes(of, off, count)
+	// The caller's mapping state and the overlays below need the lock held
+	// across the read.
+	data, errno := k.readNodeBytes(context.Background(), of, off, count)
 	if errno != 0 || len(data) == 0 {
 		return data, errno
 	}

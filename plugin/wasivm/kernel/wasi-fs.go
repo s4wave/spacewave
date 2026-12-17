@@ -109,8 +109,8 @@ func wasiFSFunctions() map[string]hostFunc {
 		"fd_filestat_set_times": wasiFunc("iijji", func(_ context.Context, p *Process, _ engine.Memory, a []uint64) uint32 {
 			return p.wasiFDFileStatSetTimes(uint32(a[0]), a[1], a[2], uint32(a[3]))
 		}),
-		"fd_pread": wasiFunc("iiiiji", func(_ context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
-			return p.wasiFDPread(mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
+		"fd_pread": wasiFunc("iiiiji", func(ctx context.Context, p *Process, mem engine.Memory, a []uint64) uint32 {
+			return p.wasiFDPread(ctx, mem, uint32(a[0]), uint32(a[1]), uint32(a[2]), a[3], uint32(a[4]))
 		}),
 		// No descriptor is a preopened directory.
 		"fd_prestat_dir_name": wasiFunc("iiii", func(context.Context, *Process, engine.Memory, []uint64) uint32 {
@@ -374,7 +374,7 @@ func (p *Process) wasiFDWrite(ctx context.Context, mem engine.Memory, fd, iovsPt
 
 // wasiFDPread reads a file at offset into the iovecs at iovsPtr without
 // moving the descriptor's offset.
-func (p *Process) wasiFDPread(mem engine.Memory, fd, iovsPtr, iovsLen uint32, offset uint64, nreadPtr uint32) uint32 {
+func (p *Process) wasiFDPread(ctx context.Context, mem engine.Memory, fd, iovsPtr, iovsLen uint32, offset uint64, nreadPtr uint32) uint32 {
 	// Find the file.
 	if offset > math.MaxInt64 {
 		return wasiErrnoOverflow
@@ -388,7 +388,7 @@ func (p *Process) wasiFDPread(mem engine.Memory, fd, iovsPtr, iovsLen uint32, of
 	pos := int64(offset)
 	return wasiTransfer(mem, iovsPtr, iovsLen, nreadPtr, func(base, length uint32) (uint32, uint32) {
 		// Read the file into the buffer.
-		buf, res := p.kernel.readNodeBytes(of, pos, int(length))
+		buf, res := p.kernel.readNodeBytes(ctx, of, pos, int(length))
 		if res != 0 {
 			return 0, wasiErrnoFromResult(res)
 		}

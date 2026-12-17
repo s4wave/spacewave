@@ -133,7 +133,7 @@ type pendingExec struct {
 // end before its instance closes.
 func (p *Process) exec(ctx context.Context, path string, args []string, env map[string]string) uint64 {
 	// Read the program.
-	resolved, prog, args, errno := p.loadProgram(path, args)
+	resolved, prog, args, errno := p.loadProgram(ctx, path, args)
 	if errno != 0 {
 		return errno
 	}
@@ -182,8 +182,9 @@ func (p *Process) finishExec(ctx context.Context, exited bool) *Process {
 
 // cachedProgram returns a reference to the module the cache last compiled
 // from the root filesystem file at hostPath when the file still holds exactly
-// that binary, or nil. An empty hostPath, a file in memory, returns nil.
-func (k *Kernel) cachedProgram(hostPath string) *moduleRef {
+// that binary, or nil. An empty hostPath, a file in memory, returns nil. The
+// comparison releases the kernel lock for a host call of a process in ctx.
+func (k *Kernel) cachedProgram(ctx context.Context, hostPath string) *moduleRef {
 	// The index holds only root filesystem files.
 	if hostPath == "" {
 		return nil
@@ -195,7 +196,10 @@ func (k *Kernel) cachedProgram(hostPath string) *moduleRef {
 	if e == nil {
 		return nil
 	}
-	if same, err := k.vfs.hostFileEquals(hostPath, e.image); err != nil || !same {
+	var same bool
+	var err error
+	blocking(ctx, func() { same, err = k.vfs.hostFileEquals(hostPath, e.image) })
+	if err != nil || !same {
 		return nil
 	}
 	return k.modules.acquireEntry(e)
@@ -210,8 +214,9 @@ const maxInterpDepth = 4
 // runs its interpreter with the script's path in place of args[0], as Linux
 // binfmt_script does. When a root filesystem file still holds the binary the
 // module cache last compiled from it, the program is that cached module, and
-// the file is compared, not read.
-func (p *Process) loadProgram(path string, args []string) (string, program, []string, uint64) {
+// the file is compared, not read. Both release the kernel lock for a host
+// call of a process in ctx, so the node is not used after them.
+func (p *Process) loadProgram(ctx context.Context, path string, args []string) (string, program, []string, uint64) {
 	for range maxInterpDepth + 1 {
 		// Find the file, which must be an executable regular file.
 		resolved := resolvePath(p.cwd, p.fds, atFDCWD, path)
@@ -224,12 +229,12 @@ func (p *Process) loadProgram(path string, args []string) (string, program, []st
 		}
 
 		// Take the cached module when the file is unchanged.
-		if ref := p.kernel.cachedProgram(node.hostPath); ref != nil {
+		if ref := p.kernel.cachedProgram(ctx, node.hostPath); ref != nil {
 			return resolved, program{ref: ref}, args, 0
 		}
 
 		// Read the file.
-		data, err := p.kernel.vfs.readFile(node)
+		data, err := p.kernel.vfs.readFile(ctx, node)
 		if err != nil {
 			return "", program{}, nil, negErrno(EIO)
 		}

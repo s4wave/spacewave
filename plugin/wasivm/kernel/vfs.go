@@ -3,6 +3,7 @@ package kernel
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"io"
 	"os"
 	"path"
@@ -212,19 +213,26 @@ func (v *VFS) loadHostChildren(node *VNode, hostPath string) {
 }
 
 // readFile returns a copy of a whole file, read from the root filesystem
-// when the file is host-backed.
-func (v *VFS) readFile(node *VNode) ([]byte, error) {
-	if node.hostPath != "" {
-		return util.ReadFile(v.host, node.hostPath)
+// when the file is host-backed. A root filesystem read releases the kernel
+// lock for a host call of a process in ctx, as readNodeBytes does.
+func (v *VFS) readFile(ctx context.Context, node *VNode) ([]byte, error) {
+	// Copy an in-memory file, or read the root filesystem unlocked.
+	if node.hostPath == "" {
+		return bytes.Clone(node.data), nil
 	}
-	return bytes.Clone(node.data), nil
+	var data []byte
+	var err error
+	host, hostPath := v.host, node.hostPath
+	blocking(ctx, func() { data, err = util.ReadFile(host, hostPath) })
+	return data, err
 }
 
 // hostFileComparePool holds the buffers hostFileEquals streams files through.
 var hostFileComparePool = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
 // hostFileEquals reports whether the root filesystem file at hostPath holds
-// exactly want. It streams the file through a pooled 32 KiB buffer, so it
+// exactly want. It touches no kernel state, so it runs without the kernel
+// lock. It streams the file through a pooled 32 KiB buffer, so it
 // allocates nothing per call, and stops at the first differing chunk. The
 // answer holds for the bytes read; a write racing the read may land on
 // either side of it, as with a read of the whole file.
