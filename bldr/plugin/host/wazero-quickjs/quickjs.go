@@ -86,6 +86,15 @@ type WazeroQuickJsHost struct {
 	wazeroCacheDir string
 	// bytecode caches compiled plugin modules, nil when disabled.
 	bytecode *bytecodeCache
+	// surface is the host surface the host starts plugins for.
+	surface plugin.HostSurfaceSelector
+}
+
+// SetHostSurface selects the surface the host starts plugins for. Plugins
+// already running keep the surface they started with. A host never set starts
+// the web surface.
+func (h *WazeroQuickJsHost) SetHostSurface(surface plugin.PluginHostSurface) {
+	h.surface.Set(surface)
 }
 
 // quickjsVm contains the shared compilation cache for quickjs instances.
@@ -269,7 +278,7 @@ func (h *WazeroQuickJsHost) ExecutePlugin(
 
 	// create unique plugin instance id
 	pluginInstanceID := randstring.RandomIdentifier(4)
-	pluginStartInfo := plugin.NewPluginStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
+	pluginStartInfo := h.surface.NewStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
 	pluginStartInfoJson, err := pluginStartInfo.MarshalJSON()
 	if err != nil {
 		return err

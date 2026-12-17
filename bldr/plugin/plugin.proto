@@ -388,6 +388,23 @@ message PluginStartInfo {
   // ManifestRoot identifies the exact executable whose assets this worker imports.
   // It is the base58-encoded manifest block hash, independent of the current revision.
   string manifest_root = 4;
+  // HostSurface is the user interface surface the host starts the plugin for.
+  // UNSPECIFIED, which hosts that predate the field send, means WEB. The host
+  // sets it; a plugin never selects its own surface, and the surface is not
+  // encoded in instance_key.
+  PluginHostSurface host_surface = 5;
+}
+
+// PluginHostSurface selects the user interface surface a plugin host starts a
+// plugin for, so one bundle can select between its roots.
+enum PluginHostSurface {
+  // PLUGIN_HOST_SURFACE_UNSPECIFIED is a host that did not choose a surface.
+  // It selects the same surface as WEB.
+  PLUGIN_HOST_SURFACE_UNSPECIFIED = 0;
+  // PLUGIN_HOST_SURFACE_WEB is the ordinary web surface: the plugin's React root.
+  PLUGIN_HOST_SURFACE_WEB = 1;
+  // PLUGIN_HOST_SURFACE_TERMINAL is a terminal surface: the plugin's terminal root.
+  PLUGIN_HOST_SURFACE_TERMINAL = 2;
 }
 
 // PluginContextInfo contains information about the running plugin attached to

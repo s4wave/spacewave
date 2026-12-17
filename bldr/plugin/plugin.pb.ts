@@ -41,6 +41,39 @@ export const PluginState_Enum = /* @__PURE__ */ createEnumType(
 )
 
 /**
+ * PluginHostSurface selects the user interface surface a plugin host starts a
+ * plugin for, so one bundle can select between its roots.
+ *
+ * @generated from enum bldr.plugin.PluginHostSurface
+ */
+export enum PluginHostSurface {
+  /**
+   * PLUGIN_HOST_SURFACE_UNSPECIFIED is a host that did not choose a surface.
+   * It selects the same surface as WEB.
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * PLUGIN_HOST_SURFACE_WEB is the ordinary web surface: the plugin's React root.
+   */
+  WEB = 1,
+
+  /**
+   * PLUGIN_HOST_SURFACE_TERMINAL is a terminal surface: the plugin's terminal root.
+   */
+  TERMINAL = 2,
+}
+
+export const PluginHostSurface_Enum = /* @__PURE__ */ createEnumType(
+  'bldr.plugin.PluginHostSurface',
+  [
+    [0, 'PLUGIN_HOST_SURFACE_UNSPECIFIED'],
+    [1, 'PLUGIN_HOST_SURFACE_WEB'],
+    [2, 'PLUGIN_HOST_SURFACE_TERMINAL'],
+  ],
+)
+
+/**
  * PluginStatus holds basic status for a plugin.
  *
  * @generated from message bldr.plugin.PluginStatus
@@ -862,6 +895,13 @@ export interface PluginStartInfo {
    * It is the base58-encoded manifest block hash, independent of the current revision.
    */
   manifestRoot?: string
+  /**
+   * HostSurface is the user interface surface the host starts the plugin for.
+   * UNSPECIFIED, which hosts that predate the field send, means WEB. The host
+   * sets it; a plugin never selects its own surface, and the surface is not
+   * encoded in instance_key.
+   */
+  hostSurface?: PluginHostSurface
 }
 
 export const PluginStartInfo: MessageType<PluginStartInfo> =
@@ -872,6 +912,7 @@ export const PluginStartInfo: MessageType<PluginStartInfo> =
       [2, 'plugin_id', 9],
       [3, 'instance_key', 9],
       [4, 'manifest_root', 9],
+      [5, 'host_surface', 14, 0, PluginHostSurface_Enum],
     ],
   )
 

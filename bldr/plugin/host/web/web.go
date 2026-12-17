@@ -47,6 +47,15 @@ type WebHost struct {
 	webRuntimeID string
 	// forceDedicatedWorkers forces dedicated Workers instead of SharedWorkers.
 	forceDedicatedWorkers bool
+	// surface is the host surface the host starts plugins for.
+	surface plugin.HostSurfaceSelector
+}
+
+// SetHostSurface selects the surface the host starts plugins for. Plugins
+// already running keep the surface they started with. A host never set starts
+// the web surface.
+func (h *WebHost) SetHostSurface(surface plugin.PluginHostSurface) {
+	h.surface.Set(surface)
 }
 
 // NewWebHost constructs a new WebHost.
@@ -177,7 +186,7 @@ func (h *WebHost) ExecutePlugin(
 
 	// create unique plugin instance id
 	pluginInstanceID := randstring.RandomIdentifier(4)
-	pluginStartInfo := plugin.NewPluginStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
+	pluginStartInfo := h.surface.NewStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
 	pluginStartInfoJsonB64, err := pluginStartInfo.MarshalJsonBase64()
 	if err != nil {
 		return err

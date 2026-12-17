@@ -53,6 +53,15 @@ type ProcessHost struct {
 	packageStatusCtr *ccontainer.CContainer[*PluginPackageStatusSnapshot]
 	// dists tracks the dist checkouts executions use and reclaims the rest.
 	dists *distCheckouts
+	// surface is the host surface the host starts plugins for.
+	surface bldr_plugin.HostSurfaceSelector
+}
+
+// SetHostSurface selects the surface the host starts plugins for. Plugins
+// already running keep the surface they started with. A host never set starts
+// the web surface.
+func (h *ProcessHost) SetHostSurface(surface bldr_plugin.PluginHostSurface) {
+	h.surface.Set(surface)
 }
 
 // NewProcessHost constructs a new ProcessHost.
@@ -201,7 +210,7 @@ func (h *ProcessHost) ExecutePlugin(
 
 	// Build the plugin start info and its JSON payload.
 	pluginInstanceID := randstring.RandomIdentifier(0)
-	pluginStartInfo := bldr_plugin.NewPluginStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
+	pluginStartInfo := h.surface.NewStartInfo(pluginInstanceID, pluginID, instanceKey, manifestRoot)
 	pluginStartInfoJsonB64, err := pluginStartInfo.MarshalJsonBase64()
 	if err != nil {
 		return err

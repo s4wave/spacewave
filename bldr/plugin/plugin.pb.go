@@ -57,6 +57,48 @@ func (x PluginState) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// PluginHostSurface selects the user interface surface a plugin host starts a
+// plugin for, so one bundle can select between its roots.
+type PluginHostSurface int32
+
+const (
+	// PLUGIN_HOST_SURFACE_UNSPECIFIED is a host that did not choose a surface.
+	// It selects the same surface as WEB.
+	PluginHostSurface_PLUGIN_HOST_SURFACE_UNSPECIFIED PluginHostSurface = 0
+	// PLUGIN_HOST_SURFACE_WEB is the ordinary web surface: the plugin's React root.
+	PluginHostSurface_PLUGIN_HOST_SURFACE_WEB PluginHostSurface = 1
+	// PLUGIN_HOST_SURFACE_TERMINAL is a terminal surface: the plugin's terminal root.
+	PluginHostSurface_PLUGIN_HOST_SURFACE_TERMINAL PluginHostSurface = 2
+)
+
+// Enum value maps for PluginHostSurface.
+var (
+	PluginHostSurface_name = map[int32]string{
+		0: "PLUGIN_HOST_SURFACE_UNSPECIFIED",
+		1: "PLUGIN_HOST_SURFACE_WEB",
+		2: "PLUGIN_HOST_SURFACE_TERMINAL",
+	}
+	PluginHostSurface_value = map[string]int32{
+		"PLUGIN_HOST_SURFACE_UNSPECIFIED": 0,
+		"PLUGIN_HOST_SURFACE_WEB":         1,
+		"PLUGIN_HOST_SURFACE_TERMINAL":    2,
+	}
+)
+
+func (x PluginHostSurface) Enum() *PluginHostSurface {
+	p := new(PluginHostSurface)
+	*p = x
+	return p
+}
+
+func (x PluginHostSurface) String() string {
+	name, valid := PluginHostSurface_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // PluginStatus holds basic status for a plugin.
 type PluginStatus struct {
 	unknownFields []byte
@@ -1140,6 +1182,11 @@ type PluginStartInfo struct {
 	// ManifestRoot identifies the exact executable whose assets this worker imports.
 	// It is the base58-encoded manifest block hash, independent of the current revision.
 	ManifestRoot string `protobuf:"bytes,4,opt,name=manifest_root,json=manifestRoot,proto3" json:"manifestRoot,omitempty"`
+	// HostSurface is the user interface surface the host starts the plugin for.
+	// UNSPECIFIED, which hosts that predate the field send, means WEB. The host
+	// sets it; a plugin never selects its own surface, and the surface is not
+	// encoded in instance_key.
+	HostSurface PluginHostSurface `protobuf:"varint,5,opt,name=host_surface,json=hostSurface,proto3" json:"hostSurface,omitempty"`
 }
 
 func (x *PluginStartInfo) Reset() {
@@ -1174,6 +1221,13 @@ func (x *PluginStartInfo) GetManifestRoot() string {
 		return x.ManifestRoot
 	}
 	return ""
+}
+
+func (x *PluginStartInfo) GetHostSurface() PluginHostSurface {
+	if x != nil {
+		return x.HostSurface
+	}
+	return PluginHostSurface_PLUGIN_HOST_SURFACE_UNSPECIFIED
 }
 
 // PluginContextInfo contains information about the running plugin attached to
@@ -1783,6 +1837,7 @@ func (m *PluginStartInfo) CloneVT() *PluginStartInfo {
 	r.PluginId = m.PluginId
 	r.InstanceKey = m.InstanceKey
 	r.ManifestRoot = m.ManifestRoot
+	r.HostSurface = m.HostSurface
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -2610,6 +2665,9 @@ func (this *PluginStartInfo) EqualVT(that *PluginStartInfo) bool {
 	if this.ManifestRoot != that.ManifestRoot {
 		return false
 	}
+	if this.HostSurface != that.HostSurface {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -2684,6 +2742,46 @@ func (x *PluginState) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the PluginState from JSON.
 func (x *PluginState) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PluginHostSurface to JSON.
+func (x PluginHostSurface) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), PluginHostSurface_name)
+}
+
+// MarshalText marshals the PluginHostSurface to text.
+func (x PluginHostSurface) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), PluginHostSurface_name)), nil
+}
+
+// MarshalJSON marshals the PluginHostSurface to JSON.
+func (x PluginHostSurface) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PluginHostSurface from JSON.
+func (x *PluginHostSurface) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(PluginHostSurface_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read PluginHostSurface enum: %v", err)
+		return
+	}
+	*x = PluginHostSurface(v)
+}
+
+// UnmarshalText unmarshals the PluginHostSurface from text.
+func (x *PluginHostSurface) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), PluginHostSurface_value)
+	if err != nil {
+		return err
+	}
+	*x = PluginHostSurface(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the PluginHostSurface from JSON.
+func (x *PluginHostSurface) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -4379,6 +4477,11 @@ func (x *PluginStartInfo) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("manifestRoot")
 		s.WriteString(x.ManifestRoot)
 	}
+	if x.HostSurface != 0 || s.HasField("hostSurface") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("hostSurface")
+		x.HostSurface.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -4408,6 +4511,9 @@ func (x *PluginStartInfo) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "manifest_root", "manifestRoot":
 			s.AddField("manifest_root")
 			x.ManifestRoot = s.ReadString()
+		case "host_surface", "hostSurface":
+			s.AddField("host_surface")
+			x.HostSurface.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -5968,6 +6074,11 @@ func (m *PluginStartInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.HostSurface != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.HostSurface))
+		i--
+		dAtA[i] = 0x28
+	}
 	if len(m.ManifestRoot) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ManifestRoot)
 		i--
@@ -6537,6 +6648,7 @@ func (m *PluginStartInfo) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PluginId)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.InstanceKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ManifestRoot)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.HostSurface)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6558,6 +6670,10 @@ func (m *PluginContextInfo) SizeVT() (n int) {
 }
 
 func (x PluginState) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x PluginHostSurface) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -7289,6 +7405,10 @@ func (x *PluginStartInfo) MarshalProtoText() string {
 	if x.ManifestRoot != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "manifest_root")
 		protobuf_go_lite.TextWriteString(&sb, x.ManifestRoot)
+	}
+	if x.HostSurface != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "host_surface")
+		protobuf_go_lite.TextWriteStringer(&sb, PluginHostSurface(x.HostSurface))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -9431,6 +9551,17 @@ func (m *PluginStartInfo) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ManifestRoot = v
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field HostSurface", wireType)
+			}
+			m.HostSurface = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.HostSurface = PluginHostSurface(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -3,19 +3,68 @@ package bldr_plugin
 import (
 	"encoding/base64"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/net/util/labels"
 )
 
-// NewPluginStartInfo constructs a new PluginStartInfo.
+// NewPluginStartInfo constructs a new PluginStartInfo for the default surface.
 func NewPluginStartInfo(instanceID, pluginID, instanceKey, manifestRoot string) *PluginStartInfo {
+	return NewPluginStartInfoWithSurface(instanceID, pluginID, instanceKey, manifestRoot, PluginHostSurface_PLUGIN_HOST_SURFACE_UNSPECIFIED)
+}
+
+// NewPluginStartInfoWithSurface constructs a PluginStartInfo that starts the
+// plugin for hostSurface. The surface travels in its own field and never in
+// instanceKey, which keeps naming the installation.
+func NewPluginStartInfoWithSurface(instanceID, pluginID, instanceKey, manifestRoot string, hostSurface PluginHostSurface) *PluginStartInfo {
 	return &PluginStartInfo{
 		InstanceId:   instanceID,
 		PluginId:     pluginID,
 		InstanceKey:  instanceKey,
 		ManifestRoot: manifestRoot,
+		HostSurface:  hostSurface,
 	}
+}
+
+// EffectiveSurface returns the surface s selects, with PLUGIN_HOST_SURFACE_UNSPECIFIED
+// resolved to PLUGIN_HOST_SURFACE_WEB, which a host that omits the field
+// starts.
+func (s PluginHostSurface) EffectiveSurface() PluginHostSurface {
+	if s == PluginHostSurface_PLUGIN_HOST_SURFACE_UNSPECIFIED {
+		return PluginHostSurface_PLUGIN_HOST_SURFACE_WEB
+	}
+	return s
+}
+
+// EffectiveHostSurface returns the surface the host started the plugin for,
+// with an unspecified surface resolved to the web surface.
+func (m *PluginStartInfo) EffectiveHostSurface() PluginHostSurface {
+	return m.GetHostSurface().EffectiveSurface()
+}
+
+// HostSurfaceSelector holds the surface one PluginHost starts its plugins for.
+// The zero value selects PLUGIN_HOST_SURFACE_UNSPECIFIED, so a host nobody
+// configured keeps starting the web surface. It is safe for concurrent use, so
+// a host may be configured while the scheduler holds it.
+type HostSurfaceSelector struct {
+	surface atomic.Int32
+}
+
+// Set selects the surface for plugins started afterward.
+func (s *HostSurfaceSelector) Set(surface PluginHostSurface) {
+	s.surface.Store(int32(surface))
+}
+
+// Get returns the selected surface, which may be unspecified.
+func (s *HostSurfaceSelector) Get() PluginHostSurface {
+	return PluginHostSurface(s.surface.Load())
+}
+
+// NewStartInfo constructs the PluginStartInfo of one execution on the
+// selected surface.
+func (s *HostSurfaceSelector) NewStartInfo(instanceID, pluginID, instanceKey, manifestRoot string) *PluginStartInfo {
+	return NewPluginStartInfoWithSurface(instanceID, pluginID, instanceKey, manifestRoot, s.Get())
 }
 
 // UnmarshalPluginStartInfoJsonBase64 unmarshals a base64-encoded JSON string into a PluginStartInfo.
