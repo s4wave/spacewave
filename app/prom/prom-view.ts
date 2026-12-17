@@ -3,6 +3,7 @@ import {
   type LabelSet,
   type Sample,
   type Series,
+  type TargetInfo,
 } from '@s4wave/sdk/prom/prom.pb.js'
 import type { PromTargets } from '@s4wave/sdk/prom/prom.js'
 import { isTargetStale, labelValue } from '@s4wave/sdk/prom/prom.js'
@@ -65,6 +66,24 @@ export function panelStepMs(
 ): number {
   const perPixel = Math.ceil(rangeMs / Math.max(widthPx, 1))
   return Math.max(perPixel, minStepMs, 1000)
+}
+
+// latestScrapeMs returns the time of the latest scrape any of targets
+// committed, or 0 when none has.
+export function latestScrapeMs(targets: Iterable<TargetInfo>): number {
+  let latest = 0
+  for (const info of targets) {
+    latest = Math.max(latest, Number(info.status?.lastScrapeMs ?? 0n))
+  }
+  return latest
+}
+
+// offlineNote is the header note while this Device is offline. The answers
+// come from this Device's copy of the World, which holds the samples synced
+// until latestMs.
+export function offlineNote(latestMs: number): string {
+  if (latestMs === 0) return 'Offline: showing the samples this Device synced'
+  return `Offline: showing samples synced until ${formatClock(latestMs)}`
 }
 
 // minScrapeIntervalMs returns the shortest scrape interval among targets,

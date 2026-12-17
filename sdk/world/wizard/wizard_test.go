@@ -755,6 +755,7 @@ func TestWizardRegistryStaticAppWizardVisibility(t *testing.T) {
 		"spacewave-chat/channel":    {"Chat Channel", false},
 		"forge/worker":              {"Forge Worker", false},
 		"spacewave/forge/dashboard": {"Forge Dashboard", false},
+		"prom/dashboard":            {"Dashboard", false},
 		"forge/cluster":             {"Forge Cluster", false},
 		"forge/job":                 {"Forge Job", false},
 		"forge/task":                {"Forge Task", false},

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useReducer } from 'react'
+import { useCallback, useMemo, useReducer, type ReactNode } from 'react'
 import { LuChartLine, LuPlus } from 'react-icons/lu'
 
 import { isDesktop } from '@aptre/bldr'
@@ -8,6 +8,7 @@ import { PromDashboard, type PromTargets } from '@s4wave/sdk/prom/prom.js'
 import { Dashboard, type Panel } from '@s4wave/sdk/prom/prom.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
+import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 import {
   useHeldTypedHandle,
   useWatchTypedHandle,
@@ -27,16 +28,23 @@ import { AlarmStrip } from '@s4wave/app/alarm/AlarmStrip.js'
 
 import { PromPanel } from './PromPanel.js'
 import { PromPanelEditor } from './PromPanelEditor.js'
+import { PromPanelView } from './PromPanelView.js'
 import { PromTargetForm } from './PromTargetForm.js'
 import {
   clockPeriodMs,
   dashboardName,
   formatClock,
+  latestScrapeMs,
+  offlineNote,
   parseTimeRange,
   timeRanges,
   type TimeRange,
 } from './prom-view.js'
 import { DashboardTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
+import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
+
+import { watchDashboardObject } from './dashboard-object.js'
 
 // PromDashboardViewer shows a prom/dashboard object under its Alarm strip.
 // The plugin that answers its queries runs only on desktop Devices, so the
@@ -111,18 +119,163 @@ function DashboardHandle({
         />
       )
     case 'no-handler':
-      return isDesktop ? (
-        <ViewerStatus state="waiting" what="the metrics plugin" />
-      ) : (
-        <ViewerStatus
-          state="empty"
-          icon={<LuChartLine />}
-          message="Metrics queries run on a desktop Device. Open this Space in the Spacewave desktop app to see these panels."
+      return (
+        <DashboardTitles
+          name={dashboardName(objectKey)}
+          objectKey={objectKey}
+          worldState={worldState}
         />
       )
     default:
       return <ViewerStatus state="waiting" what="the Dashboard" />
   }
+}
+
+// noHandlerStatus is what the Dashboard says while no metrics plugin serves
+// it here: a desktop Device is starting its plugin, and a browser-only
+// Device has none. Over panel titles it is compact, one line tall, so the
+// waiting skeleton does not push the titles out of the pane.
+function noHandlerStatus(compact: boolean) {
+  return isDesktop ? (
+    <ViewerStatus
+      state="waiting"
+      what="the metrics plugin"
+      rows={compact ? 0 : undefined}
+    />
+  ) : (
+    <ViewerStatus
+      state="empty"
+      icon={<LuChartLine />}
+      message="Metrics queries run on a desktop Device. Open this Space in the Spacewave desktop app to see these panels."
+    />
+  )
+}
+
+// DashboardTitles shows the Dashboard while no metrics plugin serves it
+// here. The Dashboard is a World object, so its title and each panel's title
+// read from the World over a quiet placeholder of the panel's height, under
+// the no-handler status. The panels fill in place when a plugin answers.
+function DashboardTitles({
+  name,
+  objectKey,
+  worldState,
+}: {
+  name: string
+  objectKey: string
+  worldState: Resource<IWorldState>
+}) {
+  const online = useOnlineStatus()
+  const range = parseTimeRange(usePath())
+  const navigate = useNavigate()
+  const nowMs = useClock(clockPeriodMs)
+  const setRange = useCallback(
+    (r: TimeRange) => navigate(localNavigation({ path: `/${r.id}` })),
+    [navigate],
+  )
+
+  // Follow the Dashboard object at each World revision.
+  const dash = useStreamingResource(
+    worldState,
+    useCallback(
+      (w: IWorldState, signal: AbortSignal) =>
+        watchDashboardObject(w, objectKey, signal),
+      [objectKey],
+    ),
+    [objectKey],
+    { equals: Dashboard.equals },
+  )
+  const panels = dash.value?.panels ?? []
+  return (
+    <div className="bg-background-primary flex h-full w-full flex-col">
+      <DashboardHeader
+        name={name}
+        targets={null}
+        online={online}
+        range={range}
+        onRange={setRange}
+      />
+      {panels.length === 0 ? (
+        <div className="min-h-0 flex-1">{noHandlerStatus(false)}</div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {noHandlerStatus(true)}
+          <div className="@container p-4">
+            <div className="grid gap-4 @3xl:grid-cols-2 @7xl:grid-cols-3">
+              {panels.map((panel) => (
+                <PromPanelView
+                  key={panel.id}
+                  panel={panel}
+                  answer={{ state: 'loading' }}
+                  rangeLabel={range.id}
+                  stale={[]}
+                  nowMs={nowMs}
+                  width={0}
+                  hoverMs={null}
+                  onHover={noop}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// DashboardHeader is the Dashboard's name, when its targets last updated or
+// the offline note, the time range, and a writer's actions.
+function DashboardHeader({
+  name,
+  targets,
+  online,
+  range,
+  onRange,
+  children,
+}: {
+  name: string
+  targets: PromTargets | null
+  online: boolean
+  range: TimeRange
+  onRange: (r: TimeRange) => void
+  children?: ReactNode
+}) {
+  return (
+    <header className="border-foreground/8 flex h-11 shrink-0 items-center gap-3 border-b px-4">
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <h2 className="text-foreground flex min-w-0 items-center gap-2 self-center text-sm font-semibold select-none">
+          <LuChartLine
+            className="text-text-muted size-4 shrink-0"
+            aria-hidden
+          />
+          <span className="truncate">{name}</span>
+        </h2>
+        <UpdatedAt targets={targets} online={online} />
+      </div>
+      <div
+        className="bg-foreground/5 ml-auto flex items-center rounded-md p-0.5"
+        role="group"
+        aria-label="Time range"
+      >
+        {timeRanges.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            aria-pressed={r.id === range.id}
+            onClick={() => onRange(r)}
+            className={cn(
+              'focus-visible:outline-brand h-6 min-w-9 rounded px-2 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-1',
+              r.id === range.id
+                ? 'bg-background-tertiary text-foreground shadow-sm'
+                : 'text-text-muted hover:text-foreground',
+            )}
+          >
+            {r.id}
+          </button>
+        ))}
+      </div>
+      {children}
+    </header>
+  )
 }
 
 // View is the Dashboard's local state: what the writer is editing, the
@@ -188,8 +341,9 @@ function DashboardBody({
   retryHandle: () => void
 }) {
   const container = SpaceContainerContext.useContextSafe()
+  const online = useOnlineStatus()
   const canSave = live
-  const canWrite = (container?.canDeleteObjects ?? false) && canSave
+  const canWrite = (container?.canDeleteObjects ?? false) && canSave && online
   const range = parseTimeRange(usePath())
   const navigate = useNavigate()
   const [view, dispatch] = useReducer(reduce, initialView)
@@ -267,39 +421,13 @@ function DashboardBody({
   const notice = !status && failure ? <ViewerStatus {...failure} /> : null
   return (
     <div className="bg-background-primary flex h-full w-full flex-col">
-      <header className="border-foreground/8 flex h-11 shrink-0 items-center gap-3 border-b px-4">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <h2 className="text-foreground flex min-w-0 items-center gap-2 self-center text-sm font-semibold select-none">
-            <LuChartLine
-              className="text-text-muted size-4 shrink-0"
-              aria-hidden
-            />
-            <span className="truncate">{name}</span>
-          </h2>
-          <UpdatedAt targets={targetsValue} />
-        </div>
-        <div
-          className="bg-foreground/5 ml-auto flex items-center rounded-md p-0.5"
-          role="group"
-          aria-label="Time range"
-        >
-          {timeRanges.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              aria-pressed={r.id === range.id}
-              onClick={() => setRange(r)}
-              className={cn(
-                'focus-visible:outline-brand h-6 min-w-9 rounded px-2 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-1',
-                r.id === range.id
-                  ? 'bg-background-tertiary text-foreground shadow-sm'
-                  : 'text-text-muted hover:text-foreground',
-              )}
-            >
-              {r.id}
-            </button>
-          ))}
-        </div>
+      <DashboardHeader
+        name={name}
+        targets={targetsValue}
+        online={online}
+        range={range}
+        onRange={setRange}
+      >
         {canWrite && panels.length > 0 ? (
           <DashboardButton
             icon={<LuPlus className="size-3.5" />}
@@ -308,7 +436,7 @@ function DashboardBody({
             Add panel
           </DashboardButton>
         ) : null}
-      </header>
+      </DashboardHeader>
       {view.actionError ? (
         <div className="px-4 pt-3">
           <ErrorState
@@ -349,6 +477,7 @@ function DashboardBody({
         <PromTargetForm
           dashboard={dashboard}
           canSave={canSave}
+          online={online}
           onCancel={closeEditor}
           onCreated={(key) => {
             closeEditor()
@@ -405,6 +534,7 @@ function DashboardBody({
                 live={live}
                 panel={panel}
                 removed={false}
+                online={online}
                 targets={targetsValue}
                 range={range}
                 nowMs={nowMs}
@@ -433,6 +563,7 @@ function DashboardBody({
               live={live}
               panel={null}
               removed={editedRemoved}
+              online={online}
               targets={targetsValue}
               range={range}
               nowMs={nowMs}
@@ -462,11 +593,25 @@ function DashboardBody({
   }
 }
 
-// UpdatedAt shows when the latest target commit landed.
-function UpdatedAt({ targets }: { targets: PromTargets | null }) {
-  let latest = 0
-  for (const info of targets?.values() ?? []) {
-    latest = Math.max(latest, Number(info.status?.lastScrapeMs ?? 0n))
+// UpdatedAt shows when the latest target commit landed. Offline, it says
+// the answers come from the samples synced until then.
+function UpdatedAt({
+  targets,
+  online,
+}: {
+  targets: PromTargets | null
+  online: boolean
+}) {
+  const latest = latestScrapeMs(targets?.values() ?? [])
+  if (!online) {
+    return (
+      <span
+        role="status"
+        className="text-warning truncate text-xs tabular-nums"
+      >
+        {offlineNote(latest)}
+      </span>
+    )
   }
   if (latest === 0) return null
   return (

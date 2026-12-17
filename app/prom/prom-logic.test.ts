@@ -10,10 +10,13 @@ import {
   fillLevel,
   formatLabels,
   formatValue,
+  formatClock,
   niceTicks,
+  offlineNote,
+  latestScrapeMs,
   seriesNames,
 } from './prom-view.js'
-import { targetAction, targetState } from './target-state.js'
+import { spaceMembers, targetAction, targetState } from './target-state.js'
 
 describe('suggestContext', () => {
   it('reads metric and label positions and skips values', () => {
@@ -78,6 +81,67 @@ describe('targetState', () => {
     expect(targetAction(standby, true, true)).toBe('stop')
     // The writer itself going silent stays stale.
     expect(targetState(info, true, 'writer', silent).state).toBe('stale')
+  })
+
+  it('says a writer that left the Space no longer scrapes', () => {
+    const info: TargetInfo = {
+      meta: { scrape: { intervalMs: 15_000 } },
+      status: {
+        up: true,
+        lastScrapeMs: 1_000_000n,
+        devicePeerId: 'thumper',
+        commitWindowMs: 60_000,
+      },
+    }
+    const fresh = 1_010_000
+
+    // Unknown membership and a member writer claim no departure.
+    expect(targetState(info, false, 'me', fresh, null).state).toBe('up')
+    expect(
+      targetState(info, false, 'me', fresh, new Set(['me', 'thumper'])).state,
+    ).toBe('up')
+
+    // A removed writer leaves the target departed, with the Unapproved action.
+    const departed = targetState(info, false, 'me', fresh, new Set(['me']))
+    expect(departed.state).toBe('departed')
+    expect(targetAction(departed, false, true)).toBe('scrape-here')
+    expect(targetAction(departed, false, false)).toBe(null)
+
+    // An approved Device waits for its own first scrape instead.
+    expect(targetState(info, true, 'me', fresh, new Set(['me']))).toEqual({
+      state: 'waiting',
+    })
+  })
+})
+
+describe('spaceMembers', () => {
+  it('collects member peers and claims nothing while none are listed', () => {
+    expect(spaceMembers(null)).toBeNull()
+    expect(spaceMembers({ participants: [], participantInfo: [] })).toBeNull()
+    expect(
+      spaceMembers({
+        participants: [{ peerId: 'a' }],
+        participantInfo: [{ peerIds: ['b', 'c'] }],
+      }),
+    ).toEqual(new Set(['a', 'b', 'c']))
+  })
+})
+
+describe('offlineNote', () => {
+  it('dates the synced samples by the latest scrape', () => {
+    const ms = Date.UTC(2026, 10, 14, 21, 14)
+    const latest = latestScrapeMs([
+      { status: { lastScrapeMs: BigInt(ms - 60_000) } },
+      { status: { lastScrapeMs: BigInt(ms) } },
+      {},
+    ])
+    expect(latest).toBe(ms)
+    expect(offlineNote(latest)).toBe(
+      `Offline: showing samples synced until ${formatClock(ms)}`,
+    )
+    expect(offlineNote(0)).toBe(
+      'Offline: showing the samples this Device synced',
+    )
   })
 })
 

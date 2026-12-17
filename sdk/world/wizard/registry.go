@@ -100,6 +100,18 @@ var ObjectWizards = []*ObjectWizard{
 		KeyPrefix:          "computers/",
 		Experimental:       true,
 	},
+	// A Dashboard charts the Space's Scrape targets. Any Device creates it,
+	// since it is a World object; a desktop Device answers its panels.
+	{
+		TypeId:             "prom/dashboard",
+		DisplayName:        "Dashboard",
+		Description:        "Charts of this Space's Scrape targets, queried with PromQL",
+		Category:           "Metrics",
+		IconName:           "LuChartLine",
+		CreateOpId:         "prom/dashboard/create",
+		DefaultNamePattern: "metrics",
+		KeyPrefix:          "prom/dashboard/",
+	},
 	{
 		TypeId:             "flowgraph",
 		DisplayName:        "Flowgraph",

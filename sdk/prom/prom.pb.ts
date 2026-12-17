@@ -751,3 +751,58 @@ export const CreateTargetResponse: MessageType<CreateTargetResponse> =
     's4wave.prom.CreateTargetResponse',
     () => [],
   )
+
+/**
+ * CreateDashboardOp creates a Dashboard holding the starter panels of the jobs
+ * the World's Scrape targets carry when the op applies. Its fields match the
+ * object key and name of CreateObjectOpArgs, so the app's create menu encodes
+ * it without a dedicated builder.
+ *
+ * @generated from message s4wave.prom.CreateDashboardOp
+ */
+export interface CreateDashboardOp {
+  /**
+   * ObjectKey is the new Dashboard's World object key.
+   */
+  objectKey?: string
+  /**
+   * Name is the name the creator typed. The object key carries it.
+   */
+  name?: string
+}
+
+export const CreateDashboardOp: MessageType<CreateDashboardOp> =
+  /* @__PURE__ */ createMessageType<CreateDashboardOp>(
+    's4wave.prom.CreateDashboardOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'name', 9],
+    ],
+  )
+
+/**
+ * SetTargetMetaOp replaces the identity and scrape configuration of an
+ * existing Scrape target. The target's scrape process reads the new meta at its
+ * next scrape.
+ *
+ * @generated from message s4wave.prom.SetTargetMetaOp
+ */
+export interface SetTargetMetaOp {
+  /**
+   * ObjectKey is the target's World object key.
+   */
+  objectKey?: string
+  /**
+   * Meta is the target's new identity and scrape configuration.
+   */
+  meta?: TargetMeta
+}
+
+export const SetTargetMetaOp: MessageType<SetTargetMetaOp> =
+  /* @__PURE__ */ createMessageType<SetTargetMetaOp>(
+    's4wave.prom.SetTargetMetaOp',
+    () => [
+      [1, 'object_key', 9],
+      [2, 'meta', 11, 0, TargetMeta.codec],
+    ],
+  )

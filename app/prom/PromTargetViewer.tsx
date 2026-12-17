@@ -9,7 +9,15 @@ import {
 import { resourceContent, resourceOf } from '@aptre/bldr-sdk/hooks/index.js'
 import { useStreamingResource } from '@aptre/bldr-sdk/hooks/useStreamingResource.js'
 import { PromQuery, TargetTypeID } from '@s4wave/sdk/prom/prom.js'
-import { PanelKind, PanelUnit, type Panel } from '@s4wave/sdk/prom/prom.pb.js'
+import {
+  PanelKind,
+  PanelUnit,
+  SetTargetMetaOp,
+  type Panel,
+  type TargetMeta,
+} from '@s4wave/sdk/prom/prom.pb.js'
+import { SetTargetMetaOpTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
+import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { Session } from '@s4wave/sdk/session/session.js'
 import type { SpaceContents } from '@s4wave/sdk/space/contents.js'
 import {
@@ -19,6 +27,7 @@ import {
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
 import { useClock } from '@s4wave/web/hooks/useClock.js'
+import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 import {
   useHeldTypedHandle,
   useWatchTypedHandle,
@@ -28,9 +37,10 @@ import { getObjectKey } from '@s4wave/web/object/object.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 
 import { PromPanel } from './PromPanel.js'
+import { PromTargetSettingsForm } from './PromTargetSettingsForm.js'
 import { PromTargetView } from './PromTargetView.js'
 import { clockPeriodMs, defaultTimeRange, shortPeer } from './prom-view.js'
-import { targetAction, targetState } from './target-state.js'
+import { spaceMembers, targetAction, targetState } from './target-state.js'
 
 export { TargetTypeID }
 
@@ -64,6 +74,7 @@ export function PromTargetViewer({
         lost={handle.error}
         retryHandle={handle.retry}
         contents={spaceContents ?? contextContents}
+        worldState={worldState}
       />
     )
   }
@@ -99,28 +110,43 @@ export function PromTargetViewer({
   }
 }
 
-// Approval is the state of this Device's approval write.
-type Approval =
-  | { state: 'idle' }
-  | { state: 'saving' }
-  | { state: 'failed'; reason: string }
+// TargetUi is the target viewer's local state: this Device's approval
+// write, and whether the settings form is open.
+type TargetUi = {
+  approval:
+    | { state: 'idle' }
+    | { state: 'saving' }
+    | { state: 'failed'; reason: string }
+  editing: boolean
+}
 
-// ApprovalEvent moves the approval write between states.
-type ApprovalEvent =
+// TargetUiEvent moves the target viewer between states.
+type TargetUiEvent =
   | { kind: 'saving' }
   | { kind: 'saved' }
   | { kind: 'failed'; reason: string }
+  | { kind: 'edit-settings' }
+  | { kind: 'close-settings' }
 
-// reduceApproval applies one event to the approval write.
-function reduceApproval(_: Approval, ev: ApprovalEvent): Approval {
+// reduceTargetUi applies one event to the target viewer's state.
+function reduceTargetUi(ui: TargetUi, ev: TargetUiEvent): TargetUi {
   switch (ev.kind) {
     case 'saving':
-      return { state: 'saving' }
+      return { ...ui, approval: { state: 'saving' } }
     case 'saved':
-      return { state: 'idle' }
+      return { ...ui, approval: { state: 'idle' } }
     case 'failed':
-      return { state: 'failed', reason: ev.reason }
+      return { ...ui, approval: { state: 'failed', reason: ev.reason } }
+    case 'edit-settings':
+      return { ...ui, editing: true }
+    case 'close-settings':
+      return { ...ui, editing: false }
   }
+}
+
+const initialTargetUi: TargetUi = {
+  approval: { state: 'idle' },
+  editing: false,
 }
 
 // TargetBody follows the target's info and this Device's binding. Unless
@@ -134,6 +160,7 @@ function TargetBody({
   lost,
   retryHandle,
   contents,
+  worldState,
 }: {
   objectKey: string
   query: PromQuery
@@ -141,14 +168,22 @@ function TargetBody({
   lost: Error | null
   retryHandle: () => void
   contents: Resource<SpaceContents>
+  worldState: Resource<IWorldState>
 }) {
   const container = SpaceContainerContext.useContextSafe()
   const canWrite = container?.canDeleteObjects ?? false
+  const online = useOnlineStatus()
   const session = useResourceValue(SessionContext.useContext()) as
     | Session
     | undefined
   const myPeerId = useSessionInfo(session).peerId ?? ''
-  const [approval, dispatch] = useReducer(reduceApproval, { state: 'idle' })
+  const [ui, dispatch] = useReducer(reduceTargetUi, initialTargetUi)
+  const approval = ui.approval
+
+  // Follow the Space's members: the container's sharing state is a watch,
+  // so a removed Device shows as departed without polling.
+  const sharing = container?.spaceSharingState
+  const members = useMemo(() => spaceMembers(sharing), [sharing])
 
   // Follow the targets and this Device's process bindings.
   const queryResource = useMemo(
@@ -188,7 +223,7 @@ function TargetBody({
   const targetsValue = resourceContent(targets)
   const info = targetsValue?.get(objectKey)
   const nowMs = useClock(clockPeriodMs)
-  const state = targetState(info, approved, myPeerId, nowMs)
+  const state = targetState(info, approved, myPeerId, nowMs, members)
   const action = targetAction(state, approved, canWrite && isDesktop)
 
   // Approve or revoke this Device's binding.
@@ -210,6 +245,29 @@ function TargetBody({
       })
     }
   }, [contentsValue, objectKey, action])
+
+  // Replace the target's settings with a typed World op, so any writer on
+  // any Device edits them and every member sees the commit.
+  const world = worldState.value
+  const saveSettings = useCallback(
+    async (meta: TargetMeta) => {
+      if (!world) throw new Error('the Space is not open')
+      await world.applyWorldOp(
+        SetTargetMetaOpTypeID,
+        SetTargetMetaOp.toBinary({ objectKey, meta }),
+        '',
+      )
+    },
+    [world, objectKey],
+  )
+  const editSettings = useCallback(
+    () => dispatch({ kind: 'edit-settings' }),
+    [],
+  )
+  const closeSettings = useCallback(
+    () => dispatch({ kind: 'close-settings' }),
+    [],
+  )
 
   // Chart up and the scrape duration from this target's own series.
   const chartPanel = useMemo<Panel | null>(() => {
@@ -255,6 +313,18 @@ function TargetBody({
           saving={approval.state === 'saving'}
           saveError={approval.state === 'failed' ? approval.reason : null}
           onAction={() => void onAction()}
+          online={online}
+          onEditSettings={canWrite ? editSettings : undefined}
+          settings={
+            canWrite && ui.editing ? (
+              <PromTargetSettingsForm
+                meta={info?.meta}
+                online={online}
+                onSave={saveSettings}
+                onClose={closeSettings}
+              />
+            ) : null
+          }
           chart={
             chartPanel && (state.state === 'up' || state.state === 'down') ? (
               <div className="max-w-2xl">

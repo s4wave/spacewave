@@ -15,7 +15,25 @@ func (*Dashboard) TypeID() string {
 	return DashboardTypeID
 }
 
+// CreateDashboardOpTypeID is the type ID of CreateDashboardOp.
+const CreateDashboardOpTypeID = "prom/dashboard/create"
+
+// TypeID returns the type ID of CreateDashboardOp.
+func (*CreateDashboardOp) TypeID() string {
+	return CreateDashboardOpTypeID
+}
+
+// SetTargetMetaOpTypeID is the type ID of SetTargetMetaOp.
+const SetTargetMetaOpTypeID = "prom/target/set-meta"
+
+// TypeID returns the type ID of SetTargetMetaOp.
+func (*SetTargetMetaOp) TypeID() string {
+	return SetTargetMetaOpTypeID
+}
+
 // PromTypes lists the typed messages of prom.proto.
 var PromTypes = []typeid.Type{
 	{ID: DashboardTypeID, New: func() any { return new(Dashboard) }},
+	{ID: CreateDashboardOpTypeID, New: func() any { return new(CreateDashboardOp) }},
+	{ID: SetTargetMetaOpTypeID, New: func() any { return new(SetTargetMetaOp) }},
 }

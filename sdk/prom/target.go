@@ -64,6 +64,9 @@ func (c *ScrapeConfig) Validate() error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return errors.Errorf("scrape url %q: want http or https", c.GetUrl())
 	}
+	if u.Host == "" {
+		return errors.Errorf("scrape url %q: missing host", c.GetUrl())
+	}
 	return nil
 }
 

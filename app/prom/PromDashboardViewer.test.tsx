@@ -26,6 +26,15 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
     reads.calls++ % 2 === 0 ? reads.dash : reads.targets,
 }))
 
+// runtime chooses whether the viewer runs on a desktop Device.
+const runtime = vi.hoisted(() => ({ isDesktop: false }))
+vi.mock('@aptre/bldr', async (importActual) =>
+  Object.defineProperty({ ...(await importActual<object>()) }, 'isDesktop', {
+    get: () => runtime.isDesktop,
+    enumerable: true,
+  }),
+)
+
 vi.mock('@s4wave/web/hooks/useWatchTypedHandle.js', async (importActual) => ({
   ...(await importActual<object>()),
   useWatchTypedHandle: () => reads.handle,
@@ -348,5 +357,73 @@ describe('PromDashboardViewer', () => {
     renderViewer()
 
     expect(screen.getByText('Loading the Dashboard')).toBeDefined()
+  })
+
+  it('reads panel titles from the World while no plugin serves the Dashboard', () => {
+    // No handler serves the Dashboard here; the World holds its panels.
+    reads.handle = resource({ state: 'no-handler' })
+    reads.dash = resource({
+      panels: [
+        { id: 'p1', title: 'CPU busy', kind: PanelKind.CHART },
+        { id: 'p2', title: 'Disk read', kind: PanelKind.CHART },
+      ],
+    })
+    renderViewer()
+
+    // The browser-only note shows over the titles and the time range.
+    expect(
+      screen.getByText(
+        'Metrics queries run on a desktop Device. Open this Space in the Spacewave desktop app to see these panels.',
+      ),
+    ).toBeDefined()
+    expect(screen.getByRole('heading', { name: 'CPU busy' })).toBeDefined()
+    expect(screen.getByRole('heading', { name: 'Disk read' })).toBeDefined()
+    expect(screen.getByRole('group', { name: 'Time range' })).toBeDefined()
+  })
+
+  it('keeps the desktop waiting line one row tall over the panel titles', () => {
+    // A desktop Device whose metrics plugin is still starting.
+    runtime.isDesktop = true
+    reads.handle = resource({ state: 'no-handler' })
+    reads.dash = resource({
+      panels: [{ id: 'p1', title: 'CPU busy', kind: PanelKind.CHART }],
+    })
+    renderViewer()
+
+    // The waiting line stands alone, with no skeleton rows filling the pane,
+    // and the panel title follows it.
+    const status = screen.getByRole('status')
+    expect(status.tagName).toBe('P')
+    expect(status.textContent).toBe('Loading the metrics plugin')
+    expect(screen.getByRole('heading', { name: 'CPU busy' })).toBeDefined()
+    runtime.isDesktop = false
+  })
+
+  it('notes how old the samples are offline and withholds writes', () => {
+    // A writer's Dashboard with a panel and a target that last scraped at
+    // scrapedMs, read while this Device is offline.
+    const scrapedMs = Date.UTC(2026, 10, 14, 21, 14)
+    container.canDeleteObjects = true
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    reads.dash = resource({
+      panels: [{ id: 'p1', title: 'Load', expr: 'up', kind: PanelKind.CHART }],
+    })
+    reads.targets = resource(
+      new Map([
+        ['target/forge', { status: { lastScrapeMs: BigInt(scrapedMs) } }],
+      ]),
+    )
+    reads.handle = resource({ state: 'ready', handle: promHandle() })
+    renderViewer()
+
+    // The header notes the synced samples, and no write is offered.
+    expect(
+      screen.getByText(
+        `Offline: showing samples synced until ${formatClock(scrapedMs)}`,
+      ),
+    ).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Add panel' })).toBeNull()
+    offline.mockRestore()
+    container.canDeleteObjects = false
   })
 })

@@ -5,6 +5,8 @@ import { CreateSceneOp } from '@s4wave/sdk/scene/scene.pb.js'
 import { CreateTimelineOp } from '@s4wave/sdk/timeline/timeline.pb.js'
 import { CreateTimelineOpTypeID } from '@s4wave/sdk/timeline/timeline_typeid.pb.js'
 import { CreateObjectOpArgs } from '@s4wave/sdk/world/wizard/wizard.pb.js'
+import { CreateDashboardOp } from '@s4wave/sdk/prom/prom.pb.js'
+import { CreateDashboardOpTypeID } from '@s4wave/sdk/prom/prom_typeid.pb.js'
 
 import {
   buildCreateOpData,
@@ -104,6 +106,27 @@ describe('buildCreateOpData', () => {
     const scene = CreateSceneOp.fromBinary(data)
     expect(scene.objectKey).toBe('scene/lobby-1')
     expect(scene.name).toBe('Lobby')
+  })
+
+  it('sends the Dashboard create op the flat key the create menu builds', async () => {
+    // The create menu names the Dashboard with buildObjectKey under the
+    // wizard's prefix and default name, as SpaceCommands does.
+    const objectKey = await buildObjectKey(
+      keysWorld(['metrics-1']),
+      'prom/dashboard/',
+      'metrics',
+    )
+    expect(objectKey).toBe('metrics-2')
+
+    // The op decodes that key and name; its Validate accepts flat keys.
+    const data = buildCreateOpData(
+      CreateDashboardOpTypeID,
+      objectKey,
+      'metrics',
+    )
+    const op = CreateDashboardOp.fromBinary(data)
+    expect(op.objectKey).toBe('metrics-2')
+    expect(op.name).toBe('metrics')
   })
 
   it('builds a Timeline create op with a timebase its validation accepts', () => {

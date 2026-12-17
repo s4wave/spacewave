@@ -92,6 +92,8 @@ export interface PromPanelEditorProps {
   panel: Panel | null
   // removed is set when another member removed the edited panel.
   removed: boolean
+  // online is unset while this Device is offline, which disables Save.
+  online?: boolean
   targets: PromTargets | null
   range: TimeRange
   nowMs: number
@@ -136,6 +138,7 @@ export function PromPanelEditor({
   live,
   panel,
   removed,
+  online = true,
   targets,
   range,
   nowMs,
@@ -297,7 +300,7 @@ export function PromPanelEditor({
           {live ? (
             <Button
               size="sm"
-              disabled={titleMissing || saving}
+              disabled={titleMissing || saving || !online}
               onClick={() => void save()}
             >
               {ed.save.state === 'failed' ? 'Retry' : 'Save'}

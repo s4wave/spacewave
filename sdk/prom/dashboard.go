@@ -186,15 +186,21 @@ var starterPanels = map[string][]*Panel{
 }
 
 // StarterDashboard returns a Dashboard with the starter panels of each job in
-// jobs that has them, in the order node, smartctl, spacewave.
+// jobs that has them, in the order node, smartctl, spacewave, under new ids.
 func StarterDashboard(jobs []string) *Dashboard {
+	return starterDashboard(jobs, func(int) string { return ulid.NewULID() })
+}
+
+// starterDashboard returns StarterDashboard's panels, naming the panel at each
+// position with panelID.
+func starterDashboard(jobs []string, panelID func(int) string) *Dashboard {
 	// Index the jobs.
 	has := make(map[string]bool, len(jobs))
 	for _, job := range jobs {
 		has[job] = true
 	}
 
-	// Clone each present job's panels under new ids.
+	// Clone each present job's panels under their ids.
 	dash := &Dashboard{}
 	for _, job := range []string{"node", "smartctl", "spacewave"} {
 		if !has[job] {
@@ -202,7 +208,7 @@ func StarterDashboard(jobs []string) *Dashboard {
 		}
 		for _, panel := range starterPanels[job] {
 			panel = panel.CloneVT()
-			panel.Id = ulid.NewULID()
+			panel.Id = panelID(len(dash.Panels))
 			dash.Panels = append(dash.Panels, panel)
 		}
 	}

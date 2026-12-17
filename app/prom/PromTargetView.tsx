@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LuActivity } from 'react-icons/lu'
+import { LuActivity, LuPencil } from 'react-icons/lu'
 
 import type {
   LabelSet,
@@ -16,6 +16,8 @@ import {
   formatAgo,
   formatClock,
   formatLabels,
+  latestScrapeMs,
+  offlineNote,
   targetName,
 } from './prom-view.js'
 import type { TargetAction, TargetState } from './target-state.js'
@@ -39,6 +41,13 @@ export interface PromTargetViewProps {
   // saveError is the reason the last approval write failed.
   saveError: string | null
   onAction: () => void
+  // online is unset while this Device is offline: the view says how old its
+  // samples are and offers no write.
+  online?: boolean
+  // onEditSettings opens the settings form; only a writer has it.
+  onEditSettings?: () => void
+  // settings is the open settings form, shown in place of the settings.
+  settings?: ReactNode
   // chart shows up and scrape_duration_seconds over the time range.
   chart?: ReactNode
 }
@@ -55,6 +64,9 @@ export function PromTargetView({
   saving,
   saveError,
   onAction,
+  online = true,
+  onEditSettings,
+  settings,
   chart,
 }: PromTargetViewProps) {
   const scrape = info?.meta?.scrape
@@ -72,11 +84,16 @@ export function PromTargetView({
         <p className="text-foreground text-sm">
           {describeState(state, nowMs, deviceName)}
         </p>
+        {!online ? (
+          <p role="status" className="text-warning text-xs tabular-nums">
+            {offlineNote(latestScrapeMs(info ? [info] : []))}
+          </p>
+        ) : null}
 
         {action ? (
           <ActionRow
             action={action}
-            saving={saving}
+            disabled={saving || !online}
             saveError={saveError}
             onAction={onAction}
           />
@@ -88,32 +105,69 @@ export function PromTargetView({
 
         {chart}
 
-        <FactList className="max-w-md">
-          {scrape?.url ? (
-            <FactRow label="URL" value={scrape.url} />
-          ) : (
-            <FactRow
-              label="URL"
-              value="None: stores only samples written to it"
-              kind="text"
-              control={null}
-            />
-          )}
-          <FactRow
-            label="Every"
-            value={`${intervalMs / 1000} s`}
-            kind="text"
-            control={null}
+        {settings ?? (
+          <SettingsFacts
+            info={info}
+            intervalMs={intervalMs}
+            retentionMs={retentionMs}
+            onEdit={onEditSettings}
+            online={online}
           />
-          <TargetLabels set={info?.meta?.labels} />
-          <FactRow
-            label="Keeps"
-            value={`${Math.round(retentionMs / 86_400_000)} days`}
-            kind="text"
-            control={null}
-          />
-        </FactList>
+        )}
       </div>
+    </div>
+  )
+}
+
+// SettingsFacts lists the target's URL, interval, labels and retention, with
+// a writer's Edit settings.
+function SettingsFacts({
+  info,
+  intervalMs,
+  retentionMs,
+  onEdit,
+  online,
+}: {
+  info: TargetInfo | undefined
+  intervalMs: number
+  retentionMs: number
+  onEdit: (() => void) | undefined
+  online: boolean
+}) {
+  const scrape = info?.meta?.scrape
+  return (
+    <div className="space-y-2">
+      <FactList className="max-w-md">
+        {scrape?.url ? (
+          <FactRow label="URL" value={scrape.url} />
+        ) : (
+          <FactRow
+            label="URL"
+            value="None: stores only samples written to it"
+            kind="text"
+            control={null}
+          />
+        )}
+        <FactRow
+          label="Every"
+          value={`${intervalMs / 1000} s`}
+          kind="text"
+          control={null}
+        />
+        <TargetLabels set={info?.meta?.labels} />
+        <FactRow
+          label="Keeps"
+          value={`${Math.round(retentionMs / 86_400_000)} days`}
+          kind="text"
+          control={null}
+        />
+      </FactList>
+      {onEdit ? (
+        <Button size="sm" variant="outline" disabled={!online} onClick={onEdit}>
+          <LuPencil className="size-3.5" aria-hidden />
+          Edit settings
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -164,18 +218,21 @@ function describeState(
       return `Down: ${state.status.lastError || 'the scrape failed'}.`
     case 'stale':
       return `No scrape since ${formatClock(Number(state.status.lastScrapeMs ?? 0n))}. ${deviceName(state.status.devicePeerId ?? '')} may be offline.`
+    case 'departed':
+      return `${deviceName(state.status.devicePeerId ?? '')} left this Space; no Device scrapes this target.`
   }
 }
 
-// ActionRow is the approval button and the last write's failure.
+// ActionRow is the approval button and the last write's failure. The
+// button is disabled while a write is under way or this Device is offline.
 function ActionRow({
   action,
-  saving,
+  disabled,
   saveError,
   onAction,
 }: {
   action: Exclude<TargetAction, null>
-  saving: boolean
+  disabled: boolean
   saveError: string | null
   onAction: () => void
 }) {
@@ -184,7 +241,7 @@ function ActionRow({
       <Button
         size="sm"
         variant={action === 'stop' ? 'outline' : 'default'}
-        disabled={saving}
+        disabled={disabled}
         onClick={onAction}
       >
         {saveError ? 'Retry' : actionLabels[action]}
@@ -244,6 +301,7 @@ function StateBadge({ state }: { state: TargetState }) {
     up: 'Up',
     down: 'Down',
     stale: 'Stale',
+    departed: 'Left',
   }
   return (
     <span
@@ -252,7 +310,8 @@ function StateBadge({ state }: { state: TargetState }) {
         'rounded px-1.5 py-px font-medium',
         state.state === 'up' && 'bg-success/15 text-success',
         state.state === 'down' && 'bg-destructive/15 text-destructive',
-        state.state === 'stale' && 'bg-warning/15 text-warning',
+        (state.state === 'stale' || state.state === 'departed') &&
+          'bg-warning/15 text-warning',
         (state.state === 'unapproved' || state.state === 'waiting') &&
           'bg-foreground/8 text-foreground-alt',
       )}`}

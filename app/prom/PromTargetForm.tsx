@@ -52,6 +52,8 @@ export interface PromTargetFormProps {
   // canSave is unset while the Dashboard's handle is lost: the form keeps
   // its fields and offers no submit until the next handle.
   canSave: boolean
+  // online is unset while this Device is offline, which disables submit.
+  online?: boolean
   // onCreated receives the new target's object key.
   onCreated: (objectKey: string) => void
   onCancel: () => void
@@ -62,6 +64,7 @@ export interface PromTargetFormProps {
 export function PromTargetForm({
   dashboard,
   canSave,
+  online = true,
   onCreated,
   onCancel,
 }: PromTargetFormProps) {
@@ -105,7 +108,7 @@ export function PromTargetForm({
       className="border-foreground/8 mx-auto grid w-full max-w-md gap-2 rounded-md border p-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (valid && canSave) void create()
+        if (valid && canSave && online) void create()
       }}
     >
       <label className={label}>
@@ -167,7 +170,7 @@ export function PromTargetForm({
           <Button
             type="submit"
             size="sm"
-            disabled={!valid || form.save.state === 'saving'}
+            disabled={!valid || form.save.state === 'saving' || !online}
           >
             {form.save.state === 'failed' ? 'Retry' : 'Add Scrape target'}
           </Button>

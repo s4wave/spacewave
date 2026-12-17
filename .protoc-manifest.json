@@ -4980,7 +4980,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/prom": {
-          "hash": "695bb8d8f5f49a36cc2f7391a6437e064730368666cb13074a1230cdf55050db",
+          "hash": "a5e0ddb068afd93e6ee1782aefbf658a70f22987a1da5223bb60b73631d3d842",
           "generatedFiles": [
             "sdk/prom/prom.pb.go",
             "sdk/prom/prom.pb.ts",
