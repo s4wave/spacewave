@@ -583,8 +583,14 @@ func (r *SpaceResource) AccessWorld(
 		return nil, err
 	}
 
+	// Attach the plugin write guard for any stamped caller outside the host set.
+	var opts []resource_world.WorldStateResourceOption
+	if caller := bldr_plugin.PluginCallerFromContext(ctx); caller != nil && !caller.GetHostSet() {
+		opts = append(opts, resource_world.WithWriteGuard(space_world_optypes.NewPluginWriteGuard(caller.GetPluginId())))
+	}
+
 	// Create an Engine resource with this Space session authority.
-	worldResource, err := r.NewWorldEngineResource()
+	worldResource, err := r.NewWorldEngineResource(opts...)
 	if err != nil {
 		return nil, err
 	}
