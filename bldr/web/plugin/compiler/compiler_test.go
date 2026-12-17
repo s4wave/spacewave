@@ -110,6 +110,7 @@ func TestAddWebPluginStartupInputsIncludesSkipRendererEnv(t *testing.T) {
 	result := &bldr_manifest_builder.BuilderResult{}
 	if err := addWebPluginStartupInputs(
 		&bldr_manifest_builder.BuilderConfig{SourcePath: t.TempDir()},
+		nil,
 		result,
 	); err != nil {
 		t.Fatal(err)
@@ -158,6 +159,7 @@ func TestAddWebPluginStartupInputsIncludesBrowserShimSources(t *testing.T) {
 	result := &bldr_manifest_builder.BuilderResult{}
 	if err := addWebPluginStartupInputs(
 		&bldr_manifest_builder.BuilderConfig{SourcePath: sourcePath},
+		nil,
 		result,
 	); err != nil {
 		t.Fatal(err)

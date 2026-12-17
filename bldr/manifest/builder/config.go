@@ -228,13 +228,22 @@ func (c *BuilderConfig) CheckoutManifest(
 	)
 }
 
-// ManifestCommitTimestamp returns the lifecycle's fixed build time when set,
-// otherwise the current time. Callers capture it once per build.
-func ManifestCommitTimestamp(ctx context.Context) *timestamp.Timestamp {
-	// Return the fixed timestamp when the context carries one.
+// FixedManifestCommitTimestamp returns the lifecycle's fixed build time when
+// configured (for example via SOURCE_DATE_EPOCH), or nil when commits use the
+// wall clock.
+func FixedManifestCommitTimestamp(ctx context.Context) *timestamp.Timestamp {
 	ts, ok := ctx.Value(manifestCommitTimestampContextKey{}).(*timestamp.Timestamp)
 	if ok && ts != nil {
 		return ts.CloneVT()
+	}
+	return nil
+}
+
+// ManifestCommitTimestamp returns the lifecycle's fixed build time when set,
+// otherwise the current time. Callers capture it once per build.
+func ManifestCommitTimestamp(ctx context.Context) *timestamp.Timestamp {
+	if ts := FixedManifestCommitTimestamp(ctx); ts != nil {
+		return ts
 	}
 
 	// Otherwise use the current time.

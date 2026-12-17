@@ -44,6 +44,7 @@ import (
 	web_runtime_wasm_build "github.com/s4wave/spacewave/bldr/web/runtime/wasm/build"
 	web_view_handler_server "github.com/s4wave/spacewave/bldr/web/view/handler/server"
 	bldr_web_view_observer "github.com/s4wave/spacewave/bldr/web/view/observer"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/sirupsen/logrus"
 )
@@ -94,6 +95,7 @@ func filterGoScriptSharedWebPkgs(webPkgs []*bldr_web_bundler.WebPkgRefConfig) []
 type Controller struct {
 	*bus.BusController[*Config]
 	preBuildHooks []PreBuildHook
+	distMergeRefs []*block.BlockRef
 }
 
 // Factory is the factory for the compiler controller.
@@ -151,6 +153,14 @@ type PreBuildHook func(
 func (c *Controller) AddPreBuildHook(hook PreBuildHook) {
 	if hook != nil {
 		c.preBuildHooks = append(c.preBuildHooks, hook)
+	}
+}
+
+// AddDistMergeRef registers a stored UnixFS directory BlockRef whose entries
+// are merged by reference into the plugin manifest's dist root on commit.
+func (c *Controller) AddDistMergeRef(ref *block.BlockRef) {
+	if !ref.GetEmpty() {
+		c.distMergeRefs = append(c.distMergeRefs, ref.Clone())
 	}
 }
 
@@ -224,6 +234,9 @@ func (c *Controller) BuildManifest(
 	if !isRelease {
 		devInfoFile = "dev-info.bin"
 	}
+
+	// Clear any per-build dist merge refs before running hooks for this build.
+	c.distMergeRefs = nil
 
 	// If no Go files changed, rebuild esbuild assets only (hot reload)
 	prevResult := args.GetPrevBuilderResult()
@@ -382,14 +395,16 @@ func (c *Controller) BuildManifest(
 	// Bundle the dist and assets filesystems into the manifest.
 	le.Debug("bundling plugin files")
 	timeStart := time.Now()
-	committedManifest, committedManifestRef, err := builderConf.CommitManifestWithPaths(
+	committedManifest, committedManifestRef, err := commitPluginManifest(
 		ctx,
 		le,
 		tx,
+		builderConf,
 		meta,
 		outEntrypointName,
 		outDistPath,
 		outAssetsPath,
+		c.distMergeRefs,
 	)
 	if err != nil {
 		return nil, err

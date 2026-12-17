@@ -29,6 +29,7 @@ import (
 	electron "github.com/s4wave/spacewave/bldr/web/plugin/electron"
 	saucer "github.com/s4wave/spacewave/bldr/web/plugin/saucer"
 	web_runtime "github.com/s4wave/spacewave/bldr/web/runtime"
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	random_id "github.com/s4wave/spacewave/net/util/randstring"
 )
@@ -192,7 +193,19 @@ func (c *Controller) BuildManifest(
 		case web_runtime.WebRenderer_WEB_RENDERER_SAUCER:
 			pluginCompilerCtrl.AddPreBuildHook(c.BundleSaucerHook)
 		case web_runtime.WebRenderer_WEB_RENDERER_ELECTRON:
-			pluginCompilerCtrl.AddPreBuildHook(c.BundleElectronHook)
+			pluginCompilerCtrl.AddPreBuildHook(func(
+				ctx context.Context,
+				builderConf *bldr_manifest_builder.BuilderConfig,
+				worldEng world.Engine,
+			) (*plugin_compiler_go.PreBuildHookResult, error) {
+				// Prepare or reuse the cached Electron tree and merge it into dist on commit.
+				res, distRef, err := c.bundleElectron(ctx, builderConf, worldEng)
+				if err != nil {
+					return nil, err
+				}
+				pluginCompilerCtrl.AddDistMergeRef(distRef)
+				return res, nil
+			})
 		}
 	}
 
@@ -201,33 +214,45 @@ func (c *Controller) BuildManifest(
 	if err != nil || result == nil {
 		return result, err
 	}
-	if err := addWebPluginStartupInputs(args.GetBuilderConfig(), result); err != nil {
+	if err := addWebPluginStartupInputs(args.GetBuilderConfig(), c.GetConfig().GetNativeApp(), result); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
-// BundleElectronHook bundles electron.
+// BundleElectronHook bundles electron into the plugin working dist directory.
 func (c *Controller) BundleElectronHook(
 	ctx context.Context,
 	builderConf *bldr_manifest_builder.BuilderConfig,
 	worldEng world.Engine,
 ) (*plugin_compiler_go.PreBuildHookResult, error) {
+	res, _, err := c.bundleElectron(ctx, builderConf, worldEng)
+	return res, err
+}
+
+// bundleElectron prepares the cached Electron redistributable tree and builds
+// app.asar, returning the hook result and the stored dist directory reference
+// containing "electron/".
+func (c *Controller) bundleElectron(
+	ctx context.Context,
+	builderConf *bldr_manifest_builder.BuilderConfig,
+	worldEng world.Engine,
+) (*plugin_compiler_go.PreBuildHookResult, *block.BlockRef, error) {
 	// Resolve the manifest metadata and platform for the Electron bundle.
 	meta, buildPlatform, err := builderConf.GetManifestMeta().Resolve()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// If this is not the native platform, do not bundle electron.
 	if buildPlatform.GetBasePlatformID() != bldr_platform.PlatformID_DESKTOP {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// If this is a wasm platform (native/js/wasm), do not bundle electron.
 	// Electron is not available for wasm targets.
 	if bldr_platform.IsWebPlatform(buildPlatform) {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Derive the Electron build settings and working directory.
@@ -244,11 +269,10 @@ func (c *Controller) BundleElectronHook(
 		WithField("platform-id", platformID)
 	le.Debug("building web plugin")
 
-	// clean / create electron assets dir
+	// Ensure the plugin dist directory exists for app.asar and the Go binary.
 	outDistPath := filepath.Join(builderConf.GetWorkingPath(), "dist")
-	electronDistPath := filepath.Join(outDistPath, "electron")
-	if err := fsutil.CleanCreateDir(electronDistPath); err != nil {
-		return nil, err
+	if err := os.MkdirAll(outDistPath, 0o755); err != nil {
+		return nil, nil, err
 	}
 
 	// Resolve the Electron package version from configuration or package metadata.
@@ -268,46 +292,26 @@ func (c *Controller) BundleElectronHook(
 		electronPkg = "electron@" + electronVer
 	}
 
-	// download the electron redistributable with bun
+	// Reuse or build the stored branded+signed Electron redistributable tree.
 	stateDir := builderConf.GetWorkingPath()
-	if err := entrypoint_electron_bundle.DownloadElectronRedist(
+	electronDistRef, electronBinName, err := prepareElectronRedist(
 		ctx,
 		le,
-		stateDir,
+		builderConf,
+		worldEng,
 		buildPlatform,
 		workingDir,
-		electronDistPath,
 		electronPkg,
-	); err != nil {
-		return nil, err
-	}
-
-	// Apply dev-mode branding to the extracted Electron binary.
-	electronBinName := entrypoint_electron_bundle.GetElectronBinName(buildPlatform)
-	if nativeApp := c.GetConfig().GetNativeApp(); nativeApp.GetAppName() != "" {
-		iconPath := nativeApp.GetIconPath()
-		if iconPath != "" {
-			iconPath = filepath.Join(builderConf.GetSourcePath(), iconPath)
-		}
-		brandedName, err := entrypoint_electron_bundle.ApplyDevBranding(
-			ctx, le, electronDistPath, stateDir,
-			buildPlatform, nativeApp.GetAppName(), iconPath,
-		)
-		if err != nil {
-			return nil, errors.Wrap(err, "apply dev branding")
-		}
-		electronBinName = brandedName
+		c.GetConfig().GetNativeApp(),
+	)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// create a dir for building the web entrypoint
 	workingEntrypointDir := filepath.Join(workingDir, "web-entry")
 	if err := fsutil.CleanCreateDir(workingEntrypointDir); err != nil {
-		return nil, err
-	}
-
-	// Branding changes executable resources, so sign before the manifest hashes them.
-	if err := entrypoint_electron_bundle.SignElectron(ctx, le, stateDir, buildPlatform, electronDistPath, electronBinName); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// TODO: set webStartupSrcPath to control the root component in the WebView.
@@ -318,13 +322,13 @@ func (c *Controller) BundleElectronHook(
 	distSrcDir := builderConf.GetDistSourcePath()
 	err = entrypoint_electron_bundle.BuildElectronBundle(ctx, le, stateDir, distSrcDir, workingEntrypointDir, webStartupSrcPath, minify, devMode)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// build the bundle asar
 	distAsarPath := filepath.Join(outDistPath, "app.asar")
 	if err := entrypoint_electron_bundle.BuildAsar(ctx, le, stateDir, workingEntrypointDir, distAsarPath); err != nil {
-		return nil, errors.Wrap(err, "build app.asar")
+		return nil, nil, errors.Wrap(err, "build app.asar")
 	}
 
 	// Configure Electron debugging and sandbox flags for this build.
@@ -343,7 +347,7 @@ func (c *Controller) BundleElectronHook(
 	webRuntimeId := random_id.RandomIdentifier(0)
 	electronConf := &electron.Config{
 		WebRuntimeId:  webRuntimeId,
-		ElectronPath:  filepath.Join("electron", electronBinName),
+		ElectronPath:  filepath.Join(electronRedistSubdir, electronBinName),
 		RendererPath:  "app.asar/index.mjs",
 		ElectronFlags: extraElectronFlags,
 		DevTools:      buildType.IsDev(),
@@ -375,7 +379,7 @@ func (c *Controller) BundleElectronHook(
 	// Encode the Electron controller configuration for plugin startup.
 	electronCtrlConf, err := configset_proto.NewControllerConfig(configset.NewControllerConfig(1, electronConf), false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// return result
@@ -388,7 +392,7 @@ func (c *Controller) BundleElectronHook(
 				basePkg + "/web/plugin/electron",
 			},
 		},
-	}, nil
+	}, electronDistRef, nil
 }
 
 // BundleSaucerHook bundles saucer.
@@ -611,7 +615,7 @@ func (c *Controller) buildBrowserShimManifest(
 		committedManifestRef,
 		nil,
 	)
-	if err := addWebPluginStartupInputs(builderConf, result); err != nil {
+	if err := addWebPluginStartupInputs(builderConf, c.GetConfig().GetNativeApp(), result); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -629,6 +633,7 @@ func (c *Controller) GetSupportedPlatforms() []string {
 // addWebPluginStartupInputs adds web-plugin startup validation inputs.
 func addWebPluginStartupInputs(
 	builderConf *bldr_manifest_builder.BuilderConfig,
+	nativeApp *NativeAppConfig,
 	builderResult *bldr_manifest_builder.BuilderResult,
 ) error {
 	// Record the environment values that affect web plugin startup.
@@ -666,6 +671,9 @@ func addWebPluginStartupInputs(
 	sourcePath := builderConf.GetSourcePath()
 	appendWebPluginInputFile(inputManifest, seenPaths, sourcePath, false, "package.json")
 	appendWebPluginInputFile(inputManifest, seenPaths, sourcePath, false, "bun.lock")
+	if nativeApp != nil && nativeApp.GetIconPath() != "" {
+		appendWebPluginInputFile(inputManifest, seenPaths, sourcePath, false, nativeApp.GetIconPath())
+	}
 
 	// Include distributed browser and renderer sources in startup validation.
 	appendWebPluginInputDir(inputManifest, seenPaths, sourcePath, false, ".bldr/src/dist/deps")

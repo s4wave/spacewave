@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aperturerobotics/fastjson"
 	"github.com/aperturerobotics/util/fsutil"
 	"github.com/pkg/errors"
 	bldr_platform "github.com/s4wave/spacewave/bldr/platform"
@@ -318,8 +319,9 @@ func BuildAsar(ctx context.Context, le *logrus.Entry, stateDir, buildDir, outPat
 	return exec.StartAndWait(ctx, le, cmd)
 }
 
-// DownloadElectronRedist downloads the electron redistributable to the
-// destination dir.
+// EnsureElectronRedist installs the electron redistributable into buildDir
+// when needed and returns the path to its extracted dist directory along with
+// its resolved installed version.
 //
 // stateDir is the directory where bun will be downloaded if not found in PATH.
 // If npmPkg is empty, defaults to latest.
@@ -330,7 +332,14 @@ func BuildAsar(ctx context.Context, le *logrus.Entry, stateDir, buildDir, outPat
 // cross-platform release builds land with a host-arch electron in dist/. That
 // host-arch electron then fails downstream branding / packaging steps that
 // expect target-arch layout.
-func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir string, plat bldr_platform.Platform, buildDir, destDir string, npmPkg string) error {
+func EnsureElectronRedist(
+	ctx context.Context,
+	le *logrus.Entry,
+	stateDir string,
+	plat bldr_platform.Platform,
+	buildDir string,
+	npmPkg string,
+) (string, string, error) {
 	// Use the default release when the build does not select an Electron version.
 	if npmPkg == "" {
 		npmPkg = "electron@latest"
@@ -367,15 +376,16 @@ func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir stri
 		WithField("extra-env", extraEnv).
 		Debug("downloading electron with bun")
 	if err := npm.EnsureBunAdd(ctx, le, stateDir, npmDir, npmPkg, extraEnv...); err != nil {
-		return err
+		return "", "", err
 	}
 
 	// Install the redistributable when dependency lifecycle scripts skipped it.
 	nodeModulesPath := filepath.Join(npmDir, "node_modules")
-	electronDistPath := filepath.Join(nodeModulesPath, npmPkgName, "dist")
+	pkgDir := filepath.Join(nodeModulesPath, npmPkgName)
+	electronDistPath := filepath.Join(pkgDir, "dist")
 	if _, err := os.Stat(electronDistPath); err != nil {
 		if !os.IsNotExist(err) {
-			return errors.Wrap(err, "stat electron dist")
+			return "", "", errors.Wrap(err, "stat electron dist")
 		}
 
 		// Prefer the current installer binary and support its older script layout.
@@ -386,14 +396,14 @@ func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir stri
 		cmd := exec.NewCmd(ctx, cmdPath)
 		if _, statErr := os.Stat(cmdPath); statErr != nil {
 			if !os.IsNotExist(statErr) {
-				return errors.Wrap(statErr, "stat install electron binary")
+				return "", "", errors.Wrap(statErr, "stat install electron binary")
 			}
-			installPath := filepath.Join(nodeModulesPath, npmPkgName, "install.js")
+			installPath := filepath.Join(pkgDir, "install.js")
 			if _, installErr := os.Stat(installPath); installErr != nil {
 				if os.IsNotExist(installErr) {
-					return errors.Errorf("install electron binary missing: %s", cmdPath)
+					return "", "", errors.Errorf("install electron binary missing: %s", cmdPath)
 				}
-				return errors.Wrap(installErr, "stat electron install script")
+				return "", "", errors.Wrap(installErr, "stat electron install script")
 			}
 			cmd = exec.NewCmd(ctx, "node", installPath)
 		}
@@ -402,11 +412,62 @@ func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir stri
 		cmd.Dir = npmDir
 		cmd.Env = append(cmd.Env, extraEnv...)
 		if err := exec.StartAndWait(ctx, le, cmd); err != nil {
-			return errors.Wrap(err, "install electron binary")
+			return "", "", errors.Wrap(err, "install electron binary")
 		}
 	}
 
-	// Copy only runtime files into the plugin distribution.
+	// Read the concrete installed Electron version for downstream cache keys.
+	resolvedVersion, err := readInstalledElectronVersion(pkgDir, electronDistPath)
+	if err != nil {
+		return "", "", err
+	}
+	return electronDistPath, resolvedVersion, nil
+}
+
+// readInstalledElectronVersion reads the concrete version of an installed
+// Electron package from its package.json and dist/version marker.
+func readInstalledElectronVersion(pkgDir, electronDistPath string) (string, error) {
+	// Parse the package version from the installed package.json manifest.
+	var pkgVersion string
+	if data, err := os.ReadFile(filepath.Join(pkgDir, "package.json")); err == nil {
+		var p fastjson.Parser
+		if v, parseErr := p.ParseBytes(data); parseErr == nil {
+			pkgVersion = strings.TrimSpace(string(v.GetStringBytes("version")))
+		}
+	} else if !os.IsNotExist(err) {
+		return "", errors.Wrap(err, "read installed electron package.json")
+	}
+
+	// Include Electron's dist/version stamp so custom or mismatched dists stay distinct.
+	var distVersion string
+	if data, err := os.ReadFile(filepath.Join(electronDistPath, "version")); err == nil {
+		distVersion = strings.TrimSpace(string(data))
+	} else if !os.IsNotExist(err) {
+		return "", errors.Wrap(err, "read electron dist version")
+	}
+
+	// Combine whichever version stamps are present.
+	switch {
+	case pkgVersion != "" && distVersion != "":
+		return pkgVersion + "+" + distVersion, nil
+	case pkgVersion != "":
+		return pkgVersion, nil
+	default:
+		return distVersion, nil
+	}
+}
+
+// DownloadElectronRedist downloads the electron redistributable to the
+// destination dir.
+//
+// stateDir is the directory where bun will be downloaded if not found in PATH.
+// If npmPkg is empty, defaults to latest.
+func DownloadElectronRedist(ctx context.Context, le *logrus.Entry, stateDir string, plat bldr_platform.Platform, buildDir, destDir string, npmPkg string) error {
+	// Ensure the redistributable is installed, then copy its runtime files.
+	electronDistPath, _, err := EnsureElectronRedist(ctx, le, stateDir, plat, buildDir, npmPkg)
+	if err != nil {
+		return err
+	}
 	if err := fsutil.CopyRecursive(destDir, electronDistPath, nil); err != nil {
 		return err
 	}
