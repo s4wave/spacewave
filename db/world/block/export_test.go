@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // ReadThrough wraps the engine's block store: get reads every block through
@@ -92,4 +93,26 @@ func SetTypeListBatchSize(t testing.TB, n int) {
 	prev := typeListBatchSize
 	typeListBatchSize = n
 	t.Cleanup(func() { typeListBatchSize = prev })
+}
+
+// GraphKeyValuesForTest returns every key and value of the graph tree of the
+// World tx reads.
+func GraphKeyValuesForTest(ctx context.Context, tx world.Tx) (map[string]string, error) {
+	// Scan the graph tree under the transaction's read lock.
+	etx := tx.(*EngineTx)
+	return performOpValue(ctx, etx, func(t *Tx) (map[string]string, error) {
+		return lockedValue(ctx, t, false, func() (map[string]string, error) {
+			// Open the graph tree and copy every key and value.
+			kv, err := t.state.graphKvTx(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make(map[string]string)
+			err = kv.ScanPrefix(ctx, nil, func(key, value []byte) error {
+				out[string(key)] = string(value)
+				return nil
+			})
+			return out, err
+		})
+	})
 }
