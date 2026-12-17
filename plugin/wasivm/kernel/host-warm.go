@@ -185,7 +185,7 @@ func (v *VFS) markWarm(dirs []string) {
 // loading the entries the tree lacks, or nil.
 func (v *VFS) hostDir(hostPath string) *VNode {
 	cur := v.root
-	for _, name := range strings.Split(strings.TrimPrefix(hostPath, "/"), "/") {
+	for name := range strings.SplitSeq(strings.TrimPrefix(hostPath, "/"), "/") {
 		if name == "" {
 			continue
 		}
