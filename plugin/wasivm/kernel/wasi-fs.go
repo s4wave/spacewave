@@ -675,7 +675,7 @@ func (p *Process) wasiPathRename(ctx context.Context, mem engine.Memory, olddirf
 	if errno != wasiErrnoSuccess {
 		return errno
 	}
-	return wasiErrnoFromResult(p.renameResolved(oldResolved, newResolved))
+	return wasiErrnoFromResult(p.renameResolved(ctx, oldResolved, newResolved))
 }
 
 // wasiPathLink creates a hard link at the new path to the old one.

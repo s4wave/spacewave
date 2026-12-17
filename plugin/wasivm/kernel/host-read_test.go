@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io/fs"
 	"sync/atomic"
@@ -252,6 +253,8 @@ func TestHostChangeReleasesKernelLock(t *testing.T) {
 		change func(ctx context.Context, p *Process, fd uint32) uint64
 		// want is the file's content afterward.
 		want string
+		// path is the root filesystem path the file ends at, or "f".
+		path string
 	}{{
 		name: "open-trunc",
 		change: func(ctx context.Context, p *Process, _ uint32) uint64 {
@@ -275,6 +278,13 @@ func TestHostChangeReleasesKernelLock(t *testing.T) {
 			return uint64(p.wasiFDFileStatSetTimes(ctx, fd, 0, 0, wasiFilestatSetMtimNow))
 		},
 		want: "abcd",
+	}, {
+		name: "rename",
+		change: func(ctx context.Context, p *Process, _ uint32) uint64 {
+			return p.renameResolved(ctx, "/tmp/f", "/tmp/g")
+		},
+		want: "abcd",
+		path: "/g",
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Back /tmp/f with a gated root filesystem file.
@@ -287,6 +297,7 @@ func TestHostChangeReleasesKernelLock(t *testing.T) {
 			k.vfs.host = host
 			fd, node := openTestFile(p, "f", nil)
 			node.hostPath, node.size = "f", 4
+			k.vfs.root.children["tmp"].hostPath = "/"
 			ctx := context.WithValue(context.Background(), processContextKey{}, p)
 
 			// Start the change and wait for its fetch.
@@ -317,7 +328,7 @@ func TestHostChangeReleasesKernelLock(t *testing.T) {
 			if res := <-done; errnoFailed(res) {
 				t.Fatalf("change = %#x", res)
 			}
-			got, err := util.ReadFile(host.Filesystem, "f")
+			got, err := util.ReadFile(host.Filesystem, cmp.Or(tc.path, "f"))
 			if err != nil || string(got) != tc.want {
 				t.Fatalf("file = %q, %v; want %q", got, err, tc.want)
 			}

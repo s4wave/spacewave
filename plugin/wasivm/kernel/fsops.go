@@ -376,10 +376,17 @@ func (p *Process) chdirResolved(resolved string) uint64 {
 
 // renameResolved moves the entry at a resolved path to another, renaming it
 // on the root filesystem when both are host-backed.
-func (p *Process) renameResolved(oldResolved, newResolved string) uint64 {
-	// Find the entry.
+func (p *Process) renameResolved(ctx context.Context, oldResolved, newResolved string) uint64 {
+	// Fetch a root filesystem file without the lock first, since the rename
+	// copies a lower layer file up under it. The lookups below run after the
+	// lock is back, so they see what other threads changed meanwhile.
 	vfs := p.kernel.vfs
 	oldDir, oldName := splitPath(oldResolved)
+	if parent := vfs.lookup(oldDir); parent != nil && parent.mode&sIFMT == sIFDIR {
+		p.kernel.warmNode(ctx, vfs.child(parent, oldName), 0, warmWhole)
+	}
+
+	// Find the entry.
 	oldParent := vfs.lookup(oldDir)
 	if oldParent == nil {
 		return negErrno(ENOENT)
@@ -407,6 +414,9 @@ func (p *Process) renameResolved(oldResolved, newResolved string) uint64 {
 			return negErrno(EIO)
 		}
 		child.hostPath = newHostPath
+		if child.mode&sIFMT == sIFREG {
+			child.hostLocal = true
+		}
 	}
 
 	// Move the node in the tree.
