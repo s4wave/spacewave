@@ -190,6 +190,27 @@ func (e *EngineTx) LookupGraphQuads(ctx context.Context, filter world.GraphQuad,
 	})
 }
 
+// IterateGraphQuads streams graph quads from one transaction operation. A read
+// snapshot that is replaced after cb ran replays the iteration on the same
+// root, whose quad order is fixed, so the replay skips the quads already
+// delivered.
+func (e *EngineTx) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	// Count the quads cb has seen across attempts of the operation.
+	var delivered, seen uint64
+	return e.performOp(ctx, func(tx *Tx) error {
+		// Skip the quads an earlier attempt delivered, then stream the rest.
+		seen = 0
+		return tx.IterateGraphQuads(ctx, filter, func(q world.GraphQuad) error {
+			seen++
+			if seen <= delivered {
+				return nil
+			}
+			delivered++
+			return cb(q)
+		})
+	})
+}
+
 // LookupGraphQuadsBatch searches for graph quads for each filter in one transaction operation.
 func (e *EngineTx) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	return performOpValue(ctx, e, func(tx *Tx) ([][]world.GraphQuad, error) {

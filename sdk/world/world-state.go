@@ -347,6 +347,15 @@ func (ws *WorldState) LookupGraphQuads(ctx context.Context, filter world.GraphQu
 	return quads, nil
 }
 
+// IterateGraphQuads calls cb with each quad matching filter. It streams from the collected lookup because the resource service has no streaming graph RPC.
+func (ws *WorldState) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	quads, err := ws.LookupGraphQuads(ctx, filter, 0)
+	if err != nil {
+		return err
+	}
+	return world.IterateGraphQuadSlice(ctx, quads, cb)
+}
+
 // LookupGraphQuadsBatch searches for graph quads using bounded indexed filters.
 func (ws *WorldState) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	// Encode each graph filter for the bounded batch query.

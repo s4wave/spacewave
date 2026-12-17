@@ -31,6 +31,11 @@ func (readStubWorldState) LookupGraphQuads(context.Context, GraphQuad, uint32) (
 	return nil, nil
 }
 
+// IterateGraphQuads yields no quads.
+func (readStubWorldState) IterateGraphQuads(context.Context, GraphQuad, func(GraphQuad) error) error {
+	return nil
+}
+
 // QueryGraphPath returns no keys.
 func (readStubWorldState) QueryGraphPath(context.Context, *GraphPathQuery) (*GraphPathQueryResult, error) {
 	return &GraphPathQueryResult{}, nil

@@ -439,6 +439,22 @@ func (w *WorldState) LookupGraphQuads(ctx context.Context, filter world.GraphQua
 	return w.world.LookupGraphQuads(ctx, filter, limit)
 }
 
+// IterateGraphQuads streams graph quads under the lock. cb must not call back
+// into the WorldState.
+func (w *WorldState) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	// Hold the lock for the whole read.
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+
+	// Refuse a discarded state.
+	if w.discarded {
+		return tx.ErrDiscarded
+	}
+
+	// Stream through the wrapped World.
+	return w.world.IterateGraphQuads(ctx, filter, cb)
+}
+
 // LookupGraphQuadsBatch searches for graph quads for each filter in one locked read.
 func (w *WorldState) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	w.mtx.Lock()

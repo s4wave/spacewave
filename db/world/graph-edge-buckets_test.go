@@ -192,6 +192,10 @@ func (g *edgeBucketTestGraph) LookupGraphQuads(ctx context.Context, filter world
 	return g.filterGraphQuads(filter, limit), nil
 }
 
+func (g *edgeBucketTestGraph) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	return world.IterateGraphQuadSlice(ctx, g.filterGraphQuads(filter, 0), cb)
+}
+
 func (g *edgeBucketTestGraph) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	// Record the graph batch request and return matching quads for each filter.
 	g.batchCalls++

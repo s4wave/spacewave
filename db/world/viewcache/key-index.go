@@ -325,25 +325,29 @@ func (k *KeyIndex) build(ctx context.Context) error {
 		return err
 	}
 
-	// List the keys every edge of the predicate holds on the index's side.
-	edges, err := tx.LookupGraphQuads(ctx, k.filter, 0)
-	if err != nil {
-		return err
-	}
-	keys := make(map[string]struct{}, len(edges))
-	for _, edge := range edges {
+	// Fold the key each edge of the predicate holds on the index's side into
+	// the set as the cursor yields it, so no edge outlives its callback.
+	var edges int
+	keys := make(map[string]struct{})
+	err = tx.IterateGraphQuads(ctx, k.filter, func(edge world.GraphQuad) error {
+		// Count the edge, and keep its key unless it holds no object key.
+		edges++
 		key, err := k.edgeKey(edge)
 		if err != nil {
-			continue
+			return nil
 		}
 		keys[key] = struct{}{}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	// Publish them and log the size, which says how many readers it spares.
 	k.publish(keys, seqno)
 	logrus.WithFields(logrus.Fields{
 		"predicate": k.filter.GetPredicate(),
-		"edges":     len(edges),
+		"edges":     edges,
 		"keys":      len(keys),
 		"revision":  seqno,
 		"took":      time.Since(start).Round(time.Millisecond),

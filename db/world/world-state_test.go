@@ -823,6 +823,10 @@ func (txs *staleRetryTx) LookupGraphQuads(ctx context.Context, filter world.Grap
 	panic("unexpected LookupGraphQuads call")
 }
 
+func (txs *staleRetryTx) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	panic("unexpected IterateGraphQuads call")
+}
+
 func (txs *staleRetryTx) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	panic("unexpected LookupGraphQuadsBatch call")
 }

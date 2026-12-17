@@ -14,6 +14,14 @@ import (
 	world_types "github.com/s4wave/spacewave/db/world/types"
 )
 
+// graphQuadStreamer streams the quads matching a filter from the store's own
+// cursor, one at a time.
+type graphQuadStreamer interface {
+	// IterateFilteredQuads calls cb with each quad matching the filter until
+	// cb returns false or an error.
+	IterateFilteredQuads(ctx context.Context, filter quad.Quad, cb func(quad.Quad) (bool, error)) error
+}
+
 // graphQuadBatchCollector resolves filters within one underlying transaction.
 type graphQuadBatchCollector interface {
 	// CollectFilteredQuadsBatch resolves each filter with an independent limit.
@@ -143,15 +151,58 @@ func (t *WorldState) beginGraphRead(ctx context.Context) (context.Context, *cayl
 	return block.WithReadOperationStore(ctx, store), graphHd, release, nil
 }
 
-// lookupGraphQuadsOnWorld resolves one filter through the batch lookup path.
+// lookupGraphQuadsOnWorld collects one filter's quads from the streaming
+// iteration, which stops at limit when it is set.
 func (t *WorldState) lookupGraphQuadsOnWorld(ctx context.Context, filter world.GraphQuad, limit uint32) ([]world.GraphQuad, error) {
-	// Resolve the single filter through the shared batch implementation.
-	filters := [1]world.GraphQuad{filter}
-	results, err := t.lookupGraphQuadsBatchOnWorld(ctx, filters[:], limit)
+	return world.CollectGraphQuads(ctx, worldGraphQuadIterator{t}, filter, limit)
+}
+
+// worldGraphQuadIterator adapts a World's streaming iteration for
+// world.CollectGraphQuads without going through a startup trace wrapper.
+type worldGraphQuadIterator struct {
+	t *WorldState
+}
+
+// IterateGraphQuads streams the quads of filter from the World.
+func (i worldGraphQuadIterator) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	return i.t.iterateGraphQuadsOnWorld(ctx, filter, cb)
+}
+
+// iterateGraphQuadsOnWorld streams one filter's quads from the graph store's
+// cursor within one storage read scope, holding only the current quad.
+func (t *WorldState) iterateGraphQuadsOnWorld(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	// Hold one storage read operation for the entire read.
+	ctx, worldGraph, release, err := t.beginGraphRead(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return results[0], nil
+	defer release()
+
+	// Convert the filter, treating nil as a filter that matches every quad.
+	if filter == nil {
+		filter = world.NewGraphQuad("", "", "", "")
+	}
+	cfilter, err := world.GraphQuadToCayleyQuad(filter, false)
+	if err != nil {
+		return err
+	}
+
+	// Forward each quad to cb, stopping on cancellation or a callback error.
+	forward := func(cq quad.Quad) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return cb(world.CayleyQuadToGraphQuad(cq))
+	}
+
+	// Stream from the store's own cursor, or from a plain handle iterator.
+	// The handle stays uncached so that no name outlives its quad.
+	if streamer, ok := worldGraph.QuadStore.(graphQuadStreamer); ok {
+		return streamer.IterateFilteredQuads(ctx, cfilter, func(cq quad.Quad) (bool, error) {
+			return true, forward(cq)
+		})
+	}
+	return world.IterateFilteredFullQuads(ctx, worldGraph, cfilter, forward)
 }
 
 // lookupGraphQuadsBatchOnWorld shares a storage read scope for read-only Worlds.
@@ -374,6 +425,11 @@ func (t *WorldState) deleteGraphObject(ctx context.Context, objKey string) error
 // AccessCayleyGraph calls a callback with a temporary Cayley graph handle.
 func (t *WorldState) AccessCayleyGraph(ctx context.Context, write bool, cb func(ctx context.Context, h world.CayleyHandle) error) error {
 	return t.accessCayleyGraph(ctx, write, cb)
+}
+
+// IterateGraphQuads streams graph quads from the graph store's cursor.
+func (t *WorldState) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	return t.iterateGraphQuadsOnWorld(ctx, filter, cb)
 }
 
 // LookupGraphQuadsBatch searches for graph quads for each filter in one graph read.

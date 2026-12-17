@@ -147,6 +147,14 @@ func (s *readSetWorldState) LookupGraphQuads(ctx context.Context, filter GraphQu
 	return s.WorldState.LookupGraphQuads(ctx, filter, limit)
 }
 
+// IterateGraphQuads records the filter before streaming, so a callback that
+// stops early or a filter with no match records the same read as
+// LookupGraphQuads.
+func (s *readSetWorldState) IterateGraphQuads(ctx context.Context, filter GraphQuad, cb func(GraphQuad) error) error {
+	s.reads.addPatterns(filter)
+	return s.WorldState.IterateGraphQuads(ctx, filter, cb)
+}
+
 // LookupGraphQuadsBatch records the filters.
 func (s *readSetWorldState) LookupGraphQuadsBatch(ctx context.Context, filters []GraphQuad, limitPerFilter uint32) ([][]GraphQuad, error) {
 	s.reads.addPatterns(filters...)

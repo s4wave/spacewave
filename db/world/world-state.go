@@ -226,6 +226,27 @@ type WorldStateGraph interface {
 	// If limit is set, stops after finding that number of matching quads.
 	LookupGraphQuads(ctx context.Context, filter GraphQuad, limit uint32) ([]GraphQuad, error)
 
+	// IterateGraphQuads calls cb with each graph quad matching filter, one at
+	// a time, without collecting them. Empty filter fields match any value
+	// for that field, and a nil filter matches every quad. It matches the
+	// quads LookupGraphQuads returns with limit 0, and calls cb in the order
+	// LookupGraphQuads lists them.
+	//
+	// Iteration stops at the first error cb returns, and IterateGraphQuads
+	// returns that error unchanged, so a callback stops early by returning an
+	// error of its own and the caller tells it apart with errors.Is. A
+	// canceled ctx ends the iteration with the context's error. cb must not
+	// retain the quad past its return, and must not call back into the same
+	// WorldState or Tx: the read can hold a transaction lock until
+	// IterateGraphQuads returns. A callback that fails or stops leaves no
+	// state behind. Finding no matching quad returns nil without calling cb.
+	//
+	// A WorldState that retries a read on a replacement snapshot after cb ran
+	// returns an error rather than report a quad twice. A WorldState backed by
+	// a remote service without a streaming RPC collects the result first and
+	// then calls cb for each quad.
+	IterateGraphQuads(ctx context.Context, filter GraphQuad, cb func(GraphQuad) error) error
+
 	// LookupGraphQuadsBatch searches for graph quads for each filter in one
 	// World graph read operation. Each result set preserves the corresponding
 	// filter index and applies the limit independently.

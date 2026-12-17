@@ -712,6 +712,11 @@ func (s *guardedWorldState) LookupGraphQuads(ctx context.Context, filter GraphQu
 	return s.ws.LookupGraphQuads(ctx, filter, limit)
 }
 
+// IterateGraphQuads streams through the wrapped state.
+func (s *guardedWorldState) IterateGraphQuads(ctx context.Context, filter GraphQuad, cb func(GraphQuad) error) error {
+	return s.ws.IterateGraphQuads(ctx, filter, cb)
+}
+
 // LookupGraphQuadsBatch reads through the wrapped state.
 func (s *guardedWorldState) LookupGraphQuadsBatch(ctx context.Context, filters []GraphQuad, limitPerFilter uint32) ([][]GraphQuad, error) {
 	return s.ws.LookupGraphQuadsBatch(ctx, filters, limitPerFilter)

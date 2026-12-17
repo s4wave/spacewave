@@ -2,6 +2,7 @@ package viewcache
 
 import (
 	"context"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -270,6 +271,118 @@ func TestKeyIndexAbsentScales(t *testing.T) {
 	}
 	if small, large := allocs(1000), allocs(10000); small != large {
 		t.Fatalf("Absent allocates %v at n and %v at 10n", small, large)
+	}
+}
+
+// seedFanout commits subjects objects with edges edges of keyPred between
+// them, spread over the subjects, to objects that need not exist.
+func seedFanout(t *testing.T, engine world.Engine, subjects, edges int) {
+	// Open a write and create the subjects.
+	t.Helper()
+	ctx := t.Context()
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for s := range subjects {
+		obj, err := tx.CreateObject(ctx, "s"+strconv.Itoa(s), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		world.ReleaseObjectState(obj)
+	}
+
+	// Link each subject to many distinct objects.
+	for e := range edges {
+		q := world.NewGraphQuadWithKeys("s"+strconv.Itoa(e%subjects), keyPred, "o"+strconv.Itoa(e), "")
+		if err := tx.SetGraphQuad(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// liveHeap returns the heap in use after a collection.
+func liveHeap() int64 {
+	// Collect garbage, then read the heap in use.
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc) //nolint:gosec
+}
+
+// TestKeyIndexBuildStreams builds an index over many edges that share few
+// keys. The build must publish exactly the distinct keys, and the heap its
+// fold holds beside the key set must stay far below what collecting every
+// edge first holds.
+func TestKeyIndexBuildStreams(t *testing.T) {
+	// Seed 20000 edges over 10 subjects, and build the index.
+	const subjects, edges = 10, 20000
+	_, engine := readsStore(t)
+	ctx := t.Context()
+	seedFanout(t, engine, subjects, edges)
+	cache := &Cache{engine: engine}
+	index := cache.KeyIndex(keyPred, KeySubject)
+	if keys, _ := waitBuilt(t, index); keys != subjects {
+		t.Fatalf("index holds %d keys, want %d", keys, subjects)
+	}
+
+	// Open the snapshot both folds read.
+	tx, err := engine.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+
+	// Measure the heap the collecting fold holds once it has folded every edge.
+	base := liveHeap()
+	collected, err := tx.LookupGraphQuads(ctx, index.filter, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make(map[string]struct{})
+	for _, edge := range collected {
+		key, err := index.edgeKey(edge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[key] = struct{}{}
+	}
+	collectedHeap := liveHeap() - base
+	runtime.KeepAlive(collected)
+
+	// Measure the heap the streaming fold holds at its last edge.
+	base = liveHeap()
+	var seen int
+	var streamedHeap int64
+	streamed := make(map[string]struct{})
+	err = tx.IterateGraphQuads(ctx, index.filter, func(edge world.GraphQuad) error {
+		// Fold the edge's key, and measure at the last edge.
+		seen++
+		key, err := index.edgeKey(edge)
+		if err != nil {
+			return err
+		}
+		streamed[key] = struct{}{}
+		if seen == edges {
+			streamedHeap = liveHeap() - base
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both folds find the same keys, and streaming holds a fraction of the heap.
+	if seen != edges || len(streamed) != len(keys) {
+		t.Fatalf("streamed %d edges and %d keys, want %d and %d", seen, len(streamed), edges, len(keys))
+	}
+	t.Logf("live heap beside the key set: collecting %d B, streaming %d B", collectedHeap, streamedHeap)
+	if streamedHeap*4 > collectedHeap {
+		t.Fatalf("streaming holds %d B, collecting %d B: want under a quarter", streamedHeap, collectedHeap)
 	}
 }
 

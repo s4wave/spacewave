@@ -166,6 +166,22 @@ func (w *WorldState) LookupGraphQuads(ctx context.Context, filter world.GraphQua
 	return w.WorldState.LookupGraphQuads(ctx, filter, limit)
 }
 
+// IterateGraphQuads streams graph quads matching filter to cb.
+// If the filter fields are empty, matches any for that field.
+func (w *WorldState) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) (err error) {
+	var n int
+	defer func() {
+		w.le.Debugf(
+			"IterateGraphQuads(%s) => yielded(%d) err(%v)",
+			graphQuadForLogging(filter), n, err,
+		)
+	}()
+	return w.WorldState.IterateGraphQuads(ctx, filter, func(q world.GraphQuad) error {
+		n++
+		return cb(q)
+	})
+}
+
 // LookupGraphQuadsBatch searches for graph quads for each filter in one graph read.
 func (w *WorldState) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) (qs [][]world.GraphQuad, err error) {
 	defer func() {

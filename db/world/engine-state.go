@@ -243,6 +243,22 @@ func (e *engineWorldState) LookupGraphQuads(ctx context.Context, filter GraphQua
 	return quads, err
 }
 
+// IterateGraphQuads streams graph quads from one read transaction. The
+// transaction is retried only before cb has run: a replay after quads were
+// delivered could report one twice, so it returns ErrGraphIterationReplayed.
+func (e *engineWorldState) IterateGraphQuads(ctx context.Context, filter GraphQuad, cb func(GraphQuad) error) error {
+	var delivered bool
+	return e.performOp(ctx, false, func(tx Tx) error {
+		if delivered {
+			return ErrGraphIterationReplayed
+		}
+		return tx.IterateGraphQuads(ctx, filter, func(q GraphQuad) error {
+			delivered = true
+			return cb(q)
+		})
+	})
+}
+
 // LookupGraphQuadsBatch searches for graph quads for each filter in one read transaction.
 func (e *engineWorldState) LookupGraphQuadsBatch(ctx context.Context, filters []GraphQuad, limitPerFilter uint32) ([][]GraphQuad, error) {
 	var results [][]GraphQuad

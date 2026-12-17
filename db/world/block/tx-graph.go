@@ -25,6 +25,14 @@ func (t *Tx) lookupGraphQuads(ctx context.Context, filter world.GraphQuad, limit
 	})
 }
 
+// IterateGraphQuads streams graph quads under one locked read. cb runs while
+// the lock is held and must not call back into the Tx.
+func (t *Tx) IterateGraphQuads(ctx context.Context, filter world.GraphQuad, cb func(world.GraphQuad) error) error {
+	return t.locked(ctx, false, func() error {
+		return t.state.IterateGraphQuads(ctx, filter, cb)
+	})
+}
+
 // LookupGraphQuadsBatch searches for graph quads for each filter in one locked read.
 func (t *Tx) LookupGraphQuadsBatch(ctx context.Context, filters []world.GraphQuad, limitPerFilter uint32) ([][]world.GraphQuad, error) {
 	return lockedValue(ctx, t, false, func() ([][]world.GraphQuad, error) {

@@ -16,6 +16,9 @@ type nameCache struct {
 	// nodes decodes stored node values and resolves their IDs.
 	nodes  *nodeStore
 	values map[uint64]quad.Value
+	// max bounds how many names read from edges the cache keeps, or is zero
+	// for no bound. A streaming walk sets it so the cache stays small.
+	max int
 }
 
 // newNameCache returns an empty cache.
@@ -35,8 +38,18 @@ func (c *nameCache) name(ctx context.Context, id uint64) (quad.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.values[id] = v
+	if c.max == 0 || len(c.values) < c.max {
+		c.values[id] = v
+	}
 	return v, nil
+}
+
+// newBoundedNameCache returns an empty cache that keeps at most max names read
+// from edges. The values of a filter are always kept.
+func newBoundedNameCache(nodes *nodeStore, max int) *nameCache {
+	c := newNameCache(nodes)
+	c.max = max
+	return c
 }
 
 // quad returns the values of a quad's IDs.
@@ -101,25 +114,11 @@ func (qs *QuadStore) bestRange(ctx context.Context, f quadRef) (edgeRange, error
 // limitPerFilter each when it is set. A filter's unset directions match any
 // value. A filter with no direction set returns every quad.
 func (qs *QuadStore) CollectFilteredQuadsBatch(ctx context.Context, filters []quad.Quad, limitPerFilter uint32) ([][]quad.Quad, error) {
+	// Collect each filter's quads through the shared name cache.
 	names := newNameCache(&qs.nodes)
 	results := make([][]quad.Quad, len(filters))
 	for i, f := range filters {
-		ids, ok, err := names.resolveFilter(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		r, err := qs.bestRange(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		err = qs.walk(ctx, r, nil, false, func(q quadRef) (bool, error) {
-			cq, err := names.quad(ctx, q)
-			if err != nil {
-				return false, err
-			}
+		err := qs.iterateFilter(ctx, names, f, func(cq quad.Quad) (bool, error) {
 			results[i] = append(results[i], cq)
 			return limitPerFilter == 0 || uint32(len(results[i])) < limitPerFilter, nil //nolint:gosec
 		})
@@ -128,6 +127,41 @@ func (qs *QuadStore) CollectFilteredQuadsBatch(ctx context.Context, filters []qu
 		}
 	}
 	return results, nil
+}
+
+// iterateNameCacheSize bounds the names IterateFilteredQuads keeps.
+const iterateNameCacheSize = 1024
+
+// IterateFilteredQuads calls cb with each quad matching filter, in the order
+// CollectFilteredQuadsBatch returns them, without holding more than the
+// current quad. A filter's unset directions match any value, and a filter
+// with no direction set matches every quad. The walk stops when cb returns
+// false or an error, which IterateFilteredQuads returns.
+func (qs *QuadStore) IterateFilteredQuads(ctx context.Context, filter quad.Quad, cb func(quad.Quad) (bool, error)) error {
+	return qs.iterateFilter(ctx, newBoundedNameCache(&qs.nodes, iterateNameCacheSize), filter, cb)
+}
+
+// iterateFilter walks the range of one filter, resolving each quad's values
+// through names.
+func (qs *QuadStore) iterateFilter(ctx context.Context, names *nameCache, f quad.Quad, cb func(quad.Quad) (bool, error)) error {
+	// A value with no node matches nothing.
+	ids, ok, err := names.resolveFilter(ctx, f)
+	if err != nil || !ok {
+		return err
+	}
+
+	// Walk the narrowest range and resolve each quad as it is read.
+	r, err := qs.bestRange(ctx, ids)
+	if err != nil {
+		return err
+	}
+	return qs.walk(ctx, r, nil, false, func(q quadRef) (bool, error) {
+		cq, err := names.quad(ctx, q)
+		if err != nil {
+			return false, err
+		}
+		return cb(cq)
+	})
 }
 
 // IterateEdges calls cb with the endpoint and label of each quad that joins
