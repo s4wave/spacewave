@@ -64,3 +64,50 @@ func TestParseSpacewaveURIEscapes(t *testing.T) {
 		t.Errorf("ParseSpacewaveURI of raw percent signs = %+v, %v", got, err)
 	}
 }
+
+// TestCrossSpaceURITable pins space:// URI parsing and formatting. The cases
+// must match sdk/space/object-uri.test.ts so Go and TypeScript agree.
+func TestCrossSpaceURITable(t *testing.T) {
+	cases := []struct {
+		uri       string
+		spaceID   string
+		objectKey string
+		subpath   string
+	}{
+		{"space://aperture", "aperture", "", ""},
+		{"space://aperture/-/goals/q4", "aperture", "goals/q4", ""},
+		{"space://aperture/-/repos/main/-/docs/plan.md", "aperture", "repos/main", "docs/plan.md"},
+		{"space://aperture/-/My%20Repo/-/a/%2D/b", "aperture", "My Repo", "a/-/b"},
+		{"space://my%20space/-/a/%2E%2E/b", "my space", "a/../b", ""},
+	}
+	for _, c := range cases {
+		// Verify ParseSpacewaveURI returns SessionIdx 0 and decoded components.
+		parsed, err := ParseSpacewaveURI(c.uri)
+		if err != nil {
+			t.Fatalf("ParseSpacewaveURI(%q): %v", c.uri, err)
+		}
+		if parsed.SessionIdx != 0 || parsed.SpaceID != c.spaceID {
+			t.Errorf("ParseSpacewaveURI(%q) = {SessionIdx:%d SpaceID:%q}, want {0 %q}", c.uri, parsed.SessionIdx, parsed.SpaceID, c.spaceID)
+		}
+
+		// Verify ParseCrossSpaceURI and FormatCrossSpaceURI round-trip identically.
+		ref, err := ParseCrossSpaceURI(c.uri)
+		if err != nil {
+			t.Fatalf("ParseCrossSpaceURI(%q): %v", c.uri, err)
+		}
+		if ref.GetSpaceId() != c.spaceID || ref.GetObjectKey() != c.objectKey || ref.GetSubpath() != c.subpath {
+			t.Errorf("ParseCrossSpaceURI(%q) = %+v, want {%q %q %q}", c.uri, ref, c.spaceID, c.objectKey, c.subpath)
+		}
+		formatted := FormatCrossSpaceURI(ref)
+		if formatted != c.uri {
+			t.Errorf("FormatCrossSpaceURI(%+v) = %q, want %q", ref, formatted, c.uri)
+		}
+	}
+
+	// Verify invalid cross-Space URIs return an error.
+	for _, bad := range []string{"space://", "space:///-/", "space://-", "/u/1/so/aperture/-/goals/q4"} {
+		if _, err := ParseCrossSpaceURI(bad); err == nil {
+			t.Errorf("ParseCrossSpaceURI(%q) succeeded, want error", bad)
+		}
+	}
+}

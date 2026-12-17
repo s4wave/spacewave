@@ -2,6 +2,102 @@ import { cleanPath } from '@aptre/bldr'
 
 export const SUBPATH_DELIMITER = '/-/'
 export const PATH_SEPARATOR = '/'
+export const CROSS_SPACE_URI_SCHEME = 'space://'
+
+export interface ParsedCrossSpaceUri {
+  spaceId: string
+  objectKey: string
+  subpath: string
+}
+
+/**
+ * formatCrossSpaceUri formats a Device-portable space:// URI matching
+ * FormatCrossSpaceURI in sdk/space/object-uri.go.
+ */
+export function formatCrossSpaceUri(ref: {
+  spaceId: string
+  objectKey?: string
+  subpath?: string
+}): string {
+  if (!ref.spaceId) {
+    return ''
+  }
+  let out = CROSS_SPACE_URI_SCHEME + escapeObjectKey(ref.spaceId)
+  if (!ref.objectKey) {
+    return out
+  }
+  out += SUBPATH_DELIMITER + escapeObjectKey(ref.objectKey)
+  if (ref.subpath) {
+    out += SUBPATH_DELIMITER + escapeObjectKey(ref.subpath)
+  }
+  return out
+}
+
+/**
+ * parseCrossSpaceUri parses a Device-portable space:// URI matching
+ * ParseCrossSpaceURI in sdk/space/object-uri.go.
+ */
+export function parseCrossSpaceUri(uri: string): ParsedCrossSpaceUri {
+  if (!uri.startsWith(CROSS_SPACE_URI_SCHEME)) {
+    throw new Error('URI must start with space://')
+  }
+  const rest = cleanPath('/' + uri.slice(CROSS_SPACE_URI_SCHEME.length)).slice(
+    1,
+  )
+  if (!rest || rest === '-') {
+    throw new Error('cross-space URI requires a space ID')
+  }
+  const delimIdx = rest.indexOf(SUBPATH_DELIMITER)
+  if (delimIdx === -1) {
+    const spaceIdRaw = rest.endsWith('/-') ? rest.slice(0, -2) : rest
+    if (!spaceIdRaw || spaceIdRaw === '-') {
+      throw new Error('cross-space URI requires a space ID')
+    }
+    return {
+      spaceId: unescapeUriPart(spaceIdRaw),
+      objectKey: '',
+      subpath: '',
+    }
+  }
+  const spaceIdRaw = rest.slice(0, delimIdx)
+  if (!spaceIdRaw || spaceIdRaw === '-') {
+    throw new Error('cross-space URI requires a space ID')
+  }
+  const segments = splitUriSegments(
+    rest.slice(delimIdx + SUBPATH_DELIMITER.length),
+  )
+  return {
+    spaceId: unescapeUriPart(spaceIdRaw),
+    objectKey: segments.length > 0 ? unescapeUriPart(segments[0]) : '',
+    subpath:
+      segments.length > 1
+        ? segments.slice(1).map(unescapeUriPart).join(SUBPATH_DELIMITER)
+        : '',
+  }
+}
+
+function splitUriSegments(s: string): string[] {
+  const trimmed = s.endsWith('/-') ? s.slice(0, -2) : s
+  if (!trimmed) {
+    return []
+  }
+  const out: string[] = []
+  for (const raw of trimmed.split(SUBPATH_DELIMITER)) {
+    if (raw === '-') {
+      continue
+    }
+    out.push(raw.endsWith('/-') ? raw.slice(0, -2) : raw)
+  }
+  return out
+}
+
+function unescapeUriPart(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
 
 /**
  * parseObjectUri parses a URI path to extract object key and subpath

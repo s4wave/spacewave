@@ -15,8 +15,13 @@ import (
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	resource_world "github.com/s4wave/spacewave/core/resource/world"
+	"github.com/s4wave/spacewave/core/sobject"
+	space "github.com/s4wave/spacewave/core/space"
+	"github.com/s4wave/spacewave/db/world"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
+	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 	"github.com/sirupsen/logrus"
 )
 
@@ -47,8 +52,10 @@ type crossSpaceBridgeService struct {
 	// table is the single per-generation revocation lease table.
 	table *crossSpaceLeaseTable
 
-	// targetsMtx guards targets and grantedReleases.
+	// targetsMtx guards execCtx, targets, and grantedReleases.
 	targetsMtx sync.Mutex
+	// execCtx is the generation's Execute lifecycle context, or nil before Execute.
+	execCtx context.Context
 	// targets holds the refcounted target observers for this generation.
 	targets *crossSpaceTargetRegistry
 	// grantedReleases holds release functions for targets referenced by current
@@ -95,6 +102,7 @@ func (s *crossSpaceBridgeService) Execute(ctx context.Context) error {
 	}
 	reg := newCrossSpaceTargetRegistry(ctx, s.table, obs)
 	s.targetsMtx.Lock()
+	s.execCtx = ctx
 	s.targets = reg
 	s.targetsMtx.Unlock()
 	defer func() {
@@ -304,22 +312,136 @@ func (e *crossSpaceBridgePluginEndpoint) WatchReach(
 	}
 }
 
+// liveContext returns the generation Execute context when active, or Background.
+func (s *crossSpaceBridgeService) liveContext() context.Context {
+	// Read execCtx under lock and fall back to Background before Execute starts.
+	s.targetsMtx.Lock()
+	ctx := s.execCtx
+	s.targetsMtx.Unlock()
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // OpenWorldView validates grant, target mount, and target role through the
-// generation lease table. Phase 4 attaches the read-scoped World wrapper.
+// generation lease table and mounts a read-only type-scoped World Engine
+// Resource bound to the lease lifetime.
 func (e *crossSpaceBridgePluginEndpoint) OpenWorldView(
 	ctx context.Context,
 	req *s4wave_space_bridge.OpenWorldViewRequest,
 ) (*s4wave_space_bridge.OpenWorldViewResponse, error) {
-	// Validate target address and check lease admission through the table.
-	if err := device_policy.ValidateSpaceAddress(req.GetTarget(), "open world view target"); err != nil {
+	// Validate target address and obtain the Resource client context.
+	target := req.GetTarget()
+	if err := device_policy.ValidateSpaceAddress(target, "open world view target"); err != nil {
 		return nil, err
 	}
-	leaseID, _, err := e.svc.table.openWorldLease(e.pluginID, req.GetTarget(), nil)
+	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	e.svc.table.closeLease(leaseID)
-	return nil, errors.New("cross-space OpenWorldView data path is not enabled yet")
+
+	// Open a lease in the generation table bound to both leaseCtx and Resource revocation.
+	leaseCtx, cancelLease := context.WithCancelCause(e.svc.liveContext())
+	var hookMtx sync.Mutex
+	var resID uint32
+	var revoked bool
+	onRevoke := func(code string) {
+		// Cancel active watches immediately and release the mounted Resource if registered.
+		cancelLease(s4wave_space_bridge.NewError(code, "cross-space world view lease ended: "+code))
+		hookMtx.Lock()
+		revoked = true
+		id := resID
+		hookMtx.Unlock()
+		if id != 0 {
+			_ = resourceCtx.ReleaseResource(id)
+		}
+	}
+	leaseID, grant, err := e.svc.table.openWorldLease(e.pluginID, target, onRevoke)
+	if err != nil {
+		cancelLease(nil)
+		return nil, err
+	}
+
+	// Resolve the target Space's World Engine ID and confirm parent bus availability.
+	targetRef := sobject.NewSharedObjectRef(
+		target.GetProviderId(),
+		target.GetAccountId(),
+		target.GetSpaceId(),
+		target.GetSpaceId(),
+	)
+	targetEngineID := space.SpaceEngineId(targetRef)
+	if e.svc.parent == nil {
+		e.svc.table.closeLease(leaseID)
+		cancelLease(nil)
+		return nil, s4wave_space_bridge.NewError(
+			s4wave_space_bridge.ErrCodeTargetUnmounted,
+			"target Space World engine "+targetEngineID+" is unavailable",
+		)
+	}
+
+	// Look up the target Space's World Engine on parent without blocking indefinitely.
+	lookupCtx, stopLookup := context.WithCancel(ctx)
+	stopLeaseForward := context.AfterFunc(leaseCtx, stopLookup)
+	targetEngine, _, engineRef, err := world.ExLookupWorldEngine(lookupCtx, e.svc.parent, true, targetEngineID, nil)
+	stopLeaseForward()
+	stopLookup()
+	if err != nil || targetEngine == nil {
+		if engineRef != nil {
+			engineRef.Release()
+		}
+		e.svc.table.closeLease(leaseID)
+		cancelLease(nil)
+		if leaseCtx.Err() != nil {
+			return nil, context.Cause(leaseCtx)
+		}
+		return nil, s4wave_space_bridge.NewError(
+			s4wave_space_bridge.ErrCodeTargetUnmounted,
+			"target Space World engine "+targetEngineID+" is not mounted",
+		)
+	}
+
+	// Wrap the target Engine in the read-only type-scoped membrane and mount it.
+	scopedEngine := resource_world.NewReadScopedEngine(leaseCtx, targetEngine, grant.GetWorldRead())
+	engRes := resource_world.NewMount(
+		e.svc.le,
+		e.svc.parent,
+		nil,
+		resource_world.WithReadOnlyScope(),
+	).NewEngineResource(
+		scopedEngine,
+		&s4wave_world.EngineInfo{EngineId: targetEngineID},
+	)
+	var releaseOnce sync.Once
+	releaseRes := func() {
+		releaseOnce.Do(func() {
+			engRes.Close()
+			engineRef.Release()
+			cancelLease(nil)
+			e.svc.table.closeLease(leaseID)
+		})
+	}
+	id, err := resourceCtx.AddResource(engRes.GetMux(), releaseRes)
+	if err != nil {
+		releaseRes()
+		return nil, err
+	}
+
+	// Publish resID to the revocation hook, releasing immediately if already revoked.
+	hookMtx.Lock()
+	alreadyRevoked := revoked
+	if !alreadyRevoked {
+		resID = id
+	}
+	hookMtx.Unlock()
+	if alreadyRevoked {
+		_ = resourceCtx.ReleaseResource(id)
+		return nil, context.Cause(leaseCtx)
+	}
+	return &s4wave_space_bridge.OpenWorldViewResponse{
+		ResourceId: id,
+		GrantId:    grant.GetGrantId(),
+	}, nil
 }
 
 // OpenService validates target component ID, grant, target mount, and target

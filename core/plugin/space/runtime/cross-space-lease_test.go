@@ -12,13 +12,21 @@ import (
 
 	"github.com/aperturerobotics/controllerbus/controller"
 	controllerbus_core "github.com/aperturerobotics/controllerbus/core"
+	"github.com/aperturerobotics/controllerbus/directive"
 	"github.com/aperturerobotics/starpc/srpc"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	"github.com/s4wave/spacewave/bldr/resource"
 	resource_client "github.com/s4wave/spacewave/bldr/resource/client"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	"github.com/s4wave/spacewave/core/sobject"
+	space "github.com/s4wave/spacewave/core/space"
+	"github.com/s4wave/spacewave/db/bucket"
+	"github.com/s4wave/spacewave/db/world"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
+	world_types "github.com/s4wave/spacewave/db/world/types"
 	bifrost_rpc "github.com/s4wave/spacewave/net/rpc"
 	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
+	sdk_world_engine "github.com/s4wave/spacewave/sdk/world/engine"
 	"github.com/sirupsen/logrus"
 )
 
@@ -366,4 +374,279 @@ func TestCrossSpaceBridgeWatchReachLiveReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	recvReach(s4wave_space_bridge.CrossSpaceReach_CROSS_SPACE_REACH_UNBRIDGED)
+}
+
+// staticWorldEngineController resolves LookupWorldEngine for one engineID in tests.
+type staticWorldEngineController struct {
+	engineID string
+	engine   world.Engine
+}
+
+// GetControllerInfo returns controller metadata.
+func (*staticWorldEngineController) GetControllerInfo() *controller.Info {
+	return controller.NewInfo("test/static-world-engine", controller.MustParseVersion("0.0.1"), "test world engine resolver")
+}
+
+// Execute blocks until ctx ends.
+func (*staticWorldEngineController) Execute(ctx context.Context) error {
+	<-ctx.Done()
+	return nil
+}
+
+// HandleDirective resolves LookupWorldEngine matching engineID.
+func (c *staticWorldEngineController) HandleDirective(_ context.Context, di directive.Instance) ([]directive.Resolver, error) {
+	d, ok := di.GetDirective().(world.LookupWorldEngine)
+	if !ok || d.LookupWorldEngineID() != c.engineID {
+		return nil, nil
+	}
+	return directive.R(directive.NewFuncResolver(func(ctx context.Context, handler directive.ResolverHandler) error {
+		handler.AddValue(c.engine)
+		handler.MarkIdle(true)
+		<-ctx.Done()
+		return nil
+	}), nil)
+}
+
+// Close releases the test controller.
+func (*staticWorldEngineController) Close() error {
+	return nil
+}
+
+// seedTestSpaceObject writes a typed object into engine for two-Space tests.
+func seedTestSpaceObject(ctx context.Context, t *testing.T, engine world.Engine, key, typeID string, body []byte) {
+	t.Helper()
+	err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
+		// Create or open the object handle.
+		obj, exists, err := ws.GetObject(ctx, key)
+		if err != nil {
+			world.ReleaseObjectState(obj)
+			return err
+		}
+		if !exists {
+			world.ReleaseObjectState(obj)
+			obj, err = ws.CreateObject(ctx, key, &bucket.ObjectRef{})
+			if err != nil {
+				world.ReleaseObjectState(obj)
+				return err
+			}
+		}
+		defer world.ReleaseObjectState(obj)
+
+		// Stage and attach the raw body bytes.
+		stage, err := ws.StageWorldState(ctx)
+		if err != nil {
+			return err
+		}
+		defer stage.Release()
+		stageCursor, err := stage.BuildStorageCursor(ctx)
+		if err != nil {
+			return err
+		}
+		stagedRef, _, err := stageCursor.PutBlock(ctx, body, nil)
+		stageCursor.Release()
+		if err != nil {
+			return err
+		}
+		baseRef, _, err := obj.GetRootRef(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := obj.SetRootRef(ctx, &bucket.ObjectRef{RootRef: stagedRef}, world.ObjectRootExpectation(baseRef)); err != nil {
+			return err
+		}
+		if typeID != "" {
+			if err := world_types.SetObjectType(ctx, ws, key, typeID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("seedTestSpaceObject(%s): %v", key, err)
+	}
+}
+
+// TestCrossSpaceOpenWorldViewEndToEnd exercises OpenWorldView across two
+// Spaces over CrossSpaceBridgeService: reads allowed objects, watches live
+// updates, refuses out-of-scope objects and writes with cross-space/unbridged,
+// and terminates immediately with cross-space/revoked on policy revoke.
+func TestCrossSpaceOpenWorldViewEndToEnd(t *testing.T) {
+	// Start a parent bus and a real target Space World Engine for aperture.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	le := logrus.NewEntry(logrus.New())
+	parentBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatalf("NewCoreBus: %v", err)
+	}
+	targetTB, err := world_testbed.Default(ctx)
+	if err != nil {
+		t.Fatalf("world_testbed.Default: %v", err)
+	}
+	defer targetTB.Release()
+
+	src := &device_policy.SpaceAddress{ProviderId: "local", AccountId: "acc1", SpaceId: "cjs"}
+	dst := &device_policy.SpaceAddress{ProviderId: "local", AccountId: "acc1", SpaceId: "aperture"}
+	dstRef := sobject.NewSharedObjectRef(dst.GetProviderId(), dst.GetAccountId(), dst.GetSpaceId(), dst.GetSpaceId())
+	dstEngineID := space.SpaceEngineId(dstRef)
+	addTestController(t, parentBus, &staticWorldEngineController{engineID: dstEngineID, engine: targetTB.Engine})
+
+	// Seed aperture with allowed Goal/Assembly objects and a private Secret object.
+	seedTestSpaceObject(ctx, t, targetTB.Engine, "goals/q4", "glados/goal", []byte("ship-cross-space"))
+	seedTestSpaceObject(ctx, t, targetTB.Engine, "assembly/core", "glados/assembly", []byte("core-asm"))
+	seedTestSpaceObject(ctx, t, targetTB.Engine, "secrets/private", "glados/secret", []byte("do-not-leak"))
+
+	// Configure PolicyStore with a read grant from cjs to aperture.
+	stateRoot := t.TempDir()
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{
+		Revision: 1,
+		CrossSpaceGrant: []*device_policy.CrossSpaceGrant{{
+			GrantId:  "cjs-to-aperture",
+			Source:   src,
+			PluginId: "glados-core",
+			Target:   dst,
+			WorldRead: []*device_policy.WorldReadScope{
+				{TypeId: "glados/goal"},
+				{TypeId: "glados/assembly"},
+			},
+		}},
+	}); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	store, err := device_policy.NewPolicyStore(stateRoot)
+	if err != nil {
+		t.Fatalf("NewPolicyStore: %v", err)
+	}
+	observer := func(obsCtx context.Context, _ *device_policy.SpaceAddress, update func(crossSpaceTargetState)) {
+		update(crossSpaceTargetState{mounted: true, roleOK: true})
+		<-obsCtx.Done()
+	}
+
+	// Start crossSpaceBridgeService for cjs on a generation bus and connect via ResourceClient.
+	genBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
+	if err != nil {
+		t.Fatalf("NewCoreBus(gen): %v", err)
+	}
+	svc := newCrossSpaceBridgeService(le, parentBus, src, store, observer)
+	addTestController(t, genBus, svc)
+
+	rc, err := resource_client.NewClient(ctx, resource.NewSRPCResourceServiceClientWithServiceID(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(srpc.NewMux(
+			bifrost_rpc.NewInvoker(genBus, bldr_plugin.PluginServerID("glados-core", ""), true),
+		)))),
+		s4wave_space_bridge.CrossSpaceBridgeServiceID,
+	))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	t.Cleanup(rc.Release)
+	rootRef := rc.AccessRootResource()
+	t.Cleanup(rootRef.Release)
+	rootClient, err := rootRef.GetClient()
+	if err != nil {
+		t.Fatalf("rootRef.GetClient: %v", err)
+	}
+	bridgeClient := s4wave_space_bridge.NewSRPCCrossSpaceBridgeServiceClient(rootClient)
+
+	// Wait until WatchReach reports READY for aperture before calling OpenWorldView.
+	reachStream, err := bridgeClient.WatchReach(ctx, &s4wave_space_bridge.WatchReachRequest{Targets: []*device_policy.SpaceAddress{dst}})
+	if err != nil {
+		t.Fatalf("WatchReach: %v", err)
+	}
+	for {
+		resp, err := reachStream.Recv()
+		if err != nil {
+			t.Fatalf("WatchReach Recv: %v", err)
+		}
+		if len(resp.GetReaches()) == 1 && resp.GetReaches()[0].GetReach() == s4wave_space_bridge.CrossSpaceReach_CROSS_SPACE_REACH_READY {
+			break
+		}
+	}
+
+	// Open the read-only scoped World view and wrap it as an SDKEngine.
+	openResp, err := bridgeClient.OpenWorldView(ctx, &s4wave_space_bridge.OpenWorldViewRequest{Target: dst})
+	if err != nil {
+		t.Fatalf("OpenWorldView: %v", err)
+	}
+	if openResp.GetGrantId() != "cjs-to-aperture" || openResp.GetResourceId() == 0 {
+		t.Fatalf("OpenWorldView = %+v, want grant cjs-to-aperture and nonzero resource ID", openResp)
+	}
+	worldRef := rc.CreateResourceReference(openResp.GetResourceId())
+	remoteWorld, err := sdk_world_engine.NewSDKEngine(rc, worldRef)
+	if err != nil {
+		worldRef.Release()
+		t.Fatalf("NewSDKEngine: %v", err)
+	}
+	defer remoteWorld.Release()
+
+	// Verify allowed batch reads and out-of-scope refusal through the live Resource boundary.
+	rtx, err := remoteWorld.NewTransaction(ctx, false)
+	if err != nil {
+		t.Fatalf("remoteWorld.NewTransaction(read): %v", err)
+	}
+	bodies, _, _, err := rtx.GetObjectBodiesBatchPage(ctx, []string{"goals/q4", "assembly/core"}, 1<<20)
+	if err != nil || len(bodies) != 2 || string(bodies[0].Body) != "ship-cross-space" || string(bodies[1].Body) != "core-asm" {
+		rtx.Discard()
+		t.Fatalf("GetObjectBodiesBatchPage = (%v, %v), want allowed objects", bodies, err)
+	}
+	obj, _, err := rtx.GetObject(ctx, "secrets/private")
+	world.ReleaseObjectState(obj)
+	if s4wave_space_bridge.ErrorCode(err) != s4wave_space_bridge.ErrCodeUnbridged {
+		rtx.Discard()
+		t.Fatalf("GetObject(secrets/private) err = %v, want cross-space/unbridged", err)
+	}
+	rtx.Discard()
+	if _, err := remoteWorld.NewTransaction(ctx, true); s4wave_space_bridge.ErrorCode(err) != s4wave_space_bridge.ErrCodeUnbridged {
+		t.Fatalf("NewTransaction(write) err = %v, want cross-space/unbridged", err)
+	}
+
+	// Start a live WatchChanges stream, receive an update, then revoke the grant.
+	startSeq, err := targetTB.Engine.GetSeqno(ctx)
+	if err != nil {
+		t.Fatalf("GetSeqno: %v", err)
+	}
+	watchEvents := make(chan *world.ChangeSet, 4)
+	watchDone := make(chan error, 1)
+	go func() {
+		watchDone <- remoteWorld.WatchChanges(ctx, startSeq, nil, func(_ uint64, cs *world.ChangeSet) error {
+			watchEvents <- cs
+			return nil
+		})
+	}()
+	time.Sleep(40 * time.Millisecond)
+
+	// Push an update to goals/q4 in aperture and confirm cjs observes it live.
+	seedTestSpaceObject(ctx, t, targetTB.Engine, "goals/q4", "", []byte("ship-cross-space-v2"))
+	select {
+	case ev := <-watchEvents:
+		if !slices.Contains(ev.Keys, "goals/q4") {
+			t.Fatalf("watch event keys = %v, want goals/q4", ev.Keys)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for cross-Space live update")
+	}
+
+	// Revoke the grant in PolicyStore and confirm immediate termination.
+	if err := device_policy.WriteFile(stateRoot, &device_policy.DevicePolicy{Revision: 2}); err != nil {
+		t.Fatalf("WriteFile revoke: %v", err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatalf("Reload revoke: %v", err)
+	}
+	select {
+	case err := <-watchDone:
+		if err == nil {
+			t.Fatal("WatchChanges returned nil after grant revocation, want error")
+		}
+		if code := s4wave_space_bridge.ErrorCode(err); code != "" && code != s4wave_space_bridge.ErrCodeRevoked {
+			t.Fatalf("WatchChanges error code = %q (%v), want %q", code, err, s4wave_space_bridge.ErrCodeRevoked)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for WatchChanges cancellation after revoke")
+	}
+
+	// Confirm subsequent RPCs on the revoked view fail.
+	if _, err := remoteWorld.GetSeqno(ctx); err == nil {
+		t.Fatal("remoteWorld.GetSeqno succeeded after grant revocation, want error")
+	}
 }

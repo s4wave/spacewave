@@ -77,7 +77,7 @@ func newWorldStateResource(
 	wsResource.mux = mux
 
 	// Register optional typed access on that same mux.
-	if typed && engine != nil {
+	if typed && engine != nil && !access.readOnlyScope {
 		typedResource := NewTypedObjectResource(le, b, ws, engine, access.options...)
 		wsResource.typedResource = typedResource
 		if err := s4wave_world.SRPCRegisterTypedObjectResourceService(mux, typedResource); err != nil {
@@ -189,6 +189,11 @@ func (r *WorldStateResource) AccessWorldState(ctx context.Context, req *s4wave_w
 // World. The Engine follows the object's revisions, and each of its
 // transactions retains the nested World at the revision it opened.
 func (r *WorldStateResource) OpenNestedWorld(ctx context.Context, req *s4wave_world.OpenNestedWorldRequest) (*s4wave_world.OpenNestedWorldResponse, error) {
+	// Refuse nested World opens on read-only cross-Space views.
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("nested world access is not permitted on a cross-space world view")
+	}
+
 	// Require the Resource client that will own the nested Engine.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {
@@ -239,6 +244,11 @@ func (r *WorldStateResource) OpenNestedWorld(ctx context.Context, req *s4wave_wo
 // The Engine reads current Space state and writes under the same session
 // authority, including World ops. It outlives this nested state.
 func (r *WorldStateResource) OpenOuterWorld(ctx context.Context, _ *s4wave_world.OpenOuterWorldRequest) (*s4wave_world.OpenOuterWorldResponse, error) {
+	// Refuse outer World opens on read-only cross-Space views.
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("outer world access is not permitted on a cross-space world view")
+	}
+
 	// Require the outer World capability and its Resource client.
 	if r.outerEngine == nil {
 		return nil, errors.New("outer World is unavailable on this resource")
@@ -1323,6 +1333,9 @@ func (r *WorldStateResource) newObjectStateResource(obj world.ObjectState) *Obje
 	var opts []WorldStateResourceOption
 	if r.sessionPeerIDBound {
 		opts = append(opts, WithSessionPeerID(r.sessionPeerID))
+	}
+	if r.readOnlyScope {
+		opts = append(opts, WithReadOnlyScope())
 	}
 	return NewObjectStateResource(r.le, r.b, obj, r.lookupOp, opts...)
 }

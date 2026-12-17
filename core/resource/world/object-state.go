@@ -23,6 +23,7 @@ type ObjectStateResource struct {
 	lookupOp           world.LookupOp
 	sessionPeerID      peer.ID
 	sessionPeerIDBound bool
+	readOnlyScope      bool
 }
 
 // NewObjectStateResource creates a new ObjectStateResource.
@@ -34,6 +35,7 @@ func NewObjectStateResource(le *logrus.Entry, b bus.Bus, obj world.ObjectState, 
 	objResource := &ObjectStateResource{le: le, b: b, obj: obj, lookupOp: lookupOp}
 	access := newMountOptions(opts...)
 	objResource.sessionPeerID, objResource.sessionPeerIDBound = access.sessionPeerID, access.sessionPeerIDBound
+	objResource.readOnlyScope = access.readOnlyScope
 	mux := srpc.NewMux()
 	_ = s4wave_world.SRPCRegisterObjectStateResourceService(mux, objResource)
 	objResource.mux = mux
@@ -93,6 +95,11 @@ func (r *ObjectStateResource) GetKey(ctx context.Context, req *s4wave_world.GetK
 
 // AccessWorldState builds a bucket lookup cursor with an optional ref.
 func (r *ObjectStateResource) AccessWorldState(ctx context.Context, req *s4wave_world.AccessWorldStateRequest) (*s4wave_world.AccessWorldStateResponse, error) {
+	// Refuse raw blockstore cursor handles on read-only cross-Space views.
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("raw storage cursors are not permitted on a cross-space world view")
+	}
+
 	// Resolve the resource client context for the caller.
 	resourceCtx, err := resource_server.MustGetResourceClientContext(ctx)
 	if err != nil {

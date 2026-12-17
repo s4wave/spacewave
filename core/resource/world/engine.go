@@ -55,6 +55,8 @@ type EngineResource struct {
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error)
 	// typedResource owns the typed handles created under this mount.
 	typedResource *TypedObjectResource
+	// readOnlyScope marks a cross-Space read-only scoped World view.
+	readOnlyScope bool
 }
 
 // newEngineResource binds Engine RPCs to descendant Engine registration.
@@ -82,10 +84,11 @@ func newEngineResource(
 		engineInfo:        engineInfo,
 		worldStateOptions: opts,
 		mountEngine:       mountEngine,
+		readOnlyScope:     access.readOnlyScope,
 	}
 
 	// Attach typed-object access to the world engine.
-	engineResource.typedResource = NewTypedObjectResource(le, b, world.NewEngineWorldState(w, true), w, opts...)
+	engineResource.typedResource = NewTypedObjectResource(le, b, world.NewEngineWorldState(w, !access.readOnlyScope), w, opts...)
 
 	// Register world, watch, and typed-object RPC services.
 	engineResource.mux = resource_server.NewResourceMux(
@@ -145,6 +148,9 @@ func (r *EngineResource) GetEngineInfo(ctx context.Context, req *s4wave_world.Ge
 
 // ExecuteWorldOp delegates transaction acceptance and stale-base retry to World.
 func (r *EngineResource) ExecuteWorldOp(ctx context.Context, req *s4wave_world.ApplyWorldOpRequest) (*s4wave_world.ApplyWorldOpResponse, error) {
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("cross-space world view is read-only")
+	}
 	state := newWorldStateResource(
 		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, newMountOptions(r.worldStateOptions...),
 	)
@@ -158,6 +164,9 @@ func (r *EngineResource) GetWorldRootSnapshot(ctx context.Context, req *s4wave_w
 
 // SetRetainedRoot retains a World root in an engine that supports retention.
 func (r *EngineResource) SetRetainedRoot(ctx context.Context, req *s4wave_world.SetRetainedRootRequest) (*s4wave_world.SetRetainedRootResponse, error) {
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("cross-space world view is read-only")
+	}
 	err := world.AccessEngine(ctx, r.retainer, func(ctx context.Context, eng world.Engine) error {
 		retainer, ok := eng.(rootRetainingEngine)
 		if !ok {
@@ -513,11 +522,17 @@ func (r *EngineResource) addTrackedWorldState(
 
 // AccessTypedObject looks up an object, determines its type, and returns a typed resource.
 func (r *EngineResource) AccessTypedObject(ctx context.Context, req *s4wave_world.AccessTypedObjectRequest) (*s4wave_world.AccessTypedObjectResponse, error) {
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("typed object handlers are not permitted on a cross-space world view")
+	}
 	return r.typedResource.AccessTypedObject(ctx, req)
 }
 
 // WatchTypedObject forwards standing typed demand under the Engine mount's authority.
 func (r *EngineResource) WatchTypedObject(req *s4wave_world.WatchTypedObjectRequest, stream s4wave_world.SRPCTypedObjectResourceService_WatchTypedObjectStream) error {
+	if r.readOnlyScope {
+		return unbridgedScopeErr("typed object handlers are not permitted on a cross-space world view")
+	}
 	return r.typedResource.WatchTypedObject(req, stream)
 }
 
@@ -546,6 +561,11 @@ type rootRetainingEngine interface {
 // a batch whose replays spent the write budget. That refusal identifies no
 // entry, and its failed index is zero.
 func (r *EngineResource) ExecuteWorldBatch(ctx context.Context, req *s4wave_world.ExecuteWorldBatchRequest) (*s4wave_world.ExecuteWorldBatchResponse, error) {
+	// Refuse write batches on read-only cross-Space views.
+	if r.readOnlyScope {
+		return nil, unbridgedScopeErr("cross-space world view is read-only")
+	}
+
 	// Resolve and prepare every op before the transaction takes the writer.
 	mutations := req.GetMutations()
 	access := newMountOptions(r.worldStateOptions...)

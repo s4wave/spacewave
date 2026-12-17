@@ -66,6 +66,9 @@ type mountOptions struct {
 	operationObserver WorldStateOperationObserver
 	// writeGuard checks every write through a mounted capability, when set.
 	writeGuard world.WriteGuard
+	// readOnlyScope marks a cross-Space read-only scoped World view that
+	// refuses mutations, raw storage cursors, root retention, and typed/nested escapes.
+	readOnlyScope bool
 }
 
 // WorldStateResourceOption configures trusted access inherited by mounted Resources.
@@ -112,6 +115,13 @@ func WithOuterEngine(engine world.Engine) WorldStateResourceOption {
 // object and typed handle opened under it, with guard first.
 func WithWriteGuard(guard world.WriteGuard) WorldStateResourceOption {
 	return func(r *mountOptions) { r.writeGuard = guard }
+}
+
+// WithReadOnlyScope marks the mount as a read-only cross-Space World view,
+// refusing mutations, root retention, raw storage cursors, nested/outer World
+// opens, and typed object handler escapes.
+func WithReadOnlyScope() WorldStateResourceOption {
+	return func(r *mountOptions) { r.readOnlyScope = true }
 }
 
 // newMountOptions applies trusted options in order, preserving the last binding.
