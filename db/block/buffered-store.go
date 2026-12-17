@@ -15,15 +15,19 @@ import (
 )
 
 type pendingBlock struct {
-	ref           *BlockRef
-	data          []byte
-	refs          []*BlockRef
-	heldRefs      []*BlockRef
-	refsKnown     bool
-	tombstone     bool
-	kind          BlockKind
-	queued        bool
-	borrowed      bool
+	ref       *BlockRef
+	data      []byte
+	refs      []*BlockRef
+	heldRefs  []*BlockRef
+	refsKnown bool
+	tombstone bool
+	kind      BlockKind
+	queued    bool
+	borrowed  bool
+	// superseded marks a borrowed entry that a later write of its key replaced
+	// in the pending map. Its bytes stay immutable and accounted for until the
+	// borrowing publication completes. Guarded by the store's bcast lock.
+	superseded    bool
 	metadataBytes int
 }
 
@@ -69,6 +73,10 @@ type BufferedStore struct {
 
 	// inFlight counts borrowed batches, which remain readable and capacity-accounted.
 	inFlight int
+	// supersededEntries counts borrowed entries a later write of their key
+	// replaced in pending. Their bytes remain in pendingBytes and
+	// pendingMetadataBytes until their publication completes.
+	supersededEntries int
 
 	// drainErr poisons the buffer after a written root's reader pin fails to
 	// hold. A failed batch write does not set drainErr, so the batch
@@ -195,16 +203,21 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 	}
 
 	// Reuse pending content that already covers the requested dependencies.
+	// A borrowed entry never covers a write: its publication may already have
+	// read it, so the write queues its own entry beside it.
 	var drainErr error
 	var existingPending *pendingBlock
+	var covered bool
 	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		drainErr = s.drainErr
 		existingPending = s.pending[key]
+		covered = existingPending != nil && !existingPending.tombstone && !existingPending.borrowed &&
+			existingPending.covers(opts.GetRefs(), opts.GetHeldRefs(), opts.GetRefsKnown())
 	})
 	if drainErr != nil {
 		return nil, false, drainErr
 	}
-	if existingPending != nil && !existingPending.tombstone && existingPending.covers(opts.GetRefs(), opts.GetHeldRefs(), opts.GetRefsKnown()) {
+	if covered {
 		return finish(ref, true)
 	}
 
@@ -240,7 +253,7 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 		// Record the direct write in the buffered store history.
 		s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 			s.wrote = true
-			s.recordWriteLocked(key, ref, opts.GetRefs(), false)
+			s.recordWriteLocked(key, ref, opts.GetRefs(), false, false)
 		})
 		return finish(ref, existed)
 	}
@@ -278,13 +291,15 @@ func (s *BufferedStore) putBlock(ctx context.Context, data []byte, opts *PutOpts
 			// Merge dependencies into an existing block or enqueue a new block.
 			if p := s.pending[key]; p != nil && !p.tombstone {
 				alreadyExists = true
-				if p.covers(pendingClone.refs, pendingClone.heldRefs, pendingClone.refsKnown) {
+				if !p.borrowed && p.covers(pendingClone.refs, pendingClone.heldRefs, pendingClone.refsKnown) {
 					done = true
 					return
 				}
 
 				// An opaque copy may acquire a decoder later. Preserve both
-				// sets of dependencies without mutating a borrowed entry.
+				// sets of dependencies without mutating a borrowed entry. A
+				// borrowed entry stays as it is, and the merged successor
+				// queues beside it.
 				merged := *pendingClone
 				merged.refs = CloneBlockRefs(p.refs)
 				merged.heldRefs = CloneBlockRefs(p.heldRefs)
@@ -890,7 +905,18 @@ func (s *BufferedStore) completeBatchLocked(batch *drainBatch, err error, draine
 		p.borrowed = false
 		if err == nil {
 			s.wrote = s.wrote || (drained && !p.tombstone)
-			s.recordWriteLocked(key, p.ref, p.refs, p.tombstone)
+			s.recordWriteLocked(key, p.ref, p.refs, p.tombstone, p.superseded)
+		}
+
+		// Release a superseded entry whether its publication wrote or failed.
+		// Its successor holds the key, carries every ref it did and queues for
+		// its own publication, so a failed entry is not retried.
+		if p.superseded {
+			p.superseded = false
+			s.supersededEntries--
+			s.pendingBytes -= len(p.data)
+			s.pendingMetadataBytes -= p.metadataBytes
+			continue
 		}
 		if s.pending[key] != p {
 			continue
@@ -974,15 +1000,21 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 	// Find the pending entry being replaced by this write.
 	prev := s.pending[key]
 
-	// Keep the last submitted operation on this key ordered before a replacement.
-	if prev != nil && prev.borrowed {
+	// A borrowed entry is immutable while its publication reads it, so a write
+	// of the same kind queues as a successor beside it. The borrowed bytes stay
+	// accounted until the publication completes. A put and a delete of one key
+	// are ordered, and the successor could drain before the borrowed
+	// publication wrote, so a write of the other kind waits for it instead.
+	supersedes := prev != nil && prev.borrowed
+	if supersedes && prev.tombstone != pending.tombstone {
 		return ErrBufferedStoreFull
 	}
 
-	// Account for the previous entry content being replaced.
+	// Account for the previous entry content being replaced. A superseded
+	// borrowed entry is not released here.
 	prevBytes := 0
 	prevMetadataBytes := 0
-	if prev != nil {
+	if prev != nil && !supersedes {
 		prevBytes = len(prev.data)
 		prevMetadataBytes = prev.metadataBytes
 	}
@@ -999,7 +1031,7 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 	if nextMetadataBytes > s.maxPendingMetadataBytes {
 		return ErrBufferedStoreFull
 	}
-	if prev == nil && s.maxPendingBlocks > 0 && len(s.pending) >= s.maxPendingBlocks {
+	if (prev == nil || supersedes) && s.maxPendingBlocks > 0 && len(s.pending)+s.supersededEntries >= s.maxPendingBlocks {
 		return ErrBufferedStoreFull
 	}
 	if s.maxPendingBytes > 0 && nextBytes > s.maxPendingBytes {
@@ -1008,6 +1040,10 @@ func (s *BufferedStore) putPendingLocked(broadcastFn func(), key string, pending
 
 	// Publish the replacement entry and notify waiting drainers.
 	enqueue := prev == nil || !prev.queued
+	if supersedes {
+		prev.superseded = true
+		s.supersededEntries++
+	}
 	pending.queued = true
 	s.pending[key] = pending
 	s.pendingBytes = nextBytes

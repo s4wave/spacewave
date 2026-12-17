@@ -4,8 +4,13 @@ import "context"
 
 // recordWriteLocked records a block written to inner. A written tombstone
 // already released the block, so the block leaves the record.
+//
+// A superseded write may complete after its successor, which carries every ref
+// it does and has already recorded them. Its narrower refs then join the
+// record instead of replacing it, so no reference the successor wrote is lost.
 // Caller holds bcast.
-func (s *BufferedStore) recordWriteLocked(key string, ref *BlockRef, refs []*BlockRef, tombstone bool) {
+func (s *BufferedStore) recordWriteLocked(key string, ref *BlockRef, refs []*BlockRef, tombstone, superseded bool) {
+	// Skip a store that records no writes, and drop a deleted block's record.
 	if s.written == nil {
 		return
 	}
@@ -13,7 +18,41 @@ func (s *BufferedStore) recordWriteLocked(key string, ref *BlockRef, refs []*Blo
 		delete(s.written, key)
 		return
 	}
+
+	// Join a superseded write's refs to the record its successor made.
+	if existing := s.written[key]; superseded && existing != nil {
+		existing.refs = unionBlockRefs(existing.refs, refs)
+		return
+	}
+
+	// Record the write with its own refs.
 	s.written[key] = &writtenBlock{ref: ref.Clone(), refs: CloneBlockRefs(refs)}
+}
+
+// unionBlockRefs returns have followed by each ref of add that have lacks, in
+// one pass over both lists.
+func unionBlockRefs(have, add []*BlockRef) []*BlockRef {
+	// Index the refs already held.
+	seen := make(map[string]struct{}, len(have)+len(add))
+	for _, r := range have {
+		if k, err := marshalRefKey(r); err == nil {
+			seen[k] = struct{}{}
+		}
+	}
+
+	// Append each added ref the held refs lack.
+	for _, r := range add {
+		k, err := marshalRefKey(r)
+		if err != nil {
+			continue
+		}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		have = append(have, r.Clone())
+	}
+	return have
 }
 
 // ReleaseUnreached drops the staging ownership the inner store holds for each
