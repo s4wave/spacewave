@@ -62,7 +62,7 @@
 @custom-variant pane-lg (@container pane (width >= 48rem) and (height >= 24rem));
 
 /* The viewer inset is the space between a pane edge and a viewer's body text,
-   the same as the bar's start inset: 8px, and 12px once the pane is roomy, so
+   the same as the bar's inline insets: 8px, and 12px once the pane is roomy, so
    a body's first glyph lines up under the bar's icon at every pane size.
    viewer-inset-x pads the inline edges, viewer-inset every edge. */
 @utility viewer-inset-x {

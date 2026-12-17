@@ -701,7 +701,10 @@ portaled content takes fixed widths, as the bar's More menu does.
 The bar is one `viewer-bar` line at every size, drawn by `ViewerBar` in
 `web/object/ViewerBar.tsx`: icon, title in `text-viewer-title` (13px, 600),
 state, one muted line of what the object is, then the views or pager, the
-presses, Details and More. A coarse pointer raises the bar to 44px and each
+presses, Details and More. The bar keeps `viewer-pad` at both ends, so its
+last press ends on the same edge as the body's fields below it. A choice is
+one segmented track, its current option filled, set apart from the presses
+by a gap. A coarse pointer raises the bar to 44px and each
 press to a 44px target. The title truncates last and keeps `viewer-title` of
 width. Below `@pane-xs` the bar is a tile: the object icon leaves and the title
 keeps `viewer-title-tile`, so the state chip stays whole beside it; the tooltip

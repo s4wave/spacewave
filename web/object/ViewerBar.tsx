@@ -301,7 +301,7 @@ export function ViewerBar({
       ref={headerRef}
       tabIndex={-1}
       className={cn(
-        'focus-ring border-foreground/8 h-viewer-bar ps-viewer-pad @pane-roomy:ps-viewer-pad-roomy flex shrink-0 items-center gap-2 border-b pe-1 pointer-coarse:h-11',
+        'focus-ring border-foreground/8 h-viewer-bar ps-viewer-pad pe-viewer-pad @pane-roomy:ps-viewer-pad-roomy @pane-roomy:pe-viewer-pad-roomy flex shrink-0 items-center gap-2 border-b pointer-coarse:h-11',
         className,
       )}
     >
@@ -463,7 +463,10 @@ function ViewerChoice({
         ref={groupRef}
         role="group"
         aria-label={label}
-        className={cn(choiceGroupClass[unfold], 'items-center gap-0.5')}
+        className={cn(
+          choiceGroupClass[unfold],
+          'bg-foreground/5 me-1 items-center rounded-md',
+        )}
       >
         {options.map((o) => (
           <button
@@ -473,10 +476,10 @@ function ViewerChoice({
             onClick={() => onChange(o.id)}
             className={cn(
               pressClass,
-              'inline-flex px-1.5 tabular-nums',
+              'inline-flex rounded-md px-2.5 tabular-nums',
               o.id === value
-                ? 'bg-foreground/10 text-foreground'
-                : pressTone.default,
+                ? 'bg-foreground/10 text-foreground ring-foreground/10 ring-1 ring-inset'
+                : 'text-foreground-alt hover:text-foreground',
             )}
           >
             {o.label}
@@ -494,7 +497,7 @@ function ViewerChoice({
               pressClass,
               pressTone.default,
               choicePressClass[unfold],
-              'tabular-nums',
+              'me-1 tabular-nums',
             )}
           >
             {current?.label}
