@@ -38,6 +38,11 @@ type Pragmas struct {
 	// bound.
 	// 0 uses DefaultWALCheckpointBytes.
 	WALCheckpointBytes int64
+	// Families are key prefixes whose committed value bytes the store counts
+	// for Store.Flows: each write it commits reads the length of the value it
+	// replaces or deletes, one index lookup on a page the write dirties
+	// anyway. Nil counts nothing and reads nothing more.
+	Families [][]byte
 	// ReadOnly opens an existing table for reads beside another process
 	// that writes the file. Every connection opens the file read-only and
 	// runs query_only, so none writes it or checkpoints its log, even the

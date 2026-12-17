@@ -64,6 +64,9 @@ type Store[T SQLiteDriverConfig] struct {
 	config T
 	// withoutRowID creates a missing table as WITHOUT ROWID.
 	withoutRowID bool
+	// familyFlows counts the committed values of Pragmas.Families, nil
+	// without families.
+	familyFlows *familyFlows
 	// readOnly refuses write transactions, as Pragmas.ReadOnly describes.
 	readOnly bool
 	// queries are the statements of the table.
@@ -561,6 +564,7 @@ func openDB[T SQLiteDriverConfig](ctx context.Context, db *sql.DB, table string,
 	}
 	store.withoutRowID = pragmas.WithoutRowID
 	store.unsynced = pragmas.Sync == SyncOff
+	store.familyFlows = newFamilyFlows(pragmas.Families)
 
 	// Initialize table with retry on SQLITE_BUSY.
 	// SQLITE_BUSY can occur when another process is closing the database
@@ -738,7 +742,7 @@ func (s *Store[T]) NewTransaction(ctx context.Context, write bool) (kvtx.Tx, err
 
 	// Begin on the kept write connection, taking SQLite's write lock at once
 	// so the transaction never waits to upgrade from a read.
-	tx := newWriteTx(s.db, s.writeConn, s.queries, s.flusher, s.flow, release)
+	tx := newWriteTx(s.db, s.writeConn, s.queries, s.flusher, s.flow, s.familyFlows, release)
 	if err := tx.beginWrite(ctx); err != nil {
 		return nil, err
 	}

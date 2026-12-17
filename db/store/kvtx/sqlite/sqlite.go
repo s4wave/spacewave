@@ -13,6 +13,18 @@ import (
 // Pragmas re-exports common.Pragmas for callers of this package.
 type Pragmas = common.Pragmas
 
+// Flow re-exports common.Flow, the values one key family's commits stored and
+// freed.
+type Flow = common.Flow
+
+// FlowStore is implemented by a store opened with Pragmas.Families that counts
+// its committed values by key family.
+type FlowStore interface {
+	// Flows returns each family's Flow, followed by the keys under none of
+	// them, as common.Store.Flows describes.
+	Flows() []Flow
+}
+
 // Sync re-exports common.Sync, how a store's commits reach the disk.
 type Sync = common.Sync
 

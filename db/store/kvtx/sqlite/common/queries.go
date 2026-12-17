@@ -21,6 +21,8 @@ type queries struct {
 	delete string
 	// exists checks one key.
 	exists string
+	// valueLen reads the length of one key's value.
+	valueLen string
 	// table is the table the statements read and write.
 	table string
 }
@@ -37,6 +39,7 @@ func newQueries(table string) *queries {
 		scanPrefixUnbounded: q("SELECT key, value FROM", table, "WHERE key >= ? ORDER BY key"),
 		delete:              q("DELETE FROM", table, "WHERE key = ?"),
 		exists:              q("SELECT 1 FROM", table, "WHERE key = ? LIMIT 1"),
+		valueLen:            q("SELECT length(value) FROM", table, "WHERE key = ?"),
 		table:               table,
 	}
 }

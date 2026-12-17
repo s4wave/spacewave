@@ -49,6 +49,11 @@ type Tx struct {
 	flow *walFlow
 	// release ends a write transaction's writer turn.
 	release func()
+	// flows counts a write transaction's values by key family at its
+	// commit, nil when the store counts none. pending holds the counts
+	// until then.
+	flows   *familyFlows
+	pending []Flow
 	// turns admits a snapshot read's statements into SQLite, nil for writes,
 	// urgent reads and reads through the pool.
 	turns readTurns
@@ -66,7 +71,7 @@ type Tx struct {
 
 // newWriteTx returns a write transaction during the writer turn that release
 // ends. beginWrite opens and begins its connection from keep or db.
-func newWriteTx(db *sql.DB, keep *connKeep, queries *queries, flusher *kvtx.OrderedFlusher, flow *walFlow, release func()) *Tx {
+func newWriteTx(db *sql.DB, keep *connKeep, queries *queries, flusher *kvtx.OrderedFlusher, flow *walFlow, flows *familyFlows, release func()) *Tx {
 	return &Tx{
 		queries: queries,
 		db:      db,
@@ -75,6 +80,7 @@ func newWriteTx(db *sql.DB, keep *connKeep, queries *queries, flusher *kvtx.Orde
 		flusher: flusher,
 		flow:    flow,
 		release: release,
+		flows:   flows,
 	}
 }
 
@@ -225,9 +231,38 @@ func (t *Tx) Set(ctx context.Context, key, value []byte) error {
 		return err
 	}
 
-	// Store the key and value through the transaction's connection.
+	// Count the value and the one it replaces, then store the key and value
+	// through the transaction's connection.
+	if err := t.countValue(ctx, conn, key, len(value)); err != nil {
+		return err
+	}
 	_, err = conn.ExecContext(ctx, t.queries.set, key, value)
 	return err
+}
+
+// countValue counts, for the store's key families, a write of n value bytes
+// to key, or a delete for n < 0, and the length of the value it replaces. The
+// counts wait in pending until the transaction commits. A store without
+// families reads nothing.
+func (t *Tx) countValue(ctx context.Context, conn *sql.Conn, key []byte, n int) error {
+	// Read the stored value's length, NULL when the key is absent.
+	if t.flows == nil {
+		return nil
+	}
+	var old sql.NullInt64
+	err := conn.QueryRowContext(ctx, t.queries.valueLen, key).Scan(&old)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+
+	// Add both to the key's family.
+	if t.pending == nil {
+		t.pending = make([]Flow, len(t.flows.written))
+	}
+	f := &t.pending[t.flows.familyOf(key)]
+	f.Written += int64(max(n, 0))
+	f.Freed += old.Int64
+	return nil
 }
 
 // ScanPrefix iterates over keys with a prefix.
@@ -319,7 +354,11 @@ func (t *Tx) Delete(ctx context.Context, key []byte) error {
 		return err
 	}
 
-	// Remove the key through the transaction's connection.
+	// Count the value it removes, then remove the key through the
+	// transaction's connection.
+	if err := t.countValue(ctx, conn, key, -1); err != nil {
+		return err
+	}
 	_, err = conn.ExecContext(ctx, t.queries.delete, key)
 	return err
 }
@@ -482,6 +521,14 @@ func (t *Tx) commit(ctx context.Context) (uint64, error) {
 		t.endWrite(clean)
 		return 0, err
 	}
+
+	// Count the committed values by key family.
+	if t.pending != nil {
+		t.flows.add(t.pending)
+	}
+
+	// Take the flusher position and the flow's place under the turn, then
+	// end the turn.
 	position := t.flusher.Ordered()
 	kvtx.RecordDurability(ctx, kvtx.NewDurabilityPosition(func(ctx context.Context) error { return t.flusher.WaitDurableAt(ctx, position) }))
 	seq := t.flow.committed()

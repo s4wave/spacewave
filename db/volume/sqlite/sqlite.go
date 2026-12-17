@@ -46,6 +46,18 @@ func NewSqliteWithOptions(
 	conf *Config,
 	opts Options,
 ) (*Sqlite, error) {
+	// Lay out the Volume's keys, so the store counts the values of each of
+	// its key families.
+	keys, err := kvkey.NewKVKey(conf.GetKvKeyOpts())
+	if err != nil {
+		return nil, err
+	}
+	families := kvtx.ValueFamilies(keys)
+	prefixes := make([][]byte, len(families))
+	for i, f := range families {
+		prefixes[i] = f.Prefix
+	}
+
 	// Open the SQLite store with the configured cache and database layout.
 	pragmas := sqlite.Pragmas{
 		CacheSize:          conf.GetCacheSize(),
@@ -53,6 +65,7 @@ func NewSqliteWithOptions(
 		TempStore:          int32(conf.GetTempStore()),
 		PageSize:           conf.GetPageSize(),
 		WALCheckpointBytes: opts.WALCheckpointBytes,
+		Families:           prefixes,
 	}
 	store, err := sqlite.OpenWithPragmas(ctx, conf.GetPath(), conf.GetTable(), pragmas)
 	if err != nil {
@@ -105,13 +118,22 @@ func NewWithStore(
 		vstore = kvtx_vlogger.NewVLogger(le, vstore)
 	}
 
+	// Report the values a store opened with the Volume's key families counts.
+	var flows func(*volume.VolumeFlows)
+	if fs, ok := store.(sqlite.FlowStore); ok {
+		families := kvtx.ValueFamilies(kvkey)
+		flows = func(f *volume.VolumeFlows) {
+			f.Values = valueFlows(families, fs.Flows())
+		}
+	}
+
 	// Build the volume with SQLite storage statistics and pool cleanup.
 	var policy func(string, coord.Coordinator) coord.Coordinator
 	if len(coordinate) != 0 {
 		policy = coordinate[0]
 	}
 	vol, err := kvtx.NewVolumeWithBackend(
-		policy, nil, nil,
+		policy, nil, flows,
 		ctx,
 		ControllerID,
 		kvkey,
@@ -152,6 +174,21 @@ func NewWithStore(
 		return nil, err
 	}
 	return vol, nil
+}
+
+// valueFlows labels the flows a store opened with families counted. The last
+// flow counts the keys under none of the family prefixes. A store opened
+// without families counted none.
+func valueFlows(families []kvtx.ValueFamily, flows []sqlite.Flow) []volume.ValueFlow {
+	out := make([]volume.ValueFlow, len(flows))
+	for i, f := range flows {
+		name := "other"
+		if i < len(families) {
+			name = families[i].Name
+		}
+		out[i] = volume.ValueFlow{Family: name, Written: uint64(f.Written), Freed: uint64(f.Freed)} // #nosec G115 -- a flow is not negative.
+	}
+	return out
 }
 
 // _ is a type assertion
