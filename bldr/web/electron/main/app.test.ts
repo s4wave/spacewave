@@ -265,19 +265,69 @@ describe("BldrElectronApp", () => {
     expect(runtime).toBeDefined();
     expect(win).toBeDefined();
 
-    win.webContents.emit("did-start-navigation", {
-      isMainFrame: true,
-      isSameDocument: false,
-      url: "app://index.html?webDocumentId=electron-init",
-    });
-    win.webContents.emit("did-start-navigation", {
-      isMainFrame: true,
-      isSameDocument: false,
-      url: "app://index.html?webDocumentId=electron-init",
-    });
+    // The initial load commits first and has no earlier document.
+    const url = "app://index.html?webDocumentId=electron-init";
+    win.webContents.emit("did-navigate", {}, url);
+    expect(runtime.removeConnection).not.toHaveBeenCalled();
+
+    // Each later commit replaced the document; only the first invalidates.
+    win.webContents.emit("did-navigate", {}, url);
+    win.webContents.emit("did-navigate", {}, url);
 
     expect(runtime.removeConnection).toHaveBeenCalledTimes(1);
     expect(runtime.removeConnection).toHaveBeenCalledWith("electron-init");
+  });
+
+  it("keeps the runtime client when a started navigation is cancelled", async () => {
+    const { BldrElectronApp } = await import("./app.js");
+    const app = Reflect.construct(BldrElectronApp, [
+      mockElectronApp,
+      "runtime-1",
+      {},
+    ]);
+    await createWebDocument(app, "electron-init");
+
+    const runtime = webRuntimeInstances[0];
+    const win = browserWindows[0];
+    win.webContents.emit(
+      "did-navigate",
+      {},
+      "app://index.html?webDocumentId=electron-init",
+    );
+
+    // An export link starts a navigation that will-navigate turns into a
+    // download, so no commit follows and the surviving page keeps its client.
+    const url = "app://index.html/p/spacewave-core/export/u/1/so/space-1";
+    const event = { preventDefault: vi.fn() };
+    win.webContents.emit("did-start-navigation", {
+      isMainFrame: true,
+      isSameDocument: false,
+      url,
+    });
+    win.webContents.emit("will-navigate", event, url);
+
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(runtime.removeConnection).not.toHaveBeenCalled();
+  });
+
+  it("lets a page reload proceed", async () => {
+    const { BldrElectronApp } = await import("./app.js");
+    const app = Reflect.construct(BldrElectronApp, [
+      mockElectronApp,
+      "runtime-1",
+      {},
+    ]);
+    await createWebDocument(app, "electron-init");
+
+    // The page closes its runtime client in beforeunload, so cancelling a
+    // same-URL navigation would strand it without a connection.
+    const win = browserWindows[0];
+    const url = win.loadURL.mock.calls[0][0];
+    win.webContents.setURL(url);
+    const event = { preventDefault: vi.fn() };
+    win.webContents.emit("will-navigate", event, url);
+
+    expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
   it("ignores same-document navigation and invalidates on renderer loss", async () => {

@@ -648,12 +648,10 @@ export class BldrElectronApp {
 
     // Handle navigation to external URLs (clicked links)
     nwindow.webContents.on('will-navigate', (event, targetUrl) => {
-      // Prevent navigation to the same URL (spurious reload).
-      // A spurious reload can happen during initial load when ServiceWorker
-      // isn't yet controlling.
-      const currentUrl = nwindow.webContents.getURL()
-      if (targetUrl === currentUrl) {
-        event.preventDefault()
+      // A same-URL navigation is a page reload and must proceed. The page
+      // closes its runtime client in beforeunload before this event fires, so
+      // cancelling a reload here leaves a live page with no connection.
+      if (targetUrl === nwindow.webContents.getURL()) {
         return
       }
 
@@ -737,11 +735,19 @@ export class BldrElectronApp {
       this.webRuntime.invalidateClient(webDocumentId, err)
     }
 
-    nwindow.webContents.on('did-start-navigation', (details) => {
-      if (!details.isMainFrame || details.isSameDocument) {
+    // Invalidate only when a main-frame navigation commits and replaces the
+    // document. A started navigation can still be cancelled: will-navigate
+    // turns export links into downloads and blocks external URLs, and
+    // did-start-navigation fires before it. Invalidating at start would leave
+    // the surviving page without a runtime client. The first commit is the
+    // window's initial load, which has no earlier document to invalidate.
+    let documentCommitted = false
+    nwindow.webContents.on('did-navigate', (_event, url) => {
+      if (!documentCommitted) {
+        documentCommitted = true
         return
       }
-      invalidate(`navigation started: ${details.url}`)
+      invalidate(`navigation committed: ${url}`)
     })
     nwindow.webContents.on('render-process-gone', (_event, details) => {
       invalidate(`renderer gone: ${details.reason}`)
