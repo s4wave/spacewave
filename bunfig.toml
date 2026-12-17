@@ -2,3 +2,5 @@
 # Keep the flat node_modules layout that bldr and the type check resolve
 # through; bun picks the isolated linker by default once workspaces exist.
 linker = "hoisted"
+# Allow newly released first-party starpc versions immediately.
+minimumReleaseAgeExcludes = ["starpc"]
