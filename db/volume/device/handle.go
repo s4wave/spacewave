@@ -14,6 +14,14 @@ import (
 // without issuing them. A failed device write keeps the collected writes for
 // the next call, so a write the caller saw succeed is never dropped. A Handle
 // satisfies bbolt's Storage.
+//
+// A Handle is safe for concurrent use. ReadAt and Size share a read lock, so
+// concurrent reads of one file reach Device.Read together and never wait on one
+// another; the Device decides how far they overlap. Every call that changes the
+// collected writes or the file length, WriteAt, Truncate, Sync, Issue, Barrier,
+// Discard and Close, takes the exclusive lock, so a read sees each of those
+// calls whole or not at all. A ReadAt that returns after a WriteAt returned
+// sees that write, whether or not it is issued yet.
 type Handle struct {
 	// ctx bounds every device call the handle makes.
 	ctx context.Context
@@ -22,8 +30,11 @@ type Handle struct {
 	// name is the file name.
 	name string
 
-	// mtx guards the fields below.
-	mtx sync.Mutex
+	// mtx guards the fields below. ReadAt and Size take it shared and hold it
+	// across their device read, so the device image a read fills and the
+	// collected writes it overlays are one consistent state. Every other
+	// method takes it exclusive.
+	mtx sync.RWMutex
 	// size is the file length including collected writes.
 	size int64
 	// devSize is the file length on the device, excluding collected writes.
@@ -56,10 +67,13 @@ func OpenHandle(ctx context.Context, dev Device, name string) (*Handle, error) {
 }
 
 // ReadAt reads len(p) bytes at off, returning io.EOF when the file ends first.
+// Concurrent ReadAt calls do not wait on each other; a call that changes the
+// handle waits for the reads in flight and holds new ones back until it ends.
 func (h *Handle) ReadAt(p []byte, off int64) (int, error) {
-	// Read the range the device holds and zero the rest of the file range.
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
+	// Read the range the device holds and zero the rest of the file range,
+	// under the shared lock so no write or truncate changes the state midway.
+	h.mtx.RLock()
+	defer h.mtx.RUnlock()
 	n := min(int64(len(p)), max(h.size-off, 0))
 	d := min(n, max(h.devSize-off, 0))
 	if d != 0 {
@@ -107,8 +121,8 @@ func (h *Handle) WriteAt(p []byte, off int64) (int, error) {
 
 // Size returns the file length including collected writes.
 func (h *Handle) Size() (int64, error) {
-	h.mtx.Lock()
-	defer h.mtx.Unlock()
+	h.mtx.RLock()
+	defer h.mtx.RUnlock()
 	return h.size, nil
 }
 
