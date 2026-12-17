@@ -35,6 +35,7 @@ import {
   bindDevelopmentImports,
 } from './development-client.js'
 import { goTsResolver } from './go-ts-resolver.js'
+import { SourceWatcher } from './source-watcher.js'
 import { collectExportNames, generateFacadeModule } from './facade-exports.js'
 import {
   isWebPkgModule,
@@ -83,18 +84,17 @@ function escapesRoot(root: string, path: string): boolean {
 }
 
 /**
- * ignoredSourcePath is the default watcher filter: the Bldr state directories
- * (.bldr*, which hold sockets the watcher cannot open), scratch files (.tmp)
- * and vendored Go modules, each with everything beneath it.
- *
- * Chokidar tests every path against every ignore pattern three times during
- * its initial walk. Under Bun a `**` glob costs about 20 us per test, so the
- * four equivalent globs blocked the compiler's event loop for 4 s over the
- * repository's 16.5k paths before it answered its first request. This test
- * costs well under a microsecond.
+ * ignoredSourcePath is the frontend watcher's filter: Vite's own exclusions
+ * (.git, node_modules, test-results), the Bldr state directories (.bldr*,
+ * which hold sockets a watcher cannot open), scratch files (.tmp) and vendored
+ * Go modules, each with everything beneath it. It tests a segment match in
+ * well under a microsecond, where a picomatch `**` glob costs about 20 us
+ * under Bun; see SourceWatcher.
  */
 export function ignoredSourcePath(path: string): boolean {
-  return /(?:^|[\\/])(?:\.bldr[^\\/]*|\.tmp|vendor)(?:[\\/]|$)/.test(path)
+  return /(?:^|[\\/])(?:\.bldr[^\\/]*|\.tmp|vendor|\.git|node_modules|test-results)(?:[\\/]|$)/.test(
+    path,
+  )
 }
 
 /** webPkgSpecifierPrefix begins every shared package import specifier. */
@@ -137,6 +137,7 @@ export class DevelopmentEnvironment {
   private server?: ViteDevServer
   private listener?: Server
   private root?: string
+  private watcher?: SourceWatcher
 
   /** session is immutable for this environment's lifetime. */
   public readonly session: Session
@@ -474,12 +475,15 @@ export class DevelopmentEnvironment {
         ws: false,
         hmr: true,
         // An external source owner reports each edit through change().
-        watch: this.config.externalChanges
-          ? null
-          : {
-              ...config.server?.watch,
-              ignored: config.server?.watch?.ignored ?? ignoredSourcePath,
-            },
+        // Otherwise the compiler's SourceWatcher drives Vite's watcher events,
+        // unless the project configured Vite's own watcher.
+        watch:
+          this.config.externalChanges || !config.server?.watch
+            ? null
+            : {
+                ...config.server.watch,
+                ignored: config.server.watch.ignored ?? ignoredSourcePath,
+              },
         fs: {
           strict: true,
           allow: [
@@ -516,6 +520,32 @@ export class DevelopmentEnvironment {
       },
     })
     const server = this.server
+
+    // Own the source watcher when neither an external owner nor the project
+    // configures one; a project's explicit null keeps it off. Vite's
+    // NoopWatcher receives its events, and files Vite asks to watch outside
+    // the root reach the same watcher.
+    if (!this.config.externalChanges && config.server?.watch === undefined) {
+      const cacheDir = this.config.cacheDir
+        ? relative(root, resolve(root, this.config.cacheDir))
+        : ''
+      const watcher = new SourceWatcher(
+        root,
+        (path) =>
+          ignoredSourcePath(path) ||
+          (cacheDir !== '' &&
+            (path === cacheDir || path.startsWith(cacheDir + sep))),
+        (event, path) => server.watcher.emit(event, path),
+        (error) =>
+          server.config.logger.warn(`source watcher: ${error.message}`),
+      )
+      server.watcher.add = (paths) => {
+        for (const path of [paths].flat()) watcher.addFile(resolve(root, path))
+        return server.watcher
+      }
+      this.watcher = watcher
+      void watcher.start()
+    }
 
     // Configuration changes close this compiler so its supervisor can replace it.
     server.restart = async () => {
@@ -748,6 +778,7 @@ export class DevelopmentEnvironment {
   /** close releases the listener, graph, watchers, and pending subscriptions. */
   public async close(): Promise<void> {
     // Close subscriptions before awaiting Vite's outstanding transforms.
+    this.watcher?.close()
     this.messages.emit('close')
     this.backendMessages.emit('close')
     const listener = this.listener

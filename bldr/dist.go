@@ -159,7 +159,7 @@ import (
 //go:embed web/bundler/vite/web-pkg-naming.ts
 //go:embed web/bundler/vite/vite.pb.ts web/bundler/vite/vite_srpc.pb.ts
 //go:embed web/bundler/vite/development.ts web/bundler/vite/facade-exports.ts
-//go:embed web/bundler/vite/development-client.ts
+//go:embed web/bundler/vite/development-client.ts web/bundler/vite/source-watcher.ts
 //go:embed frontend/*.ts
 //go:embed web/bundler/vite/vite-base.config.ts
 //go:embed web/bundler/go-module-cache.ts
