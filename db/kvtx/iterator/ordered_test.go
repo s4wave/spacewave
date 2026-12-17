@@ -30,9 +30,9 @@ func (s *sortedOps) Get(ctx context.Context, key []byte) ([]byte, bool, error) {
 // the iterator sorts what it collects.
 func (s *sortedOps) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key []byte) error) error {
 	s.collected++
-	for i := len(s.keys) - 1; i >= 0; i-- {
-		if bytes.HasPrefix([]byte(s.keys[i]), prefix) {
-			if err := cb([]byte(s.keys[i])); err != nil {
+	for _, v := range slices.Backward(s.keys) {
+		if bytes.HasPrefix([]byte(v), prefix) {
+			if err := cb([]byte(v)); err != nil {
 				return err
 			}
 		}

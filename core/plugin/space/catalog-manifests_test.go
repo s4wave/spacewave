@@ -65,8 +65,7 @@ func (*testCatalogEngineController) Close() error {
 // manifest objects in the consuming Space, and local fallback when unmounted.
 func TestCatalogManifestResolverFollowLatestPinAndFallback(t *testing.T) {
 	// Create a parent bus and two independent Space Worlds: catalog (aperture) and consumer (cjs).
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	le := logrus.NewEntry(logrus.New())
 	parentBus, _, err := controllerbus_core.NewCoreBus(ctx, le)
 	if err != nil {
