@@ -1,0 +1,63 @@
+---
+title: "CrossSpaceLease protocol: grant scope, live handle leases, narrowing, and revocation"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: active
+    lg2: recovery
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 orange
+  s0: No grant on Device (default-deny)
+  s1: Granted, target unmounted
+  s2: Ready to mint lease
+  s3: Granted, target role denied
+  s4: Lease open (narrow scope)
+  s5: Lease open (wide scope)
+  s6: Lease cancelled (revoked or narrowed)
+  s7: Lease cancelled (role denied)
+  s8: Lease cancelled (target unmounted)
+  [*] --> s0
+  s0 --> s1: grant narrow scope or grant wide scope
+  s0 --> s2: grant narrow scope or grant wide scope
+  s1 --> s0: revoke grant
+  s1 --> s2: target Space mounts
+  s0 --> s3: grant narrow scope or grant wide scope
+  s2 --> s0: revoke grant
+  s2 --> s1: target unmounts
+  s2 --> s3: target role lowered
+  s2 --> s4: mint scoped lease
+  s2 --> s5: mint scoped lease
+  s3 --> s0: revoke grant
+  s3 --> s2: target role restored
+  s3 --> s1: target unmounts
+  s4 --> s2: consumer closes handle
+  s4 --> s6: revoke grant
+  s4 --> s7: target role lowered
+  s4 --> s8: target unmounts
+  s5 --> s2: consumer closes handle
+  s5 --> s6: revoke grant or narrow grant (cancels wide lease)
+  s5 --> s7: target role lowered
+  s5 --> s8: target unmounts
+  s6 --> s0: lease drained
+  s6 --> s2: lease drained
+  s7 --> s3: lease drained
+  s8 --> s1: lease drained
+  s6 --> s1: lease drained
+  s6 --> s3: lease drained
+  s7 --> s0: lease drained
+  s7 --> s1: lease drained
+  s7 --> s2: lease drained
+  s8 --> s0: lease drained
+  s8 --> s2: lease drained
+  s8 --> s3: lease drained
+  class s0 tan
+  class s2 tan
+  class s3 orange
+  class s4 teal
+  class s5 teal
+  class s6 orange
+  class s7 orange
+  class s8 orange

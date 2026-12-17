@@ -251,6 +251,11 @@ func Validate(policy *DevicePolicy) error {
 			return errors.Errorf("launch approval for space %q repeats session gateway plugin %q", approval.GetSpaceId(), value)
 		}
 	}
+
+	// Validate directional cross-Space bridge grants.
+	if err := validateCrossSpaceGrants(policy.GetCrossSpaceGrant()); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -19,6 +19,7 @@ import (
 	plugin_space "github.com/s4wave/spacewave/core/plugin/space"
 	volume_rpc_server "github.com/s4wave/spacewave/db/volume/rpc/server"
 	"github.com/s4wave/spacewave/net/peer"
+	s4wave_space_bridge "github.com/s4wave/spacewave/sdk/space/bridge"
 	sdk_world_engine "github.com/s4wave/spacewave/sdk/world/engine"
 	"github.com/sirupsen/logrus"
 )
@@ -219,7 +220,8 @@ func (g *Generation) start(
 		return err
 	}
 
-	// Serve the Space's World to its plugins through their host.
+	// Serve the Space's World and CrossSpaceBridge to its plugins through their host.
+	allowedHostServices := []string{sdk_world_engine.SpaceWorldServiceID}
 	if engineID := conf.GetEngineId(); engineID != "" {
 		var sessionPeerID peer.ID
 		if id := conf.GetSessionPeerId(); id != "" {
@@ -229,6 +231,12 @@ func (g *Generation) start(
 		}
 		if err := g.addController(ctx, child, newWorldService(le, child, engineID, sessionPeerID)); err != nil {
 			return err
+		}
+		if sourceAddr, ok := spaceAddressFromEngineID(engineID); ok {
+			if err := g.addController(ctx, child, newCrossSpaceBridgeService(le, parent, sourceAddr, nil, nil)); err != nil {
+				return err
+			}
+			allowedHostServices = append(allowedHostServices, s4wave_space_bridge.CrossSpaceBridgeServiceID)
 		}
 	}
 
@@ -252,7 +260,7 @@ func (g *Generation) start(
 	)
 	schedulerConf.HostStorageId = conf.GetHostStorageId()
 	schedulerConf.ExternalPluginIds = appPluginIDs
-	schedulerConf.AllowedHostServiceIds = []string{sdk_world_engine.SpaceWorldServiceID}
+	schedulerConf.AllowedHostServiceIds = allowedHostServices
 
 	// A Space lists plugins any member can specify, so each root runs only
 	// once the release, the development build or the device's person admits

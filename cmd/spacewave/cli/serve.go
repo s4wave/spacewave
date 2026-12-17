@@ -487,6 +487,13 @@ func runServeCommand(
 	releaseStartupDemand := idleTracker.serviceAttached("daemon startup")
 	defer releaseStartupDemand()
 
+	// Publish the shared Device PolicyStore on the bus for Space generations and plugin loaders.
+	releasePolicyStoreCtrl, err := cliBus.GetBus().AddController(serveCtx, device_policy.NewStoreController(devicePolicy), nil)
+	if err != nil {
+		return errors.Wrap(err, "publish device policy store on bus")
+	}
+	defer releasePolicyStoreCtrl()
+
 	// Persistent services and pending uploads participate in the same idle
 	// count as public clients.
 	startWebListenerKeepalive(serveCtx, le, invoker, idleTracker)

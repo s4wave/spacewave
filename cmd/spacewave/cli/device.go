@@ -271,6 +271,7 @@ func newDeviceCommand(_ func() cli_entrypoint.CliBus) *cli.Command {
 			newDeviceApproveCommand(),
 			newDeviceCompleteCommand(),
 			newDevicePolicyCommand(),
+			newDeviceBridgeCommand(),
 			newDeviceStatusCommand(),
 			newDeviceLsCommand(),
 			newDeviceShowCommand(),
