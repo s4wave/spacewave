@@ -3,22 +3,18 @@
 package spacewave_cli
 
 import (
-	"context"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aperturerobotics/cli"
 	"github.com/pkg/errors"
-	space_world "github.com/s4wave/spacewave/core/space/world"
 	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	git_world "github.com/s4wave/spacewave/db/git/world"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	"github.com/s4wave/spacewave/db/world"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
-	sdk_engine "github.com/s4wave/spacewave/sdk/world/engine"
 )
 
 // newObjectCommand builds the object command group as a subcommand of space.
@@ -93,11 +89,7 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 					if err != nil {
 						return errors.Wrap(err, "get world seqno")
 					}
-					wc, err := listWorldContents(ctx, engine, prefix)
-					if err != nil {
-						return err
-					}
-					if err := writeWorldContents(wc, outputFormat); err != nil {
+					if err := streamWorldContents(ctx, os.Stdout, engine, prefix, outputFormat); err != nil {
 						return err
 					}
 					if !watch {
@@ -115,75 +107,6 @@ func buildObjectListCommand(statePath *string, sessionIdx *uint, spaceID *string
 			})
 		},
 	}
-}
-
-// listObjectsPageSize is the number of objects requested per ListObjects page.
-const listObjectsPageSize = 500
-
-// listWorldContents reads the objects under prefix one bounded page at a time,
-// so a large Space never needs one oversized response. Object type
-// registrations are listed as types, as the Space state reports them.
-func listWorldContents(ctx context.Context, engine *sdk_engine.SDKEngine, prefix string) (*space_world.WorldContents, error) {
-	// Read every page from one World transaction.
-	tx, err := engine.NewTransaction(ctx, false)
-	if err != nil {
-		return nil, errors.Wrap(err, "new transaction")
-	}
-	defer tx.Discard()
-	sdkTx, ok := tx.(*sdk_engine.SDKTx)
-	if !ok {
-		return nil, errors.Errorf("unexpected world transaction type %T", tx)
-	}
-
-	// Page through the objects, splitting out the type registrations.
-	wc := &space_world.WorldContents{}
-	var startAfter string
-	for {
-		objects, _, more, err := sdkTx.ListObjects(ctx, prefix, "", startAfter, listObjectsPageSize)
-		if err != nil {
-			return nil, errors.Wrap(err, "list objects")
-		}
-		for _, obj := range objects {
-			if typeID, ok := strings.CutPrefix(obj.ObjectKey, world_types.TypesPrefix); ok {
-				wc.ObjectTypes = append(wc.ObjectTypes, &space_world.WorldContentsObjectType{ObjectType: typeID})
-				continue
-			}
-			wc.Objects = append(wc.Objects, &space_world.WorldContentsObject{
-				ObjectKey:       obj.ObjectKey,
-				ParentObjectKey: obj.ParentObjectKey,
-				ObjectType:      obj.TypeID,
-			})
-		}
-		if !more || len(objects) == 0 {
-			return wc, nil
-		}
-		startAfter = objects[len(objects)-1].ObjectKey
-	}
-}
-
-// writeWorldContents prints one listing as a document or a key and type table.
-func writeWorldContents(wc *space_world.WorldContents, outputFormat string) error {
-	// Each listing is one document: one JSON line when watching.
-	if outputFormat == "json" || outputFormat == "yaml" {
-		data, err := wc.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		return formatOutput(data, outputFormat)
-	}
-
-	// Print the objects as a table.
-	objs := wc.GetObjects()
-	if len(objs) == 0 {
-		_, err := os.Stdout.WriteString("no objects\n")
-		return err
-	}
-	rows := [][]string{{"KEY", "TYPE"}}
-	for _, obj := range objs {
-		rows = append(rows, []string{obj.GetObjectKey(), obj.GetObjectType()})
-	}
-	writeTable(os.Stdout, "", rows)
-	return nil
 }
 
 // buildObjectInfoCommand builds the object info subcommand.
