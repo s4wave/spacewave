@@ -339,7 +339,10 @@ func (t *manifestBuilderTracker) execute(ctx context.Context) error {
 			return err
 		}
 	} else {
-		existingManifests, _, err = bldr_manifest_world.CollectManifestsForManifestID(
+		// Follow only the store edges labelled with this manifest ID. The
+		// store retains every earlier manifest for startup validation, so a
+		// full traversal would decode them all for each builder.
+		existingManifests, _, err = bldr_manifest_world.CollectStartupManifestsForManifestID(
 			ctx,
 			tx,
 			manifestID,
