@@ -68,8 +68,29 @@ func (o *kvtxTxOps) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(k
 // If !sort, reverse MAY have no effect.
 // Must call Next() or Seek() before valid.
 func (o *kvtxTxOps) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
+	// Stream in key order when the hashmap can scan keys in order.
+	if scanner, ok := o.m.m.(OrderedKeyScanner); ok {
+		return kvtx_iterator.NewIterator(ctx, &orderedTxOps{kvtxTxOps: o, scanner: scanner}, prefix, sort, reverse)
+	}
+
+	// Otherwise collect and sort the keys under the prefix.
 	return kvtx_iterator.NewIterator(ctx, o, prefix, sort, reverse)
 }
+
+// orderedTxOps adds ordered key scans from the hashmap to the tx ops.
+type orderedTxOps struct {
+	*kvtxTxOps
+	// scanner scans the hashmap's keys in order.
+	scanner OrderedKeyScanner
+}
+
+// ScanPrefixKeysOrdered scans keys with the prefix in order from a position.
+func (o *orderedTxOps) ScanPrefixKeysOrdered(ctx context.Context, prefix, from []byte, reverse bool, cb func(key []byte) (bool, error)) error {
+	return o.scanner.ScanPrefixKeysOrdered(ctx, prefix, from, reverse, cb)
+}
+
+// _ is a type assertion
+var _ kvtx_iterator.OrderedOps = (*orderedTxOps)(nil)
 
 // Exists checks if a key exists.
 func (o *kvtxTxOps) Exists(ctx context.Context, key []byte) (bool, error) {

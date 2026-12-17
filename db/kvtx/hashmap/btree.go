@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 
+	kvtx_iterator "github.com/s4wave/spacewave/db/kvtx/iterator"
 	"github.com/tidwall/btree"
 )
 
@@ -104,5 +105,41 @@ func (m *BTreeMap[V]) IteratePrefix(ctx context.Context, prefix []byte, cb func(
 	return result
 }
 
+// ScanPrefixKeysOrdered visits keys with the prefix in key order, descending
+// if reverse, starting at the first key >= from (reverse: <= from) or at the
+// first (reverse: last) key with the prefix if from is nil. It stops when cb
+// returns false or an error. The cost is one seek plus the keys visited.
+// Callbacks run under the tree's read lock and must not mutate the map.
+func (m *BTreeMap[V]) ScanPrefixKeysOrdered(ctx context.Context, prefix, from []byte, reverse bool, cb func(key []byte) (bool, error)) error {
+	// Stop early if the context is already canceled.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// Seek to the start position and visit keys in order.
+	var result error
+	kvtx_iterator.ScanTreePrefix(
+		m.tree,
+		func(key []byte) *valType[V] { return &valType[V]{key: key} },
+		func(item *valType[V]) []byte { return item.key },
+		prefix, from, reverse,
+		func(item *valType[V]) bool {
+			// Stop on cancellation before visiting the key.
+			if result = ctx.Err(); result != nil {
+				return false
+			}
+
+			// Deliver the key and stop when cb declines or fails.
+			var more bool
+			more, result = cb(item.key)
+			return more && result == nil
+		},
+	)
+	return result
+}
+
 // _ is a type assertion
-var _ Hashmap[any] = (*BTreeMap[any])(nil)
+var (
+	_ Hashmap[any]      = (*BTreeMap[any])(nil)
+	_ OrderedKeyScanner = (*BTreeMap[any])(nil)
+)

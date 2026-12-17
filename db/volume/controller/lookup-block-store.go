@@ -35,6 +35,11 @@ func (o *lookupBlockStoreResolver) Resolve(ctx context.Context, handler directiv
 		return nil
 	}
 
+	// Reject a volume without an id, which no bucket could address.
+	if err := block_store.ValidateID(vol.GetID()); err != nil {
+		return err
+	}
+
 	// Emit the volume as the resolved block store value.
 	handler.AddValue(vol)
 	return nil

@@ -63,6 +63,11 @@ func NewController(
 		verbose:       verbose,
 	}
 
+	// Reject stores without an id before they are published.
+	if resolver != nil {
+		resolver = WrapValidateBlockStoreBuilder(resolver)
+	}
+
 	// Wrap the resolver with a verbose logger when requested.
 	if verbose && resolver != nil {
 		resolver = WrapVerboseBlockStoreBuilder(le, resolver)

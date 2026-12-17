@@ -27,15 +27,8 @@ func (r *blockStoreRefHandler) HandleValueAdded(
 		return
 	}
 
-	// Require a block-store identity before publishing it to loaded buckets.
-	blockStoreID := v.GetID()
-	if blockStoreID == "" {
-		// this should not happen
-		r.c.le.Warn("ignoring value for LookupBlockStore with empty block store id")
-		return
-	}
-
 	// Register the block store and refresh every loaded bucket that can use it.
+	blockStoreID := v.GetID()
 	r.c.mtx.Lock()
 	if vb, ok := r.c.blockStores[blockStoreID]; !ok || vb != v {
 		r.c.le.WithField("block-store-id", blockStoreID).Debug("block store added")
@@ -60,9 +53,6 @@ func (r *blockStoreRefHandler) HandleValueRemoved(
 		return
 	}
 	blockStoreID := v.GetID()
-	if blockStoreID == "" {
-		return
-	}
 
 	// Remove the matching block store and clear it from each loaded bucket.
 	r.c.mtx.Lock()

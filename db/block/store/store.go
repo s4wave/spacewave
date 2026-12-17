@@ -17,6 +17,17 @@ type Store interface {
 	block.StoreOps
 }
 
+// ValidateID returns ErrBlockStoreIDEmpty if id cannot identify a block store.
+//
+// A store is published to the bus through LookupBlockStore under its id, so a
+// publisher must reject an empty id where it builds the store.
+func ValidateID(id string) error {
+	if id == "" {
+		return ErrBlockStoreIDEmpty
+	}
+	return nil
+}
+
 // Constructor constructs a block store with common parameters.
 type Constructor func(
 	ctx context.Context,

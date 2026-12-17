@@ -17,10 +17,15 @@
 package jc
 
 import (
+	"errors"
 	"io"
 
 	"github.com/aperturerobotics/util/scrub"
 )
+
+// ErrBufferFull is returned if the chunker window filled without a chunk
+// ready, which the buffer sizing makes unreachable.
+var ErrBufferFull = errors.New("jc: chunker buffer full without a complete chunk")
 
 // Chunker wraps JC to provide streaming chunking functionality.
 type Chunker struct {
@@ -77,13 +82,20 @@ func (c *Chunker) boundaryReady() bool {
 func (c *Chunker) Next(data []byte) (Chunk, error) {
 	// Fill the window until it holds a boundary, the buffer is full, or the reader ends.
 	for !c.eof && !c.boundaryReady() {
-		// Compact once a quarter of the buffer is consumed or everything has been emitted.
-		if c.bufPos > len(c.buf)/4 || c.bufPos == c.bufLen {
+		// Compact once a quarter of the buffer is consumed, everything has
+		// been emitted, or the buffer is full. A full buffer must compact so
+		// the window holds all maxSize bytes a boundary may need.
+		if c.bufPos > len(c.buf)/4 || c.bufPos == c.bufLen || (c.bufPos > 0 && c.bufLen == len(c.buf)) {
 			c.bufLen = copy(c.buf, c.buf[c.bufPos:c.bufLen])
 			c.bufPos = 0
 		}
+
+		// A full buffer at position zero holds maxSize+minSize bytes, which
+		// boundaryReady always accepts, so reaching here is an invariant
+		// violation. Fail instead of cutting a chunk the content did not
+		// define, which would break deduplication.
 		if c.bufLen == len(c.buf) {
-			break
+			return Chunk{}, ErrBufferFull
 		}
 
 		// Append the next read, remembering EOF and surfacing other errors.

@@ -212,6 +212,9 @@ func (c *Controller) mount(ctx context.Context) error {
 		if c.conf.GetEngineId() == releaseWorldEngineID {
 			storeID = ReleaseBlockStoreID
 		}
+		if err := block_store.ValidateID(storeID); err != nil {
+			return err
+		}
 		authority := newBlockStoreAuthority(block_store.NewStore(storeID, store))
 		c.storeCtr.SetValue(authority)
 		defer func() {

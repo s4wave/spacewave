@@ -11,6 +11,7 @@ import (
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/sirupsen/logrus"
 )
 
 // FSWriterConfirm is a function which confirms a write by waiting for an object
@@ -30,6 +31,9 @@ type FSWriter struct {
 	// confirmFn is the confirm function.
 	// may be nil.
 	confirmFn atomic.Pointer[FSWriterConfirm]
+	// le is the logger for internal filesystem errors.
+	// may be nil: the standard logger is used.
+	le atomic.Pointer[logrus.Entry]
 }
 
 // NewFSWriter constructs a new fs writer with a fscursor.
@@ -49,9 +53,31 @@ func (w *FSWriter) SetConfirmFunc(fn FSWriterConfirm) {
 	}
 }
 
+// SetLogger sets the logger FilesystemError reports to.
+//
+// Call before using the FSWriter. Without a logger the standard logger is used.
+func (w *FSWriter) SetLogger(le *logrus.Entry) {
+	w.le.Store(le)
+}
+
 // FilesystemError is called when an internal error is encountered.
+//
+// A filesystem cursor reports here an error it cannot return to its caller,
+// such as a failed read of a node while it applies a change. The error is
+// logged with the object key so the writer that lost a change leaves a trace.
 func (w *FSWriter) FilesystemError(err error) {
-	// no-op for now
+	if err == nil {
+		return
+	}
+	le := w.le.Load()
+	if le == nil {
+		le = logrus.NewEntry(logrus.StandardLogger())
+	}
+	le.
+		WithError(err).
+		WithField("object-key", w.objKey).
+		WithField("fs-type", w.fsType.String()).
+		Warn("filesystem error")
 }
 
 // Mknod creates one or more inodes at the given paths.

@@ -570,3 +570,80 @@ func chunkAllReuse(c *JC, data []byte, out *[]int) []int {
 	*out = res
 	return res
 }
+
+// referenceChunks chunks data in one piece with the JC algorithm, so every
+// boundary depends only on the content from the previous boundary.
+func referenceChunks(c *JC, data []byte) []int {
+	var sizes []int
+	for pos := 0; pos < len(data); {
+		n := c.Algorithm(data[pos:], len(data)-pos)
+		sizes = append(sizes, n)
+		pos += n
+	}
+	return sizes
+}
+
+// TestChunkerBoundariesIndependentOfBufferState checks equal content gives
+// equal boundaries however the buffer is filled, including content with no
+// boundary for a full maximum chunk.
+func TestChunkerBoundariesIndependentOfBufferState(t *testing.T) {
+	// Chunk low-entropy content whose boundaries are far apart with a small
+	// minimum, so the buffer fills while a few bytes of it are consumed.
+	const minSize, maxSize, targetSize = 64, 8192, 128
+	ref, err := NewWithOptions(minSize, maxSize, targetSize, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewSource(7))
+	for _, fill := range []byte{0x00, 0x01, 0x55, 0xff} {
+		for trial := range 8 {
+			// Build content that repeats one byte with sparse random noise.
+			data := bytes.Repeat([]byte{fill}, 200000)
+			for range trial * 3 {
+				data[rng.Intn(len(data))] = byte(rng.Intn(256))
+			}
+			want := referenceChunks(ref, data)
+
+			// Stream the same content through the chunker with ragged reads.
+			ch, err := NewChunkerWithOptions(&raggedReader{r: bytes.NewReader(data), rng: rng}, minSize, maxSize, targetSize, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []int
+			var joined []byte
+			for {
+				chunk, err := ch.Next(nil)
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatalf("fill=%#x trial=%d: Next error: %v", fill, trial, err)
+				}
+				got = append(got, chunk.Length)
+				joined = append(joined, chunk.Data...)
+			}
+
+			// Verify the chunks cover the content with the reference boundaries.
+			if !bytes.Equal(joined, data) {
+				t.Fatalf("fill=%#x trial=%d: chunks do not reproduce the content", fill, trial)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("fill=%#x trial=%d: boundaries differ from content-defined reference: got %d chunks, want %d", fill, trial, len(got), len(want))
+			}
+		}
+	}
+}
+
+// raggedReader returns a random short read, so the buffer fill points vary.
+type raggedReader struct {
+	r   io.Reader
+	rng *rand.Rand
+}
+
+// Read reads up to a random fraction of p.
+func (r *raggedReader) Read(p []byte) (int, error) {
+	if len(p) > 1 && r.rng.Intn(3) != 0 {
+		p = p[:1+r.rng.Intn(len(p))]
+	}
+	return r.r.Read(p)
+}

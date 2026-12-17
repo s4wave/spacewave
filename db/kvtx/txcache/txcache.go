@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/s4wave/spacewave/db/kvtx"
-	kvtx_iterator "github.com/s4wave/spacewave/db/kvtx/iterator"
 	"github.com/tidwall/btree"
 )
 
@@ -266,7 +265,7 @@ func (t *TXCache) ScanPrefixKeys(ctx context.Context, prefix []byte, cb func(key
 // Should always return non-nil, with error field filled if necessary.
 // Iterates in sorted order, reverse reverses the key iteration.
 func (t *TXCache) Iterate(ctx context.Context, prefix []byte, sort, reverse bool) kvtx.Iterator {
-	return kvtx_iterator.NewIterator(ctx, newIterOps(t), prefix, sort, reverse)
+	return newMergeIterator(ctx, t, prefix, reverse)
 }
 
 // Exists checks if a key exists.

@@ -125,6 +125,7 @@ func NewFSCursorWithWriterContext(
 ) (*FSCursor, *FSWriter) {
 	// the fs writer processes write ops
 	fsw := NewFSWriter(ws, objKey, fsType, sender)
+	fsw.SetLogger(le)
 
 	// construct the fs cursor
 	// watchChanges must be true otherwise WaitObjectRev will never update
