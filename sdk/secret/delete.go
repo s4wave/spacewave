@@ -90,6 +90,11 @@ type DeleteResult struct {
 //   - A copy whose payload records another Space as its owner, records none
 //     (created before owners were recorded, or outside a Space), or cannot be
 //     read: the copy is kept, the name is deleted, and OthersMayExist is set.
+//   - A held account that is unavailable (not mounted, offline or unknown to
+//     the provider): its copy, if any, is kept, the copies in the other held
+//     accounts and the name are deleted, and OthersMayExist is set. The name
+//     goes with the others, so a rerun has no name to find the kept copy by.
+//     A cancelled context still fails the delete.
 //
 // A non-nil error returns a nil result.
 //
@@ -115,7 +120,8 @@ type DeleteResult struct {
 //     nothing while copies are removed. With DeletePayloadEnv off it deletes
 //     only the name, as the generic World delete does.
 //   - Only the held accounts are opened, since opening an account id creates
-//     it.
+//     it. A held account that is unavailable is left unopened and its copy
+//     untouched, and OthersMayExist is set; it does not fail the delete.
 //   - Errors list keys and ids only, never payload bytes.
 //
 // Inputs the delete reads before it removes a copy, who can write each, and
@@ -346,9 +352,10 @@ func lookupSecretIn(ctx context.Context, ws world.WorldState, objectKey string) 
 
 // deleteCopy deletes the SharedObject id from one held account when its
 // payload records spaceID as its owner. It returns the deleted copy's ref,
-// or nil when the account does not list the copy. kept is set when the
-// account lists the copy but the copy stays, because its payload records
-// another owner, records none or cannot be read. When readShared is set,
+// or nil when the account does not list the copy. kept is set when a copy may
+// remain in the account: the account lists the copy but its payload records
+// another owner, records none or cannot be read, or the account is
+// unavailable and was never opened. When readShared is set,
 // deleteCopy also reports whether the copy lists more than one participant.
 func deleteCopy(
 	ctx context.Context,
@@ -356,13 +363,19 @@ func deleteCopy(
 	providerID, accountID, id, spaceID string,
 	readShared bool,
 ) (removed *sobject.SharedObjectRef, kept, shared bool, err error) {
-	// Open the held account.
-	acc, rel, err := provider.ExAccessProviderAccount(ctx, b, providerID, accountID, false, nil)
+	// Open the held account. An account that cannot be reached, such as one
+	// that is not mounted or has gone offline, keeps its copy untouched and
+	// reports that a copy may remain. Only cancellation of the delete itself
+	// fails it.
+	acc, rel, err := provider.ExAccessProviderAccount(ctx, b, providerID, accountID, true, nil)
 	if err != nil {
-		return nil, false, false, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, false, false, ctxErr
+		}
+		return nil, true, false, nil
 	}
 	if acc == nil {
-		return nil, false, false, errors.Errorf("provider account %s/%s is not available", providerID, accountID)
+		return nil, true, false, nil
 	}
 	defer rel.Release()
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, acc)

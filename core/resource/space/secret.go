@@ -6,7 +6,6 @@ import (
 	"github.com/pkg/errors"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	provider "github.com/s4wave/spacewave/core/provider"
-	"github.com/s4wave/spacewave/core/session"
 	"github.com/s4wave/spacewave/core/sobject"
 	space "github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
@@ -299,23 +298,18 @@ func (r *SpaceResource) bindSecret(ctx context.Context, secret *s4wave_secret.Se
 	return bound, nil
 }
 
-// DeleteSecret deletes the Secret at a key: the payload copy in each account
-// this device holds, then its name, under the same mounted Space authority as
-// CreateSecret. The held accounts are the Space's own and every account a
-// local session selects. No other account is opened.
+// DeleteSecret deletes the Secret at a key: the payload copy in the mounted
+// Space's own account, then its name, under the same mounted Space authority as
+// CreateSecret. No other account is opened, including the accounts of other
+// sessions on this device.
 func (r *SpaceResource) DeleteSecret(ctx context.Context, req *s4wave_space.DeleteSecretRequest) (*s4wave_space.DeleteSecretResponse, error) {
 	// Require the Secret identity.
 	if req.GetObjectKey() == "" {
 		return nil, errors.New("object_key cannot be empty")
 	}
 
-	// List the accounts this device holds.
-	held, err := r.heldAccounts(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Delete it through the Secret component.
+	// Delete it through the Secret component, in the accounts this mount holds.
+	held := r.heldAccounts()
 	spaceID := r.space.GetSharedObjectRef().GetProviderResourceRef().GetId()
 	res, err := s4wave_secret.DeleteSecret(ctx, r.b, r.space.GetWorldEngine(), spaceID, req.GetObjectKey(), held)
 	if err != nil {
@@ -328,22 +322,10 @@ func (r *SpaceResource) DeleteSecret(ctx context.Context, req *s4wave_space.Dele
 	}, nil
 }
 
-// heldAccounts returns the account holding the Space, then the account of
-// each session stored on this device.
-func (r *SpaceResource) heldAccounts(ctx context.Context) ([]*provider.ProviderResourceRef, error) {
-	// Start from the Space's account, then add each local session's.
-	held := []*provider.ProviderResourceRef{r.space.GetSharedObjectRef().GetProviderResourceRef()}
-	ctrl, ctrlRef, err := session.ExLookupSessionController(ctx, r.b, "", false, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer ctrlRef.Release()
-	sessions, err := ctrl.ListSessions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range sessions {
-		held = append(held, entry.GetSessionRef().GetProviderResourceRef())
-	}
-	return held, nil
+// heldAccounts returns the account holding the Space, which is the account of
+// the session that mounted it. Another session on this device belongs to
+// another person's account, and a delete never opens it: a copy there is that
+// session's to remove, and the delete reports that a copy may remain.
+func (r *SpaceResource) heldAccounts() []*provider.ProviderResourceRef {
+	return []*provider.ProviderResourceRef{r.space.GetSharedObjectRef().GetProviderResourceRef()}
 }

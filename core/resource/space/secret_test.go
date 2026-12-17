@@ -12,6 +12,8 @@ import (
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
 	provider "github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
+	"github.com/s4wave/spacewave/core/session"
+	session_controller "github.com/s4wave/spacewave/core/session/controller"
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
@@ -468,4 +470,108 @@ func countSecretPayloads(ctx context.Context, t *testing.T, resource *SpaceResou
 		}
 	}
 	return n
+}
+
+// TestSpaceResourceDeleteSecretIgnoresOtherSessions registers an unrelated
+// session on the device whose account holds a copy of the Secret's payload,
+// and checks that DeleteSecret holds only the Space's own account: it removes
+// the Space account's copy and the name, and never opens or deletes the other
+// session's copy.
+func TestSpaceResourceDeleteSecretIgnoresOtherSessions(t *testing.T) {
+	// Start the Space.
+	ctx := t.Context()
+	tb, resource, release := setupSecretSpaceResourceTest(ctx, t)
+	defer release()
+
+	// Load a Session controller that can list other sessions.
+	tb.StaticResolver.AddFactory(session_controller.NewFactory(tb.Bus))
+	_, sessCtrlRef, err := tb.Bus.AddDirective(ctx, resolver.NewLoadControllerWithConfig(&session_controller.Config{
+		VolumeId: tb.EngineVolumeID,
+	}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessCtrlRef.Release()
+
+	// Create the Secret in the Space's account.
+	const key = "secrets/provider/shared-device"
+	resp, err := resource.CreateSecret(ctx, &s4wave_space.CreateSecretRequest{
+		ObjectKey: key,
+		Kind:      s4wave_secret.SecretKindSSHPassword,
+		Value:     []byte("fake-value"),
+	})
+	if err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+	secret := resp.GetSecret()
+
+	// Hold a copy of the payload in another person's session account.
+	otherRef := &provider.ProviderResourceRef{
+		Id:                "other-session-" + sobject.NewSOOperationLocalID(),
+		ProviderId:        "local",
+		ProviderAccountId: "other-account-" + sobject.NewSOOperationLocalID(),
+	}
+	otherAcc, otherAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, otherRef.GetProviderId(), otherRef.GetProviderAccountId(), false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer otherAccRef.Release()
+	otherProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, otherAcc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := s4wave_secret.ReadSecretPayload(ctx, tb.Bus, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCopy, err := otherProvider.CreateSharedObject(ctx, secret.GetNestedSharedObjectId(), s4wave_secret.NewSharedObjectMeta(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s4wave_secret.StoreSecretPayload(ctx, tb.Bus, otherCopy, payload); err != nil {
+		t.Fatal(err)
+	}
+
+	// Register that account as a local session on this device.
+	ctrl, ctrlRef, err := session.ExLookupSessionController(ctx, tb.Bus, "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrlRef.Release()
+	if _, err := ctrl.RegisterSession(ctx, &session.SessionRef{ProviderResourceRef: otherRef}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Check the held accounts are the Space's account alone.
+	held := resource.heldAccounts()
+	spaceAccount := resource.space.GetSharedObjectRef().GetProviderResourceRef().GetProviderAccountId()
+	if len(held) != 1 || held[0].GetProviderAccountId() != spaceAccount {
+		t.Fatalf("heldAccounts = %v; want only the Space's account %s", held, spaceAccount)
+	}
+
+	// Delete the Secret and check only the Space account's copy went.
+	del, err := resource.DeleteSecret(ctx, &s4wave_space.DeleteSecretRequest{ObjectKey: key})
+	if err != nil || !del.GetFound() || len(del.GetRemoved()) != 1 {
+		t.Fatalf("DeleteSecret = %v, %v; want found, one removed", del, err)
+	}
+	if got := del.GetRemoved()[0].GetProviderResourceRef().GetProviderAccountId(); got != spaceAccount {
+		t.Fatalf("removed a copy in account %s; want the Space's account %s", got, spaceAccount)
+	}
+	if n := countSecretPayloads(ctx, t, resource); n != 0 {
+		t.Fatalf("the Space's account still lists %d Secret payloads", n)
+	}
+	list, relList, err := otherProvider.AccessSharedObjectList(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relList()
+	var otherCopies int
+	for _, entry := range list.GetValue().GetSharedObjects() {
+		if entry.GetRef().GetProviderResourceRef().GetId() == secret.GetNestedSharedObjectId() {
+			otherCopies++
+		}
+	}
+	if otherCopies != 1 {
+		t.Fatalf("the unrelated session's account lists %d copies; want its copy untouched", otherCopies)
+	}
 }
