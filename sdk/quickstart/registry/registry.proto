@@ -1,6 +1,8 @@
 syntax = "proto3";
 package s4wave.quickstart.registry;
 
+import "github.com/s4wave/spacewave/sdk/world/world.proto";
+
 service QuickstartRegistryResourceService {
   rpc RegisterQuickstart(RegisterQuickstartRequest)
     returns (RegisterQuickstartResponse);
@@ -90,6 +92,12 @@ message ExecuteQuickstartRequest {
   string quickstart_id = 1;
   // SpaceResourceId is the mounted Space resource to seed.
   uint32 space_resource_id = 2;
+  // KnownErrorCode is the highest WorldErrorCode the client decodes in
+  // error_code. The registry returns a failure as an RPC error with its message
+  // only, as a client built before error_code existed fails the call, when this
+  // is UNSPECIFIED or lower than the failure's code. Otherwise a client would
+  // read a response carrying a code as a Quickstart that seeded nothing.
+  s4wave.world.WorldErrorCode known_error_code = 3;
 }
 
 // ExecuteQuickstartResponse contains routing hints returned by the seed handler.
@@ -98,6 +106,14 @@ message ExecuteQuickstartResponse {
   string index_path = 1;
   // PluginIds are additional Space plugin ids required by the seeded Space.
   repeated string plugin_ids = 2;
+  // ErrorCode is the typed class of a failed seed, such as
+  // WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+  // seed is safe to run again, so a client may offer a retry for a timeout or
+  // an unavailable plugin. A response with an error code carries no index_path
+  // or plugin_ids.
+  s4wave.world.WorldErrorCode error_code = 3;
+  // ErrorMessage is the error text for error_code.
+  string error_message = 4;
 }
 
 // SeedQuickstartRequest is sent to the registering plugin's seed handler.
@@ -106,6 +122,13 @@ message SeedQuickstartRequest {
   string quickstart_id = 1;
   // AttachedEngineResourceId is an attached world Engine resource for the target Space.
   uint32 attached_engine_resource_id = 2;
+  // KnownErrorCode is the highest WorldErrorCode the client decodes in
+  // error_code. The seed handler returns a failure as an RPC error with its
+  // message only, as a client built before error_code existed fails the call,
+  // when this is UNSPECIFIED or lower than the failure's code. Otherwise a
+  // client would read a response carrying a code as a Quickstart that seeded
+  // nothing.
+  s4wave.world.WorldErrorCode known_error_code = 3;
 }
 
 // SeedQuickstartResponse contains routing hints returned by the plugin.
@@ -114,4 +137,12 @@ message SeedQuickstartResponse {
   string index_path = 1;
   // PluginIds are additional Space plugin ids required by the seeded Space.
   repeated string plugin_ids = 2;
+  // ErrorCode is the typed class of a failed seed, such as
+  // WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+  // seed is safe to run again, so a client may offer a retry for a timeout or
+  // an unavailable plugin. A response with an error code carries no index_path
+  // or plugin_ids.
+  s4wave.world.WorldErrorCode error_code = 3;
+  // ErrorMessage is the error text for error_code.
+  string error_message = 4;
 }

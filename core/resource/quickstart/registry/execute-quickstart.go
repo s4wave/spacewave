@@ -10,6 +10,7 @@ import (
 	space_world_optypes "github.com/s4wave/spacewave/core/space/world/optypes"
 	s4wave_plugin "github.com/s4wave/spacewave/sdk/plugin"
 	s4wave_quickstart_registry "github.com/s4wave/spacewave/sdk/quickstart/registry"
+	s4wave_world "github.com/s4wave/spacewave/sdk/world"
 )
 
 // ExecuteQuickstart runs a registered Quickstart seed handler against a mounted Space.
@@ -53,7 +54,7 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 	resourceClientCtx := resourceCtx.Context()
 	resources, err := s4wave_plugin.ConnectPluginResourcesAtManifest(resourceClientCtx, r.b, reg.GetPluginId(), reg.GetManifestRoot())
 	if err != nil {
-		return nil, errors.Wrap(err, "connect to quickstart plugin")
+		return s4wave_quickstart_registry.ExecuteErrorResponse(req, errors.Wrap(err, "connect to quickstart plugin"))
 	}
 	defer resources.Release()
 
@@ -85,6 +86,7 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 	resp, err := handler.SeedQuickstart(ctx, &s4wave_quickstart_registry.SeedQuickstartRequest{
 		QuickstartId:             quickstartID,
 		AttachedEngineResourceId: engineResourceID,
+		KnownErrorCode:           s4wave_world.KnownErrorCode,
 	})
 	if err != nil {
 		return nil, errors.Wrapf(
@@ -94,6 +96,26 @@ func (r *QuickstartRegistryResource) ExecuteQuickstart(
 			engineResourceID,
 			quickstartID,
 		)
+	}
+
+	// Forward the typed error the plugin returned to a client that decodes its
+	// code. Any other client fails the call with the message, as it did before
+	// the response carried a code, so it never reads a refused seed as success.
+	if seedErr := resp.GetError(); seedErr != nil {
+		wrapped := errors.Wrapf(
+			seedErr,
+			"seed quickstart plugin_id=%s quickstart_id=%s",
+			reg.GetPluginId(),
+			quickstartID,
+		)
+		code := s4wave_quickstart_registry.ResponseErrorCode(req.GetKnownErrorCode(), seedErr)
+		if code == s4wave_world.WorldErrorCode_WORLD_ERROR_CODE_UNSPECIFIED {
+			return nil, wrapped
+		}
+		return &s4wave_quickstart_registry.ExecuteQuickstartResponse{
+			ErrorCode:    code,
+			ErrorMessage: wrapped.Error(),
+		}, nil
 	}
 
 	return &s4wave_quickstart_registry.ExecuteQuickstartResponse{

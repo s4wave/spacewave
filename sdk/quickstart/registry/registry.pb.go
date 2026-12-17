@@ -11,6 +11,7 @@ import (
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
+	world "github.com/s4wave/spacewave/sdk/world"
 )
 
 // QuickstartRegistration is a plugin-registered Quickstart.
@@ -262,6 +263,12 @@ type ExecuteQuickstartRequest struct {
 	QuickstartId string `protobuf:"bytes,1,opt,name=quickstart_id,json=quickstartId,proto3" json:"quickstartId,omitempty"`
 	// SpaceResourceId is the mounted Space resource to seed.
 	SpaceResourceId uint32 `protobuf:"varint,2,opt,name=space_resource_id,json=spaceResourceId,proto3" json:"spaceResourceId,omitempty"`
+	// KnownErrorCode is the highest WorldErrorCode the client decodes in
+	// error_code. The registry returns a failure as an RPC error with its message
+	// only, as a client built before error_code existed fails the call, when this
+	// is UNSPECIFIED or lower than the failure's code. Otherwise a client would
+	// read a response carrying a code as a Quickstart that seeded nothing.
+	KnownErrorCode world.WorldErrorCode `protobuf:"varint,3,opt,name=known_error_code,json=knownErrorCode,proto3" json:"knownErrorCode,omitempty"`
 }
 
 func (x *ExecuteQuickstartRequest) Reset() {
@@ -284,6 +291,13 @@ func (x *ExecuteQuickstartRequest) GetSpaceResourceId() uint32 {
 	return 0
 }
 
+func (x *ExecuteQuickstartRequest) GetKnownErrorCode() world.WorldErrorCode {
+	if x != nil {
+		return x.KnownErrorCode
+	}
+	return world.WorldErrorCode(0)
+}
+
 // ExecuteQuickstartResponse contains routing hints returned by the seed handler.
 type ExecuteQuickstartResponse struct {
 	unknownFields []byte
@@ -291,6 +305,14 @@ type ExecuteQuickstartResponse struct {
 	IndexPath string `protobuf:"bytes,1,opt,name=index_path,json=indexPath,proto3" json:"indexPath,omitempty"`
 	// PluginIds are additional Space plugin ids required by the seeded Space.
 	PluginIds []string `protobuf:"bytes,2,rep,name=plugin_ids,json=pluginIds,proto3" json:"pluginIds,omitempty"`
+	// ErrorCode is the typed class of a failed seed, such as
+	// WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+	// seed is safe to run again, so a client may offer a retry for a timeout or
+	// an unavailable plugin. A response with an error code carries no index_path
+	// or plugin_ids.
+	ErrorCode world.WorldErrorCode `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the error text for error_code.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
 }
 
 func (x *ExecuteQuickstartResponse) Reset() {
@@ -313,6 +335,20 @@ func (x *ExecuteQuickstartResponse) GetPluginIds() []string {
 	return nil
 }
 
+func (x *ExecuteQuickstartResponse) GetErrorCode() world.WorldErrorCode {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return world.WorldErrorCode(0)
+}
+
+func (x *ExecuteQuickstartResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
 // SeedQuickstartRequest is sent to the registering plugin's seed handler.
 type SeedQuickstartRequest struct {
 	unknownFields []byte
@@ -320,6 +356,13 @@ type SeedQuickstartRequest struct {
 	QuickstartId string `protobuf:"bytes,1,opt,name=quickstart_id,json=quickstartId,proto3" json:"quickstartId,omitempty"`
 	// AttachedEngineResourceId is an attached world Engine resource for the target Space.
 	AttachedEngineResourceId uint32 `protobuf:"varint,2,opt,name=attached_engine_resource_id,json=attachedEngineResourceId,proto3" json:"attachedEngineResourceId,omitempty"`
+	// KnownErrorCode is the highest WorldErrorCode the client decodes in
+	// error_code. The seed handler returns a failure as an RPC error with its
+	// message only, as a client built before error_code existed fails the call,
+	// when this is UNSPECIFIED or lower than the failure's code. Otherwise a
+	// client would read a response carrying a code as a Quickstart that seeded
+	// nothing.
+	KnownErrorCode world.WorldErrorCode `protobuf:"varint,3,opt,name=known_error_code,json=knownErrorCode,proto3" json:"knownErrorCode,omitempty"`
 }
 
 func (x *SeedQuickstartRequest) Reset() {
@@ -342,6 +385,13 @@ func (x *SeedQuickstartRequest) GetAttachedEngineResourceId() uint32 {
 	return 0
 }
 
+func (x *SeedQuickstartRequest) GetKnownErrorCode() world.WorldErrorCode {
+	if x != nil {
+		return x.KnownErrorCode
+	}
+	return world.WorldErrorCode(0)
+}
+
 // SeedQuickstartResponse contains routing hints returned by the plugin.
 type SeedQuickstartResponse struct {
 	unknownFields []byte
@@ -349,6 +399,14 @@ type SeedQuickstartResponse struct {
 	IndexPath string `protobuf:"bytes,1,opt,name=index_path,json=indexPath,proto3" json:"indexPath,omitempty"`
 	// PluginIds are additional Space plugin ids required by the seeded Space.
 	PluginIds []string `protobuf:"bytes,2,rep,name=plugin_ids,json=pluginIds,proto3" json:"pluginIds,omitempty"`
+	// ErrorCode is the typed class of a failed seed, such as
+	// WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+	// seed is safe to run again, so a client may offer a retry for a timeout or
+	// an unavailable plugin. A response with an error code carries no index_path
+	// or plugin_ids.
+	ErrorCode world.WorldErrorCode `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"errorCode,omitempty"`
+	// ErrorMessage is the error text for error_code.
+	ErrorMessage string `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"errorMessage,omitempty"`
 }
 
 func (x *SeedQuickstartResponse) Reset() {
@@ -369,6 +427,20 @@ func (x *SeedQuickstartResponse) GetPluginIds() []string {
 		return x.PluginIds
 	}
 	return nil
+}
+
+func (x *SeedQuickstartResponse) GetErrorCode() world.WorldErrorCode {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return world.WorldErrorCode(0)
+}
+
+func (x *SeedQuickstartResponse) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
 }
 
 func (m *QuickstartRegistration) CloneVT() *QuickstartRegistration {
@@ -501,6 +573,7 @@ func (m *ExecuteQuickstartRequest) CloneVT() *ExecuteQuickstartRequest {
 	r := new(ExecuteQuickstartRequest)
 	r.QuickstartId = m.QuickstartId
 	r.SpaceResourceId = m.SpaceResourceId
+	r.KnownErrorCode = m.KnownErrorCode
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -517,6 +590,8 @@ func (m *ExecuteQuickstartResponse) CloneVT() *ExecuteQuickstartResponse {
 	}
 	r := new(ExecuteQuickstartResponse)
 	r.IndexPath = m.IndexPath
+	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
 	r.PluginIds = protobuf_go_lite.CloneSlice(m.PluginIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -535,6 +610,7 @@ func (m *SeedQuickstartRequest) CloneVT() *SeedQuickstartRequest {
 	r := new(SeedQuickstartRequest)
 	r.QuickstartId = m.QuickstartId
 	r.AttachedEngineResourceId = m.AttachedEngineResourceId
+	r.KnownErrorCode = m.KnownErrorCode
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -551,6 +627,8 @@ func (m *SeedQuickstartResponse) CloneVT() *SeedQuickstartResponse {
 	}
 	r := new(SeedQuickstartResponse)
 	r.IndexPath = m.IndexPath
+	r.ErrorCode = m.ErrorCode
+	r.ErrorMessage = m.ErrorMessage
 	r.PluginIds = protobuf_go_lite.CloneSlice(m.PluginIds)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
@@ -747,6 +825,9 @@ func (this *ExecuteQuickstartRequest) EqualVT(that *ExecuteQuickstartRequest) bo
 	if this.SpaceResourceId != that.SpaceResourceId {
 		return false
 	}
+	if this.KnownErrorCode != that.KnownErrorCode {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -768,6 +849,12 @@ func (this *ExecuteQuickstartResponse) EqualVT(that *ExecuteQuickstartResponse) 
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.PluginIds, that.PluginIds) {
+		return false
+	}
+	if this.ErrorCode != that.ErrorCode {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -793,6 +880,9 @@ func (this *SeedQuickstartRequest) EqualVT(that *SeedQuickstartRequest) bool {
 	if this.AttachedEngineResourceId != that.AttachedEngineResourceId {
 		return false
 	}
+	if this.KnownErrorCode != that.KnownErrorCode {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -814,6 +904,12 @@ func (this *SeedQuickstartResponse) EqualVT(that *SeedQuickstartResponse) bool {
 		return false
 	}
 	if !protobuf_go_lite.EqualSlice(this.PluginIds, that.PluginIds) {
+		return false
+	}
+	if this.ErrorCode != that.ErrorCode {
+		return false
+	}
+	if this.ErrorMessage != that.ErrorMessage {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -1277,6 +1373,11 @@ func (x *ExecuteQuickstartRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("spaceResourceId")
 		s.WriteUint32(x.SpaceResourceId)
 	}
+	if x.KnownErrorCode != 0 || s.HasField("knownErrorCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("knownErrorCode")
+		x.KnownErrorCode.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1300,6 +1401,9 @@ func (x *ExecuteQuickstartRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "space_resource_id", "spaceResourceId":
 			s.AddField("space_resource_id")
 			x.SpaceResourceId = s.ReadUint32()
+		case "known_error_code", "knownErrorCode":
+			s.AddField("known_error_code")
+			x.KnownErrorCode.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -1326,6 +1430,16 @@ func (x *ExecuteQuickstartResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("pluginIds")
 		s.WriteStringArray(x.PluginIds)
+	}
+	if x.ErrorCode != 0 || s.HasField("errorCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCode")
+		x.ErrorCode.MarshalProtoJSON(s)
+	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
 	}
 	s.WriteObjectEnd()
 }
@@ -1354,6 +1468,12 @@ func (x *ExecuteQuickstartResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.PluginIds = s.ReadStringArray()
+		case "error_code", "errorCode":
+			s.AddField("error_code")
+			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
 		}
 	})
 }
@@ -1381,6 +1501,11 @@ func (x *SeedQuickstartRequest) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("attachedEngineResourceId")
 		s.WriteUint32(x.AttachedEngineResourceId)
 	}
+	if x.KnownErrorCode != 0 || s.HasField("knownErrorCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("knownErrorCode")
+		x.KnownErrorCode.MarshalProtoJSON(s)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -1404,6 +1529,9 @@ func (x *SeedQuickstartRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "attached_engine_resource_id", "attachedEngineResourceId":
 			s.AddField("attached_engine_resource_id")
 			x.AttachedEngineResourceId = s.ReadUint32()
+		case "known_error_code", "knownErrorCode":
+			s.AddField("known_error_code")
+			x.KnownErrorCode.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -1430,6 +1558,16 @@ func (x *SeedQuickstartResponse) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("pluginIds")
 		s.WriteStringArray(x.PluginIds)
+	}
+	if x.ErrorCode != 0 || s.HasField("errorCode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorCode")
+		x.ErrorCode.MarshalProtoJSON(s)
+	}
+	if x.ErrorMessage != "" || s.HasField("errorMessage") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("errorMessage")
+		s.WriteString(x.ErrorMessage)
 	}
 	s.WriteObjectEnd()
 }
@@ -1458,6 +1596,12 @@ func (x *SeedQuickstartResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
 				return
 			}
 			x.PluginIds = s.ReadStringArray()
+		case "error_code", "errorCode":
+			s.AddField("error_code")
+			x.ErrorCode.UnmarshalProtoJSON(s)
+		case "error_message", "errorMessage":
+			s.AddField("error_message")
+			x.ErrorMessage = s.ReadString()
 		}
 	})
 }
@@ -1831,6 +1975,11 @@ func (m *ExecuteQuickstartRequest) MarshalToSizedBufferVT(dAtA []byte) (int, err
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.KnownErrorCode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KnownErrorCode))
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.SpaceResourceId != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SpaceResourceId))
 		i--
@@ -1872,6 +2021,16 @@ func (m *ExecuteQuickstartResponse) MarshalToSizedBufferVT(dAtA []byte) (int, er
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.ErrorCode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+		i--
+		dAtA[i] = 0x18
 	}
 	if len(m.PluginIds) > 0 {
 		for iNdEx := len(m.PluginIds) - 1; iNdEx >= 0; iNdEx-- {
@@ -1917,6 +2076,11 @@ func (m *SeedQuickstartRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error)
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.KnownErrorCode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KnownErrorCode))
+		i--
+		dAtA[i] = 0x18
+	}
 	if m.AttachedEngineResourceId != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.AttachedEngineResourceId))
 		i--
@@ -1958,6 +2122,16 @@ func (m *SeedQuickstartResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ErrorMessage) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ErrorMessage)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.ErrorCode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ErrorCode))
+		i--
+		dAtA[i] = 0x18
 	}
 	if len(m.PluginIds) > 0 {
 		for iNdEx := len(m.PluginIds) - 1; iNdEx >= 0; iNdEx-- {
@@ -2079,6 +2253,7 @@ func (m *ExecuteQuickstartRequest) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.QuickstartId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SpaceResourceId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.KnownErrorCode)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2091,6 +2266,8 @@ func (m *ExecuteQuickstartResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.IndexPath)
 	n += protobuf_go_lite.SizeStringSlice(1, m.PluginIds)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2103,6 +2280,7 @@ func (m *SeedQuickstartRequest) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.QuickstartId)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.AttachedEngineResourceId)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.KnownErrorCode)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2115,6 +2293,8 @@ func (m *SeedQuickstartResponse) SizeVT() (n int) {
 	_ = l
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.IndexPath)
 	n += protobuf_go_lite.SizeStringSlice(1, m.PluginIds)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ErrorCode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ErrorMessage)
 	n += len(m.unknownFields)
 	return n
 }
@@ -2316,6 +2496,10 @@ func (x *ExecuteQuickstartRequest) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_resource_id")
 		protobuf_go_lite.TextWriteUint(&sb, x.SpaceResourceId)
 	}
+	if x.KnownErrorCode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "known_error_code")
+		protobuf_go_lite.TextWriteStringer(&sb, world.WorldErrorCode(x.KnownErrorCode))
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -2341,6 +2525,14 @@ func (x *ExecuteQuickstartResponse) MarshalProtoText() string {
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
+	if x.ErrorCode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
+		protobuf_go_lite.TextWriteStringer(&sb, world.WorldErrorCode(x.ErrorCode))
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -2361,6 +2553,10 @@ func (x *SeedQuickstartRequest) MarshalProtoText() string {
 	if x.AttachedEngineResourceId != 0 {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "attached_engine_resource_id")
 		protobuf_go_lite.TextWriteUint(&sb, x.AttachedEngineResourceId)
+	}
+	if x.KnownErrorCode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "known_error_code")
+		protobuf_go_lite.TextWriteStringer(&sb, world.WorldErrorCode(x.KnownErrorCode))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2386,6 +2582,14 @@ func (x *SeedQuickstartResponse) MarshalProtoText() string {
 			protobuf_go_lite.TextWriteString(&sb, v)
 		}
 		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ErrorCode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_code")
+		protobuf_go_lite.TextWriteStringer(&sb, world.WorldErrorCode(x.ErrorCode))
+	}
+	if x.ErrorMessage != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "error_message")
+		protobuf_go_lite.TextWriteString(&sb, x.ErrorMessage)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -2923,6 +3127,17 @@ func (m *ExecuteQuickstartRequest) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KnownErrorCode", wireType)
+			}
+			m.KnownErrorCode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.KnownErrorCode = world.WorldErrorCode(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -2986,6 +3201,27 @@ func (m *ExecuteQuickstartResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PluginIds = append(m.PluginIds, v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+			}
+			m.ErrorCode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.ErrorCode = world.WorldErrorCode(_v)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -3045,6 +3281,17 @@ func (m *SeedQuickstartRequest) UnmarshalVT(dAtA []byte) error {
 			}
 			m.AttachedEngineResourceId = 0
 			m.AttachedEngineResourceId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KnownErrorCode", wireType)
+			}
+			m.KnownErrorCode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.KnownErrorCode = world.WorldErrorCode(_v)
 			if err != nil {
 				return err
 			}
@@ -3111,6 +3358,27 @@ func (m *SeedQuickstartResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PluginIds = append(m.PluginIds, v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorCode", wireType)
+			}
+			m.ErrorCode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.ErrorCode = world.WorldErrorCode(_v)
+			if err != nil {
+				return err
+			}
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ErrorMessage", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ErrorMessage = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

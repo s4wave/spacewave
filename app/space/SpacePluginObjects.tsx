@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAbortSignal } from '@aptre/bldr-react'
 
 import type { Space } from '@s4wave/sdk/space/space.js'
+import { executeQuickstart } from '@s4wave/sdk/quickstart/registry/quickstart-error.js'
 import { QuickstartRegistryResourceServiceClient } from '@s4wave/sdk/quickstart/registry/registry_srpc.pb.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
@@ -36,9 +37,11 @@ export function SpacePluginObjects({
     setPending(true)
     setError('')
     try {
-      const result = await new QuickstartRegistryResourceServiceClient(
-        root.client,
-      ).ExecuteQuickstart({ quickstartId, spaceResourceId: space.id }, signal)
+      const result = await executeQuickstart(
+        new QuickstartRegistryResourceServiceClient(root.client),
+        { quickstartId, spaceResourceId: space.id },
+        signal,
+      )
       if (!signal.aborted && result.indexPath) onCreated(result.indexPath)
     } catch (cause) {
       if (!signal.aborted) setError(String(cause))

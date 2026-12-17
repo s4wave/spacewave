@@ -31,6 +31,7 @@ import {
 import { WorldOpHandlerServiceDefinition } from '../worldop/registry/registry_srpc.pb.js'
 import { ViewerRegistryResourceServiceClient } from '../viewer/registry/registry_srpc.pb.js'
 import { ViewerSurface } from '../viewer/registry/registry.pb.js'
+import { seedErrorResponse } from '../quickstart/registry/quickstart-error.js'
 import { Engine } from '../world/engine.js'
 import {
   QuickstartHandlerServiceDefinition,
@@ -88,27 +89,34 @@ export function definePlugin<S extends Schema>(
             ) {
               throw new Error('Unknown application Quickstart')
             }
-            const executable = await revision
-            using engine = new Engine(
-              getResourceCall(context).getAttachedRef(
-                request.attachedEngineResourceId ?? 0,
-              ),
-            )
-            const app = await createAppInstance(
-              definition.app,
-              engine,
-              executable,
-              definition.quickstart.objectKey,
-              {
-                signal: AbortSignal.any([lifetime, abort]),
-                requestId: `quickstart:${definition.app.schema.id}`,
-                initial: definition.quickstart.initial,
-              },
-            )
-            await app.close()
-            return {
-              indexPath: definition.quickstart.objectKey,
-              pluginIds: [executable.pluginId],
+            try {
+              const executable = await revision
+              using engine = new Engine(
+                getResourceCall(context).getAttachedRef(
+                  request.attachedEngineResourceId ?? 0,
+                ),
+              )
+              const app = await createAppInstance(
+                definition.app,
+                engine,
+                executable,
+                definition.quickstart.objectKey,
+                {
+                  signal: AbortSignal.any([lifetime, abort]),
+                  requestId: `quickstart:${definition.app.schema.id}`,
+                  initial: definition.quickstart.initial,
+                },
+              )
+              await app.close()
+              return {
+                indexPath: definition.quickstart.objectKey,
+                pluginIds: [executable.pluginId],
+              }
+            } catch (err) {
+              // Return a failure with a class as its error code, so the app
+              // can tell a plugin timeout from a refusal. Any other failure
+              // is thrown.
+              return seedErrorResponse(request, err)
             }
           },
         }),

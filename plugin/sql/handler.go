@@ -150,8 +150,22 @@ var sqlSchema = world.NewSchema(
 	[]typeid.Type{{ID: s4wave_sql_world.SqlDbTypeID, New: func() any { return new(sql_mysql.Root) }}},
 )
 
-// SeedQuickstart seeds the SQL quickstart in the attached Space world.
+// SeedQuickstart seeds the SQL quickstart in the attached Space world. A
+// failure with a class the registry decodes returns as the response's error
+// code, so the app can tell a timeout from a refusal.
 func (h *SQLHandler) SeedQuickstart(
+	ctx context.Context,
+	req *s4wave_quickstart_registry.SeedQuickstartRequest,
+) (*s4wave_quickstart_registry.SeedQuickstartResponse, error) {
+	resp, err := h.seedQuickstart(ctx, req)
+	if err != nil {
+		return s4wave_quickstart_registry.SeedErrorResponse(req, err)
+	}
+	return resp, nil
+}
+
+// seedQuickstart seeds the SQL quickstart in the attached Space world.
+func (h *SQLHandler) seedQuickstart(
 	ctx context.Context,
 	req *s4wave_quickstart_registry.SeedQuickstartRequest,
 ) (*s4wave_quickstart_registry.SeedQuickstartResponse, error) {

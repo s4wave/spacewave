@@ -51,6 +51,7 @@ import type {
   SeedQuickstartRequest,
   SeedQuickstartResponse,
 } from '@s4wave/sdk/quickstart/registry/registry.pb.js'
+import { seedErrorResponse } from '@s4wave/sdk/quickstart/registry/quickstart-error.js'
 import { ViewerRegistryResourceServiceClient } from '@s4wave/sdk/viewer/registry/registry_srpc.pb.js'
 import { ViewerSurface } from '@s4wave/sdk/viewer/registry/registry.pb.js'
 import {
@@ -478,6 +479,10 @@ class NotesQuickstartHandler implements QuickstartHandlerServiceHandler {
         ),
       )
       return { indexPath: seed.indexPath, pluginIds: [this.pluginId] }
+    } catch (err) {
+      // Return a failure with a class as its error code, so the app can tell
+      // a plugin timeout from a refusal. Any other failure is thrown.
+      return seedErrorResponse(request, err)
     } finally {
       engine.release()
     }

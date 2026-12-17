@@ -726,10 +726,19 @@ describe('notes backend registration', () => {
 describe('notes quickstart seed', () => {
   type SeedHandler = {
     SeedQuickstart(
-      request: { quickstartId: string; attachedEngineResourceId: number },
+      request: {
+        quickstartId: string
+        attachedEngineResourceId: number
+        knownErrorCode?: WorldErrorCode
+      },
       abortSignal: AbortSignal,
       context: unknown,
-    ): Promise<{ indexPath?: string; pluginIds?: string[] }>
+    ): Promise<{
+      indexPath?: string
+      pluginIds?: string[]
+      errorCode?: WorldErrorCode
+      errorMessage?: string
+    }>
   }
 
   async function startSeedHandler(): Promise<SeedHandler> {
@@ -860,6 +869,50 @@ describe('notes quickstart seed', () => {
     expect(refusal).toBeInstanceOf(WorldBatchRefusal)
     expect((refusal as WorldBatchRefusal).failedIndex).toBe(0)
     expect(h.engineRelease).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns a typed failure as an error code to a registry that decodes it', async () => {
+    const handler = await startSeedHandler()
+    const run = (known?: WorldErrorCode) =>
+      handler.SeedQuickstart(
+        {
+          quickstartId: 'notebook',
+          attachedEngineResourceId: 7,
+          knownErrorCode: known,
+        },
+        new AbortController().signal,
+        { signal: new AbortController().signal },
+      )
+
+    // A timeout and a refusal carry different codes, not only a message.
+    h.executeWorldBatch.mockResolvedValueOnce({
+      errorCode: WorldErrorCode.PLUGIN_OP_TIMEOUT,
+      failedIndex: 0,
+    })
+    const timeout = await run(WorldErrorCode.ROOT_NOT_HELD)
+    expect(timeout.errorCode).toBe(WorldErrorCode.PLUGIN_OP_TIMEOUT)
+    expect(timeout.errorMessage).toBeTruthy()
+    expect(timeout.indexPath).toBeUndefined()
+    h.executeWorldBatch.mockResolvedValueOnce({
+      errorCode: WorldErrorCode.OBJECT_NOT_FOUND,
+      failedIndex: 0,
+    })
+    const refusal = await run(WorldErrorCode.ROOT_NOT_HELD)
+    expect(refusal.errorCode).toBe(WorldErrorCode.OBJECT_NOT_FOUND)
+
+    // A registry built before the field fails the call with the typed error.
+    h.executeWorldBatch.mockResolvedValueOnce({
+      errorCode: WorldErrorCode.PLUGIN_OP_TIMEOUT,
+      failedIndex: 0,
+    })
+    await expect(run()).rejects.toBeInstanceOf(PluginOpTimeoutError)
+
+    // An error with no class fails the call whatever the registry decodes.
+    h.executeWorldBatch.mockRejectedValueOnce(new Error('plain failure'))
+    await expect(run(WorldErrorCode.ROOT_NOT_HELD)).rejects.toThrow(
+      'plain failure',
+    )
+    expect(h.engineRelease).toHaveBeenCalledTimes(4)
   })
 
   it('seeds again over its own earlier seed, writing each object once, and rejects a key it cannot keep', async () => {

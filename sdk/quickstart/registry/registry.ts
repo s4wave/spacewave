@@ -12,6 +12,7 @@ import {
   RegisterQuickstartResponse,
   WatchQuickstartsResponse,
 } from './registry.pb.js'
+import { executeQuickstart } from './quickstart-error.js'
 
 // QuickstartRegistry is a resource that provides quickstart registration for plugins.
 export class QuickstartRegistry extends Resource {
@@ -47,11 +48,13 @@ export class QuickstartRegistry extends Resource {
     return this.service.WatchQuickstarts({}, abortSignal)
   }
 
-  // executeQuickstart runs a registered Quickstart against a mounted Space resource.
+  // executeQuickstart runs a registered Quickstart against a mounted Space
+  // resource. A seed that fails with a class throws that typed error, such as
+  // PluginOpTimeoutError.
   public async executeQuickstart(
     request: ExecuteQuickstartRequest,
     abortSignal?: AbortSignal,
   ): Promise<ExecuteQuickstartResponse> {
-    return await this.service.ExecuteQuickstart(request, abortSignal)
+    return await executeQuickstart(this.service, request, abortSignal)
   }
 }

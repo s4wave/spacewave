@@ -296,6 +296,26 @@ export function throwOperationError(response: OperationResponse): void {
   throw new WorldOperationError(code)
 }
 
+// worldErrorCodeOf returns the WorldErrorCode that classifies err, as
+// throwOperationError restores it, or UNSPECIFIED when err has no class. An
+// unknown durability outcome has no code: a code reads as a refusal that wrote
+// nothing, so a client could send the write again.
+export function worldErrorCodeOf(err: unknown): WorldErrorCode {
+  if (err instanceof PluginOpTimeoutError)
+    return WorldErrorCode.PLUGIN_OP_TIMEOUT
+  if (err instanceof PluginUnavailableError)
+    return WorldErrorCode.PLUGIN_UNAVAILABLE
+  if (err instanceof PluginExecutableMissingError)
+    return WorldErrorCode.PLUGIN_EXECUTABLE_MISSING
+  if (
+    err instanceof WorldCommitError ||
+    err instanceof WorldOperationError ||
+    err instanceof WorldBatchRefusal
+  )
+    return err.code
+  return WorldErrorCode.UNSPECIFIED
+}
+
 // worldOperationErrorBrand brands WorldOperationError, which reports an
 // operation the World refused or failed with a built-in code that has no more
 // specific error, including a code this build does not know. The operation did

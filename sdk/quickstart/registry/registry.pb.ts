@@ -4,6 +4,8 @@
 
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+import type { WorldErrorCode } from '../../world/world.pb.js'
+import { WorldErrorCode_Enum } from '../../world/world.pb.js'
 
 /**
  * QuickstartRegistration is a plugin-registered Quickstart.
@@ -205,6 +207,14 @@ export interface ExecuteQuickstartRequest {
    * SpaceResourceId is the mounted Space resource to seed.
    */
   spaceResourceId?: number
+  /**
+   * KnownErrorCode is the highest WorldErrorCode the client decodes in
+   * error_code. The registry returns a failure as an RPC error with its message
+   * only, as a client built before error_code existed fails the call, when this
+   * is UNSPECIFIED or lower than the failure's code. Otherwise a client would
+   * read a response carrying a code as a Quickstart that seeded nothing.
+   */
+  knownErrorCode?: WorldErrorCode
 }
 
 export const ExecuteQuickstartRequest: MessageType<ExecuteQuickstartRequest> =
@@ -213,6 +223,7 @@ export const ExecuteQuickstartRequest: MessageType<ExecuteQuickstartRequest> =
     () => [
       [1, 'quickstart_id', 9],
       [2, 'space_resource_id', 13],
+      [3, 'known_error_code', 14, 0, WorldErrorCode_Enum],
     ],
   )
 
@@ -230,6 +241,18 @@ export interface ExecuteQuickstartResponse {
    * PluginIds are additional Space plugin ids required by the seeded Space.
    */
   pluginIds?: string[]
+  /**
+   * ErrorCode is the typed class of a failed seed, such as
+   * WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+   * seed is safe to run again, so a client may offer a retry for a timeout or
+   * an unavailable plugin. A response with an error code carries no index_path
+   * or plugin_ids.
+   */
+  errorCode?: WorldErrorCode
+  /**
+   * ErrorMessage is the error text for error_code.
+   */
+  errorMessage?: string
 }
 
 export const ExecuteQuickstartResponse: MessageType<ExecuteQuickstartResponse> =
@@ -238,6 +261,8 @@ export const ExecuteQuickstartResponse: MessageType<ExecuteQuickstartResponse> =
     () => [
       [1, 'index_path', 9],
       [2, 'plugin_ids', 9, 1],
+      [3, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [4, 'error_message', 9],
     ],
   )
 
@@ -255,6 +280,15 @@ export interface SeedQuickstartRequest {
    * AttachedEngineResourceId is an attached world Engine resource for the target Space.
    */
   attachedEngineResourceId?: number
+  /**
+   * KnownErrorCode is the highest WorldErrorCode the client decodes in
+   * error_code. The seed handler returns a failure as an RPC error with its
+   * message only, as a client built before error_code existed fails the call,
+   * when this is UNSPECIFIED or lower than the failure's code. Otherwise a
+   * client would read a response carrying a code as a Quickstart that seeded
+   * nothing.
+   */
+  knownErrorCode?: WorldErrorCode
 }
 
 export const SeedQuickstartRequest: MessageType<SeedQuickstartRequest> =
@@ -263,6 +297,7 @@ export const SeedQuickstartRequest: MessageType<SeedQuickstartRequest> =
     () => [
       [1, 'quickstart_id', 9],
       [2, 'attached_engine_resource_id', 13],
+      [3, 'known_error_code', 14, 0, WorldErrorCode_Enum],
     ],
   )
 
@@ -280,6 +315,18 @@ export interface SeedQuickstartResponse {
    * PluginIds are additional Space plugin ids required by the seeded Space.
    */
   pluginIds?: string[]
+  /**
+   * ErrorCode is the typed class of a failed seed, such as
+   * WORLD_ERROR_CODE_PLUGIN_OP_TIMEOUT, or UNSPECIFIED when the seed ran. A
+   * seed is safe to run again, so a client may offer a retry for a timeout or
+   * an unavailable plugin. A response with an error code carries no index_path
+   * or plugin_ids.
+   */
+  errorCode?: WorldErrorCode
+  /**
+   * ErrorMessage is the error text for error_code.
+   */
+  errorMessage?: string
 }
 
 export const SeedQuickstartResponse: MessageType<SeedQuickstartResponse> =
@@ -288,5 +335,7 @@ export const SeedQuickstartResponse: MessageType<SeedQuickstartResponse> =
     () => [
       [1, 'index_path', 9],
       [2, 'plugin_ids', 9, 1],
+      [3, 'error_code', 14, 0, WorldErrorCode_Enum],
+      [4, 'error_message', 9],
     ],
   )

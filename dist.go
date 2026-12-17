@@ -63,7 +63,8 @@ import "embed"
 //go:embed sdk/provider/local/local_srpc.pb.ts sdk/provider/provider.pb.ts sdk/provider/provider.ts
 //go:embed sdk/provider/provider_srpc.pb.ts sdk/provider/spacewave/spacewave.pb.ts
 //go:embed sdk/provider/spacewave/spacewave.ts sdk/provider/spacewave/spacewave_srpc.pb.ts
-//go:embed sdk/quickstart/registry/registry.pb.ts sdk/quickstart/registry/registry_srpc.pb.ts
+//go:embed sdk/quickstart/registry/quickstart-error.ts sdk/quickstart/registry/registry.pb.ts
+//go:embed sdk/quickstart/registry/registry_srpc.pb.ts
 //go:embed sdk/root/index.ts sdk/root/root.pb.ts sdk/root/root.ts sdk/root/root_srpc.pb.ts
 //go:embed sdk/root/app.ts
 //go:embed sdk/scene/scene.pb.ts sdk/scene/scene_typeid.pb.ts

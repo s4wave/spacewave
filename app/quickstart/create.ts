@@ -5,6 +5,7 @@ import type { Session } from '@s4wave/sdk/session'
 import type { CreateSpaceResponse } from '@s4wave/sdk/session/session.pb.js'
 import type { CreateAccountResponse } from '@s4wave/sdk/provider/local/local.pb.js'
 import type { WatchQuickstartsResponse } from '@s4wave/sdk/quickstart/registry/registry.pb.js'
+import { executeQuickstart } from '@s4wave/sdk/quickstart/registry/quickstart-error.js'
 import { QuickstartRegistryResourceServiceClient } from '@s4wave/sdk/quickstart/registry/registry_srpc.pb.js'
 import { ObjectTypeRegistryResourceServiceClient } from '@s4wave/sdk/objecttype/registry/registry_srpc.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
@@ -1015,7 +1016,8 @@ export async function executeDynamicQuickstart(
   const registry = new QuickstartRegistryResourceServiceClient(root.client)
   // The plugin seeds the Space inside this call, so the phase is its wall time.
   const resp = await timeQuickstartPhase(timing, 'execute-quickstart', () =>
-    registry.ExecuteQuickstart(
+    executeQuickstart(
+      registry,
       {
         quickstartId,
         spaceResourceId: setup.space.id,

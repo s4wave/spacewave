@@ -5030,7 +5030,7 @@
           ]
         },
         "github.com/s4wave/spacewave/sdk/quickstart/registry": {
-          "hash": "96ac9e1f1b81f61b8964d2162f75b537a95e14479e5ced7b6d11c414bf3e5884",
+          "hash": "c87a8a97b022c0298d83d11c93df5317747c1d193d896fe622db1c618f463546",
           "generatedFiles": [
             "sdk/quickstart/registry/registry.pb.go",
             "sdk/quickstart/registry/registry.pb.ts",

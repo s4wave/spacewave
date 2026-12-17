@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TypePred, buildTypeObjectKey } from '@s4wave/sdk/world/types/types.js'
 import { keyToIRI } from '@s4wave/sdk/world/graph-utils.js'
-import type { WorldMutation } from '@s4wave/sdk/world/world.pb.js'
+import { KNOWN_ERROR_CODE } from '@s4wave/sdk/world/known-error-code.js'
+import {
+  PluginOpTimeoutError,
+  WorldCommitError,
+} from '@s4wave/sdk/world/errors.js'
+import {
+  WorldErrorCode,
+  type WorldMutation,
+} from '@s4wave/sdk/world/world.pb.js'
 import { SPACE_SETTINGS_OBJECT_KEY } from '@s4wave/core/space/world/world.js'
 import { SpaceSettings } from '@s4wave/core/space/world/world.pb.js'
 import { UNIXFS_OBJECT_KEY } from '@s4wave/core/space/world/ops/init-unixfs.js'
@@ -590,6 +598,65 @@ describe('quickstart create', () => {
     expect(root.mountSession).not.toHaveBeenCalled()
   })
 
+  describe('dynamic quickstart failures', () => {
+    async function runDynamic(): Promise<void> {
+      const { world } = buildQuickstartWorld()
+      await executeDynamicQuickstart(
+        { client: {} } as never,
+        'gizmo-workspace',
+        { space: { id: 42 }, spaceWorld: world, spaceContents: {} } as never,
+      )
+    }
+
+    it('throws a plugin timeout as its typed error', async () => {
+      quickstartRegistryMocks.ExecuteQuickstart.mockResolvedValue({
+        errorCode: WorldErrorCode.PLUGIN_OP_TIMEOUT,
+        errorMessage: 'seed quickstart plugin_id=gizmo: timed out',
+      })
+      const err: unknown = await runDynamic().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(PluginOpTimeoutError)
+      expect(err).not.toBeInstanceOf(WorldCommitError)
+    })
+
+    it('throws a refusal as a different class than a timeout', async () => {
+      quickstartRegistryMocks.ExecuteQuickstart.mockResolvedValue({
+        errorCode: WorldErrorCode.ROOT_NOT_HELD,
+        errorMessage: 'seed quickstart: refused',
+      })
+      const err: unknown = await runDynamic().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(WorldCommitError)
+      expect(err).not.toBeInstanceOf(PluginOpTimeoutError)
+    })
+
+    it('throws a code this build does not decode as a plain Error', async () => {
+      quickstartRegistryMocks.ExecuteQuickstart.mockResolvedValue({
+        errorCode: KNOWN_ERROR_CODE + 50,
+        errorMessage: 'a newer failure',
+      })
+      const err: unknown = await runDynamic().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(Error)
+      expect((err as Error).constructor).toBe(Error)
+      expect((err as Error).message).toBe('a newer failure')
+    })
+
+    it('keeps a plain RPC error from an older plugin as Error(message)', async () => {
+      quickstartRegistryMocks.ExecuteQuickstart.mockRejectedValue(
+        new Error('seed quickstart: old plugin failure'),
+      )
+      const err: unknown = await runDynamic().catch((e: unknown) => e)
+      expect((err as Error).constructor).toBe(Error)
+      expect((err as Error).message).toBe('seed quickstart: old plugin failure')
+    })
+
+    it('reads a response with no error code as a seed that ran', async () => {
+      quickstartRegistryMocks.ExecuteQuickstart.mockResolvedValue({
+        indexPath: 'gizmo/operator-home',
+        pluginIds: ['gizmo-core'],
+      })
+      await expect(runDynamic()).resolves.toBeUndefined()
+    })
+  })
+
   it('executes dynamic quickstarts through the registry and applies returned routing', async () => {
     quickstartRegistryMocks.ExecuteQuickstart.mockResolvedValue({
       indexPath: 'gizmo/operator-home',
@@ -615,7 +682,11 @@ describe('quickstart create', () => {
     )
 
     expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-      { quickstartId: 'gizmo-workspace', spaceResourceId: 42 },
+      {
+        quickstartId: 'gizmo-workspace',
+        spaceResourceId: 42,
+        knownErrorCode: KNOWN_ERROR_CODE,
+      },
       undefined,
     )
     expect(getSettingsIndexPath(applyWorldOp)).toBe('gizmo/operator-home')
@@ -650,7 +721,11 @@ describe('quickstart create', () => {
       expect.any(AbortSignal),
     )
     expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-      { quickstartId: 'notebook', spaceResourceId: 55 },
+      {
+        quickstartId: 'notebook',
+        spaceResourceId: 55,
+        knownErrorCode: KNOWN_ERROR_CODE,
+      },
       undefined,
     )
     expect(getSettingsIndexPath(applyWorldOp)).toBe('notebook')
@@ -1466,7 +1541,11 @@ to try first.
         0,
     )
     expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-      { quickstartId: 'sql', spaceResourceId: 73 },
+      {
+        quickstartId: 'sql',
+        spaceResourceId: 73,
+        knownErrorCode: KNOWN_ERROR_CODE,
+      },
       abortSignal,
     )
     expect(getAddedPluginIds(applyWorldOp).at(-1)).toEqual(['spacewave-sql'])
@@ -1593,7 +1672,11 @@ to try first.
     )
     expect(objectTypeRegistryMocks.WatchObjectTypes).toHaveBeenCalledTimes(1)
     expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-      { quickstartId: 'sql', spaceResourceId: 301 },
+      {
+        quickstartId: 'sql',
+        spaceResourceId: 301,
+        knownErrorCode: KNOWN_ERROR_CODE,
+      },
       undefined,
     )
     expect(getSettingsIndexPath(applyWorldOp)).toBe('sql/db')
@@ -1644,7 +1727,11 @@ to try first.
         undefined,
       )
       expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-        { quickstartId: 'notebook', spaceResourceId: 101 },
+        {
+          quickstartId: 'notebook',
+          spaceResourceId: 101,
+          knownErrorCode: KNOWN_ERROR_CODE,
+        },
         undefined,
       )
       expect(getAddedPluginIds(applyWorldOp)[0]).toEqual(['spacewave-notes'])
@@ -1713,7 +1800,11 @@ to try first.
         'spacewave-notes',
       ])
       expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-        { quickstartId: 'docs', spaceResourceId: 102 },
+        {
+          quickstartId: 'docs',
+          spaceResourceId: 102,
+          knownErrorCode: KNOWN_ERROR_CODE,
+        },
         undefined,
       )
     }
@@ -1726,7 +1817,11 @@ to try first.
         'spacewave-notes',
       ])
       expect(quickstartRegistryMocks.ExecuteQuickstart).toHaveBeenCalledWith(
-        { quickstartId: 'blog', spaceResourceId: 103 },
+        {
+          quickstartId: 'blog',
+          spaceResourceId: 103,
+          knownErrorCode: KNOWN_ERROR_CODE,
+        },
         undefined,
       )
     }
