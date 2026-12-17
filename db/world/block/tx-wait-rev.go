@@ -18,7 +18,7 @@ func (t *Tx) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNo
 	for {
 		// Read the revision under the read lock, which a writer's change holds
 		// the write lock against.
-		var woken <-chan struct{}
+		var woken *revWait
 		var currRev uint64
 		var found bool
 		err := t.lockedLive(ctx, func() error {
@@ -35,14 +35,17 @@ func (t *Tx) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNo
 			return err
 		})
 		if err != nil {
+			woken.Leave()
 			return 0, err
 		}
 
 		// Return a satisfied revision or a missing object the caller rejects.
 		if found && currRev >= rev {
+			woken.Leave()
 			return currRev, nil
 		}
 		if !found && !ignoreNotFound {
+			woken.Leave()
 			return 0, world.ErrObjectNotFound
 		}
 
@@ -63,7 +66,7 @@ func (t *Tx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) erro
 	for {
 		// Read the object's root under the read lock, which a writer's change
 		// holds the write lock against.
-		var woken <-chan struct{}
+		var woken *revWait
 		var curr *world.ObjectRootRef
 		err := t.lockedLive(ctx, func() error {
 			// Take the wake first, so a later change closes it.
@@ -78,11 +81,13 @@ func (t *Tx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) erro
 			return nil
 		})
 		if err != nil {
+			woken.Leave()
 			return err
 		}
 
 		// Return once the object's root differs from seen.
 		if !world.SameObjectRoot(curr, seen) {
+			woken.Leave()
 			return nil
 		}
 
@@ -95,6 +100,12 @@ func (t *Tx) WaitObjectRoot(ctx context.Context, seen *world.ObjectRootRef) erro
 
 // WaitObjectRev waits until the object at key reaches rev, with the contract
 // of Tx.WaitObjectRev, on the transaction's pending writer or read snapshot.
+//
+// A read snapshot's wait can end in two ways besides its context. A discard
+// that carries no reason, as when a storage invalidation replaces the
+// snapshot's reader, wraps tx.ErrDiscarded, and the wait runs again on the
+// replacement. The retirement of the engine is final: it reports
+// world.ErrEngineRetired, which the wait returns instead of retrying.
 func (e *EngineTx) WaitObjectRev(ctx context.Context, key string, rev uint64, ignoreNotFound bool) (uint64, error) {
 	return performOpValue(ctx, e, func(tx *Tx) (uint64, error) {
 		return tx.WaitObjectRev(ctx, key, rev, ignoreNotFound)

@@ -19,34 +19,83 @@ var closedCh = func() chan struct{} {
 // K the same way. Rebuilding the state wakes every waiter, and closing it
 // wakes every waiter and every later one.
 //
-// The map holds one channel per key a waiter is waiting on. A channel whose
-// waiters gave up stays until its key changes or the state rebuilds or closes,
-// so the map is bounded by the keys waited on during the state's life.
+// The map holds one entry per key with a waiter, counting its waiters. The
+// last waiter to leave deletes the entry, so a waiter that gives up on a key
+// that never changes leaves nothing behind, and the map is bounded by the keys
+// being waited on now.
 type revWatch struct {
 	mtx    sync.Mutex
-	keys   map[string]chan struct{}
+	keys   map[string]*revKey
 	closed bool
 }
 
-// wait returns the channel the next change to key closes.
-func (w *revWatch) wait(key string) <-chan struct{} {
+// revKey is the wake of one key and the waiters sharing it.
+type revKey struct {
+	// ch is closed by the next change to the key.
+	ch chan struct{}
+	// waiters counts the waits that have not left.
+	waiters int
+}
+
+// revWait is one waiter's hold on its key's wake. Leave it once.
+type revWait struct {
+	// w is the watch that issued the wait.
+	w *revWatch
+	// key is the key waited on.
+	key string
+	// entry is the key's entry when the wait began, or nil for a closed watch.
+	entry *revKey
+	// Woken is closed by the next change to the key.
+	Woken <-chan struct{}
+}
+
+// wait returns the wait for the next change to key. The caller calls Leave
+// when it stops waiting, whether the wake fired or not.
+func (w *revWatch) wait(key string) *revWait {
 	// A closed watch never wakes again, so its waiters return at once.
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 	if w.closed {
-		return closedCh
+		return &revWait{Woken: closedCh}
 	}
 
-	// Share the key's open channel, or open one for its first waiter.
-	ch, ok := w.keys[key]
+	// Share the key's open entry, or open one for its first waiter.
+	entry, ok := w.keys[key]
 	if !ok {
 		if w.keys == nil {
-			w.keys = make(map[string]chan struct{})
+			w.keys = make(map[string]*revKey)
 		}
-		ch = make(chan struct{})
-		w.keys[key] = ch
+		entry = &revKey{ch: make(chan struct{})}
+		w.keys[key] = entry
 	}
-	return ch
+	entry.waiters++
+	return &revWait{w: w, key: key, entry: entry, Woken: entry.ch}
+}
+
+// Leave ends the wait, deleting the key's entry when no other waiter holds it.
+// It does nothing for a nil wait, or one whose key changed or whose watch
+// closed or rebuilt, which already removed the entry.
+func (r *revWait) Leave() {
+	// Ignore a wait with no entry to release.
+	if r == nil || r.entry == nil {
+		return
+	}
+
+	// Drop this waiter, and the entry with the last one.
+	r.w.mtx.Lock()
+	defer r.w.mtx.Unlock()
+	r.entry.waiters--
+	if r.entry.waiters == 0 && r.w.keys[r.key] == r.entry {
+		delete(r.w.keys, r.key)
+	}
+	r.entry = nil
+}
+
+// keyCount returns how many keys have waiters, for tests.
+func (w *revWatch) keyCount() int {
+	w.mtx.Lock()
+	defer w.mtx.Unlock()
+	return len(w.keys)
 }
 
 // wake wakes the waiters of each key. An empty key, as a graph change has,
@@ -55,8 +104,8 @@ func (w *revWatch) wake(keys ...string) {
 	w.mtx.Lock()
 	defer w.mtx.Unlock()
 	for _, key := range keys {
-		if ch, ok := w.keys[key]; ok {
-			close(ch)
+		if entry, ok := w.keys[key]; ok {
+			close(entry.ch)
 			delete(w.keys, key)
 		}
 	}
@@ -79,8 +128,8 @@ func (w *revWatch) close() {
 
 // wakeAllLocked closes every key's channel. Expects mtx to be held.
 func (w *revWatch) wakeAllLocked() {
-	for _, ch := range w.keys {
-		close(ch)
+	for _, entry := range w.keys {
+		close(entry.ch)
 	}
 	w.keys = nil
 }

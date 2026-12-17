@@ -196,6 +196,12 @@ func queueEvict(ctx context.Context, tx kvtx.Tx, epoch uint64, h *hash.Hash, siz
 	if indexed {
 		return queueIndexedEvict(ctx, tx, epoch, h, size)
 	}
+
+	// Invalidate a pointer an earlier indexed run left, so enabling the index
+	// later never trusts it. The read stays on the legacy path: the pointer may
+	// predate a switch turned off at runtime, and a queue of 100,000 markers on
+	// SQLite showed no cost over the run-to-run noise of a legacy queue write
+	// (a miss in a tree the write already walks).
 	pointer, found, err := tx.Get(ctx, evictIndexKey(h))
 	if err != nil {
 		return 0, err

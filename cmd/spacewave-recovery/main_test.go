@@ -28,6 +28,13 @@ import (
 	recovery "github.com/s4wave/spacewave/db/world/recovery"
 )
 
+// resumeAfterLocations is how many physical locations the resume tests let a
+// scan commit before they interrupt it. The killed child pauses once its
+// committed count reaches it, a batch killed before that commit must leave
+// fewer durable, and the fault injections wait for it too, so one value keeps
+// the pause, the kill check and the faults on the same boundary.
+const resumeAfterLocations = 5
+
 // countOptions selects exactly the native constructor registry used by the CLI.
 func countOptions() recovery.Options {
 	return recovery.Options{Lookup: optypes.LookupBlockType, Witness: space_recovery.ValidateWitness, InterpretationID: "spacewave-native-registry-v1"}
@@ -131,7 +138,7 @@ func TestRecoveryResume(t *testing.T) {
 		phase, _ := strconv.Atoi(os.Getenv("B8_RECOVERY_PHASE"))
 		opts := countOptions()
 		boundary := func(result *recovery.Result) error {
-			if (phase == 0 && result.GetCounts().GetPhysicalLocations() >= 5) || (phase != 0 && int(result.GetPhase()) == phase) {
+			if (phase == 0 && result.GetCounts().GetPhysicalLocations() >= resumeAfterLocations) || (phase != 0 && int(result.GetPhase()) == phase) {
 				_, _ = os.Stdout.WriteString("B8 BOUNDARY\n")
 				select {}
 			}
@@ -204,8 +211,8 @@ func TestRecoveryResume(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if killed.GetCounts().GetPhysicalLocations() >= 5 {
-					t.Fatalf("killed batch left %d durable locations", killed.GetCounts().GetPhysicalLocations())
+				if killed.GetCounts().GetPhysicalLocations() >= resumeAfterLocations {
+					t.Fatalf("killed batch left %d durable locations, want fewer than %d", killed.GetCounts().GetPhysicalLocations(), resumeAfterLocations)
 				}
 			}
 			if err := runCount(t.Context(), io.Discard, fixture.source, scratch, countOptions()); err != nil {
@@ -254,7 +261,7 @@ func TestRecoveryResume(t *testing.T) {
 			switch fault {
 			case "read":
 				opts.BeforeRead = func() error {
-					if committed >= 5 {
+					if committed >= resumeAfterLocations {
 						return injected
 					}
 					return nil
@@ -263,7 +270,7 @@ func TestRecoveryResume(t *testing.T) {
 				opts.BeforeDecode = func() error { return injected }
 			case "scratch-full":
 				opts.BeforeCommit = func(result *recovery.Result) error {
-					if !fired && result.GetCounts().GetPhysicalLocations() >= 5 {
+					if !fired && result.GetCounts().GetPhysicalLocations() >= resumeAfterLocations {
 						fired = true
 						return injected
 					}
@@ -280,7 +287,7 @@ func TestRecoveryResume(t *testing.T) {
 			}
 			// A scratch failure inside a batch rolls the whole batch back. The
 			// other faults strike after committed inventory.
-			if locations := result.GetCounts().GetPhysicalLocations(); (fault == "scratch-full") != (locations < 5) || locations != committed {
+			if locations := result.GetCounts().GetPhysicalLocations(); (fault == "scratch-full") != (locations < resumeAfterLocations) || locations != committed {
 				t.Fatalf("%s fault kept %d locations, last commit had %d", fault, locations, committed)
 			}
 			if err := scanner.Close(); err != nil {

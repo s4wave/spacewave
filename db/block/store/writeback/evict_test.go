@@ -960,6 +960,74 @@ func TestDroppedClearAfterFillKeepsEvictionCoverage(t *testing.T) {
 	}
 }
 
+// TestDroppedClearEvictsOnlyAfterRemoteHolds drops a marker whose upload read
+// an absent value, with refusal retry on, so the clear queues the block for
+// eviction. The remote never received the block: the pass must keep the local
+// value until the remote holds it.
+func TestDroppedClearEvictsOnlyAfterRemoteHolds(t *testing.T) {
+	// Open a store with refusal retry on and an empty remote.
+	SetEvictRefusedRetry(true)
+	t.Cleanup(func() { SetEvictRefusedRetry(false) })
+	ctx := t.Context()
+	env := newTestEnv(t)
+	s := env.newStore(t, true)
+	remote := newInmemBlockStore()
+
+	// Queue a block, then remove its value so the upload observes it absent.
+	data := []byte("dropped upload never reached the remote")
+	ref, _, err := s.PutBlock(ctx, data, leafOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.local.RmBlock(ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+
+	// Upload the queued marker, which drops.
+	head, err := s.scanHead(ctx, batchLimitsOf(nil), nil)
+	if err != nil || len(head.entries) != 1 {
+		t.Fatalf("scan = %v, %v", head, err)
+	}
+	if err := s.uploadChunk(ctx, remote, head.entries); err != nil || !head.entries[0].dropped {
+		t.Fatalf("upload = %v, dropped=%v", err, head.entries[0].dropped)
+	}
+
+	// Restore the value while its marker covers it, then clear the dropped marker.
+	if err := s.writeFills(ctx, []fill{{ref: ref, stored: &block.StoredBlock{Data: data, RefsSource: block.RefsAsserted}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.clear(ctx, head.entries); err != nil {
+		t.Fatal(err)
+	}
+	if env.isMarked(t, ref) {
+		t.Fatal("dropped clear retained the marker")
+	}
+	if status, _ := s.GetStatus(); status.EvictableBytes != int64(len(data)) {
+		t.Fatalf("evictable after dropped clear = %d, want %d", status.EvictableBytes, len(data))
+	}
+
+	// The remote lacks the block, so the pass refuses it and keeps the value.
+	result, err := s.Evict(ctx, remote, 1<<30, nil, nil)
+	if err != nil || result.Evicted != 0 || result.Refused != 1 {
+		t.Fatalf("pass without the remote copy = %+v, %v", result, err)
+	}
+	if got, found, err := s.GetBlock(ctx, ref); err != nil || !found || !bytes.Equal(got, data) {
+		t.Fatalf("local read after refusal = %q, %v, %v", got, found, err)
+	}
+
+	// Once the remote holds the block, the next pass evicts it.
+	if _, _, err := remote.PutBlock(ctx, data, leafOpts); err != nil {
+		t.Fatal(err)
+	}
+	result, err = s.Evict(ctx, remote, 1<<30, nil, nil)
+	if err != nil || result != (EvictResult{Evicted: 1, EvictedBytes: int64(len(data))}) {
+		t.Fatalf("pass with the remote copy = %+v, %v", result, err)
+	}
+	if got, found, err := remote.GetBlock(ctx, ref); err != nil || !found || !bytes.Equal(got, data) {
+		t.Fatalf("remote read after eviction = %q, %v, %v", got, found, err)
+	}
+}
+
 // TestFillQueueFailureCannotStrandValue fails the queue commit before a fill
 // can expose local bytes, then checks both cleanup and a later successful fill.
 func TestFillQueueFailureCannotStrandValue(t *testing.T) {

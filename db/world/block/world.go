@@ -316,8 +316,9 @@ func (t *WorldState) takeReachable(ctx context.Context, roots ...*block.BlockRef
 	return t.ownedStore.TakeReachable(ctx, roots...)
 }
 
-// objectWake returns the channel the next change referencing key closes.
-func (t *WorldState) objectWake(key string) <-chan struct{} {
+// objectWake returns the wait for the next change referencing key. The caller
+// ends it with waitRev, or with Leave when it does not wait.
+func (t *WorldState) objectWake(key string) *revWait {
 	return t.revs.wait(key)
 }
 
@@ -396,14 +397,15 @@ func (t *WorldState) WaitSeqno(ctx context.Context, value uint64) (uint64, error
 	}
 }
 
-// waitRev waits until woken closes. The caller takes woken from revs before
-// reading the object. waitRev reports why the state ended once the state is
-// discarded, as WaitSeqno does.
-func (t *WorldState) waitRev(ctx context.Context, woken <-chan struct{}) error {
+// waitRev waits until woken fires, then leaves it. The caller takes woken from
+// revs before reading the object. waitRev reports why the state ended once the
+// state is discarded, as WaitSeqno does.
+func (t *WorldState) waitRev(ctx context.Context, woken *revWait) error {
+	defer woken.Leave()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-woken:
+	case <-woken.Woken:
 		return t.discardErr()
 	}
 }

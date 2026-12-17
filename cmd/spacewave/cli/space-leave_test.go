@@ -22,6 +22,8 @@ func TestSuccessorPeerID(t *testing.T) {
 			{PeerId: "m-reader", Role: sobject.SOParticipantRole_SOParticipantRole_READER, EntityId: "acct-m"},
 			{PeerId: "m-writer-1", Role: sobject.SOParticipantRole_SOParticipantRole_WRITER, EntityId: "acct-m"},
 			{PeerId: "m-writer-2", Role: sobject.SOParticipantRole_SOParticipantRole_WRITER, EntityId: "acct-m"},
+			{PeerId: "z-first", EntityId: "acct-z"},
+			{PeerId: "z-second", EntityId: "acct-z"},
 			{PeerId: "x-victim", Role: sobject.SOParticipantRole_SOParticipantRole_READER},
 			{PeerId: "x-claimant", Role: sobject.SOParticipantRole_SOParticipantRole_WRITER},
 			{
@@ -44,6 +46,7 @@ func TestSuccessorPeerID(t *testing.T) {
 		ParticipantInfo: []*s4wave_space.SpaceParticipantInfo{
 			{AccountId: "acct-self", PeerIds: []string{"self"}, IsSelf: true},
 			{AccountId: "acct-m", EntityId: "m", PeerIds: []string{"m-reader", "m-writer-1", "m-writer-2"}},
+			{AccountId: "acct-z", EntityId: "z", PeerIds: []string{"z-first", "z-second"}},
 			{AccountId: "acct-x", PeerIds: []string{"x-victim", "x-claimant"}, AccountDisputed: true},
 			{AccountId: "acct-claimed", PeerIds: []string{"c-storage", "c-session"}},
 		},
@@ -53,6 +56,7 @@ func TestSuccessorPeerID(t *testing.T) {
 	for name, want := range map[string]string{
 		"acct-m":     "m-writer-1",
 		"m":          "m-writer-1",
+		"acct-z":     "z-first",
 		"m-reader":   "m-reader",
 		"m-writer-2": "m-writer-2",
 		"x-victim":   "x-victim",

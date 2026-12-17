@@ -200,7 +200,9 @@ func (s *Store) rebuildEvictIndex(ctx context.Context) {
 		on, revision, changed := readEvictIndexPolicy()
 		if on {
 			if err := s.repairEvictIndex(ctx, revision); err != nil && ctx.Err() == nil {
-				timer := time.NewTimer(countRetry)
+				// Wait out the failed repair before retrying, unless the policy
+				// changes first.
+				timer := time.NewTimer(countRetry) //gostyle:timer backoff
 				select {
 				case <-ctx.Done():
 				case <-changed:

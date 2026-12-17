@@ -109,7 +109,10 @@ func successorPeerID(state *s4wave_space.SpaceSharingState, name string) (string
 	}
 	var best *sobject.SOParticipantConfig
 	for _, p := range state.GetParticipants() {
-		if _, ok := peers[p.GetPeerId()]; ok && p.GetRole() > best.GetRole() {
+		if _, ok := peers[p.GetPeerId()]; !ok {
+			continue
+		}
+		if best == nil || p.GetRole() > best.GetRole() {
 			best = p
 		}
 	}

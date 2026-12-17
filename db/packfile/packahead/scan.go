@@ -22,7 +22,10 @@ const scanChunk = 1 << 20
 // maxBytes and one value at a time, and checks a batch's values against the
 // record's checksum of them before passing any to fn. It steps over a skip
 // record, the seal recovery writes over a damaged batch, as Open does. A
-// finalized pack keeps its batch records, so its values read this way too. fn
+// finalized pack keeps its batch records, so its values read this way too. A
+// record cut short by the end of the pack is a torn tail: the scan stops
+// before it. A whole record larger than maxBytes is no torn tail, so the scan
+// fails with ErrRecordTooLarge instead of reporting its bytes as unread. fn
 // must copy what it keeps.
 func ScanRecords(ctx context.Context, ra io.ReaderAt, size, maxBytes int64, fn func(key, value []byte) error) (int64, error) {
 	var at int64
@@ -40,8 +43,11 @@ func ScanRecords(ctx context.Context, ra io.ReaderAt, size, maxBytes int64, fn f
 			break
 		}
 		recLen := int64(recordHeaderLen) + int64(binary.LittleEndian.Uint32(header[4:])) + recordTrailerLen
-		if recLen > size-at || recLen > maxBytes {
+		if recLen > size-at {
 			break
+		}
+		if recLen > maxBytes {
+			return at, errors.Wrapf(ErrRecordTooLarge, "batch record of %d bytes exceeds %d", recLen, maxBytes)
 		}
 		rec := make([]byte, recLen)
 		if _, err := ra.ReadAt(rec, at); err != nil {

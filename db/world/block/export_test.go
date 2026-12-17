@@ -81,7 +81,16 @@ func (s *readThroughStore) OpenStage(ctx context.Context) (block.StoreOps, func(
 // ObjectRevWake returns the channel the next change to key closes in the
 // write transaction's World state.
 func ObjectRevWake(t *EngineTx, key string) <-chan struct{} {
-	return t.writeTx.state.objectWake(key)
+	return t.writeTx.state.objectWake(key).Woken
+}
+
+// RevWatchKeys returns how many keys have waiters in the transaction's World
+// state.
+func RevWatchKeys(t *EngineTx) int {
+	if t.writeTx != nil {
+		return t.writeTx.state.revs.keyCount()
+	}
+	return t.readTx.Load().state.revs.keyCount()
 }
 
 // BuildNodeGraphRoot exposes the regeneration build to the external tests.

@@ -261,9 +261,11 @@ func (o *ObjectState) WaitRev(
 
 		_, currRev, err := o.GetRootRef(ctx)
 		if err != nil && (err != world.ErrObjectNotFound || !ignoreNotFound) {
+			woken.Leave()
 			return 0, err
 		}
 		if err == nil && currRev >= rev {
+			woken.Leave()
 			return currRev, nil
 		}
 
