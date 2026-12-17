@@ -82,6 +82,21 @@ function escapesRoot(root: string, path: string): boolean {
   )
 }
 
+/**
+ * ignoredSourcePath is the default watcher filter: the Bldr state directories
+ * (.bldr*, which hold sockets the watcher cannot open), scratch files (.tmp)
+ * and vendored Go modules, each with everything beneath it.
+ *
+ * Chokidar tests every path against every ignore pattern three times during
+ * its initial walk. Under Bun a `**` glob costs about 20 us per test, so the
+ * four equivalent globs blocked the compiler's event loop for 4 s over the
+ * repository's 16.5k paths before it answered its first request. This test
+ * costs well under a microsecond.
+ */
+export function ignoredSourcePath(path: string): boolean {
+  return /(?:^|[\\/])(?:\.bldr[^\\/]*|\.tmp|vendor)(?:[\\/]|$)/.test(path)
+}
+
 /** webPkgSpecifierPrefix begins every shared package import specifier. */
 const webPkgSpecifierPrefix = 'bldr-web-pkg/'
 
@@ -463,14 +478,7 @@ export class DevelopmentEnvironment {
           ? null
           : {
               ...config.server?.watch,
-              // Matching .bldr* itself keeps the watcher from descending into
-              // the state directory, which holds sockets it cannot open.
-              ignored: config.server?.watch?.ignored ?? [
-                '**/.bldr*',
-                '**/.bldr*/**',
-                '**/.tmp/**',
-                '**/vendor/**',
-              ],
+              ignored: config.server?.watch?.ignored ?? ignoredSourcePath,
             },
         fs: {
           strict: true,

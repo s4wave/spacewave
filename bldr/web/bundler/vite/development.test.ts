@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url'
 import {
   DevelopmentEnvironment,
   excludeExternalAliases,
+  ignoredSourcePath,
 } from './development.js'
 import {
   adaptDevelopmentClient,
@@ -288,6 +289,26 @@ export default { resolve: { alias: { '@local/ui': ${JSON.stringify(join(root, 'u
   }
   await expect(fetch(privateURL + '/b/fe/test/App.tsx')).rejects.toThrow()
 }, 30000)
+
+it('ignores state, scratch and vendor trees but not similar names', () => {
+  for (const path of [
+    '/repo/.bldr',
+    '/repo/.bldr-dist/web/index.ts',
+    '/repo/.tmp/frontend/App.tsx',
+    'vendor/github.com/x/y.go',
+    'C:\\repo\\vendor\\x.ts',
+  ]) {
+    expect(ignoredSourcePath(path), path).toBe(true)
+  }
+  for (const path of [
+    '/repo/app/vendor.ts',
+    '/repo/web/vendored/x.ts',
+    '/repo/.tmpl/x.ts',
+    '/repo/web/bldr/index.ts',
+  ]) {
+    expect(ignoredSourcePath(path), path).toBe(false)
+  }
+})
 
 it('keeps aliases away from external packages and their subpaths', () => {
   const aliases = excludeExternalAliases(
