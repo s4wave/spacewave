@@ -10,6 +10,11 @@ import { EngineWorldState } from '../world/engine-state.js'
 import { SpaceContents } from './contents.js'
 import { PluginFrontend } from './plugin-frontend.js'
 import {
+  putSecret,
+  type PutSecretRequest,
+  type PutSecretResponse,
+} from './put-secret.js'
+import {
   BuildSpacePluginRequest,
   BuildSpacePluginResponse,
   CreateSecretRequest,
@@ -203,6 +208,31 @@ export class Space extends Resource {
     abortSignal?: AbortSignal,
   ): Promise<WriteSecretPayloadResponse> {
     return await this.service.WriteSecretPayload(request, abortSignal)
+  }
+
+  // putSecret creates a Secret, or replaces the payload of the one at the key,
+  // in one call. A replacement keeps the Secret and its grants, so
+  // request.readerPublicKeyPem and participantRole only take effect when the
+  // Secret is new. It never deletes, so no moment has no Secret at the key. An
+  // existing object that is not a Secret of request.kind is refused.
+  public async putSecret(
+    request: PutSecretRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<PutSecretResponse> {
+    return await putSecret(
+      {
+        objectExists: async (objectKey, signal) => {
+          using world = await this.accessWorldState(false, signal)
+          using obj = await world.getObject(objectKey, signal)
+          return obj !== null
+        },
+        createSecret: (req, signal) => this.createSecret(req, signal),
+        writeSecretPayload: (req, signal) =>
+          this.writeSecretPayload(req, signal),
+      },
+      request,
+      abortSignal,
+    )
   }
 
   // deleteSecret deletes a Secret: its nested payload SharedObject, then its

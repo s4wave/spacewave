@@ -74,7 +74,7 @@ import "embed"
 //go:embed sdk/session/shared-object-self-enrollment_srpc.pb.ts sdk/session/spacewave-session.pb.ts
 //go:embed sdk/session/spacewave-session.ts sdk/session/spacewave-session_srpc.pb.ts sdk/sobject/sobject.pb.ts
 //go:embed sdk/sobject/sobject.ts sdk/sobject/sobject_srpc.pb.ts sdk/space/contents.ts sdk/space/object-uri.ts
-//go:embed sdk/space/space.pb.ts sdk/space/space.ts sdk/space/space_srpc.pb.ts sdk/space/plugin-frontend.ts sdk/status/status.pb.ts
+//go:embed sdk/space/space.pb.ts sdk/space/space.ts sdk/space/space_srpc.pb.ts sdk/space/plugin-frontend.ts sdk/space/put-secret.ts sdk/status/status.pb.ts
 //go:embed sdk/status/status.ts sdk/status/status_srpc.pb.ts sdk/unixfs/file-kind.ts
 //go:embed sdk/unixfs/handle.pb.ts sdk/unixfs/handle.ts sdk/unixfs/handle_srpc.pb.ts sdk/unixfs/index.ts
 //go:embed sdk/unixfs/listing.ts sdk/unixfs/path.ts sdk/viewer/registry/registry.pb.ts
