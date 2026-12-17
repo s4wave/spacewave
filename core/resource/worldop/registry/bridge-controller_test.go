@@ -1588,6 +1588,10 @@ func (h *testWorldOpHandler) ValidateOp(
 type testWorldOpPluginLoadController struct {
 	client    srpc.Client
 	manifests map[string]srpc.Client
+	// instancedManifests serves a retained executable root per installation,
+	// keyed by instance key. A load naming an installation it holds no root for
+	// serves nothing.
+	instancedManifests map[string]map[string]srpc.Client
 	// missing lists pinned roots the host proved have no build for it.
 	missing map[string]bool
 }
@@ -1615,6 +1619,9 @@ func (c *testWorldOpPluginLoadController) HandleDirective(_ context.Context, ins
 			return directive.R(&testFailResolver{err: &bldr_plugin.PinnedManifestMissingError{PluginID: dir.LoadPluginID(), ManifestRoot: root}}, nil)
 		}
 		client = c.manifests[root]
+		if instance := dir.LoadPluginInstanceKey(); instance != "" && c.instancedManifests != nil {
+			client = c.instancedManifests[instance][root]
+		}
 	}
 	if client == nil {
 		return directive.R(directive.NewValueResolver([]bldr_plugin.LoadPluginValue{}), nil)

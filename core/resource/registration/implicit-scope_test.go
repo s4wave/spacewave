@@ -397,15 +397,15 @@ func TestUngroupedCallerCannotSpoofAnotherFamily(t *testing.T) {
 	if err := evil.quickstartOf("shared/q", "evil", "taken"); err == nil {
 		t.Fatal("a plugin took a Quickstart name another family holds in the Space")
 	}
-	if got := h.quickstart.LookupRegistration("shared/q", "space-a").GetName(); got != "first" {
-		t.Fatalf("Space A Quickstart = %q after the refused calls; want first", got)
+	if got, _ := h.quickstart.LookupRegistration("shared/q", "space-a"); got.GetName() != "first" {
+		t.Fatalf("Space A Quickstart = %q after the refused calls; want first", got.GetName())
 	}
 
 	// The victim family replaces its own registration in place.
 	if err := victim.quickstartOf("shared/q", "victim", "second"); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.quickstart.LookupRegistration("shared/q", "space-a").GetName(); got != "second" {
-		t.Fatalf("Space A Quickstart = %q after its family re-registered; want second", got)
+	if got, _ := h.quickstart.LookupRegistration("shared/q", "space-a"); got.GetName() != "second" {
+		t.Fatalf("Space A Quickstart = %q after its family re-registered; want second", got.GetName())
 	}
 }

@@ -119,8 +119,11 @@ func (c *WorldOpRegistryBridgeController) HandleDirective(ctx context.Context, d
 	if pinned {
 		reg := &s4wave_worldop_registry.WorldOpRegistration{PluginId: pluginID, OperationTypeId: handlerID}
 		lookupOp := func(ctx context.Context, operationTypeID string) (world.Operation, error) {
+			// Run the pinned executable in the installation that registers
+			// its handler for this engine, or the global binding.
 			return newBridgeOperation(c.le, c.b, reg, operationTypeID, engineID, c.loadDeadline, bridgeOperationTarget{
 				manifestRoot: manifestRoot,
+				instanceKey:  c.pinnedInstanceKey(pluginID, handlerID, engineID),
 			}), nil
 		}
 		return directive.R(world.NewLookupWorldOpResolver(lookupOp), nil)
@@ -131,6 +134,31 @@ func (c *WorldOpRegistryBridgeController) HandleDirective(ctx context.Context, d
 	return directive.R(directive.NewFuncResolver(func(ctx context.Context, handler directive.ResolverHandler) error {
 		return c.watchRegistration(ctx, handler, opTypeID, engineID)
 	}), nil)
+}
+
+// pinnedInstanceKey returns the installation whose registration of the
+// plugin-local operation handlerID serves the engine, so a pinned executable
+// loads in that installation. A plugin installed in the engine that no longer
+// registers the handler, such as a newer build that retired it, still runs its
+// retained executable in that installation. The key is empty for a global
+// registration, and when pluginID is not installed in the engine.
+func (c *WorldOpRegistryBridgeController) pinnedInstanceKey(pluginID, handlerID, engineID string) string {
+	// A controller with no registry has no installations.
+	if c.registry == nil {
+		return ""
+	}
+
+	// Follow the registration when the plugin itself made it.
+	reg, instanceKey, _ := c.registry.WatchRegistration(handlerID, engineID)
+	if reg.GetPluginId() == pluginID {
+		return instanceKey
+	}
+
+	// Otherwise keep the engine's installation of the plugin, if it has one.
+	if c.registry.PluginInstalledIn(pluginID, engineID) {
+		return engineID
+	}
+	return ""
 }
 
 // watchRegistration keeps handler's value a proxy to the plugin instance
@@ -216,7 +244,9 @@ type bridgeOperation struct {
 type bridgeOperationTarget struct {
 	// manifestRoot pins the executable when set.
 	manifestRoot string
-	// instanceKey selects the registered instance when manifestRoot is empty.
+	// instanceKey is the installation that runs the executable, empty for the
+	// global binding. It selects the registered instance when manifestRoot is
+	// empty and is kept with manifestRoot when it pins the executable.
 	instanceKey string
 }
 
@@ -640,7 +670,7 @@ func (o *bridgeOperation) connectPlugin(ctx context.Context) (*s4wave_plugin.Plu
 	var resources *s4wave_plugin.PluginResources
 	var err error
 	if o.manifestRoot != "" {
-		resources, err = s4wave_plugin.ConnectPluginResourcesAtManifest(ctx, o.b, o.reg.GetPluginId(), o.manifestRoot)
+		resources, err = s4wave_plugin.ConnectPluginResourcesAtManifest(ctx, o.b, o.reg.GetPluginId(), o.instanceKey, o.manifestRoot)
 	} else {
 		resources, err = s4wave_plugin.ConnectPluginInstanceResources(ctx, o.b, o.reg.GetPluginId(), o.instanceKey)
 	}

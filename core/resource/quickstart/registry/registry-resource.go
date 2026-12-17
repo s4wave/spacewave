@@ -200,20 +200,25 @@ func (r *QuickstartRegistryResource) WatchQuickstarts(
 	}
 }
 
-// LookupRegistration finds a registration by quickstartID.
+// LookupRegistration finds a registration by quickstartID visible to the
+// installation instanceKey names. It returns a clone of the registration and
+// the installation that serves it, empty for a global registration.
 func (r *QuickstartRegistryResource) LookupRegistration(
 	quickstartID, instanceKey string,
-) *s4wave_quickstart_registry.QuickstartRegistration {
+) (*s4wave_quickstart_registry.QuickstartRegistration, string) {
+	// Read the registration and its serving installation in one transaction.
 	var reg *s4wave_quickstart_registry.QuickstartRegistration
+	var owner string
 	r.generations.Transact(func(_ func(), _ func() <-chan struct{}) {
-		for _, v := range r.getRegistrationsLocked(instanceKey) {
+		selected := registration.SelectLocked(r.generations, r.registrations, instanceKey, (*s4wave_quickstart_registry.QuickstartRegistration).GetQuickstartId)
+		for _, v := range selected {
 			if v.GetQuickstartId() == quickstartID {
-				reg = v.CloneVT()
+				reg, owner = v.CloneVT(), r.generations.InstanceKeyLocked(v)
 				break
 			}
 		}
 	})
-	return reg
+	return reg, owner
 }
 
 func mergePluginIDs(lists ...[]string) []string {

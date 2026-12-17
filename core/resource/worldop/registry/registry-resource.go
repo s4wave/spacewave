@@ -193,6 +193,30 @@ func (r *WorldOpRegistryResource) WatchRegistration(
 	return reg, pluginInstanceKey, waitCh
 }
 
+// PluginInstalledIn reports whether pluginID holds a visible registration scoped
+// to the installation instanceKey names, which means the plugin is installed
+// there even when it no longer registers some historical handler. A global
+// registration, or one scoped to another installation, does not count.
+func (r *WorldOpRegistryResource) PluginInstalledIn(pluginID, instanceKey string) bool {
+	// An empty key names no installation.
+	if instanceKey == "" {
+		return false
+	}
+
+	// Look for the plugin's scoped registration in one registry transaction.
+	var installed bool
+	r.generations.Transact(func(_ func(), _ func() <-chan struct{}) {
+		selected := registration.SelectLocked(r.generations, r.registrations, instanceKey, (*s4wave_worldop_registry.WorldOpRegistration).GetOperationTypeId)
+		for _, v := range selected {
+			if v.GetPluginId() == pluginID && r.generations.InstanceKeyLocked(v) == instanceKey {
+				installed = true
+				return
+			}
+		}
+	})
+	return installed
+}
+
 // lookupPluginInstanceLocked returns a clone of the selected registration and
 // the instance that serves it. The caller holds the registry broadcast lock.
 func (r *WorldOpRegistryResource) lookupPluginInstanceLocked(

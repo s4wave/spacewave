@@ -121,7 +121,8 @@ func TestPreparedRegistrationReplacement(t *testing.T) {
 		if got := types.LookupRegistration("colors/app", instanceKey).GetMetadata().GetDisplayName(); got != label {
 			t.Fatalf("type = %q, want %q", got, label)
 		}
-		if got := seeds.LookupRegistration("colors/app", instanceKey); got.GetName() != label || got.GetManifestRoot() != label {
+		got, _ := seeds.LookupRegistration("colors/app", instanceKey)
+		if got.GetName() != label || got.GetManifestRoot() != label {
 			t.Fatalf("Quickstart = %v, want generation %q", got, label)
 		}
 
