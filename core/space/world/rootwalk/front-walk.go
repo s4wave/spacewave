@@ -243,7 +243,8 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 		s.spaceIdx++
 	}
 
-	// Flush this slice's verified lists and report progress.
+	// Flush this slice's verified lists and report progress. Release the
+	// accumulated visited set once every Space in the pass has finished.
 	flushed, err := rebuild.Flush(ctx)
 	if err != nil {
 		return block_gc.FrontProof{}, err
@@ -251,6 +252,8 @@ func (s *frontWalkState) step(ctx context.Context, rebuild *block_gc.ListRebuild
 	var next []byte
 	if s.spaceIdx < len(s.spaces) {
 		next = frontWalkMore
+	} else {
+		s.vis.mem = refwalk.NewMemVisited()
 	}
 	return block_gc.FrontProof{
 		Read:    s.curRead,
