@@ -170,6 +170,7 @@ func openData(ctx context.Context, le *logrus.Entry, path string, create bool) (
 	d.volume, err = volume_s4db.NewVolume(ctx, le, &volume_s4db.Config{
 		Path:          path,
 		NoGenerateKey: !create, NoWriteKey: !create,
+		ReserveBytes: dataStoreReserve(le, path),
 	})
 	if err != nil {
 		return nil, err
@@ -210,6 +211,9 @@ func openData(ctx context.Context, le *logrus.Entry, path string, create bool) (
 	if _, err := vc.GetVolume(readyCtx); err != nil {
 		return nil, errors.Join(err, context.Cause(readyCtx))
 	}
+
+	// Say why writes would fail before any file is written.
+	reportDataHealth(readyCtx, le, d.volume)
 
 	// Only explicit fixture creation may add bucket metadata.
 	if create {
