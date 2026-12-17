@@ -218,7 +218,6 @@ func (c *Controller) BuildManifest(
 	platformID := meta.GetPlatformId()
 	manifestID := strings.TrimSpace(meta.GetManifestId())
 	buildType := bldr_manifest.ToBuildType(meta.GetBuildType())
-	isRelease := buildType.IsRelease()
 	jsMinification := builderConf.GetBuildPolicy().ResolveJsMinification(buildType)
 	jsSourcemaps := builderConf.GetBuildPolicy().ResolveJsSourcemaps(buildType)
 
@@ -252,32 +251,15 @@ func (c *Controller) BuildManifest(
 	// build output world engine
 	buildWorld := world.NewBusEngine(ctx, c.GetBus(), builderConf.GetEngineId())
 
-	// The JS plugin compiler owns the dist tree. Stale hashed plugin
-	// entrypoints can retain dead frontend asset hashes across rebuilds.
+	// The JS plugin compiler owns the dist and assets trees and rebuilds both
+	// from this build's sub-manifests. Stale hashed plugin entrypoints can
+	// retain dead frontend asset hashes, and a web package directory left by
+	// an older build would be committed and served as current.
 	if err := fsutil.CleanCreateDir(outDistPath); err != nil {
 		return nil, err
 	}
-	if err := fsutil.CreateDir(outAssetsPath); err != nil {
+	if err := fsutil.CleanCreateDir(outAssetsPath); err != nil {
 		return nil, err
-	}
-
-	// Check out the previous result if any to save time.
-	// Note: JS compiler doesn't have a fast-rebuild path like Go compiler yet.
-	prevResult := args.GetPrevBuilderResult()
-	if !prevResult.GetManifestRef().GetEmpty() && !isRelease {
-		prevManifestRef := prevResult.GetManifestRef()
-		_, err = builderConf.CheckoutManifest(
-			ctx,
-			le,
-			buildWorld.AccessWorldState,
-			prevManifestRef.GetManifestRef(),
-			"", // no dist path
-			outAssetsPath,
-		)
-		if err != nil {
-			// Log warning but continue, as checkout failure isn't fatal for a full build.
-			le.WithError(err).Warn("failed to check out previous manifest assets")
-		}
 	}
 
 	// build base config

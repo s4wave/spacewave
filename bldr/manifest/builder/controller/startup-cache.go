@@ -32,9 +32,9 @@ import (
 )
 
 // startupCacheFormatEnvKey is bumped when compiler-owned output policy changes
-// without changing a plugin source file. V22 drops live source packages from
-// the web view handler's package paths on the live frontend path.
-const startupCacheFormatEnvKey = "BLDR_STARTUP_CACHE_FORMAT_V22"
+// without changing a plugin source file. V23 rebuilds JS plugin assets from a
+// clean directory so manifests stop carrying web packages from older builds.
+const startupCacheFormatEnvKey = "BLDR_STARTUP_CACHE_FORMAT_V23"
 
 // startupValidationResult contains the startup cache validation result.
 type startupValidationResult struct {

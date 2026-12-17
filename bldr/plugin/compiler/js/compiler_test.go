@@ -138,6 +138,15 @@ func TestPluginCompilerJs(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 
+	// Plant a web package from an older build that this build does not produce.
+	staleWebPkgPath := filepath.Join(buildWorkingPath, "assets", bldr_plugin.PluginAssetsWebPkgsDir, "@stale", "pkg", "index.mjs")
+	if err := os.MkdirAll(filepath.Dir(staleWebPkgPath), 0o755); err != nil {
+		t.Fatal(err.Error())
+	}
+	if err := os.WriteFile(staleWebPkgPath, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err.Error())
+	}
+
 	// start the manifest builder controller
 	engineID := tb.GetWorldEngineID()
 	peerID := tb.GetVolume().GetPeerID().String()
@@ -206,6 +215,9 @@ func TestPluginCompilerJs(t *testing.T) {
 	}
 	if _, err := os.Stat(staleEntryPath); !os.IsNotExist(err) {
 		t.Fatalf("stale plugin entrypoint survived rebuild: %v", err)
+	}
+	if _, err := os.Stat(staleWebPkgPath); !os.IsNotExist(err) {
+		t.Fatalf("stale web package survived rebuild: %v", err)
 	}
 	jdat, err := buildResult.GetManifest().MarshalJSON()
 	if err != nil {
