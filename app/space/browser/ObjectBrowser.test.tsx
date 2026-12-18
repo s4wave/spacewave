@@ -9,6 +9,7 @@ import {
   within,
 } from '@testing-library/react'
 import { ObjectBrowser } from './ObjectBrowser.js'
+import { StateNamespaceProvider, atom } from '@s4wave/web/state/persist.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { SpaceState } from '@s4wave/sdk/space/space.pb.js'
@@ -18,7 +19,12 @@ import type { WorldQuery } from '@s4wave/sdk/world/world-query.js'
 import type { TypeCountEntry } from '@s4wave/sdk/world/world.pb.js'
 import type { TypedObject } from '@s4wave/web/test/world-query.js'
 
-const h = vi.hoisted(() => ({ objects: [] as TypedObject[] }))
+const h = vi.hoisted(() => ({
+  objects: [] as TypedObject[],
+  // searches keeps each query's matches, so a render reads the same value
+  // as the streaming resource would.
+  searches: new Map<string, unknown>(),
+}))
 
 vi.mock('@s4wave/web/hooks/useWorldQuery.js', async () => {
   const { listingWorld, useFakeWorldQuery } =
@@ -40,9 +46,33 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', async () => {
   }
 })
 
-// The type counts follow the seeded objects, as the World's watch would.
+// The type counts follow the seeded objects, as the World's watch would. The
+// search read, whose deps lead with its query, matches seeded keys instead.
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
-  useStreamingResource: () => {
+  useStreamingResource: (
+    _world: unknown,
+    _read: unknown,
+    deps: unknown[] = [],
+  ) => {
+    if (typeof deps[0] === 'string') {
+      const query = deps[0]
+      const cached = h.searches.get(query)
+      if (cached) return cached
+      const groups = new Map<
+        string,
+        { typeId: string; rows: Record<string, string>[] }
+      >()
+      for (const { objectKey, objectType: typeId, internal } of h.objects) {
+        if (internal || !objectKey.includes(query)) continue
+        const group = groups.get(typeId) ?? { typeId, rows: [] }
+        group.rows.push({ objectKey, typeId, title: '', state: '' })
+        groups.set(typeId, group)
+      }
+      const value = [...groups.values()]
+      const read = { value, loading: false, error: null, retry: () => {} }
+      h.searches.set(query, read)
+      return read
+    }
     const counts = new Map<string, TypeCountEntry>()
     for (const { objectType: typeId, internal } of h.objects) {
       const entry = counts.get(typeId) ?? { typeId, count: 0n, internal }
@@ -153,25 +183,31 @@ describe('ObjectBrowser', () => {
     settings: { indexPath: 'object-layout/main' },
   }
 
+  // stateRoot is the persisted UI state the browser reads; a test that
+  // remounts the browser keeps it to see what the browser remembered.
+  let stateRoot = atom({})
+
   function renderBrowser(
     space: BrowserSpace = mockSpace,
     canDeleteObjects = true,
   ) {
     h.objects = space.objects
     return render(
-      <SpaceContainerContext.Provider
-        spaceId="test-space"
-        spaceState={{ ready: true, settings: space.settings }}
-        spaceWorldResource={mockWorldResource}
-        spaceWorld={mockSpaceWorld}
-        canDeleteObjects={canDeleteObjects}
-        navigateToRoot={vi.fn()}
-        navigateToObjects={mockNavigateToObjects}
-        openObjectInNewTab={vi.fn()}
-        navigateToSubPath={vi.fn()}
-      >
-        <ObjectBrowser />
-      </SpaceContainerContext.Provider>,
+      <StateNamespaceProvider rootAtom={stateRoot}>
+        <SpaceContainerContext.Provider
+          spaceId="test-space"
+          spaceState={{ ready: true, settings: space.settings }}
+          spaceWorldResource={mockWorldResource}
+          spaceWorld={mockSpaceWorld}
+          canDeleteObjects={canDeleteObjects}
+          navigateToRoot={vi.fn()}
+          navigateToObjects={mockNavigateToObjects}
+          openObjectInNewTab={vi.fn()}
+          navigateToSubPath={vi.fn()}
+        >
+          <ObjectBrowser />
+        </SpaceContainerContext.Provider>
+      </StateNamespaceProvider>,
     )
   }
 
@@ -186,6 +222,8 @@ describe('ObjectBrowser', () => {
 
   afterEach(() => {
     cleanup()
+    h.searches.clear()
+    stateRoot = atom({})
     vi.clearAllMocks()
   })
 
@@ -251,9 +289,53 @@ describe('ObjectBrowser', () => {
     renderBrowser()
     await openRow(/expand file system/i, /files/i)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(screen.getByText('Delete "files"?')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/permanently delete .files./)).toBeDefined()
+    expect(mockSpaceWorld.deleteObject).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete object' }))
 
+    await waitFor(() => {
+      expect(mockSpaceWorld.deleteObject).toHaveBeenCalledWith('files')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('keeps the delete dialog open with the reason when the delete fails', async () => {
+    vi.mocked(mockSpaceWorld.deleteObject).mockRejectedValueOnce(
+      new Error('offline'),
+    )
+    renderBrowser()
+    await openRow(/expand file system/i, /files/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete object' }))
+
+    expect(
+      await dialog.findByText('Delete could not be completed. Try again.'),
+    ).toBeDefined()
+    expect(screen.getByRole('dialog')).toBeDefined()
+  })
+
+  it('opens the actions menu at a right click on a search match', async () => {
+    renderBrowser()
+    await screen.findByRole('treeitem', { name: /^Canvas, 1/ })
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'files' },
+    })
+    // The List remounts its rows as results settle, so the right click
+    // goes to the row on screen when the menu is checked.
+    await waitFor(() => {
+      fireEvent.contextMenu(screen.getByRole('row', { name: /files/ }), {
+        clientX: 40,
+        clientY: 60,
+      })
+      expect(screen.getByTestId('context-menu')).toBeDefined()
+    })
+    const menu = within(screen.getByTestId('context-menu'))
+    expect(menu.getByRole('button', { name: 'Open' })).toBeDefined()
+    fireEvent.click(menu.getByRole('button', { name: 'Delete' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete object' }))
     await waitFor(() => {
       expect(mockSpaceWorld.deleteObject).toHaveBeenCalledWith('files')
     })
@@ -317,7 +399,9 @@ describe('ObjectBrowser', () => {
     })
     await openRow(/expand file system/i, /files/i)
     fireEvent.click(screen.getByRole('button', { name: 'Set as index' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Set as index' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(mockSpaceWorld.applyWorldOp).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Set as index' }))
 
     await waitFor(() => {
       expect(mockSpaceWorld.applyWorldOp).toHaveBeenCalledTimes(1)
@@ -341,6 +425,22 @@ describe('ObjectBrowser', () => {
     }
     expect(anchor.style.getPropertyValue('--dropdown-ghost-left')).toBe('120px')
     expect(anchor.style.getPropertyValue('--dropdown-ghost-top')).toBe('140px')
+  })
+
+  it('shows the last search when the browser opens again', async () => {
+    const first = renderBrowser()
+    await screen.findByRole('treeitem', { name: /^Canvas, 1/ })
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'files' },
+    })
+    await screen.findByRole('row', { name: /files/ })
+    first.unmount()
+
+    renderBrowser()
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe(
+      'files',
+    )
+    expect(await screen.findByRole('row', { name: /files/ })).toBeDefined()
   })
 
   it('says when the Space has no objects', async () => {

@@ -45,13 +45,8 @@
     "expect": "EveryShownActionWorks"
   },
   {
-    "name": "Search results offer Open with no objects",
-    "replace": [
-      [
-        "[] OTHER -> IF count > 0 THEN {\"openObject\"} ELSE {}",
-        "[] OTHER -> {\"openObject\"}"
-      ]
-    ],
+    "name": "Row actions show with no objects",
+    "replace": [["[] OTHER -> {}\n", "[] OTHER -> {\"rowActions\"}\n"]],
     "expect": "EveryShownActionWorks"
   }
 ]

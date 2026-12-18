@@ -22,6 +22,10 @@ import {
 import { DropdownMenuGhostAnchor } from '@s4wave/web/ui/DropdownMenuGhostAnchor.js'
 import { Input } from '@s4wave/web/ui/input.js'
 import { toast } from '@s4wave/web/ui/toast.js'
+import {
+  DeleteObjectDialog,
+  SetIndexDialog,
+} from '@s4wave/web/object/ObjectConfirmDialog.js'
 
 // ObjectWrites are the row actions' effects on the Space. Each write returns
 // once the World holds it, or throws why it failed.
@@ -43,9 +47,10 @@ import type { MenuEvent, MenuState } from './object-actions-menu-state.js'
 
 export type { MenuEvent, MenuState } from './object-actions-menu-state.js'
 
-// ObjectActionsMenu is a tree row's actions at the press that opened them:
-// open in the viewer, copy the key, and the writes, each write behind a
-// confirmation or a form.
+// ObjectActionsMenu is an object row's actions at the press that opened them,
+// in the tree or the search results: open in the viewer, copy the key, and
+// the writes. Rename edits in the menu; Delete and Set as index close it and
+// ask in the same dialogs object details uses.
 export function ObjectActionsMenu({
   state,
   dispatch,
@@ -55,8 +60,8 @@ export function ObjectActionsMenu({
   dispatch: (event: MenuEvent) => void
   writes: ObjectWrites
 }) {
-  // run saves one write, closing the menu once it lands, or reports its
-  // failure and keeps the step.
+  // run saves a rename, closing the menu once it lands, or reports its
+  // failure and keeps the form.
   const run = (write: () => Promise<void>) => {
     dispatch({ type: 'save' })
     write().then(
@@ -68,62 +73,60 @@ export function ObjectActionsMenu({
     )
   }
 
+  const close = (open: boolean) => {
+    if (!open) dispatch({ type: 'close' })
+  }
+  const menuOpen = state.step === 'actions' || state.step === 'rename'
   return (
-    <DropdownMenu
-      open={state.step !== 'closed'}
-      onOpenChange={(open) => {
-        if (!open) dispatch({ type: 'close' })
-      }}
-    >
-      <DropdownMenuTrigger asChild>
-        <DropdownMenuGhostAnchor
-          x={state.step !== 'closed' ? state.x : 0}
-          y={state.step !== 'closed' ? state.y : 0}
+    <>
+      <DropdownMenu open={menuOpen} onOpenChange={close}>
+        <DropdownMenuTrigger asChild>
+          <DropdownMenuGhostAnchor
+            x={state.step !== 'closed' ? state.x : 0}
+            y={state.step !== 'closed' ? state.y : 0}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" side="bottom">
+          {state.step === 'actions' ? (
+            <ActionsList state={state} dispatch={dispatch} writes={writes} />
+          ) : null}
+          {state.step === 'rename' ? (
+            <RenameForm
+              objectKey={state.objectKey}
+              draft={state.draft}
+              saving={state.saving}
+              onEdit={(draft) => dispatch({ type: 'edit', draft })}
+              onCancel={() => dispatch({ type: 'close' })}
+              onSave={() => {
+                const next = state.draft.trim()
+                if (!next || state.saving) return
+                if (next === state.objectKey) {
+                  dispatch({ type: 'close' })
+                  return
+                }
+                run(() => writes.rename(state.objectKey, next))
+              }}
+            />
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {state.step === 'delete' ? (
+        <DeleteObjectDialog
+          objectKey={state.objectKey}
+          open
+          onOpenChange={close}
+          onConfirm={() => writes.remove(state.objectKey)}
         />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="bottom">
-        {state.step === 'actions' ? (
-          <ActionsList state={state} dispatch={dispatch} writes={writes} />
-        ) : null}
-        {state.step === 'delete' ? (
-          <Confirm
-            question={`Delete "${state.objectKey}"?`}
-            label="Delete"
-            icon={<LuTrash2 className="size-3.5" />}
-            destructive
-            saving={state.saving}
-            onConfirm={() => run(() => writes.remove(state.objectKey))}
-          />
-        ) : null}
-        {state.step === 'index' ? (
-          <Confirm
-            question={`Open "${state.objectKey}" when the Space opens?`}
-            label="Set as index"
-            icon={<LuHouse className="size-3.5" />}
-            saving={state.saving}
-            onConfirm={() => run(() => writes.setIndex(state.objectKey))}
-          />
-        ) : null}
-        {state.step === 'rename' ? (
-          <RenameForm
-            objectKey={state.objectKey}
-            draft={state.draft}
-            saving={state.saving}
-            onEdit={(draft) => dispatch({ type: 'edit', draft })}
-            onCancel={() => dispatch({ type: 'close' })}
-            onSave={() => {
-              const next = state.draft.trim()
-              if (!next || state.saving) return
-              if (next === state.objectKey) {
-                dispatch({ type: 'close' })
-                return
-              }
-              run(() => writes.rename(state.objectKey, next))
-            }}
-          />
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      ) : null}
+      {state.step === 'index' ? (
+        <SetIndexDialog
+          objectKey={state.objectKey}
+          open
+          onOpenChange={close}
+          onConfirm={() => writes.setIndex(state.objectKey)}
+        />
+      ) : null}
+    </>
   )
 }
 
@@ -186,39 +189,6 @@ function ActionsList({
           </DropdownMenuItem>
         </>
       ) : null}
-    </>
-  )
-}
-
-// Confirm asks before a write and runs it on the press.
-function Confirm({
-  question,
-  label,
-  icon,
-  destructive,
-  saving,
-  onConfirm,
-}: {
-  question: string
-  label: string
-  icon: React.ReactNode
-  destructive?: boolean
-  saving: boolean
-  onConfirm: () => void
-}) {
-  return (
-    <>
-      <DropdownMenuItem disabled>{question}</DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        variant={destructive ? 'destructive' : undefined}
-        disabled={saving}
-        onSelect={(e) => e.preventDefault()}
-        onClick={onConfirm}
-      >
-        {icon}
-        {saving ? 'Saving…' : label}
-      </DropdownMenuItem>
     </>
   )
 }

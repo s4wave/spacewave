@@ -91,8 +91,7 @@ export function shownActions(s: BrowserScreen): ReadonlySet<BrowserAction> {
     return shown
   }
   if (!online || s.count === 0) return shown
-  add('openObject')
-  if (s.view === 'tree') add('rowActions')
+  add('openObject', 'rowActions')
   return shown
 }
 

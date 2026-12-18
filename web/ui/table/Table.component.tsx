@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo } from 'react'
+import { type MouseEvent, type ReactNode, useCallback, useMemo } from 'react'
 import { LuChevronDown, LuChevronUp } from 'react-icons/lu'
 
 import {
@@ -73,6 +73,8 @@ export interface TableProps<T> {
   state: ListStateHandle
   // onOpen gets the rows a double click, Enter or Ctrl+O opens.
   onOpen?: (rows: ListItem<T>[]) => void
+  // onRowContextMenu gets a right click on a row, after the List selects it.
+  onRowContextMenu?: (row: ListItem<T>, event: MouseEvent) => void
   // placeholder shows when there are no rows.
   placeholder?: ReactNode
   // label is the table's accessible name, the List's by default.
@@ -92,6 +94,7 @@ export function Table<T>({
   columns,
   state,
   onOpen,
+  onRowContextMenu,
   placeholder,
   label,
   className,
@@ -146,6 +149,7 @@ export function Table<T>({
         rowComponent={rowComponent}
         rowHeight={rowHeight}
         onRowDefaultAction={onOpen}
+        onRowContextMenu={onRowContextMenu}
         state={state}
         renderHeader={renderHeader}
         sortFn={sortFn}

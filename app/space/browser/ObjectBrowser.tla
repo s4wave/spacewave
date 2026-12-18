@@ -7,10 +7,11 @@ EXTENDS Naturals
 \* and leaves the browser as it was: the browser is a launcher, and an
 \* object's relations live in the viewer's object details. Search runs next to
 \* the data, and its field never locks while results load, so typing is never
-\* cut off. Add opens the Space's object wizard, which writes elsewhere. A
-\* tree row's actions open the object's viewer, copy its key, rename it, make
-\* it the Space's index or delete it; each write reports its own failure and
-\* changes only the World, which the screen then follows. Another writer can
+\* cut off. Add opens the Space's object wizard, which writes elsewhere. An
+\* object row's actions, in the tree or the search results, open the object's
+\* viewer, copy its key, rename it, make it the Space's index or delete it.
+\* Setting the index and deleting ask first in a dialog; each write reports
+\* its own failure and changes only the World, which the screen then follows. Another writer can
 \* add or delete objects while the screen is open, and the connection to the
 \* Space can drop.
 \*
@@ -43,7 +44,7 @@ Allowed(p, a) ==
   CASE a = "back" -> view # "tree"
     [] a = "retry" -> conn = "up" /\ load = "failed"
     [] a = "openObject" -> conn = "up" /\ count > 0
-    [] a = "rowActions" -> conn = "up" /\ view = "tree" /\ count > 0
+    [] a = "rowActions" -> conn = "up" /\ count > 0
     [] OTHER -> conn = "up"
 
 \* The actions on screen, derived from the state alone. The bar's search,
@@ -58,8 +59,8 @@ Shown(p) ==
       body == CASE load = "loading" -> {}
                 [] load = "failed" -> IF online THEN {"retry"} ELSE {}
                 [] ~online -> {}
-                [] view = "tree" -> IF count > 0 THEN {"openObject", "rowActions"} ELSE {}
-                [] OTHER -> IF count > 0 THEN {"openObject"} ELSE {}
+                [] count > 0 -> {"openObject", "rowActions"}
+                [] OTHER -> {}
   IN nav \cup bar \cup body
 
 \* What the screen says when a person has nothing to press, or why an

@@ -28,7 +28,8 @@ import {
   type BrowserState,
   type Grouping,
 } from './object-browser.js'
-import type { ObjectWrites } from './ObjectActionsMenu.js'
+import { ObjectActionsMenu, type ObjectWrites } from './ObjectActionsMenu.js'
+import { useObjectActionsMenu } from './object-actions-menu-state.js'
 import type { BrowserData, ObjectRow } from './useBrowserRead.js'
 
 // searchDelay is how long typing rests before search reads.
@@ -418,6 +419,7 @@ function ReadyBody({
           nameType={nameType}
           empty="No matches"
           onOpen={openObject}
+          writes={shown.has('rowActions') ? writes : undefined}
         />
       )
   }
@@ -460,19 +462,23 @@ const objectColumns: readonly TableColumn<ObjectLine>[] = [
 ]
 
 // ObjectTable lists search matches by name, opening one on Enter or a double
-// click.
+// click. With writes, a right click opens the row's actions menu, the same
+// menu as a tree row's.
 function ObjectTable({
   rows,
   nameType,
   empty,
   onOpen,
+  writes,
 }: {
   rows: readonly ObjectRow[]
   nameType: NameType
   empty: string
   onOpen?: (objectKey: string) => void
+  writes?: ObjectWrites
 }) {
   const listState = useListState(null, 'object-browser-objects')
+  const menu = useObjectActionsMenu()
   const items = useMemo(
     (): ListItem<ObjectLine>[] =>
       rows.map((row) => ({
@@ -487,17 +493,35 @@ function ObjectTable({
     [rows, nameType],
   )
   return (
-    <Table
-      rows={items}
-      columns={objectColumns}
-      state={listState}
-      label="Matches"
-      className={tableClass}
-      placeholder={<ViewerStatus state="empty" message={empty} />}
-      onOpen={(open) => {
-        const objectKey = open[0]?.data?.objectKey
-        if (objectKey) onOpen?.(objectKey)
-      }}
-    />
+    <>
+      <Table
+        rows={items}
+        columns={objectColumns}
+        state={listState}
+        label="Matches"
+        className={tableClass}
+        placeholder={<ViewerStatus state="empty" message={empty} />}
+        onOpen={(open) => {
+          const objectKey = open[0]?.data?.objectKey
+          if (objectKey) onOpen?.(objectKey)
+        }}
+        onRowContextMenu={
+          writes
+            ? (row, e) => {
+                const objectKey = row.data?.objectKey
+                if (!objectKey) return
+                menu.open(objectKey, e.clientX, e.clientY)
+              }
+            : undefined
+        }
+      />
+      {writes ? (
+        <ObjectActionsMenu
+          state={menu.state}
+          dispatch={menu.dispatch}
+          writes={writes}
+        />
+      ) : null}
+    </>
   )
 }

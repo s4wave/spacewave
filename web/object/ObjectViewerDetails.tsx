@@ -28,17 +28,10 @@ import {
 } from '@s4wave/web/ui/SettingsSection.js'
 import { downloadURL } from '@s4wave/web/download.js'
 import { cn } from '@s4wave/web/style/utils.js'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@s4wave/web/ui/dialog.js'
 import { useOnlineStatus } from '@s4wave/web/hooks/useOnlineStatus.js'
 
 import type { ObjectViewerComponent } from './object.js'
+import { DeleteObjectDialog } from './ObjectConfirmDialog.js'
 import { ObjectRelationsSection } from './relations/ObjectRelations.js'
 import { ObjectHistoryLens } from './inspector/ObjectHistoryLens.js'
 import { ObjectStorageLens } from './inspector/ObjectStorageLens.js'
@@ -466,30 +459,6 @@ function DeleteRow({
   onDeleteConfirm: () => Promise<void>
 }) {
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string>()
-
-  const handleDialogOpenChange = useCallback((next: boolean) => {
-    if (!next) {
-      setError(undefined)
-      setSubmitting(false)
-    }
-    setDialogOpen(next)
-  }, [])
-
-  const handleDelete = useCallback(async () => {
-    setSubmitting(true)
-    setError(undefined)
-    try {
-      await onDeleteConfirm()
-      handleDialogOpenChange(false)
-    } catch (err) {
-      console.error('failed to delete object', err)
-      setError('Delete could not be completed. Try again.')
-      setSubmitting(false)
-    }
-  }, [handleDialogOpenChange, onDeleteConfirm])
-
   return (
     <>
       <SettingsRow
@@ -506,45 +475,12 @@ function DeleteRow({
           </DashboardButton>
         }
       />
-
-      <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete object</DialogTitle>
-            <DialogDescription>
-              This will permanently delete &ldquo;{objectKey}&rdquo; and all its
-              data.
-            </DialogDescription>
-          </DialogHeader>
-
-          {error && (
-            <p role="alert" className="text-destructive text-xs">
-              {error}
-            </p>
-          )}
-
-          <DialogFooter>
-            <DashboardButton
-              icon={null}
-              onClick={() => handleDialogOpenChange(false)}
-              disabled={submitting}
-              className="justify-center"
-            >
-              Cancel
-            </DashboardButton>
-            <DashboardButton
-              variant="destructive"
-              icon={<LuTrash2 aria-hidden className="size-3.5" />}
-              onClick={() => void handleDelete()}
-              disabled={submitting}
-              aria-busy={submitting}
-              className="justify-center"
-            >
-              {submitting ? 'Deleting…' : 'Delete object'}
-            </DashboardButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeleteObjectDialog
+        objectKey={objectKey}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onConfirm={onDeleteConfirm}
+      />
     </>
   )
 }

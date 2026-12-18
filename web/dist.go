@@ -44,7 +44,7 @@ import "embed"
 //go:embed images/spacewave-icon.png launcher/UpdateNotifier.tsx layout/BaseLayout.tsx
 //go:embed layout/BaseLayoutContext.component.tsx layout/BaseLayoutContext.ts layout/FlexTabContextMenu.tsx layout/FlexTabNameInput.tsx
 //go:embed layout/layout.ts object/ComponentSelector.tsx object/DebugObjectViewer.tsx
-//go:embed object/LayoutObjectViewer.tsx object/ObjectLink.component.tsx object/ObjectLink.ts object/ObjectViewer.tsx
+//go:embed object/LayoutObjectViewer.tsx object/ObjectConfirmDialog.tsx object/ObjectLink.component.tsx object/ObjectLink.ts object/ObjectViewer.tsx
 //go:embed object/ObjectViewerContent.tsx object/ObjectViewerContext.component.tsx object/ObjectViewerContext.ts object/ObjectViewerDetails.tsx
 //go:embed object/ObjectViewerLoadingState.tsx object/ObjectViewerNotFoundState.tsx object/TabContent.tsx
 //go:embed object/TabContext.component.tsx object/TabContext.ts object/ViewerBar.tsx object/ViewerStatus.component.tsx object/ViewerStatus.ts

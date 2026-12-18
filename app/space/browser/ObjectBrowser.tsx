@@ -1,9 +1,10 @@
-import { useMemo, useReducer } from 'react'
+import { useMemo } from 'react'
 
 import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useObjectTypeMetadata } from '@s4wave/web/hooks/useObjectTypeMetadata.js'
+import { useStateReducerAtom } from '@s4wave/web/state/persist.js'
 import { nameTypeWith } from '@s4wave/web/object/relations/relations.js'
 import { getObjectTypeIcon } from '@s4wave/web/space/object-tree.js'
 import { toast } from '@s4wave/web/ui/toast.js'
@@ -31,7 +32,8 @@ export interface ObjectBrowserProps {
  * by type or by key, and search. Opening an object opens its viewer, whose
  * object details show its relations. It reads through useBrowserRead and
  * draws through ObjectBrowserView, whose presses follow ObjectBrowser.tla. It
- * keeps each tree's expansion, so Back returns to the tree as it was left.
+ * keeps each tree's expansion, so Back returns to the tree as it was left,
+ * and its view and search, so reopening the browser shows the last search.
  */
 export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
   const { spaceState, spaceWorldResource, objectKey } =
@@ -44,7 +46,14 @@ export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
     [metadataById],
   )
   const openCommand = useOpenCommand()
-  const [state, dispatch] = useReducer(browserReducer, initialBrowserState)
+  // The view, search query and grouping persist in the state namespace with
+  // the trees' expansion, so returning to the browser shows the last search.
+  const [state, dispatch] = useStateReducerAtom(
+    null,
+    'object-browser',
+    browserReducer,
+    initialBrowserState,
+  )
   const typeTree = useTreeState(null, 'object-browser-types')
   const keyTree = useTreeState(null, 'object-browser-keys')
   const read = useBrowserRead(
