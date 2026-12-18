@@ -981,7 +981,7 @@
     },
     {
       "name": "github.com/aperturerobotics/util",
-      "version": "v1.34.10-0.20261203174651-e7eac5e7068e",
+      "version": "v1.34.10-0.20261218014100-86ab90263f72",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/aperturerobotics/util",
@@ -1641,7 +1641,7 @@
     },
     {
       "name": "github.com/s4wave/goscript",
-      "version": "v0.6.8",
+      "version": "v0.6.9",
       "spdx": "MIT",
       "source": "go",
       "repo": "https://github.com/s4wave/goscript",
