@@ -7,6 +7,7 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	forge_execution "github.com/s4wave/spacewave/forge/execution"
+	forge_job "github.com/s4wave/spacewave/forge/job"
 	forge_pass "github.com/s4wave/spacewave/forge/pass"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
@@ -140,8 +141,12 @@ func (t *TxRetry) ExecuteTx(
 	valueSet.SortValues()
 	root.ValueSet = valueSet
 
-	// Restore demand for an explicitly retried one-shot Task.
+	// Restore demand for an explicitly retried one-shot Task, and activate
+	// its Jobs so a Cluster tracks them until the retry completes.
 	if err := forge_task.ReactivateTask(ctx, worldState, objKey, root.GetPeerId(), sender); err != nil {
+		return err
+	}
+	if err := forge_job.ActivateTaskJobs(ctx, worldState, objKey); err != nil {
 		return err
 	}
 

@@ -84,8 +84,10 @@ func (o *ClusterCompleteJobOp) ApplyWorldOp(
 	if err != nil {
 		return false, err
 	}
+
+	// A settled Job has no more work, so the Cluster stops tracking it.
 	if job.GetResult().GetCanceled() {
-		return false, nil
+		return false, forge_job.DeactivateJob(ctx, worldHandle, jobKey)
 	}
 
 	// The job result aggregates the linked task results: the job completes
@@ -102,9 +104,10 @@ func (o *ClusterCompleteJobOp) ApplyWorldOp(
 	}
 
 	// A repeated reconciliation of the same result must not write another
-	// Job revision and wake its own tracker again.
+	// Job revision and wake its own tracker again. Every Task is complete, so
+	// the Job has no work and the Cluster stops tracking it.
 	if job.IsComplete() && job.GetResult().EqualVT(jobResult) {
-		return false, nil
+		return false, forge_job.DeactivateJob(ctx, worldHandle, jobKey)
 	}
 
 	// transition job to complete with the result
@@ -124,7 +127,9 @@ func (o *ClusterCompleteJobOp) ApplyWorldOp(
 		return false, err
 	}
 
-	return false, nil
+	// Stop tracking the completed Job. The Tasks were checked in this write,
+	// and any later write that gives the Job work activates it again.
+	return false, forge_job.DeactivateJob(ctx, worldHandle, jobKey)
 }
 
 // _ is a type assertion

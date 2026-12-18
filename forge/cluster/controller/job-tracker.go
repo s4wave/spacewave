@@ -114,9 +114,17 @@ func (jt *jobTracker) processState(
 		return true, err
 	}
 
-	// Cancellation remains terminal until an explicit restart.
+	// Cancellation remains terminal until an explicit restart. A settled Job
+	// still marked active asks CompleteJob to deactivate it.
+	active, err := forge_job.IsJobActive(ctx, ws, clusterKey, jobKey)
+	if err != nil {
+		return true, err
+	}
 	if job.GetResult().GetCanceled() {
-		return true, nil
+		if active {
+			_, _, err = forge_cluster.CompleteJob(ctx, ws, clusterKey, jobKey, jt.c.peerID)
+		}
+		return true, err
 	}
 
 	// Load the tasks linked to the job.
@@ -158,10 +166,11 @@ func (jt *jobTracker) processState(
 		}
 	}
 
-	// Reconcile changed results without admitting a writer for completed replays.
-	// The operation rechecks current tasks after writer admission.
+	// Reconcile changed results, and deactivate a finished Job, without
+	// admitting a writer for completed replays of an inactive Job. The
+	// operation rechecks current tasks after writer admission.
 	result := forge_job.CompletionResult(tasks, taskKeys)
-	if result != nil && (!job.IsComplete() || !job.GetResult().EqualVT(result)) {
+	if result != nil && (active || !job.IsComplete() || !job.GetResult().EqualVT(result)) {
 		jt.c.le.Info("marking job as complete")
 		_, _, err = forge_cluster.CompleteJob(ctx, ws, clusterKey, jobKey, jt.c.peerID)
 		if err != nil {

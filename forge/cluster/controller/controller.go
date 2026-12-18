@@ -114,10 +114,16 @@ func (c *Controller) GetControllerInfo() *controller.Info {
 
 // Execute executes the controller.
 func (c *Controller) Execute(rctx context.Context) error {
+	// Bind the job trackers to this run's context.
 	ctx, ctxCancel := context.WithCancel(rctx)
 	defer ctxCancel()
-
 	c.jobTrackers.SetContext(ctx, true)
+
+	// Activate Jobs with work that predate the active link, off the startup
+	// path. The watch loop picks up each link the backfill writes.
+	go c.backfillActiveJobs(ctx, world.NewBusEngine(ctx, c.bus, c.conf.GetEngineId()))
+
+	// Sync job trackers to the Cluster's active links.
 	return world_control.ExecuteBusWatchLoop(ctx, c.bus, c.conf.GetEngineId(), true, c.objLoop)
 }
 
@@ -156,14 +162,12 @@ func (c *Controller) ProcessState(
 		return true, err
 	}
 
-	// determine the next operations to apply to the Cluster
-	// scan list of active Job linked to the Cluster
-	jobKeys, err := forge_cluster.ListClusterJobs(ctx, ws, objKey)
+	// Track only the Jobs that may have work. Idle Jobs stay linked to the
+	// Cluster but cost no tracker until a write activates them again.
+	jobKeys, err := forge_cluster.ListClusterActiveJobs(ctx, ws, objKey)
 	if err != nil {
 		return true, err
 	}
-
-	// assign all job to job trackers
 	c.jobTrackers.SyncKeys(jobKeys, true)
 	return true, nil
 }

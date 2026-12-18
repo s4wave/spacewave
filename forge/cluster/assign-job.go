@@ -70,13 +70,12 @@ func (o *ClusterAssignJobOp) ApplyWorldOp(
 		return false, err
 	}
 
-	// Link the job to the cluster.
+	// Link the job to the cluster and activate it, so the cluster tracks it.
 	err = worldHandle.SetGraphQuad(ctx, NewClusterToJobQuad(clusterKey, jobKey))
 	if err != nil {
 		return false, err
 	}
-
-	return false, nil
+	return false, forge_job.ActivateJob(ctx, worldHandle, jobKey)
 }
 
 // _ is a type assertion

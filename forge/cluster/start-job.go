@@ -100,7 +100,9 @@ func (o *ClusterStartJobOp) ApplyWorldOp(
 		return false, err
 	}
 
-	return false, nil
+	// Activate the running Job. A tracker acting on a stale read can start a
+	// Job that CompleteJob just deactivated, and a running Job needs a tracker.
+	return false, forge_job.ActivateJob(ctx, worldHandle, jobKey)
 }
 
 // _ is a type assertion

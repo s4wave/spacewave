@@ -122,10 +122,9 @@ func CreateJobWithTasks(
 			return objState, rootRef, err
 		}
 
-		// create job -> task link
-		err = ws.SetGraphQuad(ctx, NewJobToTaskQuad(objKey, taskKey))
-		if err != nil {
-			return objState, rootRef, world.RefuseStateError(err)
+		// Link the Task into the Job.
+		if err := LinkTask(ctx, ws, objKey, taskKey); err != nil {
+			return objState, rootRef, err
 		}
 	}
 

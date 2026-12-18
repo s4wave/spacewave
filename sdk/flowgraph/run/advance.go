@@ -668,7 +668,7 @@ func (r *runner) activate(
 	if err := world_parent.SetObjectParent(ctx, r.ws, taskKey, jobKey, false); err != nil {
 		return err
 	}
-	if err := r.ws.SetGraphQuad(ctx, forge_job.NewJobToTaskQuad(jobKey, taskKey)); err != nil {
+	if err := forge_job.LinkTask(ctx, r.ws, jobKey, taskKey); err != nil {
 		return err
 	}
 

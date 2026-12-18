@@ -64,7 +64,7 @@ func (o *ForgeTaskCreateOp) ApplyWorldOp(
 		if err := world_parent.SetObjectParent(ctx, ws, taskKey, jobKey, false); err != nil {
 			return false, err
 		}
-		if err := ws.SetGraphQuad(ctx, forge_job.NewJobToTaskQuad(jobKey, taskKey)); err != nil {
+		if err := forge_job.LinkTask(ctx, ws, jobKey, taskKey); err != nil {
 			return false, err
 		}
 	}

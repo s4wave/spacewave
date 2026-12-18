@@ -40,6 +40,19 @@ func ListClusterJobs(ctx context.Context, w world.WorldState, clusterKeys ...str
 	)
 }
 
+// ListClusterActiveJobs lists the Jobs that may have work in the Cluster, the
+// ones its controller tracks.
+func ListClusterActiveJobs(ctx context.Context, w world.WorldState, clusterKey string) ([]string, error) {
+	return world.CollectGraphPathStepWithKeys(
+		ctx,
+		w,
+		[]string{clusterKey},
+		world.GraphPathDirectionOut,
+		PredClusterToActiveJob.String(),
+		clusterGraphPathLimit,
+	)
+}
+
 // CollectClusterJobs collects all active Job linked to by the Cluster.
 // If any of the linked states are invalid, returns an error.
 func CollectClusterJobs(

@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	forge_job "github.com/s4wave/spacewave/forge/job"
 	pass_tx "github.com/s4wave/spacewave/forge/pass/tx"
 	forge_target "github.com/s4wave/spacewave/forge/target"
 	forge_task "github.com/s4wave/spacewave/forge/task"
@@ -175,9 +176,13 @@ func (t *TxUpdateInputs) ExecuteTx(
 		}
 	}
 
-	// A completed Task's outputs no longer answer its reuse keys.
+	// A completed Task's outputs no longer answer its reuse keys, and its
+	// Jobs need a Cluster tracker again to run and complete it.
 	if taskState == forge_task.State_TaskState_COMPLETE {
 		if err := forge_task.UnlinkTaskReuse(ctx, worldState, objKey); err != nil {
+			return err
+		}
+		if err := forge_job.ActivateTaskJobs(ctx, worldState, objKey); err != nil {
 			return err
 		}
 	}

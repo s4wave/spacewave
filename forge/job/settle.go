@@ -45,5 +45,10 @@ func Settle(ctx context.Context, ws world.WorldState, jobKey string) error {
 		bcs.SetBlock(job, true)
 		return nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Stop every Cluster tracking the settled Job; its Tasks were checked above.
+	return DeactivateJob(ctx, ws, jobKey)
 }

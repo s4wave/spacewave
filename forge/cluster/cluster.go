@@ -2,7 +2,8 @@
 // Workers linked to it.
 //
 // A Cluster stores a DNS-label name and the peer that runs its scheduler, and
-// links to its Jobs with PredClusterToJob and its Workers with
+// links to its Jobs with PredClusterToJob, to those that may have work with
+// PredClusterToActiveJob, and to its Workers with
 // PredClusterToWorker. Its typed operations create it, assign its peer, add
 // Jobs and Workers, start a Job, assign a Task, and complete a Job. Only the
 // assigned peer may submit the scheduling operations. Several Clusters may serve
@@ -16,14 +17,18 @@ import (
 	"github.com/aperturerobotics/cayley/quad"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
+	forge_job "github.com/s4wave/spacewave/forge/job"
 	"github.com/s4wave/spacewave/identity"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/util/confparse"
 )
 
 const (
-	// PredClusterToJob is the predicate linking Cluster to a Job.
-	PredClusterToJob = quad.IRI("forge/cluster-job")
+	// PredClusterToJob is the predicate linking Cluster to a Job it holds.
+	PredClusterToJob = forge_job.PredClusterToJob
+	// PredClusterToActiveJob links a Cluster to a Job that may have work. The
+	// Cluster tracks only these Jobs.
+	PredClusterToActiveJob = forge_job.PredClusterToActiveJob
 	// PredClusterToWorker is the predicate linking Cluster to a Worker.
 	PredClusterToWorker = quad.IRI("forge/cluster-worker")
 )
