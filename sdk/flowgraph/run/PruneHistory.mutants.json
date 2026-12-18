@@ -1,0 +1,62 @@
+[
+  {
+    "name": "pruner deletes without waiting for monotonic nextSeq watermark",
+    "replace": [
+      [
+        "  /\\ s < nextSeq",
+        "  /\\ TRUE"
+      ]
+    ],
+    "expect": "NoKeyReuse"
+  },
+  {
+    "name": "pruner trusts unlocked scanCand without rechecking pinned arrivals under writer lock",
+    "replace": [
+      [
+        "  /\\ s \\notin pinnedByArrivals\n  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)",
+        "  /\\ TRUE\n  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)"
+      ]
+    ],
+    "expect": "NoPrunePinned"
+  },
+  {
+    "name": "pruner skips dynamic child run pin check under writer lock",
+    "replace": [
+      [
+        "  /\\ s \\notin childPinned\n  /\\ OutsideRetain(s)",
+        "  /\\ TRUE\n  /\\ OutsideRetain(s)"
+      ]
+    ],
+    "expect": "NoPruneChildPinned"
+  },
+  {
+    "name": "pruner skips external graph reference check under writer lock",
+    "replace": [
+      [
+        "  /\\ ~extRef[s]\n  /\\ s \\notin activeActs",
+        "  /\\ TRUE\n  /\\ s \\notin activeActs"
+      ]
+    ],
+    "expect": "NoPruneExternalRef"
+  },
+  {
+    "name": "pruner deletes a Task still carrying worker keypair demand",
+    "replace": [
+      [
+        "  /\\ ~hasKeypair[s]\n  /\\ ~extRef[s]",
+        "  /\\ TRUE\n  /\\ ~extRef[s]"
+      ]
+    ],
+    "expect": "NoPruneLiveWorker"
+  },
+  {
+    "name": "pruner ignores Retain bound when deleting",
+    "replace": [
+      [
+        "OutsideRetain(s) == Cardinality({t \\in Existing : t > s}) >= Retain",
+        "OutsideRetain(s) == TRUE"
+      ]
+    ],
+    "expect": "RetainPreserved"
+  }
+]

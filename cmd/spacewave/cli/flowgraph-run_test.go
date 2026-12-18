@@ -157,3 +157,20 @@ func TestFlowgraphClearPausedRun(t *testing.T) {
 		t.Fatalf("arrivals = %+v, want only scan", got.GetArrivals())
 	}
 }
+
+// TestFlowgraphPruneHistoryFlags verifies prune-history flag defaults and parsing.
+func TestFlowgraphPruneHistoryFlags(t *testing.T) {
+	// Parse explicit --retain and --dry-run flags on the prune-history command.
+	args := &flowgraphRunArgs{action: "prune-history"}
+	app := cli.NewApp()
+	app.Flags = args.BuildFlags()
+	app.Action = func(c *cli.Context) error {
+		return nil
+	}
+	if err := app.RunContext(t.Context(), []string{"spacewave", "--retain", "32", "--dry-run"}); err != nil {
+		t.Fatal(err)
+	}
+	if args.pruneRetain != 32 || !args.pruneDryRun {
+		t.Fatalf("parsed flags = retain:%d dry:%v, want retain:32 dry:true", args.pruneRetain, args.pruneDryRun)
+	}
+}

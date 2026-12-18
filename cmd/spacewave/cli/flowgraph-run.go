@@ -43,6 +43,10 @@ type flowgraphRunArgs struct {
 	includeGatePaused bool
 	// clearResult records counts from the latest clear-paused transaction.
 	clearResult flowgraph_run.ClearPausedResult
+	// pruneRetain is the number of newest sequence Tasks prune-history keeps.
+	pruneRetain int
+	// pruneDryRun makes prune-history report eligible Tasks without modifying state.
+	pruneDryRun bool
 }
 
 // BuildFlags returns the run command's daemon and placement flags.
@@ -55,13 +59,19 @@ func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
 		&cli.StringFlag{Name: "peer-id", Usage: "placed Worker peer (default: this session)", Destination: &a.workerPeer},
 	)
 
-	// Expose selective branch-clearing flags only on clear-paused.
-	if a.action == "clear-paused" {
+	// Expose selective branch-clearing or history-pruning flags on their actions.
+	switch a.action {
+	case "clear-paused":
 		flags = append(flags,
 			&cli.StringFlag{Name: "node", Usage: "clear paused branches only on this Step node ID", Destination: &a.nodeID},
 			&cli.StringFlag{Name: "key", Usage: "clear paused branches only for this arrival key", Destination: &a.branchKey},
 			&cli.BoolFlag{Name: "drop-arrivals", Usage: "drop queued arrivals belonging to the cleared paused branches", Destination: &a.dropArrivals},
 			&cli.BoolFlag{Name: "include-gate-paused", Usage: "also clear branches paused on a closed FlowgraphGate", Destination: &a.includeGatePaused},
+		)
+	case "prune-history":
+		flags = append(flags,
+			&cli.IntFlag{Name: "retain", Value: flowgraph_run.DefaultPruneRetainTasks, Usage: "number of newest sequence activation Tasks to keep", Destination: &a.pruneRetain},
+			&cli.BoolFlag{Name: "dry-run", Usage: "report prunable settled Tasks without writing or deleting", Destination: &a.pruneDryRun},
 		)
 	}
 	return flags
@@ -89,9 +99,12 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 		return errors.New("start requires --cluster and --flowgraph")
 	}
 
-	// Read-only commands borrow the selected World engine.
+	// Read-only commands and multi-transaction history pruning borrow the engine directly.
 	if a.action == "show" || a.action == "tasks" || a.action == "watch" {
 		return a.read(c, key)
+	}
+	if a.action == "prune-history" {
+		return a.pruneHistory(c, key)
 	}
 
 	// Commit the durable run transition and report clear-paused counts.
@@ -232,6 +245,62 @@ func (a *flowgraphRunArgs) writeTasks(ctx context.Context, ws world.WorldState, 
 	return nil
 }
 
+// pruneHistory runs bounded settled-Task pruning on a standing run.
+func (a *flowgraphRunArgs) pruneHistory(c *cli.Context, key string) error {
+	// Validate the retention bound and borrow the Space World engine.
+	if a.pruneRetain < 0 {
+		return errors.New("--retain must be >= 0")
+	}
+	engine, release, err := a.mountEngine(c)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Run bounded read and write slices, reporting partial counts even on error.
+	res, err := flowgraph_run.PruneStandingHistory(c.Context, engine, key, flowgraph_run.PruneHistoryOptions{
+		Retain: a.pruneRetain,
+		DryRun: a.pruneDryRun,
+	})
+	if err != nil {
+		if res.PrunedTasks > 0 || res.PrunedObjects > 0 {
+			_, _ = fmt.Fprintf(
+				os.Stderr,
+				"partial: total=%d eligible=%d pruned_tasks=%d pruned_objects=%d skipped_pinned=%d skipped_unsettled=%d skipped_external=%d skipped_non_seq=%d watermark=%d dry_run=%v\n",
+				res.TotalTasks,
+				res.EligibleTasks,
+				res.PrunedTasks,
+				res.PrunedObjects,
+				res.SkippedPinned,
+				res.SkippedUnsettled,
+				res.SkippedExternalRef,
+				res.SkippedNonSequence,
+				res.WatermarkSeq,
+				a.pruneDryRun,
+			)
+		}
+		return err
+	}
+	if _, err := io.WriteString(os.Stdout, key+"\n"); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(
+		os.Stderr,
+		"total=%d eligible=%d pruned_tasks=%d pruned_objects=%d skipped_pinned=%d skipped_unsettled=%d skipped_external=%d skipped_non_seq=%d watermark=%d dry_run=%v\n",
+		res.TotalTasks,
+		res.EligibleTasks,
+		res.PrunedTasks,
+		res.PrunedObjects,
+		res.SkippedPinned,
+		res.SkippedUnsettled,
+		res.SkippedExternalRef,
+		res.SkippedNonSequence,
+		res.WatermarkSeq,
+		a.pruneDryRun,
+	)
+	return err
+}
+
 // buildFlowgraphRunCommand builds commands for the durable run and its binding.
 func buildFlowgraphRunCommand() *cli.Command {
 	// Keep every command's mutable flag destinations independent.
@@ -243,6 +312,7 @@ func buildFlowgraphRunCommand() *cli.Command {
 		{"watch", "watch run revisions until it pauses or completes"},
 		{"resume", "resume a paused run on the current graph revision"},
 		{"clear-paused", "clear matching paused branches and optionally drop their queued arrivals"},
+		{"prune-history", "prune settled retired Forge Tasks beyond the retention tail on a standing run"},
 		{"cancel", "end a run, cancelling its running Steps and writing none of their outputs"},
 	} {
 		args := &flowgraphRunArgs{action: spec[0]}
