@@ -97,14 +97,27 @@ func (i *fsInode) accessInode(ctx context.Context, cb accessInodeCb) error {
 // returns with rmtx UNLOCKED.
 // may return errors.
 func (i *fsInode) resolveOps(ctx context.Context) (FSCursor, FSCursorOps, error) {
-	// lock rmtx
+	// Fast path: a resolved, live ops object needs only the read lock, so
+	// concurrent accesses to one inode do not serialize. fsOps and fsCursors
+	// change only under the write lock.
+	rrel, err := i.rmtx.Lock(ctx, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fsOps := i.fsOps; fsOps != nil && !fsOps.CheckReleased() {
+		cursor := i.fsCursors[len(i.fsCursors)-1]
+		rrel()
+		return cursor, fsOps, nil
+	}
+	rrel()
+
+	// Slow path: lock rmtx to clear released ops or resolve them.
 	rel, err := i.rmtx.Lock(ctx, true)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	// note: it's ok to call rel() multiple times.
-	// TODO: fast path with read-only lock
 	defer rel()
 
 	// check current ops object

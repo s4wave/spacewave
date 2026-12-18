@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
@@ -77,36 +78,72 @@ func readdirInfos(ctx context.Context, skip, limit uint64, h *FSHandle) ([]FSCur
 		return nil, nil, err
 	}
 
-	// Look up the children concurrently, so their node reads overlap.
+	// Look up the children with up to readdirFanOut workers, so their node
+	// reads overlap. Each worker claims the next entry from a shared counter
+	// and the calling goroutine is one of them: a listing starts at most
+	// readdirFanOut-1 goroutines instead of one per entry, whose start and
+	// wakeup cost more than a local child lookup.
 	infos := make([]fs.FileInfo, len(ents))
-	eg, egCtx := errgroup.WithContext(ctx)
-	eg.SetLimit(readdirFanOut)
-	for i, ent := range ents {
-		eg.Go(func() error {
-			// Open the child, skipping one removed since the listing.
-			name := ent.GetName()
-			ch, err := h.Lookup(egCtx, name)
-			if err == unixfs_errors.ErrNotExist {
-				return nil
-			}
-			if err != nil {
-				return errors.Wrapf(err, "lookup child %q", name)
-			}
-			defer ch.Release()
+	var next atomic.Int64
 
-			// Read its info into the entry's slot.
-			fi, err := ch.GetFileInfo(egCtx)
+	// work claims entries until none remain and fills their info slots.
+	work := func(ctx context.Context) error {
+		for {
+			i := int(next.Add(1) - 1)
+			if i >= len(ents) || ctx.Err() != nil {
+				return ctx.Err()
+			}
+			fi, err := readdirChildInfo(ctx, h, ents[i].GetName())
 			if err != nil {
-				return errors.Wrapf(err, "lookup child %q: file info", name)
+				return err
 			}
 			infos[i] = fi
-			return nil
-		})
+		}
 	}
+
+	// A single worker runs on the calling goroutine alone.
+	workers := min(readdirFanOut, len(ents))
+	if workers <= 1 {
+		if err := work(ctx); err != nil {
+			return nil, nil, err
+		}
+		return ents, infos, nil
+	}
+
+	// Start the other workers and work alongside them.
+	eg, egCtx := errgroup.WithContext(ctx)
+	for range workers - 1 {
+		eg.Go(func() error { return work(egCtx) })
+	}
+	werr := work(egCtx)
 	if err := eg.Wait(); err != nil {
 		return nil, nil, err
 	}
+	if werr != nil {
+		return nil, nil, werr
+	}
 	return ents, infos, nil
+}
+
+// readdirChildInfo looks up the named child of h and returns its FileInfo, or
+// nil when the child was removed since the listing.
+func readdirChildInfo(ctx context.Context, h *FSHandle, name string) (fs.FileInfo, error) {
+	// Open the child, skipping one removed since the listing.
+	ch, err := h.Lookup(ctx, name)
+	if err == unixfs_errors.ErrNotExist {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.Wrapf(err, "lookup child %q", name)
+	}
+	defer ch.Release()
+
+	// Read its info.
+	fi, err := ch.GetFileInfo(ctx)
+	if err != nil {
+		return nil, errors.Wrapf(err, "lookup child %q: file info", name)
+	}
+	return fi, nil
 }
 
 // RenameWithPaths renames using two paths within a FSHandle.
