@@ -475,7 +475,8 @@ Use the same design tokens and interaction rules as the app.
   small, aligned, and inside tinted square or circular containers when they
   carry row hierarchy.
 - Motion is functional: hover lifts, reveal fades, loading shine borders, logo
-  parallax, and progress animation. Respect reduced motion.
+  parallax, the space mounting field, and progress animation. Respect reduced
+  motion.
 
 ## Colors
 
@@ -1050,17 +1051,26 @@ description.
 **`loading-screen`** owns route-level and boot loading.
 
 - A compact planet emblem with a slow orbit sits above the heading on the application background. Route startup, embedded workspaces share this composition.
-- Space mounting (`SpaceMountingScreen`) keeps the same canvas but shows one
-  card, at most 420px wide: the app icon beside "Opening your space" and the
-  live detail line, a 2px brand meter for the current phase, the four phases
-  as a checklist (Done, Working, pending) on one row grid, and a footer with
-  "Step N of 4" that becomes Retry after five seconds. The canvas pads its top
-  past the floating Back so short viewports scroll instead of overlapping.
-  `/debug/ui/space-mounting` renders every state.
+- Space mounting (`SpaceMountingScreen`) is wordless and usually gone within
+  two seconds. Grooves are machined into the pane's own background, the app
+  icon sits in a recessed well at their centre, and a few small lights ride
+  the grooves, lighting the walls around them as they pass. The scene is
+  calm: lights stay on their tracks, never cross, and move at orbital pace.
+  Each load picks a slightly different layout and moon count.
+- The icon's rim glows toward the lights around it, with AnimatedLogo's
+  gradient border and blurred halo, so the logo reads as the source of the
+  signal. Brand pink-red, ember and rose are the only light colours. The field
+  fades to exactly the application background at its edge.
+- Only a ghost Back button sits over the field: no heading, phase list,
+  progress text or Retry. Mount errors replace this screen with the health
+  surface (`SharedObjectHealthCard`), which keeps Retry and repair. One WebGL2
+  fragment shader draws the field. Without WebGL2 the screen shows the icon
+  in its well on the plain background, and reduced motion shows one still
+  frame. `/debug/ui/space-mounting` renders it.
 - Shared critical CSS keeps initial HTML and React handoffs styled before the application stylesheet arrives.
 - A centered heading and the operation's actual phase indicators stay inside the available panel. Download percentages describe measured transfers, never readiness milestones.
 - Errors and compact Retry and Back actions remain visible.
-- The composition adapts to narrow and short viewports. Reduced motion freezes the CSS orbit and emblem pulse. Loading surfaces use ordinary HTML and CSS throughout startup.
+- The composition adapts to narrow and short viewports. Reduced motion freezes the CSS orbit and emblem pulse. Boot loading uses ordinary HTML and CSS; space mounting runs after the app bundle and may use its WebGL2 field.
 
 ### Loading Card
 
