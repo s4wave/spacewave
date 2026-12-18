@@ -8,11 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ChatRoomList } from './ChatRoomList.js'
-import {
-  badgeCount,
-  nextRowIndex,
-  roomListSummary,
-} from './room-list-format.js'
+import { badgeCount, roomListSummary } from './room-list-format.js'
 import type { ChatRoomListView, ChatRoomRow } from './room-list-state.js'
 
 afterEach(cleanup)
@@ -208,13 +204,6 @@ describe('room list copy', () => {
     expect(badgeCount(5, true)).toBe('5')
     expect(badgeCount(5, false)).toBe('5+')
     expect(badgeCount(100, true)).toBe('99+')
-  })
-
-  it('moves focus only for navigation keys', () => {
-    expect(nextRowIndex('ArrowDown', -1, 3)).toBe(0)
-    expect(nextRowIndex('ArrowUp', -1, 3)).toBe(2)
-    expect(nextRowIndex('a', 0, 3)).toBeNull()
-    expect(nextRowIndex('ArrowDown', 0, 0)).toBeNull()
   })
 
   it('sums up the list', () => {

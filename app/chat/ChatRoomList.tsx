@@ -6,11 +6,11 @@ import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import { Badge } from '@s4wave/web/ui/badge.js'
 import { Button } from '@s4wave/web/ui/button.js'
+import { nextRow } from '@s4wave/web/ui/sidebar-nav.js'
 
 import { messageBody, messageTime, messageTimeFull } from './chat-copy.js'
 import {
   badgeCount,
-  nextRowIndex,
   roomListSummary,
   roomRowLabel,
 } from './room-list-format.js'
@@ -87,7 +87,7 @@ function ChatRoomListBody({
         ),
       )
       const current = rows.indexOf(document.activeElement as HTMLButtonElement)
-      const next = nextRowIndex(event.key, current, rows.length)
+      const next = nextRow(event.key, current, rows.length)
       if (next === null) return
       event.preventDefault()
       rows[next]?.focus()
