@@ -996,7 +996,6 @@
     "CommandSeparator",
     "CommandShortcut"
   ],
-  "ui/context": ["Context"],
   "ui/CopyButton": ["CopyButton"],
   "ui/credential/auth-utils": ["mapAuthError", "methodLabel", "truncatePeerId"],
   "ui/credential/AuthProgressCard": ["AuthProgressCard"],
@@ -1167,7 +1166,6 @@
   ],
   "ui/MenuButton": ["MenuButton"],
   "ui/MenuButtonGroup": ["MenuButtonGroup"],
-  "ui/message": ["Message"],
   "ui/middle-ellipsis": ["hiddenScheme", "splitTail"],
   "ui/MiddleEllipsis": ["MiddleEllipsis", "hiddenScheme", "splitTail"],
   "ui/MiddleEllipsis.component": ["MiddleEllipsis"],
@@ -1184,17 +1182,14 @@
     "PiRocketLaunchDuotone",
     "PiUserCircleDuotone"
   ],
-  "ui/plan": ["Plan"],
   "ui/Popover": [
     "Popover",
     "PopoverAnchor",
     "PopoverContent",
     "PopoverTrigger"
   ],
-  "ui/queue": ["Queue"],
   "ui/RadioOption": ["RadioOption"],
   "ui/range-slider": ["Slider"],
-  "ui/reasoning": ["Reasoning"],
   "ui/SearchBox": ["SearchBox"],
   "ui/SegmentedControl": ["SegmentedControl"],
   "ui/separator": ["Separator"],
@@ -1218,34 +1213,19 @@
   ],
   "ui/shine-border": ["ShineBorder"],
   "ui/Stack": ["Stack"],
-  "ui/stack-trace": ["StackTrace"],
   "ui/StatsBar": ["StatsBar"],
   "ui/StatusList": ["StatusList"],
-  "ui/subagent": ["Subagent"],
   "ui/table/Table": ["Table", "columnSteps", "sortedColumn", "tableSteps"],
   "ui/tabs": ["Tabs", "TabsContent", "TabsList", "TabsTrigger"],
-  "ui/terminal": ["Terminal"],
   "ui/toast": ["toast"],
   "ui/toaster": ["Toaster", "toast"],
   "ui/toaster.component": ["Toaster"],
-  "ui/tool": ["Tool"],
   "ui/tooltip": [
     "Tooltip",
     "TooltipContent",
     "TooltipProvider",
     "TooltipTrigger"
   ],
-  "ui/trace": [
-    "Trace",
-    "TraceCollapsible",
-    "TraceCollapsibleContent",
-    "TraceCollapsibleTrigger",
-    "TraceDescription",
-    "TraceIcon",
-    "TraceLine",
-    "TraceTitle"
-  ],
-  "ui/trace-status": ["statusLabel", "statusTitle", "stepIcon"],
   "ui/tree/index": [
     "Tree",
     "TreeDispatchContext",
