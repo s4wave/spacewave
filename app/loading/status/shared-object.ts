@@ -57,13 +57,13 @@ function summariseHealth(health: SharedObjectHealth): HealthSummary {
       return {
         state: 'active',
         title: 'Loading space',
-        detail: 'Almost ready. Loading the space contents.',
+        detail: 'Opening the space storage.',
       }
     }
     return {
       state: 'active',
       title: 'Loading space',
-      detail: 'Mounting the space.',
+      detail: 'Looking up this space.',
     }
   }
   if (health.status === SharedObjectHealthStatus.READY) {

@@ -1049,7 +1049,14 @@ description.
 
 **`loading-screen`** owns route-level and boot loading.
 
-- A compact planet emblem with a slow orbit sits above the heading on the application background. Route startup, embedded workspaces, and Space mounting share this composition.
+- A compact planet emblem with a slow orbit sits above the heading on the application background. Route startup, embedded workspaces share this composition.
+- Space mounting (`SpaceMountingScreen`) keeps the same canvas but shows one
+  card, at most 420px wide: the app icon beside "Opening your space" and the
+  live detail line, a 2px brand meter for the current phase, the four phases
+  as a checklist (Done, Working, pending) on one row grid, and a footer with
+  "Step N of 4" that becomes Retry after five seconds. The canvas pads its top
+  past the floating Back so short viewports scroll instead of overlapping.
+  `/debug/ui/space-mounting` renders every state.
 - Shared critical CSS keeps initial HTML and React handoffs styled before the application stylesheet arrives.
 - A centered heading and the operation's actual phase indicators stay inside the available panel. Download percentages describe measured transfers, never readiness milestones.
 - Errors and compact Retry and Back actions remain visible.

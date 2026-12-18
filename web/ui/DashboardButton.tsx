@@ -49,7 +49,9 @@ export function DashboardButton({
       )}
       {...props}
     >
-      {icon}
+      <span aria-hidden="true" className="contents">
+        {icon}
+      </span>
       {children}
     </Button>
   )

@@ -127,14 +127,14 @@ function getHealthSummary(health: SharedObjectHealth): {
       return {
         badge: 'Loading',
         title: 'Loading space',
-        description: 'Almost ready. Loading the space contents.',
+        description: 'Opening the space storage.',
         hint: '',
       }
     }
     return {
       badge: 'Loading',
       title: 'Loading space',
-      description: 'Mounting the space.',
+      description: 'Looking up this space.',
       hint: '',
     }
   }
@@ -1152,7 +1152,7 @@ function SharedObjectRouteState({
     return (
       <SpaceMountingScreen
         stage="resolve"
-        detail="Looking up the shared object."
+        detail="Looking up this space."
         onBack={onBack}
       />
     )

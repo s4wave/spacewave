@@ -8,19 +8,19 @@ import {
 // follows it.
 export type SpaceMountStage = 'resolve' | 'mount' | 'sync' | 'ready'
 
-// SpaceMountStageEntry pairs a stage id with its short uppercase label
-// rendered by the stepper.
+// SpaceMountStageEntry pairs a stage id with the plain-language checklist
+// label shown on the mounting screen.
 export interface SpaceMountStageEntry {
   id: SpaceMountStage
   label: string
 }
 
-// spaceMountStages is the ordered list of stages rendered by the stepper.
+// spaceMountStages is the ordered list of stages rendered by the checklist.
 export const spaceMountStages: readonly SpaceMountStageEntry[] = [
-  { id: 'resolve', label: 'Resolve' },
-  { id: 'mount', label: 'Mount' },
-  { id: 'sync', label: 'Sync' },
-  { id: 'ready', label: 'Ready' },
+  { id: 'resolve', label: 'Find your space' },
+  { id: 'mount', label: 'Open its storage' },
+  { id: 'sync', label: 'Sync recent changes' },
+  { id: 'ready', label: 'Show its contents' },
 ]
 
 // spaceMountStageIndex returns the position of stage in the ordered stage
@@ -64,11 +64,11 @@ export function spaceMountDetailFromWorld(
   spaceWorld: boolean,
   spaceState: boolean,
 ): string {
-  if (!root) return 'Waiting for the session root.'
-  if (!space) return 'Mounting the space.'
-  if (!spaceWorld) return 'Loading the space world state.'
+  if (!root) return 'Waiting for your session to start.'
+  if (!space) return 'Opening the space.'
+  if (!spaceWorld) return 'Reading the latest changes.'
   if (!spaceState) return 'Preparing the space contents.'
-  return 'Finishing space load.'
+  return 'Finishing up.'
 }
 
 export function spaceRouteCanRenderBody(

@@ -64,6 +64,10 @@ const SpaceMembersDebug = debugPage(
   () => import('@s4wave/app/debug/space-members/SpaceMembersDebug.js'),
   'SpaceMembersDebug',
 )
+const SpaceMountingDebug = debugPage(
+  () => import('@s4wave/app/debug/space-mounting/SpaceMountingDebug.js'),
+  'SpaceMountingDebug',
+)
 const SpaceSettingsDebug = debugPage(
   () => import('@s4wave/app/debug/space-settings/SpaceSettingsDebug.js'),
   'SpaceSettingsDebug',
@@ -223,6 +227,12 @@ const debugRouteEntries = [
     title: 'Space members',
     description: 'Review the Space members panel in each state.',
     element: <SpaceMembersDebug />,
+  },
+  {
+    path: '/debug/ui/space-mounting',
+    title: 'Opening a space',
+    description: 'Review the Space mounting screen in each stage.',
+    element: <SpaceMountingDebug />,
   },
   {
     path: '/debug/ui/space-settings',

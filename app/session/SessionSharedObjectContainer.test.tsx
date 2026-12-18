@@ -434,7 +434,7 @@ describe('SessionSharedObjectContainer', () => {
     expect(
       screen.getByRole('heading', { name: 'Opening your space' }),
     ).toBeTruthy()
-    expect(screen.getByText('Mount')).toBeTruthy()
+    expect(screen.getByText('Open its storage')).toBeTruthy()
     expect(screen.queryByTestId('shared-object-body')).toBeNull()
     expect(screen.queryByTestId('error-state')).toBeNull()
   })
@@ -478,7 +478,7 @@ describe('SessionSharedObjectContainer', () => {
     expect(
       screen.getByRole('heading', { name: 'Opening your space' }),
     ).toBeTruthy()
-    expect(screen.getByText('Resolve')).toBeTruthy()
+    expect(screen.getByText('Find your space')).toBeTruthy()
     expect(screen.queryByTestId('error-state')).toBeNull()
   })
 

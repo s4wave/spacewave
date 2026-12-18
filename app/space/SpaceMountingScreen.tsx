@@ -1,10 +1,10 @@
-import { LuRefreshCw } from 'react-icons/lu'
+import { LuCheck, LuRefreshCw } from 'react-icons/lu'
 
 import { useRenderDelay } from '@s4wave/app/loading/useRenderDelay.js'
+import spacewaveIcon from '@s4wave/web/images/spacewave-icon.png'
 import { cn } from '@s4wave/web/style/utils.js'
 import { BackButton } from '@s4wave/web/ui/BackButton.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
-import { LoadingScreen } from '@s4wave/web/ui/loading/LoadingScreen.js'
 
 import {
   spaceMountStageIndex,
@@ -13,7 +13,7 @@ import {
 } from './spaceMountStage.js'
 
 interface SpaceMountingScreenProps {
-  // stage is the current phase of the mount used to drive the stepper.
+  // stage is the current phase of the mount used to drive the checklist.
   stage: SpaceMountStage
   // detail is the live status line shown under the title. The line updates as
   // the backing watch advances through stages.
@@ -22,15 +22,28 @@ interface SpaceMountingScreenProps {
   title?: string
   // onBack renders a floating Back button in the top-left when provided.
   onBack?: () => void
-  // onRetry renders a Retry button below the stepper, gated on a short
+  // onRetry renders a Retry button in the card footer, gated on a short
   // delay so fast loads never flash a Retry CTA.
   onRetry?: () => void
 }
 
 const RETRY_DELAY_MS = 5_000
 
-// SpaceMountingScreen presents watched mount progress and delayed recovery
-// actions using the same composition as browser and quickstart startup.
+// stageMeter is the meter fill class for each stage. The meter marks which
+// phase is running, never measured bytes, so it stops short of full at the
+// last phase.
+const stageMeter: Record<SpaceMountStage, string> = {
+  resolve: 'scale-x-12',
+  mount: 'scale-x-38',
+  sync: 'scale-x-64',
+  ready: 'scale-x-90',
+}
+
+// SpaceMountingScreen presents watched mount progress as one card: the app
+// icon, title and live detail line, a phase meter, the four phases as a
+// checklist, and a footer that offers Retry once the mount runs long. It sits
+// on the shared loading canvas so the handoff from app startup keeps its
+// background.
 export function SpaceMountingScreen({
   stage,
   detail,
@@ -38,73 +51,140 @@ export function SpaceMountingScreen({
   onBack,
   onRetry,
 }: SpaceMountingScreenProps) {
-  const allowRetry = useRenderDelay(RETRY_DELAY_MS)
+  const slow = useRenderDelay(RETRY_DELAY_MS) && !!onRetry
+  const currentIndex = spaceMountStageIndex(stage)
   return (
-    <LoadingScreen
-      view={{ state: 'active', title, detail }}
-      topLeftSlot={
-        onBack ? (
-          <BackButton floating onClick={onBack}>
-            Back
-          </BackButton>
-        ) : undefined
-      }
-      footer={
-        onRetry && allowRetry ? (
-          <div className="mt-2 flex justify-center">
+    <div
+      className={cn(
+        'swl-canvas',
+        // With Back shown the canvas pads past it (16px inset, 24px target,
+        // 16px gap) so short windows scroll instead of sliding the card
+        // under it. Important beats the unlayered prerender canvas padding.
+        onBack && 'pt-14!',
+      )}
+      data-state="active"
+    >
+      {onBack ? (
+        <BackButton floating onClick={onBack}>
+          Back
+        </BackButton>
+      ) : null}
+      <section
+        aria-labelledby="space-mounting-title"
+        className="border-foreground/8 bg-background-card m-auto w-full max-w-105 shrink-0 overflow-hidden rounded-2xl border shadow-lg"
+      >
+        <div className="flex items-center gap-4 px-6 pt-6 pb-4">
+          <img
+            src={spacewaveIcon}
+            alt=""
+            width={48}
+            height={48}
+            className="size-12 shrink-0"
+          />
+          <div className="min-w-0 flex-1" aria-live="polite" aria-atomic="true">
+            <h1
+              id="space-mounting-title"
+              className="text-foreground m-0 text-lg leading-snug font-semibold"
+            >
+              {title}
+            </h1>
+            <p className="text-text-muted text-header m-0 mt-0.5 truncate font-normal">
+              {detail}
+            </p>
+          </div>
+        </div>
+        <div className="bg-foreground/8 mx-6 h-0.5 overflow-hidden rounded-full">
+          <div
+            className={cn(
+              'bg-brand h-full origin-left transition-transform duration-500 ease-out motion-reduce:transition-none',
+              stageMeter[stage],
+            )}
+          />
+        </div>
+        <ol
+          aria-label="Steps"
+          className="divide-foreground/4 m-0 list-none divide-y px-6 pt-3 pb-4"
+        >
+          {spaceMountStages.map((entry, i) => (
+            <SpaceMountStep
+              key={entry.id}
+              label={entry.label}
+              state={
+                i < currentIndex
+                  ? 'complete'
+                  : i === currentIndex
+                    ? 'active'
+                    : 'pending'
+              }
+            />
+          ))}
+        </ol>
+        <div className="border-foreground/6 flex min-h-14 items-center justify-between gap-3 border-t bg-black/15 px-6 py-3">
+          <span className="text-text-muted text-xs">
+            {slow
+              ? 'This is taking longer than usual.'
+              : `Step ${currentIndex + 1} of ${spaceMountStages.length}`}
+          </span>
+          {slow ? (
             <DashboardButton
               icon={<LuRefreshCw className="size-3.5" />}
               onClick={onRetry}
             >
               Retry
             </DashboardButton>
-          </div>
-        ) : null
-      }
-    >
-      <SpaceMountStepper current={stage} />
-    </LoadingScreen>
+          ) : null}
+        </div>
+      </section>
+    </div>
   )
 }
 
-// SpaceMountStepper presents the four watched mount phases. Each column has
-// one fixed width so the dots sit on an even grid, and every label state
-// keeps at least 4.5:1 contrast at the 12px text floor.
-function SpaceMountStepper({ current }: { current: SpaceMountStage }) {
-  const currentIndex = spaceMountStageIndex(current)
+type SpaceMountStepState = 'complete' | 'active' | 'pending'
+
+// SpaceMountStep is one checklist row. Rows share fixed icon and status widths
+// so the icon, label and status columns line up down the list, and every label
+// state keeps at least 4.5:1 contrast on the card.
+function SpaceMountStep({
+  label,
+  state,
+}: {
+  label: string
+  state: SpaceMountStepState
+}) {
   return (
-    <div className="flex items-start justify-center gap-2">
-      {spaceMountStages.map((entry, i) => {
-        const isComplete = i < currentIndex
-        const isActive = i === currentIndex
-        return (
-          <div key={entry.id} className="flex w-18 flex-col items-center gap-2">
-            <span
-              className={cn(
-                'relative size-2 rounded-full transition-colors duration-300',
-                isComplete && 'bg-brand/60',
-                isActive && 'bg-brand',
-                !isComplete && !isActive && 'bg-foreground/15',
-              )}
-              aria-hidden="true"
-            >
-              {isActive ? (
-                <span className="bg-brand/30 inset-logo-outline absolute animate-ping rounded-full motion-reduce:animate-none" />
-              ) : null}
-            </span>
-            <span
-              className={cn(
-                'text-xs font-medium tracking-wider uppercase transition-colors select-none',
-                isComplete && 'text-foreground-alt/80',
-                isActive && 'text-foreground',
-                !isComplete && !isActive && 'text-foreground-alt/60',
-              )}
-            >
-              {entry.label}
-            </span>
-          </div>
-        )
-      })}
-    </div>
+    <li data-state={state} className="flex h-10 items-center gap-3 text-sm">
+      <span
+        className="grid size-5 shrink-0 place-items-center"
+        aria-hidden="true"
+      >
+        {state === 'complete' ? (
+          <span className="bg-brand/15 text-brand grid size-5 place-items-center rounded-full">
+            <LuCheck className="size-3" strokeWidth={3} />
+          </span>
+        ) : state === 'active' ? (
+          <span className="border-foreground/12 border-t-brand size-4 animate-spin rounded-full border-2 motion-reduce:animate-none" />
+        ) : (
+          <span className="border-foreground/25 size-4 rounded-full border" />
+        )}
+      </span>
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate transition-colors',
+          state === 'complete' && 'text-foreground-alt',
+          state === 'active' && 'text-foreground font-semibold',
+          state === 'pending' && 'text-text-muted',
+        )}
+      >
+        {label}
+      </span>
+      <span
+        className={cn(
+          'w-18 shrink-0 text-right text-xs tabular-nums',
+          state === 'active' ? 'text-brand' : 'text-text-muted',
+        )}
+      >
+        {state === 'complete' ? 'Done' : state === 'active' ? 'Working' : ''}
+      </span>
+    </li>
   )
 }

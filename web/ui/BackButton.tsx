@@ -20,13 +20,13 @@ export function BackButton({
     <button
       type={type}
       className={cn(
-        'text-foreground-alt hover:text-brand flex items-center gap-2 text-sm transition-colors',
+        'text-foreground-alt hover:text-brand flex min-h-6 items-center gap-2 text-sm transition-colors',
         floating && 'absolute top-4 left-4 z-20',
         className,
       )}
       {...props}
     >
-      <LuArrowLeft className="size-4" />
+      <LuArrowLeft className="size-4" aria-hidden="true" />
       <span className="select-none">{children}</span>
     </button>
   )
