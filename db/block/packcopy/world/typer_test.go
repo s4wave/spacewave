@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"maps"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -364,6 +366,36 @@ func TestTyperBatchesGraphReads(t *testing.T) {
 				t.Fatalf("repeat block fetches = %d, want 0", repeats)
 			}
 			t.Logf("%s: distinct=%d single=%d batch=%d repeats=%d", tc.name, len(src.fetches), src.singleCalls.Load(), src.batchCalls.Load(), src.repeatFetches())
+
+			// List again with a listing file, which saves the listing.
+			heads := []*bucket.ObjectRef{head}
+			opts := &Options{ListingPath: filepath.Join(t.TempDir(), "types.bin")}
+			if _, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{src}), heads, roots, opts); err != nil {
+				t.Fatal(err)
+			}
+
+			// A second Typer reads the saved listing and no block.
+			saved := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
+			loaded, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{saved}), heads, roots, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(loaded.objects, typer.objects) {
+				t.Fatalf("loaded listing %v, want %v", loaded.objects, typer.objects)
+			}
+			if n := saved.singleCalls.Load() + saved.batchCalls.Load(); n != 0 {
+				t.Fatalf("loading the listing made %d reads, want 0", n)
+			}
+
+			// Another type set lists again rather than reuse the listing.
+			roots["test/added"] = blob.NewBlobBlock
+			relisted := &countingBatchSource{store: tb.Volume, fetches: make(map[string]int)}
+			if _, err := NewWithOptions(ctx, le, packcopy.NewSourceStore([]packcopy.Source{relisted}), heads, roots, opts); err != nil {
+				t.Fatal(err)
+			}
+			if relisted.batchCalls.Load() == 0 {
+				t.Fatal("a changed type set reused the listing")
+			}
 		})
 	}
 }

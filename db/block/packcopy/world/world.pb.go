@@ -709,6 +709,83 @@ func (x *WalkStatus) GetDoneAt() int64 {
 	return 0
 }
 
+// TypeListing opens a type listing file: the object types a Typer read from
+// one pinned World head, saved so a later run with the same head and the same
+// types skips the listing. The file is a sequence of messages, each a uvarint
+// length then the message: this header, then TypeListingChunk messages
+// holding Objects objects in all. A Typer writes the whole file beside its
+// path, syncs it and renames it into place, and saves only a listing in which
+// no type failed.
+type TypeListing struct {
+	unknownFields []byte
+	// Heads are the World roots the listing read, the head first, as the
+	// Typer was given them.
+	// ref: local type listing file
+	Heads []*bucket.ObjectRef `protobuf:"bytes,1,rep,name=heads,proto3" json:"heads,omitempty"`
+	// Types are the object type IDs listed, sorted. A chunk names a type by its
+	// index here.
+	Types []string `protobuf:"bytes,2,rep,name=types,proto3" json:"types,omitempty"`
+	// Objects is the number of objects the chunks hold.
+	Objects uint64 `protobuf:"varint,3,opt,name=objects,proto3" json:"objects,omitempty"`
+}
+
+func (x *TypeListing) Reset() {
+	*x = TypeListing{}
+}
+
+func (*TypeListing) ProtoMessage() {}
+
+func (x *TypeListing) GetHeads() []*bucket.ObjectRef {
+	if x != nil {
+		return x.Heads
+	}
+	return nil
+}
+
+func (x *TypeListing) GetTypes() []string {
+	if x != nil {
+		return x.Types
+	}
+	return nil
+}
+
+func (x *TypeListing) GetObjects() uint64 {
+	if x != nil {
+		return x.Objects
+	}
+	return 0
+}
+
+// TypeListingChunk holds objects of a type listing: Keys[i] has the type
+// Types[TypeIndexes[i]] of the file's TypeListing.
+type TypeListingChunk struct {
+	unknownFields []byte
+	// Keys are the object keys.
+	Keys []string `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	// TypeIndexes are the indexes of the objects' types, one per key.
+	TypeIndexes []uint32 `protobuf:"varint,2,rep,packed,name=type_indexes,json=typeIndexes,proto3" json:"typeIndexes,omitempty"`
+}
+
+func (x *TypeListingChunk) Reset() {
+	*x = TypeListingChunk{}
+}
+
+func (*TypeListingChunk) ProtoMessage() {}
+
+func (x *TypeListingChunk) GetKeys() []string {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *TypeListingChunk) GetTypeIndexes() []uint32 {
+	if x != nil {
+		return x.TypeIndexes
+	}
+	return nil
+}
+
 func (m *WalkPin) CloneVT() *WalkPin {
 	if m == nil {
 		return (*WalkPin)(nil)
@@ -871,6 +948,41 @@ func (m *WalkStatus) CloneVT() *WalkStatus {
 }
 
 func (m *WalkStatus) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *TypeListing) CloneVT() *TypeListing {
+	if m == nil {
+		return (*TypeListing)(nil)
+	}
+	r := new(TypeListing)
+	r.Objects = m.Objects
+	r.Heads = protobuf_go_lite.CloneVTSlice(m.Heads)
+	r.Types = protobuf_go_lite.CloneSlice(m.Types)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *TypeListing) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *TypeListingChunk) CloneVT() *TypeListingChunk {
+	if m == nil {
+		return (*TypeListingChunk)(nil)
+	}
+	r := new(TypeListingChunk)
+	r.Keys = protobuf_go_lite.CloneSlice(m.Keys)
+	r.TypeIndexes = protobuf_go_lite.CloneSlice(m.TypeIndexes)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *TypeListingChunk) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1167,6 +1279,55 @@ func (this *WalkStatus) EqualVT(that *WalkStatus) bool {
 
 func (this *WalkStatus) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*WalkStatus)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *TypeListing) EqualVT(that *TypeListing) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.Heads, that.Heads, func() *bucket.ObjectRef { return &bucket.ObjectRef{} }) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Types, that.Types) {
+		return false
+	}
+	if this.Objects != that.Objects {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *TypeListing) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*TypeListing)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *TypeListingChunk) EqualVT(that *TypeListingChunk) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Keys, that.Keys) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.TypeIndexes, that.TypeIndexes) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *TypeListingChunk) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*TypeListingChunk)
 	if !ok {
 		return false
 	}
@@ -2030,6 +2191,147 @@ func (x *WalkStatus) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the TypeListing message to JSON.
+func (x *TypeListing) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Heads) > 0 || s.HasField("heads") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("heads")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.Heads {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("heads"))
+		}
+		s.WriteArrayEnd()
+	}
+	if len(x.Types) > 0 || s.HasField("types") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("types")
+		s.WriteStringArray(x.Types)
+	}
+	if x.Objects != 0 || s.HasField("objects") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objects")
+		s.WriteUint64(x.Objects)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the TypeListing to JSON.
+func (x *TypeListing) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the TypeListing message from JSON.
+func (x *TypeListing) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "heads":
+			s.AddField("heads")
+			if s.ReadNil() {
+				x.Heads = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.Heads = append(x.Heads, nil)
+					return
+				}
+				v := &bucket.ObjectRef{}
+				v.UnmarshalProtoJSON(s.WithField("heads", false))
+				if s.Err() != nil {
+					return
+				}
+				x.Heads = append(x.Heads, v)
+			})
+		case "types":
+			s.AddField("types")
+			if s.ReadNil() {
+				x.Types = nil
+				return
+			}
+			x.Types = s.ReadStringArray()
+		case "objects":
+			s.AddField("objects")
+			x.Objects = s.ReadUint64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the TypeListing from JSON.
+func (x *TypeListing) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the TypeListingChunk message to JSON.
+func (x *TypeListingChunk) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if len(x.Keys) > 0 || s.HasField("keys") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keys")
+		s.WriteStringArray(x.Keys)
+	}
+	if len(x.TypeIndexes) > 0 || s.HasField("typeIndexes") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("typeIndexes")
+		s.WriteUint32Array(x.TypeIndexes)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the TypeListingChunk to JSON.
+func (x *TypeListingChunk) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the TypeListingChunk message from JSON.
+func (x *TypeListingChunk) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "keys":
+			s.AddField("keys")
+			if s.ReadNil() {
+				x.Keys = nil
+				return
+			}
+			x.Keys = s.ReadStringArray()
+		case "type_indexes", "typeIndexes":
+			s.AddField("type_indexes")
+			if s.ReadNil() {
+				x.TypeIndexes = nil
+				return
+			}
+			x.TypeIndexes = s.ReadUint32Array()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the TypeListingChunk from JSON.
+func (x *TypeListingChunk) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *WalkPin) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -2645,6 +2947,106 @@ func (m *WalkStatus) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *TypeListing) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TypeListing) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *TypeListing) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.Objects != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Objects))
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Types) > 0 {
+		for iNdEx := len(m.Types) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Types[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.Heads) > 0 {
+		for iNdEx := len(m.Heads) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.Heads[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *TypeListingChunk) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *TypeListingChunk) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *TypeListingChunk) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.TypeIndexes) > 0 {
+		i = protobuf_go_lite.EncodeVarintPacked(dAtA, i, m.TypeIndexes)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Keys) > 0 {
+		for iNdEx := len(m.Keys) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Keys[iNdEx])
+			i--
+			dAtA[i] = 0xa
+		}
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *WalkPin) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -2798,6 +3200,34 @@ func (m *WalkStatus) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.StateBytes)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.Resumes)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.DoneAt)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *TypeListing) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	for _, e := range m.Heads {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringSlice(1, m.Types)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Objects)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *TypeListingChunk) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringSlice(1, m.Keys)
+	n += protobuf_go_lite.SizeVarintPacked(1, m.TypeIndexes)
 	n += len(m.unknownFields)
 	return n
 }
@@ -3170,6 +3600,72 @@ func (x *WalkStatus) MarshalProtoText() string {
 }
 
 func (x *WalkStatus) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *TypeListing) MarshalProtoText() string {
+	if x == nil {
+		return "TypeListing {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "TypeListing")
+	if len(x.Heads) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "heads")
+		for i, v := range x.Heads {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &bucket.ObjectRef{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.Types) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "types")
+		for i, v := range x.Types {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.Objects != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "objects")
+		protobuf_go_lite.TextWriteUint(&sb, x.Objects)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *TypeListing) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *TypeListingChunk) MarshalProtoText() string {
+	if x == nil {
+		return "TypeListingChunk {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "TypeListingChunk")
+	if len(x.Keys) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "keys")
+		for i, v := range x.Keys {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.TypeIndexes) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "type_indexes")
+		for i, v := range x.TypeIndexes {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteUint(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *TypeListingChunk) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -4050,6 +4546,164 @@ func (m *WalkStatus) UnmarshalVT(dAtA []byte) error {
 			m.DoneAt, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
 			if err != nil {
 				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *TypeListing) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TypeListing: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TypeListing: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Heads", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Heads = append(m.Heads, &bucket.ObjectRef{})
+			if err := m.Heads[len(m.Heads)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Types", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Types = append(m.Types, v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Objects", wireType)
+			}
+			m.Objects = 0
+			m.Objects, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *TypeListingChunk) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: TypeListingChunk: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: TypeListingChunk: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Keys", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Keys = append(m.Keys, v)
+		case 2:
+			if wireType == 0 {
+				var v uint32
+				v, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				m.TypeIndexes = append(m.TypeIndexes, v)
+			} else if wireType == 2 {
+				packedStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+				if err != nil {
+					return err
+				}
+				iNdEx = packedStart
+				var elementCount int
+				elementCount = protobuf_go_lite.PackedVarintElementCount(dAtA[iNdEx:postIndex])
+				if elementCount != 0 && len(m.TypeIndexes) == 0 {
+					m.TypeIndexes = make([]uint32, 0, elementCount)
+				}
+				for iNdEx < postIndex {
+					var v uint32
+					v, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+					if err != nil {
+						return err
+					}
+					m.TypeIndexes = append(m.TypeIndexes, v)
+				}
+			} else {
+				return fmt.Errorf("proto: wrong wireType = %d for field TypeIndexes", wireType)
 			}
 		default:
 			iNdEx = preIndex

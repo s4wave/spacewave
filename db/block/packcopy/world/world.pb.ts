@@ -465,3 +465,68 @@ export const WalkStatus: MessageType<WalkStatus> =
       [32, 'done_at', 3],
     ],
   )
+
+/**
+ * TypeListing opens a type listing file: the object types a Typer read from
+ * one pinned World head, saved so a later run with the same head and the same
+ * types skips the listing. The file is a sequence of messages, each a uvarint
+ * length then the message: this header, then TypeListingChunk messages
+ * holding Objects objects in all. A Typer writes the whole file beside its
+ * path, syncs it and renames it into place, and saves only a listing in which
+ * no type failed.
+ *
+ * @generated from message packcopy.world.TypeListing
+ */
+export interface TypeListing {
+  /**
+   * Heads are the World roots the listing read, the head first, as the
+   * Typer was given them.
+   * ref: local type listing file
+   */
+  heads?: ObjectRef[]
+  /**
+   * Types are the object type IDs listed, sorted. A chunk names a type by its
+   * index here.
+   */
+  types?: string[]
+  /**
+   * Objects is the number of objects the chunks hold.
+   */
+  objects?: bigint
+}
+
+export const TypeListing: MessageType<TypeListing> =
+  /* @__PURE__ */ createMessageType<TypeListing>(
+    'packcopy.world.TypeListing',
+    () => [
+      [1, 'heads', 11, 1, ObjectRef.codec],
+      [2, 'types', 9, 1],
+      [3, 'objects', 4],
+    ],
+  )
+
+/**
+ * TypeListingChunk holds objects of a type listing: Keys[i] has the type
+ * Types[TypeIndexes[i]] of the file's TypeListing.
+ *
+ * @generated from message packcopy.world.TypeListingChunk
+ */
+export interface TypeListingChunk {
+  /**
+   * Keys are the object keys.
+   */
+  keys?: string[]
+  /**
+   * TypeIndexes are the indexes of the objects' types, one per key.
+   */
+  typeIndexes?: number[]
+}
+
+export const TypeListingChunk: MessageType<TypeListingChunk> =
+  /* @__PURE__ */ createMessageType<TypeListingChunk>(
+    'packcopy.world.TypeListingChunk',
+    () => [
+      [1, 'keys', 9, 1],
+      [2, 'type_indexes', 13, 3],
+    ],
+  )

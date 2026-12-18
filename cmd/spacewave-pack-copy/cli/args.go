@@ -3,11 +3,9 @@
 package packcopy_cli
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"maps"
 	"os"
 	"os/signal"
@@ -27,7 +25,6 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_prefixer "github.com/s4wave/spacewave/db/kvtx/prefixer"
-	"github.com/s4wave/spacewave/db/packfile"
 	"github.com/s4wave/spacewave/db/s4db"
 	store_kvtx_sqlite "github.com/s4wave/spacewave/db/store/kvtx/sqlite"
 	"github.com/sirupsen/logrus"
@@ -134,6 +131,9 @@ type Args struct {
 	Holes string
 	// Store identifies the block store in the holes list.
 	Store string
+	// TypeListing is the World typer's listing file; empty puts it beside
+	// the scratch file.
+	TypeListing string
 	// Reads is the number of reads kept in flight.
 	Reads int
 	// Uploads is the number of packs written at once.
@@ -190,6 +190,7 @@ func (a *Args) copyFlags() []cli.Flag {
 		&cli.StringSliceFlag{Name: "frames", Usage: "block frame file pulled from production; repeat for each", Destination: &a.Frames},
 		&cli.StringFlag{Name: "holes", Usage: "holes list to write, which block-export takes as it is", Value: "holes.txt", Destination: &a.Holes},
 		&cli.StringFlag{Name: "store", Usage: "block store name in the holes list", Value: "hyperline-world", Destination: &a.Store},
+		&cli.StringFlag{Name: "type-listing", Usage: "World object type listing saved for the next run; default: the scratch path plus .types", Destination: &a.TypeListing},
 		&cli.IntFlag{Name: "reads", Usage: "block reads kept in flight", Value: packcopy.DefaultReads, Destination: &a.Reads},
 		&cli.IntFlag{Name: "uploads", Usage: "packs uploaded at once; each holds about 100 MiB of memory", Value: 8, Destination: &a.Uploads},
 	}, slices.Concat(a.Volume.flags(), a.LocalPacks.flags(), a.Archive.flags())...)
@@ -446,8 +447,13 @@ func (a *Args) runCopy(*cli.Context) error {
 	// a source serves without its refs is decoded rather than left a hole.
 	var typer packcopy.Typer
 	if a.World != nil {
+		listing := a.TypeListing
+		if listing == "" {
+			listing = a.Scratch + ".types"
+		}
 		wt, err := packcopy_world.NewWithOptions(ctx, r.le, packcopy.NewSourceStore(opened.sources), heads, a.World.RootTypes, &packcopy_world.Options{
-			Stats: opened.stats,
+			Stats:       opened.stats,
+			ListingPath: listing,
 		})
 		if ferr := opened.flush(); ferr != nil {
 			r.le.WithError(ferr).Warn("flush measure cache after typing")
@@ -480,17 +486,13 @@ func (a *Args) runCopy(*cli.Context) error {
 	}
 
 	// Write the holes list afresh: it records what this pass could not serve.
-	holes, err := os.Create(a.Holes)
+	// A resumed pass lists again each hole an earlier run found, because the
+	// blocks above a hole stay unproven and the walk reaches it again.
+	holes, err := createHolesList(a.Holes, a.Store)
 	if err != nil {
 		return err
 	}
-	defer holes.Close()
-	holeLines := bufio.NewWriter(holes)
-	writeHole := func(ref *block.BlockRef, reason string) error {
-		line := a.Store + " " + hex.EncodeToString(packfile.BlockKey(ref.GetHash())) + " " + reason + "\n"
-		_, err := holeLines.WriteString(line)
-		return err
-	}
+	defer holes.close()
 
 	// Populate collector child lists in the output account store as packs commit.
 	var onCommitted func(context.Context, []*block.PutBatchEntry) error
@@ -507,22 +509,29 @@ func (a *Args) runCopy(*cli.Context) error {
 		Sources:     opened.sources,
 		Proofs:      kvtx_prefixer.NewPrefixer(r.scratch, proofsPrefix),
 		Graph:       packcopy.NewGraphStream(r.objects, a.Bucket, a.TargetPrefix+graphDir),
-		Holes:       writeHole,
+		Holes:       holes.add,
 		Typer:       typer,
 		Reads:       a.Reads,
 		Uploads:     a.Uploads,
 		PruneHeld:   a.PruneHeld,
 		OnCommitted: onCommitted,
 		Progress: func(p packcopy.Result) {
+			// Save the byte count and the holes found so far, so a crash
+			// keeps both as of this pack.
 			if werr := writeUsed(r.scratch, r.meter.Used()); werr != nil {
 				r.le.WithError(werr).Warn("save source byte count")
 			}
+			if herr := holes.sync(); herr != nil {
+				r.le.WithError(herr).Warn("sync the holes list")
+			}
+
+			// Report the pack with the source counters.
 			fields := resultFields(&p)
 			maps.Copy(fields, opened.stats())
 			r.le.WithFields(fields).Info("pack written")
 		},
 	})
-	if ferr := holeLines.Flush(); ferr != nil && err == nil {
+	if ferr := holes.sync(); ferr != nil && err == nil {
 		err = ferr
 	}
 	if result != nil {
