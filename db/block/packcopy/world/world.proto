@@ -197,3 +197,31 @@ message WalkStatus {
   // DoneAt is when the walk finished, in Unix milliseconds.
   int64 done_at = 32;
 }
+
+// TypeListing opens a type listing file: the object types a Typer read from
+// one pinned World head, saved so a later run with the same head and the same
+// types skips the listing. The file is a sequence of messages, each a uvarint
+// length then the message: this header, then TypeListingChunk messages
+// holding Objects objects in all. A Typer writes the whole file beside its
+// path, syncs it and renames it into place, and saves only a listing in which
+// no type failed.
+message TypeListing {
+  // Heads are the World roots the listing read, the head first, as the
+  // Typer was given them.
+  // ref: local type listing file
+  repeated bucket.ObjectRef heads = 1;
+  // Types are the object type IDs listed, sorted. A chunk names a type by its
+  // index here.
+  repeated string types = 2;
+  // Objects is the number of objects the chunks hold.
+  uint64 objects = 3;
+}
+
+// TypeListingChunk holds objects of a type listing: Keys[i] has the type
+// Types[TypeIndexes[i]] of the file's TypeListing.
+message TypeListingChunk {
+  // Keys are the object keys.
+  repeated string keys = 1;
+  // TypeIndexes are the indexes of the objects' types, one per key.
+  repeated uint32 type_indexes = 2;
+}

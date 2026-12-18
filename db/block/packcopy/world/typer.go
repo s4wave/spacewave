@@ -37,6 +37,11 @@ type Options struct {
 	// Stats, when set, supplies extra source and cache counters for progress
 	// and completion logs.
 	Stats func() logrus.Fields
+	// ListingPath, when set, is the type listing file. A listing saved there
+	// for the same heads and types is read instead of listing again, and a
+	// listing in which no type failed is saved there. The heads must be
+	// pinned: a listing of a moving head is stale on the next run.
+	ListingPath string
 }
 
 // RootTypes maps an object type ID to the constructor of its root block.
@@ -183,6 +188,31 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 	}
 	head := heads[0]
 
+	// Read a listing saved for these heads and types, listing again when it
+	// is missing, stale or damaged.
+	sortedTypes := slices.Sorted(maps.Keys(roots))
+	var listingPath string
+	if opts != nil {
+		listingPath = opts.ListingPath
+	}
+	if listingPath != "" {
+		start := time.Now()
+		objects, err := loadTypeListing(listingPath, heads, sortedTypes)
+		if err != nil {
+			le.WithError(err).WithField("path", listingPath).Warn("read the type listing file; listing again")
+		}
+		if objects != nil {
+			t.objects = objects
+			le.WithFields(logrus.Fields{
+				"objects": len(objects),
+				"types":   len(roots),
+				"path":    listingPath,
+				"took":    time.Since(start).Round(time.Millisecond).String(),
+			}).Info("read the world's object types from the listing file")
+			return t, nil
+		}
+	}
+
 	// Open a snapshot of the head with a decoded block cache.
 	engine, err := world_block.OpenSnapshot(ctx, le, store, head)
 	if err != nil {
@@ -209,7 +239,6 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 	// logging periodic progress with optional cache and remote counters.
 	start := time.Now()
 	lastLog := start
-	sortedTypes := slices.Sorted(maps.Keys(roots))
 	reader, ok := tx.(objectTypeReader)
 	if !ok {
 		return nil, errors.Errorf("world snapshot tx %T does not implement ReadObjectTypes", tx)
@@ -256,6 +285,22 @@ func NewWithOptions(ctx context.Context, le *logrus.Entry, store block.StoreOps,
 		maps.Copy(fields, statsFn())
 	}
 	le.WithFields(fields).Info("read the world's object types")
+
+	// Save a complete listing for the next run. A failed save costs only the
+	// next run's listing.
+	if listingPath != "" && len(t.failed) == 0 {
+		start := time.Now()
+		size, err := saveTypeListing(listingPath, heads, sortedTypes, t.objects)
+		if err != nil {
+			le.WithError(err).WithField("path", listingPath).Warn("save the type listing file")
+		} else {
+			le.WithFields(logrus.Fields{
+				"path":  listingPath,
+				"bytes": size,
+				"took":  time.Since(start).Round(time.Millisecond).String(),
+			}).Info("saved the world's object types to the listing file")
+		}
+	}
 	return t, nil
 }
 

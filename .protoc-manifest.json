@@ -2423,7 +2423,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy/world": {
-          "hash": "b322a4a99b90850977063339fc4238c277c05b09ecf764bc7dc2aa07ec811288",
+          "hash": "6a8300c6527dbcb2df263d9b5f3efb9783f428558ed66c50633ebd52041c625f",
           "generatedFiles": [
             "db/block/packcopy/world/world.pb.go",
             "db/block/packcopy/world/world.pb.ts"
