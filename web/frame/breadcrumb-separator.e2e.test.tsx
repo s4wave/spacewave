@@ -22,8 +22,16 @@ const accountButton = levelButton('Account')
 const spaceButton = levelButton('Space')
 const fileButton = levelButton('file.md')
 
-// Breadcrumbs nests three levels. Only the first has a breadcrumb action, so
-// the bar draws one clickable separator and one static separator.
+// accountRoute puts the view below the account level, so the account level
+// has a return action.
+const accountRoute = {
+  levelPath: '/u/1',
+  currentPath: '/u/1/so/space',
+  navigate: () => {},
+}
+
+// Breadcrumbs nests three levels. Only the first has a return action, so the
+// bar draws one clickable separator and one static separator.
 function Breadcrumbs() {
   const [openMenu, setOpenMenu] = useState('')
   return (
@@ -32,7 +40,7 @@ function Breadcrumbs() {
         <BottomBarLevel
           id="account"
           button={accountButton}
-          onBreadcrumbClick={() => {}}
+          route={accountRoute}
         >
           <BottomBarLevel id="space" button={spaceButton}>
             <BottomBarLevel id="file" button={fileButton}>

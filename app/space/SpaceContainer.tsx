@@ -217,9 +217,6 @@ function useSpaceContainerController() {
     () => routerContext?.parentPaths ?? [],
     [routerContext?.parentPaths],
   )
-  const currentLevelPath =
-    parentPaths.length > 0 ? joinPath(parentPaths, true) : path
-
   // Normalize: if subPath is non-empty but objectKey is empty (e.g. bare "-"),
   // redirect to the clean URL without the trailing subpath delimiter.
   useEffect(() => {
@@ -462,10 +459,6 @@ function useSpaceContainerController() {
     }
   }, [session, sharedObjectId, sessionIndex, path, redirectTab])
 
-  const handleSharedObjectBreadcrumb = useCallback(() => {
-    navigate({ path: currentLevelPath })
-  }, [navigate, currentLevelPath])
-
   return {
     buildExportUrl,
     openObjectInNewTab,
@@ -480,7 +473,6 @@ function useSpaceContainerController() {
     handleDeleteConfirm,
     handleRenameConfirm,
     handleRenameStart,
-    handleSharedObjectBreadcrumb,
     handleSharingClick,
     navigate,
     navigateToObjects,
@@ -537,7 +529,6 @@ export function SpaceContainer() {
     handleDeleteConfirm,
     handleRenameConfirm,
     handleRenameStart,
-    handleSharedObjectBreadcrumb,
     handleSharingClick,
     navigate,
     navigateToObjects,
@@ -587,7 +578,6 @@ export function SpaceContainer() {
       menuLabel={spaceName}
       contextMenuLabel={`${spaceName} actions`}
       contextMenuItems={sharedObjectContextMenuItems}
-      onBreadcrumbClick={handleSharedObjectBreadcrumb}
     >
       <DebugInfo>
         Shared Object ID: {sharedObjectId}

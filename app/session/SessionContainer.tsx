@@ -407,9 +407,6 @@ export function SessionContainer(props: SessionContainerProps) {
   const handleChangeAccount = useCallback(() => {
     navigate({ path: '/sessions' })
   }, [navigate])
-  const handleAccountBreadcrumb = useCallback(() => {
-    navigate({ path: currentLevelPath })
-  }, [navigate, currentLevelPath])
   const handleGoHome = useCallback(() => {
     navigate({ path: currentLevelPath, replace: true })
   }, [navigate, currentLevelPath])
@@ -444,7 +441,6 @@ export function SessionContainer(props: SessionContainerProps) {
                       />
                     }
                     menuLabel={accountButton.label}
-                    onBreadcrumbClick={handleAccountBreadcrumb}
                   >
                     <SessionSelfEnrollmentStatusButton />
                     <SessionBackgroundPluginsButton />

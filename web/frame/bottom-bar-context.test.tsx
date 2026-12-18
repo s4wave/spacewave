@@ -5,6 +5,7 @@ import { useBottomBarItems, BottomBarItem } from './bottom-bar-context.js'
 import { BottomBarLevel } from './bottom-bar-level.js'
 import { BottomBarRoot } from './bottom-bar-root.js'
 import { ViewerFrame } from './ViewerFrame.js'
+import { Route, Router, Routes } from '../router/router.js'
 
 function TestContextMenuIcon({ className }: { className?: string }) {
   return <span data-testid="test-context-menu-icon" className={className} />
@@ -590,69 +591,82 @@ describe('BottomBarContext', () => {
       expect(getByTestId('has-overlay').textContent).toBe('no')
     })
 
-    it('handles onBreadcrumbClick handler', () => {
-      const clicks: string[] = []
-      const handler = () => clicks.push('clicked')
+    it('returns to the enclosing route from below the level', () => {
+      const navigations: string[] = []
 
       const TestComponent = () => {
         const items = useBottomBarItems()
-        const onBreadcrumbClick = items[0]?.onBreadcrumbClick
+        const returnToLevel = items[0]?.returnToLevel
         return (
-          <div>
-            <div data-testid="has-handler">
-              {onBreadcrumbClick ? 'yes' : 'no'}
-            </div>
-            <button
-              type="button"
-              data-testid="trigger"
-              onClick={() => onBreadcrumbClick?.()}
-            >
-              Trigger
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="trigger"
+            disabled={!returnToLevel}
+            onClick={() => returnToLevel?.()}
+          >
+            Trigger
+          </button>
         )
       }
 
       const { getByTestId } = render(
-        <BottomBarRoot>
-          <BottomBarLevel
-            id="item"
-            button={ItemButton}
-            onBreadcrumbClick={handler}
-          >
-            <TestComponent />
-          </BottomBarLevel>
-        </BottomBarRoot>,
+        <Router
+          path="/u/2/org/acme/so/space-1"
+          onNavigate={(to) => navigations.push(to.path)}
+        >
+          <Routes>
+            <Route path="/u/2/*">
+              <Routes>
+                <Route path="org/:orgId/*">
+                  <BottomBarRoot>
+                    <BottomBarLevel id="org" button={ItemButton}>
+                      <TestComponent />
+                    </BottomBarLevel>
+                  </BottomBarRoot>
+                </Route>
+              </Routes>
+            </Route>
+          </Routes>
+        </Router>,
       )
 
-      expect(getByTestId('has-handler').textContent).toBe('yes')
       getByTestId('trigger').click()
-      expect(clicks).toEqual(['clicked'])
+      expect(navigations).toEqual(['/u/2/org/acme'])
     })
 
-    it('handles missing onBreadcrumbClick handler', () => {
+    it('has no return action at the level or outside a router', () => {
       const TestComponent = () => {
         const items = useBottomBarItems()
-        const onBreadcrumbClick = items[0]?.onBreadcrumbClick
         return (
           <div data-testid="has-handler">
-            {onBreadcrumbClick ? 'yes' : 'no'}
+            {items.map((item) => (item.returnToLevel ? 'yes' : 'no')).join()}
           </div>
         )
       }
 
       const { getByTestId } = render(
         <BottomBarRoot>
-          <BottomBarLevel
-            id="item"
-            button={() => <button type="button">Item</button>}
-          >
-            <TestComponent />
+          <BottomBarLevel id="outside" button={ItemButton}>
+            <Router path="/u/2/org/acme" onNavigate={() => {}}>
+              <Routes>
+                <Route path="/u/2/org/:orgId/*">
+                  <BottomBarLevel id="at-level" button={ItemButton}>
+                    <BottomBarLevel
+                      id="disabled"
+                      button={ItemButton}
+                      route={null}
+                    >
+                      <TestComponent />
+                    </BottomBarLevel>
+                  </BottomBarLevel>
+                </Route>
+              </Routes>
+            </Router>
           </BottomBarLevel>
         </BottomBarRoot>,
       )
 
-      expect(getByTestId('has-handler').textContent).toBe('no')
+      expect(getByTestId('has-handler').textContent).toBe('no,no,no')
     })
 
     it('returns empty array when used outside BottomBarRoot', () => {

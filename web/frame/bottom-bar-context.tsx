@@ -85,10 +85,12 @@ export interface BottomBarItem {
    */
   contextMenuItems?: readonly BottomBarContextMenuItem[]
   /**
-   * onBreadcrumbClick is an optional handler called when the breadcrumb
-   * separator to the right of this item is clicked.
+   * returnToLevel navigates back to this item's level. The breadcrumb
+   * separator to the right of the item calls it. BottomBarLevel derives it
+   * from the level's route and leaves it unset when the view is already at
+   * the level.
    */
-  onBreadcrumbClick?: () => void
+  returnToLevel?: () => void
   /** position is the position in the bottom bar. Defaults to 'left'. */
   position?: 'left' | 'right'
 }

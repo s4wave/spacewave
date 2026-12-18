@@ -36,7 +36,6 @@ function NestedWorldObjectViewer({
   innerPath,
   spaceWorldResource,
   navigateToSubPath,
-  navigateToRoot,
 }: {
   outerKey: string
   innerKey: string
@@ -45,7 +44,6 @@ function NestedWorldObjectViewer({
     typeof SpaceContainerContext.useContext
   >['spaceWorldResource']
   navigateToSubPath: (path: string) => void
-  navigateToRoot: () => void
 }) {
   // The nested World follows the outer object's revisions, so it opens once
   // per outer key and its watches survive republication.
@@ -122,7 +120,6 @@ function NestedWorldObjectViewer({
       worldState={worldState}
       path={'/' + innerPath}
       onNavigate={handleNavigate}
-      onBreadcrumbClick={navigateToRoot}
       stateNamespace={['objectViewer', outerKey, innerKey]}
     />
   )
@@ -137,7 +134,6 @@ export function SpaceObjectContainer() {
     objectKey,
     objectPath,
     spaceWorldResource,
-    navigateToRoot,
     navigateToSubPath,
   } = SpaceContainerContext.useContext()
   const sessionIndex = useSessionIndex()
@@ -235,7 +231,6 @@ export function SpaceObjectContainer() {
         innerPath={nestedRoute.path}
         spaceWorldResource={spaceWorldResource}
         navigateToSubPath={navigateToSubPath}
-        navigateToRoot={navigateToRoot}
       />
     )
   }
@@ -268,7 +263,6 @@ export function SpaceObjectContainer() {
             path={routerPath}
             exportUrl={exportUrl}
             onNavigate={handleViewerNavigate}
-            onBreadcrumbClick={navigateToRoot}
             stateNamespace={['objectViewer', objectKey ?? 'none']}
           />
         )}

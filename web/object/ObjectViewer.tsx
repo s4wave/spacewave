@@ -1,13 +1,17 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 
 import type { Resource } from '@aptre/bldr-sdk/hooks/useResource.js'
 import type { IObjectState } from '@s4wave/sdk/world/object-state.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
 import type { SpaceContents } from '@s4wave/sdk/space/contents.js'
-import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
+import {
+  BottomBarLevel,
+  type BottomBarLevelRoute,
+} from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
 import { ViewerFrame } from '@s4wave/web/frame/ViewerFrame.js'
 import { HistoryRouter } from '@s4wave/web/router/HistoryRouter.js'
+import { localNavigation } from '@s4wave/web/router/history-router-context.js'
 import type { To } from '@s4wave/web/router/router.js'
 import { StateNamespaceProvider } from '@s4wave/web/state'
 
@@ -34,7 +38,6 @@ export interface ObjectViewerProps {
   path?: string
   exportUrl?: string
   onNavigate?: (to: To) => void
-  onBreadcrumbClick?: () => void
   stateNamespace?: string[]
   preferredComponentID?: string
   renderMissingComponent?: (
@@ -240,13 +243,13 @@ function ViewerBottomBarLevel({
   viewer,
   barId,
   barLabel,
-  onBreadcrumbClick,
+  route,
   children,
 }: {
   viewer: UseObjectViewerResult
   barId: string
   barLabel: string
-  onBreadcrumbClick?: () => void
+  route: BottomBarLevelRoute | null
   children: ReactNode
 }) {
   return (
@@ -257,7 +260,7 @@ function ViewerBottomBarLevel({
       menuLabel={barLabel}
       contextMenuLabel={viewer.contextMenuLabel}
       contextMenuItems={viewer.contextMenuItems}
-      onBreadcrumbClick={onBreadcrumbClick}
+      route={route}
     >
       {children}
     </BottomBarLevel>
@@ -292,6 +295,23 @@ export function ObjectViewer(props: ObjectViewerProps) {
     preferredComponentID: props.preferredComponentID,
   })
 
+  // The viewer level returns to the viewer's root, '/' in its own router,
+  // marked local so the host keeps it inside the object. A viewer without a
+  // host to navigate has no level to return to.
+  const onNavigate = props.onNavigate
+  const currentPath = props.path ?? '/'
+  const navigateLocal = useCallback(
+    (to: To) => onNavigate?.(localNavigation(to)),
+    [onNavigate],
+  )
+  const route = useMemo<BottomBarLevelRoute | null>(
+    () =>
+      onNavigate
+        ? { levelPath: '/', currentPath, navigate: navigateLocal }
+        : null,
+    [onNavigate, currentPath, navigateLocal],
+  )
+
   const inner = (
     <ObjectViewerProvider value={viewer.viewerContextValue}>
       <ObjectViewerBody viewer={viewer} props={props} />
@@ -310,7 +330,7 @@ export function ObjectViewer(props: ObjectViewerProps) {
       viewer={viewer}
       barId={barId}
       barLabel={barLabel}
-      onBreadcrumbClick={props.onBreadcrumbClick}
+      route={route}
     >
       {standalone ? (
         <ViewerFrame>{namespacedInner}</ViewerFrame>

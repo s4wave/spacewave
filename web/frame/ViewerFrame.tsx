@@ -358,9 +358,7 @@ export function ViewerFrame(props: ViewerFrameProps) {
                   openContextMenu={openContextMenu}
                   contextMenuOpen={contextMenuState?.itemId === item.id}
                 />
-                <BottomBarBreadcrumbSeparator
-                  onClick={item.onBreadcrumbClick}
-                />
+                <BottomBarBreadcrumbSeparator onClick={item.returnToLevel} />
               </React.Fragment>
             ))}
             <CollapsedBottomBarItems
@@ -370,9 +368,7 @@ export function ViewerFrame(props: ViewerFrameProps) {
               openContextMenu={openContextMenu}
               contextMenuOpenItemId={contextMenuState?.itemId}
             />
-            <BottomBarBreadcrumbSeparator
-              onClick={beforeLast.onBreadcrumbClick}
-            />
+            <BottomBarBreadcrumbSeparator onClick={beforeLast.returnToLevel} />
             <BottomBarButtonSlot
               item={last}
               openMenu={openMenu}
@@ -387,12 +383,12 @@ export function ViewerFrame(props: ViewerFrameProps) {
     ) : (
       <>
         {leftItems.map((item, index) => {
-          const prevItemHandler =
-            index > 0 ? leftItems[index - 1].onBreadcrumbClick : undefined
+          const returnToPrev =
+            index > 0 ? leftItems[index - 1].returnToLevel : undefined
           return (
             <React.Fragment key={item.id}>
               {index > 0 && (
-                <BottomBarBreadcrumbSeparator onClick={prevItemHandler} />
+                <BottomBarBreadcrumbSeparator onClick={returnToPrev} />
               )}
               <BottomBarButtonSlot
                 item={item}

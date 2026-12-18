@@ -14,12 +14,7 @@ import {
 } from '@s4wave/sdk/session/session.pb.js'
 import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
 import { Route, Routes } from '@s4wave/web/router/router.js'
-import {
-  useNavigate,
-  useParams,
-  useParentPaths,
-  usePath,
-} from '@s4wave/web/router/router-context.js'
+import { useParams } from '@s4wave/web/router/router-context.js'
 import { BottomBarLevel } from '@s4wave/web/frame/bottom-bar-level.js'
 import { BottomBarItem } from '@s4wave/web/frame/bottom-bar-item.js'
 import { bottomBarIconProps } from '@s4wave/web/frame/bottom-icon-props.js'
@@ -47,10 +42,6 @@ export function OrgContainer() {
   const orgId = params.orgId ?? ''
   const sessionResource = SessionContext.useContext()
   const session = sessionResource.value
-  const navigate = useNavigate()
-  const path = usePath()
-  const parentPaths = useParentPaths()
-  const currentLevelPath = parentPaths[parentPaths.length - 1] ?? path
   const orgListCtx = SpacewaveOrgListContext.useContextSafe()
 
   const setOpenMenu = useBottomBarSetOpenMenu()
@@ -108,10 +99,6 @@ export function OrgContainer() {
   const handleCloseDetails = useCallback(() => {
     setOpenMenu?.('')
   }, [setOpenMenu])
-
-  const handleBreadcrumbClick = useCallback(() => {
-    navigate({ path: currentLevelPath })
-  }, [navigate, currentLevelPath])
 
   const roleLabel = isOwner ? 'OWNER' : 'MEMBER'
   const roleBadgeClass = isOwner
@@ -183,7 +170,6 @@ export function OrgContainer() {
         button={orgButton}
         overlay={orgOverlay}
         menuLabel={orgName}
-        onBreadcrumbClick={handleBreadcrumbClick}
       >
         <Routes>
           <Route path="/so/:sharedObjectId/*">
