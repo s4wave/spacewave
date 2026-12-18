@@ -96,6 +96,43 @@ function TreeRowToggle<T>({
   )
 }
 
+// placeholderWidths vary placeholder bars so a loading level reads as names
+// of different lengths, and placeholderFades trail the block off.
+const placeholderWidths = ['w-28', 'w-40', 'w-20', 'w-32', 'w-24']
+const placeholderFades = [
+  '',
+  'opacity-80',
+  'opacity-60',
+  'opacity-45',
+  'opacity-30',
+]
+
+// TreeRowPlaceholder draws a loading row in an item's shape: an icon square
+// and a name bar.
+function TreeRowPlaceholder({ index }: { index: number }) {
+  const bar = 'bg-foreground/10 rounded-xs motion-safe:animate-pulse'
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'flex min-w-0 flex-1 items-center gap-1',
+        placeholderFades[Math.min(index, placeholderFades.length - 1)],
+      )}
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <span className={cn(bar, 'size-3')} />
+      </span>
+      <span
+        className={cn(
+          bar,
+          'h-2 max-w-full',
+          placeholderWidths[index % placeholderWidths.length],
+        )}
+      />
+    </span>
+  )
+}
+
 // TreeRowContent renders the icon, name, detail, and action icons of a row.
 function TreeRowContent<T>({
   node,
@@ -106,6 +143,9 @@ function TreeRowContent<T>({
   isSelected: boolean
   actionSlots: number
 }) {
+  if (node.placeholder !== undefined) {
+    return <TreeRowPlaceholder index={node.placeholder} />
+  }
   return (
     <>
       {node.icon && (

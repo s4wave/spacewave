@@ -109,16 +109,18 @@ function errorText(reason: unknown): string {
 
 // levelNodes returns the nodes under parentId with the level under each
 // expanded node nested inside it, and a status row where a level is not a
-// plain page: Loading while it reads, Retry when it failed, No items when it
-// is empty, and Show more after a page with more behind it.
+// plain page: placeholder rows while it reads, Retry when it failed, No items
+// when it is empty, and Show more after a page with more behind it. expected
+// is how many items the level holds, when the parent knows.
 export function levelNodes<T>(
   parentId: string,
   levels: TreeLevels<T>,
   expandedIds: ReadonlySet<string>,
   actions: LevelActions,
+  expected?: number,
 ): TreeNode<T>[] {
   const level = levels.get(parentId)
-  if (!level) return [statusNode(parentId, 'loading', 'Loading')]
+  if (!level) return loadingNodes(parentId, expected)
   if (level.state === 'failed') {
     return [
       statusNode(parentId, 'failed', 'Could not read: ' + level.error, {
@@ -154,10 +156,31 @@ export function nestLevels<T>(
     isExpandable(node) && expandedIds.has(node.id)
       ? {
           ...node,
-          children: levelNodes(node.id, levels, expandedIds, actions),
+          children: levelNodes(
+            node.id,
+            levels,
+            expandedIds,
+            actions,
+            node.expected,
+          ),
         }
       : node,
   )
+}
+
+// maxPlaceholders caps a loading level's placeholder rows: enough to show the
+// list's shape, few enough that the first page replaces them in place.
+const maxPlaceholders = 5
+
+// loadingNodes are a reading level's placeholder rows: as many as the level
+// is expected to hold up to maxPlaceholders, else three. The first keeps the
+// loading row's ID, and each is named Loading for assistive technology.
+function loadingNodes<T>(parentId: string, expected?: number): TreeNode<T>[] {
+  const count = Math.max(1, Math.min(expected ?? 3, maxPlaceholders))
+  return Array.from({ length: count }, (_, i) => ({
+    ...statusNode<T>(parentId, i ? 'loading' + i : 'loading', 'Loading'),
+    placeholder: i,
+  }))
 }
 
 // statusNode builds a level's status row, which carries no data. Its ID joins

@@ -253,10 +253,19 @@ export function getObjectDisplayName(objectKey: string): string {
 // rather than the type's name on every row. A role segment the type's name
 // ends with, or that ends with the type's name, also repeats the type, so
 // "sessions/01jd8/transcript" of type "glados/llm-transcript" reads "01jd8".
+// A bare number names nothing on its own, so it reads with its owner and
+// role: "tasks/build/pass/1" of type "forge/pass" reads "build pass 1".
 export function keyName(objectKey: string, typeId: string): string {
   const parts = objectKey.split('/').filter(Boolean)
   const kind = typeId.split('/').at(-1) ?? ''
   while (parts.length > 1 && repeatsKind(parts.at(-1) ?? '', kind)) parts.pop()
+  const last = parts.at(-1) ?? ''
+  if (parts.length > 1 && /^\d+$/.test(last)) {
+    parts.pop()
+    const role = repeatsKind(parts.at(-1) ?? '', kind) ? parts.pop() : ''
+    const owner = parts.length ? getObjectDisplayName(parts.join('/')) : ''
+    return [owner, role, last].filter(Boolean).join(' ')
+  }
   return getObjectDisplayName(parts.join('/'))
 }
 

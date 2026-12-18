@@ -155,6 +155,7 @@ function typeNode(
     detail: count.toLocaleString(),
     icon: typeIcon(typeId),
     hasChildren: true,
+    expected: count,
     data: { objectKey: '', objectType: typeId, isVirtual: true },
   }
 }
