@@ -55,6 +55,56 @@ export function isNullCell(value: SqlValue | undefined): boolean {
   return value?.value?.case === undefined
 }
 
+// compareCells orders two cells of one column for sorting: numbers by
+// value, ints and floats together, text by code point, bytes byte by byte,
+// and NULL after every value. Cells of different kinds order numbers, then
+// text, then bytes.
+export function compareCells(
+  a: SqlValue | undefined,
+  b: SqlValue | undefined,
+): number {
+  const x = a?.value
+  const y = b?.value
+  const rx = cellRank(x?.case)
+  const ry = cellRank(y?.case)
+  if (rx !== ry) return rx - ry
+  if (x?.case === 'intValue' && y?.case === 'intValue') {
+    return x.value < y.value ? -1 : x.value > y.value ? 1 : 0
+  }
+  if (rx === 0) return Number(x?.value) - Number(y?.value)
+  if (x?.case === 'strValue' && y?.case === 'strValue') {
+    return x.value < y.value ? -1 : x.value > y.value ? 1 : 0
+  }
+  if (x?.case === 'blobValue' && y?.case === 'blobValue') {
+    return compareBytes(x.value, y.value)
+  }
+  return 0
+}
+
+// cellRank groups a cell's kind for compareCells: numbers, text, bytes, NULL.
+function cellRank(kind: string | undefined): number {
+  switch (kind) {
+    case 'intValue':
+    case 'floatValue':
+      return 0
+    case 'strValue':
+      return 1
+    case 'blobValue':
+      return 2
+    default:
+      return 3
+  }
+}
+
+// compareBytes orders two byte strings lexicographically, a prefix first.
+function compareBytes(a: Uint8Array, b: Uint8Array): number {
+  const n = Math.min(a.length, b.length)
+  for (let i = 0; i < n; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i]
+  }
+  return a.length - b.length
+}
+
 // blobToHex renders a byte cell as a lowercase 0x-prefixed hex string.
 function blobToHex(bytes: Uint8Array): string {
   let hex = '0x'

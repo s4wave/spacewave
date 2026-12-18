@@ -9,6 +9,15 @@ import { SqlResultGrid } from './SqlResultGrid.js'
 const strVal = (s: string): SqlValue => ({
   value: { case: 'strValue', value: s },
 })
+const intVal = (n: number): SqlValue => ({
+  value: { case: 'intValue', value: BigInt(n) },
+})
+
+// columnText reads the grid's cells of one column, top to bottom.
+const columnText = (col: number) =>
+  Array.from(document.querySelectorAll('tbody tr')).map(
+    (tr) => tr.children[col + 1]?.textContent,
+  )
 
 describe('SqlResultGrid', () => {
   afterEach(cleanup)
@@ -80,5 +89,36 @@ describe('SqlResultGrid', () => {
       'Rows 101–150 of 150',
     )
     expect(screen.getByText<HTMLButtonElement>('Previous').disabled).toBe(false)
+  })
+
+  it('sorts by a header up, down, then back to the query order', async () => {
+    const user = userEvent.setup()
+    render(
+      <SqlResultGrid
+        data={{
+          columns: [{ name: 'n' }],
+          rows: [10, 9, 100]
+            .map((n) => ({ values: [intVal(n)] }))
+            .concat({
+              values: [{}],
+            }),
+          truncated: false,
+        }}
+      />,
+    )
+    const header = screen.getByRole('columnheader', { name: 'n' })
+    expect(columnText(0)).toEqual(['10', '9', '100', 'NULL'])
+
+    await user.click(screen.getByRole('button', { name: 'n' }))
+    expect(header.getAttribute('aria-sort')).toBe('ascending')
+    expect(columnText(0)).toEqual(['9', '10', '100', 'NULL'])
+
+    await user.click(screen.getByRole('button', { name: 'n' }))
+    expect(header.getAttribute('aria-sort')).toBe('descending')
+    expect(columnText(0)).toEqual(['NULL', '100', '10', '9'])
+
+    await user.click(screen.getByRole('button', { name: 'n' }))
+    expect(header.getAttribute('aria-sort')).toBe('none')
+    expect(columnText(0)).toEqual(['10', '9', '100', 'NULL'])
   })
 })

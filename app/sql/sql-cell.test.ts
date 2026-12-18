@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { SqlValue } from '@go/github.com/s4wave/spacewave/db/sql/sql.pb.js'
 
 import {
+  compareCells,
   buildParam,
   flattenRowBatches,
   isNullCell,
@@ -97,5 +98,28 @@ describe('parameters', () => {
     expect(() => buildParam('int', '1.2')).toThrow()
     expect(() => buildParam('float', 'abc')).toThrow()
     expect(() => buildParam('blob', 'abc')).toThrow()
+  })
+})
+
+describe('compareCells', () => {
+  it('orders numbers by value, then text, bytes and NULL', () => {
+    const cells: SqlValue[] = [
+      {},
+      { value: { case: 'blobValue', value: new Uint8Array([1]) } },
+      { value: { case: 'strValue', value: 'b' } },
+      { value: { case: 'floatValue', value: 2.5 } },
+      { value: { case: 'strValue', value: 'a' } },
+      { value: { case: 'intValue', value: 10n } },
+      { value: { case: 'intValue', value: 2n } },
+    ]
+    expect(cells.toSorted(compareCells).map(formatCell)).toEqual([
+      '2',
+      '2.5',
+      '10',
+      'a',
+      'b',
+      '0x01',
+      'NULL',
+    ])
   })
 })

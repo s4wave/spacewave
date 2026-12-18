@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
-import { LuDownload } from 'react-icons/lu'
+import { LuChevronDown, LuChevronUp, LuDownload } from 'react-icons/lu'
 
 import { cn } from '@s4wave/web/style/utils.js'
 import { Button } from '@s4wave/web/ui/button.js'
 import { EmptyState } from '@s4wave/web/ui/EmptyState.js'
+import { StatusChip } from '@s4wave/web/ui/table/StatusChip.js'
 
 import {
   columnName,
+  compareCells,
   isNullCell,
   formatCell,
   SQL_NULL,
@@ -35,10 +37,21 @@ function rangeLabel(total: number, first: number, last: number): string {
   return `Rows ${first}–${last} of ${total}`
 }
 
+// Sort is the column the reader sorted the result by, and its direction.
+// Without one the rows keep the query's order.
+type Sort = { column: number; desc: boolean }
+
+// nextSort is the sort after a press on a column's header: ascending, then
+// descending, then back to the query's order.
+function nextSort(sort: Sort | null, column: number): Sort | null {
+  if (sort?.column !== column) return { column, desc: false }
+  return sort.desc ? null : { column, desc: true }
+}
+
 // SqlResultGrid renders a typed SQL result as a paged table, styling NULL cells
 // distinctly and offering a client-side CSV export of the visible result. Rows
-// are buffered by the caller, so paging is local navigation, not a server
-// fetch.
+// are buffered by the caller, so paging and sorting are local, not a server
+// fetch; a header press sorts the rows the result holds.
 export function SqlResultGrid({
   data,
   emptyTitle = 'No rows',
@@ -46,13 +59,24 @@ export function SqlResultGrid({
   csvFileName,
 }: SqlResultGridProps) {
   const [page, setPage] = useState(0)
+  const [sort, setSort] = useState<Sort | null>(null)
+
+  // Sort a copy of the rows; the sort is stable, so ties keep query order.
+  const rows = useMemo(() => {
+    if (!sort) return data.rows
+    const sign = sort.desc ? -1 : 1
+    return data.rows.toSorted(
+      (a, b) =>
+        sign * compareCells(a.values?.[sort.column], b.values?.[sort.column]),
+    )
+  }, [data.rows, sort])
 
   const pageCount = Math.max(1, Math.ceil(data.rows.length / PAGE_SIZE))
   const safePage = Math.min(page, pageCount - 1)
   const pageRows = useMemo(() => {
     const start = safePage * PAGE_SIZE
-    return data.rows.slice(start, start + PAGE_SIZE)
-  }, [data.rows, safePage])
+    return rows.slice(start, start + PAGE_SIZE)
+  }, [rows, safePage])
 
   const handlePrev = useCallback(() => setPage((p) => Math.max(0, p - 1)), [])
   const handleNext = useCallback(
@@ -60,16 +84,24 @@ export function SqlResultGrid({
     [pageCount],
   )
 
+  // A new sort starts at the first page.
+  const handleSort = useCallback((column: number) => {
+    setSort((prev) => nextSort(prev, column))
+    setPage(0)
+  }, [])
+
   const handleExport = useCallback(() => {
     if (!csvFileName) return
-    const blob = new Blob([toCsv(data)], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob([toCsv({ ...data, rows })], {
+      type: 'text/csv;charset=utf-8',
+    })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
     link.download = csvFileName
     link.click()
     URL.revokeObjectURL(url)
-  }, [csvFileName, data])
+  }, [csvFileName, data, rows])
 
   if (data.columns.length === 0 && data.rows.length === 0) {
     return (
@@ -96,10 +128,9 @@ export function SqlResultGrid({
         {data.truncated ? (
           <span
             data-testid="sql-grid-truncated"
-            title="The query returned more rows than the result keeps."
-            className="text-warning min-w-0 text-xs"
+            title="The query returned more rows than the result keeps, so a sort orders only the rows kept."
           >
-            Stopped at the row limit
+            <StatusChip tone="warning">Stopped at the row limit</StatusChip>
           </span>
         ) : null}
         {pageCount > 1 ? (
@@ -149,17 +180,17 @@ export function SqlResultGrid({
                 #
               </th>
               {data.columns.map((column, index) => (
-                <th
+                <SortHeader
                   // Result columns are a fixed schema and may share names (a
                   // join projecting the same column twice), so the positional
                   // index is the stable column identity.
                   // eslint-disable-next-line react-doctor/no-array-index-as-key
                   key={`${columnName(column, index)}-${index}`}
-                  className="text-foreground px-3 py-1.5 font-medium whitespace-nowrap"
-                  title={column.databaseTypeName || undefined}
-                >
-                  {columnName(column, index)}
-                </th>
+                  name={columnName(column, index)}
+                  type={column.databaseTypeName}
+                  sorted={sort?.column === index ? sort : null}
+                  onSort={() => handleSort(index)}
+                />
               ))}
             </tr>
           </thead>
@@ -194,5 +225,40 @@ export function SqlResultGrid({
         </table>
       </div>
     </div>
+  )
+}
+
+// SortHeader is one column's header: a press that sorts by the column, with
+// the direction it sorts in when it does.
+function SortHeader({
+  name,
+  type,
+  sorted,
+  onSort,
+}: {
+  name: string
+  type?: string
+  sorted: Sort | null
+  onSort: () => void
+}) {
+  const Chevron = sorted?.desc ? LuChevronUp : LuChevronDown
+  return (
+    <th
+      aria-sort={sorted ? (sorted.desc ? 'descending' : 'ascending') : 'none'}
+      className="p-0 font-medium whitespace-nowrap"
+      title={type || undefined}
+    >
+      <button
+        type="button"
+        onClick={onSort}
+        className={cn(
+          'hover:text-foreground focus-visible:ring-ring flex w-full cursor-pointer items-center gap-1 px-3 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset',
+          sorted ? 'text-foreground' : 'text-foreground-alt',
+        )}
+      >
+        {name}
+        {sorted ? <Chevron aria-hidden className="size-3 shrink-0" /> : null}
+      </button>
+    </th>
   )
 }
