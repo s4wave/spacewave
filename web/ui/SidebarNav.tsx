@@ -216,7 +216,7 @@ function Group({
   onPick: (item: SidebarItem) => void
 }) {
   // A group without an icon on every row folds away with the labels.
-  const rail = group.items.every((i) => i.icon)
+  const rail = group.items.every((i) => Boolean(i.icon))
   const items =
     query === undefined ? group.items : matchSidebar(group.items, query)
   return (
