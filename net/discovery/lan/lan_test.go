@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/mdns/v2"
 	"github.com/s4wave/spacewave/net/discovery/rendezvous"
 	"github.com/s4wave/spacewave/net/link"
 	"github.com/s4wave/spacewave/net/peer"
 	"github.com/s4wave/spacewave/net/transport/common/dialrace"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // testDialer records each dial a controller makes.
@@ -71,40 +71,81 @@ func newTestController(
 	key []byte,
 	dialer PeerDialer,
 	linked LinkedPeers,
-) (*Controller, []byte, rendezvous.Token, []byte) {
+) (*Controller, rendezvous.Keys, rendezvous.Token, []byte) {
 	t.Helper()
 
 	// Build the token set with one space scope and mint its beacon parts.
 	set := rendezvous.NewSet()
 	set.Rebuild(time.Now(), []rendezvous.Entry{{Scope: rendezvous.ScopeSpace, ID: "space-test", Key: key}})
-	discoveryKey, err := rendezvous.DeriveKey(key)
+	keys, err := rendezvous.DeriveKeys(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := rendezvous.TokenAt(discoveryKey, rendezvous.EpochAt(time.Now()))
-	hint, err := rendezvous.SealHintForToken(discoveryKey, token, encodeHintPayload(testRemotePeer, 40001), make([]byte, 12), true)
+	token := rendezvous.TokenAt(keys.Token, rendezvous.EpochAt(time.Now()))
+	hint, err := rendezvous.SealHint(keys.Hint, token, encodeHintPayload(testRemotePeer, 40001), make([]byte, 12))
 	if err != nil {
 		t.Fatal(err)
 	}
 	log := logrus.New()
 	log.SetLevel(logrus.DebugLevel)
 	c := NewController(logrus.NewEntry(log), set, local, 40000, dialer, linked, dialrace.NewGroup[peer.ID](dialrace.DefaultStagger))
-	return c, discoveryKey, token, hint
+	return c, keys, token, hint
 }
 
-// beaconEvent builds one mDNS service event labeled by the token and
-// carrying the remote peer's hint and port.
-func beaconEvent(token rendezvous.Token, hint []byte, addr netip.Addr) mdns.ServiceEvent {
-	return mdns.ServiceEvent{
-		Instance: mdns.ServiceInstance{
-			Instance: hex.EncodeToString(token[:]),
-			Text: []mdns.TXTEntry{
-				mdns.NewTXTString(txtPortKey, "40001"),
-				mdns.NewTXTString(txtHintKey, base64.StdEncoding.EncodeToString(hint)),
-			},
-		},
-		Addr: addr,
+// beaconRecord is one TXT record of a crafted mDNS response.
+type beaconRecord struct {
+	// name is the record's owner name.
+	name string
+	// txt is the record's strings.
+	txt []string
+}
+
+// tokenRecord builds the TXT record a responder sends for one beacon.
+func tokenRecord(token rendezvous.Token, hint []byte) beaconRecord {
+	return beaconRecord{
+		name: hex.EncodeToString(token[:]) + "." + ServiceType + "." + ServiceDomain + ".",
+		txt:  []string{txtHintKey + "=" + base64.StdEncoding.EncodeToString(hint)},
 	}
+}
+
+// packResponse packs one mDNS response carrying each record as an answer,
+// plus an SRV additional advertising srvPort.
+func packResponse(t *testing.T, records ...beaconRecord) []byte {
+	t.Helper()
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{Response: true, Authoritative: true})
+	b.EnableCompression()
+	if err := b.StartAnswers(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range records {
+		name := dnsmessage.MustNewName(r.name)
+		h := dnsmessage.ResourceHeader{Name: name, Class: dnsmessage.ClassINET, TTL: 120}
+		if err := b.TXTResource(h, dnsmessage.TXTResource{TXT: r.txt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.StartAdditionals(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range records {
+		name := dnsmessage.MustNewName(r.name)
+		h := dnsmessage.ResourceHeader{Name: name, Class: dnsmessage.ClassINET, TTL: 120}
+		srv := dnsmessage.SRVResource{Port: srvPort, Target: dnsmessage.MustNewName("host.local.")}
+		if err := b.SRVResource(h, srv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// feedBeacon delivers one beacon from addr through the browse response parser.
+func feedBeacon(t *testing.T, c *Controller, token rendezvous.Token, hint []byte, addr netip.Addr) {
+	t.Helper()
+	c.handleBrowseResponse(packResponse(t, tokenRecord(token, hint)), addr)
 }
 
 // assertNoDial fails the test when the dialer recorded a dial.
@@ -140,7 +181,7 @@ func TestMatchBeaconDialsUnlinkedPeer(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = c.dialPeerLoop(ctx) }()
-	c.handleBeacon(ctx, beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("127.0.0.1"))
 
 	// The dial lands at the discovered address with the hinted peer.
 	d := recvDial(t, dialer)
@@ -161,7 +202,7 @@ func TestMatchBeaconSkipsLinkedPeer(t *testing.T) {
 	c, _, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, linked)
 
 	// One matched beacon arrives for the already-linked peer.
-	c.handleBeacon(t.Context(), beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("127.0.0.1"))
 
 	// No dial happens for a peer already reached at LAN rank.
 	assertNoDial(t, dialer)
@@ -175,7 +216,7 @@ func TestMatchBeaconHigherPeerDoesNotDial(t *testing.T) {
 	c, _, token, hint := newTestController(t, testHighPeer, testSourceKey(1), dialer, &testLinked{})
 
 	// One matched beacon arrives for the lower-sorted remote peer.
-	c.handleBeacon(t.Context(), beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("127.0.0.1"))
 
 	// The higher peer never dials.
 	assertNoDial(t, dialer)
@@ -185,16 +226,16 @@ func TestMatchBeaconHigherPeerDoesNotDial(t *testing.T) {
 // reaches a dial.
 func TestMatchBeaconRejectsStrangerToken(t *testing.T) {
 	// Derive a stranger's key and mint a token under it.
-	strangerKey, err := rendezvous.DeriveKey(testSourceKey(2))
+	strangerKeys, err := rendezvous.DeriveKeys(testSourceKey(2))
 	if err != nil {
 		t.Fatal(err)
 	}
-	strangerToken := rendezvous.TokenAt(strangerKey, rendezvous.EpochAt(time.Now()))
+	strangerToken := rendezvous.TokenAt(strangerKeys.Token, rendezvous.EpochAt(time.Now()))
 
 	// The stranger's beacon never matches the local table.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
 	c, _, _, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
-	c.handleBeacon(t.Context(), beaconEvent(strangerToken, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, strangerToken, hint, netip.MustParseAddr("127.0.0.1"))
 	assertNoDial(t, dialer)
 }
 
@@ -209,43 +250,91 @@ func TestMatchBeaconCooldown(t *testing.T) {
 	go func() { _ = c.dialPeerLoop(ctx) }()
 
 	// The first beacon dials; the immediate repeat does not.
-	c.handleBeacon(ctx, beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("127.0.0.1"))
 	recvDial(t, dialer)
-	c.handleBeacon(ctx, beaconEvent(token, hint, netip.MustParseAddr("127.0.0.1")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("127.0.0.1"))
 	assertNoDial(t, dialer)
 }
 
-// TestCooldownBoundsTo64Entries checks that dialing more than 64 distinct
-// addresses within one cooldown window evicts the oldest entries and keeps
-// the cooldown table strictly bounded at 64 entries.
-func TestCooldownBoundsTo64Entries(t *testing.T) {
+// TestCooldownRefusesWhenFull checks the cooldown table stays bounded at 64
+// entries by refusing new addresses while every entry is live, so a flood of
+// spoofed addresses cannot buy a fresh dial for an address already tried, and
+// admits new addresses again once entries expire.
+func TestCooldownRefusesWhenFull(t *testing.T) {
 	// Build one controller with an empty cooldown table.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
 	c, _, _, _ := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
 
-	// Dial 100 distinct addresses 10ms apart within the 30s cooldown window.
+	// The first 64 distinct addresses within one window are allowed; the
+	// rest are refused and the table never grows past 64.
 	base := time.Now()
 	for i := range 100 {
 		addr := "10.0.0.1:" + strconv.Itoa(40000+i)
-		if !c.cooldownAllow(addr, base.Add(time.Duration(i)*10*time.Millisecond)) {
-			t.Fatalf("first dial for %s was unexpectedly blocked", addr)
+		allowed := c.cooldownAllow(addr, base.Add(time.Duration(i)*10*time.Millisecond))
+		if allowed != (i < cooldownEntries) {
+			t.Fatalf("address %d allowed=%v, want %v", i, allowed, i < cooldownEntries)
 		}
 		if len(c.cooldown) > cooldownEntries {
 			t.Fatalf("cooldown table grew to %d entries, want <= %d", len(c.cooldown), cooldownEntries)
 		}
 	}
 
-	// Verify the table holds exactly 64 entries, blocks the newest address,
-	// and allows an evicted oldest address again.
-	if len(c.cooldown) != cooldownEntries {
-		t.Fatalf("cooldown table has %d entries, want %d", len(c.cooldown), cooldownEntries)
+	// An address already tried stays held while the table is full.
+	if c.cooldownAllow("10.0.0.1:40000", base.Add(time.Second)) {
+		t.Fatal("address in cooldown was allowed again")
 	}
-	now := base.Add(1500 * time.Millisecond)
-	if c.cooldownAllow("10.0.0.1:40099", now) {
-		t.Fatal("most recent address was not held in cooldown")
+
+	// Once the window passes, expired entries are dropped and a new address
+	// is admitted.
+	later := base.Add(dialCooldownDur + time.Second)
+	if !c.cooldownAllow("10.0.0.1:41000", later) {
+		t.Fatal("new address refused after every entry expired")
 	}
-	if !c.cooldownAllow("10.0.0.1:40000", now) {
-		t.Fatal("evicted oldest address was still blocked")
+	if len(c.cooldown) != 1 {
+		t.Fatalf("cooldown table has %d entries after expiry, want 1", len(c.cooldown))
+	}
+}
+
+// TestBrowseResponseIgnoresForeignRecords checks a response packed with
+// foreign service names, stranger tokens, and junk hints keeps no state and
+// dials only the one valid beacon, at the port sealed in its hint rather
+// than the advertised SRV port.
+func TestBrowseResponseIgnoresForeignRecords(t *testing.T) {
+	// Build the local controller with dial workers running.
+	dialer := &testDialer{dials: make(chan testDial, 4)}
+	c, _, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = c.dialPeerLoop(ctx) }()
+
+	// Pack many hostile records around one valid beacon.
+	var records []beaconRecord
+	for i := range 40 {
+		n := strconv.Itoa(i)
+		records = append(records,
+			beaconRecord{name: "inst" + n + "._other._udp.local.", txt: []string{"h=AAAA"}},
+			beaconRecord{name: "inst" + n + "." + ServiceType + "." + ServiceDomain + ".", txt: []string{"h=" + n}},
+		)
+	}
+	records = append(records, tokenRecord(token, hint))
+	from := netip.MustParseAddr("127.0.0.1")
+	c.handleBrowseResponse(packResponse(t, records...), from)
+
+	// A query, as opposed to a response, is ignored.
+	q, err := browseQuestion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.handleBrowseResponse(q, from)
+
+	// Exactly one dial lands, at the sealed port.
+	d := recvDial(t, dialer)
+	if d.address != "127.0.0.1:40001" {
+		t.Fatalf("dialed %s, want 127.0.0.1:40001", d.address)
+	}
+	assertNoDial(t, dialer)
+	if len(c.cooldown) != 1 {
+		t.Fatalf("cooldown table has %d entries, want 1", len(c.cooldown))
 	}
 }
 
@@ -255,18 +344,18 @@ func TestCooldownBoundsTo64Entries(t *testing.T) {
 func TestMatchBeaconRejectsPublicAddrAndForeignToken(t *testing.T) {
 	// Build a controller with one live scope and its current token/hint.
 	dialer := &testDialer{dials: make(chan testDial, 4)}
-	c, discoveryKey, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
+	c, keys, token, hint := newTestController(t, testLowPeer, testSourceKey(1), dialer, &testLinked{})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = c.dialPeerLoop(ctx) }()
 
 	// A valid beacon paired with a public internet address is refused.
-	c.handleBeacon(ctx, beaconEvent(token, hint, netip.MustParseAddr("8.8.8.8")))
+	feedBeacon(t, c, token, hint, netip.MustParseAddr("8.8.8.8"))
 	assertNoDial(t, dialer)
 
 	// A valid hint replayed under the next epoch's token is refused by AAD.
-	nextToken := rendezvous.TokenAt(discoveryKey, rendezvous.EpochAt(time.Now())+1)
-	c.handleBeacon(ctx, beaconEvent(nextToken, hint, netip.MustParseAddr("127.0.0.1")))
+	nextToken := rendezvous.TokenAt(keys.Token, rendezvous.EpochAt(time.Now())+1)
+	feedBeacon(t, c, nextToken, hint, netip.MustParseAddr("127.0.0.1"))
 	assertNoDial(t, dialer)
 }
 

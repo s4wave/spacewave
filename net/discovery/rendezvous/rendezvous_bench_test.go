@@ -38,16 +38,16 @@ func benchmarkSetMatch(b *testing.B, n int) {
 	s.Rebuild(now, entries)
 
 	// Take the live token of the middle scope and a stranger's token.
-	strangerKey, err := DeriveKey(bytes.Repeat([]byte{0xEE}, 32))
+	strangerKeys, err := DeriveKeys(bytes.Repeat([]byte{0xEE}, 32))
 	if err != nil {
 		b.Fatal(err)
 	}
-	discoveryKey, err := DeriveKey(entries[n/2].Key)
+	liveKeys, err := DeriveKeys(entries[n/2].Key)
 	if err != nil {
 		b.Fatal(err)
 	}
-	live := TokenAt(discoveryKey, EpochAt(now))
-	stranger := TokenAt(strangerKey, EpochAt(now))
+	live := TokenAt(liveKeys.Token, EpochAt(now))
+	stranger := TokenAt(strangerKeys.Token, EpochAt(now))
 
 	// Measure hit and miss with no per-call allocation.
 	b.ReportAllocs()

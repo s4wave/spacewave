@@ -83,17 +83,22 @@ func TestLanMdnsAdvertisementAnswersAndLeaksNothing(t *testing.T) {
 		t.Fatal("mDNS answer carried no TXT record")
 	}
 
-	// The advertised port is present.
-	port := txtValue(txts, txtPortKey)
-	if port == "" {
-		t.Fatalf("advertised TXT = %v, want a port entry", txts)
+	// No cleartext field carries the listen port: the TXT record has no port
+	// entry and every SRV record carries the constant port.
+	if port := txtValue(txts, "p"); port != "" {
+		t.Fatalf("advertised TXT = %v, carries a cleartext port", txts)
+	}
+	for _, port := range srvPorts(t, raw) {
+		if port != srvPort {
+			t.Fatalf("advertised SRV port = %d, want the constant %d", port, srvPort)
+		}
 	}
 
 	// The instance label is one of the live scopes' current tokens, read from
 	// the PTR answer's target name.
 	now := time.Now()
-	wantSpaceToken := rendezvous.TokenAt(mustDeriveKey(t, sourceKey), rendezvous.EpochAt(now))
-	wantAccountToken := rendezvous.TokenAt(mustDeriveKey(t, accountKey), rendezvous.EpochAt(now))
+	wantSpaceToken := rendezvous.TokenAt(mustDeriveKeys(t, sourceKey).Token, rendezvous.EpochAt(now))
+	wantAccountToken := rendezvous.TokenAt(mustDeriveKeys(t, accountKey).Token, rendezvous.EpochAt(now))
 	gotToken, err := decodeToken(ptrTargetLabel(t, raw))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +125,7 @@ func TestLanMdnsAdvertisementAnswersAndLeaksNothing(t *testing.T) {
 	if !matched {
 		t.Fatal("advertised token did not match the set")
 	}
-	opened, ok := set.OpenHintForToken(entry, gotToken, hintBytes)
+	opened, ok := set.OpenHint(entry, gotToken, hintBytes)
 	if !ok {
 		t.Fatal("hint did not open under its advertised token")
 	}
@@ -209,14 +214,30 @@ func ptrTargetLabel(t *testing.T, raw []byte) string {
 	return ""
 }
 
-// mustDeriveKey derives a discovery key or fails the test.
-func mustDeriveKey(t *testing.T, src []byte) []byte {
+// mustDeriveKeys derives a source key's subkeys or fails the test.
+func mustDeriveKeys(t *testing.T, src []byte) rendezvous.Keys {
 	t.Helper()
-	key, err := rendezvous.DeriveKey(src)
+	keys, err := rendezvous.DeriveKeys(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return key
+	return keys
+}
+
+// srvPorts returns the port of every SRV record in an mDNS answer.
+func srvPorts(t *testing.T, raw []byte) []uint16 {
+	t.Helper()
+	var msg dnsmessage.Message
+	if err := msg.Unpack(raw); err != nil {
+		t.Fatal(err)
+	}
+	var ports []uint16
+	for _, res := range append(msg.Answers, msg.Additionals...) {
+		if srv, ok := res.Body.(*dnsmessage.SRVResource); ok {
+			ports = append(ports, srv.Port)
+		}
+	}
+	return ports
 }
 
 // assertNoCleartextIdentity fails when raw carries any of the cleartext

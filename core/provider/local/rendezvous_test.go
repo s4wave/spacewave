@@ -285,11 +285,11 @@ func mustCurrentSOToken(ctx context.Context, t *testing.T, so sobject.SharedObje
 				t.Fatal(err)
 			}
 		}
-		discKey, err := rendezvous.DeriveKey(conf.GetKey())
+		keys, err := rendezvous.DeriveKeys(conf.GetKey())
 		if err != nil {
 			t.Fatal(err)
 		}
-		return rendezvous.TokenAt(discKey, rendezvous.EpochAt(time.Now()))
+		return rendezvous.TokenAt(keys.Token, rendezvous.EpochAt(time.Now()))
 	}
 	t.Fatalf("no blockenc key found in current key epoch for %s", so.GetSharedObjectID())
 	return rendezvous.Token{}

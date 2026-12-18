@@ -204,7 +204,7 @@ func (c *DiscoveryController) handleDiscovered(dp DiscoveredPeer) {
 	}
 
 	// Open the token-bound AEAD hint and validate the remote peer identity.
-	payload, ok := c.set.OpenHintForToken(entry, token, hint)
+	payload, ok := c.set.OpenHint(entry, token, hint)
 	if !ok {
 		return
 	}

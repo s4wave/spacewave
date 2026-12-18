@@ -2,13 +2,16 @@
 // them over one long-lived UDP transport, without broadcasting any cleartext
 // identity.
 //
-// Each peer advertises one DNS-SD service instance whose TXT record carries
-// one entry per live rendezvous scope: the rotating token, an AEAD-sealed
-// peer ID hint, and the UDP listen port the sender dials back on. A matching
+// Each peer advertises one DNS-SD service instance per live rendezvous
+// scope, labeled by the scope's rotating token, whose TXT record carries an
+// AEAD-sealed hint of the sender's peer ID and UDP listen port bound to that
+// token. Nothing else in the record varies by device: the SRV port is a
+// constant, so no cleartext field links a device across epochs. A matching
 // peer opens the hint, skips peers it already reaches at an equal or better
-// link path, breaks simultaneous dials by peer ID order, and dials through
-// the session's long-lived UDP transport without restarting its listener. A
-// bounded per-address cooldown keeps repeated beacons from causing a dial
+// link path, breaks simultaneous dials by peer ID order, and dials the sealed
+// port through the session's long-lived UDP transport without restarting its
+// listener. The browser keeps no per-instance state (see browse.go), and a
+// bounded per-address cooldown keeps replayed beacons from causing a dial
 // storm.
 package lan
 
@@ -44,14 +47,18 @@ const ServiceDomain = "local"
 // txtHintKey carries one beacon's sealed peer ID hint as base64.
 const txtHintKey = "h"
 
-// txtPortKey carries the advertising peer's UDP listen port.
-const txtPortKey = "p"
+// srvPort is the constant SRV port every instance carries. The real listen
+// port travels only inside the sealed hint; 9 is the discard port.
+const srvPort = 9
 
 // dialCooldownDur bounds how often one remote address is dialed after a
 // beacon, so repeated announcements never cause a dial storm.
 const dialCooldownDur = 30 * time.Second
 
-// cooldownEntries bounds the per-address dial cooldown table.
+// cooldownEntries bounds the per-address dial cooldown table. A full table
+// refuses new addresses until entries expire, so replaying a captured beacon
+// from many spoofed source addresses dials at most this many addresses per
+// dialCooldownDur.
 const cooldownEntries = 64
 
 // dialWorkers bounds how many discovered-peer dials run at once, so a burst
@@ -65,8 +72,8 @@ const dialQueueSize = 64
 // cannot pin dial workers.
 const dialTimeout = 10 * time.Second
 
-// announceEvery is how often the TXT record refreshes so new peers on the
-// network see the current tokens without waiting for a browse query.
+// announceEvery is how often the advertised instances advance to the
+// current token epoch.
 //
 // //gostyle:timer external
 const announceEvery = time.Minute
@@ -213,30 +220,25 @@ func (c *Controller) Execute(ctx context.Context) error {
 		}()
 	}
 
-	// Route each discovered peer through the beacon handler.
-	conn.OnServiceDiscovered(func(evt mdns.ServiceEvent) {
-		c.handleBeacon(ctx, evt)
-	})
-
-	// Browse for peers until ctx ends. pion/mdns/v2 Browse starts its
-	// background query loop and returns immediately on success; restarting it
-	// on each announcement tick bounds pion's per-browse deduplication maps.
-	browseCtx, cancelBrowse := context.WithCancel(ctx)
-	defer func() { cancelBrowse() }()
-	if err := conn.Browse(browseCtx, ServiceType); err != nil {
-		return errors.Wrap(err, "browse mdns services")
-	}
+	// Browse for peers with the stateless browser, joining it on exit.
+	browseDone := make(chan struct{})
+	defer func() { <-browseDone }()
+	go func() {
+		defer close(browseDone)
+		if err := c.browse(ctx); err != nil {
+			c.le.WithError(err).Warn("lan discovery browse stopped")
+		}
+	}()
 
 	// The announcement refresh is a radio-side timer: the mDNS peers have
-	// no revision to watch, so a periodic re-announce advances epochs,
-	// recycles the browse session, and keeps fresh tokens visible.
+	// no revision to watch, so a periodic pass advances the token epoch and
+	// keeps fresh tokens visible.
 	//gostyle:timer external
 	ticker := time.NewTicker(announceEvery)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			cancelBrowse()
 			return nil
 		case <-setChanged:
 			// Re-arm the watch before reading the new snapshot so concurrent
@@ -244,37 +246,35 @@ func (c *Controller) Execute(ctx context.Context) error {
 			setChanged = c.set.WaitChange()
 			c.rotateInstances(conn)
 		case <-ticker.C:
-			// Advance the token epoch window, rotate mDNS labels, and recycle
-			// the browse session so pion's seen/pending tables stay bounded.
+			// Advance the token epoch window and rotate the mDNS labels.
 			c.set.Refresh(time.Now())
 			setChanged = c.set.WaitChange()
 			c.rotateInstances(conn)
-			cancelBrowse()
-			nextCtx, nextCancel := context.WithCancel(ctx)
-			cancelBrowse = nextCancel
-			if err := conn.Browse(nextCtx, ServiceType); err != nil && ctx.Err() == nil {
-				c.le.WithError(err).Warn("failed to restart mdns browse")
-			}
 		}
 	}
 }
 
-// serviceInstances builds one service instance per beacon, labeled by the
-// beacon's token and carrying the sealed hint and listen port.
+// serviceInstances builds one service instance per beacon.
 func (c *Controller) serviceInstances(beacons []rendezvous.Beacon) []mdns.ServiceInstance {
 	instances := make([]mdns.ServiceInstance, len(beacons))
 	for i, beacon := range beacons {
-		label := hex.EncodeToString(beacon.Token[:])
-		instances[i] = mdns.ServiceInstance{
-			Instance: label,
-			Service:  ServiceType,
-			Domain:   ServiceDomain,
-			Host:     label + ".local.",
-			Port:     c.listenPort,
-			Text:     beaconTXT(beacon.Hint, c.listenPort),
-		}
+		instances[i] = beaconInstance(beacon)
 	}
 	return instances
+}
+
+// beaconInstance builds one beacon's service instance, labeled by the
+// beacon's token and carrying only the sealed hint and the constant SRV port.
+func beaconInstance(beacon rendezvous.Beacon) mdns.ServiceInstance {
+	label := hex.EncodeToString(beacon.Token[:])
+	return mdns.ServiceInstance{
+		Instance: label,
+		Service:  ServiceType,
+		Domain:   ServiceDomain,
+		Host:     label + ".local.",
+		Port:     srvPort,
+		Text:     beaconTXT(beacon.Hint),
+	}
 }
 
 // rememberAdvertised records the labels currently registered.
@@ -318,14 +318,7 @@ func (c *Controller) rotateInstances(conn *mdns.Conn) {
 		if exists {
 			continue
 		}
-		if err := conn.Register(mdns.ServiceInstance{
-			Instance: label,
-			Service:  ServiceType,
-			Domain:   ServiceDomain,
-			Host:     label + ".local.",
-			Port:     c.listenPort,
-			Text:     beaconTXT(beacon.Hint, c.listenPort),
-		}); err != nil {
+		if err := conn.Register(beaconInstance(beacon)); err != nil {
 			c.le.WithError(err).WithField("label", label).Warn("failed to register mdns instance")
 			continue
 		}
@@ -335,32 +328,18 @@ func (c *Controller) rotateInstances(conn *mdns.Conn) {
 	}
 }
 
-// beaconTXT builds one beacon's TXT record: the sealed peer ID hint and
-// the UDP listen port. An outsider sees only ciphertext and a port.
-func beaconTXT(hint []byte, port uint16) []mdns.TXTEntry {
+// beaconTXT builds one beacon's TXT record: the sealed hint alone. An
+// outsider sees only ciphertext.
+func beaconTXT(hint []byte) []mdns.TXTEntry {
 	return []mdns.TXTEntry{
 		mdns.NewTXTString(txtHintKey, base64.StdEncoding.EncodeToString(hint)),
-		mdns.NewTXTString(txtPortKey, strconv.Itoa(int(port))),
 	}
 }
 
-// handleBeacon matches one discovered service instance against the token
-// table and dials the peer it names. The instance label is the scope's
-// token and the TXT carries the sealed hint (peer ID and authenticated port).
-func (c *Controller) handleBeacon(ctx context.Context, evt mdns.ServiceEvent) {
-	// Read the sealed hint from the TXT record.
-	hintB64 := ""
-	for _, entry := range evt.Instance.Text {
-		if entry.Key == txtHintKey {
-			hintB64 = string(entry.Value)
-			break
-		}
-	}
-	c.matchBeacon(ctx, evt, evt.Instance.Instance, hintB64)
-}
-
-// matchBeacon resolves one token/hint pair into a peer dial.
-func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tokenHex, hintB64 string) {
+// matchBeacon resolves one token/hint pair, received from the LAN address
+// from, into a peer dial. The token is the instance label and the hint
+// carries the authenticated peer ID and listen port.
+func (c *Controller) matchBeacon(from netip.Addr, tokenHex, hintB64 string) {
 	// Decode the token on the stack and match before allocating for the hint.
 	token, err := decodeToken(tokenHex)
 	if err != nil {
@@ -376,7 +355,7 @@ func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tok
 	if err != nil {
 		return
 	}
-	payload, ok := c.set.OpenHintForToken(entry, token, hint)
+	payload, ok := c.set.OpenHint(entry, token, hint)
 	if !ok {
 		return
 	}
@@ -405,10 +384,10 @@ func (c *Controller) matchBeacon(ctx context.Context, evt mdns.ServiceEvent, tok
 	}
 
 	// Refuse non-LAN addresses so replayed beacons cannot steer dials off-LAN.
-	if !isLANAddr(evt.Addr) {
+	if !isLANAddr(from) {
 		return
 	}
-	address := net.JoinHostPort(evt.Addr.String(), strconv.Itoa(int(port)))
+	address := net.JoinHostPort(from.String(), strconv.Itoa(int(port)))
 
 	// Apply the per-address dial cooldown before queueing the dial.
 	if !c.cooldownAllow(address, time.Now()) {
@@ -479,7 +458,9 @@ func (c *Controller) cooldownAllow(address string, now time.Time) bool {
 		return false
 	}
 
-	// Bound the table by dropping expired entries, then evicting the oldest if full.
+	// Bound the table by dropping expired entries, then refuse a new address
+	// while it is still full. Evicting a live entry instead would let each
+	// spoofed address buy a fresh dial.
 	if len(c.cooldown) >= cooldownEntries {
 		for addr, at := range c.cooldown {
 			if now.Sub(at) >= dialCooldownDur {
@@ -487,17 +468,7 @@ func (c *Controller) cooldownAllow(address string, now time.Time) bool {
 			}
 		}
 		if len(c.cooldown) >= cooldownEntries {
-			var oldestAddr string
-			var oldestAt time.Time
-			for addr, at := range c.cooldown {
-				if oldestAddr == "" || at.Before(oldestAt) {
-					oldestAddr = addr
-					oldestAt = at
-				}
-			}
-			if oldestAddr != "" {
-				delete(c.cooldown, oldestAddr)
-			}
+			return false
 		}
 	}
 	c.cooldown[address] = now

@@ -167,7 +167,7 @@ func TestServiceInfoEncodingAndPrivacy(t *testing.T) {
 	if !ok {
 		t.Fatal("token did not match rendezvous set")
 	}
-	payload, ok := set.OpenHintForToken(entry, tok, hint)
+	payload, ok := set.OpenHint(entry, tok, hint)
 	if !ok {
 		t.Fatal("failed to open token-bound hint")
 	}
