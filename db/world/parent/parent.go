@@ -47,7 +47,7 @@ func BuildParentQuad(objKey, parentKey string) quad.Quad {
 func SetObjectParent(ctx context.Context, ws world.WorldState, key, parentKey string, reset bool) error {
 	// Reject an empty key before reading or mutating the graph.
 	if key == "" {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// Build the requested parent edge and track whether it already exists.
@@ -69,7 +69,7 @@ func SetObjectParent(ctx context.Context, ws world.WorldState, key, parentKey st
 		}
 	}
 	if !exists && parentKey != "" {
-		return ws.SetGraphQuad(ctx, nextQuad)
+		return world.RefuseStateError(ws.SetGraphQuad(ctx, nextQuad))
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func SetObjectParent(ctx context.Context, ws world.WorldState, key, parentKey st
 func ClearObjectParent(ctx context.Context, ws world.WorldState, key string) error {
 	// Reject an empty key before querying the graph.
 	if key == "" {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// Read every parent edge that must be removed.

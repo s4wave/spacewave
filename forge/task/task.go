@@ -134,7 +134,7 @@ func CreateTaskWithTarget(
 		}
 	}
 	if err := tgt.Validate(); err != nil {
-		return nil, nil, err
+		return nil, nil, world.NewOpRefusedError(err)
 	}
 
 	// Construct and validate the pending Task record.
@@ -147,7 +147,7 @@ func CreateTaskWithTarget(
 		Timestamp: ts,
 	}
 	if err := ntask.Validate(); err != nil {
-		return nil, nil, err
+		return nil, nil, world.NewOpRefusedError(err)
 	}
 
 	// Create the Task object and initialize its block contents.
@@ -158,7 +158,7 @@ func CreateTaskWithTarget(
 	})
 	if err != nil {
 		world.ReleaseObjectState(objState)
-		return nil, nil, err
+		return nil, nil, world.RefuseStateError(err)
 	}
 
 	// create the <type> ref
@@ -175,7 +175,7 @@ func CreateTaskWithTarget(
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
 		world.ReleaseObjectState(objState)
-		return nil, nil, err
+		return nil, nil, world.RefuseStateError(err)
 	}
 
 	// link target -> parent -> task
@@ -189,7 +189,7 @@ func CreateTaskWithTarget(
 	err = ws.SetGraphQuad(ctx, newTaskToTargetQuad(objKey, tgtObjKey))
 	if err != nil {
 		world.ReleaseObjectState(objState)
-		return nil, nil, err
+		return nil, nil, world.RefuseStateError(err)
 	}
 
 	// create the keypair and link to it if necessary

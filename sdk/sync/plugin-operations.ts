@@ -10,7 +10,7 @@ import {
 import { WorldStateResource } from '../world/world-state.js'
 
 import type { AppDefinition } from './app.js'
-import { SyncError } from './errors.js'
+import { isRefusalCode, SyncError } from './errors.js'
 import {
   executeAppOperation,
   parseAppOperation,
@@ -19,6 +19,21 @@ import {
 } from './instance.js'
 import type { Schema } from './schema.js'
 import { executeAppUpgrade, type AppUpgradeOperation } from './upgrade.js'
+
+/**
+ * rejectionOf returns the World operation rejection for a refusal the
+ * operation decided from its input and the World. Any other failure, including
+ * a SyncError that reports a read, write or connection failure, is rethrown so
+ * the host reports a system error and replay waits instead of recording a
+ * refusal that no other replica would reach.
+ */
+export function rejectionOf(error: unknown): {
+  rejectionCode: string
+  rejectionMessage: string
+} {
+  if (!(error instanceof SyncError) || !isRefusalCode(error.code)) throw error
+  return { rejectionCode: error.code, rejectionMessage: error.message }
+}
 
 /**
  * createAppPluginOperations composes typed operations into an existing plugin.
@@ -84,8 +99,7 @@ export function createAppPluginOperations<S extends Schema>(
         }
         return {}
       } catch (error) {
-        if (!(error instanceof SyncError)) throw error
-        return { rejectionCode: error.code, rejectionMessage: error.message }
+        return rejectionOf(error)
       }
     },
     async ApplyWorldObjectOp() {

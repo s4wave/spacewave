@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/world"
 	forge_value "github.com/s4wave/spacewave/forge/value"
 )
 
@@ -34,10 +35,10 @@ func (s State) validate(allowUnknown bool) error {
 // EnsureMatches checks if the state matches or returns an error.
 func (s State) EnsureMatches(sts ...State) error {
 	if !slices.Contains(sts, s) {
-		return errors.Wrapf(
+		return world.NewOpRefusedError(errors.Wrapf(
 			forge_value.ErrUnknownState,
 			"%s", s.String(),
-		)
+		))
 	}
 	return nil
 }

@@ -100,7 +100,7 @@ func (o *SetSpaceSettingsOp) ApplyWorldOp(
 			return false, err
 		}
 		if exists {
-			return false, world.ErrObjectExists
+			return false, world.NewOpRefusedError(world.ErrObjectExists)
 		}
 	}
 
@@ -108,7 +108,8 @@ func (o *SetSpaceSettingsOp) ApplyWorldOp(
 	if o.GetExpectedKeybindingOverrides() != nil {
 		current, err := space_world.LookupSpaceSettingsBody(ctx, worldHandle)
 		if err != nil {
-			return false, err
+			err = world.RefuseDecodeError(err)
+			return !world.IsOpRefusedError(err), err
 		}
 		settings, err = o.mergeKeybindingSettings(current, settings)
 		if err != nil {
@@ -156,7 +157,7 @@ func applySpaceChangelog(ctx context.Context, ws world.WorldState, enabled bool)
 	cw, ok := ws.(changelogWorld)
 	if !ok {
 		if enabled {
-			return ErrChangelogUnsupported
+			return world.NewOpRefusedError(ErrChangelogUnsupported)
 		}
 		return nil
 	}
@@ -184,7 +185,7 @@ func (o *SetSpaceSettingsOp) ApplyWorldObjectOp(
 		// Read the stored settings, which may be missing.
 		currentBlock, err := bcs.Unmarshal(ctx, space_world.NewSpaceSettingsBlock)
 		if err != nil {
-			return err
+			return world.RefuseDecodeError(err)
 		}
 		current, valid := currentBlock.(*space_world.SpaceSettings)
 		if currentBlock != nil && !valid {
@@ -205,9 +206,12 @@ func (o *SetSpaceSettingsOp) ApplyWorldObjectOp(
 		bcs.SetBlock(next, true)
 		return nil
 	})
-	return false, err
+	return !world.IsOpRefusedError(err), err
 }
 
+// mergeKeybindingSettings merges the op's expected keybinding edits into the
+// stored settings. Every error is a refusal: the merge reads only the op and
+// the stored settings.
 func (o *SetSpaceSettingsOp) mergeKeybindingSettings(
 	current, replacement *space_world.SpaceSettings,
 ) (*space_world.SpaceSettings, error) {
@@ -221,7 +225,7 @@ func (o *SetSpaceSettingsOp) mergeKeybindingSettings(
 		replacement.GetKeybindingOverrides(),
 	)
 	if err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 	next := current.CloneVT()
 	next.KeybindingOverrides = merged

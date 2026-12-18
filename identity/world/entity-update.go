@@ -75,7 +75,7 @@ func (o *EntityUpdateOp) ApplyWorldOp(
 	// Persist newly referenced keypairs and collect their object keys.
 	entityKps, err := entity.UnmarshalVerifyKeypairs()
 	if err != nil {
-		return false, err
+		return false, world.NewOpRefusedError(err)
 	}
 	kps := make([]*identity.Keypair, len(entityKps))
 	for i, ekp := range entityKps {

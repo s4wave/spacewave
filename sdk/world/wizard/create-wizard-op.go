@@ -36,16 +36,16 @@ func NewCreateWizardObjectOp(
 func (o *CreateWizardObjectOp) Validate() error {
 	// Require the wizard object key, type identifiers and valid timestamp.
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if len(o.GetWizardTypeId()) == 0 {
-		return errors.New("wizard type id is required")
+		return world.NewOpRefusedError(errors.New("wizard type id is required"))
 	}
 	if len(o.GetTargetTypeId()) == 0 {
-		return errors.New("target type id is required")
+		return world.NewOpRefusedError(errors.New("target type id is required"))
 	}
 	if err := o.GetTimestamp().Validate(false); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func (o *CreateWizardObjectOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Assign the wizard type to the newly created World object.

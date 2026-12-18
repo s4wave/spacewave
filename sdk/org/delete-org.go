@@ -44,7 +44,8 @@ func (o *DeleteOrganizationOp) ApplyWorldOp(
 		return uErr
 	})
 	if err != nil {
-		return true, err
+		err = world.RefuseDecodeError(err)
+		return !world.IsOpRefusedError(err), err
 	}
 
 	// Keep organizations whose child shared objects still depend on them.

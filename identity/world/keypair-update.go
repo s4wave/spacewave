@@ -165,7 +165,7 @@ func (o *KeypairUpdateOp) ApplyWorldOp(
 		}
 		pid, err := kp.ParsePeerID()
 		if err != nil {
-			return "", nil, err
+			return "", nil, world.NewOpRefusedError(err)
 		}
 		return NewKeypairKey(pid.String()), validate, nil
 	}

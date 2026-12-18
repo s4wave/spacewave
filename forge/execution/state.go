@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // Validate checks the execution state is within known values.
@@ -28,8 +29,8 @@ func (s State) EnsureMatches(sts ...State) error {
 	if slices.Contains(sts, s) {
 		return nil
 	}
-	return errors.Wrapf(
+	return world.NewOpRefusedError(errors.Wrapf(
 		ErrUnknownState,
 		"%s", s.String(),
-	)
+	))
 }

@@ -43,7 +43,7 @@ func ValidateOrCreateFs(
 	if fsRef.GetEmpty() {
 		fsRef = nil
 	} else if err := fsRef.Validate(); err != nil {
-		return nil, "", err
+		return nil, "", world.NewOpRefusedError(err)
 	}
 
 	// Create or decode the filesystem root and validate its block.
@@ -55,14 +55,22 @@ func ValidateOrCreateFs(
 		if bcs.GetRef().GetEmpty() && currBlk == nil {
 			// create new root
 			nroot, nrootTypeID, err = NewFSRootWithType(fsType, unixfs.NewFSCursorNodeType_Dir(), ts)
-			if err == nil {
-				bcs.SetBlock(nroot, true)
+			if err != nil {
+				// An unrecognized type is a decision of the operation alone.
+				return world.NewOpRefusedError(err)
 			}
+			bcs.SetBlock(nroot, true)
 		} else {
 			nroot, nrootTypeID, err = UnmarshalFSRootWithType(ctx, bcs, fsType)
+			if errors.Is(err, ErrInvalidFSType) {
+				err = world.NewOpRefusedError(err)
+			}
 			if err == nil && nroot == nil {
 				err = block.ErrNotFound
 			}
+			// A root that does not decode does not decode on any replica,
+			// but a failed read waits.
+			err = world.RefuseDecodeError(err)
 		}
 		if err == nil {
 			type validator interface {
@@ -71,7 +79,9 @@ func ValidateOrCreateFs(
 			}
 			v, ok := nroot.(validator)
 			if ok {
-				err = v.Validate()
+				// A root that fails its own validation is a decision of the
+				// block alone.
+				err = world.NewOpRefusedError(v.Validate())
 			}
 		}
 		return err

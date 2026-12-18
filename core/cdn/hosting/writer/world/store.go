@@ -106,7 +106,7 @@ func (s *Store) apply(ctx context.Context, op world.Operation) error {
 // Validate checks the operation specifies a Space.
 func (o *ImportCdnSpaceOp) Validate() error {
 	if o.GetRoot().GetSpaceId() == "" {
-		return errors.New("an imported root pointer needs a Space ID")
+		return world.NewOpRefusedError(errors.New("an imported root pointer needs a Space ID"))
 	}
 	return nil
 }
@@ -131,7 +131,7 @@ func (o *ImportCdnSpaceOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, ws
 	})
 	world.ReleaseObjectState(created)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 	return false, world_types.SetObjectType(ctx, ws, key, CdnSpaceTypeID)
 }
@@ -139,7 +139,7 @@ func (o *ImportCdnSpaceOp) ApplyWorldOp(ctx context.Context, _ *logrus.Entry, ws
 // Validate checks the operation specifies a Space.
 func (o *CommitCdnSpaceOp) Validate() error {
 	if o.GetSpaceId() == "" {
-		return errors.New("a CDN Space commit needs a Space ID")
+		return world.NewOpRefusedError(errors.New("a CDN Space commit needs a Space ID"))
 	}
 	return nil
 }
@@ -165,7 +165,7 @@ func (o *CommitCdnSpaceOp) apply(ctx context.Context, ws world.WorldState) (*cdn
 		return nil, err
 	}
 	if !exists {
-		return nil, cdn_writer.ErrSpaceUnknown
+		return nil, world.NewOpRefusedError(cdn_writer.ErrSpaceUnknown)
 	}
 	defer world.ReleaseObjectState(obj)
 
@@ -188,11 +188,11 @@ func (o *CommitCdnSpaceOp) apply(ctx context.Context, ws world.WorldState) (*cdn
 		// Read the recorded pointer.
 		space, err := block.UnmarshalBlock[CdnSpace](ctx, bcs)
 		if err != nil {
-			return err
+			return world.RefuseDecodeError(err)
 		}
 		src := space.GetRoot()
 		if src == nil {
-			return errors.Errorf("%s holds no root pointer", key)
+			return world.NewOpRefusedError(errors.Errorf("%s holds no root pointer", key))
 		}
 
 		// Apply the commit to a shallow copy.
@@ -201,7 +201,7 @@ func (o *CommitCdnSpaceOp) apply(ctx context.Context, ws world.WorldState) (*cdn
 		root.Packs = slices.Clip(root.Packs)
 		changed, err := cdn_writer.ApplyCommit(root, c)
 		if err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 
 		// Write the pointer back only when it changed.

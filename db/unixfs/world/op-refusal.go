@@ -3,6 +3,7 @@ package unixfs_world
 import (
 	"errors"
 
+	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	"github.com/s4wave/spacewave/db/world"
 )
@@ -25,6 +26,11 @@ var fsRefusals = []error{
 	unixfs_errors.ErrMoveToSelf,
 	unixfs_errors.ErrNegativeOffset,
 	unixfs_errors.ErrEmptyBlob,
+	unixfs_block.ErrDirectoryNameEmpty,
+	unixfs_block.ErrDirectoryNameInvalidUTF8,
+	unixfs_block.ErrDirectoryNameInvalidReserved,
+	unixfs_block.ErrDirectoryNameSeparator,
+	unixfs_block.ErrCannotModifyHostVolume,
 }
 
 // fsRefusal returns err as a *world.OpRefusedError when it is one of

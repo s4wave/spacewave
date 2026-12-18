@@ -117,7 +117,7 @@ func (o *FsInitOp) ApplyWorldOp(
 			_, err = objState.SetRootRef(ctx, fsRef, world.ObjectRootExpectation(base))
 			return false, err
 		} else {
-			return false, world.ErrObjectExists
+			return false, world.NewOpRefusedError(world.ErrObjectExists)
 		}
 	} else {
 		// create the fs object

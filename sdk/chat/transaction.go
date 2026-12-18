@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"strconv"
 
-	"github.com/pkg/errors"
 	spacewave_chat_rpc "github.com/s4wave/spacewave/sdk/chat/rpc"
 )
 
@@ -13,7 +12,7 @@ import (
 // It neither creates a message nor grants access. Callers supply the authenticated sender.
 func TransactionMessageKey(channelKey, senderPeerID, transactionID string) (string, error) {
 	if channelKey == "" || senderPeerID == "" || transactionID == "" {
-		return "", errors.New("chat transaction identity requires a channel, sender, and transaction ID")
+		return "", chatRefused("chat transaction identity requires a channel, sender, and transaction ID")
 	}
 	digest := sha256.Sum256([]byte(strconv.Itoa(len(senderPeerID)) + ":" + senderPeerID + transactionID))
 	return channelKey + "/message/tx-" + hex.EncodeToString(digest[:]), nil
@@ -23,7 +22,7 @@ func TransactionMessageKey(channelKey, senderPeerID, transactionID string) (stri
 // Every sender of the same envelope reaches the same key, so the channel stores it once.
 func EnvelopeMessageKey(channelKey, envelopeID string) (string, error) {
 	if channelKey == "" || envelopeID == "" {
-		return "", errors.New("chat envelope identity requires a channel and envelope ID")
+		return "", chatRefused("chat envelope identity requires a channel and envelope ID")
 	}
 	digest := sha256.Sum256([]byte(envelopeID))
 	return channelKey + "/message/env-" + hex.EncodeToString(digest[:]), nil
@@ -34,7 +33,7 @@ func EnvelopeMessageKey(channelKey, envelopeID string) (string, error) {
 func sendMessageKey(channelKey, senderPeerID string, req *spacewave_chat_rpc.SendMessageRequest) (string, error) {
 	if envelope := req.GetEnvelope(); envelope.SizeVT() != 0 {
 		if req.GetTransactionId() != "" {
-			return "", errors.New("chat envelope send cannot also carry a transaction ID")
+			return "", chatRefused("chat envelope send cannot also carry a transaction ID")
 		}
 		return EnvelopeMessageKey(channelKey, envelope.GetId())
 	}

@@ -43,10 +43,10 @@ func NewExtractManifestBundleOp(
 // Validate performs cursory checks on the op.
 func (o *ExtractManifestBundleOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if err := o.GetManifestBundle().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	return nil
 }
@@ -63,14 +63,15 @@ func (o *ExtractManifestBundleOp) ApplyWorldOp(
 	obj, _, _, err := ExtractManifestBundle(ctx, ws, sender, o.GetObjectKey(), o.GetManifestBundle())
 	world.ReleaseObjectState(obj)
 	if err != nil {
-		return false, err
+		return !world.IsOpRefusedError(err), err
 	}
 
 	// Link the manifest object under each link object key.
 	for _, objKey := range o.GetLinkObjectKeys() {
 		quad := NewManifestQuad(objKey, o.GetObjectKey(), "")
 		if err := ws.SetGraphQuad(ctx, quad); err != nil {
-			return false, err
+			err = world.RefuseStateError(err)
+			return !world.IsOpRefusedError(err), err
 		}
 	}
 

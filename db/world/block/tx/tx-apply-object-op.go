@@ -50,14 +50,14 @@ func (t *TxApplyObjectOp) GetEmpty() bool {
 // Note: Validate should not fetch network data.
 func (t *TxApplyObjectOp) Validate() error {
 	if len(t.GetOperationTypeId()) == 0 {
-		return world.ErrEmptyOp
+		return world.NewOpRefusedError(world.ErrEmptyOp)
 	}
 	if len(t.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if opSender := t.GetOpSender(); opSender != "" {
 		if _, err := confparse.ParsePeerID(opSender); err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 	}
 	return nil
@@ -89,7 +89,7 @@ func (t *TxApplyObjectOp) ExecuteTx(
 	if opSender := t.GetOpSender(); opSender != "" {
 		sender, err = confparse.ParsePeerID(opSender)
 		if err != nil {
-			return false, err
+			return false, world.NewOpRefusedError(err)
 		}
 	}
 
@@ -97,7 +97,7 @@ func (t *TxApplyObjectOp) ExecuteTx(
 	obj, err := world.MustGetObject(ctx, worldInstance, t.GetObjectKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 	_, sysErr, err = obj.ApplyObjectOp(ctx, op, sender)
 	return sysErr, nameMissingBlock(err, t.GetOperationTypeId()+" on "+t.GetObjectKey())

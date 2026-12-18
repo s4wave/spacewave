@@ -54,10 +54,10 @@ func (t *TxCreateObject) GetEmpty() bool {
 // Note: Validate should not fetch network data.
 func (t *TxCreateObject) Validate() error {
 	if len(t.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if err := t.GetRootRef().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (t *TxCreateObject) ExecuteTx(
 	// create the object
 	createdObject, err := worldInstance.CreateObject(ctx, t.GetObjectKey(), t.GetRootRef())
 	world.ReleaseObjectState(createdObject)
-	return false, err
+	return false, world.RefuseStateError(err)
 }
 
 // _ is a type assertion

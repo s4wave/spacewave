@@ -16,6 +16,9 @@ var (
 	ErrDirectoryNameInvalidReserved = errors.New("directory name cannot be reserved")
 	// ErrDirectoryNameEmpty indicates a directory name cannot be empty.
 	ErrDirectoryNameEmpty = errors.New("directory name cannot be empty")
+	// ErrDirectoryNameSeparator indicates a directory name cannot contain the
+	// path separator.
+	ErrDirectoryNameSeparator = errors.New("directory name cannot contain the path separator")
 )
 
 // ValidateDirentName checks if the directory entry name is valid.
@@ -36,7 +39,7 @@ func ValidateDirentName(name string) error {
 		return ErrDirectoryNameInvalidReserved
 	}
 	if strings.ContainsRune(name, unixfs.PathSeparator) {
-		return errors.Errorf("name cannot contain path separator %s: %s", string([]rune{unixfs.PathSeparator}), name)
+		return errors.Wrapf(ErrDirectoryNameSeparator, "%s: %s", string([]rune{unixfs.PathSeparator}), name)
 	}
 	return nil
 }

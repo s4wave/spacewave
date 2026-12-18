@@ -89,7 +89,7 @@ func (o *FsRenameOp) ApplyWorldOp(
 	fsObj, err := world.MustGetObject(ctx, worldHandle, o.GetObjectKey())
 	defer world.ReleaseObjectState(fsObj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 
 	// TODO: check mountpoints to ensure the rename is within one fs,

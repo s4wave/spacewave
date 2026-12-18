@@ -52,10 +52,10 @@ func FollowEntity(
 	// Validate the entity reference before reading its block.
 	var err error
 	if entityRef.GetEmpty() {
-		return nil, errors.New("empty entity ref")
+		return nil, world.NewOpRefusedError(errors.New("empty entity ref"))
 	}
 	if err := entityRef.Validate(); err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 
 	// Decode and validate the referenced entity record.
@@ -67,7 +67,11 @@ func FollowEntity(
 		return err
 	})
 	if err == nil {
-		err = entity.Validate()
+		// A record that decodes but fails its own validation is refused.
+		err = world.NewOpRefusedError(entity.Validate())
+	} else {
+		// A record that does not decode is refused, but a failed read waits.
+		err = world.RefuseDecodeError(err)
 	}
 	if err != nil {
 		return nil, err

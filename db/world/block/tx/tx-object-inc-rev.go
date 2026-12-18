@@ -51,7 +51,7 @@ func (t *TxObjectIncRev) Clone() *TxObjectIncRev {
 // Note: Validate should not fetch network data.
 func (t *TxObjectIncRev) Validate() error {
 	if len(t.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func (t *TxObjectIncRev) ExecuteTx(
 	obj, err := world.MustGetObject(ctx, worldInstance, t.GetObjectKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 
 	// inc the revision

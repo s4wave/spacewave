@@ -5,6 +5,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/db/world"
 )
 
 // NewCheckoutOpts constructs a new CheckoutOpts from a git checkout opts.
@@ -53,7 +54,7 @@ func (o *CheckoutOpts) BuildCheckoutOpts() (*git.CheckoutOptions, error) {
 	if !commitEmpty {
 		checkoutHash, err = FromHash(o.GetCommit())
 		if err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 	}
 	return &git.CheckoutOptions{

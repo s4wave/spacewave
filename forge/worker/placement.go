@@ -25,7 +25,7 @@ func (p *Placement) Validate() error {
 func (p *Placement) ValidateLinked(ctx context.Context, ws world.WorldState) error {
 	// Require the placement itself to be valid.
 	if err := p.Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 
 	// Require the selected object to be a Worker and collect its keypairs.
@@ -34,14 +34,14 @@ func (p *Placement) ValidateLinked(ctx context.Context, ws world.WorldState) err
 	}
 	keypairs, _, err := CollectWorkerKeypairs(ctx, ws, p.GetWorkerObjectKey())
 	if err != nil {
-		return err
+		return world.RefuseDecodeError(err)
 	}
 
 	// Require the selected peer to match one of the Worker's keypairs.
 	for _, keypair := range keypairs {
 		id, err := keypair.ParsePeerID()
 		if err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 		if id.String() == p.GetPeerId() {
 			return nil

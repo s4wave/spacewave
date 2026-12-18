@@ -68,6 +68,15 @@ func TestPinnedOperationReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	load.manifests[crashHash.MarshalString()] = handlerClient(t, &pinnedTestHandler{key: "replay/crash", applyErr: "worker crashed"})
+
+	// Pin a root whose worker answers the apply with a rejection code.
+	rejectHash, err := hash.Sum(hash.RecommendedHashType, []byte("rejecting executable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	load.manifests[rejectHash.MarshalString()] = handlerClient(t, &pinnedTestHandler{key: "replay/reject", rejection: "VALIDATION"})
+
+	// Pin a root whose worker refuses every attach.
 	attachHash, err := hash.Sum(hash.RecommendedHashType, []byte("attach failing executable"))
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +230,16 @@ func TestPinnedOperationReplay(t *testing.T) {
 		t.Fatalf("handler failure before the deadline = %v, expected a sent PluginUnavailableError", err)
 	}
 
+	// A rejection code the handler answers is its verdict on the operation and
+	// the World: a refusal that replay records, reported without a system error.
+	reject := newBridgeOperation(le, tb.Bus, reg, id, tb.EngineID, pluginLoadDeadline, bridgeOperationTarget{
+		manifestRoot: rejectHash.MarshalString(),
+	})
+	rejectSysErr, err := reject.ApplyWorldOp(liveCtx, le, read, tb.Volume.GetPeerID())
+	if !errors.As(err, &rejection) || rejection.Code != "VALIDATION" || rejectSysErr || !world.IsOpRefusedError(err) {
+		t.Fatalf("handler rejection = sysErr %v, %v, expected a refusal without a system error", rejectSysErr, err)
+	}
+
 	// So is an attach the worker refuses, before the handler was asked.
 	attach := newBridgeOperation(le, tb.Bus, reg, id, tb.EngineID, pluginLoadDeadline, bridgeOperationTarget{
 		manifestRoot: attachHash.MarshalString(),
@@ -282,6 +301,8 @@ type pinnedTestHandler struct {
 	key string
 	// applyErr, when set, fails every apply with this plain error.
 	applyErr string
+	// rejection, when set, answers every apply with this rejection code.
+	rejection string
 }
 
 func (h *pinnedTestHandler) ValidateOp(_ context.Context, req *registry.ValidateOpRequest) (*registry.ValidateOpResponse, error) {
@@ -295,6 +316,11 @@ func (h *pinnedTestHandler) ApplyWorldOp(ctx context.Context, req *registry.Appl
 	// Fail as a crashing worker does, when told to.
 	if h.applyErr != "" {
 		return nil, errors.New(h.applyErr)
+	}
+
+	// Answer with a rejection, as a plugin's refusal of the operation does.
+	if h.rejection != "" {
+		return &registry.ApplyWorldOpResponse{RejectionCode: h.rejection, RejectionMessage: "rejected"}, nil
 	}
 
 	// Get the resource client context carrying the attached resource client.

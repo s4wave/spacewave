@@ -98,10 +98,10 @@ func NewStoreManifestOp(
 // Validate performs cursory checks on the op.
 func (o *StoreManifestOp) Validate() error {
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if err := o.GetManifestRef().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	return nil
 }
@@ -142,7 +142,7 @@ func (o *StoreManifestOp) ApplyWorldOp(
 			continue
 		}
 		if err := ws.SetGraphQuad(ctx, quad); err != nil {
-			return false, err
+			return false, world.RefuseStateError(err)
 		}
 		linked[objKey] = true
 	}
@@ -157,7 +157,7 @@ func (o *StoreManifestOp) ApplyWorldOp(
 				if err == context.Canceled {
 					return false, err
 				}
-				return false, errors.Wrap(err, objKey)
+				return false, errors.Wrap(world.RefuseObjectNotFound(err), objKey)
 			}
 
 			_, err = obj.IncrementRev(ctx)

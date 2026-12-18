@@ -568,7 +568,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// Read the policy and history extent inside the caller's transaction.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, wtx, r.objectKey)
 	if err != nil {
-		return nil, err
+		return nil, refuseLookup(err)
 	}
 
 	// Normalize the request content before resolving a send identity.
@@ -577,15 +577,15 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 		return nil, err
 	}
 	if err := validateAuthor(req.GetAuthor()); err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 	if envelope := req.GetEnvelope(); envelope.SizeVT() != 0 {
 		if err := envelope.Validate(); err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 	}
 	if req.ExpectedStateMessageKey != nil && content.GetStateChange() == nil {
-		return nil, errors.New("chat state write condition requires a state change")
+		return nil, chatRefused("chat state write condition requires a state change")
 	}
 
 	// Resolve a retry or a repeated envelope before reserving a history position.
@@ -596,13 +596,13 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	if msgKey != "" {
 		prior, err := world.LookupObjectBody[ChatMessage](ctx, wtx, msgKey)
 		if err != nil && !errors.Is(err, world.ErrObjectNotFound) {
-			return nil, err
+			return nil, world.RefuseDecodeError(err)
 		}
 		// Any sender may deliver an envelope. The first accepted copy
 		// stands.
 		if prior != nil && req.GetEnvelope().SizeVT() != 0 {
 			if prior.GetEnvelope().GetId() != req.GetEnvelope().GetId() {
-				return nil, errors.New("chat envelope conflicts with its accepted message")
+				return nil, chatRefused("chat envelope conflicts with its accepted message")
 			}
 			return &spacewave_chat_rpc.SendMessageResponse{MessageKey: msgKey}, nil
 		}
@@ -611,7 +611,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 			// A redacted body no longer matches its retry, but the
 			// accepted identity still matches.
 			if prior.GetSenderPeerId() != r.localPeerID || personID != r.personID || prior.GetAuthor() != req.GetAuthor() || !req.GetReuseAcceptedTransaction() && prior.GetRedactedByKey() == "" && (!prior.GetContent().EqualVT(content) || prior.GetReplyToKey() != req.GetReplyToKey()) {
-				return nil, ErrSendConflict
+				return nil, world.NewOpRefusedError(ErrSendConflict)
 			}
 			return &spacewave_chat_rpc.SendMessageResponse{MessageKey: msgKey}, nil
 		}
@@ -627,13 +627,13 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 		}
 		suffix, found := strings.CutPrefix(key, r.objectKey+"/message/")
 		if !found || suffix == "" || strings.ContainsAny(suffix, "/\x00") {
-			return nil, errors.New("chat relation target belongs to another channel")
+			return nil, chatRefused("chat relation target belongs to another channel")
 		}
 		if key == content.GetRedaction().GetTargetKey() {
 			continue
 		}
 		if _, err := world.LookupObjectBody[ChatMessage](ctx, wtx, key); err != nil {
-			return nil, errors.Wrap(err, "resolve chat relation target")
+			return nil, errors.Wrap(refuseLookup(err), "resolve chat relation target")
 		}
 	}
 
@@ -654,7 +654,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// an envelope already passed its room's own rules, and accepted retries
 	// retain their original result.
 	if algorithm := channel.GetEncryptionAlgorithm(); algorithm != "" && req.GetEnvelope().SizeVT() == 0 && content != nil && content.GetAnnotation() == nil && content.GetStateChange() == nil && content.GetRedaction() == nil && content.GetCiphertext().GetAlgorithm() != algorithm {
-		return nil, errors.New("chat message ciphertext algorithm does not match channel")
+		return nil, chatRefused("chat message ciphertext algorithm does not match channel")
 	}
 
 	// Resolve current state after retry lookup so old retries cannot replace newer state.
@@ -670,7 +670,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// Every new append advances an already initialized history prefix atomically.
 	if channel.ThreadIndexedMessageCount == nil ||
 		channel.GetThreadIndexedMessageCount() != channel.GetMessageCount() {
-		return nil, errors.New("chat thread index does not match channel history")
+		return nil, chatRefused("chat thread index does not match channel history")
 	}
 
 	// Append the accepted message and its page entry in one World transaction.
@@ -682,7 +682,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	// Build the message body, linked to the state it replaces.
 	replacesKey := ""
 	if len(priorState) == 1 {
-		replacesKey, err = world.GraphValueToKey(priorState[0].GetObj())
+		replacesKey, err = graphObjectKey(priorState[0].GetObj())
 		if err != nil {
 			return nil, err
 		}
@@ -711,7 +711,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 	obj, err := wtx.CreateObject(ctx, msgKey, nil)
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return nil, err
+		return nil, world.RefuseStateError(err)
 	}
 	_, _, err = world.AccessObjectState(ctx, obj, true, func(bcs *block.Cursor) error {
 		bcs.SetBlock(msg, true)
@@ -726,7 +726,7 @@ func (r *ChatResource) appendMessage(ctx context.Context, wtx world.WorldState, 
 		return nil, err
 	}
 	if err := wtx.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(r.objectKey, PredChannelMessage.String(), msgKey, "")); err != nil {
-		return nil, err
+		return nil, world.RefuseStateError(err)
 	}
 
 	// Link an existing peer object without manufacturing identity records.
@@ -791,7 +791,7 @@ func (r *ChatResource) resolveRedactionTarget(ctx context.Context, ws world.Worl
 			return nil, false, err
 		}
 		if envelopeKey != targetKey {
-			return nil, false, errors.New("chat redaction target key does not match its envelope ID")
+			return nil, false, chatRefused("chat redaction target key does not match its envelope ID")
 		}
 	}
 
@@ -799,20 +799,20 @@ func (r *ChatResource) resolveRedactionTarget(ctx context.Context, ws world.Worl
 	target, err := world.LookupObjectBody[ChatMessage](ctx, ws, targetKey)
 	if errors.Is(err, world.ErrObjectNotFound) && redaction.GetTargetEnvelopeId() != "" {
 		if !moderated {
-			return nil, false, ErrChatRedactionForbidden
+			return nil, false, world.NewOpRefusedError(ErrChatRedactionForbidden)
 		}
 		return nil, true, nil
 	}
 	if err != nil {
-		return nil, false, errors.Wrap(err, "resolve chat redaction target")
+		return nil, false, errors.Wrap(refuseLookup(err), "resolve chat redaction target")
 	}
 
 	// Check the authority and the kind of the held target.
 	if target.GetPersonId() != r.personID && !moderated {
-		return nil, false, ErrChatRedactionForbidden
+		return nil, false, world.NewOpRefusedError(ErrChatRedactionForbidden)
 	}
 	if target.GetContent().GetStateChange() != nil || target.GetContent().GetRedaction() != nil {
-		return nil, false, errors.New("chat state and redactions cannot be redacted")
+		return nil, false, chatRefused("chat state and redactions cannot be redacted")
 	}
 	return target, false, nil
 }
@@ -837,7 +837,7 @@ func applyPendingRedaction(ctx context.Context, ws world.WorldState, channelKey,
 	if content.GetStateChange() != nil || content.GetRedaction() != nil || message.GetRedactedByKey() != "" {
 		return nil
 	}
-	redactionKey, err := world.GraphValueToKey(pending[0].GetObj())
+	redactionKey, err := graphObjectKey(pending[0].GetObj())
 	if err != nil {
 		return err
 	}
@@ -909,34 +909,34 @@ func (r *ChatResource) resolveMessageState(ctx context.Context, ws world.WorldSt
 	if expected := req.ExpectedStateMessageKey; expected != nil {
 		currentKey := ""
 		if len(priorState) > 1 {
-			return nil, "", errors.New("chat state has multiple current events")
+			return nil, "", chatRefused("chat state has multiple current events")
 		}
 		if len(priorState) == 1 {
-			currentKey, err = world.GraphValueToKey(priorState[0].GetObj())
+			currentKey, err = graphObjectKey(priorState[0].GetObj())
 			if err != nil {
 				return nil, "", err
 			}
 		}
 		if currentKey != *expected {
-			return nil, "", errChatStateConflict
+			return nil, "", world.NewOpRefusedError(errChatStateConflict)
 		}
 	}
 
 	// Resolve unchanged state writes and protect creation state from replacement.
 	for _, edge := range priorState {
-		key, err := world.GraphValueToKey(edge.GetObj())
+		key, err := graphObjectKey(edge.GetObj())
 		if err != nil {
 			return nil, "", err
 		}
 		prior, err := world.LookupObjectBody[ChatMessage](ctx, ws, key)
 		if err != nil {
-			return nil, "", err
+			return nil, "", refuseLookup(err)
 		}
 		if req.GetTransactionId() == "" && prior.GetContent().EqualVT(content) {
 			return priorState, key, nil
 		}
 		if state.GetType() == "m.room.create" && state.GetStateKey() == "" {
-			return nil, "", errors.New("chat creation state cannot be replaced")
+			return nil, "", chatRefused("chat creation state cannot be replaced")
 		}
 	}
 	return priorState, "", nil
@@ -1195,7 +1195,7 @@ func (r *ChatResource) appendChannelMessageKey(ctx context.Context, ws world.Wor
 		return 0, "", err
 	}
 	if !found {
-		return 0, "", world.ErrObjectNotFound
+		return 0, "", world.NewOpRefusedError(world.ErrObjectNotFound)
 	}
 
 	// Allocate the next position, retaining a caller's stable send identity.
@@ -1205,10 +1205,10 @@ func (r *ChatResource) appendChannelMessageKey(ctx context.Context, ws world.Wor
 		// Load the mutable channel and apply the message's state change.
 		channel, err := block.UnmarshalBlock[ChatChannel](ctx, bcs)
 		if err != nil {
-			return err
+			return world.RefuseDecodeError(err)
 		}
 		if channel == nil {
-			return world.ErrObjectNotFound
+			return world.NewOpRefusedError(world.ErrObjectNotFound)
 		}
 		if err := applyChannelState(channel, state); err != nil {
 			return err
@@ -1603,7 +1603,7 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 	content := req.GetContent()
 	if req.GetEnvelope().GetDetached() {
 		if content != nil || req.GetText() != "" || req.GetReplyToKey() != "" {
-			return nil, errors.New("detached chat message carries no content")
+			return nil, chatRefused("detached chat message carries no content")
 		}
 		return nil, nil
 	}
@@ -1613,46 +1613,46 @@ func normalizeSendMessageContent(req *spacewave_chat_rpc.SendMessageRequest) (*C
 		return &ChatMessageContent{Content: &ChatMessageContent_Text{Text: req.GetText()}}, nil
 	}
 	if req.GetText() != "" {
-		return nil, errors.New("chat send cannot include both text and content")
+		return nil, chatRefused("chat send cannot include both text and content")
 	}
 
 	// Require an explicit variant and a complete encrypted envelope.
 	switch value := content.GetContent().(type) {
 	case *ChatMessageContent_Text:
 		if value == nil {
-			return nil, errors.New("chat text content is missing")
+			return nil, chatRefused("chat text content is missing")
 		}
 	case *ChatMessageContent_Ciphertext:
 		if value == nil || value.Ciphertext.GetAlgorithm() == "" || value.Ciphertext.GetCiphertext() == "" || value.Ciphertext.GetSenderKey() == "" || value.Ciphertext.GetSessionId() == "" {
-			return nil, errors.New("chat encrypted content is incomplete")
+			return nil, chatRefused("chat encrypted content is incomplete")
 		}
 		if err := value.Ciphertext.GetRelation().Validate(); err != nil {
 			return nil, err
 		}
 	case *ChatMessageContent_Annotation:
 		if value == nil || value.Annotation.GetTargetKey() == "" || len(value.Annotation.GetTargetKey()) > 4096 || value.Annotation.GetKey() == "" || len(value.Annotation.GetKey()) > 4096 {
-			return nil, errors.New("chat annotation requires a bounded target and key")
+			return nil, chatRefused("chat annotation requires a bounded target and key")
 		}
 	case *ChatMessageContent_StateChange:
 		if value == nil {
-			return nil, errors.New("chat state content is missing")
+			return nil, chatRefused("chat state content is missing")
 		}
 		if err := value.StateChange.Validate(); err != nil {
 			return nil, err
 		}
 	case *ChatMessageContent_Event:
 		if value == nil {
-			return nil, errors.New("chat event content is missing")
+			return nil, chatRefused("chat event content is missing")
 		}
 		if err := value.Event.Validate(); err != nil {
 			return nil, err
 		}
 	case *ChatMessageContent_Redaction:
 		if value == nil || value.Redaction.GetTargetKey() == "" || len(value.Redaction.GetTargetKey()) > 4096 || len(value.Redaction.GetTargetEnvelopeId()) > 4096 || len(value.Redaction.GetReason()) > 4096 {
-			return nil, errors.New("chat redaction requires a bounded target and reason")
+			return nil, chatRefused("chat redaction requires a bounded target and reason")
 		}
 	default:
-		return nil, errors.New("chat message content is missing")
+		return nil, chatRefused("chat message content is missing")
 	}
 	return content.CloneVT(), nil
 }
@@ -1682,7 +1682,7 @@ func applyChannelState(channel *ChatChannel, state *ChatStateChange) error {
 	}
 	member := value.Get(field)
 	if member == nil || member.Type() != fastjson.TypeString {
-		return errors.New("chat state requires a string " + field)
+		return chatRefused("chat state requires a string " + field)
 	}
 	text := string(member.GetStringBytes())
 	switch field {
@@ -1692,7 +1692,7 @@ func applyChannelState(channel *ChatChannel, state *ChatStateChange) error {
 		channel.Topic = text
 	case "algorithm":
 		if text == "" || channel.GetEncryptionAlgorithm() != "" && channel.GetEncryptionAlgorithm() != text {
-			return errors.New("chat encryption cannot be disabled or changed")
+			return chatRefused("chat encryption cannot be disabled or changed")
 		}
 		channel.EncryptionAlgorithm = text
 	}

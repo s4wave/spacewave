@@ -62,7 +62,7 @@ func ensureWizardEndings(ctx context.Context, ws world.WorldState) error {
 		obj, err := ws.CreateObject(ctx, WizardEndingsObjectKey, nil)
 		world.ReleaseObjectState(obj)
 		if err != nil {
-			return err
+			return world.RefuseStateError(err)
 		}
 	}
 	return world_types.SetObjectType(ctx, ws, WizardEndingsObjectKey, WizardEndingsTypeID)
@@ -71,7 +71,7 @@ func ensureWizardEndings(ctx context.Context, ws world.WorldState) error {
 // Validate performs cursory checks on the op.
 func (o *RecordWizardEndingOp) Validate() error {
 	if len(o.GetWizardKey()) == 0 {
-		return errors.Wrap(world.ErrEmptyObjectKey, "wizard key")
+		return world.NewOpRefusedError(errors.Wrap(world.ErrEmptyObjectKey, "wizard key"))
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (o *RecordWizardEndingOp) ApplyWorldOp(
 		return false, err
 	}
 	ending := world.NewGraphQuadWithKeys(WizardEndingsObjectKey, WizardEndingPredicate(o.GetWizardKey()), targetKey, "")
-	return false, ws.SetGraphQuad(ctx, ending)
+	return false, world.RefuseStateError(ws.SetGraphQuad(ctx, ending))
 }
 
 var _ world.Operation = (*RecordWizardEndingOp)(nil)

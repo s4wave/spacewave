@@ -56,12 +56,12 @@ func (t *TxObjectSet) Clone() *TxObjectSet {
 // Note: Validate should not fetch network data.
 func (t *TxObjectSet) Validate() error {
 	if len(t.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if err := t.GetRootRef().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
-	return t.GetExpectedRootRef().Validate()
+	return world.NewOpRefusedError(t.GetExpectedRootRef().Validate())
 }
 
 // ExecuteTx executes the transaction against a world instance.
@@ -80,7 +80,7 @@ func (t *TxObjectSet) ExecuteTx(
 	obj, err := world.MustGetObject(ctx, worldInstance, t.GetObjectKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 
 	// A checked OBJECT_SET changes the object only when its current root

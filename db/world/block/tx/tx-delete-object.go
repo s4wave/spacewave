@@ -52,7 +52,7 @@ func (t *TxDeleteObject) Clone() *TxDeleteObject {
 // Note: Validate should not fetch network data.
 func (t *TxDeleteObject) Validate() error {
 	if len(t.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (t *TxDeleteObject) ExecuteTx(
 		objectState, err := world.MustGetObject(ctx, worldInstance, objKey)
 		world.ReleaseObjectState(objectState)
 		if err != nil {
-			return false, err
+			return false, world.RefuseObjectNotFound(err)
 		}
 	}
 
@@ -85,7 +85,7 @@ func (t *TxDeleteObject) ExecuteTx(
 	if err == nil && failNotFound && !deleted {
 		err = world.ErrObjectNotFound
 	}
-	return false, err
+	return false, world.RefuseObjectNotFound(err)
 }
 
 // _ is a type assertion

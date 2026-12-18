@@ -19,7 +19,8 @@ func LookupCluster(ctx context.Context, ws world.WorldState, objKey string) (*Cl
 
 // LookupClusterBody looks up a Cluster body in the world.
 func LookupClusterBody(ctx context.Context, ws world.WorldState, objKey string) (*Cluster, error) {
-	return world.LookupObjectBody[Cluster](ctx, ws, objKey)
+	cluster, err := world.LookupObjectBody[Cluster](ctx, ws, objKey)
+	return cluster, world.RefuseDecodeError(world.RefuseObjectNotFound(err))
 }
 
 // CheckClusterType checks the type graph quad for a cluster.

@@ -78,7 +78,7 @@ func (o *GitCreateWorktreeOp) ApplyWorldOp(
 	objKey := o.GetObjectKey()
 	repoObjKey := o.GetRepoObjectKey()
 	if objKey == "" || repoObjKey == "" {
-		return false, world.ErrEmptyObjectKey
+		return false, world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 
 	// Read the workdir and checkout configuration for the new worktree.

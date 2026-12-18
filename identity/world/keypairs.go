@@ -53,10 +53,10 @@ func FollowKeypair(
 	// Validate the keypair reference before reading its block.
 	var err error
 	if keypairRef.GetEmpty() {
-		return nil, errors.New("empty keypair ref")
+		return nil, world.NewOpRefusedError(errors.New("empty keypair ref"))
 	}
 	if err := keypairRef.Validate(); err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 
 	// Decode and validate the referenced keypair record.
@@ -68,7 +68,11 @@ func FollowKeypair(
 		return err
 	})
 	if err == nil {
-		err = entity.Validate()
+		// A record that decodes but fails its own validation is refused.
+		err = world.NewOpRefusedError(entity.Validate())
+	} else {
+		// A record that does not decode is refused, but a failed read waits.
+		err = world.RefuseDecodeError(err)
 	}
 	if err != nil {
 		return nil, err
@@ -244,5 +248,5 @@ func LinkObjectToKeypair(
 
 	// link the object with the keypair
 	err = w.SetGraphQuad(ctx, NewObjectToKeypairQuad(objKey, kpKey))
-	return kp, kpKey, err
+	return kp, kpKey, world.RefuseStateError(err)
 }

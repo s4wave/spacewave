@@ -121,12 +121,12 @@ func (r *ChatResource) indexAppendedMessage(ctx context.Context, ws world.WorldS
 	// Require the channel index to end immediately before the appended message.
 	channel, err := world.LookupObjectBody[ChatChannel](ctx, ws, r.objectKey)
 	if err != nil {
-		return err
+		return refuseLookup(err)
 	}
 	if channel.ThreadIndexedMessageCount == nil ||
 		channel.GetThreadIndexedMessageCount() != message.GetIndex() ||
 		channel.GetMessageCount() != message.GetIndex()+1 {
-		return errors.New("chat thread index does not match appended history")
+		return chatRefused("chat thread index does not match appended history")
 	}
 
 	// Index the reply and persist the channel's new history boundary.
@@ -177,7 +177,7 @@ func (r *ChatResource) indexThreadReply(
 				return err
 			}
 			if head.GetNewerThreadKey() != "" {
-				return errors.New("chat thread head has a newer link")
+				return chatRefused("chat thread head has a newer link")
 			}
 			head.NewerThreadKey = threadKey
 			if err := r.writeThread(ctx, ws, headKey, head); err != nil {
@@ -187,7 +187,7 @@ func (r *ChatResource) indexThreadReply(
 		channel.ThreadHeadKey = threadKey
 	} else {
 		if thread.GetRootMessageKey() != relation.GetTargetKey() || thread.GetLatestMessageIndex() >= message.GetIndex() {
-			return errors.New("chat thread index order is inconsistent")
+			return chatRefused("chat thread index order is inconsistent")
 		}
 		thread.LatestMessageKey = messageKey
 		thread.LatestMessageIndex = message.GetIndex()
@@ -196,14 +196,14 @@ func (r *ChatResource) indexThreadReply(
 			// Detach the active thread from its newer neighbor.
 			newerKey := thread.GetNewerThreadKey()
 			if newerKey == "" {
-				return errors.New("non-head chat thread has no newer link")
+				return chatRefused("non-head chat thread has no newer link")
 			}
 			newer, err := r.readThread(ctx, ws, newerKey)
 			if err != nil {
 				return err
 			}
 			if newer.GetOlderThreadKey() != threadKey {
-				return errors.New("chat thread newer link is inconsistent")
+				return chatRefused("chat thread newer link is inconsistent")
 			}
 			newer.OlderThreadKey = thread.GetOlderThreadKey()
 			if err := r.writeThread(ctx, ws, newerKey, newer); err != nil {
@@ -217,7 +217,7 @@ func (r *ChatResource) indexThreadReply(
 					return err
 				}
 				if older.GetNewerThreadKey() != threadKey {
-					return errors.New("chat thread older link is inconsistent")
+					return chatRefused("chat thread older link is inconsistent")
 				}
 				older.NewerThreadKey = thread.GetNewerThreadKey()
 				if err := r.writeThread(ctx, ws, olderKey, older); err != nil {
@@ -232,7 +232,7 @@ func (r *ChatResource) indexThreadReply(
 				return err
 			}
 			if head.GetNewerThreadKey() != "" {
-				return errors.New("chat thread head has a newer link")
+				return chatRefused("chat thread head has a newer link")
 			}
 			head.NewerThreadKey = threadKey
 			if err := r.writeThread(ctx, ws, headKey, head); err != nil {
@@ -252,7 +252,7 @@ func (r *ChatResource) indexThreadReply(
 	// Record the reply author as a thread participant.
 	personID := message.GetPersonId()
 	if personID == "" {
-		return errors.New("thread reply has no attributed person")
+		return chatRefused("thread reply has no attributed person")
 	}
 	return ws.SetGraphQuad(ctx, NewChatThreadParticipantQuad(threadKey, personID))
 }
@@ -281,7 +281,7 @@ func (r *ChatResource) threadParticipated(ctx context.Context, thread *ChatThrea
 func (r *ChatResource) chatThreadKey(rootMessageKey string) (string, error) {
 	suffix, found := strings.CutPrefix(rootMessageKey, r.objectKey+"/message/")
 	if !found || suffix == "" || strings.ContainsAny(suffix, "/\x00") {
-		return "", errors.New("thread root belongs to another channel")
+		return "", chatRefused("thread root belongs to another channel")
 	}
 	return r.objectKey + "/thread/" + suffix, nil
 }
@@ -360,7 +360,7 @@ func writeObjectBody(ctx context.Context, ws world.WorldState, key string, body 
 		return err
 	}
 	if !found {
-		return world.ErrObjectNotFound
+		return world.NewOpRefusedError(world.ErrObjectNotFound)
 	}
 	_, _, err = world.AccessObjectState(ctx, object, true, func(cursor *block.Cursor) error {
 		cursor.SetBlock(body, true)

@@ -23,16 +23,16 @@ func NewCreateAptRepositoryOp(objectKey string, repository *AptRepository) *Crea
 func (o *CreateAptRepositoryOp) Validate() error {
 	// Validate the repository identity, contents, and initial state.
 	if o.GetObjectKey() == "" {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if o.GetRepository().SizeVT() == 0 {
-		return errors.New("repository is required")
+		return world.NewOpRefusedError(errors.New("repository is required"))
 	}
 	if err := o.GetRepository().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	if state := o.GetRepository().GetState(); state != AptRepositoryState_AptRepositoryState_EMPTY {
-		return errors.Wrap(ErrInvalidAptRepositoryInitialState, state.String())
+		return world.NewOpRefusedError(errors.Wrap(ErrInvalidAptRepositoryInitialState, state.String()))
 	}
 	return nil
 }
@@ -59,7 +59,7 @@ func (o *CreateAptRepositoryOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Register the repository object type in the World graph.
@@ -83,19 +83,19 @@ func NewAddAptPackageOp(repositoryKey, packageKey string, aptPackage *AptPackage
 func (o *AddAptPackageOp) Validate() error {
 	// Require the repository and child record keys and contents.
 	if o.GetRepositoryKey() == "" {
-		return errors.New("repository_key is required")
+		return world.NewOpRefusedError(errors.New("repository_key is required"))
 	}
 	if o.GetPackageKey() == "" {
-		return errors.New("package_key is required")
+		return world.NewOpRefusedError(errors.New("package_key is required"))
 	}
 	if o.GetAptPackage().SizeVT() == 0 {
-		return errors.New("apt_package is required")
+		return world.NewOpRefusedError(errors.New("apt_package is required"))
 	}
 	if err := o.GetAptPackage().Validate(); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	if state := o.GetAptPackage().GetState(); state != AptPackageState_AptPackageState_IMPORTING {
-		return errors.Wrap(ErrInvalidAptPackageInitialState, state.String())
+		return world.NewOpRefusedError(errors.Wrap(ErrInvalidAptPackageInitialState, state.String()))
 	}
 	return nil
 }
@@ -125,7 +125,7 @@ func (o *AddAptPackageOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Register the package type and link it to its repository.
@@ -138,7 +138,7 @@ func (o *AddAptPackageOp) ApplyWorldOp(
 		packageKey,
 		"",
 	)); err != nil {
-		return true, err
+		return false, world.RefuseStateError(err)
 	}
 
 	return false, nil
@@ -152,7 +152,7 @@ func NewAptPublishPackageOp(packageKey string) *AptPublishPackageOp {
 // Validate performs cursory checks on the op.
 func (o *AptPublishPackageOp) Validate() error {
 	if o.GetPackageKey() == "" {
-		return errors.New("package_key is required")
+		return world.NewOpRefusedError(errors.New("package_key is required"))
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (o *AptPublishPackageOp) ApplyWorldOp(
 		return false, err
 	}
 	err = applyAptPackageStateTransition(ctx, ws, o.GetPackageKey(), AptPackageState_AptPackageState_PUBLISHED)
-	return false, err
+	return !world.IsOpRefusedError(err), err
 }
 
 // NewAptSupersedePackageOp constructs a new AptSupersedePackageOp.
@@ -179,7 +179,7 @@ func NewAptSupersedePackageOp(packageKey string) *AptSupersedePackageOp {
 // Validate performs cursory checks on the op.
 func (o *AptSupersedePackageOp) Validate() error {
 	if o.GetPackageKey() == "" {
-		return errors.New("package_key is required")
+		return world.NewOpRefusedError(errors.New("package_key is required"))
 	}
 	return nil
 }
@@ -195,7 +195,7 @@ func (o *AptSupersedePackageOp) ApplyWorldOp(
 		return false, err
 	}
 	err = applyAptPackageStateTransition(ctx, ws, o.GetPackageKey(), AptPackageState_AptPackageState_SUPERSEDED)
-	return false, err
+	return !world.IsOpRefusedError(err), err
 }
 
 func applyAptPackageStateTransition(
@@ -211,7 +211,7 @@ func applyAptPackageStateTransition(
 	objectState, err := world.MustGetObject(ctx, ws, packageKey)
 	defer world.ReleaseObjectState(objectState)
 	if err != nil {
-		return err
+		return world.RefuseObjectNotFound(err)
 	}
 
 	// Apply the package transition and persist its updated record.
@@ -219,12 +219,12 @@ func applyAptPackageStateTransition(
 		// Decode the package record before changing its state.
 		aptPackage, err := block.UnmarshalBlock[AptPackage](ctx, bcs)
 		if err != nil {
-			return err
+			return world.RefuseDecodeError(err)
 		}
 
 		// Validate the package transition and write the resulting record.
 		if err := aptPackage.TransitionState(next); err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 		bcs.SetBlock(aptPackage, true)
 		return nil
@@ -245,15 +245,15 @@ func NewAddAptBuildSpecOp(repositoryKey, buildSpecKey string, buildSpec *AptBuil
 func (o *AddAptBuildSpecOp) Validate() error {
 	// Require the repository and child record keys and contents.
 	if o.GetRepositoryKey() == "" {
-		return errors.New("repository_key is required")
+		return world.NewOpRefusedError(errors.New("repository_key is required"))
 	}
 	if o.GetBuildSpecKey() == "" {
-		return errors.New("build_spec_key is required")
+		return world.NewOpRefusedError(errors.New("build_spec_key is required"))
 	}
 	if o.GetBuildSpec().SizeVT() == 0 {
-		return errors.New("build_spec is required")
+		return world.NewOpRefusedError(errors.New("build_spec is required"))
 	}
-	return o.GetBuildSpec().Validate()
+	return world.NewOpRefusedError(o.GetBuildSpec().Validate())
 }
 
 // ApplyWorldOp applies the operation as a world operation.
@@ -281,7 +281,7 @@ func (o *AddAptBuildSpecOp) ApplyWorldOp(
 	})
 	world.ReleaseObjectState(createdObject)
 	if err != nil {
-		return false, err
+		return false, world.RefuseStateError(err)
 	}
 
 	// Register the build specification type and link it to its repository.
@@ -294,7 +294,7 @@ func (o *AddAptBuildSpecOp) ApplyWorldOp(
 		buildSpecKey,
 		"",
 	)); err != nil {
-		return true, err
+		return false, world.RefuseStateError(err)
 	}
 
 	return false, nil

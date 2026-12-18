@@ -2,6 +2,7 @@ package unixfs_block
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/s4wave/spacewave/db/block"
@@ -354,5 +355,44 @@ func TestSymlinkReplacesExistingEntry(t *testing.T) {
 	}
 	if got, _, err := link.Readlink(); err != nil || len(got) != 1 || got[0] != "second" {
 		t.Fatalf("symlink target = %v", got)
+	}
+}
+
+// TestFileNodeRefusesDirectoryOps pins that directory operations on a file
+// node return unixfs_errors.ErrNotDirectory, the sentinel the fuse, plan9 and
+// world operation mappings convert.
+func TestFileNodeRefusesDirectoryOps(t *testing.T) {
+	// Start a testbed with an empty object cursor.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	oc, err := tb.BuildEmptyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Make a file node the tree's root.
+	_, bcs := oc.BuildTransaction(nil)
+	bcs.SetBlock(NewFSNode(NodeType_NodeType_FILE, 0, nil), true)
+	ftree, err := NewFSTree(ctx, bcs, NodeType_NodeType_FILE)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Readdir, Mkdir and the lookups refuse a node that is not a directory.
+	if _, err := ftree.Readdir(); !errors.Is(err, unixfs_errors.ErrNotDirectory) {
+		t.Fatalf("Readdir: err = %v, want ErrNotDirectory", err)
+	}
+	if _, err := ftree.Mkdir(0, nil, "child"); !errors.Is(err, unixfs_errors.ErrNotDirectory) {
+		t.Fatalf("Mkdir: err = %v, want ErrNotDirectory", err)
+	}
+	if _, err := ftree.Lookup("child"); !errors.Is(err, unixfs_errors.ErrNotDirectory) {
+		t.Fatalf("Lookup: err = %v, want ErrNotDirectory", err)
+	}
+	if _, _, err := ftree.LookupFollowDirent("child"); !errors.Is(err, unixfs_errors.ErrNotDirectory) {
+		t.Fatalf("LookupFollowDirent: err = %v, want ErrNotDirectory", err)
 	}
 }

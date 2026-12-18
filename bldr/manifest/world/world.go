@@ -1696,7 +1696,7 @@ func ExtractManifestBundle(
 	// Look up the bundle block before touching the bundle object.
 	manifestBundle, base, err := LookupManifestBundle(ctx, ws, objKey)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, world.RefuseDecodeError(world.RefuseObjectNotFound(err))
 	}
 
 	// Fetch the existing bundle object, if any.
@@ -1717,7 +1717,7 @@ func ExtractManifestBundle(
 		obj, err = ws.CreateObject(ctx, objKey, rootRef)
 		if err != nil {
 			world.ReleaseObjectState(obj)
-			return nil, nil, nil, err
+			return nil, nil, nil, world.RefuseStateError(err)
 		}
 
 		// create the <type> ref
@@ -1736,16 +1736,16 @@ func ExtractManifestBundle(
 		// Validate the ref and decode its manifest block.
 		if err := manifestRef.Validate(); err != nil {
 			world.ReleaseObjectState(obj)
-			return nil, nil, nil, err
+			return nil, nil, nil, world.NewOpRefusedError(err)
 		}
 		var manifest *bldr_manifest.Manifest
 		_, err := world.AccessObject(ctx, ws.AccessWorldState, manifestRef.GetManifestRef(), func(bcs *block.Cursor) error {
 			var err error
 			manifest, err = bldr_manifest.UnmarshalManifest(ctx, bcs)
-			if err == nil {
-				err = manifest.Validate()
+			if err != nil {
+				return world.RefuseDecodeError(err)
 			}
-			return err
+			return world.NewOpRefusedError(manifest.Validate())
 		})
 		if err != nil {
 			world.ReleaseObjectState(obj)
@@ -1756,7 +1756,7 @@ func ExtractManifestBundle(
 		manifestObjKey, err := bldr_manifest.NewManifestBundleEntryKey(objKey, manifest.GetMeta())
 		if err != nil {
 			world.ReleaseObjectState(obj)
-			return nil, nil, nil, err
+			return nil, nil, nil, world.NewOpRefusedError(err)
 		}
 		_, _, err = SetManifest(ctx, ws, sender, manifestObjKey, manifestRef.GetManifestRef())
 		if err != nil {
@@ -1766,7 +1766,7 @@ func ExtractManifestBundle(
 		quad := NewManifestQuad(objKey, manifestObjKey, manifest.GetMeta().GetManifestId())
 		if err := ws.SetGraphQuad(ctx, quad); err != nil {
 			world.ReleaseObjectState(obj)
-			return nil, nil, nil, err
+			return nil, nil, nil, world.RefuseStateError(err)
 		}
 		manifests[i] = manifest
 		manifestObjKeys[i] = manifestObjKey

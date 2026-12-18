@@ -22,7 +22,8 @@ const jobGraphPathLimit uint32 = 1_000_000
 
 // LookupJobBody looks up a Job body in the world.
 func LookupJobBody(ctx context.Context, ws world.WorldState, objKey string) (*Job, error) {
-	return world.LookupObjectBody[Job](ctx, ws, objKey)
+	job, err := world.LookupObjectBody[Job](ctx, ws, objKey)
+	return job, world.RefuseDecodeError(world.RefuseObjectNotFound(err))
 }
 
 // CheckJobType checks the type graph quad for a job.
@@ -81,7 +82,7 @@ func CreateJobWithTasks(
 		Timestamp: ts,
 	}
 	if err := njob.Validate(); err != nil {
-		return nil, nil, err
+		return nil, nil, world.NewOpRefusedError(err)
 	}
 	objState, rootRef, err := world.CreateWorldObject(ctx, ws, objKey, func(bcs *block.Cursor) error {
 		bcs.ClearAllRefs()
@@ -90,7 +91,7 @@ func CreateJobWithTasks(
 	})
 	if err != nil {
 		world.ReleaseObjectState(objState)
-		return nil, nil, err
+		return nil, nil, world.RefuseStateError(err)
 	}
 
 	// create the <type> ref
@@ -104,7 +105,7 @@ func CreateJobWithTasks(
 		// Create each named Task with its target and Job placement.
 		if err := forge_task.ValidateName(taskName); err != nil {
 			world.ReleaseObjectState(objState)
-			return nil, nil, errors.Wrapf(err, "tasks[%s]", taskName)
+			return nil, nil, world.NewOpRefusedError(errors.Wrapf(err, "tasks[%s]", taskName))
 		}
 		taskKey := NewJobTaskKey(objKey, taskName)
 		replicas := uint32(1)
@@ -124,7 +125,7 @@ func CreateJobWithTasks(
 		// create job -> task link
 		err = ws.SetGraphQuad(ctx, NewJobToTaskQuad(objKey, taskKey))
 		if err != nil {
-			return objState, rootRef, err
+			return objState, rootRef, world.RefuseStateError(err)
 		}
 	}
 
@@ -216,7 +217,7 @@ func CollectJobTasks(
 	tasks := make([]*forge_task.Task, len(bodies))
 	for i, body := range bodies {
 		if !body.Exists {
-			return nil, nil, world.ErrObjectNotFound
+			return nil, nil, world.NewOpRefusedError(world.ErrObjectNotFound)
 		}
 		if body.MissingRoot != nil {
 			return nil, nil, block.NotFoundError(body.MissingRoot)

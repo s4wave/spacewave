@@ -3,11 +3,13 @@ package plan9fs
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/fstest"
 
 	"github.com/s4wave/spacewave/db/unixfs"
+	unixfs_errors "github.com/s4wave/spacewave/db/unixfs/errors"
 	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 )
 
@@ -1696,6 +1698,8 @@ func TestToErrno(t *testing.T) {
 	}{
 		{nil, 0},
 		{context.Canceled, EINTR},
+		{unixfs_errors.ErrNotDirectory, ENOTDIR},
+		{fmt.Errorf("readdir: %w", unixfs_errors.ErrNotDirectory), ENOTDIR},
 	}
 	for _, tt := range tests {
 		got := toErrno(tt.err)

@@ -37,10 +37,10 @@ func FollowDomainInfo(
 	// Validate the domain information reference before reading its block.
 	var err error
 	if domainInfoRef.GetEmpty() {
-		return nil, errors.New("empty domain info ref")
+		return nil, world.NewOpRefusedError(errors.New("empty domain info ref"))
 	}
 	if err := domainInfoRef.Validate(); err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 
 	// Decode and validate the referenced domain information record.
@@ -52,7 +52,11 @@ func FollowDomainInfo(
 		return err
 	})
 	if err == nil {
-		err = domain.Validate()
+		// A record that decodes but fails its own validation is refused.
+		err = world.NewOpRefusedError(domain.Validate())
+	} else {
+		// A record that does not decode is refused, but a failed read waits.
+		err = world.RefuseDecodeError(err)
 	}
 	if err != nil {
 		return nil, err

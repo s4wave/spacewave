@@ -53,7 +53,7 @@ func (t *TxRenameObject) Clone() *TxRenameObject {
 // Note: Validate should not fetch network data.
 func (t *TxRenameObject) Validate() error {
 	if len(t.GetOldObjectKey()) == 0 || len(t.GetNewObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	return nil
 }
@@ -71,7 +71,7 @@ func (t *TxRenameObject) ExecuteTx(
 
 	objectState, err := worldInstance.RenameObject(ctx, t.GetOldObjectKey(), t.GetNewObjectKey(), false)
 	world.ReleaseObjectState(objectState)
-	return false, err
+	return false, world.RefuseStateError(err)
 }
 
 // _ is a type assertion

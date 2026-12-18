@@ -170,15 +170,16 @@ func ValidateOrCreateRepo(
 	} else {
 		// Validate the supplied reference before opening its repository block.
 		if err := repoRef.Validate(); err != nil {
-			return nil, err
+			return nil, world.NewOpRefusedError(err)
 		}
 		_, err = world.AccessObject(ctx, accessState, repoRef, func(bcs *block.Cursor) error {
-			// Confirm the repo object is valid.
+			// Confirm the repo object is valid: a record that does not decode
+			// or validate is refused, but a failed read waits.
 			repo, err := git_block.UnmarshalRepo(ctx, bcs)
-			if err == nil {
-				err = repo.Validate()
+			if err != nil {
+				return world.RefuseDecodeError(err)
 			}
-			return err
+			return world.NewOpRefusedError(repo.Validate())
 		})
 	}
 
@@ -347,7 +348,7 @@ func CreateWorldObjectWorktree(
 	}
 	if !wdObjExists {
 		if !createWorkdir {
-			return errors.Wrap(world.ErrObjectNotFound, "workdir")
+			return world.NewOpRefusedError(errors.Wrap(world.ErrObjectNotFound, "workdir"))
 		}
 
 		// Initialize the missing workdir when creation was requested.
@@ -490,7 +491,7 @@ func WorktreeLookupWorkdirRef(
 	// Read the workdir graph edge and normalize a missing edge to ErrQuadNotFound.
 	gqs, err := worldHandle.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys(objKey, GitWorktreeWorkdirPred, "", ""), 1)
 	if len(gqs) == 0 && err == nil {
-		err = world.ErrQuadNotFound
+		err = world.NewOpRefusedError(world.ErrQuadNotFound)
 	}
 	if err != nil {
 		return nil, errors.Wrap(err, "workdir")
@@ -500,7 +501,7 @@ func WorktreeLookupWorkdirRef(
 	// Decode the workdir object key from its graph edge.
 	workdirObjKey, err := world.GraphValueToKey(gq.GetObj())
 	if err != nil {
-		return nil, errors.Wrap(err, "workdir: graph quad object")
+		return nil, errors.Wrap(world.RefuseStateError(err), "workdir: graph quad object")
 	}
 
 	// Decode the optional ref-value label attached to the graph edge.
@@ -511,7 +512,7 @@ func WorktreeLookupWorkdirRef(
 			workdirRefValue, err = unixfs_world.UnmarshalRefValueFromKey(refValueGv)
 		}
 		if err != nil {
-			return nil, errors.Wrap(err, "workdir: graph quad label")
+			return nil, errors.Wrap(world.NewOpRefusedError(err), "workdir: graph quad label")
 		}
 	}
 
@@ -522,7 +523,7 @@ func WorktreeLookupWorkdirRef(
 		Path:      workdirRefValue.GetPath(),
 	}
 	if err := ref.Validate(); err != nil {
-		return nil, err
+		return nil, world.NewOpRefusedError(err)
 	}
 	return ref, nil
 }

@@ -18,17 +18,17 @@ func (o *CreateChatChannelOp) AuthenticatedOperation() {}
 func (o *CreateChatChannelOp) Validate() error {
 	// Require a key, a timestamp, a DNS-label author and valid initial state.
 	if len(o.GetObjectKey()) == 0 {
-		return world.ErrEmptyObjectKey
+		return world.NewOpRefusedError(world.ErrEmptyObjectKey)
 	}
 	if err := o.GetTimestamp().Validate(false); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	if err := validateAuthor(o.GetAuthor()); err != nil {
-		return err
+		return world.NewOpRefusedError(err)
 	}
 	for _, state := range o.GetInitialState() {
 		if err := state.Validate(); err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 	}
 	return nil
@@ -75,7 +75,7 @@ func (o *CreateChatChannelOp) ApplyWorldOp(
 		})
 		world.ReleaseObjectState(createdObject)
 		if err != nil {
-			return false, err
+			return false, world.RefuseStateError(err)
 		}
 	}
 
@@ -91,7 +91,7 @@ func (o *CreateChatChannelOp) ApplyWorldOp(
 			Author:  o.GetAuthor(),
 		}
 		if _, err := author.appendMessage(ctx, ws, request, o.GetTimestamp()); err != nil {
-			return false, err
+			return !world.IsOpRefusedError(err), err
 		}
 	}
 

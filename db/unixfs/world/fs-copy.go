@@ -89,7 +89,7 @@ func (o *FsCopyOp) ApplyWorldOp(
 	fsObj, err := world.MustGetObject(ctx, worldHandle, o.GetObjectKey())
 	defer world.ReleaseObjectState(fsObj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 
 	// TODO: check mountpoints to keep the copy within one fs.

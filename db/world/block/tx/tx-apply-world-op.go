@@ -61,11 +61,11 @@ func (t *TxApplyWorldOp) GetEmpty() bool {
 // Note: Validate should not fetch network data.
 func (t *TxApplyWorldOp) Validate() error {
 	if len(t.GetOperationTypeId()) == 0 {
-		return world.ErrEmptyOp
+		return world.NewOpRefusedError(world.ErrEmptyOp)
 	}
 	if opSender := t.GetOpSender(); opSender != "" {
 		if _, err := confparse.ParsePeerID(opSender); err != nil {
-			return err
+			return world.NewOpRefusedError(err)
 		}
 	}
 	return nil
@@ -98,7 +98,7 @@ func (t *TxApplyWorldOp) ExecuteTx(
 		if opSender := t.GetOpSender(); opSender != "" {
 			sender, err = confparse.ParsePeerID(opSender)
 			if err != nil {
-				return false, err
+				return false, world.NewOpRefusedError(err)
 			}
 		}
 	}

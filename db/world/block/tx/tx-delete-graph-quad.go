@@ -72,7 +72,7 @@ func (t *TxDeleteGraphQuad) ExecuteTx(
 
 	gq := world.QuadToGraphQuad(t.GetQuad())
 	err := worldInstance.DeleteGraphQuad(ctx, gq)
-	return false, err
+	return false, world.RefuseStateError(err)
 }
 
 // _ is a type assertion

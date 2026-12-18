@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
-	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -45,7 +44,7 @@ func ApplyOrgSOOp(ctx context.Context, stateData []byte, opData []byte, sender p
 			return nil, err
 		}
 	default:
-		return nil, errors.New("unknown org op type")
+		return nil, newOrgOpRefusedError(errors.New("unknown org op type"))
 	}
 
 	return state.MarshalVT()
@@ -71,11 +70,11 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 	case *UpdateOrgOp_AddMember:
 		member := body.AddMember.GetMember()
 		if member == nil {
-			return world.NewOpRefusedError(errors.New("member is required"))
+			return newOrgOpRefusedError(errors.New("member is required"))
 		}
 		for _, m := range state.Members {
 			if m.GetAccountId() == member.GetAccountId() {
-				return world.NewOpRefusedError(errors.New("member already exists"))
+				return newOrgOpRefusedError(errors.New("member already exists"))
 			}
 		}
 		state.Members = append(state.Members, member.CloneVT())
@@ -83,14 +82,14 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 		accountID := body.RemoveMember.GetAccountId()
 		idx := slices.IndexFunc(state.Members, func(m *OrgMemberInfo) bool { return m.GetAccountId() == accountID })
 		if idx < 0 {
-			return world.NewOpRefusedError(errors.New("member not found"))
+			return newOrgOpRefusedError(errors.New("member not found"))
 		}
 		state.Members = append(state.Members[:idx], state.Members[idx+1:]...)
 	case *UpdateOrgOp_AddChildSo:
 		soID := body.AddChildSo.GetSharedObjectId()
 		for _, c := range state.ChildSharedObjects {
 			if c.GetSharedObjectId() == soID {
-				return world.NewOpRefusedError(errors.New("child SO already exists"))
+				return newOrgOpRefusedError(errors.New("child SO already exists"))
 			}
 		}
 		state.ChildSharedObjects = append(state.ChildSharedObjects, &OrgChildRef{SharedObjectId: soID})
@@ -98,7 +97,7 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 		soID := body.RemoveChildSo.GetSharedObjectId()
 		idx := slices.IndexFunc(state.ChildSharedObjects, func(c *OrgChildRef) bool { return c.GetSharedObjectId() == soID })
 		if idx < 0 {
-			return world.NewOpRefusedError(errors.New("child SO not found"))
+			return newOrgOpRefusedError(errors.New("child SO not found"))
 		}
 		state.ChildSharedObjects = append(state.ChildSharedObjects[:idx], state.ChildSharedObjects[idx+1:]...)
 	case *UpdateOrgOp_CreateInvite:
@@ -111,7 +110,7 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 		invID := body.RevokeInvite.GetInviteId()
 		idx := slices.IndexFunc(state.Invites, func(inv *OrgInvite) bool { return inv.GetId() == invID })
 		if idx < 0 {
-			return world.NewOpRefusedError(errors.New("invite not found"))
+			return newOrgOpRefusedError(errors.New("invite not found"))
 		}
 		state.Invites = append(state.Invites[:idx], state.Invites[idx+1:]...)
 	case *UpdateOrgOp_JoinViaInvite:
@@ -119,7 +118,7 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 			return err
 		}
 	default:
-		return world.NewOpRefusedError(errors.New("unknown update body"))
+		return newOrgOpRefusedError(errors.New("unknown update body"))
 	}
 	return nil
 }
@@ -127,7 +126,7 @@ func applyUpdateOrg(state *OrgState, op *UpdateOrgOp) error {
 // applyDeleteOrg applies a DeleteOrganizationOp to the state.
 func applyDeleteOrg(state *OrgState, _ *DeleteOrganizationOp) error {
 	if len(state.GetChildSharedObjects()) > 0 {
-		return errors.New("cannot delete organization with child shared objects")
+		return newOrgOpRefusedError(errors.New("cannot delete organization with child shared objects"))
 	}
 	// Reset the state to empty.
 	state.Reset()

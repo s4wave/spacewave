@@ -117,7 +117,7 @@ func (o *FsMknodWithContentOp) ApplyWorldOp(
 	obj, err := world.MustGetObject(ctx, worldHandle, o.GetObjectKey())
 	defer world.ReleaseObjectState(obj)
 	if err != nil {
-		return false, err
+		return false, world.RefuseObjectNotFound(err)
 	}
 	return o.ApplyWorldObjectOp(ctx, le, obj, sender)
 }
