@@ -4,6 +4,7 @@ package wasivm_plugin
 
 import (
 	"cmp"
+	"io"
 	"os"
 	"path"
 	"slices"
@@ -88,7 +89,8 @@ func openCdnLookupRootfs(tb testing.TB, spaceID, imageKey string) (*cdnLookupRoo
 // filesystem read from the published CDN Space. Each cold iteration mounts the
 // Space afresh, so every block the operation needs is fetched over the
 // network; the warm cases repeat the operation on one mount. It reports the
-// range requests and bytes each cold operation fetched.
+// range requests and bytes each cold operation fetched. read-large reads the
+// program directory's largest file whole, the bulk read an exec does.
 //
 // Set WASIVM_CDN_BENCH=1 to run it; WASIVM_CDN_SPACE_ID and
 // WASIVM_CDN_IMAGE_KEY select the Space and image (default: the production
@@ -115,27 +117,39 @@ func BenchmarkRootfsLookupCdn(b *testing.B) {
 			names = append(names, ent.Name())
 		}
 	}
-	probe.rel()
 	if dir == "" {
+		probe.rel()
 		b.Fatal("the root filesystem has no program directory")
 	}
 	hit := path.Join(dir, names[len(names)/2])
-	b.Logf("space %s image %s: %s holds %d entries, hit %s", spaceID, imageKey, dir, len(names), hit)
+
+	// Choose the directory's largest regular file for the bulk read.
+	var large string
+	var largeSize int64
+	for _, name := range names {
+		fi, err := probe.fsys.Lstat(path.Join(dir, name))
+		if err == nil && fi.Mode().IsRegular() && fi.Size() > largeSize {
+			large, largeSize = path.Join(dir, name), fi.Size()
+		}
+	}
+	probe.rel()
+	b.Logf("space %s image %s: %s holds %d entries, hit %s, largest %s (%d bytes)", spaceID, imageKey, dir, len(names), hit, large, largeSize)
 
 	// The operations each case runs.
 	ops := []struct {
-		name string
-		op   func(fsys billy.Filesystem) error
+		name  string
+		bytes int64
+		op    func(fsys billy.Filesystem) error
 	}{
-		{"lstat-hit", func(fsys billy.Filesystem) error {
+		{"lstat-hit", 0, func(fsys billy.Filesystem) error {
 			_, err := fsys.Lstat(hit)
 			return err
 		}},
-		{"lstat-miss", func(fsys billy.Filesystem) error {
+		{"lstat-miss", 0, func(fsys billy.Filesystem) error {
 			_, _ = fsys.Lstat(path.Join(dir, "nosuch"))
 			return nil
 		}},
-		{"readdir-info", func(fsys billy.Filesystem) error {
+		{"readdir-info", 0, func(fsys billy.Filesystem) error {
 			ents, err := fsys.ReadDir(dir)
 			if err != nil {
 				return err
@@ -147,11 +161,24 @@ func BenchmarkRootfsLookupCdn(b *testing.B) {
 			}
 			return nil
 		}},
+		{"read-large", largeSize, func(fsys billy.Filesystem) error {
+			f, err := fsys.Open(large)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			n, err := io.Copy(io.Discard, f)
+			if err == nil && n != largeSize {
+				err = io.ErrUnexpectedEOF
+			}
+			return err
+		}},
 	}
 
 	// Cold: a fresh mount per operation, opened outside the timer.
 	for _, o := range ops {
 		b.Run("cold-"+o.name, func(b *testing.B) {
+			b.SetBytes(o.bytes)
 			var reqs uint64
 			var bytes int64
 			for b.Loop() {
@@ -176,6 +203,7 @@ func BenchmarkRootfsLookupCdn(b *testing.B) {
 	// Warm: one mount, after the operation has run once.
 	for _, o := range ops {
 		b.Run("warm-"+o.name, func(b *testing.B) {
+			b.SetBytes(o.bytes)
 			r, _ := openCdnLookupRootfs(b, spaceID, imageKey)
 			defer r.rel()
 			if err := o.op(r.fsys); err != nil {
