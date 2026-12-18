@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { useOpenCommand } from '@s4wave/web/command/command-context.js'
 import { RootContext } from '@s4wave/web/contexts/resource-contexts.js'
@@ -54,6 +54,8 @@ export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
     browserReducer,
     initialBrowserState,
   )
+  const [writeSeq, setWriteSeq] = useState(0)
+  const onMutated = useCallback(() => setWriteSeq((n) => n + 1), [])
   const typeTree = useTreeState(null, 'object-browser-types')
   const keyTree = useTreeState(null, 'object-browser-keys')
   const read = useBrowserRead(
@@ -61,8 +63,9 @@ export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
     state,
     { types: typeTree[0].expandedIds, keys: keyTree[0].expandedIds },
     metadataById,
+    writeSeq,
   )
-  const writes = useObjectWrites(onOpened)
+  const writes = useObjectWrites(onOpened, onMutated)
 
   return (
     <ObjectBrowserView
@@ -87,7 +90,10 @@ export function ObjectBrowser({ className, onOpened }: ObjectBrowserProps) {
 // useObjectWrites binds the row actions to the Space: its World, its index
 // setting and the object open in the Space's viewer. onOpened follows a press
 // that opens an object, and not a rename that moves the open one.
-function useObjectWrites(onOpened?: () => void): ObjectWrites {
+function useObjectWrites(
+  onOpened?: () => void,
+  onMutated?: () => void,
+): ObjectWrites {
   const {
     spaceState,
     spaceWorld,
@@ -121,9 +127,11 @@ function useObjectWrites(onOpened?: () => void): ObjectWrites {
         if (nextIndex !== indexPath) await setIndex(nextIndex)
         const nextOpen = movedKey(openKey ?? '', objectKey, nextKey)
         if (nextOpen !== (openKey ?? '')) showObject(nextOpen)
+        onMutated?.()
       },
       remove: async (objectKey) => {
         await spaceWorld.deleteObject(objectKey)
+        onMutated?.()
       },
       newObject: () => openCommand('spacewave.create-object'),
       canDelete: !!canDeleteObjects,
@@ -137,6 +145,7 @@ function useObjectWrites(onOpened?: () => void): ObjectWrites {
     openCommand,
     canDeleteObjects,
     onOpened,
+    onMutated,
   ])
 }
 

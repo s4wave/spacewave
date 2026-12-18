@@ -120,6 +120,7 @@ export function useBrowserRead(
   state: BrowserState,
   expanded: TreeExpansion,
   metadataById?: ObjectTypeMetadataById,
+  refreshSeq = 0,
 ) {
   const { nav, grouping } = state
   const counts = useTypeCounts(world)
@@ -141,7 +142,10 @@ export function useBrowserRead(
     () => types.map((t) => t.typeId ?? '').toSorted(),
     [types],
   )
-  const search = useSearch(query ? world : idleWorld, query, typeIds)
+  // Re-run search when type counts move (any create or delete) or after a
+  // local rename/delete completes, so deleted and renamed rows clear at once.
+  const searchKey = `${total}:${refreshSeq}`
+  const search = useSearch(query ? world : idleWorld, query, typeIds, searchKey)
 
   const read = viewRead(nav.view, { tree, search })
   const load = readLoad(read.resource)
@@ -365,6 +369,7 @@ function useSearch(
   world: Resource<IWorldState>,
   query: string,
   typeIds: readonly string[],
+  refreshKey: string,
 ): Resource<SearchGroup[]> {
   return useStreamingResource(
     world,
@@ -402,6 +407,7 @@ function useSearch(
       }
       if (!groups.length) yield []
     },
-    [query, typeIds.join('\n')],
+    [query, typeIds.join('\n'), refreshKey],
+    { keepWhileLoading: true },
   )
 }

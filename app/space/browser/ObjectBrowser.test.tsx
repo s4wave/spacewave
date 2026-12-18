@@ -56,7 +56,8 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
   ) => {
     if (typeof deps[0] === 'string') {
       const query = deps[0]
-      const cached = h.searches.get(query)
+      const cacheKey = deps.map(String).join('|')
+      const cached = h.searches.get(cacheKey)
       if (cached) return cached
       const groups = new Map<
         string,
@@ -70,7 +71,7 @@ vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
       }
       const value = [...groups.values()]
       const read = { value, loading: false, error: null, retry: () => {} }
-      h.searches.set(query, read)
+      h.searches.set(cacheKey, read)
       return read
     }
     const counts = new Map<string, TypeCountEntry>()
@@ -448,5 +449,42 @@ describe('ObjectBrowser', () => {
     expect(
       await screen.findByText('This Space has no objects yet'),
     ).toBeDefined()
+  })
+
+  it('refreshes search matches immediately after deleting an object', async () => {
+    vi.mocked(mockSpaceWorld.deleteObject).mockImplementationOnce(
+      async (key) => {
+        h.objects = h.objects.filter((o) => o.objectKey !== key)
+        return { deleted: true }
+      },
+    )
+    renderBrowser({
+      objects: [
+        { objectKey: 'files-1', objectType: 'unixfs/fs-node' },
+        { objectKey: 'files-2', objectType: 'unixfs/fs-node' },
+      ],
+      settings: {},
+    })
+    await screen.findByRole('treeitem', { name: /^File Systems, 2/ })
+    fireEvent.change(screen.getByRole('searchbox'), {
+      target: { value: 'files' },
+    })
+    await waitFor(() => {
+      fireEvent.contextMenu(screen.getByRole('row', { name: /Files 1/ }), {
+        clientX: 80,
+        clientY: 90,
+      })
+      expect(screen.getByTestId('context-menu')).toBeDefined()
+    })
+    const menu = within(screen.getByTestId('context-menu'))
+    fireEvent.click(menu.getByRole('button', { name: 'Delete' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete object' }))
+
+    await waitFor(() => {
+      expect(mockSpaceWorld.deleteObject).toHaveBeenCalledWith('files-1')
+      expect(screen.queryByRole('row', { name: /Files 1/ })).toBeNull()
+    })
+    expect(screen.getByRole('row', { name: /Files 2/ })).toBeDefined()
   })
 })
