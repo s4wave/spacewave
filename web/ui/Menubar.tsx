@@ -56,10 +56,26 @@ function MenubarTrigger({
   )
 }
 
+// keepOpenOnMenuSwitch stops a closing menu from dismissing the menubar when
+// focus moves into the menu that replaced it. Radix keeps the old content
+// mounted through its exit animation, and its focus-outside dismissal clears
+// the menubar's open value, which closed the menu the pointer or arrow key had
+// just opened. Focus landing in any menubar content is a switch, not a dismiss.
+function keepOpenOnMenuSwitch(event: Event) {
+  const target = event.target
+  if (
+    target instanceof Element &&
+    target.closest('[data-slot="menubar-content"]')
+  ) {
+    event.preventDefault()
+  }
+}
+
 function MenubarContent({
   className,
   align = 'start',
   sideOffset = 4,
+  onFocusOutside,
   ...props
 }: React.ComponentProps<typeof MenubarPrimitive.Content>) {
   const environment = useAppEnvironment()
@@ -70,6 +86,10 @@ function MenubarContent({
         data-slot="menubar-content"
         align={align}
         sideOffset={sideOffset}
+        onFocusOutside={(event) => {
+          onFocusOutside?.(event)
+          if (!event.defaultPrevented) keepOpenOnMenuSwitch(event)
+        }}
         className={cn(
           'border-popover-border bg-popover text-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--radix-menubar-content-available-height) min-w-[8rem] origin-(--radix-menubar-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border p-1 shadow-lg',
           className,
