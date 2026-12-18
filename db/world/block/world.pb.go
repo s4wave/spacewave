@@ -30,6 +30,9 @@ const (
 	// WORLD_FORMAT_NODE_GRAPH stores each quad as an out key under its subject
 	// and an in key under its object.
 	WorldFormat_WORLD_FORMAT_NODE_GRAPH WorldFormat = 1
+	// WORLD_FORMAT_PAGE_TREE stores quads as WORLD_FORMAT_NODE_GRAPH does and
+	// holds both the object tree and the graph tree in the page tree.
+	WorldFormat_WORLD_FORMAT_PAGE_TREE WorldFormat = 2
 )
 
 // Enum value maps for WorldFormat.
@@ -37,10 +40,12 @@ var (
 	WorldFormat_name = map[int32]string{
 		0: "WORLD_FORMAT_CAYLEY_KV",
 		1: "WORLD_FORMAT_NODE_GRAPH",
+		2: "WORLD_FORMAT_PAGE_TREE",
 	}
 	WorldFormat_value = map[string]int32{
 		"WORLD_FORMAT_CAYLEY_KV":  0,
 		"WORLD_FORMAT_NODE_GRAPH": 1,
+		"WORLD_FORMAT_PAGE_TREE":  2,
 	}
 )
 
@@ -138,7 +143,8 @@ type World struct {
 	// settings. This copy lets the World open the graph store without reading
 	// the settings.
 	GraphSettings *GraphSettings `protobuf:"bytes,8,opt,name=graph_settings,json=graphSettings,proto3" json:"graphSettings,omitempty"`
-	// Format is the stored layout of graph_key_value.
+	// Format is the stored layout of the World: the layout of the graph's keys
+	// and the tree that holds object_key_value and graph_key_value.
 	Format WorldFormat `protobuf:"varint,9,opt,name=format,proto3" json:"format,omitempty"`
 	// TypeCounts holds the number of objects of each type with at least one,
 	// sorted by type ID. Each commit that adds or removes a type edge updates

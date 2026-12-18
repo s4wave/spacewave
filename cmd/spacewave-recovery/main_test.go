@@ -25,6 +25,7 @@ import (
 	"github.com/s4wave/spacewave/db/coord"
 	coord_filelock "github.com/s4wave/spacewave/db/coord/filelock"
 	store_kvkey "github.com/s4wave/spacewave/db/store/kvkey"
+	world_block "github.com/s4wave/spacewave/db/world/block"
 	recovery "github.com/s4wave/spacewave/db/world/recovery"
 )
 
@@ -120,6 +121,32 @@ func TestRecoveryCount(t *testing.T) {
 	report.Writer = io.Discard
 	if err := report.Run([]string{"spacewave-recovery", "--scratch", scratch, "--report"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRecoveryCountPageTree counts the same evidence written by Worlds whose
+// object and graph trees are page trees.
+func TestRecoveryCountPageTree(t *testing.T) {
+	// Write the fixture's four Worlds in the page tree World format.
+	fixture := makeFixtureFormat(t, world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE, false)
+	scratch := filepath.Join(t.TempDir(), "count.sqlite")
+
+	// Count the capture through the production scanner.
+	if err := runCount(t.Context(), io.Discard, fixture.source, scratch, countOptions()); err != nil {
+		t.Fatal(err)
+	}
+	result, err := recovery.ReadResult(scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Every unit matches the counts the writer's own recorded refs give, so
+	// the scanner typed each page, Object and body the trees hold.
+	if count, want := result.GetCounts(), fixture.expected; !count.EqualVT(want) {
+		t.Fatalf("fixture count mismatch\ngot: %v\nwant: %v", count, want)
+	}
+	if result.GetPhase() != recovery.Phase_PHASE_COUNTED {
+		t.Fatalf("phase %v", result.GetPhase())
 	}
 }
 

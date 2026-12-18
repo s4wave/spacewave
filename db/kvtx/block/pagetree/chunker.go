@@ -5,7 +5,8 @@ import "encoding/binary"
 const (
 	// PageMinSize is the least encoded size of a page that ends by rule.
 	PageMinSize = 512
-	// PageTargetSize is the nominal size the boundary rule centers on.
+	// PageTargetSize is the mean nominal size of a page whose keys share
+	// little, which the boundary threshold sets.
 	PageTargetSize = 2048
 	// PageMaxSize is the greatest encoded size of a page whose keys each cost
 	// at most pageMaxEntryNominal - leafValueBudget bytes.
@@ -44,37 +45,12 @@ const (
 	pageForceNominal = PageMaxSize - pageMaxEntryNominal
 )
 
-// boundaryStep is one step of the boundary threshold: below nominal, a page
-// ends when its last key hashes under threshold.
-type boundaryStep struct {
-	// nominal is the exclusive upper bound of the step.
-	nominal int
-	// threshold is the exclusive upper bound of a boundary hash.
-	threshold uint32
-}
-
-// boundarySteps is the boundary threshold by nominal page size. The
-// threshold only rises, so a key that ends a small page ends every larger
-// one, which lets the pages after an insert fall back onto the stored
-// boundaries. The steps give probabilities of 1/64, 1/32, 1/12 and 1/4, and
-// 1/2 from twice the target on.
-var boundarySteps = [...]boundaryStep{
-	{nominal: PageTargetSize / 2, threshold: 1 << 26},
-	{nominal: PageTargetSize * 3 / 4, threshold: 1 << 27},
-	{nominal: PageTargetSize, threshold: 357913941},
-	{nominal: PageTargetSize * 2, threshold: 1 << 30},
-}
-
-// boundaryThreshold returns the exclusive upper bound of the key hashes that
-// end a page of the given nominal size.
-func boundaryThreshold(nominal int) uint32 {
-	for _, step := range boundarySteps {
-		if nominal < step.nominal {
-			return step.threshold
-		}
-	}
-	return 1 << 31
-}
+// boundaryThreshold is the exclusive upper bound of the key hashes that end
+// a page which has reached its least size: one key in twelve. It is the same
+// wherever the key falls in its page, so whether a key ends a page depends
+// on the page's start only through the least size and the forced size, and
+// the pages after an insert fall back onto the stored boundaries.
+const boundaryThreshold uint32 = 357913941
 
 // keyHash returns the boundary hash of a key on a level: FNV-1a over the key,
 // seeded with the level and finished with the 32-bit Murmur3 mixer. It uses
@@ -150,13 +126,13 @@ func (c *chunker) add(key, prev []byte) bool {
 	}
 
 	// End the page at the forced size or on a key under the threshold.
-	nominal := c.nominal()
-	return nominal >= pageForceNominal || keyHash(c.level, key) < boundaryThreshold(nominal)
+	return c.nominal() >= pageForceNominal || keyHash(c.level, key) < boundaryThreshold
 }
 
 // account appends key to the open page without asking whether the page
 // ends. A restart entry shares nothing with prev, the key before it.
 func (c *chunker) account(key, prev []byte) {
+	// Add the exact cost of the entry's key fields.
 	shared := 0
 	if c.count%restartInterval != 0 {
 		shared = commonPrefix(prev, key)

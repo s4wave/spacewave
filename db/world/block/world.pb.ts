@@ -29,6 +29,12 @@ export enum WorldFormat {
    * and an in key under its object.
    */
   NODE_GRAPH = 1,
+
+  /**
+   * WORLD_FORMAT_PAGE_TREE stores quads as WORLD_FORMAT_NODE_GRAPH does and
+   * holds both the object tree and the graph tree in the page tree.
+   */
+  PAGE_TREE = 2,
 }
 
 export const WorldFormat_Enum = /* @__PURE__ */ createEnumType(
@@ -36,6 +42,7 @@ export const WorldFormat_Enum = /* @__PURE__ */ createEnumType(
   [
     [0, 'WORLD_FORMAT_CAYLEY_KV'],
     [1, 'WORLD_FORMAT_NODE_GRAPH'],
+    [2, 'WORLD_FORMAT_PAGE_TREE'],
   ],
 )
 
@@ -120,7 +127,8 @@ export interface World {
    */
   graphSettings?: GraphSettings
   /**
-   * Format is the stored layout of graph_key_value.
+   * Format is the stored layout of the World: the layout of the graph's keys
+   * and the tree that holds object_key_value and graph_key_value.
    */
   format?: WorldFormat
   /**

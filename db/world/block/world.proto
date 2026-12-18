@@ -36,7 +36,8 @@ message World {
   // settings. This copy lets the World open the graph store without reading
   // the settings.
   GraphSettings graph_settings = 8;
-  // Format is the stored layout of graph_key_value.
+  // Format is the stored layout of the World: the layout of the graph's keys
+  // and the tree that holds object_key_value and graph_key_value.
   WorldFormat format = 9;
   // TypeCounts holds the number of objects of each type with at least one,
   // sorted by type ID. Each commit that adds or removes a type edge updates
@@ -56,6 +57,9 @@ enum WorldFormat {
   // WORLD_FORMAT_NODE_GRAPH stores each quad as an out key under its subject
   // and an in key under its object.
   WORLD_FORMAT_NODE_GRAPH = 1;
+  // WORLD_FORMAT_PAGE_TREE stores quads as WORLD_FORMAT_NODE_GRAPH does and
+  // holds both the object tree and the graph tree in the page tree.
+  WORLD_FORMAT_PAGE_TREE = 2;
 }
 
 // GraphSettings are the settings of a World's graph store.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -451,6 +452,128 @@ func TestRegeneratorSwitchesBack(t *testing.T) {
 	rf.stage(t, r, RegenIdle)
 	rf.collect(t)
 	rf.m.check(t, rf.engine)
+}
+
+// TestRegeneratorLeavesPageTreeWorld checks that regeneration reads a page
+// tree World as finished: Run changes neither its head nor its format and
+// pins no regeneration root, and the World keeps writing.
+func TestRegeneratorLeavesPageTreeWorld(t *testing.T) {
+	// Commit objects and quads through an engine on a page tree World.
+	ctx := t.Context()
+	f, authority, engine := newPageTreeFixture(t)
+	m := &regenModel{objects: make(map[string]bool), quads: make(map[string]world.GraphQuad)}
+	keys := fixtureKeys("o", 20)
+	m.commit(t, engine, func(w *EngineTx, add, _ func(world.GraphQuad)) {
+		m.create(t, w, keys...)
+		for i := range 40 {
+			add(regenQuad(keys[i%20], "<p"+strconv.Itoa(i%4)+">", keys[(i*7+1)%20], ""))
+		}
+	})
+	head := f.worldRoot(t)
+
+	// Run finds nothing to do and leaves the head where it was.
+	r := NewRegenerator(authority, RegenConfig{SpillDir: t.TempDir(), Budget: 1 << 20})
+	if err := r.Run(ctx, RegenDone, nil); err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.stage != RegenDone || !s.base.GetEmpty() || !s.built.GetEmpty() {
+		t.Fatalf("stage %v, base %v, built %v", s.stage, s.base, s.built)
+	}
+	if !head.EqualsRef(f.worldRoot(t)) || headFormat(t, engine) != WorldFormat_WORLD_FORMAT_PAGE_TREE {
+		t.Fatalf("regeneration moved the head to %v", f.worldRoot(t))
+	}
+
+	// The engine still serves and writes the page tree World.
+	m.commit(t, engine, func(_ *EngineTx, add, del func(world.GraphQuad)) {
+		del(regenQuad(keys[0], "<p0>", keys[1], ""))
+		add(regenQuad(keys[3], "<p9>", keys[4], ""))
+	})
+	m.check(t, engine)
+}
+
+// TestRegenGraftWritesPageTreeWorld applies quad changes through a catch-up
+// graft to a page tree World, whose graph tree holds every write until its
+// flush, and checks that the World the graft writes holds the changes.
+func TestRegenGraftWritesPageTreeWorld(t *testing.T) {
+	// Commit objects and quads through an engine on a page tree World.
+	ctx := t.Context()
+	f, authority, engine := newPageTreeFixture(t)
+	m := &regenModel{objects: make(map[string]bool), quads: make(map[string]world.GraphQuad)}
+	keys := fixtureKeys("o", 20)
+	m.commit(t, engine, func(w *EngineTx, add, _ func(world.GraphQuad)) {
+		m.create(t, w, keys...)
+		for i := range 40 {
+			add(regenQuad(keys[i%20], "<p"+strconv.Itoa(i%4)+">", keys[(i*7+1)%20], ""))
+		}
+	})
+	head := f.worldRoot(t)
+
+	// Graft the head onto itself in a stage and hold one delete and one add.
+	r := NewRegenerator(authority, RegenConfig{SpillDir: t.TempDir(), Budget: 1 << 20})
+	store, release, err := block.OpenStage(ctx, r.a.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	g, err := r.graft(ctx, store, head, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.limit = -1
+	dropped := m.quads[slices.Sorted(maps.Keys(m.quads))[0]]
+	added := regenQuad(keys[3], "<p9>", keys[4], "")
+	for _, change := range []struct {
+		quad   world.GraphQuad
+		action graph.Procedure
+	}{{dropped, graph.Delete}, {added, graph.Add}} {
+		q, err := world.GraphQuadToCayleyQuad(change.quad, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := g.apply(ctx, graph.Delta{Quad: q, Action: change.action}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Write the World, which moves its root.
+	ref, err := g.write(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.EqualsRef(head) {
+		t.Fatal("the graft wrote the World it read")
+	}
+	delete(m.quads, regenQuadText(dropped))
+	m.quads[regenQuadText(added)] = added
+
+	// The written World is a page tree World.
+	btx, bcs := block.NewTransaction(store, nil, ref, nil)
+	ws, err := NewWorldState(ctx, f.le, false, btx, bcs, store, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Discard()
+	if ws.format != WorldFormat_WORLD_FORMAT_PAGE_TREE {
+		t.Fatalf("the graft wrote a %v World", ws.format)
+	}
+
+	// Its graph holds exactly the model's quads.
+	found, err := ws.LookupGraphQuads(ctx, world.NewGraphQuad("", "", "", ""), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quads := make([]string, 0, len(found))
+	for _, q := range found {
+		quads = append(quads, regenQuadText(q))
+	}
+	slices.Sort(quads)
+	if want := slices.Sorted(maps.Keys(m.quads)); !slices.Equal(quads, want) {
+		t.Fatalf("the written World holds %d quads, want %d", len(quads), len(want))
+	}
 }
 
 // TestRegeneratorMismatchSwitchesBack swaps in a built World missing a quad

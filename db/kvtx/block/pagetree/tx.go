@@ -283,7 +283,10 @@ func (t *Tx) lookup(ctx context.Context, key []byte) (valueAt, bool, error) {
 // at the first key it did not look up.
 func (t *Tx) Size(ctx context.Context) (uint64, error) {
 	// Learn whether the stored tree holds each key written since the last
-	// call.
+	// call. Readers that share the transaction count one at a time, and
+	// each later one finds the keys resolved.
+	t.buf.mtx.Lock()
+	defer t.buf.mtx.Unlock()
 	for _, p := range t.buf.unresolved {
 		// Skip a replaced write, and one a call that failed part way
 		// already counted.

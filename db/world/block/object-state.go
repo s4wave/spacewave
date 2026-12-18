@@ -6,7 +6,6 @@ import (
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/bucket"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
-	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -225,7 +224,7 @@ func (o *ObjectState) incrementRevBy(ctx context.Context, count uint64, addToCha
 }
 
 // setRoot updates both the metadata and its content-derived index entry.
-// IAVL follows mutable cursors directly. Okra must rebuild the entry's hash
+// IAVL follows mutable cursors directly. Okra and the page tree must rebuild the entry's hash
 // and page boundaries after its value changes.
 func (o *ObjectState) setRoot(ctx context.Context, root *Object) error {
 	// Write the root block and rebuild a packed index entry.
@@ -236,7 +235,7 @@ func (o *ObjectState) setRoot(ctx context.Context, root *Object) error {
 	cursor.SetBlock(root, true)
 	o.bcs = cursor
 	o.w.markObjectWritten(o.key, cursor)
-	if _, packed := o.w.objTree.(*kvtx_block_okra.Tx); packed {
+	if replacesRecords(o.w.objTree) {
 		return o.w.objTree.SetCursorAtKey(ctx, []byte(objectKeyPrefix+o.key), cursor, false)
 	}
 	return nil
@@ -289,7 +288,7 @@ func (o *ObjectState) getCursor(ctx context.Context) (*block.Cursor, error) {
 	// Packed writes replace pages. Resolve the current entry so retained
 	// handles see this writer's changes. Readonly handles keep their
 	// immutable cursor.
-	if _, packed := o.w.objTree.(*kvtx_block_okra.Tx); packed && o.w.write {
+	if replacesRecords(o.w.objTree) && o.w.write {
 		cursor, err := o.w.objTree.GetCursorAtKey(ctx, []byte(objectKeyPrefix+o.key))
 		if err != nil {
 			return nil, err

@@ -73,8 +73,9 @@ func ImportSnapshot(
 }
 
 // importFormat is the format an imported World takes: the format a World
-// engine creates when its config selects none, the zero format. When that
-// default format moves to NewestWorldFormat, importFormat moves with it.
+// engine creates when its config selects none, the zero format. It stays
+// there while NewestWorldFormat advances, so an import still gives a World
+// that every build reads.
 const importFormat = WorldFormat_WORLD_FORMAT_CAYLEY_KV
 
 // importWorld builds the World blocks of an import and returns its root. The

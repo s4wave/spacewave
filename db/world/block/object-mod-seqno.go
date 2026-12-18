@@ -6,7 +6,6 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
-	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
 )
 
 // ModSeqnoEnv is the name of the environment variable that turns ModSeqno
@@ -62,7 +61,7 @@ func (t *WorldState) stampModSeqno(ctx context.Context, seqno uint64) error {
 	// Rewrite each written record that does not carry seqno yet. A packed tree
 	// stores records inline, so it takes the stamped tree record back
 	// explicitly.
-	_, packed := t.objTree.(*kvtx_block_okra.Tx)
+	packed := replacesRecords(t.objTree)
 	for key, cursors := range t.modObjects {
 		for i, cursor := range cursors {
 			stamped, err := stampObjectCursor(ctx, cursor, seqno)

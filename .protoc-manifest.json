@@ -2407,7 +2407,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/block/packcopy/world": {
-          "hash": "482eb942de22e3a36f1ef824a6b1950c65eb4e93a7f20124597e7159d91a0365",
+          "hash": "b322a4a99b90850977063339fc4238c277c05b09ecf764bc7dc2aa07ec811288",
           "generatedFiles": [
             "db/block/packcopy/world/world.pb.go",
             "db/block/packcopy/world/world.pb.ts"
@@ -3311,7 +3311,7 @@
           ]
         },
         "github.com/s4wave/spacewave/db/world/block": {
-          "hash": "3a5a692f07b02f67d76a43f376e59fef6b24591fddb1f990780b543ea8ec8ba0",
+          "hash": "b96ef3b167b4eb686aaf53e3de855c5e28fca13e87a68834de1f1dce659d6630",
           "generatedFiles": [
             "db/world/block/nested-world.pb.go",
             "db/world/block/nested-world.pb.ts",

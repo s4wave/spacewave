@@ -355,7 +355,8 @@ type WalkEntry struct {
 	// Stage is the stage the block belongs to: 0 for the world, 1 for the
 	// objects.
 	Stage uint32 `protobuf:"varint,3,opt,name=stage,proto3" json:"stage,omitempty"`
-	// OkraValue marks an okra entry's value.
+	// OkraValue marks the value of an entry of an okra page or a page tree
+	// page.
 	OkraValue bool `protobuf:"varint,4,opt,name=okra_value,json=okraValue,proto3" json:"okraValue,omitempty"`
 	// Type is the block's type, unset when a resume takes it from the parent.
 	Type *WalkType `protobuf:"bytes,5,opt,name=type,proto3" json:"type,omitempty"`
@@ -430,8 +431,8 @@ type WalkStatus struct {
 	Bytes uint64 `protobuf:"varint,9,opt,name=bytes,proto3" json:"bytes,omitempty"`
 	// BlocksPerSec is the read rate over the last few seconds.
 	BlocksPerSec float64 `protobuf:"fixed64,10,opt,name=blocks_per_sec,json=blocksPerSec,proto3" json:"blocksPerSec,omitempty"`
-	// OkraRoots, OkraPages and OkraValues count the okra roots, pages at
-	// every level and entry values read.
+	// OkraRoots, OkraPages and OkraValues count the roots, pages at every
+	// level and entry values read of the okra trees and the page trees.
 	OkraRoots  uint64 `protobuf:"varint,11,opt,name=okra_roots,json=okraRoots,proto3" json:"okraRoots,omitempty"`
 	OkraPages  uint64 `protobuf:"varint,12,opt,name=okra_pages,json=okraPages,proto3" json:"okraPages,omitempty"`
 	OkraValues uint64 `protobuf:"varint,13,opt,name=okra_values,json=okraValues,proto3" json:"okraValues,omitempty"`

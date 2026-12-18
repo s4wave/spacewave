@@ -89,7 +89,7 @@ func (t *WorldState) StepGraphSettings(ctx context.Context, target *GraphSetting
 
 	// A node graph has fixed edge ranges: it already matches the defaults and
 	// takes no other settings.
-	if t.format == WorldFormat_WORLD_FORMAT_NODE_GRAPH {
+	if t.format.nodeGraph() {
 		if indexes != nil {
 			return false, false, errors.New("node graph World takes no graph settings")
 		}

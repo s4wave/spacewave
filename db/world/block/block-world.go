@@ -13,12 +13,12 @@ import (
 // at least one byte: an all-zero World stores as an empty reference, which
 // reads as no World at all.
 //
-// A node graph World starts with the roots of both trees, which carry the
-// format's tags, so a build that does not know the format refuses the World
-// from its first commit on.
+// A node graph World and a page tree World start with the roots of both
+// trees, which carry the format's tags, so a build that does not know the
+// format refuses the World from its first commit on.
 func NewWorld(format WorldFormat, disableChangelog bool) *World {
 	w := &World{LastChange: &ChangeLogLL{}, LastChangeDisable: disableChangelog, Format: format}
-	if format == WorldFormat_WORLD_FORMAT_NODE_GRAPH {
+	if format.taggedTrees() {
 		w.ObjectKeyValue = format.newObjectTree()
 		w.GraphKeyValue = block_kvtx.NewKeyValueStore(format.graphImpl())
 	}

@@ -56,6 +56,7 @@ func TestSearchObjectsWithTypeFirstPage(t *testing.T) {
 	formats := []world_block.WorldFormat{
 		world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV,
 		world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH,
+		world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE,
 	}
 	for _, format := range formats {
 		t.Run(format.String(), func(t *testing.T) {

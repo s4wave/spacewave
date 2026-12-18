@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/s4wave/spacewave/db/kvtx"
@@ -144,15 +145,61 @@ func TestPageSizeDistribution(t *testing.T) {
 	}
 }
 
+// TestInsertIntoDenseKeysRewritesFewPages inserts single keys across a tree
+// of keys that share long prefixes, as numbered object records do, and
+// requires the inserts to rewrite about two leaves each. Such keys reach the
+// least page size at more than half the forced size, so a threshold that
+// rose with the page's size would end every page next to its least size, and
+// an inserted key would move every boundary after it.
+func TestInsertIntoDenseKeysRewritesFewPages(t *testing.T) {
+	// Load 10,000 numbered keys under one prefix.
+	ctx := t.Context()
+	tt := newTestTree(t)
+	keys := make([][]byte, 10000)
+	for i := range keys {
+		keys[i] = []byte("o/bench/seeded/object/" + strconv.Itoa(i))
+	}
+	tt.set(keys, testValue(40, 1))
+
+	// Insert keys before, between and after the loaded ones, one a commit.
+	const inserts = 200
+	total, worst := 0, 0
+	before := tt.levels()
+	for i := range inserts {
+		key := []byte("o/bench/seeded/object/" + strconv.Itoa(i*47) + "/new")
+		if i%4 == 0 {
+			key = []byte("o/bench/scale/new/" + strconv.Itoa(i))
+		}
+		tt.update(func(tx *Tx) {
+			if err := tx.Set(ctx, key, testValue(40, 2)); err != nil {
+				t.Fatal(err)
+			}
+		})
+		after := tt.levels()
+		leaves := changedPages(before, after)[0]
+		total += leaves
+		worst = max(worst, leaves)
+		before = after
+	}
+
+	// An insert rewrites its own leaf and at times the ones up to the next
+	// stored boundary the new pages meet. A rule that moved every later
+	// boundary would rewrite ten leaves an insert here.
+	t.Logf("%d inserts rewrote %d leaves, at most %d in one, of %d", inserts, total, worst, len(before[0]))
+	if total > inserts*3 {
+		t.Fatalf("%d inserts rewrote %d leaves, at most %d in one, of %d", inserts, total, worst, len(before[0]))
+	}
+}
+
 // TestFormatIsPinned pins the stored format: the size constants the chunker
 // and the value rule use, and the root of a fixed set of entries. A change
-// to the boundary hash, the threshold steps, the page encoding or a limit
+// to the boundary hash, the threshold, the page encoding or a limit
 // gives stored trees another shape, so it must be a new KVImplType rather
 // than an edit that lets this test's constants drift.
 func TestFormatIsPinned(t *testing.T) {
 	// Pin the constants of the page rule and the value rule.
-	got := []int{PageMinSize, PageTargetSize, PageMaxSize, InlineValueLimit, restartInterval, leafValueBudget, spillFloor, childValueBudget, pageForceNominal}
-	want := []int{512, 2048, 8192, 1024, 16, 48, 46, 36, 7168}
+	got := []int{PageMinSize, PageTargetSize, PageMaxSize, InlineValueLimit, restartInterval, leafValueBudget, spillFloor, childValueBudget, pageForceNominal, int(boundaryThreshold)}
+	want := []int{512, 2048, 8192, 1024, 16, 48, 46, 36, 7168, 357913941}
 	if !slices.Equal(got, want) {
 		t.Fatalf("format constants are %v, want %v", got, want)
 	}
@@ -170,7 +217,7 @@ func TestFormatIsPinned(t *testing.T) {
 	})
 	tx := tt.read()
 	defer tx.Discard()
-	if got, want := tx.root.GetPageRef().MarshalString(), "2W1M3RQWAd6xgjV1YztFNHEjo5L2UPZKGmN5f2Zfdne3GNUTSDr8"; got != want || tx.root.GetHeight() != 3 {
+	if got, want := tx.root.GetPageRef().MarshalString(), "2W1M3RQW8CnwmE4rNDA9bDmMawQq6JgDuUgobCvRaQsQ82KcDnXv"; got != want || tx.root.GetHeight() != 3 {
 		t.Fatalf("root is %s at height %d, want %s at height 3", got, tx.root.GetHeight(), want)
 	}
 }

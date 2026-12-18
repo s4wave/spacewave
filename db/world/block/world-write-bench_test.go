@@ -17,6 +17,7 @@ import (
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	world_mock "github.com/s4wave/spacewave/db/world/mock"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	"github.com/sirupsen/logrus"
 )
 
@@ -641,15 +642,18 @@ func setupWorldState(ctx context.Context, tb testing.TB) (*world_block.WorldStat
 }
 
 // buildNewestWorldCursor returns a cursor of tbed rooted at an empty World in
-// the newest format, as a new World starts.
+// the newest format, as a new World starts, or in the format world_testbed.WorldFormatEnv
+// picks.
 func buildNewestWorldCursor(ctx context.Context, tbed *testbed.Testbed) (*bucket_lookup.Cursor, error) {
-	// Open an empty cursor and write the World root to it.
+	// Open an empty cursor.
 	ocs, err := tbed.BuildEmptyCursor(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	// Write the World root to it.
 	btx, bcs := ocs.BuildTransaction(nil)
-	root := world_block.NewWorld(world_block.NewestWorldFormat, false)
+	root := world_block.NewWorld(world_testbed.WorldFormat(), false)
 	bcs.SetBlock(root, true)
 	rootRef, _, err := btx.Write(ctx, true)
 	if err != nil {

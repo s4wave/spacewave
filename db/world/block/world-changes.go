@@ -143,7 +143,7 @@ func changedGraphQuads(ctx context.Context, before, after *block.Cursor, maxKeys
 	if err != nil || !complete {
 		return nil, false, err
 	}
-	if format == WorldFormat_WORLD_FORMAT_NODE_GRAPH {
+	if format.nodeGraph() {
 		return changedNodeGraphQuads(ctx, before.FollowSubBlock(2), after.FollowSubBlock(2), keys, maxKeys)
 	}
 

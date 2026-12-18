@@ -85,3 +85,67 @@ func (s *BufferedStore) TakePending(ctx context.Context) (*PendingBatch, error) 
 	}
 	return out, nil
 }
+
+// CopyPendingTo gives dst every block the store holds unwritten and leaves
+// the store as it was, so each store publishes the blocks on its own and
+// dropping one takes nothing from the other. The copies share the block
+// content, which is immutable once queued, and dst queues them in the order
+// the store would write them. It fails with ErrBufferedStoreFull when dst
+// has no room for them, as a dst with tighter bounds than the store may.
+func (s *BufferedStore) CopyPendingTo(ctx context.Context, dst *BufferedStore) error {
+	// Read the unwritten blocks by value under the store's state lock: the
+	// borrowed ones, which a publisher took first, then the queued ones in order.
+	type copied struct {
+		key     string
+		pending pendingBlock
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var blocks []copied
+	var err error
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// A store whose drain failed has lost track of its blocks.
+		if err = s.drainErr; err != nil {
+			return
+		}
+
+		// Take private copies of the borrowed blocks, then the queued ones.
+		blocks = make([]copied, 0, len(s.pending))
+		for key, pending := range s.pending {
+			if pending.borrowed {
+				p := *pending
+				p.queued, p.borrowed, p.superseded = false, false, false
+				blocks = append(blocks, copied{key: key, pending: p})
+			}
+		}
+		for _, key := range s.queue {
+			if pending := s.pending[key]; pending != nil && pending.queued && !pending.borrowed {
+				p := *pending
+				p.queued, p.borrowed, p.superseded = false, false, false
+				blocks = append(blocks, copied{key: key, pending: p})
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+
+	// Queue a private record of each block in dst, which keeps a record it
+	// already holds.
+	dst.bcast.HoldLock(func(broadcastFn func(), _ func() <-chan struct{}) {
+		if err = dst.drainErr; err != nil {
+			return
+		}
+		for _, blk := range blocks {
+			if dst.pending[blk.key] != nil {
+				continue
+			}
+			pending := blk.pending
+			if err = dst.putPendingLocked(broadcastFn, blk.key, &pending); err != nil {
+				return
+			}
+		}
+	})
+	return err
+}

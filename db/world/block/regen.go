@@ -171,13 +171,13 @@ func (r *Regenerator) read(ctx context.Context) (regenState, error) {
 	switch {
 	case s.base.GetEmpty() && !s.built.GetEmpty():
 		s.stage = RegenSwitchedBack
-	case s.base.GetEmpty() && s.format == WorldFormat_WORLD_FORMAT_NODE_GRAPH:
+	case s.base.GetEmpty() && s.format.nodeGraph():
 		s.stage = RegenDone
 	case s.base.GetEmpty():
 		s.stage = RegenIdle
 	case s.built.GetEmpty():
 		s.stage = RegenBuilding
-	case s.format == WorldFormat_WORLD_FORMAT_NODE_GRAPH:
+	case s.format.nodeGraph():
 		s.stage = RegenSwitched
 	default:
 		s.stage = RegenCatchingUp
@@ -509,7 +509,7 @@ func walkQuadChanges(ctx context.Context, format WorldFormat, before, after *blo
 				return fn(q)
 			})
 		})
-	case WorldFormat_WORLD_FORMAT_NODE_GRAPH:
+	case WorldFormat_WORLD_FORMAT_NODE_GRAPH, WorldFormat_WORLD_FORMAT_PAGE_TREE:
 		// A changed out key references its quad in the tree that holds it.
 		var txs [2]kvtx.BlockTx
 		for i, c := range []*block.Cursor{before, after} {
@@ -657,7 +657,8 @@ func (g *regenGraft) write(ctx context.Context) (*block.BlockRef, error) {
 		ops = deferred
 	}
 
-	// Apply the changes to the tree.
+	// Apply the changes to the tree, and the writes the tree itself holds
+	// to its root, which the World write below encodes.
 	handle, err := openGraph(ctx, g.format, g.settings, ops)
 	if err != nil {
 		return nil, err
@@ -666,6 +667,9 @@ func (g *regenGraft) write(ctx context.Context) (*block.BlockRef, error) {
 	_ = handle.Close()
 	if err == nil && deferred != nil {
 		err = deferred.Flush(ctx)
+	}
+	if err == nil {
+		err = flushTree(ctx, ktx)
 	}
 	if err != nil {
 		return nil, errors.Wrap(err, "apply catch-up")

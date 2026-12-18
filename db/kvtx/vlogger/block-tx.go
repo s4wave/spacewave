@@ -31,6 +31,15 @@ func blockCursorForLogging(bcs *block.Cursor) string {
 	return "present"
 }
 
+// Flush applies the writes the wrapped transaction holds, when it is a tree
+// that holds its writes until a flush.
+func (t *BlockTx) Flush(ctx context.Context) error {
+	if held, ok := t.btx.(interface{ Flush(context.Context) error }); ok {
+		return held.Flush(ctx)
+	}
+	return nil
+}
+
 // GetCursor returns the block cursor at the root of the tree.
 func (t *BlockTx) GetCursor() *block.Cursor {
 	return t.btx.GetCursor()

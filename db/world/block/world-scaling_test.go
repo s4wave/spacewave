@@ -14,6 +14,7 @@ import (
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
 	world_block "github.com/s4wave/spacewave/db/world/block"
+	world_testbed "github.com/s4wave/spacewave/db/world/testbed"
 	world_types "github.com/s4wave/spacewave/db/world/types"
 )
 
@@ -59,6 +60,12 @@ func (w *scaledWorld) pick(i int) int {
 func TestWorldScaling(t *testing.T) {
 	if testing.Short() {
 		t.Skip("seeds two Worlds")
+	}
+
+	// A kv World is not held to these bounds: they are the bounds of the
+	// node graph and of the page tree, the formats this test has always run.
+	if world_testbed.WorldFormat() == world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV {
+		t.Skip("a kv World is not held to the scaling bounds")
 	}
 
 	// Seed the two Worlds.

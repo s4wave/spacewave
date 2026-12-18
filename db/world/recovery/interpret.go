@@ -18,6 +18,7 @@ import (
 	"github.com/s4wave/spacewave/db/bucket"
 	iavl "github.com/s4wave/spacewave/db/kvtx/block/iavl"
 	okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	world_block "github.com/s4wave/spacewave/db/world/block"
 	"github.com/sirupsen/logrus"
 )
@@ -32,6 +33,8 @@ func (s *Scanner) construct(ctx context.Context, name string) (block.Block, erro
 		return &iavl.Node{}, nil
 	case "okra":
 		return &okra.Page{}, nil
+	case "pagetree":
+		return pagetree.NewPageBlock(), nil
 	case "object":
 		return &world_block.Object{}, nil
 	case "change":
@@ -310,6 +313,43 @@ func (s *Scanner) children(ctx context.Context, node *Node, value any, tree stri
 		return out, nil
 	}
 
+	// A page tree page declares its child pages and its external values. A
+	// value block of the object tree is an Object under its exact tree key,
+	// and a value stored as a Blob is one in either tree.
+	if page, ok := value.(*pagetree.Page); ok {
+		suffix := ""
+		if tree != "" {
+			suffix = ":" + tree
+		}
+		refs, err := page.GetBlockRefs()
+		if err != nil {
+			return nil, err
+		}
+		if tree == "objects" && page.Level() == 0 && len(refs) != page.Len() {
+			return out, errors.New("inline page tree object values are unsupported")
+		}
+		for i, key := range page.Keys() {
+			id := uint32(i) + 1 //nolint:gosec // an entry index is within a page
+			ref, ok := refs[id]
+			if !ok {
+				continue
+			}
+			isValue, isBlob := page.TreeValueRef(id)
+			ctor := "bytes"
+			switch {
+			case !isValue:
+				add(ref, "pagetree"+suffix, nil, context)
+				continue
+			case isBlob:
+				ctor = "blob"
+			case tree == "objects":
+				ctor = "object"
+			}
+			add(ref, ctor, bytes.Clone(key), context)
+		}
+		return out, nil
+	}
+
 	// Every other native block declares its references and their constructors.
 	if refs, ok := value.(block.BlockWithRefs); ok {
 		children, err := refs.GetBlockRefs()
@@ -321,7 +361,7 @@ func (s *Scanner) children(ctx context.Context, node *Node, value any, tree stri
 			if build := refs.GetBlockRefCtor(id); build != nil {
 				ctor = constructorName(build())
 			}
-			if tree != "" && (ctor == "iavl" || ctor == "okra") {
+			if tree != "" && (ctor == "iavl" || ctor == "okra" || ctor == "pagetree") {
 				ctor += ":" + tree
 			}
 			add(ref, ctor, nil, context)
@@ -367,6 +407,8 @@ func constructorName(value block.Block) string {
 		return "iavl"
 	case *okra.Page:
 		return "okra"
+	case *pagetree.Page:
+		return "pagetree"
 	case *blob.Blob:
 		return "blob"
 	case *byteslice.ByteSlice:

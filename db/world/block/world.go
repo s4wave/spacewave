@@ -19,6 +19,7 @@ import (
 	"github.com/s4wave/spacewave/db/kvtx"
 	kvtx_block "github.com/s4wave/spacewave/db/kvtx/block"
 	kvtx_block_okra "github.com/s4wave/spacewave/db/kvtx/block/okra"
+	kvtx_block_pagetree "github.com/s4wave/spacewave/db/kvtx/block/pagetree"
 	kvtx_deferred "github.com/s4wave/spacewave/db/kvtx/deferred"
 	kvtx_vlogger "github.com/s4wave/spacewave/db/kvtx/vlogger"
 	"github.com/s4wave/spacewave/db/tx"
@@ -527,6 +528,9 @@ func (t *WorldState) Fork(ctx context.Context) (world.WorldState, error) {
 		return nil, err
 	}
 	bcs := t.bcs.DetachTransaction()
+	if err := t.forkStagedWrites(ctx, bcs); err != nil {
+		return nil, err
+	}
 	blk, _ := bcs.GetBlock()
 	var blkv *World
 	if blk != nil {
@@ -561,6 +565,35 @@ func (t *WorldState) Fork(ctx context.Context) (world.WorldState, error) {
 		t.verbose,
 		worldStateHolds{release: release, localBucketID: t.localBucketID, budget: t.budget},
 	)
+}
+
+// forkStagedWrites gives the transaction of bcs, a cursor detached from the
+// state's root, a staging store of its own that holds a copy of the blocks
+// the state staged and has not published. A detached cursor otherwise reads
+// and stages through the state's staging store, so the fork's commit would
+// leave its pages there and write a root to the fork's store that references
+// pages the store lacks. With its own staging store the commit publishes
+// every staged page the root references into the store the root is written
+// to, whatever the state does with its own staged blocks afterwards.
+func (t *WorldState) forkStagedWrites(ctx context.Context, bcs *block.Cursor) error {
+	// A state that staged nothing has nothing the fork lacks.
+	staged := t.btx.GetStagedStore()
+	if staged == nil {
+		return nil
+	}
+
+	// Copy the staged blocks into a staging store over the fork's own store.
+	forkTx := bcs.GetTransaction()
+	forkStaged := forkTx.StageWrites(ctx, forkTx.GetStoreOps())
+	if err := staged.CopyPendingTo(ctx, forkStaged); err != nil {
+		return err
+	}
+
+	// Read the fork through its own staging store instead of the state's.
+	if store, _ := bcs.GetBlockStore(); store == block.StoreOps(staged) {
+		bcs.SetBlockStore(nil)
+	}
+	return nil
 }
 
 // SetBlockTransaction loads the state from the given block transaction and cursor.
@@ -844,22 +877,57 @@ const ObjectWritesEnv = "SPACEWAVE_WORLD_HELD_OBJECT_WRITES"
 // objectWritesHeld is read once at startup from ObjectWritesEnv.
 var objectWritesHeld = os.Getenv(ObjectWritesEnv) == "on"
 
-// flushObjectWrites applies the object writes the object tree holds. A write
-// holds them so a commit rebuilds each tree page it changes once, rather than
-// once per object write. See kvtx_block_okra.Tx.DeferCursorWrites.
-func (t *WorldState) flushObjectWrites(ctx context.Context) error {
-	if packed, ok := t.objTree.(*kvtx_block_okra.Tx); ok {
-		return packed.Flush(ctx)
+// heldTree is a tree that holds writes until Flush applies them to its root:
+// an Okra tree holding its cursor writes, and a page tree, which holds every
+// write.
+type heldTree interface {
+	// Flush applies the held writes to the tree's root.
+	Flush(ctx context.Context) error
+}
+
+// flushTree applies the writes tree holds, if it is a tree that holds any.
+func flushTree(ctx context.Context, tree kvtx.BlockTx) error {
+	if held, ok := tree.(heldTree); ok {
+		return held.Flush(ctx)
 	}
 	return nil
 }
 
-// flushGraphWrites applies the held graph writes to the graph tree.
+// replacesRecords reports whether the object tree stores a record's reference
+// in a page it builds anew, so a record changed through its cursor reaches
+// the tree only when it is set at its key again. An IAVL tree follows the
+// cursor instead.
+func replacesRecords(tree kvtx.BlockTx) bool {
+	switch tree.(type) {
+	case *kvtx_block_okra.Tx, *kvtx_block_pagetree.Tx:
+		return true
+	}
+	return false
+}
+
+// flushObjectWrites applies the object writes the object tree holds. A write
+// holds them so a commit rebuilds each tree page it changes once, rather than
+// once per object write. See kvtx_block_okra.Tx.DeferCursorWrites and
+// kvtx_block_pagetree.Tx.Flush.
+func (t *WorldState) flushObjectWrites(ctx context.Context) error {
+	return flushTree(ctx, t.objTree)
+}
+
+// flushGraphWrites applies the held graph writes to the graph tree, and the
+// writes a page tree holds to its root.
 func (t *WorldState) flushGraphWrites(ctx context.Context) error {
-	if t.graphOps == nil {
+	// Hand the held graph writes to the tree.
+	if t.graphOps != nil {
+		if err := t.graphOps.Flush(ctx); err != nil {
+			return err
+		}
+	}
+
+	// Apply the writes the tree itself holds.
+	if t.graphTree == nil {
 		return nil
 	}
-	return t.graphOps.Flush(ctx)
+	return flushTree(ctx, t.graphTree)
 }
 
 // graph returns the graph handle, opening the graph tree on its first use

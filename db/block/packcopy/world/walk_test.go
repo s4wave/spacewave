@@ -101,6 +101,12 @@ type walkWorld struct {
 // with a blob root of size bytes, and quads graph quads, so the graph tree
 // spans several okra pages.
 func newWalkWorld(t *testing.T, objects, size, quads int) *walkWorld {
+	return newWalkWorldFormat(t, world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV, objects, size, quads)
+}
+
+// newWalkWorldFormat builds newWalkWorld's World in format, so the graph
+// tree spans several pages of that format's tree.
+func newWalkWorldFormat(t *testing.T, format world_block.WorldFormat, objects, size, quads int) *walkWorld {
 	// Encrypt every block, so only a typed decode reads one.
 	ctx := t.Context()
 	log := logrus.New()
@@ -127,6 +133,18 @@ func newWalkWorld(t *testing.T, objects, size, quads int) *walkWorld {
 		t.Fatal(err)
 	}
 	t.Cleanup(cursor.Release)
+
+	// Start the World in format. An Engine on an empty cursor starts a kv
+	// World, so any other format gets its empty root written first.
+	if format != world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV {
+		btx, bcs := cursor.BuildTransaction(nil)
+		bcs.SetBlock(world_block.NewWorld(format, false), true)
+		rootRef, _, err := btx.Write(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor.SetRootRef(rootRef)
+	}
 	engine, err := world_block.NewEngine(ctx, le, cursor, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
@@ -221,10 +239,27 @@ func (ww *walkWorld) objectRoot(t *testing.T, head *bucket.ObjectRef, key string
 // once, keeps each with its decoded refs, reads every okra page, and records
 // the missing block as its one hole.
 func TestWalkHiddenRefs(t *testing.T) {
+	checkWalkHiddenRefs(t, world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV)
+}
+
+// TestWalkHiddenRefsPageTree runs TestWalkHiddenRefs on a page tree World,
+// whose object tree and graph tree are both page trees: the walk types each
+// page and each object under one, and the blocks it read alone open the
+// World.
+func TestWalkHiddenRefsPageTree(t *testing.T) {
+	checkWalkHiddenRefs(t, world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE)
+}
+
+// checkWalkHiddenRefs runs TestWalkHiddenRefs's checks on a World of format.
+func checkWalkHiddenRefs(t *testing.T, format world_block.WorldFormat) {
+	// Build the World and check it has the format asked for.
 	ctx := t.Context()
 	const objects, quads = 16, 1500
-	ww := newWalkWorld(t, objects, 300<<10, quads)
+	ww := newWalkWorldFormat(t, format, objects, 300<<10, quads)
 	head := ww.head()
+	if got := walkWorldFormat(t, ww, head); got != format {
+		t.Fatalf("World format %v, want %v", got, format)
+	}
 
 	// Miss the first object's root, a blob of several chunks.
 	missRef := ww.objectRoot(t, head, "obj-0")
@@ -314,6 +349,26 @@ func TestWalkHiddenRefs(t *testing.T) {
 			t.Fatalf("read object %s from the walk's blocks: %v", objKey, err)
 		}
 	}
+}
+
+// walkWorldFormat returns the format the World root at head records.
+func walkWorldFormat(t *testing.T, ww *walkWorld, head *bucket.ObjectRef) world_block.WorldFormat {
+	// Open a cursor at the head.
+	t.Helper()
+	ctx := t.Context()
+	cursor, err := bucket_lookup.BuildCursor(ctx, ww.tb.Bus, ww.le, ww.tb.StepFactorySet, ww.tb.Volume.GetID(), head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cursor.Release()
+
+	// Decode the World root.
+	_, bcs := cursor.BuildTransaction(nil)
+	root, err := world_block.UnmarshalWorld(ctx, bcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root.GetFormat()
 }
 
 // walkReference walks the pin uninterrupted and returns the blocks it read.

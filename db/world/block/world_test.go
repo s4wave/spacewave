@@ -1769,15 +1769,29 @@ var preNodeGraphImpls = []kvtx_block.KVImplType{
 }
 
 // TestNodeGraphWorldRefusesOldReader checks that a build that predates the
-// node graph refuses a node graph World as it loads the root, even after a
-// write that never touched the graph, and that this build refuses a root
-// whose format field and tree tags disagree.
+// node graph refuses a node graph World and a page tree World as it loads
+// the root, even after a write that never touched the graph, and that this
+// build refuses a root whose format field and tree tags disagree.
 //
 // The older build ignores the format field. Its load opens only the object
 // tree. Had only the graph tree been tagged, it could commit an object-only
-// write whose root no longer records the graph tree's blocks.
+// write whose root no longer records the graph tree's blocks. A build that
+// knows the node graph and not the page tree refuses the page tree World's
+// format field and the tag of its object tree alike.
 func TestNodeGraphWorldRefusesOldReader(t *testing.T) {
-	// Open an empty storage cursor and write a node graph World root.
+	formats := []world_block.WorldFormat{
+		world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH,
+		world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE,
+	}
+	for _, format := range formats {
+		t.Run(format.String(), func(t *testing.T) { checkWorldRefusesOldReader(t, format) })
+	}
+}
+
+// checkWorldRefusesOldReader runs TestNodeGraphWorldRefusesOldReader's checks
+// on a World of format.
+func checkWorldRefusesOldReader(t *testing.T, format world_block.WorldFormat) {
+	// Open an empty cursor on a new block storage testbed.
 	ctx := context.Background()
 	le := logrus.NewEntry(logrus.New())
 	tb, err := testbed.NewTestbed(ctx, le)
@@ -1790,8 +1804,10 @@ func TestNodeGraphWorldRefusesOldReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ocs.Release()
+
+	// Write a World root of format.
 	btx, bcs := ocs.BuildTransaction(nil)
-	bcs.SetBlock(world_block.NewWorld(world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH, false), true)
+	bcs.SetBlock(world_block.NewWorld(format, false), true)
 	rootRef, _, err := btx.Write(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -1841,6 +1857,10 @@ func TestNodeGraphWorldRefusesOldReader(t *testing.T) {
 		edit func(w *world_block.World)
 	}{
 		{"kv format", func(w *world_block.World) { w.Format = world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV }},
+		{"other newer format", func(w *world_block.World) {
+			w.Format = world_block.WorldFormat_WORLD_FORMAT_NODE_GRAPH + world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE - format
+		}},
+		{"unknown format", func(w *world_block.World) { w.Format = world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE + 1 }},
 		{"untagged object tree", func(w *world_block.World) {
 			w.ObjectKeyValue.ImplType = kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL
 		}},
@@ -1865,6 +1885,96 @@ func TestNodeGraphWorldRefusesOldReader(t *testing.T) {
 				t.Fatalf("%s, write=%v: root opened", c.name, write)
 			}
 		}
+	}
+}
+
+// TestPageTreeWorldRunsBothTreesOnPageTree checks that a World of the newest
+// format keeps its objects and its graph in page trees, and that a second
+// load of the committed root reads both back.
+func TestPageTreeWorldRunsBothTreesOnPageTree(t *testing.T) {
+	// Open an empty cursor on a new block storage testbed.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	tb, ocs := newWorldTestCursor(t, ctx, le)
+	defer tb.Release()
+	defer ocs.Release()
+
+	// Write a World root of the newest format.
+	btx, bcs := ocs.BuildTransaction(nil)
+	bcs.SetBlock(world_block.NewWorld(world_block.NewestWorldFormat, false), true)
+	rootRef, _, err := btx.Write(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ocs.SetRootRef(rootRef)
+
+	// Commit enough objects and edges that each tree spans several pages.
+	const objects = 300
+	ws, err := world_block.BuildMockWorldState(ctx, le, true, ocs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range objects {
+		key := "paged/" + strconv.Itoa(i)
+		obj, err := ws.CreateObject(ctx, key, &bucket.ObjectRef{BucketId: "test-bucket"})
+		world.ReleaseObjectState(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ws.SetGraphQuad(ctx, world.NewGraphQuadWithKeys(key, "<paged-rel>", "paged/0", "")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ws.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ocs.SetRootRef(ws.GetRootRef())
+	ws.Discard()
+
+	// The committed root declares the page tree format, and each tree is a
+	// page tree with a root page and at least one level of pages below it.
+	_, bcs = ocs.BuildTransaction(nil)
+	root, err := world_block.UnmarshalWorld(ctx, bcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root.GetFormat() != world_block.WorldFormat_WORLD_FORMAT_PAGE_TREE {
+		t.Fatalf("newest World has format %v", root.GetFormat())
+	}
+	trees := map[string]*kvtx_block.KeyValueStore{"object": root.GetObjectKeyValue(), "graph": root.GetGraphKeyValue()}
+	for name, kvs := range trees {
+		if kvs.GetImplType() != kvtx_block.KVImplType_KV_IMPL_TYPE_PAGE_TREE {
+			t.Fatalf("%s tree is a %v", name, kvs.GetImplType())
+		}
+		if kvs.GetIavlRoot().SizeVT() != 0 || kvs.GetOkraRoot().SizeVT() != 0 {
+			t.Fatalf("%s tree holds a root of an older type", name)
+		}
+		tree := kvs.GetPageTreeRoot()
+		if tree.GetPageRef().GetEmpty() || tree.GetHeight() < 2 || tree.GetSize() < objects {
+			t.Fatalf("%s tree root: height %d, size %d", name, tree.GetHeight(), tree.GetSize())
+		}
+	}
+
+	// A second load reads every object and every edge from those trees.
+	readWS, err := world_block.BuildMockWorldState(ctx, le, false, ocs, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readWS.Discard()
+	for i := range objects {
+		key := "paged/" + strconv.Itoa(i)
+		obj, found, err := readWS.GetObject(ctx, key)
+		world.ReleaseObjectState(obj)
+		if err != nil || !found {
+			t.Fatalf("object %s: found %v, err %v", key, found, err)
+		}
+	}
+	quads, err := readWS.LookupGraphQuads(ctx, world.NewGraphQuadWithKeys("", "", "paged/0", ""), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(quads) != objects {
+		t.Fatalf("read %d of %d edges", len(quads), objects)
 	}
 }
 

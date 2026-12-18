@@ -32,9 +32,10 @@ func NewTx(state *WorldState) *Tx {
 
 // Fork forks the current tx into a completely separate tx.
 //
-// Creates a new block transaction.
+// Creates a new block transaction. A fork of a write transaction applies the
+// writes its trees hold, so it takes the write lock.
 func (t *Tx) Fork(ctx context.Context) (world.WorldState, error) {
-	return lockedValue(ctx, t, false, func() (world.WorldState, error) {
+	return lockedValue(ctx, t, t.state.write, func() (world.WorldState, error) {
 		forkedState, err := t.state.Fork(ctx)
 		if err != nil {
 			return nil, err

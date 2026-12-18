@@ -47,7 +47,7 @@ func (t *WorldState) RepairGraphTree(
 	dropHoles bool,
 ) (*GraphRepair, error) {
 	// Refuse a node graph World, which older roots cannot fill.
-	if t.format == WorldFormat_WORLD_FORMAT_NODE_GRAPH {
+	if t.format.nodeGraph() {
 		return nil, errors.New("node graph World cannot be repaired from older roots")
 	}
 

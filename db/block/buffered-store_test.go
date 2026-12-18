@@ -985,3 +985,59 @@ func TestBufferedStoreFlushContextCancelCanRetry(t *testing.T) {
 		t.Fatal(err.Error())
 	}
 }
+
+// TestBufferedStoreCopiesPendingTo checks that CopyPendingTo gives another
+// buffered store the unwritten blocks and leaves the source holding them:
+// the copy writes them to its own backing store, and the source still reads
+// them and writes them to its own.
+func TestBufferedStoreCopiesPendingTo(t *testing.T) {
+	// Queue blocks in a source store, one referencing another.
+	ctx := context.Background()
+	srcInner := newCountStore(hash.HashType_HashType_BLAKE3)
+	src := NewBufferedStore(ctx, srcInner)
+	child, _, err := src.PutBlock(ctx, []byte("child"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, _, err := src.PutBlock(ctx, []byte("parent"), &PutOpts{Refs: []*BlockRef{child}, RefsKnown: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Copy them into a store over another backing store.
+	dstInner := newCountStore(hash.HashType_HashType_BLAKE3)
+	dst := NewBufferedStore(ctx, dstInner)
+	if err := src.CopyPendingTo(ctx, dst); err != nil {
+		t.Fatal(err)
+	}
+
+	// The copy writes both blocks to its backing store, and the source's
+	// backing store gets none of them.
+	if _, err := dst.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []*BlockRef{child, parent} {
+		inDst, err := dstInner.GetBlockExists(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inSrc, err := srcInner.GetBlockExists(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !inDst || inSrc {
+			t.Fatalf("block %s: written to the copy's store %v, to the source's %v", ref.MarshalString(), inDst, inSrc)
+		}
+	}
+
+	// The source still holds both and writes them to its own store.
+	if _, err := src.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []*BlockRef{child, parent} {
+		found, err := srcInner.GetBlockExists(ctx, ref)
+		if err != nil || !found {
+			t.Fatalf("block %s: written to the source's store %v, err %v", ref.MarshalString(), found, err)
+		}
+	}
+}

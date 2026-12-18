@@ -108,7 +108,7 @@ func TestWatchChangesCatchUpKeepsIntermediateDeletion(t *testing.T) {
 // Engine, as a SharedObject replay or a snapshot import installs it, yields
 // Unknown when it carries no summary, without depending on either tree format.
 func TestWatchChangesImportedRoot(t *testing.T) {
-	for _, format := range []WorldFormat{WorldFormat_WORLD_FORMAT_CAYLEY_KV, WorldFormat_WORLD_FORMAT_NODE_GRAPH} {
+	for _, format := range []WorldFormat{WorldFormat_WORLD_FORMAT_CAYLEY_KV, WorldFormat_WORLD_FORMAT_NODE_GRAPH, WorldFormat_WORLD_FORMAT_PAGE_TREE} {
 		t.Run(format.String(), func(t *testing.T) {
 			// Watch from the head the Engine opens at.
 			ctx := t.Context()

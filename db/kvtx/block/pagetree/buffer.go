@@ -2,6 +2,7 @@ package kvtx_block_pagetree
 
 import (
 	"bytes"
+	"sync"
 
 	"github.com/tidwall/btree"
 )
@@ -44,7 +45,15 @@ func (p *pending) sizeDelta() int64 {
 // writeBuffer holds a transaction's writes sorted by key until the
 // transaction applies them to the tree in one pass. It keeps the last write
 // to each key.
+//
+// One goroutine writes at a time, with no reader beside it. Any number of
+// goroutines may read between writes, as the readers of a World that share
+// its lock do, so a read changes nothing without mtx.
 type writeBuffer struct {
+	// mtx guards what a read changes: the tree's copy marker, which
+	// snapshot moves, and delta, unresolved and the base of each write,
+	// which a count of the keys resolves.
+	mtx sync.Mutex
 	// writes are the buffered writes by key.
 	writes *btree.BTreeG[*pending]
 	// delta is the change to the tree's key count of the writes whose base
@@ -52,8 +61,6 @@ type writeBuffer struct {
 	delta int64
 	// unresolved are the writes whose base is not known.
 	unresolved []*pending
-	// probe is the lookup key of get.
-	probe pending
 }
 
 // pendingLess orders buffered writes by key.
@@ -76,10 +83,10 @@ func (b *writeBuffer) get(key []byte) *pending {
 		return nil
 	}
 
-	// Search with the reusable probe, which borrows key for the lookup.
-	b.probe.key = key
-	p, _ := b.writes.Get(&b.probe)
-	b.probe.key = nil
+	// Search with a probe of the call's own, which borrows key for the
+	// lookup, so readers that share the buffer share no scratch state.
+	probe := pending{edit: edit{entry: entry{key: key}}}
+	p, _ := b.writes.Get(&probe)
 	return p
 }
 
@@ -104,11 +111,14 @@ func (b *writeBuffer) set(p *pending) {
 }
 
 // snapshot returns a copy of the buffered writes that later writes to the
-// buffer do not change, or nil for an empty buffer.
+// buffer do not change, or nil for an empty buffer. The copy marks the tree
+// it was taken from, so readers take theirs one at a time.
 func (b *writeBuffer) snapshot() *btree.BTreeG[*pending] {
 	if b.len() == 0 {
 		return nil
 	}
+	b.mtx.Lock()
+	defer b.mtx.Unlock()
 	return b.writes.Copy()
 }
 
@@ -124,5 +134,5 @@ func (b *writeBuffer) edits() []edit {
 
 // reset drops every buffered write.
 func (b *writeBuffer) reset() {
-	*b = writeBuffer{}
+	b.writes, b.delta, b.unresolved = nil, 0, nil
 }

@@ -100,14 +100,20 @@
 //
 //	low >= 512, and
 //	the page is a leaf or holds at least two entries, and
-//	nominal >= 7168, or keyHash(level, key) < threshold(nominal)
+//	nominal >= 7168, or keyHash(level, key) < threshold
 //
 // The second condition makes every level at most half as long as the one
 // below it, so the levels end in one page however long the keys are.
 //
-// threshold rises in steps with nominal, so a page is likelier to end the
-// larger it is, and its nominal size centers on the 2 KiB target. keyHash is a
-// 32-bit hash of the level and the entry's key.
+// threshold is one hash in twelve, wherever the key falls in its page, and
+// keyHash is a 32-bit hash of the level and the entry's key. A page of keys
+// that share little reaches the least size at a nominal size near 1 KiB and
+// then runs twelve entries on average, which puts its mean nominal size at
+// the 2 KiB target. The threshold does not rise with the page's size: a key
+// then ended a page from one start and not from another, and keys that share
+// long prefixes, which reach the least size at more than half the forced
+// size, ended every page next to the least size, so one inserted key moved
+// every boundary after it.
 //
 // The last page of a level ends where the keys end, so the rule may leave it
 // with low under 512. Such a page joins the page before it when the joined
@@ -138,9 +144,9 @@
 //
 // Real sizes. A leaf's size lies between low and its nominal size plus its
 // inline values. Over 12,000 World keys (graph quads with empty values and
-// object records of 60 to 120 bytes) the leaves measure 515 bytes to 5.2 KiB
-// with a mean of 1.5 KiB, and the internal pages 608 bytes to 2.9 KiB with a
-// mean of 1.8 KiB. Keys with empty values alone give leaves of about 1 KiB,
+// object records of 60 to 120 bytes) the leaves measure 513 bytes to 6.8 KiB
+// with a median of 1.1 KiB and a mean of 1.5 KiB, and the internal pages 647
+// bytes to 4.0 KiB with a mean of 1.6 KiB. Keys with empty values alone give leaves of about 1 KiB,
 // since the budget reserves 48 bytes a value. Inline values of hundreds of
 // bytes fill the same pages toward 8 KiB, where they spill: the boundaries
 // cannot move to make room, because they follow the keys alone.
@@ -159,9 +165,14 @@
 // Cost. A commit that changes the value of one key reads one page per level
 // and writes one page per level, and the block that holds the Root. A commit
 // that inserts or removes a key may also rewrite the pages after it up to
-// the next stored boundary the new pages meet, which the rising threshold
-// keeps to a page or two, and reads the level's last page or the one before
-// it when the edit is next to a short last page. A lookup reads one page per
+// the next stored boundary the new pages meet, and reads the level's last
+// page or the one before it when the edit is next to a short last page. The
+// new pages meet a stored boundary sooner the more entries a page may hold
+// past its least size. Among keys that share little an insert rewrites 1.1
+// leaves on average. Among numbered keys under one prefix, where a page
+// needs 81 entries to reach the least size and is forced to end at 137, it
+// rewrites 2 on average, and a run of tens of leaves about once in a
+// hundred inserts. A lookup reads one page per
 // level. A comparison of two trees reads the pages on the paths to the keys
 // that differ, on both sides. No operation reads or writes in proportion to
 // the size of the tree, and the tree holds no lock of its own: a transaction

@@ -56,6 +56,11 @@ func makeFixture(t *testing.T) *fixture { return makeFixtureWithConflict(t, fals
 
 // makeFixtureWithConflict optionally gives one exact version two native historical types.
 func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
+	return makeFixtureFormat(t, world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV, conflict)
+}
+
+// makeFixtureFormat builds the fixture's Worlds in one World format.
+func makeFixtureFormat(t *testing.T, format world_block.WorldFormat, conflict bool) *fixture {
 	// Keep all fixture construction in isolated temporary storage.
 	t.Helper()
 	ctx := t.Context()
@@ -103,15 +108,20 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 		return &bucket.ObjectRef{RootRef: put(&kvtx_block.KeyValueStore{ImplType: kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL, IavlRoot: &iavl.Node{Key: []byte("item"), Size: 1, ValueBlobPresence: &iavl.Node_ValueBlob{ValueBlob: value}}})}
 	}
 
-	// Use the actual legacy IAVL World reader/writer, with real type graph edges.
-	initial := world_block.NewWorld(world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV, false)
-	initial.ObjectKeyValue = kvtx_block.NewKeyValueStore(kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL)
-	initial.GraphKeyValue = kvtx_block.NewKeyValueStore(kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL)
+	// Use the actual World reader/writer of the format, with real type graph
+	// edges. A kv World keeps both of its trees on the legacy IAVL type.
+	initial := world_block.NewWorld(format, false)
+	if format == world_block.WorldFormat_WORLD_FORMAT_CAYLEY_KV {
+		initial.ObjectKeyValue = kvtx_block.NewKeyValueStore(kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL)
+		initial.GraphKeyValue = kvtx_block.NewKeyValueStore(kvtx_block.KVImplType_KV_IMPL_TYPE_IAVL)
+	}
 	start := &bucket.ObjectRef{RootRef: put(initial), BucketId: "synthetic-space"}
 	engine, err := world_block.OpenSnapshot(ctx, logrus.NewEntry(logrus.New()), blocks, start)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Each object is one committed create, typed by a real type edge on request.
 	create := func(engine *world_block.Engine, key string, root *bucket.ObjectRef, typed bool) {
 		t.Helper()
 		ws := world.NewEngineWorldState(engine, true)
@@ -126,6 +136,9 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 			}
 		}
 	}
+
+	// Commit the live and deleted objects, then the refused one, keeping the
+	// World root on each side of the refused operation.
 	liveBody := body("live", liveChild)
 	create(engine, "live", liveBody, true)
 	create(engine, "intentional", body("intentional", nil), true)
@@ -133,6 +146,9 @@ func makeFixtureWithConflict(t *testing.T, conflict bool) *fixture {
 	refusedBody := body("surviving refused content", nil)
 	create(engine, "refused", refusedBody, true)
 	accepted := engine.GetRootRef().CloneVT()
+
+	// Commit a body with a missing child and a body no type describes, and
+	// close the historical World.
 	create(engine, "partial", body("partial", missing), true)
 	unknownBody := raw([]byte("unavailable body type"))
 	create(engine, "unknown-type", &bucket.ObjectRef{RootRef: unknownBody}, false)

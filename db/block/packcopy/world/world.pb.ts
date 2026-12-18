@@ -266,7 +266,8 @@ export interface WalkEntry {
    */
   stage?: number
   /**
-   * OkraValue marks an okra entry's value.
+   * OkraValue marks the value of an entry of an okra page or a page tree
+   * page.
    */
   okraValue?: boolean
   /**
@@ -339,8 +340,8 @@ export interface WalkStatus {
    */
   blocksPerSec?: number
   /**
-   * OkraRoots, OkraPages and OkraValues count the okra roots, pages at
-   * every level and entry values read.
+   * OkraRoots, OkraPages and OkraValues count the roots, pages at every
+   * level and entry values read of the okra trees and the page trees.
    */
   okraRoots?: bigint
   okraPages?: bigint

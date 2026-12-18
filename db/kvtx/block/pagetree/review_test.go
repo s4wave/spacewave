@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -739,4 +740,112 @@ func TestEqualValuesAcrossKinds(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestDirtyTxServesConcurrentReaders checks that goroutines may read one
+// write transaction with buffered writes at once, as the readers that share
+// a World's lock read its trees between writes: every lookup, cursor, count
+// and scan sees the buffered writes over the stored tree. It finds shared
+// scratch state under the race detector.
+func TestDirtyTxServesConcurrentReaders(t *testing.T) {
+	// Store a tree of a few levels.
+	ctx := context.Background()
+	keys := graphKeys(3000, 11)
+	model := make(map[string][]byte, len(keys))
+	tt := newTestTree(t)
+	tt.update(func(tx *Tx) {
+		for i, key := range keys[:2000] {
+			model[string(key)] = testValue(40, uint64(i))
+			if err := tx.Set(ctx, key, model[string(key)]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	// Buffer writes in a write transaction and leave them unapplied: new
+	// keys, replaced values, a value long enough to be a Blob, and deletes.
+	_, cursor := block.NewTransaction(tt.store, nil, tt.ref, nil)
+	tx, err := NewTx(ctx, cursor, nil, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Discard()
+	for i, key := range keys[1800:2400] {
+		model[string(key)] = testValue(40+(i%3)*InlineValueLimit, uint64(i)+7)
+		if err := tx.Set(ctx, key, model[string(key)]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range keys[:200] {
+		delete(model, string(key))
+		if err := tx.Delete(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tx.Buffered() != 800 {
+		t.Fatalf("buffered %d writes", tx.Buffered())
+	}
+
+	// Read the transaction from several goroutines at once.
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for g := range 8 {
+		wg.Go(func() { errs <- readDirtyTx(ctx, tx, keys, model, g) })
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The reads applied nothing.
+	if tx.Buffered() != 800 {
+		t.Fatalf("reads left %d buffered writes", tx.Buffered())
+	}
+}
+
+// readDirtyTx reads every key of keys from tx, starting at a place that
+// differs by g, and counts and scans the tree, comparing each answer with
+// model.
+func readDirtyTx(ctx context.Context, tx *Tx, keys [][]byte, model map[string][]byte, g int) error {
+	// Scan the keys first, which snapshots the buffered writes, before
+	// any lock orders this reader after another.
+	var scanned int
+	err := tx.ScanPrefixKeys(ctx, nil, func(key []byte) error {
+		if _, ok := model[string(key)]; !ok {
+			return fmt.Errorf("scan found %s", key)
+		}
+		scanned++
+		return nil
+	})
+	if err != nil || scanned != len(model) {
+		return fmt.Errorf("scanned %d of %d keys, err %v", scanned, len(model), err)
+	}
+
+	// Look each key up by value, by presence and by cursor.
+	for i := range keys {
+		key := keys[(i+g*371)%len(keys)]
+		want, ok := model[string(key)]
+		got, found, err := tx.Get(ctx, key)
+		if err != nil || found != ok || !bytes.Equal(got, want) {
+			return fmt.Errorf("get %s: found %v, want %v, err %v", key, found, ok, err)
+		}
+		exists, err := tx.Exists(ctx, key)
+		if err != nil || exists != ok {
+			return fmt.Errorf("exists %s: %v, want %v, err %v", key, exists, ok, err)
+		}
+		cursor, err := tx.GetCursorAtKey(ctx, key)
+		if err != nil || (cursor != nil) != ok {
+			return fmt.Errorf("cursor %s: %v, want %v, err %v", key, cursor != nil, ok, err)
+		}
+	}
+
+	// Count the keys, which resolves each buffered write against the tree.
+	size, err := tx.Size(ctx)
+	if err != nil || size != uint64(len(model)) {
+		return fmt.Errorf("size %d, want %d, err %v", size, len(model), err)
+	}
+	return nil
 }

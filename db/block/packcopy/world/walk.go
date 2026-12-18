@@ -155,7 +155,8 @@ type walkItem struct {
 	typ any
 	// stage is the stage the block belongs to.
 	stage uint8
-	// okraValue marks an okra entry's value.
+	// okraValue marks the value of an entry of an okra page or a page tree
+	// page.
 	okraValue bool
 }
 
@@ -777,10 +778,16 @@ func (w *Walk) visit(ctx context.Context, it walkItem) bool {
 			parent:    node,
 			typ:       kid.Type,
 			stage:     stage,
-			okraValue: kind == KindOkraPage && kidKind != KindOkraPage,
+			okraValue: treePageKind(kind) && !treePageKind(kidKind),
 		})
 	}
 	return true
+}
+
+// treePageKind reports whether kind is a page of an okra tree or of a page
+// tree, the two trees whose pages hold entry values.
+func treePageKind(kind string) bool {
+	return kind == KindOkraPage || kind == KindPageTreePage
 }
 
 // count counts a block read by its kind.
@@ -794,14 +801,14 @@ func (w *Walk) count(it walkItem, kind string, stored *block.StoredBlock) {
 
 	// Count it by its kind.
 	switch kind {
-	case KindOkraRoot:
+	case KindOkraRoot, KindPageTreeRoot:
 		st.OkraRoots++
-	case KindOkraPage:
+	case KindOkraPage, KindPageTreePage:
 		st.OkraPages++
 	case KindObject:
 		st.Objects++
 	}
-	if it.okraValue && kind != KindOkraPage {
+	if it.okraValue && !treePageKind(kind) {
 		st.OkraValues++
 	}
 	if !stored.RefsSource.Recorded() {
