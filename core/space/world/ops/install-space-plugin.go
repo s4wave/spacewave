@@ -100,3 +100,62 @@ func InstallSpacePlugin(
 	}
 	return true, nil
 }
+
+// InstallSpaceCatalogPlugin adds pluginID to the Space backed by a
+// CatalogManifestRef pointing at catalogSpaceID. When manifestKey is empty,
+// the installation follows the catalog Space's latest revision for pluginID.
+func InstallSpaceCatalogPlugin(
+	ctx context.Context,
+	ws world.WorldState,
+	sender peer.ID,
+	pluginID, catalogSpaceID, manifestKey string,
+	ts time.Time,
+) (bool, error) {
+	// Require both plugin and catalog Space identities.
+	if pluginID == "" {
+		return false, errors.New("plugin_id is required")
+	}
+	if catalogSpaceID == "" {
+		return false, errors.New("catalog_space_id is required")
+	}
+
+	// Read the current SpaceSettings, creating an empty value when absent.
+	settings, err := space_world.LookupSpaceSettingsBody(ctx, ws)
+	if err != nil {
+		return false, err
+	}
+	if settings == nil {
+		settings = &space_world.SpaceSettings{}
+	}
+
+	// Build the desired catalog reference and check for an unchanged entry.
+	wantRef := &space_world.CatalogManifestRef{
+		CatalogSpaceId: catalogSpaceID,
+		ManifestKey:    manifestKey,
+		FollowLatest:   manifestKey == "",
+	}
+	added := addSpacePluginIDs(settings, pluginID)
+	existing := settings.GetPluginInstallations()[pluginID]
+	if !added && existing != nil && len(existing.GetCatalogRefs()) == 1 && existing.GetCatalogRefs()[0].EqualVT(wantRef) {
+		return false, nil
+	}
+
+	// Preserve existing local manifest keys as ordered offline fallback.
+	if settings.PluginInstallations == nil {
+		settings.PluginInstallations = make(map[string]*space_world.SpacePluginInstallation)
+	}
+	var fallbackKeys []string
+	if existing != nil {
+		fallbackKeys = existing.GetManifestKeys()
+	}
+	settings.PluginInstallations[pluginID] = &space_world.SpacePluginInstallation{
+		ManifestKeys: fallbackKeys,
+		CatalogRefs:  []*space_world.CatalogManifestRef{wantRef},
+	}
+
+	// Commit the updated SpaceSettings through the standard operation.
+	if _, _, err := SetSpaceSettings(ctx, ws, sender, DefaultSpaceSettingsObjectKey, settings, true, ts); err != nil {
+		return false, err
+	}
+	return true, nil
+}

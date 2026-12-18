@@ -20,6 +20,7 @@ import (
 	bldr_manifest "github.com/s4wave/spacewave/bldr/manifest"
 	bldr_manifest_world "github.com/s4wave/spacewave/bldr/manifest/world"
 	bldr_plugin "github.com/s4wave/spacewave/bldr/plugin"
+	space_world_ops "github.com/s4wave/spacewave/core/space/world/ops"
 	"github.com/s4wave/spacewave/db/block"
 	block_transform "github.com/s4wave/spacewave/db/block/transform"
 	transform_gzip "github.com/s4wave/spacewave/db/block/transform/gzip"
@@ -574,6 +575,10 @@ func buildPluginSetCommand(add bool) *cli.Command {
 				Name:  "pin",
 				Usage: "pin the Space's latest deployed immutable manifest per platform so future deploys retain a rollback pin",
 			},
+			&cli.StringFlag{
+				Name:  "catalog-space",
+				Usage: "follow (or with --manifest-key, pin) this plugin from a Device-approved catalog Space",
+			},
 		)
 	}
 	return &cli.Command{
@@ -593,8 +598,8 @@ func buildPluginSetCommand(add bool) *cli.Command {
 			return withDaemonSession(ctx, c, statePath, sessionIdx, func(client *sdkClient, sess *s4wave_session.Session) error {
 				// Change the account plugin list.
 				if c.Bool("account") {
-					if add && (c.String("manifest-key") != "" || c.Bool("pin")) {
-						return errors.New("--manifest-key and --pin apply to a Space, not --account")
+					if add && (c.String("manifest-key") != "" || c.Bool("pin") || c.String("catalog-space") != "") {
+						return errors.New("--manifest-key, --pin, and --catalog-space apply to a Space, not --account")
 					}
 					if err := sess.SetAccountPlugin(ctx, manifestID, add); err != nil {
 						return errors.Wrap(err, "set account plugin")
@@ -617,6 +622,13 @@ func buildPluginSetCommand(add bool) *cli.Command {
 				// Change the Space settings.
 				if add {
 					manifestKey := c.String("manifest-key")
+					catalogSpaceArg := strings.TrimSpace(c.String("catalog-space"))
+					if catalogSpaceArg != "" && c.Bool("pin") {
+						return errors.New("--catalog-space and --pin are exclusive")
+					}
+					if catalogSpaceArg != "" {
+						return addCatalogSpacePlugin(ctx, client, sess, spaceSvc, manifestID, catalogSpaceArg, manifestKey, verb)
+					}
 					if manifestKey != "" && c.Bool("pin") {
 						return errors.New("--manifest-key and --pin are exclusive")
 					}
@@ -662,6 +674,46 @@ func buildPluginSetCommand(add bool) *cli.Command {
 			})
 		},
 	}
+}
+
+// addCatalogSpacePlugin installs manifestID in the mounted Space backed by a
+// CatalogManifestRef pointing at catalogSpaceArg (following latest when
+// manifestKey is empty).
+func addCatalogSpacePlugin(
+	ctx context.Context,
+	client *sdkClient,
+	sess *s4wave_session.Session,
+	spaceSvc s4wave_space.SRPCSpaceResourceServiceClient,
+	manifestID, catalogSpaceArg, manifestKey, verb string,
+) error {
+	// Resolve the catalog Space name or ID and open a World write transaction.
+	catalogSpaceID, err := client.resolveSpaceID(ctx, sess, catalogSpaceArg)
+	if err != nil {
+		return errors.Wrap(err, "resolve catalog space")
+	}
+	engine, engineCleanup, err := client.accessWorldEngine(ctx, spaceSvc)
+	if err != nil {
+		return err
+	}
+	defer engineCleanup()
+
+	// Write the CatalogManifestRef into SpaceSettings.PluginInstallations.
+	tx, err := engine.NewTransaction(ctx, true)
+	if err != nil {
+		return errors.Wrap(err, "new write transaction")
+	}
+	defer tx.Discard()
+	changed, err := space_world_ops.InstallSpaceCatalogPlugin(ctx, tx, "", manifestID, catalogSpaceID, manifestKey, time.Now())
+	if err != nil {
+		return errors.Wrap(err, "install catalog space plugin")
+	}
+	if changed {
+		if err := tx.Commit(ctx); err != nil {
+			return errors.Wrap(err, "commit catalog plugin installation")
+		}
+	}
+	os.Stdout.WriteString("catalog " + verb + ": " + manifestID + " <- " + catalogSpaceID + "\n")
+	return nil
 }
 
 // buildPluginBackgroundCommand builds the plugin background subcommand.
