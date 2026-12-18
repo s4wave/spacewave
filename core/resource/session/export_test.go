@@ -3,17 +3,14 @@ package resource_session
 import (
 	"context"
 
-	provider_transfer "github.com/s4wave/spacewave/core/provider/transfer"
+	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/core/session"
+	"github.com/s4wave/spacewave/db/volume"
+	"github.com/sirupsen/logrus"
 )
 
-// ReadLinkedCloudAccountID exports readLinkedCloudAccountID for testing.
-func ReadLinkedCloudAccountID(ctx context.Context, entry *session.SessionListEntry, source provider_transfer.TransferSource) (string, error) {
-	return readLinkedCloudAccountID(ctx, entry, source)
-}
-
 // WaitTransferDone waits for the transfer goroutine to finish completely
-// (including post-transfer cleanup like session deletion).
+// (including the source account delete of a Merge or Migrate).
 func (r *SessionResource) WaitTransferDone(ctx context.Context) error {
 	// Wait for the transfer routine to exit, ignoring cancellation after it has stopped.
 	r.transferMgr.mtx.Lock()
@@ -26,4 +23,16 @@ func (r *SessionResource) WaitTransferDone(ctx context.Context) error {
 		return ctx.Err()
 	}
 	return nil
+}
+
+// DeleteProviderAccount exposes deleteProviderAccount to the external tests.
+func DeleteProviderAccount(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	sessCtrl session.SessionController,
+	providerID, accountID, objectStoreID string,
+	vol volume.Volume,
+) error {
+	return deleteProviderAccount(ctx, le, b, sessCtrl, providerID, accountID, objectStoreID, vol)
 }

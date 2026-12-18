@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
-	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
+	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -35,39 +35,10 @@ func (s *LocalTransferSource) GetVolume() volume.Volume {
 	return s.account.GetVolume()
 }
 
-// ReadLinkedCloudAccountID reads a session's linked-cloud account from this source.
-// It returns an empty string when the session has no cloud link.
-// accountID is the account in the session reference.
-// The mounted Volume ID can differ from the underlying storage Volume ID.
-func (s *LocalTransferSource) ReadLinkedCloudAccountID(ctx context.Context, accountID, sessionID string) (string, error) {
-	// Locate the local session object store.
-	objectStoreID := provider_local.SessionObjectStoreID(provider_local.ProviderID, accountID)
-	volID := s.GetVolume().GetID()
-
-	// Open that object store.
-	objStoreHandle, _, diRef, err := volume.ExBuildObjectStoreAPI(ctx, s.b, false, objectStoreID, volID, nil)
-	if err != nil {
-		return "", errors.Wrap(err, "mount session object store")
-	}
-	defer diRef.Release()
-
-	// Open a read transaction on the object store.
-	otx, err := objStoreHandle.GetObjectStore().NewTransaction(ctx, false)
-	if err != nil {
-		return "", errors.Wrap(err, "new read transaction")
-	}
-	defer otx.Discard()
-
-	// Return the linked-cloud account ID, or empty when none is stored.
-	key := provider_local.LinkedCloudKey(sessionID)
-	data, found, err := otx.Get(ctx, key)
-	if err != nil {
-		return "", errors.Wrap(err, "read linked-cloud key")
-	}
-	if !found {
-		return "", nil
-	}
-	return string(data), nil
+// AccountSessionObjectStoreID returns the ID of the object store on the
+// volume that holds the account's session keys.
+func (s *LocalTransferSource) AccountSessionObjectStoreID() string {
+	return s.account.AccountSessionObjectStoreID()
 }
 
 // GetOrigin returns the origin identifying the source account and its local
@@ -131,13 +102,9 @@ func (s *LocalTransferSource) DeleteSharedObject(ctx context.Context, soID strin
 	return s.account.DeleteSharedObject(ctx, soID)
 }
 
-// DeleteVolume deletes the source account's storage volume.
-func (s *LocalTransferSource) DeleteVolume(ctx context.Context) error {
-	return s.account.GetVolume().Delete()
-}
-
 // _ verifies the endpoint contracts.
 var (
-	_ TransferSource = (*LocalTransferSource)(nil)
-	_ CleanupSource  = (*LocalTransferSource)(nil)
+	_ TransferSource                       = (*LocalTransferSource)(nil)
+	_ CleanupSource                        = (*LocalTransferSource)(nil)
+	_ provider.AccountSessionStoreProvider = (*LocalTransferSource)(nil)
 )
