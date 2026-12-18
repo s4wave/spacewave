@@ -5,11 +5,15 @@
 // SPDX-License-Identifier: MIT
 import type { ReactNode } from 'react'
 
-/** SearchItem is one result: a stable key, its line and an optional hint. */
+/**
+ * SearchItem is one result: a stable key, its line, an optional hint at the
+ * line's end and an optional detail line under it, such as a summary.
+ */
 export type SearchItem = {
   key: string
   label: string
   hint?: string
+  detail?: string
   icon?: ReactNode
 }
 

@@ -17,7 +17,9 @@ export type { SearchItem } from './search-list.js'
  * and passes the results for it, so a result may come from an index as well
  * as from matchItems. The list owns only which result the arrow keys point
  * at: Up and Down move it, Enter picks it, and Escape clears the query.
- * A query with no results says so and how to widen it.
+ * A query with no results says so and how to widen it, and a list with
+ * nothing to show takes no space. The list scrolls past a few rows and keeps
+ * the pointed result in view.
  */
 export function SearchList<T extends SearchItem>({
   query,
@@ -60,7 +62,12 @@ export function SearchList<T extends SearchItem>({
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const n = results.length
-      if (n) point((at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+      if (!n) return
+      const next = (at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+      point(next)
+      document
+        .getElementById(`${id}-${next}`)
+        ?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'Enter' && active) {
       e.preventDefault()
       onPick(active)
@@ -85,7 +92,7 @@ export function SearchList<T extends SearchItem>({
         <input
           role="combobox"
           aria-expanded={results.length > 0}
-          aria-controls={`${id}-list`}
+          aria-controls={results.length > 0 ? `${id}-list` : undefined}
           aria-activedescendant={
             active ? `${id}-${results.indexOf(active)}` : undefined
           }
@@ -120,12 +127,15 @@ export function SearchList<T extends SearchItem>({
           <span className="text-foreground text-sm font-medium">{empty}</span>
           <span className="text-foreground-alt text-xs">{hint}</span>
         </div>
-      ) : (
+      ) : results.length > 0 ? (
         <ul
           id={`${id}-list`}
           role="listbox"
           aria-label={label}
-          className="m-0 flex list-none flex-col gap-px p-1"
+          // Picking with the pointer keeps focus in the field, so the owner
+          // sees no blur between the press and the pick.
+          onMouseDown={(e) => e.preventDefault()}
+          className="m-0 flex max-h-80 list-none flex-col gap-px overflow-y-auto p-1"
         >
           {results.map((item, i) => (
             <li
@@ -138,7 +148,8 @@ export function SearchList<T extends SearchItem>({
               }}
               onClick={() => onPick(item)}
               className={cn(
-                'text-foreground flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm transition-colors',
+                'text-foreground flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm transition-colors',
+                item.detail && 'py-1.5',
                 item === active && 'bg-foreground/6',
               )}
             >
@@ -150,7 +161,16 @@ export function SearchList<T extends SearchItem>({
                   {item.icon}
                 </span>
               ) : null}
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.detail ? (
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-medium">{item.label}</span>
+                  <span className="text-foreground-alt line-clamp-2 text-xs">
+                    {item.detail}
+                  </span>
+                </span>
+              ) : (
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              )}
               {item.hint ? (
                 <span className="text-foreground-alt shrink-0 text-xs">
                   {item.hint}
@@ -159,7 +179,7 @@ export function SearchList<T extends SearchItem>({
             </li>
           ))}
         </ul>
-      )}
+      ) : null}
     </div>
   )
 }
