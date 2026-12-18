@@ -13,7 +13,7 @@ func (s *scheduler) cleanStep(ctx context.Context) (bool, error) {
 	// Choose the victim on a snapshot.
 	db := s.db
 	st, stripe := db.acquire()
-	victim, ok := s.cleaner.choose(st.m)
+	victim, ok := s.cleaner.choose(st.m, st.seq)
 	if !ok {
 		db.release(st, stripe)
 		return false, nil

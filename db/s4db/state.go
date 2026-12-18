@@ -145,10 +145,20 @@ func (st *state) hasUnflushed() bool {
 	return st.mem.len() != 0
 }
 
-// flushDue reports whether st's memtable holds changes and it, or the log
-// since the last flush, passed budget.
+// replayBound bounds the log an open replays and the memtable it rebuilds:
+// the scheduler flushes once the memtable or the log since the last flush
+// passes it, whatever the file's budget. The budget is written in the header
+// when the file is created and sizes the memtable for write absorption; this
+// bound applies at run time to every file, so an open scales with the work
+// since the last flush and not with the Space. Tests lower it.
+var replayBound int64 = 8 << 20
+
+// flushDue reports whether st's memtable holds changes and it passed budget,
+// or the log since the last flush passed four budgets, or either passed
+// replayBound.
 func (st *state) flushDue(budget int64) bool {
-	return st.hasUnflushed() && (st.mem.bytes > budget || st.logBytes > 4*budget)
+	memMax, logMax := min(budget, replayBound), min(4*budget, replayBound)
+	return st.hasUnflushed() && (st.mem.bytes > memMax || st.logBytes > logMax)
 }
 
 // eachUnflushed calls fn with each entry of st's memtable in key order until

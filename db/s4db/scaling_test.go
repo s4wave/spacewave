@@ -375,3 +375,68 @@ func scaleManifest(chunks uint64) *manifest {
 	m.runs = []runMeta{run}
 	return m
 }
+
+// replayScaleCommits is the smaller file's commit count in
+// TestOpenReplayScales. The larger holds eight times as many.
+const replayScaleCommits = 100
+
+// TestOpenReplayScales writes two files, one eight times the other, under a
+// lowered replay bound, and reopens each after a clean close and from a copy
+// taken while it was open, as a kill leaves it. Each open replays at most the
+// bound plus the closing mark, whatever the file holds, and reads back every
+// key.
+func TestOpenReplayScales(t *testing.T) {
+	// Lower the bound so a few commits pass it.
+	prev := replayBound
+	replayBound = 64 << 10
+	t.Cleanup(func() { replayBound = prev })
+	limit := replayBound + 4<<10
+
+	for _, commits := range []int{replayScaleCommits, 8 * replayScaleCommits} {
+		// Write the commits and wait until no flush is due, so the file's
+		// superblock trails its log by at most the bound.
+		dir := t.TempDir()
+		path := filepath.Join(dir, "replay.s4wave")
+		db := openTest(t, path, Options{})
+		r := rand.New(rand.NewPCG(uint64(commits), 7)) // #nosec G115 -- a small count.
+		m := make(model)
+		for range commits {
+			randomCommit(t, r, db, m, 1_000_000)
+		}
+		deadline := time.Now().Add(20 * time.Second)
+		for st := db.cur.Load(); st.flushDue(db.budget); st = db.cur.Load() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d commits: flush still due, memtable %d bytes, log %d", commits, st.mem.bytes, st.logBytes)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		// Copy the file as a kill leaves it, then close the original.
+		db.sched.stop()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		crash := filepath.Join(dir, "crash.s4wave")
+		if err := os.WriteFile(crash, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reopen each: the replay stays within the bound and every key reads
+		// back.
+		for _, p := range []string{path, crash} {
+			db := openTest(t, p, Options{})
+			st := db.cur.Load()
+			if st.logBytes > limit || st.mem.bytes > limit {
+				t.Errorf("%d commits, %s: open replayed %d log bytes into a %d byte memtable, want at most %d", commits, filepath.Base(p), st.logBytes, st.mem.bytes, limit)
+			}
+			m.check(t, db)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

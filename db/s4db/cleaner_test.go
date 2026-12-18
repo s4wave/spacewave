@@ -171,6 +171,56 @@ func checkMoves(t *testing.T, db *DB, n int) {
 	}
 }
 
+// TestCleanerVictimAge checks that cost-benefit weighs a chunk's age by the
+// records since a commit last wrote it: a half live chunk written long ago is
+// a better victim than an emptier one written just now, which a policy blind
+// to age would take.
+func TestCleanerVictimAge(t *testing.T) {
+	// Value chunks with their live fraction and the commit that wrote them,
+	// then a run at the top, so no top step is due.
+	m := newManifest()
+	chunks := []struct {
+		live float64
+		seq  uint64
+	}{{0.3, 990}, {0.5, 10}, {0.9, 500}, {0.9, 500}}
+	for i, ch := range chunks {
+		c := uint64(firstChunk + i) // #nosec G115 -- a small index.
+		m.table.set(c, chunkEntry{kind: chunkValue, live: uint32(ch.live * chunkSize), used: chunkSize, seq: ch.seq})
+	}
+	top := uint64(firstChunk + len(chunks)) // #nosec G115 -- a small index.
+	m.table.set(top, chunkEntry{kind: chunkRun, owner: 1})
+
+	// At record 1,000 the old chunk wins.
+	c := &cleaner{}
+	if got, ok := c.victim(m, 1000); !ok || got != firstChunk+1 {
+		t.Fatalf("victim at seq 1000 = %d, %v; want the old chunk %d", got, ok, firstChunk+1)
+	}
+}
+
+// TestCleanerDueIgnoresFree checks that free chunks alone do not make a
+// cost-benefit step due: moving a victim turns its dead bytes into a free
+// chunk, so free chunks over the bound would keep the cleaner moving live
+// values it cannot reclaim anything from.
+func TestCleanerDueIgnoresFree(t *testing.T) {
+	// Full value chunks with a few dead bytes, free chunks past the slack
+	// bound above them, and a run at the top, so no top step is due.
+	m := newManifest()
+	for c := uint64(firstChunk); c < firstChunk+8; c++ {
+		m.table.set(c, chunkEntry{kind: chunkValue, live: chunkSize, used: chunkSize, seq: c})
+	}
+	m.table.set(firstChunk, chunkEntry{kind: chunkValue, live: chunkSize - 4096, used: chunkSize, seq: 1})
+	m.table.set(firstChunk+12, chunkEntry{kind: chunkRun, owner: 1})
+
+	// Nothing is due, and no victim is chosen.
+	c := &cleaner{}
+	if _, ok := c.due(m); ok {
+		t.Fatal("cleaner due on free chunks alone")
+	}
+	if got, ok := c.victim(m, 100); ok {
+		t.Fatalf("victim %d chosen on free chunks alone", got)
+	}
+}
+
 // TestCleanerOwnsMoves fills about 48 value chunks with small out-of-line
 // values, deletes three in four, and lets the cleaner move the rest with no
 // flush between, so every moved key stays in the memtable. It fails if a moved
@@ -179,6 +229,12 @@ func checkMoves(t *testing.T, db *DB, n int) {
 // and its value is lost, and a fresh buffer per victim instead keeps one chunk
 // alive for each victim moved, which the heap bound catches.
 func TestCleanerOwnsMoves(t *testing.T) {
+	// Clean until less than a chunk is dead, so the cleaner stays busy and
+	// no quiet spell lets a tail relocation flush the moves.
+	prevDiv := cleanSlackDiv
+	cleanSlackDiv = 1 << 40
+	t.Cleanup(func() { cleanSlackDiv = prevDiv })
+
 	// Fill with keys whose entries pack about 1,500 to a chunk, under a
 	// memtable budget no flush reaches.
 	ctx := context.Background()

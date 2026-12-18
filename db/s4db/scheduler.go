@@ -106,7 +106,8 @@ func (s *scheduler) run() {
 		}
 
 		// Flush when the memtable or the log since the last flush passed the
-		// budget. The writer-owner lock excludes another process's scheduler.
+		// budget, or either passed replayBound, which caps what an open
+		// replays. The writer-owner lock excludes another process's scheduler.
 		if st.flushDue(s.db.budget) && s.flushStep(s.ctx) == nil {
 			quietAt = time.Now()
 			continue

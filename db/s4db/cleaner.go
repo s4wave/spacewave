@@ -5,7 +5,9 @@ import (
 )
 
 // cleanSlackDiv sets the slack bound: free chunks plus dead bytes stay under
-// the live bytes divided by it. Tests lower the bound through cleanSlack.
+// the live bytes divided by it. Dead bytes past it make a cost-benefit step
+// due; free chunks below a top value chunk make a top step due. Tests raise
+// it to clean until less than a chunk is dead.
 var cleanSlackDiv int64 = 8
 
 // cleanUrgentDiv sets the urgent bound, past which the cleaner skips the
@@ -68,32 +70,41 @@ func victimKeyOf(m *manifest) victimKey {
 	}
 }
 
-// slack returns the live bytes and the slack: free chunks plus dead bytes in
-// value chunks, from the table's tally.
-func (m *manifest) slack() (live, slack int64) {
+// slack returns the live bytes, the free bytes of the free chunks, and the
+// dead bytes in value chunks, from the table's tally.
+func (m *manifest) slack() (live, free, dead int64) {
 	t := m.table
-	return t.live, t.count(chunkFree)*chunkSize + t.used - t.live
+	return t.live, t.count(chunkFree) * chunkSize, t.used - t.live
 }
 
-// due reports whether a step is due, and whether it is urgent: the slack
-// passed its bound, or a value chunk sits at the top of a file with free
-// chunks below it.
+// deadDue reports whether the dead bytes in value chunks passed the slack
+// bound, which a cost-benefit step lowers. Free chunks never make one due:
+// moving live values out of a chunk turns its dead bytes into a free chunk,
+// so a step lowers dead bytes and never free chunks. New chunks reuse the
+// lowest free chunks, and the top step moves the file's top chunk into one
+// so the end can fall.
+func (m *manifest) deadDue() bool {
+	live, _, dead := m.slack()
+	return dead > live/cleanSlackDiv && dead >= chunkSize
+}
+
+// due reports whether a step is due, and whether it is urgent: a value chunk
+// sits at the top of a file with free chunks below it, or the dead bytes
+// passed the slack bound. Either is urgent once free chunks plus dead bytes
+// pass the urgent bound.
 func (c *cleaner) due(m *manifest) (urgent, ok bool) {
 	// A table a step found no victim in waits for its key to change.
 	if c.missed == victimKeyOf(m) {
 		return false, false
 	}
 
-	// The slack bounds first, then the top of the file.
-	live, slack := m.slack()
-	if slack > live/cleanUrgentDiv && slack >= chunkSize {
-		return true, true
-	}
-	if slack > live/cleanSlackDiv && slack >= chunkSize {
-		return false, true
-	}
+	// A top step or a cost-benefit step, urgent past the urgent bound.
 	_, top := c.topVictim(m)
-	return false, top
+	if !top && !m.deadDue() {
+		return false, false
+	}
+	live, free, dead := m.slack()
+	return free+dead > live/cleanUrgentDiv && free+dead >= chunkSize, true
 }
 
 // topVictim returns the highest value chunk at the file's tail (walking past up
@@ -126,18 +137,24 @@ func (c *cleaner) topVictim(m *manifest) (uint64, bool) {
 }
 
 // victim chooses the chunk to clean: the top value chunk when free chunks sit
-// below it, else the closed value chunk with the best cost-benefit over its
-// dead fraction and age, never the open chunks or a stuck chunk.
-func (c *cleaner) victim(m *manifest) (uint64, bool) {
+// below it, else, while dead bytes are over their bound, the closed value
+// chunk with the best cost-benefit over its dead fraction and age, never the
+// open chunks or a stuck chunk. seq is the state's last record, the clock a
+// value chunk's seq is dated by.
+func (c *cleaner) victim(m *manifest, seq uint64) (uint64, bool) {
 	// The top of the file first.
 	if top, ok := c.topVictim(m); ok {
 		return top, true
 	}
 
 	// Cost-benefit, Sprite LFS's (1 - u) * age / (1 + u), with age as the
-	// records since the chunk was last written.
+	// records since the chunk was last written, only while dead bytes are
+	// over their bound.
+	if !m.deadDue() {
+		return 0, false
+	}
 	best, bestScore := uint64(0), -1.0
-	now := float64(m.version)
+	now := float64(seq)
 	for ch, e := range m.table.all() {
 		if e.kind != chunkValue || ch == m.hot || ch == m.cold || e.used == 0 {
 			continue
@@ -157,10 +174,10 @@ func (c *cleaner) victim(m *manifest) (uint64, bool) {
 	return best, bestScore > 0
 }
 
-// choose returns the victim of m, or reports none. With none, the cleaner
-// waits for the victim key to change and drops its buffer.
-func (c *cleaner) choose(m *manifest) (uint64, bool) {
-	victim, ok := c.victim(m)
+// choose returns the victim of m at record seq, or reports none. With none,
+// the cleaner waits for the victim key to change and drops its buffer.
+func (c *cleaner) choose(m *manifest, seq uint64) (uint64, bool) {
+	victim, ok := c.victim(m, seq)
 	if !ok {
 		c.missed = victimKeyOf(m)
 		c.buf = nil
