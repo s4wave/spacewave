@@ -95,6 +95,8 @@ github.com/aperturerobotics/starpc v0.52.6 h1:ieXhh6qqb1Bh7G0a7mVn3ajL5/KnP9Fljy
 github.com/aperturerobotics/starpc v0.52.6/go.mod h1:chz013N7PdJSOGl4z+5PbN+FjqCctcCvfaRqr8b9Weo=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e h1:DNF62DNG/cDU3ec2JVcrzOKIfJRtC2QA+BtQJKtMt2o=
 github.com/aperturerobotics/util v1.34.10-0.20261203174651-e7eac5e7068e/go.mod h1:SjqV+ZLhFQ3AlYiXk1n4HKR5gwLNou1tpq03CGmLATQ=
+github.com/aperturerobotics/util v1.34.10-0.20261218014100-86ab90263f72 h1:k6ZIJqMQVUbgYzW4BvmiJM4SN3bmKAvFtUEuPGrAmdM=
+github.com/aperturerobotics/util v1.34.10-0.20261218014100-86ab90263f72/go.mod h1:SjqV+ZLhFQ3AlYiXk1n4HKR5gwLNou1tpq03CGmLATQ=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17 h1:vxDUO7AnOjee5clJZ4d+x1+GZJzKtlyMERQ7zpNKjm0=
 github.com/aperturerobotics/vitess v0.0.0-20261108201950-8dc30550ec17/go.mod h1:BA7YZUS4BoNY+k1nl7A3TLJkLY4KfW4I0c+DbXblfis=
 github.com/aperturerobotics/wazero v0.0.0-20261217005928-53f98cbd8f03 h1:DG37cSWALUBopkXdh0Pm1x0CIUbPF5Uy9RRxp0pCjOs=
