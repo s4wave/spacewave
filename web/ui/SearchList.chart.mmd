@@ -1,0 +1,22 @@
+---
+title: "Search list: type, point, pick, clear"
+---
+stateDiagram-v2
+  s0: Empty field
+  s1: Suggestions
+  s2: No results found
+  s3: Results
+  [*] --> s0
+  [*] --> s1
+  s0 --> s1: types
+  s0 --> s2: types
+  s0 --> s3: types
+  s1 --> s0: types
+  s1 --> s2: types
+  s1 --> s3: types
+  s2 --> s0: Escape or clear or types
+  s2 --> s1: Escape or clear or types
+  s2 --> s3: types
+  s3 --> s0: Escape or clear or types
+  s3 --> s1: Escape or clear or types
+  s3 --> s2: types

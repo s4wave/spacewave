@@ -390,6 +390,18 @@ body,
   animation: progress-indeterminate 1.4s ease-in-out infinite;
 }
 
+/* pixel-on lights one cell of LoadingWave's grid and lets it fade; the grid
+ * staggers each cell's delay so a chevron wavefront drives across it. */
+@keyframes pixel-on {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+
 /* Auto-hide scrollbar */
 .scrollbar-auto-hide {
   scrollbar-width: thin;

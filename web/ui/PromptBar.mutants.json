@@ -1,0 +1,27 @@
+[
+  {
+    "name": "a send in flight leaves the menu open, so a pick edits the locked field",
+    "replace": [
+      [
+        "Menu == IF cmd = \"sending\" \\/ dismissed THEN \"none\" ELSE WordMenu",
+        "Menu == IF dismissed THEN \"none\" ELSE WordMenu"
+      ]
+    ],
+    "expect": "LockedWhileSending"
+  },
+  {
+    "name": "an open menu offers no Escape",
+    "replace": [["\\cup (IF Menu # \"none\" THEN {\"dismiss\"} ELSE {})", ""]],
+    "expect": "MenuDismissable"
+  },
+  {
+    "name": "Stop stays on while the stop is in flight",
+    "replace": [
+      [
+        "\\cup (IF run = \"running\" THEN {\"stop\"} ELSE {})",
+        "\\cup (IF run # \"idle\" THEN {\"stop\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  }
+]

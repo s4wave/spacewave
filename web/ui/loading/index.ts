@@ -6,6 +6,7 @@
 export { LoadingCard } from './LoadingCard.js'
 export { LoadingInline, type LoadingInlineTone } from './LoadingInline.js'
 export { LoadingScreen } from './LoadingScreen.js'
+export { LoadingWave } from './LoadingWave.js'
 export { LOADING_SCREEN_CSS } from './loading-screen-style.js'
 export { ProgressBar } from './ProgressBar.js'
 export { Spinner, type SpinnerSize } from './Spinner.js'

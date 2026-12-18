@@ -1,0 +1,32 @@
+[
+  {
+    "name": "a new query keeps the old pointer, so Enter points past a shorter list",
+    "replace": [
+      [
+        "/\\ query' \\in {\"empty\", \"typed\"} /\\ found' \\in Counts /\\ at' = 0",
+        "/\\ query' \\in {\"empty\", \"typed\"} /\\ found' \\in Counts /\\ UNCHANGED at"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "a query that finds nothing shows a blank list",
+    "replace": [
+      [
+        "Hint(p) == IF None THEN \"No results found\" ELSE \"\"",
+        "Hint(p) == \"\""
+      ]
+    ],
+    "expect": "EmptySaid"
+  },
+  {
+    "name": "the clear button shows only while results remain",
+    "replace": [
+      [
+        "\\cup (IF query = \"typed\" THEN {\"clear\"} ELSE {})",
+        "\\cup (IF query = \"typed\" /\\ found > 0 THEN {\"clear\"} ELSE {})"
+      ]
+    ],
+    "expect": "TypedClears"
+  }
+]

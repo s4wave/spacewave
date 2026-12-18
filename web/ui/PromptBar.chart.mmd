@@ -1,0 +1,62 @@
+---
+title: "Prompt bar: write, complete, send, stop"
+---
+stateDiagram-v2
+  s0: Empty
+  s1: Source menu
+  s2: Command menu
+  s3: Composing
+  s4: Sending
+  s5: Empty, Stop
+  s6: Source menu, Stop
+  s7: Stopping
+  s8: Command menu, Stop
+  s9: Composing, Stop
+  [*] --> s0
+  s0 --> s1: types @
+  s0 --> s2: types /
+  s1 --> s2: types /
+  s1 --> s3: Escape or pick
+  s1 --> s4: Send
+  s2 --> s1: types @
+  s2 --> s3: Escape or pick
+  s2 --> s4: Send
+  s3 --> s1: types @
+  s3 --> s2: types /
+  s3 --> s4: Send
+  s4 --> s1: refused
+  s4 --> s5: accepted
+  s4 --> s2: refused
+  s4 --> s3: refused
+  s5 --> s0: reply ends
+  s5 --> s6: types @
+  s5 --> s7: Stop
+  s5 --> s8: types /
+  s6 --> s1: reply ends
+  s6 --> s8: types /
+  s6 --> s7: Stop
+  s6 --> s9: Escape or pick
+  s6 --> s4: Send
+  s7 --> s0: reply ends
+  s7 --> s5: stop not taken
+  s8 --> s2: reply ends
+  s8 --> s6: types @
+  s8 --> s7: Stop
+  s8 --> s9: Escape or pick
+  s8 --> s4: Send
+  s9 --> s3: reply ends
+  s9 --> s6: types @
+  s9 --> s8: types /
+  s9 --> s7: Stop
+  s9 --> s4: Send
+  s7 --> s1: reply ends
+  s7 --> s6: stop not taken
+  s7 --> s4: Send
+  s7 --> s2: reply ends
+  s7 --> s8: stop not taken
+  s7 --> s3: reply ends
+  s7 --> s9: stop not taken
+  s4 --> s6: refused
+  s4 --> s8: refused
+  s4 --> s9: refused
+  s4 --> s7: accepted or refused

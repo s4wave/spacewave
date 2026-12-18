@@ -1,4 +1,4 @@
-import { PreBlock } from './CodeBlock.js'
+import { PreBlock } from './PreBlock.js'
 import { DocsTable } from './DocsTable.js'
 import { MarkdownLink } from './MarkdownLink.js'
 

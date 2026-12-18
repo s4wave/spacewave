@@ -1,0 +1,26 @@
+---
+title: "Sidebar nav: collapse, expand, search"
+---
+stateDiagram-v2
+  s0: Expanded
+  s1: Collapsed
+  s2: Search open
+  s3: Search finds rows
+  s4: Nothing found
+  [*] --> s0
+  [*] --> s1
+  s0 --> s1: collapse
+  s0 --> s2: search
+  s1 --> s0: expand
+  s2 --> s0: Escape or close
+  s2 --> s1: collapse
+  s2 --> s3: type
+  s2 --> s4: type
+  s3 --> s0: Escape or close
+  s3 --> s1: collapse
+  s3 --> s2: type
+  s3 --> s4: type
+  s4 --> s0: Escape or close
+  s4 --> s1: collapse
+  s4 --> s2: type
+  s4 --> s3: type

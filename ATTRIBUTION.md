@@ -1,17 +1,31 @@
 # Attribution
 
-Spacewave adapts the outside work below. Each adapted file names the
-component it came from and carries the license notice in its header.
+Spacewave adapts the outside work below. Each adapted file names the work it
+came from in its header and keeps its SPDX license identifier.
 
 ## Beautiful UI
 
-- Source: https://www.beautifului.dev
-- Revision: deployment dpl_4E54qFujNX6k6wMseVbSeMS9Yd5e, read 2026-12-17
-- Adapted work: the table's status chips (`web/ui/table/StatusChip.tsx`), tag
-  list (`web/ui/table/TagList.tsx`) and filter chips
-  (`web/ui/table/TableFilters.tsx`), from the FilterTable and RecordsTable
-  components, adapted to Spacewave's Table, theme tokens and List state.
-  Beautiful UI is not a runtime dependency.
+Source: https://www.beautifului.dev, deployment
+`dpl_4E54qFujNX6k6wMseVbSeMS9Yd5e`, read 2026-12-17.
+
+The interface components below are adapted to take their content as props, to
+use Spacewave's theme and to draw Lucide icons. Beautiful UI is not a runtime
+dependency.
+
+- `web/ui/ApprovalCard.tsx`
+- `web/ui/ApprovalExpired.tsx`
+- `web/ui/CodeBlock.tsx`
+- `web/ui/Fold.tsx`
+- `web/ui/PromptBar.tsx`
+- `web/ui/SearchList.tsx`
+- `web/ui/Shimmer.tsx`
+- `web/ui/SidebarNav.tsx`
+- `web/ui/TaskRows.tsx`
+- `web/ui/credential/CredentialSetup.tsx`
+- `web/ui/loading/LoadingWave.tsx` (Beautiful UI's LoadingState)
+- `web/ui/table/StatusChip.tsx`
+- `web/ui/table/TableFilters.tsx`
+- `web/ui/table/TagList.tsx`
 
 ```
 MIT License

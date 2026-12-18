@@ -1,3 +1,7 @@
+// code-block is the earlier compound code block. Nothing in the tree imports
+// it any more: new code renders CodeBlock from ./CodeBlock.js. It stays because
+// web/entry.ts serves it as a public module path, and plugins built against an
+// earlier release import its names at runtime.
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { LuCheck, LuCopy } from 'react-icons/lu'

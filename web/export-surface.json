@@ -1369,6 +1369,23 @@
   "transform/TransformConfigDisplay.component": [
     "TransformConfigDisplay"
   ],
+  "ui/approval-card": [
+    "answerOf",
+    "draftOf",
+    "emptyApproval",
+    "reduceApproval"
+  ],
+  "ui/ApprovalCard": [
+    "ApprovalCard"
+  ],
+  "ui/ApprovalCard.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "ui/ApprovalExpired": [
+    "ApprovalExpired"
+  ],
   "ui/BackButton": [
     "BackButton"
   ],
@@ -1425,6 +1442,12 @@
     "CodeBlockLine",
     "CodeBlockTitle"
   ],
+  "ui/code-listing": [
+    "listingLines"
+  ],
+  "ui/CodeBlock": [
+    "CodeBlock"
+  ],
   "ui/collapsible": [
     "Collapsible",
     "CollapsibleContent",
@@ -1459,12 +1482,24 @@
   "ui/credential/credential-proof-classes": [
     "inputClass"
   ],
+  "ui/credential/credential-setup": [
+    "maskKey",
+    "placeKey"
+  ],
   "ui/credential/CredentialProofInput": [
     "CredentialProofInput",
     "inputClass"
   ],
   "ui/credential/CredentialProofInput.component": [
     "CredentialProofInput"
+  ],
+  "ui/credential/CredentialSetup": [
+    "CredentialSetup"
+  ],
+  "ui/credential/CredentialSetup.view": [
+    "state",
+    "step",
+    "title"
   ],
   "ui/credential/password-sign-in-notes": [
     "slowKeyDerivationNote"
@@ -1579,6 +1614,9 @@
     "FloatingWindow",
     "FloatingWindowManagerProvider"
   ],
+  "ui/Fold": [
+    "Fold"
+  ],
   "ui/InfoCard": [
     "InfoCard"
   ],
@@ -1649,6 +1687,7 @@
     "LoadingCard",
     "LoadingInline",
     "LoadingScreen",
+    "LoadingWave",
     "ProgressBar",
     "Spinner",
     "useReducedMotion"
@@ -1664,6 +1703,9 @@
   ],
   "ui/loading/LoadingScreen": [
     "LoadingScreen"
+  ],
+  "ui/loading/LoadingWave": [
+    "LoadingWave"
   ],
   "ui/loading/ProgressBar": [
     "ProgressBar"
@@ -1748,14 +1790,36 @@
     "PopoverContent",
     "PopoverTrigger"
   ],
+  "ui/Press": [
+    "Press"
+  ],
+  "ui/PromptBar": [
+    "PromptBar"
+  ],
+  "ui/PromptBar.view": [
+    "state",
+    "step",
+    "title"
+  ],
   "ui/RadioOption": [
     "RadioOption"
   ],
   "ui/range-slider": [
     "Slider"
   ],
+  "ui/search-list": [
+    "matchItems"
+  ],
   "ui/SearchBox": [
     "SearchBox"
+  ],
+  "ui/SearchList": [
+    "SearchList"
+  ],
+  "ui/SearchList.view": [
+    "state",
+    "step",
+    "title"
   ],
   "ui/SegmentedControl": [
     "SegmentedControl"
@@ -1781,8 +1845,23 @@
     "SheetTitle",
     "SheetTrigger"
   ],
+  "ui/Shimmer": [
+    "Shimmer"
+  ],
   "ui/shine-border": [
     "ShineBorder"
+  ],
+  "ui/sidebar-nav": [
+    "matchSidebar",
+    "nextRow"
+  ],
+  "ui/SidebarNav": [
+    "SidebarNav"
+  ],
+  "ui/SidebarNav.view": [
+    "state",
+    "step",
+    "title"
   ],
   "ui/Stack": [
     "Stack"
@@ -1807,6 +1886,10 @@
     "TabsContent",
     "TabsList",
     "TabsTrigger"
+  ],
+  "ui/TaskRows": [
+    "TaskMark",
+    "TaskRows"
   ],
   "ui/toast": [
     "toast"

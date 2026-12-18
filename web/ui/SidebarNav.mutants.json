@@ -1,0 +1,42 @@
+[
+  {
+    "name": "collapsing leaves the search open behind the folded labels",
+    "replace": [
+      [
+        "Collapse == Press(\"collapse\") /\\ collapsed' = TRUE /\\ search' = \"closed\"",
+        "Collapse == Press(\"collapse\") /\\ collapsed' = TRUE /\\ UNCHANGED search"
+      ]
+    ],
+    "expect": "SearchOnlyExpanded"
+  },
+  {
+    "name": "a search that finds nothing shows a blank group",
+    "replace": [
+      [
+        "Hint(p) == IF search = \"none\" THEN \"Nothing found\" ELSE \"\"",
+        "Hint(p) == \"\""
+      ]
+    ],
+    "expect": "NoneSaid"
+  },
+  {
+    "name": "the header with its controls folds away with the labels",
+    "replace": [
+      [
+        "(IF collapsed THEN {\"expand\"} ELSE {\"collapse\"})",
+        "(IF collapsed THEN {} ELSE {\"collapse\"})"
+      ]
+    ],
+    "expect": "ExpandReachable"
+  },
+  {
+    "name": "the search control stays on screen while its field is open",
+    "replace": [
+      [
+        "\\cup (IF ~collapsed /\\ ~Open THEN {\"search\"} ELSE {})",
+        "\\cup (IF ~collapsed THEN {\"search\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  }
+]

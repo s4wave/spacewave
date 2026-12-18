@@ -1,0 +1,36 @@
+---
+title: "Approval card: answer, send, retry, lapse"
+---
+stateDiagram-v2
+  s0: Open
+  s1: Offline
+  s2: Closed
+  s3: Expired
+  s4: Sending
+  s5: Ready to send
+  s6: Answered
+  s7: Not sent
+  [*] --> s0
+  s0 --> s1: goes offline
+  s0 --> s2: closed elsewhere
+  s0 --> s3: expires
+  s0 --> s4: picks an option
+  s0 --> s5: types or checks
+  s1 --> s0: reconnects
+  s1 --> s2: closed elsewhere
+  s1 --> s3: expires
+  s4 --> s2: answered first elsewhere
+  s4 --> s6: recorded
+  s4 --> s7: refused
+  s5 --> s0: clears or checks
+  s5 --> s2: closed elsewhere
+  s5 --> s3: expires
+  s5 --> s1: goes offline
+  s5 --> s4: picks an option or Send
+  s4 --> s1: refused
+  s7 --> s2: closed elsewhere
+  s7 --> s3: expires
+  s7 --> s4: picks an option or Try again or Send
+  s7 --> s1: goes offline
+  s1 --> s5: reconnects
+  s1 --> s7: reconnects

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a failed answer hides its retry",
+    "replace": [
+      [
+        "\\cup (IF phase[at] = \"failed\" /\\ online THEN {\"retry\"} ELSE {})",
+        ""
+      ]
+    ],
+    "expect": "FailureOffersRetry"
+  },
+  {
+    "name": "options stay pressable while the answer sends",
+    "replace": [
+      [
+        "Answerable == phase[at] \\in {\"open\", \"failed\"} /\\ online",
+        "Answerable == phase[at] \\in {\"open\", \"failed\", \"sending\"} /\\ online"
+      ]
+    ],
+    "expect": "AnswerOnlyWhileOpen"
+  },
+  {
+    "name": "options show offline, where no answer can be sent",
+    "replace": [
+      [
+        "(IF Answerable THEN {\"pick\", \"type\"} ELSE {})",
+        "(IF phase[at] \\in {\"open\", \"failed\"} THEN {\"pick\", \"type\"} ELSE {})"
+      ]
+    ],
+    "expect": "EveryShownActionWorks"
+  },
+  {
+    "name": "an expired ask shows no word for why it takes no answer",
+    "replace": [["    [] phase[at] = \"expired\" -> \"Expired\"\n", ""]],
+    "expect": "EveryLapseSaid"
+  }
+]
