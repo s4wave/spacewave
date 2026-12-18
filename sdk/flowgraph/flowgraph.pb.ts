@@ -1387,6 +1387,13 @@ export interface FlowgraphRun {
    * while the run is running or paused, and a standing run never settles.
    */
   settledAt?: Date
+  /**
+   * NextActivationSeq is the smallest activation sequence number never yet
+   * assigned to a Forge Task in this run's Job. It only increases, so pruning
+   * completed Tasks of a standing run or resetting Step visits never causes a
+   * previously assigned Task key to be reused.
+   */
+  nextActivationSeq?: bigint
 }
 
 export const FlowgraphRun: MessageType<FlowgraphRun> =
@@ -1412,6 +1419,7 @@ export const FlowgraphRun: MessageType<FlowgraphRun> =
       [17, 'parent_delivered', 8],
       [18, 'started_at', 11, 0, Timestamp.codec],
       [19, 'settled_at', 11, 0, Timestamp.codec],
+      [20, 'next_activation_seq', 4],
     ],
   )
 

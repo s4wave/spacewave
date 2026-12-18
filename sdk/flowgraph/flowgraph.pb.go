@@ -1794,6 +1794,11 @@ type FlowgraphRun struct {
 	// SettledAt is when the run became COMPLETE or CANCELLED. It is unset
 	// while the run is running or paused, and a standing run never settles.
 	SettledAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=settled_at,json=settledAt,proto3" json:"settledAt,omitempty"`
+	// NextActivationSeq is the smallest activation sequence number never yet
+	// assigned to a Forge Task in this run's Job. It only increases, so pruning
+	// completed Tasks of a standing run or resetting Step visits never causes a
+	// previously assigned Task key to be reused.
+	NextActivationSeq uint64 `protobuf:"varint,20,opt,name=next_activation_seq,json=nextActivationSeq,proto3" json:"nextActivationSeq,omitempty"`
 }
 
 func (x *FlowgraphRun) Reset() {
@@ -1933,6 +1938,13 @@ func (x *FlowgraphRun) GetSettledAt() *timestamppb.Timestamp {
 		return x.SettledAt
 	}
 	return nil
+}
+
+func (x *FlowgraphRun) GetNextActivationSeq() uint64 {
+	if x != nil {
+		return x.NextActivationSeq
+	}
+	return 0
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to
@@ -3643,6 +3655,7 @@ func (m *FlowgraphRun) CloneVT() *FlowgraphRun {
 	r.Standing = m.Standing
 	r.ClusterKey = m.ClusterKey
 	r.ParentDelivered = m.ParentDelivered
+	r.NextActivationSeq = m.NextActivationSeq
 	r.GraphRef = protobuf_go_lite.CloneVTValue(m.GraphRef)
 	r.Activations = protobuf_go_lite.CloneVTSlice(m.Activations)
 	r.Arrivals = protobuf_go_lite.CloneVTSlice(m.Arrivals)
@@ -5099,6 +5112,9 @@ func (this *FlowgraphRun) EqualVT(that *FlowgraphRun) bool {
 		return false
 	}
 	if !protobuf_go_lite.IsEqualVT(this.SettledAt, that.SettledAt) {
+		return false
+	}
+	if this.NextActivationSeq != that.NextActivationSeq {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -9003,6 +9019,11 @@ func (x *FlowgraphRun) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("settledAt")
 		x.SettledAt.MarshalProtoJSON(s.WithField("settledAt"))
 	}
+	if x.NextActivationSeq != 0 || s.HasField("nextActivationSeq") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("nextActivationSeq")
+		s.WriteUint64(x.NextActivationSeq)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -9163,6 +9184,9 @@ func (x *FlowgraphRun) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.SettledAt = &timestamppb.Timestamp{}
 			x.SettledAt.UnmarshalProtoJSON(s.WithField("settled_at", true))
+		case "next_activation_seq", "nextActivationSeq":
+			s.AddField("next_activation_seq")
+			x.NextActivationSeq = s.ReadUint64()
 		}
 	})
 }
@@ -12178,6 +12202,13 @@ func (m *FlowgraphRun) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.NextActivationSeq != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.NextActivationSeq))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xa0
+	}
 	if m.SettledAt != nil {
 		size, err := m.SettledAt.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -13829,6 +13860,7 @@ func (m *FlowgraphRun) SizeVT() (n int) {
 		l = m.SettledAt.SizeVT()
 		n += protobuf_go_lite.SizeMessage(2, l)
 	}
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.NextActivationSeq)
 	n += len(m.unknownFields)
 	return n
 }
@@ -15559,6 +15591,10 @@ func (x *FlowgraphRun) MarshalProtoText() string {
 	if x.SettledAt != nil {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "settled_at")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.SettledAt)
+	}
+	if x.NextActivationSeq != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "next_activation_seq")
+		protobuf_go_lite.TextWriteUint(&sb, x.NextActivationSeq)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -19453,6 +19489,15 @@ func (m *FlowgraphRun) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 20:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field NextActivationSeq", wireType)
+			}
+			m.NextActivationSeq = 0
+			m.NextActivationSeq, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
