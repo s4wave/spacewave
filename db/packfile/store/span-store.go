@@ -167,9 +167,12 @@ func (e *PackReader) startFetch(key fetchKey, load *fetchLoad, gate *demandGate,
 		if load.class != block.ReadInteractive {
 			ctx = block.WithRaise(block.WithReadClass(ctx, load.class), promote)
 		}
+		var dur time.Duration
 		leave, err := gate.enter(ctx, load.class == block.ReadBackground, promote)
 		if err == nil {
+			start := time.Now()
 			data, err = e.transport.Fetch(ctx, key.off, key.size)
+			dur = time.Since(start)
 			leave()
 		}
 		var sp *span
@@ -190,7 +193,7 @@ func (e *PackReader) startFetch(key fetchKey, load *fetchLoad, gate *demandGate,
 			}
 			if err == nil && sp != nil {
 				e.insertSpanLocked(sp)
-				notifyDone = e.recordFetchLocked(key, len(data))
+				notifyDone = e.recordFetchLocked(key, len(data), dur)
 				writeback = e.prepareWritebackLocked(sp.off, sp.end())
 			}
 			if notifyDone == nil {
@@ -261,13 +264,15 @@ func (e *PackReader) planFetchLocked(off, readEnd int64, readAhead int) fetchKey
 		sparseLocal = e.hasSparseLocalityLocked(off, mustEnd)
 	}
 
-	// Adapt the current window against measured goodput: if the last fetch
-	// completed in dt, the window that would hit the target request rate is
-	// lastBytes * targetInterval / dt. Downward moves apply immediately.
+	// Adapt the current window against measured goodput: if the last fetch's
+	// transport call took dt, the window that would hit the target request
+	// rate is lastBytes * targetInterval / dt. dt is the call's own duration,
+	// not the time since it completed, so a read issued just after a response
+	// does not read as unbounded goodput. Downward moves apply immediately.
 	// Upward moves smooth toward the target.
 	windowSize := e.currentWindow
-	if (!e.sparseReads || sparseLocal) && e.lastFetchBytes > 0 && !e.lastFetchAt.IsZero() {
-		dt := time.Since(e.lastFetchAt)
+	if (!e.sparseReads || sparseLocal) && e.lastFetchBytes > 0 {
+		dt := e.lastFetchDur
 		if dt > 0 && e.targetInterval > 0 {
 			target := int(float64(e.lastFetchBytes) * float64(e.targetInterval) / float64(dt))
 			target = e.clampWindow(target)
@@ -346,10 +351,12 @@ func (e *PackReader) recordSparseTargetLocked(off, end int64) {
 	e.lastTargetSet = true
 }
 
-// recordFetchLocked notes a completed fetch for adaptive sizing.
-func (e *PackReader) recordFetchLocked(key fetchKey, responseBytes int) func() {
+// recordFetchLocked notes a completed fetch, whose transport call took dur,
+// for adaptive sizing.
+func (e *PackReader) recordFetchLocked(key fetchKey, responseBytes int, dur time.Duration) func() {
 	// Record completed payload transport timing and byte totals.
 	e.lastFetchAt = time.Now()
+	e.lastFetchDur = dur
 	e.lastFetchBytes = key.size
 	e.fetchCount++
 	e.fetchBytes += int64(key.size)
@@ -357,10 +364,12 @@ func (e *PackReader) recordFetchLocked(key fetchKey, responseBytes int) func() {
 	return e.statsChanged
 }
 
-// recordIndexTailFetchLocked accounts for index I/O separately from payloads.
-func (e *PackReader) recordIndexTailFetchLocked(key fetchKey, responseBytes int) func() {
+// recordIndexTailFetchLocked accounts for index I/O, whose transport call
+// took dur, separately from payloads.
+func (e *PackReader) recordIndexTailFetchLocked(key fetchKey, responseBytes int, dur time.Duration) func() {
 	// Record transport totals for the completed index-tail fetch.
 	e.lastFetchAt = time.Now()
+	e.lastFetchDur = dur
 	e.lastFetchBytes = key.size
 	e.fetchCount++
 	e.fetchBytes += int64(key.size)

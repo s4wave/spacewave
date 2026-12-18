@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"math"
+	"time"
 
 	"github.com/aperturerobotics/go-kvfile"
 	"github.com/pkg/errors"
@@ -356,12 +357,16 @@ func (e *PackReader) fetchIndexTail(ctx context.Context, off int64, length int) 
 	if err != nil {
 		return nil, err
 	}
+
+	// Time the transport call alone for the reader's window sizing.
 	var data []byte
+	start := time.Now()
 	if tails, ok := e.transport.(IndexTransport); ok {
 		data, err = tails.FetchIndex(ctx, off, length)
 	} else {
 		data, err = e.transport.Fetch(ctx, off, length)
 	}
+	dur := time.Since(start)
 	leave()
 	if err != nil {
 		return nil, err
@@ -370,7 +375,7 @@ func (e *PackReader) fetchIndexTail(ctx context.Context, off int64, length int) 
 	// Count the read as index I/O.
 	var notify func()
 	e.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
-		notify = e.recordIndexTailFetchLocked(fetchKey{off: off, size: length}, len(data))
+		notify = e.recordIndexTailFetchLocked(fetchKey{off: off, size: length}, len(data), dur)
 		broadcast()
 	})
 	if notify != nil {

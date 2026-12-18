@@ -115,8 +115,12 @@ type PackReader struct {
 	// gate admits this reader's transport fetches by class.
 	gate *demandGate
 
-	// lastFetchAt begins the adaptive window tracking fields.
+	// lastFetchAt begins the adaptive window tracking fields. lastFetchDur is
+	// how long the last completed fetch spent in its transport call, from
+	// after the demand gate admitted it to its response; the planner sizes
+	// the window from lastFetchBytes over lastFetchDur.
 	lastFetchAt            time.Time
+	lastFetchDur           time.Duration
 	lastFetchBytes         int
 	lastTargetOff          int64
 	lastTargetEnd          int64
@@ -230,6 +234,7 @@ func (e *PackReader) Close() {
 			e.indexCache = nil
 			e.writebackCtx = nil
 			e.writebackTarget = nil
+
 			// Clear indexLoaded with the index so withIndex retries and sees
 			// the close instead of calling fn on a nil index.
 			e.setIndexLocked(nil)

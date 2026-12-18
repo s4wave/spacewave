@@ -83,7 +83,7 @@ func TestPackReaderPlanFetchLeftShiftsWithinGap(t *testing.T) {
 	// An exact reader fetches the requested extent alone, whatever the window,
 	// the last fetch's goodput and the read-ahead hint propose.
 	eng.SetExactReads()
-	eng.lastFetchBytes, eng.lastFetchAt = 4<<20, time.Now().Add(-time.Millisecond)
+	eng.lastFetchBytes, eng.lastFetchDur = 4<<20, time.Millisecond
 	off, end := int64(5<<19)+7, int64(5<<19)+7+6000
 	if key := eng.planFetchLocked(off, end, 4<<20); key.off != off || key.end() != end {
 		t.Fatalf("exact planFetchLocked() = [%d,%d), want [%d,%d)", key.off, key.end(), off, end)
@@ -92,6 +92,36 @@ func TestPackReaderPlanFetchLeftShiftsWithinGap(t *testing.T) {
 	// The extent still stops at the resident span.
 	if key := eng.planFetchLocked((3<<20)-10, (3<<20)+10, 0); key.off != (3<<20)-10 || key.end() != 3<<20 {
 		t.Fatalf("exact planFetchLocked() at a span = [%d,%d), want [%d,%d)", key.off, key.end(), int64(3<<20)-10, int64(3<<20))
+	}
+}
+
+// TestPackReaderWindowFollowsFetchDuration sizes the window from the last
+// fetch's transport time, not the time since it completed: a fetch that took
+// the target interval keeps the window, however soon the next miss follows.
+func TestPackReaderWindowFollowsFetchDuration(t *testing.T) {
+	// Configure a reader whose window may grow to 128 MiB.
+	eng := NewPackReader("duration-pack", 256<<20, TransportFunc(func(context.Context, int64, int) ([]byte, error) {
+		return nil, nil
+	}))
+	eng.minWindow = 128 << 10
+	eng.transportQuantum = 128 << 10
+	eng.maxWindow = 128 << 20
+	eng.currentWindow = 128 << 10
+	eng.sparseReads = false
+
+	// A fetch that took the target interval and completed just now keeps the
+	// window at its size.
+	eng.lastFetchBytes = 128 << 10
+	eng.lastFetchDur = eng.targetInterval
+	eng.lastFetchAt = time.Now()
+	if key := eng.planFetchLocked(1<<20, (1<<20)+1, 0); key.size != 128<<10 {
+		t.Fatalf("window after a fetch at the target rate = %d, want %d", key.size, 128<<10)
+	}
+
+	// A fetch ten times faster than the interval grows the window, smoothed.
+	eng.lastFetchDur = eng.targetInterval / 10
+	if key := eng.planFetchLocked(4<<20, (4<<20)+1, 0); key.size <= 128<<10 || key.size >= 1280<<10 {
+		t.Fatalf("window after a fast fetch = %d, want within (%d, %d)", key.size, 128<<10, 1280<<10)
 	}
 }
 
@@ -195,7 +225,7 @@ func TestPackReaderSnapshotStats(t *testing.T) {
 		eng.writebackCount = 4
 		eng.writebackErrors = 1
 		eng.indexLoaded = true
-		eng.recordFetchLocked(fetchKey{off: 0, size: 64}, 48)
+		eng.recordFetchLocked(fetchKey{off: 0, size: 64}, 48, time.Millisecond)
 	})
 
 	// Verify the snapshot reports resident, transport, and writeback accounting.
