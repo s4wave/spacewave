@@ -1794,7 +1794,10 @@
     "StatusList"
   ],
   "ui/table/Table": [
+    "StatusChip",
     "Table",
+    "TableFilters",
+    "TagList",
     "columnSteps",
     "sortedColumn",
     "tableSteps"

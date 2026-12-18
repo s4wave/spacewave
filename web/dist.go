@@ -73,6 +73,7 @@ import "embed"
 //go:embed ui/CollapsibleSection.tsx ui/CopyButton.tsx ui/DashboardButton.tsx ui/FactList.component.tsx ui/FactList.ts
 //go:embed ui/MiddleEllipsis.component.tsx ui/MiddleEllipsis.ts
 //go:embed ui/table/Table.component.tsx ui/table/Table.ts
+//go:embed ui/table/StatusChip.tsx ui/table/TableFilters.tsx ui/table/TagList.tsx ui/table/tones.ts
 //go:embed ui/DropdownMenu.tsx ui/DropdownMenuGhostAnchor.tsx ui/DropdownTriggerButton.tsx ui/EmptyState.tsx
 //go:embed ui/ErrorState.tsx ui/ExperimentalBadge.tsx ui/FloatingWindow.component.tsx ui/FloatingWindow.ts ui/InfoCard.tsx ui/MenuButton.tsx
 //go:embed ui/MenuButtonGroup.tsx ui/Menubar.tsx ui/ObjectKeySelector.tsx ui/OutputPanel.tsx ui/PanelHeader.tsx
