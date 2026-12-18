@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/aperturerobotics/cayley/quad"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
@@ -11,6 +12,16 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	s4wave_flowgraph "github.com/s4wave/spacewave/sdk/flowgraph"
 )
+
+// PredActiveChildRun links a parent FlowgraphRun to an unsettled child run
+// started through StartChildRun so standing-run Task pruning pins references
+// held by active dynamic child runs until deliverParentCallback settles them.
+const PredActiveChildRun = quad.IRI("flowgraph/active-child-run")
+
+// newActiveChildRunQuad creates the quad linking parentRunKey to childRunKey.
+func newActiveChildRunQuad(parentRunKey, childRunKey string) world.GraphQuad {
+	return world.NewGraphQuadWithKeys(parentRunKey, PredActiveChildRun.String(), childRunKey, "")
+}
 
 // ChildOutcomeComplete is the FlowgraphEvent port delivered to a parent
 // activation when a dynamically started child FlowgraphRun completes.
@@ -89,6 +100,9 @@ func StartChildRun(
 	); err != nil {
 		return err
 	}
+	if err := ws.SetGraphQuad(ctx, newActiveChildRunQuad(parentRunKey, childRunKey)); err != nil {
+		return err
+	}
 	_, err = advance(ctx, ws, childRunKey)
 	return err
 }
@@ -117,11 +131,14 @@ func deliverParentCallback(ctx context.Context, ws world.WorldState, childRunKey
 		return nil
 	}
 
-	// Read the parent run; if it was deleted, mark delivered and move on.
+	// Read the parent run; if it was deleted, clear the child link and mark delivered.
 	parentObj, parentRun, _, err := readRun(ctx, ws, cb.GetParentRunKey())
 	defer world.ReleaseObjectState(parentObj)
 	if err != nil {
 		if errors.Is(err, world.ErrObjectNotFound) {
+			if err := ws.DeleteGraphQuad(ctx, newActiveChildRunQuad(cb.GetParentRunKey(), childRunKey)); err != nil {
+				return err
+			}
 			childRun.ParentDelivered = true
 			return nil
 		}
@@ -159,12 +176,15 @@ func deliverParentCallback(ctx context.Context, ws world.WorldState, childRunKey
 		nextParent.Arrivals = append(nextParent.Arrivals, arrival)
 	}
 
-	// Commit the parent update in the same transaction and mark delivered.
+	// Commit the parent update, clear the active child edge, and mark delivered.
 	_, _, err = world.AccessObjectState(ctx, parentObj, true, func(cursor *block.Cursor) error {
 		cursor.SetBlock(nextParent, true)
 		return nil
 	})
 	if err != nil {
+		return err
+	}
+	if err := ws.DeleteGraphQuad(ctx, newActiveChildRunQuad(cb.GetParentRunKey(), childRunKey)); err != nil {
 		return err
 	}
 	childRun.ParentDelivered = true

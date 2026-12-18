@@ -3,6 +3,7 @@ package flowgraph_run
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -634,11 +635,14 @@ func (r *runner) activate(
 		target.Inputs = append(target.Inputs, input)
 	}
 
-	// Reserve the next activation identity.
+	// Reserve the next activation identity and advance the monotonic watermark.
 	jobKey := r.run.GetJobKey()
-	name, taskKey, err := r.newTaskName(ctx, jobKey)
+	name, taskKey, seq, err := r.newTaskName(ctx, jobKey)
 	if err != nil {
 		return err
+	}
+	if seq < math.MaxUint64 {
+		r.run.NextActivationSeq = max(r.run.GetNextActivationSeq(), seq+1)
 	}
 
 	// Supply the activation context before persisting the Task Target.
@@ -679,30 +683,30 @@ func (r *runner) activate(
 	return nil
 }
 
-// newTaskName returns the name and key of the Job's next Task. A standing run
-// drops routed activations, so the count of activations alone would reuse a
-// name: the search starts at the larger of that count and the visits, and
-// skips names whose Task exists.
-func (r *runner) newTaskName(ctx context.Context, jobKey string) (string, string, error) {
-	// Start beyond every activation already counted by the run.
-	n := len(r.run.GetActivations())
-	var visits int
+// newTaskName returns the name, key, and sequence number of the Job's next
+// Task. A standing run drops routed activations and may prune older completed
+// Tasks or reset Step visits, so the search starts at the largest of the
+// monotonic NextActivationSeq watermark, the active activation count, and the
+// summed Step visits, then skips any existing Task key.
+func (r *runner) newTaskName(ctx context.Context, jobKey string) (string, string, uint64, error) {
+	// Start beyond every activation already recorded by the run.
+	n := max(uint64(len(r.run.GetActivations())), r.run.GetNextActivationSeq())
+	var visits uint64
 	for _, v := range r.run.GetVisits() {
-		visits += int(v.GetCount())
+		visits += uint64(v.GetCount())
 	}
 	n = max(n, visits)
 
 	// Skip durable Tasks retained by the Job after the run drops their activations.
 	for {
-		name := "a" + strconv.Itoa(n)
+		name := "a" + strconv.FormatUint(n, 10)
 		taskKey := forge_job.NewJobTaskKey(jobKey, name)
-		obj, found, err := r.ws.GetObject(ctx, taskKey)
-		world.ReleaseObjectState(obj)
+		found, err := r.ws.HasObject(ctx, taskKey)
 		if err != nil {
-			return "", "", err
+			return "", "", 0, err
 		}
 		if !found {
-			return name, taskKey, nil
+			return name, taskKey, n, nil
 		}
 		n++
 	}

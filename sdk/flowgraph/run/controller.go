@@ -46,16 +46,21 @@ type Controller struct {
 	gates *keyed.Keyed[string, *gateWatcher]
 	// sources reads the events of each event-source node of the standing run.
 	sources *keyed.Keyed[eventSourceKey, *eventSourceWatcher]
+	// pruneCh coalesces event-driven background standing-run Task prune triggers.
+	pruneCh chan struct{}
+	// lastPruneTriggerSeq tracks NextActivationSeq at the last background prune trigger.
+	lastPruneTriggerSeq uint64
 }
 
 // NewController constructs a run controller.
 func NewController(le *logrus.Entry, b bus.Bus, conf *Config) *Controller {
 	// Construct the engine handle and the run, task, gate, and source watchers.
 	c := &Controller{
-		le:     le,
-		bus:    b,
-		conf:   conf,
-		engine: world.NewBusEngine(nil, b, conf.GetEngineId()),
+		le:      le,
+		bus:     b,
+		conf:    conf,
+		engine:  world.NewBusEngine(nil, b, conf.GetEngineId()),
+		pruneCh: make(chan struct{}, 1),
 	}
 	c.loop = world_control.NewWatchLoop(
 		le.WithField("object-loop", "flowgraph-run"),
@@ -122,10 +127,12 @@ func (c *Controller) Execute(ctx context.Context) error {
 	c.engine.SetContext(ctx)
 
 	// Drain any historical completed activation Tasks in the background so
-	// startup never blocks on prior run history.
+	// startup never blocks on prior run history, then run opt-in settled Task
+	// pruning on startup and whenever activation progress crosses the trigger stride.
 	var historyWg sync.WaitGroup
 	historyWg.Go(func() {
 		c.retireCompletedHistory(ctx)
+		c.runStandingPruneLoop(ctx)
 	})
 	defer historyWg.Wait()
 
@@ -156,7 +163,12 @@ func (c *Controller) processState(
 	}
 
 	// Advance the run atomically and collect the post-advance watched gates.
-	var running, gateKeys []string
+	var (
+		running      []string
+		gateKeys     []string
+		standing     bool
+		nextSeqAfter uint64
+	)
 	err := world.ExecTransaction(ctx, c.engine, true, func(ctx context.Context, tx world.WorldState) error {
 		// Advance the run first, then inspect the post-advance watched gate set.
 		var err error
@@ -165,10 +177,25 @@ func (c *Controller) processState(
 			return err
 		}
 		gateKeys, err = watchedGateKeys(ctx, tx, c.conf.GetObjectKey())
-		return err
+		if err != nil {
+			return err
+		}
+		if pruneStandingTasksEnabled() {
+			runObj, runBody, err := readRunBody(ctx, tx, c.conf.GetObjectKey())
+			world.ReleaseObjectState(runObj)
+			if err != nil {
+				return err
+			}
+			standing = runBody.GetStanding()
+			nextSeqAfter = runBody.GetNextActivationSeq()
+		}
+		return nil
 	})
 	if err != nil {
 		return true, err
+	}
+	if standing {
+		c.maybeTriggerStandingPrune(nextSeqAfter)
 	}
 
 	// Watch exactly the Tasks of the running activations and referenced gates.
