@@ -115,8 +115,7 @@ func (f *FS) updateRootRefLocked(blkRef *block.BlockRef) error {
 	}
 
 	// release the cursors
-	// Releasing the root cursor also releases child cursors
-	// (which subscribe to AddChangeCb).
+	// Releasing the root cursor also releases its live child cursors.
 	f.rootFSCursor.releaseLocked()
 	f.rootFSCursor = nil
 

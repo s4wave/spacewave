@@ -430,3 +430,84 @@ func TestFS_MknodWithContent(t *testing.T) {
 		t.Fatalf("content mismatch: %q != %q", buf[:n], content)
 	}
 }
+
+// TestReleasedChildLeavesParent checks that a child cursor released while its
+// parent stays live leaves nothing registered on the parent, so a long-lived
+// (pinned) directory does not grow with every lookup through it.
+func TestReleasedChildLeavesParent(t *testing.T) {
+	// Build a tree holding dir2/dir3.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	oc, err := tb.BuildEmptyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	btx, bcs := oc.BuildTransaction(nil)
+	bcs.SetBlock(unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0, nil), true)
+	root, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	if err := unixfs_block.Mknod(root, [][]string{{"dir2"}, {"dir2", "dir3"}}, unixfs_block.NodeType_NodeType_DIRECTORY, 0, nil); err != nil {
+		t.Fatal(err.Error())
+	}
+	res, _, err := btx.Write(ctx, true)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	oc.SetRootRef(res)
+
+	// Open dir2 and keep it live.
+	fs := NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, oc, nil)
+	pc, err := fs.GetProxyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	ops, err := pc.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	dirCs, err := ops.Lookup(ctx, "dir2")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	dirOps, err := dirCs.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Look up and release dir3 many times through the live dir2.
+	for range 50 {
+		child, err := dirOps.Lookup(ctx, "dir3")
+		if err != nil {
+			t.Fatal(err.Error())
+		}
+		child.Release()
+	}
+
+	// Nothing from the released children stays on dir2.
+	parent := dirCs.(*FSCursor)
+	rel, err := fs.rmtx.Lock(ctx, false)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	ncbs, nchildren := len(parent.cbs), len(parent.children)
+	rel()
+	if ncbs != 0 || nchildren != 0 {
+		t.Fatalf("dir2 holds %d callbacks and %d children after 50 released lookups; want 0", ncbs, nchildren)
+	}
+
+	// Releasing dir2 still releases a child that is live.
+	child, err := dirOps.Lookup(ctx, "dir3")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	dirCs.Release()
+	if !child.CheckReleased() {
+		t.Fatal("dir3 stayed live after its parent dir2 was released")
+	}
+}

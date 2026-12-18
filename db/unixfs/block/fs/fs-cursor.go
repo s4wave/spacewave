@@ -33,6 +33,10 @@ type FSCursor struct {
 	// cbs is the list of change callbacks.
 	// note: only call while fs.rmtx is locked.
 	cbs unixfs.FSCursorChangeCbSlice
+	// children is the set of live child cursors. A child removes itself when
+	// it is released, and releasing this cursor releases every child, so the
+	// set holds only live children however many lookups a pinned parent serves.
+	children map[*FSCursor]struct{}
 	// fsCursorOps is the filesystem ops object.
 	// nil until resolved.
 	fsCursorOps *FSCursorOps
@@ -66,13 +70,16 @@ func newFSCursor(
 		name:   name,
 	}
 
-	// Subscribe the child cursor to parent changes or release it immediately.
+	// Join the parent's live children or release at once if it is released.
 	if parent != nil {
-		if !parent.addChangeCbLocked(c.handleParentChangedLocked) {
-			// mark as released and stop here if parent is released.
+		if parent.CheckReleased() {
 			c.releaseLocked()
 			return c
 		}
+		if parent.children == nil {
+			parent.children = make(map[*FSCursor]struct{})
+		}
+		parent.children[c] = struct{}{}
 	}
 
 	// Attach operations when the filesystem tree is already resolved.
@@ -359,6 +366,16 @@ func (f *FSCursor) releaseLocked() {
 		return
 	}
 
+	// Leave the parent's children and release this cursor's own children.
+	if f.parent != nil {
+		delete(f.parent.children, f)
+	}
+	children := f.children
+	f.children = nil
+	for child := range children {
+		child.releaseLocked()
+	}
+
 	// Detach cursor callbacks and release cached filesystem operations.
 	cbs := f.cbs
 	f.cbs = nil
@@ -369,24 +386,6 @@ func (f *FSCursor) releaseLocked() {
 
 	// Notify the detached callbacks that the cursor is released.
 	_ = cbs.CallCbs(&unixfs.FSCursorChange{Cursor: f, Released: true})
-}
-
-// handleParentChangedLocked handles the changed callback from the parent.
-// The caller holds the rmtx write lock.
-func (f *FSCursor) handleParentChangedLocked(ch *unixfs.FSCursorChange) bool {
-	// if cursor released, do nothing.
-	if f.CheckReleased() {
-		return false
-	}
-
-	// If parent released: release cursor.
-	if ch != nil && ch.Released {
-		f.releaseLocked()
-		return false
-	}
-
-	// Ignore other change events
-	return true
 }
 
 // _ is a type assertion
