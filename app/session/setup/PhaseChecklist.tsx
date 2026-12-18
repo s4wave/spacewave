@@ -1,6 +1,4 @@
-import { LuCheck } from 'react-icons/lu'
-
-import { Spinner } from '@s4wave/web/ui/loading/Spinner.js'
+import { TaskRows, type TaskStatus } from '@s4wave/web/ui/TaskRows.js'
 import { cn } from '@s4wave/web/style/utils.js'
 
 export interface PhaseChecklistItem {
@@ -14,41 +12,26 @@ export interface PhaseChecklistProps {
   className?: string
 }
 
-// PhaseChecklist renders an ordered list of phases as a vertical checklist
-// with a check, spinner, or pending dot per item.
-export function PhaseChecklist({ phases, className }: PhaseChecklistProps) {
-  return (
-    <div className={cn('space-y-2 px-2', className)}>
-      {phases.map((phase) => (
-        <PhaseChecklistRow key={phase.label} {...phase} />
-      ))}
-    </div>
-  )
+// phaseStatus is where a setup phase stands as a task: done, running while
+// it is the active one, and waiting otherwise.
+function phaseStatus({ done, active }: PhaseChecklistItem): TaskStatus {
+  if (done) return 'done'
+  return active ? 'running' : 'pending'
 }
 
-function PhaseChecklistRow({ label, done, active }: PhaseChecklistItem) {
+// PhaseChecklist renders an ordered list of setup phases as TaskRows: each
+// phase's number turns while it runs and becomes a check once it is done.
+// Labels are unique within a list and key their rows.
+export function PhaseChecklist({ phases, className }: PhaseChecklistProps) {
   return (
-    <div
-      className="flex items-center gap-2"
-      aria-current={active ? 'step' : undefined}
-    >
-      {done ? (
-        <div className="bg-brand text-background flex size-4 items-center justify-center rounded-full">
-          <LuCheck className="size-3" />
-        </div>
-      ) : active ? (
-        <Spinner variant="brand" />
-      ) : (
-        <div className="border-foreground/20 size-4 rounded-full border" />
-      )}
-      <span
-        className={cn(
-          'text-xs',
-          done ? 'text-foreground' : 'text-foreground-alt',
-        )}
-      >
-        {label}
-      </span>
+    <div className={cn('px-2 text-sm', className)}>
+      <TaskRows
+        rows={phases.map((phase) => ({
+          key: phase.label,
+          label: phase.label,
+          status: phaseStatus(phase),
+        }))}
+      />
     </div>
   )
 }
