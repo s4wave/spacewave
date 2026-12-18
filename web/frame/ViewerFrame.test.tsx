@@ -14,6 +14,9 @@ import { BottomBarRoot } from './bottom-bar-root.js'
 import { BottomBarItem } from './bottom-bar-item.js'
 import type { BottomBarContextMenuActionContext } from './bottom-bar-context.js'
 import { ViewerFrame } from './ViewerFrame.js'
+import { APP_DRAG_MIME, clearActiveAppDragEnvelope } from '../dnd/app-drag.js'
+import { AppRouterScope } from '../router/AppRouterScope.js'
+import { Route, Router, Routes } from '../router/router.js'
 
 function button(label: string) {
   return (selected: boolean, onClick: () => void, className?: string) => (
@@ -28,6 +31,78 @@ describe('ViewerFrame', () => {
     cleanup()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('drags app route levels out and keeps viewer-local levels in place', () => {
+    // A Space level under the app router, an object viewer level with its
+    // own router below it, and a status item on the right.
+    render(
+      <Router path="/u/2/so/space-1/-/notes" onNavigate={() => {}}>
+        <AppRouterScope>
+          <Routes>
+            <Route path="/u/2/so/:spaceId/*">
+              <BottomBarRoot openMenu="" setOpenMenu={() => {}}>
+                <BottomBarLevel
+                  id="space"
+                  menuLabel="Team Space"
+                  button={button('Team Space')}
+                >
+                  <BottomBarLevel
+                    id="status"
+                    position="right"
+                    button={button('Status')}
+                  >
+                    <Router path="/sub" onNavigate={() => {}}>
+                      <Routes>
+                        <Route path="*">
+                          <BottomBarLevel id="local" button={button('Local')}>
+                            <ViewerFrame>
+                              <div>Content</div>
+                            </ViewerFrame>
+                          </BottomBarLevel>
+                        </Route>
+                      </Routes>
+                    </Router>
+                  </BottomBarLevel>
+                </BottomBarLevel>
+              </BottomBarRoot>
+            </Route>
+          </Routes>
+        </AppRouterScope>
+      </Router>,
+    )
+
+    const space = screen.getByRole('button', { name: 'Team Space' })
+    expect(space.getAttribute('draggable')).toBe('true')
+    expect(
+      screen.getByRole('button', { name: 'Local' }).hasAttribute('draggable'),
+    ).toBe(false)
+    expect(
+      screen.getByRole('button', { name: 'Status' }).hasAttribute('draggable'),
+    ).toBe(false)
+
+    // Dragging the Space writes an app drag that opens its route.
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      setData: (format: string, value: string) => data.set(format, value),
+    }
+    fireEvent.dragStart(space, { dataTransfer })
+    expect(JSON.parse(data.get(APP_DRAG_MIME) ?? '')).toEqual({
+      version: 1,
+      items: [
+        {
+          id: 'space',
+          label: 'Team Space',
+          capabilities: [
+            {
+              kind: 'openable',
+              value: { case: 'route', value: { routePath: '/u/2/so/space-1' } },
+            },
+          ],
+        },
+      ],
+    })
+    clearActiveAppDragEnvelope()
   })
 
   it('keeps one intermediate left bottom-bar item visible without a collapse menu', () => {

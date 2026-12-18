@@ -25,7 +25,13 @@ export function buildObjectLayoutExternalDrag(
   const capability = item.capabilities.find(
     (cap) => cap.kind === 'openable' && cap.value.case === 'object',
   )
-  if (!capability || capability.kind !== 'openable') return undefined
+  if (
+    !capability ||
+    capability.kind !== 'openable' ||
+    capability.value.case !== 'object'
+  ) {
+    return undefined
+  }
 
   const openable = capability.value.value
   const tabData = ObjectLayoutTab.toBinary({

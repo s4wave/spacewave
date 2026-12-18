@@ -1,6 +1,9 @@
 import type { DragEvent as ReactDragEvent } from 'react'
 import type { IJsonTabNode, Node } from '@aptre/flex-layout'
-import { readAppDragEnvelopeWithActiveFallback } from '@s4wave/web/dnd/app-drag.js'
+import {
+  appDragOpenableRoutePath,
+  readAppDragEnvelopeWithActiveFallback,
+} from '@s4wave/web/dnd/app-drag.js'
 import {
   generateTabId,
   getTabNameFromPath,
@@ -19,15 +22,13 @@ export function buildShellExternalDrag(
   const envelope = readAppDragEnvelopeWithActiveFallback(event.dataTransfer)
   const tabs =
     envelope?.items.flatMap((item) => {
-      const capability = item.capabilities.find(
-        (cap) =>
-          cap.kind === 'openable' &&
-          cap.value.case === 'object' &&
-          !!cap.value.value.routePath,
-      )
-      if (!capability || capability.kind !== 'openable') return []
-
-      const routePath = capability.value.value.routePath
+      // Open the first capability that names an app route, whether it
+      // describes an object or only a route.
+      const routePath = item.capabilities
+        .map((cap) =>
+          cap.kind === 'openable' ? appDragOpenableRoutePath(cap.value) : '',
+        )
+        .find((path) => !!path)
       if (!routePath) return []
 
       return [

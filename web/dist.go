@@ -103,7 +103,7 @@ import "embed"
 //go:embed devtools/state-devtools-context.ts editors/file-browser/useFileListState.ts forge/forge-block-status.ts hooks/viewer-registry.ts layout/base-layout-context.ts
 //go:embed object/inspector/useObjectChangelogPage.ts object/inspector/useObjectStorage.ts object/object-link-utils.ts object/object-viewer-context.ts
 //go:embed object/relations/useObjectRelations.ts object/tab-context.ts object/viewer-float.ts object/viewer-status.ts
-//go:embed router/history-router-context.ts router/router-context.ts sdk/app/lifecycle-labels.ts
+//go:embed router/AppRouterScope.tsx router/app-router-context.ts router/history-router-context.ts router/router-context.ts sdk/app/lifecycle-labels.ts
 //go:embed state/persist-store.ts state/state-atom-registry-context.ts state/state.ts
 //go:embed title/document-title-context.ts transform/format-bytes.ts
 //go:embed ui/badge-variants.ts ui/button-group-variants.ts ui/button-variants.ts ui/credential/credential-proof-classes.ts ui/credential/password-sign-in-notes.ts

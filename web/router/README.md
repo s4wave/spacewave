@@ -9,7 +9,10 @@ import { Router, Routes, Route } from './router'
 
 function App() {
   return (
-    <Router path="/dashboard" onNavigate={({ path }) => window.history.pushState(null, '', path)}>
+    <Router
+      path="/dashboard"
+      onNavigate={({ path }) => window.history.pushState(null, '', path)}
+    >
       <Routes>
         <Route path="/dashboard">
           <DashboardPage />
@@ -29,7 +32,7 @@ function App() {
 
 ```tsx
 // URL: /users/123
-<Route path="/users/:id">
+;<Route path="/users/:id">
   <UserProfile />
 </Route>
 
@@ -61,7 +64,7 @@ function UserProfile() {
 ```tsx
 function NavigationExample() {
   const navigate = useNavigate()
-  
+
   return (
     <button onClick={() => navigate({ path: '/dashboard' })}>
       Go to Dashboard

@@ -1,5 +1,10 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 
+import {
+  APP_DRAG_VERSION,
+  clearActiveAppDragEnvelope,
+  writeAppDragEnvelope,
+} from '@s4wave/web/dnd/app-drag.js'
 import { usePhoneShell } from '@s4wave/web/hooks/usePhoneShell.js'
 import { cn } from '@s4wave/web/style/utils.js'
 import {
@@ -57,7 +62,35 @@ interface BottomBarButtonSlotProps {
     activation: BottomBarSecondaryActivation,
   ) => void
   contextMenuOpen?: boolean
+  // canDrag lets an item with an app path be dragged into the window layout.
+  canDrag?: boolean
   className?: string
+}
+
+// writeBottomBarItemDrag writes an item's level as an app drag that opens
+// appPath. The shell layouts open it as a tab where it is dropped, the same
+// way they open a dragged file.
+function writeBottomBarItemDrag(
+  event: React.DragEvent<HTMLButtonElement>,
+  item: BottomBarItem,
+  appPath: string,
+) {
+  writeAppDragEnvelope(event.dataTransfer, {
+    version: APP_DRAG_VERSION,
+    items: [
+      {
+        id: item.id,
+        label: typeof item.menuLabel === 'string' ? item.menuLabel : undefined,
+        capabilities: [
+          {
+            kind: 'openable',
+            value: { case: 'route', value: { routePath: appPath } },
+          },
+        ],
+      },
+    ],
+  })
+  event.dataTransfer.effectAllowed = 'copy'
 }
 
 function BottomBarButtonSlot({
@@ -66,6 +99,7 @@ function BottomBarButtonSlot({
   activateMenu,
   openContextMenu,
   contextMenuOpen,
+  canDrag,
   className,
 }: BottomBarButtonSlotProps) {
   const selected = openMenu === item.id
@@ -74,18 +108,32 @@ function BottomBarButtonSlot({
     () => activateMenu(item.id),
     cn(selected && 'bg-bar-item-selected', className),
   )
-  const hasContextMenu = (item.contextMenuItems?.length ?? 0) > 0
-  if (!hasContextMenu || !openContextMenu || !React.isValidElement(button)) {
+  if (!React.isValidElement(button) || button.type !== BottomBarButton) {
     return button
   }
-  if (button.type !== BottomBarButton) return button
 
-  return React.cloneElement(button as React.ReactElement<IBottomBarItemProps>, {
-    onSecondaryActivate: (activation: BottomBarSecondaryActivation) => {
+  // Add the frame's gestures to a standard item button: dragging the level
+  // out by its app path and opening its context menu.
+  const extra: Partial<IBottomBarItemProps> = {}
+  const appPath = canDrag ? item.appPath : undefined
+  if (appPath) {
+    extra.draggable = true
+    extra.onDragStart = (event) => writeBottomBarItemDrag(event, item, appPath)
+    extra.onDragEnd = clearActiveAppDragEnvelope
+  }
+  const hasContextMenu = (item.contextMenuItems?.length ?? 0) > 0
+  if (hasContextMenu && openContextMenu) {
+    extra.onSecondaryActivate = (activation: BottomBarSecondaryActivation) => {
       openContextMenu(item, activation)
-    },
-    contextMenuOpen,
-  })
+    }
+    extra.contextMenuOpen = contextMenuOpen
+  }
+  if (Object.keys(extra).length === 0) return button
+
+  return React.cloneElement(
+    button as React.ReactElement<IBottomBarItemProps>,
+    extra,
+  )
 }
 
 function CollapsedBottomBarItems({
@@ -352,6 +400,7 @@ export function ViewerFrame(props: ViewerFrameProps) {
             {head.map((item) => (
               <React.Fragment key={item.id}>
                 <BottomBarButtonSlot
+                  canDrag={!phoneShell}
                   item={item}
                   openMenu={openMenu}
                   activateMenu={activateMenu}
@@ -370,6 +419,7 @@ export function ViewerFrame(props: ViewerFrameProps) {
             />
             <BottomBarBreadcrumbSeparator onClick={beforeLast.returnToLevel} />
             <BottomBarButtonSlot
+              canDrag={!phoneShell}
               item={last}
               openMenu={openMenu}
               activateMenu={activateMenu}
@@ -391,6 +441,7 @@ export function ViewerFrame(props: ViewerFrameProps) {
                 <BottomBarBreadcrumbSeparator onClick={returnToPrev} />
               )}
               <BottomBarButtonSlot
+                canDrag={!phoneShell}
                 item={item}
                 openMenu={openMenu}
                 activateMenu={activateMenu}

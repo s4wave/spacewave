@@ -2,6 +2,7 @@ import React, { use, useCallback, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { joinPath } from '@aptre/bldr'
 
+import { useAppRoutePath } from '@s4wave/web/router/app-router-context.js'
 import { RouterContext, type To } from '@s4wave/web/router/router-context.js'
 import {
   BottomBarContext,
@@ -14,17 +15,20 @@ import {
 
 // BottomBarLevelRoute is the route a level returns to from its breadcrumb.
 // levelPath is the level's own path and currentPath the path shown now, both
-// in the router that navigate drives.
+// in the router that navigate drives. appPath is the app route that opens the
+// level in its own tab; a level without one cannot be dragged out.
 export interface BottomBarLevelRoute {
   levelPath: string
   currentPath: string
   navigate: (to: To) => void
+  appPath?: string
 }
 
 // useLevelRoute returns the route a level returns to. By default it is the
 // enclosing wildcard route: the joined parent paths of the router context the
-// level renders in. An explicit route replaces it, and null gives the level no
-// route, as for a level outside any router.
+// level renders in, which is also its app path when that router is the app
+// router. An explicit route replaces it, and null gives the level no route, as
+// for a level outside any router.
 function useLevelRoute(
   route: BottomBarLevelRoute | null | undefined,
 ): BottomBarLevelRoute | null {
@@ -34,9 +38,15 @@ function useLevelRoute(
     () => (parentPaths ? joinPath(parentPaths, true) : ''),
     [parentPaths],
   )
+  const appPath = useAppRoutePath(levelPath)
   if (route !== undefined) return route
   if (!router) return null
-  return { levelPath, currentPath: router.path, navigate: router.navigate }
+  return {
+    levelPath,
+    currentPath: router.path,
+    navigate: router.navigate,
+    appPath,
+  }
 }
 
 export interface BottomBarLevelProps {
@@ -89,6 +99,7 @@ export function BottomBarLevel({
     if (navigate && levelPath !== undefined) navigate({ path: levelPath })
   }, [navigate, levelPath])
   const returnToLevel = atLevel ? undefined : returnTo
+  const appPath = levelRoute?.appPath
 
   // The item changes only when something the frame renders changes.
   const hasOverlay = overlay !== undefined
@@ -102,6 +113,7 @@ export function BottomBarLevel({
       contextMenuLabel,
       contextMenuItems,
       returnToLevel,
+      appPath,
       position,
     }),
     [
@@ -113,6 +125,7 @@ export function BottomBarLevel({
       contextMenuLabel,
       contextMenuItems,
       returnToLevel,
+      appPath,
       position,
     ],
   )

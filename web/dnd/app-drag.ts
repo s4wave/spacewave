@@ -30,7 +30,9 @@ export interface AppDragMovableCapability {
   value: AppDragMovableValue
 }
 
-export type AppDragOpenableValue = AppDragOpenableObjectValue
+export type AppDragOpenableValue =
+  | AppDragOpenableObjectValue
+  | AppDragOpenableRouteValue
 
 export interface AppDragOpenableObjectValue {
   case: 'object'
@@ -40,6 +42,23 @@ export interface AppDragOpenableObjectValue {
     routePath?: string
     componentId?: string
   }
+}
+
+// AppDragOpenableRouteValue opens an app route, such as a Space or an
+// account page, that has no object to describe it.
+export interface AppDragOpenableRouteValue {
+  case: 'route'
+  value: {
+    routePath: string
+  }
+}
+
+// appDragOpenableRoutePath returns the app route an openable value opens in
+// a tab, or undefined when it names none.
+export function appDragOpenableRoutePath(
+  value: AppDragOpenableValue,
+): string | undefined {
+  return value.value.routePath || undefined
 }
 
 export type AppDragMovableValue = AppDragMovableUnixFSEntryValue
@@ -83,6 +102,9 @@ function getDataTransferTypes(
 
 function isAppDragOpenableValue(value: unknown): value is AppDragOpenableValue {
   if (!isRecord(value)) return false
+  if (value.case === 'route') {
+    return isRecord(value.value) && typeof value.value.routePath === 'string'
+  }
   if (value.case !== 'object') return false
   if (!isRecord(value.value)) return false
   if (!isRecord(value.value.objectInfo)) return false

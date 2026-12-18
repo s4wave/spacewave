@@ -31,6 +31,8 @@ export interface IBottomBarItemProps extends DOMAttributes<HTMLButtonElement> {
   style?: CSSProperties
   onSecondaryActivate?: (activation: BottomBarSecondaryActivation) => void
   contextMenuOpen?: boolean
+  // draggable lets the frame drag the item, as it does a breadcrumb level.
+  draggable?: boolean
   ref?: Ref<HTMLButtonElement>
 }
 

@@ -4,6 +4,7 @@ import { useLatestRef } from '@aptre/bldr-react'
 import { BottomBarRoot } from '@s4wave/web/frame/bottom-bar-root.js'
 import { useAppNavigation } from '@s4wave/web/sdk/app/environment.js'
 import { HistoryRouter } from '@s4wave/web/router/HistoryRouter.js'
+import { AppRouterScope } from '@s4wave/web/router/AppRouterScope.js'
 import { type To } from '@s4wave/web/router/router.js'
 import { resolvePath } from '@s4wave/web/router/router-context.js'
 import { StateNamespaceProvider } from '@s4wave/web/state/index.js'
@@ -165,7 +166,9 @@ function ShellAppPanelInner({
       <BottomBarRoot openMenu={openMenu} setOpenMenu={setOpenMenu}>
         <div className="flex h-full flex-1 flex-col overflow-hidden">
           <HistoryRouter path={path} onNavigate={handleNavigate}>
-            <AppRoutes />
+            <AppRouterScope>
+              <AppRoutes />
+            </AppRouterScope>
           </HistoryRouter>
         </div>
       </BottomBarRoot>

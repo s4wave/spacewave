@@ -91,6 +91,11 @@ export interface BottomBarItem {
    * the level.
    */
   returnToLevel?: () => void
+  /**
+   * appPath is the app route that opens this item's level in its own tab.
+   * When set, the frame lets the item be dragged into the window layout.
+   */
+  appPath?: string
   /** position is the position in the bottom bar. Defaults to 'left'. */
   position?: 'left' | 'right'
 }

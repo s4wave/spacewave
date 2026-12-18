@@ -15,6 +15,7 @@ interface CapturedObjectViewerProps {
     }
   }
   path?: string
+  appPath?: string
   onNavigate?: (to: {
     path: string
     history?: 'local'
@@ -52,6 +53,11 @@ vi.mock('@s4wave/web/router/router-context.js', () => ({
       ? to.path
       : `${currentPath.replace(/\/$/, '')}/${to.path}`,
   useNavigate: () => h.navigate,
+  useParentPaths: () => ['/u/7', 'so/space%2Fgit'],
+}))
+
+vi.mock('@s4wave/web/router/app-router-context.js', () => ({
+  useAppRoutePath: (path: string) => path,
 }))
 
 vi.mock('@s4wave/web/object/ObjectViewer.js', async () => {
@@ -160,6 +166,7 @@ describe('SpaceObjectContainer', () => {
 
     const props = h.objectViewer.mock.calls[0]?.[0]
     expect(props?.objectInfo?.info?.value?.objectType).toBe('git/repo')
+    expect(props?.appPath).toBe('/u/7/so/space%2Fgit/-/repo/demo')
   })
 
   it('uses the quickstart handoff object type before space state is ready', () => {

@@ -5,7 +5,12 @@ import {
   useResourceValue,
 } from '@aptre/bldr-sdk/hooks/useResource.js'
 import { type To } from '@s4wave/web/router/router.js'
-import { resolvePath, useNavigate } from '@s4wave/web/router/router-context.js'
+import {
+  resolvePath,
+  useNavigate,
+  useParentPaths,
+} from '@s4wave/web/router/router-context.js'
+import { useAppRoutePath } from '@s4wave/web/router/app-router-context.js'
 import {
   isLocalNavigation,
   isWorldObjectNavigation,
@@ -17,6 +22,7 @@ import {
   useSessionIndex,
 } from '@s4wave/web/contexts/resource-contexts.js'
 import { pluginPathPrefix } from '@s4wave/app/urls.js'
+import { buildObjectRoutePath } from '@s4wave/app/space/space-tab-requests.js'
 import { ObjectViewer } from '@s4wave/web/object/ObjectViewer.js'
 import { ObjectViewerLoadingState } from '@s4wave/web/object/ObjectViewerLoadingState.js'
 import { ViewerStatus } from '@s4wave/web/object/ViewerStatus.js'
@@ -36,6 +42,7 @@ function NestedWorldObjectViewer({
   innerPath,
   spaceWorldResource,
   navigateToSubPath,
+  appPath,
 }: {
   outerKey: string
   innerKey: string
@@ -44,6 +51,7 @@ function NestedWorldObjectViewer({
     typeof SpaceContainerContext.useContext
   >['spaceWorldResource']
   navigateToSubPath: (path: string) => void
+  appPath?: string
 }) {
   // The nested World follows the outer object's revisions, so it opens once
   // per outer key and its watches survive republication.
@@ -120,9 +128,27 @@ function NestedWorldObjectViewer({
       worldState={worldState}
       path={'/' + innerPath}
       onNavigate={handleNavigate}
+      appPath={appPath}
       stateNamespace={['objectViewer', outerKey, innerKey]}
     />
   )
+}
+
+// useShownObjectAppPath names the app route of the shown object's root, so
+// its bottom bar item can be dragged out into its own tab. A nested World
+// object opens below its outer object. Returns undefined when no object is
+// shown or the enclosing router is not the app router.
+function useShownObjectAppPath(
+  objectKey: string | undefined,
+  nestedRoute: { objectKey: string } | null,
+): string | undefined {
+  const parentPaths = useParentPaths()
+  const shownKey =
+    nestedRoute && objectKey
+      ? objectKey + '/-/' + nestedRoutePrefix + nestedRoute.objectKey
+      : (objectKey ?? '')
+  const appPath = useAppRoutePath(buildObjectRoutePath(parentPaths, shownKey))
+  return shownKey ? appPath : undefined
 }
 
 /** SpaceObjectContainer displays an object within a space. */
@@ -145,6 +171,8 @@ export function SpaceObjectContainer() {
   const nestedRoute = objectPath?.startsWith(nestedRoutePrefix)
     ? parseObjectUri(objectPath.slice(nestedRoutePrefix.length))
     : null
+
+  const objectAppPath = useShownObjectAppPath(objectKey, nestedRoute)
 
   // Route viewer navigation to sibling objects, global pages or subpaths.
   const handleViewerNavigate = useCallback(
@@ -231,6 +259,7 @@ export function SpaceObjectContainer() {
         innerPath={nestedRoute.path}
         spaceWorldResource={spaceWorldResource}
         navigateToSubPath={navigateToSubPath}
+        appPath={objectAppPath}
       />
     )
   }
@@ -263,6 +292,7 @@ export function SpaceObjectContainer() {
             path={routerPath}
             exportUrl={exportUrl}
             onNavigate={handleViewerNavigate}
+            appPath={objectAppPath}
             stateNamespace={['objectViewer', objectKey ?? 'none']}
           />
         )}

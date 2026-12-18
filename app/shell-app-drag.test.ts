@@ -105,6 +105,31 @@ describe('buildShellExternalDrag', () => {
     expect(addedTabs?.every((tab) => typeof tab.id === 'string')).toBe(true)
   })
 
+  it('opens a route-only app drag, such as a bottom bar level', () => {
+    const onAddTabs = vi.fn<Parameters<typeof buildShellExternalDrag>[1]>()
+    const externalDrag = buildShellExternalDrag(
+      createDragEvent([
+        {
+          id: 'sharedObject',
+          label: 'Team Space',
+          capabilities: [
+            {
+              kind: 'openable',
+              value: { case: 'route', value: { routePath: '/u/7/so/space-1' } },
+            },
+          ],
+        },
+      ]),
+      onAddTabs,
+    )
+
+    externalDrag?.onDrop({ getId: () => 'dropped-tab' } as never)
+
+    expect(onAddTabs.mock.calls[0]?.[0]).toEqual([
+      { id: 'dropped-tab', name: 'Team Space', path: '/u/7/so/space-1' },
+    ])
+  })
+
   it('rejects app drags without a shell route hint', () => {
     const event = createDragEvent([
       {

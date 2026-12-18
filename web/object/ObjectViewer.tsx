@@ -38,6 +38,9 @@ export interface ObjectViewerProps {
   path?: string
   exportUrl?: string
   onNavigate?: (to: To) => void
+  // appPath is the app route of the object's root. When set, the object's
+  // bottom bar item can be dragged into the window layout to open it there.
+  appPath?: string
   stateNamespace?: string[]
   preferredComponentID?: string
   renderMissingComponent?: (
@@ -300,6 +303,7 @@ export function ObjectViewer(props: ObjectViewerProps) {
   // host to navigate has no level to return to.
   const onNavigate = props.onNavigate
   const currentPath = props.path ?? '/'
+  const appPath = props.appPath
   const navigateLocal = useCallback(
     (to: To) => onNavigate?.(localNavigation(to)),
     [onNavigate],
@@ -307,9 +311,9 @@ export function ObjectViewer(props: ObjectViewerProps) {
   const route = useMemo<BottomBarLevelRoute | null>(
     () =>
       onNavigate
-        ? { levelPath: '/', currentPath, navigate: navigateLocal }
+        ? { levelPath: '/', currentPath, navigate: navigateLocal, appPath }
         : null,
-    [onNavigate, currentPath, navigateLocal],
+    [onNavigate, currentPath, navigateLocal, appPath],
   )
 
   const inner = (
