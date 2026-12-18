@@ -527,7 +527,7 @@ var pluginCallerAllowed = map[string][]string{
 	s4wave_session.SRPCSessionResourceServiceServiceID: {
 		"GetSessionInfo", "WatchResourcesList", "MountSharedObject",
 		"WatchSharedObjectHealth", "WatchSyncStatus", "WatchLockState",
-		"WatchDisplayName",
+		"WatchDisplayName", "AccessPeerTransport",
 	},
 	s4wave_sobject.SRPCSharedObjectResourceServiceServiceID: {
 		"WatchSharedObjectHealth", "WatchSharedObjectParticipation",

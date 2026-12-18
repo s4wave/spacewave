@@ -71,7 +71,8 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 	webMethod(s4wave_cdn.SRPCCdnResourceServiceServiceID, "GetCdnSpaceId"): {},
 	webMethod(s4wave_cdn.SRPCCdnResourceServiceServiceID, "MountCdnSpace"): {},
 
-	// Session: own-Space discovery, mounting, health, and own-Session status.
+	// Session: own-Space discovery, mounting, health, Space-scoped peer streams,
+	// and own-Session status.
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "GetSessionInfo"):          {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchResourcesList"):      {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "MountSharedObject"):       {},
@@ -79,6 +80,7 @@ var pluginCallerAllowedMethods = map[string]struct{}{
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchSyncStatus"):         {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchLockState"):          {},
 	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "WatchDisplayName"):        {},
+	webMethod(s4wave_session.SRPCSessionResourceServiceServiceID, "AccessPeerTransport"):     {},
 
 	// SharedObject: operations on the caller's own mounted SharedObject handle.
 	webMethod(s4wave_sobject.SRPCSharedObjectResourceServiceServiceID, "WatchSharedObjectHealth"):        {},

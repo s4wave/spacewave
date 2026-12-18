@@ -27,8 +27,12 @@ func (r *SessionResource) AccessPeerTransport(
 	ctx context.Context,
 	req *s4wave_session.AccessPeerTransportRequest,
 ) (*s4wave_session.AccessPeerTransportResponse, error) {
-	// Resolve the calling resource client and the Session's running transport.
+	// Resolve the calling resource client and enforce Space pinning for non-host plugins.
 	owner, err := resource_server.MustGetResourceClientContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pinnedSpaceID, err := r.checkPinnedPeerTransport(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -54,14 +58,20 @@ func (r *SessionResource) AccessPeerTransport(
 		return nil, err
 	}
 
-	// Expose the transport's stream API as a caller-owned resource.
+	// Expose the transport's stream API, scoped to the caller's Space when pinned.
 	api, err := bifrost_api.NewAPI(childBus, &bifrost_api.Config{})
 	if err != nil {
 		release()
 		return nil, err
 	}
+	var streamSrv stream_api.SRPCStreamServiceServer = api
+	if pinnedSpaceID != "" {
+		streamSrv = &spaceScopedStreamService{spaceID: pinnedSpaceID, inner: api}
+	}
+
+	// Register the stream service as a caller-owned resource.
 	mux := srpc.NewMux()
-	if err := stream_api.SRPCRegisterStreamService(mux, api); err != nil {
+	if err := stream_api.SRPCRegisterStreamService(mux, streamSrv); err != nil {
 		release()
 		return nil, err
 	}
