@@ -6,6 +6,7 @@ import (
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
+	"github.com/s4wave/spacewave/core/provider"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
 	"github.com/s4wave/spacewave/core/sobject"
 	space_world "github.com/s4wave/spacewave/core/space/world"
@@ -65,6 +66,12 @@ func (s *SpacewaveTransferSource) GetVolume() volume.Volume {
 	return s.account.GetVolume()
 }
 
+// AccountSessionObjectStoreID returns the ID of the object store on the
+// volume that holds the account's session keys.
+func (s *SpacewaveTransferSource) AccountSessionObjectStoreID() string {
+	return s.account.AccountSessionObjectStoreID()
+}
+
 // GetSharedObjectList returns the list of shared objects from the cloud.
 func (s *SpacewaveTransferSource) GetSharedObjectList(ctx context.Context) (*sobject.SharedObjectList, error) {
 	// Resolve the current signer before the cloud request.
@@ -105,13 +112,9 @@ func (s *SpacewaveTransferSource) DeleteSharedObject(ctx context.Context, soID s
 	return s.account.DeleteSharedObject(ctx, soID)
 }
 
-// DeleteVolume deletes the source cloud account's local storage volume.
-func (s *SpacewaveTransferSource) DeleteVolume(ctx context.Context) error {
-	return s.account.GetVolume().Delete()
-}
-
 // _ verifies the endpoint contracts.
 var (
-	_ TransferSource = (*SpacewaveTransferSource)(nil)
-	_ CleanupSource  = (*SpacewaveTransferSource)(nil)
+	_ TransferSource                       = (*SpacewaveTransferSource)(nil)
+	_ CleanupSource                        = (*SpacewaveTransferSource)(nil)
+	_ provider.AccountSessionStoreProvider = (*SpacewaveTransferSource)(nil)
 )
