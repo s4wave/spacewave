@@ -106,6 +106,9 @@ type Engine struct {
 	// followHeadDecodedHook, when set by a test, runs after followHead decodes
 	// a report and before it takes the Engine lock.
 	followHeadDecodedHook atomic.Pointer[func(world.Head)]
+	// followSkipCompare, when set by a test, makes followHead install reported
+	// heads without a summary, as when their comparison fails.
+	followSkipCompare atomic.Bool
 	// snapMu guards read snapshot registration. It is never held across I/O,
 	// and bcast may be taken before it but never while holding it.
 	snapMu sync.Mutex
@@ -616,6 +619,10 @@ func (e *Engine) followHead(head world.Head) {
 		(*hook)(head)
 	}
 
+	// Name what changed since the published head, outside the Engine lock,
+	// so change watchers whose reads the head did not touch stay asleep.
+	changes := e.reportedChanges(waitCtx, p, ref, store)
+
 	// Install unless a head the ordering above did not see was published
 	// meanwhile at or past the report's seqno. A head published meanwhile
 	// below it, such as an earlier commit's, does not end the report: the
@@ -628,7 +635,12 @@ func (e *Engine) followHead(head world.Head) {
 	}
 
 	// Install the head, keeping a local writer, then drain what it replaced.
-	retirement, err := e.installRootRefLocked(ctx, ref, false, rootBlock, nil)
+	// The comparison holds only from p, so a head published meanwhile below
+	// the report leaves the installed head without a summary.
+	if e.pub.Load() != p {
+		changes = nil
+	}
+	retirement, err := e.installRootRefLocked(ctx, ref, false, rootBlock, changes)
 	if err == nil {
 		e.direct = nil
 	}

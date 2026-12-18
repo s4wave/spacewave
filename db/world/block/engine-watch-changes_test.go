@@ -683,8 +683,19 @@ func TestHeadHoldersSharePublicationPin(t *testing.T) {
 
 // commitExternalObject commits one object through a second engine sharing f's
 // Authority and waits until f.engine installs the resulting head via
-// followHead, so f.engine records the publication without a ChangeSet.
+// followHead without comparing it, so f.engine records the publication
+// without a ChangeSet, as when the comparison fails.
 func commitExternalObject(t *testing.T, ctx context.Context, f *volumeFixture, key string) {
+	t.Helper()
+	f.engine.followSkipCompare.Store(true)
+	defer f.engine.followSkipCompare.Store(false)
+	commitPeerObject(t, ctx, f, key)
+}
+
+// commitPeerObject commits one object through a second engine sharing f's
+// Authority and waits until f.engine installs the resulting head via
+// followHead.
+func commitPeerObject(t *testing.T, ctx context.Context, f *volumeFixture, key string) {
 	// Commit on a peer engine sharing the Authority.
 	t.Helper()
 	peer := f.openEngine(t, f.authority())
@@ -717,6 +728,29 @@ func headSeqno(t *testing.T, ctx context.Context, e *Engine) uint64 {
 		t.Fatal(err)
 	}
 	return seqno
+}
+
+// TestWatchChangesPeerHead checks that a head another engine committed reaches
+// change watchers with exactly the keys it changed, so watchers whose reads it
+// did not touch stay asleep.
+func TestWatchChangesPeerHead(t *testing.T) {
+	// Commit a starting head, then one object through a peer engine.
+	f := newVolumeFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	w := fixtureWriter(t, f.engine)
+	fixtureObject(t, w, "peer/first", "peer/first")
+	if err := w.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := headSeqno(t, ctx, f.engine)
+	commitPeerObject(t, ctx, f, "peer/second")
+
+	// Expect exactly the peer's key.
+	_, changes := readChangeWindow(t, ctx, f.engine, after)
+	if changes.Unknown || !slices.Equal(changes.Keys, []string{"peer/second"}) {
+		t.Fatalf("changes from a peer head = %+v, want [peer/second]", changes)
+	}
 }
 
 // readChangeWindow reads the first change window after afterSeqno.
