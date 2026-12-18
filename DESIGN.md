@@ -1051,22 +1051,29 @@ description.
 **`loading-screen`** owns route-level and boot loading.
 
 - A compact planet emblem with a slow orbit sits above the heading on the application background. Route startup, embedded workspaces share this composition.
-- Space mounting (`SpaceMountingScreen`) is wordless and usually gone within
+- Space mounting (`SpaceMounting`) is wordless and usually gone within
   two seconds. Grooves are machined into the pane's own background, the app
   icon sits in a recessed well at their centre, and a few small lights ride
   the grooves, lighting the walls around them as they pass. The scene is
   calm: lights stay on their tracks, never cross, and move at orbital pace.
   Each load picks a slightly different layout and moon count.
-- The icon's rim glows toward the lights around it, with AnimatedLogo's
-  gradient border and blurred halo, so the logo reads as the source of the
-  signal. Brand pink-red, ember and rose are the only light colours. The field
-  fades to exactly the application background at its edge.
+- The icon's rim glows toward the lights around it, with a gradient border
+  and blurred halo, so the logo reads as the source of the signal. Brand
+  pink-red, ember and rose are the only light colours. The whole pane is one
+  black anodized metal; only the engraving fades toward its edge.
+- When the Space is ready, an Iris exit opens the field from the centre in
+  0.2 s onto the content, which has already rendered beneath: a bright crest
+  sweeps the grooves just ahead of the opening, and the icon's well sinks and
+  fades. `SpaceMountingHost` keeps one field across consecutive loading
+  layers (the shared object, then the Space world), so the field never
+  restarts mid load.
 - Only a ghost Back button sits over the field: no heading, phase list,
   progress text or Retry. Mount errors replace this screen with the health
   surface (`SharedObjectHealthCard`), which keeps Retry and repair. One WebGL2
   fragment shader draws the field. Without WebGL2 the screen shows the icon
   in its well on the plain background, and reduced motion shows one still
-  frame. `/debug/ui/space-mounting` renders it.
+  frame; both skip the exit animation. `/debug/ui/space-mounting` renders it
+  held and with its exit.
 - Shared critical CSS keeps initial HTML and React handoffs styled before the application stylesheet arrives.
 - A centered heading and the operation's actual phase indicators stay inside the available panel. Download percentages describe measured transfers, never readiness milestones.
 - Errors and compact Retry and Back actions remain visible.

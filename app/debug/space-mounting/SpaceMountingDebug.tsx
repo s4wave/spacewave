@@ -1,92 +1,71 @@
-import { SpaceMountingScreen } from '@s4wave/app/space/SpaceMountingScreen.js'
-import {
-  spaceMountDetailFromWorld,
-  type SpaceMountStage,
-} from '@s4wave/app/space/spaceMountStage.js'
+import { useState } from 'react'
 
-// SpaceMountingFixture is one state of the Space mounting screen.
-interface SpaceMountingFixture {
-  label: string
-  stage: SpaceMountStage
-  detail: string
-  back: boolean
-  retry: boolean
-}
+import {
+  SpaceMounting,
+  SpaceMountingHost,
+} from '@s4wave/app/space/mounting/SpaceMounting.js'
 
 const noop = () => {}
 
-// fixtures lists each mount stage with the detail line the app shows there,
-// a mount with no Back, and a slow mount whose Retry appears after five
-// seconds. Detail lines come from the same helpers the routes call.
-const fixtures: SpaceMountingFixture[] = [
-  {
-    label: 'Find: waiting for the session',
-    stage: 'resolve',
-    detail: spaceMountDetailFromWorld(false, false, false, false),
-    back: true,
-    retry: false,
-  },
-  {
-    label: 'Open: storage',
-    stage: 'mount',
-    detail: 'Opening the space storage.',
-    back: true,
-    retry: false,
-  },
-  {
-    label: 'Sync: reading changes',
-    stage: 'sync',
-    detail: spaceMountDetailFromWorld(true, true, false, false),
-    back: true,
-    retry: false,
-  },
-  {
-    label: 'Show: finishing',
-    stage: 'ready',
-    detail: spaceMountDetailFromWorld(true, true, true, true),
-    back: true,
-    retry: false,
-  },
-  {
-    label: 'Sync without Back',
-    stage: 'sync',
-    detail: spaceMountDetailFromWorld(true, true, true, false),
-    back: false,
-    retry: false,
-  },
-  {
-    label: 'Slow: Retry after five seconds',
-    stage: 'mount',
-    detail: 'Opening the space storage.',
-    back: true,
-    retry: true,
-  },
+// sampleRows is demonstration Space content for the exit to open onto.
+const sampleRows = [
+  'drivetrain.md',
+  'build pass 1',
+  'sensors/',
+  'wiring.canvas',
 ]
 
-// SpaceMountingDebug renders the Space mounting screen in each stage as one
-// contact sheet, each sample in a fixed pane so the floating Back stays
-// inside it.
+// SpaceMountingDebug renders the Space loading screen two ways: held, as the
+// standalone field, and inside a SpaceMountingHost whose load the buttons
+// finish and restart, so the Iris exit plays onto sample content as it does
+// on a real Space route.
 export function SpaceMountingDebug() {
+  const [loading, setLoading] = useState(true)
   return (
     <main className="bg-background-primary text-foreground h-full w-full overflow-auto px-6 py-8">
       <h1 className="mb-1 text-sm font-medium">Opening a space</h1>
       <p className="text-foreground-alt/60 mb-6 text-xs">
-        Demonstration data. Each sample is the shipped screen in one state.
+        Demonstration data. Each sample is the shipped screen.
       </p>
       <div className="flex flex-wrap items-start gap-6">
-        {fixtures.map((f) => (
-          <section key={f.label} aria-label={f.label} data-fixture={f.label}>
-            <h2 className="text-foreground-alt/70 mb-2 text-xs">{f.label}</h2>
-            <div className="border-foreground/6 relative flex h-140 w-180 max-w-full overflow-hidden rounded-lg border">
-              <SpaceMountingScreen
-                stage={f.stage}
-                detail={f.detail}
-                onBack={f.back ? noop : undefined}
-                onRetry={f.retry ? noop : undefined}
-              />
-            </div>
-          </section>
-        ))}
+        <section aria-label="Loading" data-fixture="Loading">
+          <h2 className="text-foreground-alt/70 mb-2 text-xs">Loading</h2>
+          <div className="border-foreground/6 relative flex h-140 w-180 max-w-full overflow-hidden rounded-lg border">
+            <SpaceMounting onBack={noop} />
+          </div>
+        </section>
+        <section aria-label="Exit" data-fixture="Exit">
+          <div className="mb-2 flex items-center gap-3">
+            <h2 className="text-foreground-alt/70 text-xs">Exit</h2>
+            <button
+              type="button"
+              className="text-foreground-alt hover:text-brand h-6 text-xs transition-colors"
+              onClick={() => setLoading((v) => !v)}
+            >
+              {loading ? 'Finish loading' : 'Load again'}
+            </button>
+          </div>
+          <div className="border-foreground/6 relative flex h-140 w-180 max-w-full overflow-hidden rounded-lg border">
+            <SpaceMountingHost>
+              {loading ? (
+                <SpaceMounting onBack={noop} />
+              ) : (
+                <div className="flex w-full flex-col px-8 py-7">
+                  <h3 className="mb-4 text-lg font-semibold">Robotics notes</h3>
+                  {sampleRows.map((row) => (
+                    <div
+                      key={row}
+                      className="border-foreground/4 flex h-9 items-center gap-2.5 border-b text-sm"
+                    >
+                      <span className="bg-foreground/8 size-3.5 rounded-sm" />
+                      {row}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SpaceMountingHost>
+          </div>
+        </section>
       </div>
     </main>
   )

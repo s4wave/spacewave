@@ -89,6 +89,13 @@ vi.mock('@s4wave/app/sobject/SharedObjectBodyContainer.js', () => ({
   SharedObjectBodyContainer: () => <div data-testid="shared-object-body" />,
 }))
 
+vi.mock('@s4wave/app/space/mounting/field.js', () => ({
+  startSpaceMountingField: () => ({
+    exit: () => Promise.resolve(),
+    dispose: () => {},
+  }),
+}))
+
 vi.mock('@s4wave/web/ui/loading/LoadingCard.js', () => ({
   LoadingCard: () => <div data-testid="loading-card" />,
 }))
@@ -431,10 +438,7 @@ describe('SessionSharedObjectContainer', () => {
 
     render(<SessionSharedObjectContainer />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Opening your space' }),
-    ).toBeTruthy()
-    expect(screen.getByText('Open its storage')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Opening space' })).toBeTruthy()
     expect(screen.queryByTestId('shared-object-body')).toBeNull()
     expect(screen.queryByTestId('error-state')).toBeNull()
   })
@@ -475,10 +479,7 @@ describe('SessionSharedObjectContainer', () => {
 
     render(<SessionSharedObjectContainer />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Opening your space' }),
-    ).toBeTruthy()
-    expect(screen.getByText('Find your space')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Opening space' })).toBeTruthy()
     expect(screen.queryByTestId('error-state')).toBeNull()
   })
 

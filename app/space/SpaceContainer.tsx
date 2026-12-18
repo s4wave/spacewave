@@ -73,12 +73,8 @@ import { SpaceDetails } from './SpaceDetails.js'
 import { SpaceQuorumBanner } from './SpaceQuorumBanner.js'
 import { SpaceTabContextProvider } from './SpaceTabContext.js'
 import { buildObjectRoutePath } from './space-tab-requests.js'
-import { SpaceMountingScreen } from './SpaceMountingScreen.js'
-import {
-  spaceMountDetailFromWorld,
-  spaceMountStageFromWorld,
-  spaceRouteCanRenderBody,
-} from './spaceMountStage.js'
+import { SpaceMounting } from './mounting/SpaceMounting.js'
+import { spaceRouteCanRenderBody } from './spaceMountStage.js'
 import { SpaceCommands } from './SpaceCommands.js'
 import { CreateObjectButton } from './CreateObjectButton.js'
 import { useSessionInfo } from '@s4wave/web/hooks/useSessionInfo.js'
@@ -209,6 +205,10 @@ function useSpaceContainerController() {
   )
 
   const navigate = useNavigate()
+  const handleMountingBack = useCallback(
+    () => navigate({ path: '../' }),
+    [navigate],
+  )
   const routerContext = useRouter()
   const path = routerContext?.path ?? ''
 
@@ -471,6 +471,7 @@ function useSpaceContainerController() {
     handleDeleteClick,
     handleExportClick,
     handleDeleteConfirm,
+    handleMountingBack,
     handleRenameConfirm,
     handleRenameStart,
     handleSharingClick,
@@ -484,7 +485,6 @@ function useSpaceContainerController() {
     providerId,
     ready,
     renameOpen,
-    root,
     routeSpaceState,
     setDeleteOpen,
     setRenameOpen,
@@ -527,6 +527,7 @@ export function SpaceContainer() {
     handleDeleteClick,
     handleExportClick,
     handleDeleteConfirm,
+    handleMountingBack,
     handleRenameConfirm,
     handleRenameStart,
     handleSharingClick,
@@ -540,7 +541,6 @@ export function SpaceContainer() {
     providerId,
     ready,
     renameOpen,
-    root,
     routeSpaceState,
     setDeleteOpen,
     setRenameOpen,
@@ -661,21 +661,7 @@ export function SpaceContainer() {
             ) : (
               renderLevel(
                 undefined,
-                <SpaceMountingScreen
-                  stage={spaceMountStageFromWorld(
-                    !!root,
-                    !!space,
-                    !!spaceWorld,
-                    !!spaceState?.ready,
-                  )}
-                  detail={spaceMountDetailFromWorld(
-                    !!root,
-                    !!space,
-                    !!spaceWorld,
-                    !!spaceState?.ready,
-                  )}
-                  onBack={() => navigate({ path: '../' })}
-                />,
+                <SpaceMounting onBack={handleMountingBack} />,
               )
             )}
           </SpaceCreatesContext.Provider>

@@ -32,8 +32,10 @@ import {
 
 import { ORG_ROLE_OWNER } from '@s4wave/app/org/org-constants.js'
 import { configChangeView } from '@s4wave/app/sobject/config-change.js'
-import { SpaceMountingScreen } from '@s4wave/app/space/SpaceMountingScreen.js'
-import { spaceMountStageFromHealth } from '@s4wave/app/space/spaceMountStage.js'
+import {
+  SpaceMounting,
+  SpaceMountingHost,
+} from '@s4wave/app/space/mounting/SpaceMounting.js'
 import { isStorageQuotaError } from '@s4wave/app/session/storage/storage-error.js'
 import {
   useNavigate,
@@ -397,14 +399,7 @@ function SharedObjectHealthCard({
   const flow = useRemediationFlow(onRepair, onReinitialize)
 
   if (isLoading) {
-    return (
-      <SpaceMountingScreen
-        stage={spaceMountStageFromHealth(health)}
-        detail={summary.description}
-        onBack={onBack}
-        onRetry={onRetry}
-      />
-    )
+    return <SpaceMounting onBack={onBack} />
   }
 
   const tone = getSharedObjectHealthTone(isLoading, isDegraded)
@@ -1149,13 +1144,7 @@ function SharedObjectRouteState({
       ))
     : activeHealth
   if (!health) {
-    return (
-      <SpaceMountingScreen
-        stage="resolve"
-        detail="Looking up this space."
-        onBack={onBack}
-      />
-    )
+    return <SpaceMounting onBack={onBack} />
   }
   return (
     <SharedObjectHealthCard
@@ -1321,24 +1310,29 @@ export function SessionSharedObjectContainer() {
               sharedObjectResource={sharedObjectResource}
               sharedObjectBodyResource={sharedObjectBodyResource}
             />
-            <SharedObjectRouteState
-              mounted={
-                !!sharedObjectResource.value && !!sharedObjectBodyResource.value
-              }
-              needsSelfEnrollmentStepUp={remediation.needsSelfEnrollmentStepUp}
-              onStepUp={() => remediation.setSelfEnrollmentStepUpOpen(true)}
-              isBlocked={isBlocked}
-              resourceError={resourceError}
-              activeHealth={activeHealth}
-              healthResp={sharedObjectHealthResp}
-              onRetry={handleRetry}
-              onRepair={() => void runRepairAction('repair')}
-              onReinitialize={() => void runRepairAction('reinitialize')}
-              onBack={handleBack}
-              mutationPermission={mutationPermission}
-              mutationPending={remediation.mutationPending}
-              mutationError={remediation.mutationError}
-            />
+            <SpaceMountingHost>
+              <SharedObjectRouteState
+                mounted={
+                  !!sharedObjectResource.value &&
+                  !!sharedObjectBodyResource.value
+                }
+                needsSelfEnrollmentStepUp={
+                  remediation.needsSelfEnrollmentStepUp
+                }
+                onStepUp={() => remediation.setSelfEnrollmentStepUpOpen(true)}
+                isBlocked={isBlocked}
+                resourceError={resourceError}
+                activeHealth={activeHealth}
+                healthResp={sharedObjectHealthResp}
+                onRetry={handleRetry}
+                onRepair={() => void runRepairAction('repair')}
+                onReinitialize={() => void runRepairAction('reinitialize')}
+                onBack={handleBack}
+                mutationPermission={mutationPermission}
+                mutationPending={remediation.mutationPending}
+                mutationError={remediation.mutationError}
+              />
+            </SpaceMountingHost>
             {remediation.credentialRepairOpen ? (
               <StepUpDialog
                 account={accountResource}
