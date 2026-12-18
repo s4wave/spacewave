@@ -79,3 +79,23 @@ export function sortedColumn<T>(
     0,
   )
 }
+
+// tagGap is the space between two tag chips, in pixels, matching gap-1.
+const tagGap = 4
+
+// fitTags counts how many tags fit in avail pixels, leaving room for a "+N" chip
+// of width more whenever any are left over.
+export function fitTags(
+  widths: readonly number[],
+  more: number,
+  avail: number,
+): number {
+  let used = 0
+  for (let i = 0; i < widths.length; i++) {
+    const next = used + (i > 0 ? tagGap : 0) + widths[i]
+    const rest = i + 1 < widths.length ? tagGap + more : 0
+    if (next + rest > avail) return i
+    used = next
+  }
+  return widths.length
+}

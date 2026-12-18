@@ -1,0 +1,36 @@
+---
+title: "TableFilters: the chip on and the rows it keeps"
+---
+stateDiagram-v2
+  state "Chip All" as s0 {
+    s1: Table No rows
+    s2: Table rows
+  }
+  state "Chip Done" as s3 {
+    s4: Table No rows match the filter
+    s5: Table rows
+  }
+  state "Chip Open" as s6 {
+    s7: Table No rows match the filter
+    s8: Table rows
+  }
+  [*] --> s1
+  [*] --> s2
+  s1 --> s2: another writer changes the records
+  s2 --> s1: another writer changes the records
+  s2 --> s5: presses Done
+  s2 --> s8: presses Open
+  s4 --> s1: presses All
+  s4 --> s5: another writer changes the records
+  s5 --> s4: another writer changes the records
+  s7 --> s1: presses All
+  s7 --> s8: another writer changes the records
+  s8 --> s7: another writer changes the records
+  s0 --> s4: presses Done
+  s0 --> s7: presses Open
+  s3 --> s7: presses Open
+  s3 --> s2: presses All
+  s3 --> s8: presses Open
+  s6 --> s4: presses Done
+  s6 --> s2: presses All
+  s6 --> s5: presses Done

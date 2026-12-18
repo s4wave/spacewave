@@ -7,7 +7,9 @@
     "useInvokeCommand",
     "useOpenCommand"
   ],
-  "command/command-palette-utils": ["formatKeybindingHint"],
+  "command/command-palette-utils": [
+    "formatKeybindingHint"
+  ],
   "command/CommandContext": [
     "CommandProvider",
     "useCommandContext",
@@ -16,9 +18,16 @@
     "useInvokeCommand",
     "useOpenCommand"
   ],
-  "command/CommandContext.component": ["CommandProvider"],
-  "command/CommandPalette": ["CommandPalette", "formatKeybindingHint"],
-  "command/CommandPalette.component": ["CommandPalette"],
+  "command/CommandContext.component": [
+    "CommandProvider"
+  ],
+  "command/CommandPalette": [
+    "CommandPalette",
+    "formatKeybindingHint"
+  ],
+  "command/CommandPalette.component": [
+    "CommandPalette"
+  ],
   "command/focus-context": [
     "FocusContextStackContext",
     "appendFocusContext",
@@ -138,9 +147,16 @@
     "selectActiveComboMatch",
     "selectActiveSequenceNode"
   ],
-  "command/KeyboardManager": ["KeyboardManager"],
-  "command/KeyDispatcher": ["KeyDispatcher", "useKeyDispatcherState"],
-  "command/KeyDispatcher.component": ["KeyDispatcher"],
+  "command/KeyboardManager": [
+    "KeyboardManager"
+  ],
+  "command/KeyDispatcher": [
+    "KeyDispatcher",
+    "useKeyDispatcherState"
+  ],
+  "command/KeyDispatcher.component": [
+    "KeyDispatcher"
+  ],
   "command/keymap-edit": [
     "applyKeymapEdit",
     "bindingKey",
@@ -157,7 +173,9 @@
     "storedBinding",
     "withRecordedBinding"
   ],
-  "command/Shortcut": ["Shortcut"],
+  "command/Shortcut": [
+    "Shortcut"
+  ],
   "command/shortcuts-editor-state": [
     "editorHint",
     "initialShortcutsEditorState",
@@ -167,18 +185,45 @@
     "shortcutsEditorReducer",
     "shownActions"
   ],
-  "command/ShortcutsCheatSheet": ["ShortcutsCheatSheet"],
-  "command/ShortcutsEditor": ["ShortcutsEditor"],
-  "command/ShortcutsEditor.view": ["state", "step", "title"],
-  "command/sub-item-navigation": ["createSubItemQueryId", "getSubItemQuery"],
-  "command/useAccountKeybindingOverrides": ["useAccountKeybindingOverrides"],
-  "command/useCommand": ["useCommand"],
-  "command/useKeybindingGraph": ["useKeybindingGraph"],
-  "command/useLocalKeybindingOverrides": ["useLocalKeybindingOverrides"],
-  "command/useShortcutRecorder": ["useShortcutRecorder"],
-  "command/useShortcutsEditor": ["useShortcutsEditor"],
-  "command/useSpaceKeybindingOverrides": ["useSpaceKeybindingOverrides"],
-  "command/WhichKeyPanel": ["WhichKeyPanel"],
+  "command/ShortcutsCheatSheet": [
+    "ShortcutsCheatSheet"
+  ],
+  "command/ShortcutsEditor": [
+    "ShortcutsEditor"
+  ],
+  "command/ShortcutsEditor.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "command/sub-item-navigation": [
+    "createSubItemQueryId",
+    "getSubItemQuery"
+  ],
+  "command/useAccountKeybindingOverrides": [
+    "useAccountKeybindingOverrides"
+  ],
+  "command/useCommand": [
+    "useCommand"
+  ],
+  "command/useKeybindingGraph": [
+    "useKeybindingGraph"
+  ],
+  "command/useLocalKeybindingOverrides": [
+    "useLocalKeybindingOverrides"
+  ],
+  "command/useShortcutRecorder": [
+    "useShortcutRecorder"
+  ],
+  "command/useShortcutsEditor": [
+    "useShortcutsEditor"
+  ],
+  "command/useSpaceKeybindingOverrides": [
+    "useSpaceKeybindingOverrides"
+  ],
+  "command/WhichKeyPanel": [
+    "WhichKeyPanel"
+  ],
   "configtype/config-type-registry-context": [
     "ConfigTypeRegistryContext",
     "useAllConfigTypes",
@@ -195,7 +240,9 @@
   "configtype/ConfigTypeRegistryContext.component": [
     "ConfigTypeRegistryProvider"
   ],
-  "configtype/useConfigEditor": ["useConfigEditor"],
+  "configtype/useConfigEditor": [
+    "useConfigEditor"
+  ],
   "contexts/contexts": [
     "ProviderContext",
     "RootContext",
@@ -236,8 +283,13 @@
     "useSessionIndex",
     "useSessionNavigate"
   ],
-  "contexts/SessionContext": ["SessionContext"],
-  "contexts/SessionIndexContext": ["SessionIndexContext", "useSessionIndex"],
+  "contexts/SessionContext": [
+    "SessionContext"
+  ],
+  "contexts/SessionIndexContext": [
+    "SessionIndexContext",
+    "useSessionIndex"
+  ],
   "contexts/space-container-context": [
     "SpaceContainerContext",
     "SpaceContainerReactContext"
@@ -246,7 +298,9 @@
     "SpaceContainerContext",
     "SpaceContainerProvider"
   ],
-  "contexts/SpaceContainerContext.component": ["SpaceContainerProvider"],
+  "contexts/SpaceContainerContext.component": [
+    "SpaceContainerProvider"
+  ],
   "contexts/spacewave-onboarding-context": [
     "SpacewaveOnboardingContext",
     "SpacewaveOnboardingReactContext"
@@ -266,33 +320,79 @@
     "SpacewaveOrgListContext",
     "SpacewaveOrgListProvider"
   ],
-  "contexts/SpacewaveOrgListContext.component": ["SpacewaveOrgListProvider"],
-  "contexts/tab-active-context": ["TabActiveContext", "useIsTabActive"],
-  "contexts/TabActiveContext": ["TabActiveProvider", "useIsTabActive"],
-  "contexts/TabActiveContext.component": ["TabActiveProvider"],
-  "debug/DebugBridgeProvider": ["DebugBridgeProvider"],
-  "debug/DebugDbBench": ["DebugDbBench"],
-  "debug/FactListDebug": ["FactListDebug"],
-  "debug/FileListDebug": ["FileListDebug"],
-  "debug/ForgeViewerDebug": ["ForgeViewerDebug"],
-  "debug/HDRDebug": ["HDRDebug"],
-  "debug/KitDebug": ["KitDebug"],
-  "debug/LayoutColorsDebug": ["LayoutColorsDebug"],
-  "debug/LayoutDebug": ["LayoutDebug"],
-  "debug/LoadingDebug": ["LoadingDebug"],
-  "debug/ObjectInspectorDebug": ["ObjectInspectorDebug"],
-  "debug/SessionSettingsDebug": ["SessionSettingsDebug"],
-  "debug/TableDebug": ["TableDebug"],
-  "debug/UnixFSBrowserDebug": ["UnixFSBrowserDebug"],
+  "contexts/SpacewaveOrgListContext.component": [
+    "SpacewaveOrgListProvider"
+  ],
+  "contexts/tab-active-context": [
+    "TabActiveContext",
+    "useIsTabActive"
+  ],
+  "contexts/TabActiveContext": [
+    "TabActiveProvider",
+    "useIsTabActive"
+  ],
+  "contexts/TabActiveContext.component": [
+    "TabActiveProvider"
+  ],
+  "debug/DebugBridgeProvider": [
+    "DebugBridgeProvider"
+  ],
+  "debug/DebugDbBench": [
+    "DebugDbBench"
+  ],
+  "debug/FactListDebug": [
+    "FactListDebug"
+  ],
+  "debug/FileListDebug": [
+    "FileListDebug"
+  ],
+  "debug/ForgeViewerDebug": [
+    "ForgeViewerDebug"
+  ],
+  "debug/HDRDebug": [
+    "HDRDebug"
+  ],
+  "debug/KitDebug": [
+    "KitDebug"
+  ],
+  "debug/LayoutColorsDebug": [
+    "LayoutColorsDebug"
+  ],
+  "debug/LayoutDebug": [
+    "LayoutDebug"
+  ],
+  "debug/LoadingDebug": [
+    "LoadingDebug"
+  ],
+  "debug/ObjectInspectorDebug": [
+    "ObjectInspectorDebug"
+  ],
+  "debug/SessionSettingsDebug": [
+    "SessionSettingsDebug"
+  ],
+  "debug/TableDebug": [
+    "TableDebug"
+  ],
+  "debug/UnixFSBrowserDebug": [
+    "UnixFSBrowserDebug"
+  ],
   "debug/ViewerBarSlotsDebug": [
     "DocsBarDebug",
     "DriveBarDebug",
     "PromBarDebug"
   ],
-  "debug/ViewerFloatDebug": ["ViewerFloatDebug"],
-  "debug/ViewerSideDebug": ["ViewerSideDebug"],
-  "debug/ViewerStatusDebug": ["ViewerStatusDebug"],
-  "devtools/CacheSeedTab": ["CacheSeedTab"],
+  "debug/ViewerFloatDebug": [
+    "ViewerFloatDebug"
+  ],
+  "debug/ViewerSideDebug": [
+    "ViewerSideDebug"
+  ],
+  "debug/ViewerStatusDebug": [
+    "ViewerStatusDebug"
+  ],
+  "devtools/CacheSeedTab": [
+    "CacheSeedTab"
+  ],
   "devtools/index": [
     "CacheSeedTab",
     "ResourceDevToolsProvider",
@@ -310,12 +410,26 @@
     "useStateDevToolsPanelState",
     "useTrackedResources"
   ],
-  "devtools/react-dev": ["reactDevReducer", "reactDevView", "useReactDev"],
-  "devtools/ReactDevControls": ["ReactDevControls"],
-  "devtools/ResourceDetailsPanel": ["ResourceDetailsPanel"],
-  "devtools/ResourceDevTools": ["useResourceDevToolsPanelState"],
-  "devtools/ResourceErrorsTab": ["ResourceErrorsTab"],
-  "devtools/ResourceTreeTab": ["ResourceTreeTab"],
+  "devtools/react-dev": [
+    "reactDevReducer",
+    "reactDevView",
+    "useReactDev"
+  ],
+  "devtools/ReactDevControls": [
+    "ReactDevControls"
+  ],
+  "devtools/ResourceDetailsPanel": [
+    "ResourceDetailsPanel"
+  ],
+  "devtools/ResourceDevTools": [
+    "useResourceDevToolsPanelState"
+  ],
+  "devtools/ResourceErrorsTab": [
+    "ResourceErrorsTab"
+  ],
+  "devtools/ResourceTreeTab": [
+    "ResourceTreeTab"
+  ],
   "devtools/state-devtools-context": [
     "stateDevToolsStateAtom",
     "useAtomValue",
@@ -324,8 +438,12 @@
     "useStateAtoms",
     "useStateDevToolsContext"
   ],
-  "devtools/StateDetailsPanel": ["StateDetailsPanel"],
-  "devtools/StateDevTools": ["useStateDevToolsPanelState"],
+  "devtools/StateDetailsPanel": [
+    "StateDetailsPanel"
+  ],
+  "devtools/StateDevTools": [
+    "useStateDevToolsPanelState"
+  ],
   "devtools/StateDevToolsContext": [
     "StateDevToolsProvider",
     "stateDevToolsStateAtom",
@@ -335,8 +453,12 @@
     "useStateAtoms",
     "useStateDevToolsContext"
   ],
-  "devtools/StateDevToolsContext.component": ["StateDevToolsProvider"],
-  "devtools/StateTreeTab": ["StateTreeTab"],
+  "devtools/StateDevToolsContext.component": [
+    "StateDevToolsProvider"
+  ],
+  "devtools/StateTreeTab": [
+    "StateTreeTab"
+  ],
   "devtools/useStateInspectorEntries": [
     "useStateAtomAccessorForScope",
     "useStateInspectorEntries",
@@ -346,6 +468,7 @@
   "dnd/app-drag": [
     "APP_DRAG_MIME",
     "APP_DRAG_VERSION",
+    "appDragOpenableRoutePath",
     "clearActiveAppDragEnvelope",
     "hasAppDragEnvelope",
     "hasNativeFileDrag",
@@ -361,21 +484,59 @@
     "sanitizeDownloadDragFilename",
     "writeDownloadURLDragTarget"
   ],
-  "download": ["downloadPemFile", "downloadURL"],
-  "editors/file-browser/FileList": ["FileList", "useFileListState"],
-  "editors/file-browser/FileList.component": ["FileList"],
-  "editors/file-browser/FileList.view": ["state", "step", "title"],
-  "editors/file-browser/FileListEntry": ["FileListEntry"],
-  "editors/file-browser/FileListState": ["sortFileEntries"],
-  "editors/file-browser/PathBar": ["PathBar"],
-  "editors/file-browser/Toolbar": ["Toolbar"],
+  "download": [
+    "downloadPemFile",
+    "downloadURL"
+  ],
+  "editors/file-browser/FileList": [
+    "FileList",
+    "useFileListState"
+  ],
+  "editors/file-browser/FileList.component": [
+    "FileList"
+  ],
+  "editors/file-browser/FileList.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "editors/file-browser/FileListEntry": [
+    "FileListEntry"
+  ],
+  "editors/file-browser/FileListState": [
+    "sortFileEntries"
+  ],
+  "editors/file-browser/PathBar": [
+    "PathBar"
+  ],
+  "editors/file-browser/Toolbar": [
+    "Toolbar"
+  ],
   "editors/file-browser/types": [],
-  "editors/file-browser/useFileListState": ["useFileListState"],
-  "forge/forge-block-status": ["forgeBlockStatus"],
-  "forge/ForgeEntityLink": ["ForgeEntityLink"],
-  "forge/ForgeEntityList": ["ForgeEntityList"],
-  "forge/ForgeViewerShell": ["ForgeViewerShell", "forgeBlockStatus"],
-  "forge/ForgeViewerShell.component": ["ForgeViewerShell"],
+  "editors/file-browser/useFileListState": [
+    "useFileListState"
+  ],
+  "forge/forge-block-status": [
+    "forgeBlockStatus"
+  ],
+  "forge/ForgeEntityLink": [
+    "ForgeEntityLink"
+  ],
+  "forge/ForgeEntityList": [
+    "ForgeEntityList"
+  ],
+  "forge/ForgeViewer.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "forge/ForgeViewerShell": [
+    "ForgeViewerShell",
+    "forgeBlockStatus"
+  ],
+  "forge/ForgeViewerShell.component": [
+    "ForgeViewerShell"
+  ],
   "forge/predicates": [
     "PRED_CLUSTER_TO_JOB",
     "PRED_CLUSTER_TO_WORKER",
@@ -387,13 +548,20 @@
     "PRED_TASK_TO_PASS",
     "PRED_TASK_TO_SUBTASK"
   ],
-  "forge/StateBadge": ["StateBadge"],
-  "forge/useForgeBlockData": ["useForgeBlock", "useForgeBlockData"],
+  "forge/StateBadge": [
+    "StateBadge"
+  ],
+  "forge/useForgeBlockData": [
+    "useForgeBlock",
+    "useForgeBlockData"
+  ],
   "forge/useForgeLinkedEntities": [
     "loadForgeLinkedEntities",
     "useForgeLinkedEntities"
   ],
-  "frame/bar": ["Bar"],
+  "frame/bar": [
+    "Bar"
+  ],
   "frame/bottom-bar-context": [
     "BottomBarContext",
     "BottomBarItemsContext",
@@ -405,31 +573,86 @@
     "useBottomBarSetOpenMenu",
     "useIsLastBottomBarItem"
   ],
-  "frame/bottom-bar-item": ["BottomBarItem"],
-  "frame/bottom-bar-level": ["BottomBarLevel"],
-  "frame/bottom-bar-root": ["BottomBarRoot"],
-  "frame/bottom-icon-props": ["bottomBarIconProps"],
-  "frame/breadcrumb-separator": ["BottomBarBreadcrumbSeparator"],
-  "frame/BreadcrumbInspectorShell": ["BreadcrumbInspectorShell"],
-  "frame/frame": ["Frame"],
-  "frame/InspectorLensTabs": ["InspectorLensTabs"],
-  "frame/ViewerFrame": ["ViewerFrame"],
-  "hooks/useAccessTypedHandle": ["useAccessTypedHandle"],
-  "hooks/useClock": ["useClock"],
-  "hooks/useContainerDensity": ["compactMaxWidth", "useContainerDensity"],
-  "hooks/useDynamicRegistrations": ["useDynamicRegistrations"],
-  "hooks/useEmailManagement": ["useEmailManagement"],
-  "hooks/useEntitySet": ["entitySetFailures", "entitySetRows", "useEntitySet"],
-  "hooks/useMediaQuery": ["coarsePointerQuery", "useMediaQuery"],
-  "hooks/useMountAccount": ["useMountAccount"],
-  "hooks/useObjectMetadata": ["useObjectMetadata"],
-  "hooks/useObjectTypeMetadata": ["useObjectTypeMetadata"],
-  "hooks/useOnlineStatus": ["useOnlineStatus"],
-  "hooks/usePhoneShell": ["usePhoneShell"],
-  "hooks/usePromise": ["usePromise"],
-  "hooks/useRootResource": ["useRootResource", "useRootResourceWithClient"],
-  "hooks/useSessionInfo": ["useSessionInfo"],
-  "hooks/useTypedObjectState": ["useTypedObjectState"],
+  "frame/bottom-bar-item": [
+    "BottomBarItem"
+  ],
+  "frame/bottom-bar-level": [
+    "BottomBarLevel"
+  ],
+  "frame/bottom-bar-root": [
+    "BottomBarRoot"
+  ],
+  "frame/bottom-icon-props": [
+    "bottomBarIconProps"
+  ],
+  "frame/breadcrumb-separator": [
+    "BottomBarBreadcrumbSeparator"
+  ],
+  "frame/BreadcrumbInspectorShell": [
+    "BreadcrumbInspectorShell"
+  ],
+  "frame/frame": [
+    "Frame"
+  ],
+  "frame/InspectorLensTabs": [
+    "InspectorLensTabs"
+  ],
+  "frame/ViewerFrame": [
+    "ViewerFrame"
+  ],
+  "hooks/useAccessTypedHandle": [
+    "useAccessTypedHandle"
+  ],
+  "hooks/useClock": [
+    "useClock"
+  ],
+  "hooks/useContainerDensity": [
+    "compactMaxWidth",
+    "useContainerDensity"
+  ],
+  "hooks/useDynamicRegistrations": [
+    "useDynamicRegistrations"
+  ],
+  "hooks/useEmailManagement": [
+    "useEmailManagement"
+  ],
+  "hooks/useEntitySet": [
+    "entitySetFailures",
+    "entitySetRows",
+    "useEntitySet"
+  ],
+  "hooks/useMediaQuery": [
+    "coarsePointerQuery",
+    "useMediaQuery"
+  ],
+  "hooks/useMountAccount": [
+    "useMountAccount"
+  ],
+  "hooks/useObjectMetadata": [
+    "useObjectMetadata"
+  ],
+  "hooks/useObjectTypeMetadata": [
+    "useObjectTypeMetadata"
+  ],
+  "hooks/useOnlineStatus": [
+    "useOnlineStatus"
+  ],
+  "hooks/usePhoneShell": [
+    "usePhoneShell"
+  ],
+  "hooks/usePromise": [
+    "usePromise"
+  ],
+  "hooks/useRootResource": [
+    "useRootResource",
+    "useRootResourceWithClient"
+  ],
+  "hooks/useSessionInfo": [
+    "useSessionInfo"
+  ],
+  "hooks/useTypedObjectState": [
+    "useTypedObjectState"
+  ],
   "hooks/useUnixFSHandle": [
     "getMimeType",
     "isAudioMimeType",
@@ -454,13 +677,17 @@
     "useStaticViewers",
     "viewerRegistrationToComponent"
   ],
-  "hooks/useViewerRegistry.component": ["ViewerRegistryProvider"],
+  "hooks/useViewerRegistry.component": [
+    "ViewerRegistryProvider"
+  ],
   "hooks/useWatchTypedHandle": [
     "useHeldTypedHandle",
     "useLiveDeps",
     "useWatchTypedHandle"
   ],
-  "hooks/useWorldQuery": ["useWorldQuery"],
+  "hooks/useWorldQuery": [
+    "useWorldQuery"
+  ],
   "hooks/viewer-registry": [
     "ViewerRegistryContext",
     "getViewersForType",
@@ -468,24 +695,52 @@
     "useStaticViewers",
     "viewerRegistrationToComponent"
   ],
-  "images/AppLogo": ["AppLogo"],
-  "launcher/UpdateNotifier": ["UpdateNotifier"],
-  "layout/base-layout-context": ["BaseLayoutContext", "useBaseLayoutContext"],
-  "layout/BaseLayout": ["BaseLayout"],
+  "images/AppLogo": [
+    "AppLogo"
+  ],
+  "launcher/UpdateNotifier": [
+    "UpdateNotifier"
+  ],
+  "layout/base-layout-context": [
+    "BaseLayoutContext",
+    "useBaseLayoutContext"
+  ],
+  "layout/BaseLayout": [
+    "BaseLayout"
+  ],
   "layout/BaseLayoutContext": [
     "BaseLayoutContext",
     "BaseLayoutContextProvider",
     "useBaseLayoutContext"
   ],
-  "layout/BaseLayoutContext.component": ["BaseLayoutContextProvider"],
-  "layout/FlexTabContextMenu": ["FlexTabContextMenu"],
-  "layout/FlexTabNameInput": ["FlexTabNameInput"],
-  "layout/layout": ["BASE_MODEL"],
-  "object/ComponentSelector": ["ComponentSelector"],
-  "object/DebugObjectViewer": ["DebugObjectViewer"],
-  "object/layout-object-app-drag": ["buildObjectLayoutExternalDrag"],
-  "object/LayoutObjectViewer": ["LayoutObjectViewer"],
-  "object/object": ["getObjectKey", "getTypeID"],
+  "layout/BaseLayoutContext.component": [
+    "BaseLayoutContextProvider"
+  ],
+  "layout/FlexTabContextMenu": [
+    "FlexTabContextMenu"
+  ],
+  "layout/FlexTabNameInput": [
+    "FlexTabNameInput"
+  ],
+  "layout/layout": [
+    "BASE_MODEL"
+  ],
+  "object/ComponentSelector": [
+    "ComponentSelector"
+  ],
+  "object/DebugObjectViewer": [
+    "DebugObjectViewer"
+  ],
+  "object/layout-object-app-drag": [
+    "buildObjectLayoutExternalDrag"
+  ],
+  "object/LayoutObjectViewer": [
+    "LayoutObjectViewer"
+  ],
+  "object/object": [
+    "getObjectKey",
+    "getTypeID"
+  ],
   "object/object-link-utils": [
     "createObjectLinkAddTabRequest",
     "createObjectLinkObjectInfo",
@@ -509,7 +764,16 @@
     "UnixfsObjectInfo",
     "WorldObjectInfo"
   ],
-  "object/ObjectInspector.view": ["state", "step", "title"],
+  "object/ObjectConfirmDialog": [
+    "DeleteObjectDialog",
+    "ObjectConfirmDialog",
+    "SetIndexDialog"
+  ],
+  "object/ObjectInspector.view": [
+    "state",
+    "step",
+    "title"
+  ],
   "object/ObjectLink": [
     "ObjectLink",
     "createObjectLinkAddTabRequest",
@@ -518,18 +782,32 @@
     "objectLinkTabId",
     "useOpenObject"
   ],
-  "object/ObjectLink.component": ["ObjectLink"],
-  "object/ObjectViewer": ["ObjectViewer"],
-  "object/ObjectViewerContent": ["ObjectViewerContent"],
+  "object/ObjectLink.component": [
+    "ObjectLink"
+  ],
+  "object/ObjectViewer": [
+    "ObjectViewer"
+  ],
+  "object/ObjectViewerContent": [
+    "ObjectViewerContent"
+  ],
   "object/ObjectViewerContext": [
     "ObjectViewerProvider",
     "useObjectName",
     "useObjectViewer"
   ],
-  "object/ObjectViewerContext.component": ["ObjectViewerProvider"],
-  "object/ObjectViewerDetails": ["ObjectViewerDetails"],
-  "object/ObjectViewerLoadingState": ["ObjectViewerLoadingState"],
-  "object/ObjectViewerNotFoundState": ["ObjectViewerNotFoundState"],
+  "object/ObjectViewerContext.component": [
+    "ObjectViewerProvider"
+  ],
+  "object/ObjectViewerDetails": [
+    "ObjectViewerDetails"
+  ],
+  "object/ObjectViewerLoadingState": [
+    "ObjectViewerLoadingState"
+  ],
+  "object/ObjectViewerNotFoundState": [
+    "ObjectViewerNotFoundState"
+  ],
   "object/relations/index": [
     "ObjectRelationsPanel",
     "ObjectRelationsSection",
@@ -563,8 +841,14 @@
     "graphNodeCap",
     "layoutRelationGraph"
   ],
-  "object/relations/RelationGraph": ["RelationGraph"],
-  "object/relations/RelationGraph.view": ["state", "step", "title"],
+  "object/relations/RelationGraph": [
+    "RelationGraph"
+  ],
+  "object/relations/RelationGraph.view": [
+    "state",
+    "step",
+    "title"
+  ],
   "object/relations/relations": [
     "filterGroups",
     "formatMeasure",
@@ -585,11 +869,26 @@
     "relationLimit",
     "useObjectRelations"
   ],
-  "object/SandboxedViewerFrame": ["SandboxedViewerFrame"],
-  "object/tab-context": ["TabContext", "useTabContext", "useTabId"],
-  "object/TabContent": ["TabContent", "TabContentContainer"],
-  "object/TabContext": ["TabContextProvider", "useTabContext", "useTabId"],
-  "object/TabContext.component": ["TabContextProvider"],
+  "object/SandboxedViewerFrame": [
+    "SandboxedViewerFrame"
+  ],
+  "object/tab-context": [
+    "TabContext",
+    "useTabContext",
+    "useTabId"
+  ],
+  "object/TabContent": [
+    "TabContent",
+    "TabContentContainer"
+  ],
+  "object/TabContext": [
+    "TabContextProvider",
+    "useTabContext",
+    "useTabId"
+  ],
+  "object/TabContext.component": [
+    "TabContextProvider"
+  ],
   "object/useObjectViewer": [
     "debugViewerComponentID",
     "getDefaultStateNamespace",
@@ -598,7 +897,9 @@
     "shouldHoldDebugViewerFallback",
     "useObjectViewer"
   ],
-  "object/useObjectViewerSetup": ["useObjectViewerSetup"],
+  "object/useObjectViewerSetup": [
+    "useObjectViewerSetup"
+  ],
   "object/viewer-float": [
     "floatsVisible",
     "viewerFloatCardClass",
@@ -610,10 +911,23 @@
     "evaluateViewerSandboxPolicy",
     "rankViewersByPrecedence"
   ],
-  "object/viewer-status": ["resourceStatus"],
-  "object/ViewerBar": ["ViewerBar", "ViewerDetailsPress"],
-  "object/ViewerBar.view": ["state", "step", "title"],
-  "object/ViewerBarChoice.view": ["state", "step", "title"],
+  "object/viewer-status": [
+    "resourceStatus"
+  ],
+  "object/ViewerBar": [
+    "ViewerBar",
+    "ViewerDetailsPress"
+  ],
+  "object/ViewerBar.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "object/ViewerBarChoice.view": [
+    "state",
+    "step",
+    "title"
+  ],
   "object/ViewerFloat": [
     "ViewerFloat",
     "ViewerFloatLink",
@@ -629,14 +943,39 @@
     "ViewerFloatPress",
     "ViewerStage"
   ],
-  "object/ViewerFloat.view": ["state", "step", "title"],
-  "object/ViewerNotice": ["ViewerNotice", "ViewerSectionHeading"],
-  "object/ViewerSide": ["ViewerRailGlyph", "ViewerSide"],
-  "object/ViewerSide.view": ["state", "step", "title"],
-  "object/ViewerStatus": ["ViewerStatus", "resourceStatus"],
-  "object/ViewerStatus.component": ["ViewerStatus"],
-  "object/ViewerStatus.view": ["state", "step", "title"],
-  "platform/detect-platform": ["detectPlatform"],
+  "object/ViewerFloat.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "object/ViewerNotice": [
+    "ViewerNotice",
+    "ViewerSectionHeading"
+  ],
+  "object/ViewerSide": [
+    "ViewerRailGlyph",
+    "ViewerSide"
+  ],
+  "object/ViewerSide.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "object/ViewerStatus": [
+    "ViewerStatus",
+    "resourceStatus"
+  ],
+  "object/ViewerStatus.component": [
+    "ViewerStatus"
+  ],
+  "object/ViewerStatus.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "platform/detect-platform": [
+    "detectPlatform"
+  ],
   "router/app-path": [
     "getAppNavigation",
     "getAppNavigationGeneration",
@@ -645,6 +984,13 @@
     "normalizeAppPath",
     "setAppPath"
   ],
+  "router/app-router-context": [
+    "AppRouterContext",
+    "useAppRoutePath"
+  ],
+  "router/AppRouterScope": [
+    "AppRouterScope"
+  ],
   "router/hash": [
     "formatHashNavigation",
     "parseHashNavigation",
@@ -652,7 +998,9 @@
     "useHashPath",
     "useNavigateHandler"
   ],
-  "router/HashRouter": ["HashRouter"],
+  "router/HashRouter": [
+    "HashRouter"
+  ],
   "router/history-router-context": [
     "HistoryContext",
     "isLocalHistoryNavigation",
@@ -671,9 +1019,15 @@
     "useHistory",
     "worldObjectNavigation"
   ],
-  "router/HistoryRouter.component": ["HistoryRouter"],
-  "router/NavigatePath": ["NavigatePath"],
-  "router/Redirect": ["Redirect"],
+  "router/HistoryRouter.component": [
+    "HistoryRouter"
+  ],
+  "router/NavigatePath": [
+    "NavigatePath"
+  ],
+  "router/Redirect": [
+    "Redirect"
+  ],
   "router/router": [
     "Route",
     "Router",
@@ -696,9 +1050,20 @@
     "usePath",
     "useRouter"
   ],
-  "router/router.component": ["Route", "Router", "RouterProvider", "Routes"],
-  "router/static-routes": ["STATIC_ROUTES", "isStaticRoute"],
-  "sdk/app/base-viewers": ["baseObjectViewers", "getBaseObjectViewers"],
+  "router/router.component": [
+    "Route",
+    "Router",
+    "RouterProvider",
+    "Routes"
+  ],
+  "router/static-routes": [
+    "STATIC_ROUTES",
+    "isStaticRoute"
+  ],
+  "sdk/app/base-viewers": [
+    "baseObjectViewers",
+    "getBaseObjectViewers"
+  ],
   "sdk/app/environment": [
     "AppEnvironmentContext",
     "MemoryStorage",
@@ -738,11 +1103,23 @@
     "pluginLifecycleLabels",
     "pluginLifecycleState"
   ],
-  "sdk/app/lifecycle.component": ["PluginLifecycleBadge", "PluginStatusChip"],
-  "sdk/app/persistence": ["persistAppEnvironment"],
-  "sdk/app/SpacewaveRuntimeProviders": ["SpacewaveRuntimeProviders"],
-  "sdk/app/viewer-catalog": ["createViewerCatalog", "mergeViewerCatalogs"],
-  "space/index": ["usePluginFrontend"],
+  "sdk/app/lifecycle.component": [
+    "PluginLifecycleBadge",
+    "PluginStatusChip"
+  ],
+  "sdk/app/persistence": [
+    "persistAppEnvironment"
+  ],
+  "sdk/app/SpacewaveRuntimeProviders": [
+    "SpacewaveRuntimeProviders"
+  ],
+  "sdk/app/viewer-catalog": [
+    "createViewerCatalog",
+    "mergeViewerCatalogs"
+  ],
+  "space/index": [
+    "usePluginFrontend"
+  ],
   "space/object-tree": [
     "OBJECT_KEY_DELIMITER",
     "buildObjectLevel",
@@ -776,8 +1153,13 @@
     "treeLevelPageSize",
     "useTreeLevels"
   ],
-  "space/usePluginFrontend": ["usePluginFrontend"],
-  "state/global": ["localStateAtom", "persistentStateAtom"],
+  "space/usePluginFrontend": [
+    "usePluginFrontend"
+  ],
+  "state/global": [
+    "localStateAtom",
+    "persistentStateAtom"
+  ],
   "state/index": [
     "LocalStorageImpl",
     "StateDebugger",
@@ -799,7 +1181,11 @@
     "useStateNamespace",
     "useStateReducerAtom"
   ],
-  "state/interaction": ["clearInteracted", "hasInteracted", "markInteracted"],
+  "state/interaction": [
+    "clearInteracted",
+    "hasInteracted",
+    "markInteracted"
+  ],
   "state/persist": [
     "DerivedAtom",
     "LocalStorageImpl",
@@ -832,7 +1218,10 @@
     "useStateNamespace",
     "useStateReducerAtom"
   ],
-  "state/persist.component": ["StateDebugger", "StateNamespaceProvider"],
+  "state/persist.component": [
+    "StateDebugger",
+    "StateNamespaceProvider"
+  ],
   "state/state": [
     "LocalStorageImpl",
     "StateNamespaceContext",
@@ -866,15 +1255,24 @@
     "useStateAtomRegistryContext",
     "useStateAtoms"
   ],
-  "state/StateAtomRegistry.component": ["StateAtomRegistryProvider"],
+  "state/StateAtomRegistry.component": [
+    "StateAtomRegistryProvider"
+  ],
   "state/useBackendStateAtom": [
     "useBackendStateAtom",
     "useBackendStateAtomValue",
     "writeStateAtom"
   ],
-  "state/useStateAtomResource": ["useStateAtomResource"],
-  "style/PluginStyleScope": ["createPluginStyleScope", "hashStyleText"],
-  "style/text-sizes.generated": ["textSizes"],
+  "state/useStateAtomResource": [
+    "useStateAtomResource"
+  ],
+  "style/PluginStyleScope": [
+    "createPluginStyleScope",
+    "hashStyleText"
+  ],
+  "style/text-sizes.generated": [
+    "textSizes"
+  ],
   "style/theme/bridge": [
     "THEME_BRIDGE_MSG_TYPE",
     "createThemeHostBridge",
@@ -897,7 +1295,11 @@
     "subscribeThemeSelection",
     "validateThemeSelection"
   ],
-  "style/theme/theme.pb": ["ThemePreset", "ThemePreset_Enum", "ThemeSelection"],
+  "style/theme/theme.pb": [
+    "ThemePreset",
+    "ThemePreset_Enum",
+    "ThemeSelection"
+  ],
   "style/theme/ThemeLifecycle.view": [
     "colors",
     "group",
@@ -905,9 +1307,17 @@
     "step",
     "title"
   ],
-  "style/theme/ThemeSelector": ["ThemeSelector"],
-  "style/utils": ["cn", "textSizes"],
-  "sync/app-hooks": ["useAppMutation", "useAppQuery"],
+  "style/theme/ThemeSelector": [
+    "ThemeSelector"
+  ],
+  "style/utils": [
+    "cn",
+    "textSizes"
+  ],
+  "sync/app-hooks": [
+    "useAppMutation",
+    "useAppQuery"
+  ],
   "sync/index": [
     "SyncError",
     "createSyncContext",
@@ -918,9 +1328,15 @@
     "useAppQuery",
     "useObjectQuery"
   ],
-  "sync/react": ["createSyncContext"],
-  "sync/useAppAttachment": ["useAppAttachment"],
-  "sync/useObjectQuery": ["useObjectQuery"],
+  "sync/react": [
+    "createSyncContext"
+  ],
+  "sync/useAppAttachment": [
+    "useAppAttachment"
+  ],
+  "sync/useObjectQuery": [
+    "useObjectQuery"
+  ],
   "title/document-title-context": [
     "DocumentTitleContext",
     "brandTitle",
@@ -936,33 +1352,60 @@
     "getSpaceDocumentTitleName",
     "useDocumentTitle"
   ],
-  "title/DocumentTitleContext.component": ["DocumentTitleProvider"],
+  "title/DocumentTitleContext.component": [
+    "DocumentTitleProvider"
+  ],
   "title/DocumentTitleFocusContext": [
     "DocumentTitleFocusContext",
     "useDocumentTitleFocus"
   ],
-  "transform/format-bytes": ["formatBytes"],
-  "transform/TransformConfigDisplay": ["TransformConfigDisplay", "formatBytes"],
-  "transform/TransformConfigDisplay.component": ["TransformConfigDisplay"],
-  "ui/BackButton": ["BackButton"],
-  "ui/badge": ["Badge", "badgeVariants"],
-  "ui/badge-variants": ["badgeVariants"],
-  "ui/badge.component": ["Badge"],
-  "ui/button": ["Button", "buttonVariants"],
+  "transform/format-bytes": [
+    "formatBytes"
+  ],
+  "transform/TransformConfigDisplay": [
+    "TransformConfigDisplay",
+    "formatBytes"
+  ],
+  "transform/TransformConfigDisplay.component": [
+    "TransformConfigDisplay"
+  ],
+  "ui/BackButton": [
+    "BackButton"
+  ],
+  "ui/badge": [
+    "Badge",
+    "badgeVariants"
+  ],
+  "ui/badge-variants": [
+    "badgeVariants"
+  ],
+  "ui/badge.component": [
+    "Badge"
+  ],
+  "ui/button": [
+    "Button",
+    "buttonVariants"
+  ],
   "ui/button-group": [
     "ButtonGroup",
     "ButtonGroupSeparator",
     "ButtonGroupText",
     "buttonGroupVariants"
   ],
-  "ui/button-group-variants": ["buttonGroupVariants"],
+  "ui/button-group-variants": [
+    "buttonGroupVariants"
+  ],
   "ui/button-group.component": [
     "ButtonGroup",
     "ButtonGroupSeparator",
     "ButtonGroupText"
   ],
-  "ui/button-variants": ["buttonVariants"],
-  "ui/button.component": ["Button"],
+  "ui/button-variants": [
+    "buttonVariants"
+  ],
+  "ui/button.component": [
+    "Button"
+  ],
   "ui/card": [
     "Card",
     "CardAction",
@@ -982,8 +1425,14 @@
     "CodeBlockLine",
     "CodeBlockTitle"
   ],
-  "ui/collapsible": ["Collapsible", "CollapsibleContent", "CollapsibleTrigger"],
-  "ui/CollapsibleSection": ["CollapsibleSection"],
+  "ui/collapsible": [
+    "Collapsible",
+    "CollapsibleContent",
+    "CollapsibleTrigger"
+  ],
+  "ui/CollapsibleSection": [
+    "CollapsibleSection"
+  ],
   "ui/command": [
     "Command",
     "CommandDialog",
@@ -996,18 +1445,37 @@
     "CommandSeparator",
     "CommandShortcut"
   ],
-  "ui/CopyButton": ["CopyButton"],
-  "ui/credential/auth-utils": ["mapAuthError", "methodLabel", "truncatePeerId"],
-  "ui/credential/AuthProgressCard": ["AuthProgressCard"],
-  "ui/credential/credential-proof-classes": ["inputClass"],
-  "ui/credential/CredentialProofInput": ["CredentialProofInput", "inputClass"],
-  "ui/credential/CredentialProofInput.component": ["CredentialProofInput"],
-  "ui/credential/password-sign-in-notes": ["slowKeyDerivationNote"],
+  "ui/CopyButton": [
+    "CopyButton"
+  ],
+  "ui/credential/auth-utils": [
+    "mapAuthError",
+    "methodLabel",
+    "truncatePeerId"
+  ],
+  "ui/credential/AuthProgressCard": [
+    "AuthProgressCard"
+  ],
+  "ui/credential/credential-proof-classes": [
+    "inputClass"
+  ],
+  "ui/credential/CredentialProofInput": [
+    "CredentialProofInput",
+    "inputClass"
+  ],
+  "ui/credential/CredentialProofInput.component": [
+    "CredentialProofInput"
+  ],
+  "ui/credential/password-sign-in-notes": [
+    "slowKeyDerivationNote"
+  ],
   "ui/credential/PasswordSignInProgress": [
     "PasswordSignInProgress",
     "slowKeyDerivationNote"
   ],
-  "ui/credential/PasswordSignInProgress.component": ["PasswordSignInProgress"],
+  "ui/credential/PasswordSignInProgress.component": [
+    "PasswordSignInProgress"
+  ],
   "ui/credential/sign-in-progress": [
     "idleSignInProgress",
     "isSignInActive",
@@ -1015,10 +1483,19 @@
     "signInStepIndex",
     "signInStepLabels"
   ],
-  "ui/credential/useCredentialProof": ["useCredentialProof"],
-  "ui/credential/useElapsedSeconds": ["formatElapsed", "useElapsedSeconds"],
-  "ui/credential/usePasswordSignInProgress": ["usePasswordSignInProgress"],
-  "ui/DashboardButton": ["DashboardButton"],
+  "ui/credential/useCredentialProof": [
+    "useCredentialProof"
+  ],
+  "ui/credential/useElapsedSeconds": [
+    "formatElapsed",
+    "useElapsedSeconds"
+  ],
+  "ui/credential/usePasswordSignInProgress": [
+    "usePasswordSignInProgress"
+  ],
+  "ui/DashboardButton": [
+    "DashboardButton"
+  ],
   "ui/dialog": [
     "Dialog",
     "DialogClose",
@@ -1048,16 +1525,41 @@
     "DropdownMenuSubTrigger",
     "DropdownMenuTrigger"
   ],
-  "ui/DropdownMenuGhostAnchor": ["DropdownMenuGhostAnchor"],
-  "ui/DropdownTriggerButton": ["DropdownTriggerButton"],
-  "ui/EmptyState": ["EmptyState"],
-  "ui/ErrorState": ["ErrorState"],
-  "ui/ExperimentalBadge": ["ExperimentalBadge"],
-  "ui/fact-list-classes": ["factGrid"],
-  "ui/FactList": ["FactList", "FactRow", "factGrid"],
-  "ui/FactList.component": ["FactList", "FactRow"],
-  "ui/FactList.view": ["state", "step", "title"],
-  "ui/FigureStrip": ["FigureStrip"],
+  "ui/DropdownMenuGhostAnchor": [
+    "DropdownMenuGhostAnchor"
+  ],
+  "ui/DropdownTriggerButton": [
+    "DropdownTriggerButton"
+  ],
+  "ui/EmptyState": [
+    "EmptyState"
+  ],
+  "ui/ErrorState": [
+    "ErrorState"
+  ],
+  "ui/ExperimentalBadge": [
+    "ExperimentalBadge"
+  ],
+  "ui/fact-list-classes": [
+    "factGrid"
+  ],
+  "ui/FactList": [
+    "FactList",
+    "FactRow",
+    "factGrid"
+  ],
+  "ui/FactList.component": [
+    "FactList",
+    "FactRow"
+  ],
+  "ui/FactList.view": [
+    "state",
+    "step",
+    "title"
+  ],
+  "ui/FigureStrip": [
+    "FigureStrip"
+  ],
   "ui/floating-window-context": [
     "DEFAULT_FLOATING_WINDOW_POSITION",
     "DEFAULT_FLOATING_WINDOW_SIZE",
@@ -1077,9 +1579,15 @@
     "FloatingWindow",
     "FloatingWindowManagerProvider"
   ],
-  "ui/InfoCard": ["InfoCard"],
-  "ui/input": ["Input"],
-  "ui/label": ["Label"],
+  "ui/InfoCard": [
+    "InfoCard"
+  ],
+  "ui/input": [
+    "Input"
+  ],
+  "ui/label": [
+    "Label"
+  ],
   "ui/launcher": [
     "LauncherGroup",
     "LauncherPanel",
@@ -1089,7 +1597,9 @@
     "LauncherTile",
     "launcherRowClass"
   ],
-  "ui/launcher-classes": ["launcherRowClass"],
+  "ui/launcher-classes": [
+    "launcherRowClass"
+  ],
   "ui/launcher.component": [
     "LauncherGroup",
     "LauncherPanel",
@@ -1098,7 +1608,9 @@
     "LauncherRowText",
     "LauncherTile"
   ],
-  "ui/list/focus": ["isEditableElement"],
+  "ui/list/focus": [
+    "isEditableElement"
+  ],
   "ui/list/index": [
     "List",
     "ListDispatchContext",
@@ -1113,9 +1625,13 @@
     "updateIndicesReducer",
     "useListState"
   ],
-  "ui/list/List": ["List"],
+  "ui/list/List": [
+    "List"
+  ],
   "ui/list/ListItem": [],
-  "ui/list/ListRow": ["ListRow"],
+  "ui/list/ListRow": [
+    "ListRow"
+  ],
   "ui/list/ListState": [
     "ListDispatchContext",
     "ListStateContext",
@@ -1137,15 +1653,31 @@
     "Spinner",
     "useReducedMotion"
   ],
-  "ui/loading/loading-screen-style": ["LOADING_SCREEN_CSS"],
-  "ui/loading/LoadingCard": ["LoadingCard"],
-  "ui/loading/LoadingInline": ["LoadingInline"],
-  "ui/loading/LoadingScreen": ["LoadingScreen"],
-  "ui/loading/ProgressBar": ["ProgressBar"],
-  "ui/loading/Spinner": ["Spinner"],
+  "ui/loading/loading-screen-style": [
+    "LOADING_SCREEN_CSS"
+  ],
+  "ui/loading/LoadingCard": [
+    "LoadingCard"
+  ],
+  "ui/loading/LoadingInline": [
+    "LoadingInline"
+  ],
+  "ui/loading/LoadingScreen": [
+    "LoadingScreen"
+  ],
+  "ui/loading/ProgressBar": [
+    "ProgressBar"
+  ],
+  "ui/loading/Spinner": [
+    "Spinner"
+  ],
   "ui/loading/types": [],
-  "ui/loading/useReducedMotion": ["useReducedMotion"],
-  "ui/login-form": ["LoginForm"],
+  "ui/loading/useReducedMotion": [
+    "useReducedMotion"
+  ],
+  "ui/login-form": [
+    "LoginForm"
+  ],
   "ui/Menubar": [
     "Menubar",
     "MenubarCheckboxItem",
@@ -1164,18 +1696,46 @@
     "MenubarSubTrigger",
     "MenubarTrigger"
   ],
-  "ui/MenuButton": ["MenuButton"],
-  "ui/MenuButtonGroup": ["MenuButtonGroup"],
-  "ui/middle-ellipsis": ["hiddenScheme", "splitTail"],
-  "ui/MiddleEllipsis": ["MiddleEllipsis", "hiddenScheme", "splitTail"],
-  "ui/MiddleEllipsis.component": ["MiddleEllipsis"],
-  "ui/ObjectKeySelector": ["ObjectKeySelector"],
-  "ui/OutputPanel": ["OutputPanel"],
-  "ui/Page": ["Page"],
-  "ui/panel-size": ["measurePanelSize"],
-  "ui/PanelHeader": ["PanelHeader"],
-  "ui/PanelSizeGate": ["PanelSizeGate", "measurePanelSize"],
-  "ui/PanelSizeGate.component": ["PanelSizeGate"],
+  "ui/MenuButton": [
+    "MenuButton"
+  ],
+  "ui/MenuButtonGroup": [
+    "MenuButtonGroup"
+  ],
+  "ui/middle-ellipsis": [
+    "hiddenScheme",
+    "splitTail"
+  ],
+  "ui/MiddleEllipsis": [
+    "MiddleEllipsis",
+    "hiddenScheme",
+    "splitTail"
+  ],
+  "ui/MiddleEllipsis.component": [
+    "MiddleEllipsis"
+  ],
+  "ui/ObjectKeySelector": [
+    "ObjectKeySelector"
+  ],
+  "ui/OutputPanel": [
+    "OutputPanel"
+  ],
+  "ui/Page": [
+    "Page"
+  ],
+  "ui/panel-size": [
+    "measurePanelSize"
+  ],
+  "ui/PanelHeader": [
+    "PanelHeader"
+  ],
+  "ui/PanelSizeGate": [
+    "PanelSizeGate",
+    "measurePanelSize"
+  ],
+  "ui/PanelSizeGate.component": [
+    "PanelSizeGate"
+  ],
   "ui/phosphor-icons": [
     "PiAppStoreLogoBold",
     "PiAppStoreLogoLight",
@@ -1188,11 +1748,21 @@
     "PopoverContent",
     "PopoverTrigger"
   ],
-  "ui/RadioOption": ["RadioOption"],
-  "ui/range-slider": ["Slider"],
-  "ui/SearchBox": ["SearchBox"],
-  "ui/SegmentedControl": ["SegmentedControl"],
-  "ui/separator": ["Separator"],
+  "ui/RadioOption": [
+    "RadioOption"
+  ],
+  "ui/range-slider": [
+    "Slider"
+  ],
+  "ui/SearchBox": [
+    "SearchBox"
+  ],
+  "ui/SegmentedControl": [
+    "SegmentedControl"
+  ],
+  "ui/separator": [
+    "Separator"
+  ],
   "ui/SettingsSection": [
     "SettingsBlock",
     "SettingsCard",
@@ -1211,15 +1781,40 @@
     "SheetTitle",
     "SheetTrigger"
   ],
-  "ui/shine-border": ["ShineBorder"],
-  "ui/Stack": ["Stack"],
-  "ui/StatsBar": ["StatsBar"],
-  "ui/StatusList": ["StatusList"],
-  "ui/table/Table": ["Table", "columnSteps", "sortedColumn", "tableSteps"],
-  "ui/tabs": ["Tabs", "TabsContent", "TabsList", "TabsTrigger"],
-  "ui/toast": ["toast"],
-  "ui/toaster": ["Toaster", "toast"],
-  "ui/toaster.component": ["Toaster"],
+  "ui/shine-border": [
+    "ShineBorder"
+  ],
+  "ui/Stack": [
+    "Stack"
+  ],
+  "ui/StatsBar": [
+    "StatsBar"
+  ],
+  "ui/StatusList": [
+    "StatusList"
+  ],
+  "ui/table/Table": [
+    "Table",
+    "columnSteps",
+    "sortedColumn",
+    "tableSteps"
+  ],
+  "ui/tabs": [
+    "Tabs",
+    "TabsContent",
+    "TabsList",
+    "TabsTrigger"
+  ],
+  "ui/toast": [
+    "toast"
+  ],
+  "ui/toaster": [
+    "Toaster",
+    "toast"
+  ],
+  "ui/toaster.component": [
+    "Toaster"
+  ],
   "ui/tooltip": [
     "Tooltip",
     "TooltipContent",
@@ -1237,9 +1832,15 @@
     "treeReducer",
     "useTreeState"
   ],
-  "ui/tree/Tree": ["Tree"],
-  "ui/tree/TreeNode": ["isExpandable"],
-  "ui/tree/TreeRow": ["TreeRow"],
+  "ui/tree/Tree": [
+    "Tree"
+  ],
+  "ui/tree/TreeNode": [
+    "isExpandable"
+  ],
+  "ui/tree/TreeRow": [
+    "TreeRow"
+  ],
   "ui/tree/TreeState": [
     "TreeDispatchContext",
     "TreeStateContext",
@@ -1262,7 +1863,15 @@
     "TURNSTILE_TEST_TOKEN",
     "isTurnstileBypassed"
   ],
-  "ui/turnstile.component": ["Turnstile"],
-  "ui/Window": ["Window"],
-  "urls": ["SPACEWAVE_PUBLIC_BASE_URL", "buildInviteLink", "pluginPathPrefix"]
+  "ui/turnstile.component": [
+    "Turnstile"
+  ],
+  "ui/Window": [
+    "Window"
+  ],
+  "urls": [
+    "SPACEWAVE_PUBLIC_BASE_URL",
+    "buildInviteLink",
+    "pluginPathPrefix"
+  ]
 }

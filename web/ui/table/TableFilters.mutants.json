@@ -1,0 +1,27 @@
+[
+  {
+    "name": "an empty filtered table reads as if there were no records",
+    "replace": [
+      [
+        "ELSE IF on = \"all\" THEN \"No rows\" ELSE \"No rows match the filter\"",
+        "ELSE \"No rows\""
+      ]
+    ],
+    "expect": "FilteredEmptySaysWhy"
+  },
+  {
+    "name": "the chips leave out All",
+    "replace": [["Shown(p) == Chips", "Shown(p) == Statuses"]],
+    "expect": "FilteredEmptySaysWhy"
+  },
+  {
+    "name": "the owner keeps the old rows when the records change",
+    "replace": [
+      [
+        "       /\\ rows' = IF on = \"all\" THEN r[\"open\"] + r[\"done\"] ELSE r[on]\n",
+        "       /\\ UNCHANGED rows\n"
+      ]
+    ],
+    "expect": "RowsMatchCount"
+  }
+]
