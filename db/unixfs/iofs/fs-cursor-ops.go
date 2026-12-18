@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -27,8 +28,6 @@ type FSCursorOps struct {
 	path string
 	// fileInfo is the information at the path.
 	fileInfo fs.FileInfo
-	// dirents is the directory entry list, if a directory.
-	dirents []fs.DirEntry
 }
 
 // newFSCursorOps constructs a new FSCursorOps.
@@ -46,22 +45,12 @@ func newFSCursorOps(fsCursor *FSCursor, ifs fs.FS) (*FSCursorOps, error) {
 		return nil, err
 	}
 
-	// Cache the directory entries for directory cursors.
-	var dirents []fs.DirEntry
-	if ntype.GetIsDirectory() {
-		dirents, err = fs.ReadDir(ifs, fpath)
-		if err != nil {
-			return nil, err
-		}
-	}
-
 	return &FSCursorOps{
 		FSCursorNodeType: ntype,
 		cursor:           fsCursor,
 		fs:               ifs,
 		path:             fpath,
 		fileInfo:         fileInfo,
-		dirents:          dirents,
 	}, nil
 }
 
@@ -195,38 +184,52 @@ func (f *FSCursorOps) Truncate(ctx context.Context, nsize uint64, ts time.Time) 
 // Returns ErrNotExist if the child entry was not found.
 // Returns ErrReleased if the reference has been released.
 // Creates a new FSCursor at the new location.
+//
+// The directory is read live from the fs.FS on every call: a cursor may be
+// held (pinned) across changes to the underlying filesystem, so it keeps no
+// snapshot of its entries.
 func (f *FSCursorOps) Lookup(ctx context.Context, name string) (unixfs.FSCursor, error) {
-	// Require a live FSCursor before searching its cached directory entries.
+	// Require a live directory FSCursor before looking up a child.
 	if f.CheckReleased() {
 		return nil, unixfs_errors.ErrReleased
 	}
-
-	// Search for the entry
-	var dirent fs.DirEntry
-	for _, ent := range f.dirents {
-		if ent.Name() == name {
-			dirent = ent
-			break
-		}
+	if !f.GetIsDirectory() {
+		return nil, unixfs_errors.ErrNotDirectory
 	}
-	if dirent == nil {
+
+	// Only a single path element names a child of this directory.
+	if name == "" || name == "." || name == ".." || strings.ContainsRune(name, '/') {
 		return nil, unixfs_errors.ErrNotExist
 	}
 
-	// Add this inode
-	return f.cursor.buildChildCursor(name, dirent)
+	// Stat the child to build its cursor; a missing child is ErrNotExist.
+	cursor, err := f.cursor.buildChildCursor(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, unixfs_errors.ErrNotExist
+	}
+	return cursor, err
 }
 
 // ReaddirAll reads all directory entries to a callback.
 func (f *FSCursorOps) ReaddirAll(ctx context.Context, skip uint64, cb func(ent unixfs.FSCursorDirent) error) error {
+	// Require a live directory FSCursor before reading entries.
 	if f.CheckReleased() {
 		return unixfs_errors.ErrReleased
 	}
 	if !f.GetIsDirectory() {
 		return unixfs_errors.ErrNotDirectory
 	}
-	for i := int(skip); i < len(f.dirents); i++ { //nolint:gosec
-		if err := cb(NewFSCursorDirent(f.dirents[i])); err != nil {
+
+	// Read the directory live so a held cursor sees the current entries.
+	dirents, err := fs.ReadDir(f.fs, f.path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return unixfs_errors.ErrNotExist
+		}
+		return err
+	}
+	for i := int(skip); i < len(dirents); i++ { //nolint:gosec
+		if err := cb(NewFSCursorDirent(dirents[i])); err != nil {
 			return err
 		}
 	}

@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-git/go-billy/v6"
 	"github.com/go-git/go-billy/v6/memfs"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_billy "github.com/s4wave/spacewave/db/unixfs/billy"
@@ -120,5 +124,70 @@ func TestLookupThroughPinnedDirSeesChanges(t *testing.T) {
 	}
 	if _, err := bfs.Lstat("a/b/g"); err == nil {
 		t.Fatal("a/b/g found in the recreated a/b")
+	}
+}
+
+// statCountFS counts the Lstat and Stat calls per path.
+type statCountFS struct {
+	billy.Filesystem
+	mtx   sync.Mutex
+	stats map[string]int
+}
+
+// count records one stat of p.
+func (c *statCountFS) count(p string) {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	c.stats[path.Clean(p)]++
+}
+
+// get returns the stats of p so far.
+func (c *statCountFS) get(p string) int {
+	c.mtx.Lock()
+	defer c.mtx.Unlock()
+	return c.stats[p]
+}
+
+// Lstat counts and stats p.
+func (c *statCountFS) Lstat(p string) (os.FileInfo, error) {
+	c.count(p)
+	return c.Filesystem.Lstat(p)
+}
+
+// Stat counts and stats p.
+func (c *statCountFS) Stat(p string) (os.FileInfo, error) {
+	c.count(p)
+	return c.Filesystem.Stat(p)
+}
+
+// TestLstatMissReusesItsDirectory checks that repeated misses in one directory
+// resolve the directory once: the lookup of the final name pins the directory
+// it looked through, not only the directories above it.
+func TestLstatMissReusesItsDirectory(t *testing.T) {
+	// Open a tree over a counting filesystem and miss in a/b once.
+	ctx := context.Background()
+	mfs := &statCountFS{Filesystem: memfs.New(), stats: make(map[string]int)}
+	if err := mfs.MkdirAll("a/b", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root, err := unixfs.NewFSHandle(unixfs_billy.NewBillyFSCursor(mfs, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Release()
+	bfs := unixfs_billy.NewBillyFilesystem(ctx, root, "/", time.Time{})
+	if _, err := bfs.Lstat("a/b/nosuch"); err == nil {
+		t.Fatal("a/b/nosuch exists")
+	}
+
+	// Further misses do not resolve a/b again.
+	before := mfs.get("a/b")
+	for range 10 {
+		if _, err := bfs.Lstat("a/b/nosuch"); err == nil {
+			t.Fatal("a/b/nosuch exists")
+		}
+	}
+	if n := mfs.get("a/b") - before; n != 0 {
+		t.Fatalf("10 misses in a/b resolved a/b %d more times; want 0", n)
 	}
 }

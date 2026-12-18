@@ -358,8 +358,17 @@ func (h *FSHandle) ReaddirAll(ctx context.Context, skip uint64, cb func(ent FSCu
 // Returns ErrNotExist if the child entry was not found.
 // Returns ErrReleased if the reference has been released.
 // Creates a new FSCursor at the new location.
+//
+// A lookup that found the child or found it missing pins the directory it
+// looked through, so the next lookup in it reuses its resolved cursors and
+// decoded node. Other errors pin nothing, so files never take pin slots.
 func (h *FSHandle) Lookup(ctx context.Context, name string) (*FSHandle, error) {
-	return h.i().lookup(ctx, name)
+	// Look up the child, then pin the directory it was looked up in.
+	nh, err := h.i().lookup(ctx, name)
+	if err == nil || errors.Is(err, unixfs_errors.ErrNotExist) {
+		h.pin(ctx)
+	}
+	return nh, err
 }
 
 // LookupPath looks up a path and returns the last FSHandle that was traversed.
@@ -435,10 +444,8 @@ func (h *FSHandle) LookupPathPts(ctx context.Context, pathParts []string) (*FSHa
 			continue
 		}
 
-		// Pin each traversed inode, so the next lookup through it reuses its
-		// resolved cursors and decoded node.
+		// Step to the child; Lookup pins the directory it passes through.
 		nh, err := outHandle.Lookup(ctx, pathPart)
-		outHandle.pin(ctx)
 		if err != nil {
 			return outHandle, pathParts[:i], err
 		}

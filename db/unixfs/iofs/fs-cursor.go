@@ -110,7 +110,7 @@ func (f *FSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, error)
 }
 
 // buildChildCursor locks fs.rmtx and builds a child cursor with a name.
-func (f *FSCursor) buildChildCursor(name string, dirent fs.DirEntry) (unixfs.FSCursor, error) {
+func (f *FSCursor) buildChildCursor(name string) (unixfs.FSCursor, error) {
 	// Extend the parent cursor path with the child entry name.
 	childPath := make([]string, len(f.path)+1)
 	copy(childPath, f.path)
