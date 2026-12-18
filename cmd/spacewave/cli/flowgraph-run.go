@@ -4,6 +4,7 @@ package spacewave_cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -32,16 +33,38 @@ type flowgraphRunArgs struct {
 	workerPeer string
 	// standing finds or creates the graph's standing run.
 	standing bool
+	// nodeID restricts clear-paused to one Step node ID.
+	nodeID string
+	// branchKey restricts clear-paused to one arrival key.
+	branchKey string
+	// dropArrivals drops queued arrivals for cleared paused branches.
+	dropArrivals bool
+	// includeGatePaused allows clear-paused to clear gate-paused branches.
+	includeGatePaused bool
+	// clearResult records counts from the latest clear-paused transaction.
+	clearResult flowgraph_run.ClearPausedResult
 }
 
 // BuildFlags returns the run command's daemon and placement flags.
 func (a *flowgraphRunArgs) BuildFlags() []cli.Flag {
-	return append(a.flowgraphArgs.BuildFlags(),
+	// Include the common Space and placement flags shared by run commands.
+	flags := append(a.flowgraphArgs.BuildFlags(),
 		&cli.BoolFlag{Name: "standing", Usage: "find or create the Flowgraph standing run", Destination: &a.standing},
 		&cli.StringFlag{Name: "cluster", Usage: "Cluster object key for a new run", Destination: &a.cluster},
 		&cli.StringFlag{Name: "worker", Usage: "place a new run on this Worker object key", Destination: &a.worker},
 		&cli.StringFlag{Name: "peer-id", Usage: "placed Worker peer (default: this session)", Destination: &a.workerPeer},
 	)
+
+	// Expose selective branch-clearing flags only on clear-paused.
+	if a.action == "clear-paused" {
+		flags = append(flags,
+			&cli.StringFlag{Name: "node", Usage: "clear paused branches only on this Step node ID", Destination: &a.nodeID},
+			&cli.StringFlag{Name: "key", Usage: "clear paused branches only for this arrival key", Destination: &a.branchKey},
+			&cli.BoolFlag{Name: "drop-arrivals", Usage: "drop queued arrivals belonging to the cleared paused branches", Destination: &a.dropArrivals},
+			&cli.BoolFlag{Name: "include-gate-paused", Usage: "also clear branches paused on a closed FlowgraphGate", Destination: &a.includeGatePaused},
+		)
+	}
+	return flags
 }
 
 // Run creates, resumes, cancels or reads a run through the granting daemon
@@ -71,9 +94,22 @@ func (a *flowgraphRunArgs) Run(c *cli.Context) error {
 		return a.read(c, key)
 	}
 
-	return a.commit(c, key, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
+	// Commit the durable run transition and report clear-paused counts.
+	if err := a.commit(c, key, func(ctx context.Context, tx world.WorldState, sender peer.ID) error {
 		return a.apply(ctx, tx, sender, key)
-	})
+	}); err != nil {
+		return err
+	}
+	if a.action == "clear-paused" {
+		_, err := fmt.Fprintf(
+			os.Stderr,
+			"cleared %d paused branches, dropped %d arrivals\n",
+			a.clearResult.ClearedBranches,
+			a.clearResult.DroppedArrivals,
+		)
+		return err
+	}
+	return nil
 }
 
 // commit applies a transaction that creates, resumes or cancels the run key,
@@ -206,6 +242,7 @@ func buildFlowgraphRunCommand() *cli.Command {
 		{"tasks", "show the run's activation Tasks as protobuf JSON"},
 		{"watch", "watch run revisions until it pauses or completes"},
 		{"resume", "resume a paused run on the current graph revision"},
+		{"clear-paused", "clear matching paused branches and optionally drop their queued arrivals"},
 		{"cancel", "end a run, cancelling its running Steps and writing none of their outputs"},
 	} {
 		args := &flowgraphRunArgs{action: spec[0]}
@@ -219,10 +256,22 @@ func buildFlowgraphRunCommand() *cli.Command {
 
 // apply changes the run in the granting session's World transaction.
 func (a *flowgraphRunArgs) apply(ctx context.Context, tx world.WorldState, sender peer.ID, key string) error {
-	// Resume a paused run, or cancel a run, without changing its placement.
+	// Resume, clear paused branches, or cancel a run without changing placement.
 	switch a.action {
 	case "resume":
 		return flowgraph_run.ResumeRun(ctx, tx, key)
+	case "clear-paused":
+		res, err := flowgraph_run.ClearPausedBranches(ctx, tx, key, flowgraph_run.ClearPausedOptions{
+			NodeID:            a.nodeID,
+			Key:               a.branchKey,
+			DropArrivals:      a.dropArrivals,
+			IncludeGatePaused: a.includeGatePaused,
+		})
+		if err != nil {
+			return err
+		}
+		a.clearResult = res
+		return nil
 	case "cancel":
 		return flowgraph_run.CancelRun(ctx, tx, key)
 	}
