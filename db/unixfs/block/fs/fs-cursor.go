@@ -181,41 +181,53 @@ func (f *FSCursor) GetCursorOps(ctx context.Context) (unixfs.FSCursorOps, error)
 	return v, nil
 }
 
-// buildChildCursor locks fs.rmtx and builds a child cursor with a name.
+// buildChildCursor builds a child cursor with a name.
 // if the dirent is set, builds the ops immediately with the dirent
 // if dirent and childCs are set, detaches childCs to use for the new child.
-// expects f.mtx to be locked.
+//
+// The child's node is fetched without fs.rmtx: the fetch may wait on a remote
+// block store, and holding the filesystem wide lock across it would stall
+// every other cursor operation on the filesystem. fs.rmtx is held only to
+// build a transaction from fs.bls, which fs.Release frees under it, and to
+// attach the child. A parent released during the fetch releases the new child
+// at attach, and the fetched tree is dropped.
+// caller must NOT hold fs.rmtx.
 func (f *FSCursor) buildChildCursor(ctx context.Context, name string, dirent *unixfs_block.Dirent, childCs *block.Cursor) (unixfs.FSCursor, error) {
-	// Hold the filesystem lock while building the child cursor.
+	// Detach the child's blocks from the parent's transaction, which guards
+	// its own graph, or build a transaction at the child's ref under fs.rmtx.
+	var bcs *block.Cursor
+	var btx *block.Transaction
+	if dirent != nil && childCs != nil {
+		bcs = childCs.DetachRecursive(true, true, false)
+		btx = bcs.GetTransaction()
+	} else if dirent != nil {
+		rel, err := f.fs.rmtx.Lock(ctx, true)
+		if err != nil {
+			return nil, err
+		}
+		if !f.CheckReleased() {
+			btx, bcs = f.fs.bls.BuildTransactionAtRef(nil, dirent.GetNodeRef())
+		}
+		rel()
+	}
+
+	// Fetch the child's node without fs.rmtx. A failed fetch defers the
+	// lookup to the child's first GetCursorOps.
+	var ftree *unixfs_block.FSTree
+	if bcs != nil && !f.CheckReleased() {
+		var err error
+		ftree, err = unixfs_block.NewFSTree(f.fs.ctx, bcs, dirent.GetNodeType())
+		if err != nil {
+			ftree, btx = nil, nil
+		}
+	}
+
+	// Attach the child under fs.rmtx.
 	rel, err := f.fs.rmtx.Lock(ctx, true)
 	if err != nil {
 		return nil, err
 	}
 	defer rel()
-
-	// Build the child tree from its directory entry when available.
-	var ftree *unixfs_block.FSTree
-	var btx *block.Transaction
-	if dirent != nil { // && !dirent.GetNodeRef().GetEmpty() {
-		var bcs *block.Cursor
-
-		if childCs != nil {
-			bcs = childCs.DetachRecursive(true, true, false)
-			btx = bcs.GetTransaction()
-		} else {
-			// build new tx using ref
-			btx, bcs = f.fs.bls.BuildTransactionAtRef(nil, dirent.GetNodeRef())
-		}
-
-		var err error
-		ftree, err = unixfs_block.NewFSTree(f.fs.ctx, bcs, dirent.GetNodeType())
-		if err != nil {
-			// ignore error here, defer to later.
-			ftree = nil
-		}
-	}
-
-	// if ftree is nil, lookup will be deferred.
 	return newFSCursor(f.fs, f, name, ftree, btx), nil
 }
 

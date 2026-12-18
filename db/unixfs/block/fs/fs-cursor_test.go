@@ -5,9 +5,11 @@ import (
 	"context"
 	"io"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/testbed"
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
@@ -509,5 +511,120 @@ func TestReleasedChildLeavesParent(t *testing.T) {
 	dirCs.Release()
 	if !child.CheckReleased() {
 		t.Fatal("dir3 stayed live after its parent dir2 was released")
+	}
+}
+
+// gateStore parks the first block read made after it is armed until released.
+type gateStore struct {
+	block.StoreOps
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+// BeginReadOperation keeps reads on the gate.
+func (g *gateStore) BeginReadOperation(ctx context.Context) (block.StoreOps, func(), error) {
+	return g, func() {}, nil
+}
+
+// GetBlock parks the first armed read.
+func (g *gateStore) GetBlock(ctx context.Context, ref *block.BlockRef) ([]byte, bool, error) {
+	if g.armed.CompareAndSwap(true, false) {
+		close(g.entered)
+		<-g.release
+	}
+	return g.StoreOps.GetBlock(ctx, ref)
+}
+
+// TestChildFetchLeavesFSUnlocked checks that a lookup fetching a child's node
+// does not hold the filesystem lock, so a slow block read (a cold CDN fetch)
+// does not stall every other operation on the filesystem.
+func TestChildFetchLeavesFSUnlocked(t *testing.T) {
+	// Build a tree holding dir2/dir3.
+	ctx := context.Background()
+	le := logrus.NewEntry(logrus.New())
+	tb, err := testbed.NewTestbed(ctx, le)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	oc, err := tb.BuildEmptyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	btx, bcs := oc.BuildTransaction(nil)
+	bcs.SetBlock(unixfs_block.NewFSNode(unixfs_block.NodeType_NodeType_DIRECTORY, 0, nil), true)
+	root, err := unixfs_block.NewFSTree(ctx, bcs, unixfs_block.NodeType_NodeType_DIRECTORY)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	if err := unixfs_block.Mknod(root, [][]string{{"dir2"}, {"dir2", "dir3"}}, unixfs_block.NodeType_NodeType_DIRECTORY, 0, nil); err != nil {
+		t.Fatal(err.Error())
+	}
+	res, _, err := btx.Write(ctx, true)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	oc.SetRootRef(res)
+
+	// Read through a store whose next read can be parked.
+	gate := &gateStore{entered: make(chan struct{}), release: make(chan struct{})}
+	err = oc.WrapTransactionStore(ctx, func(ctx context.Context, store block.StoreOps) (block.StoreOps, error) {
+		gate.StoreOps = store
+		return gate, nil
+	})
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Open dir2.
+	fs := NewFS(ctx, unixfs_block.NodeType_NodeType_DIRECTORY, oc, nil)
+	pc, err := fs.GetProxyCursor(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	ops, err := pc.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	dirCs, err := ops.Lookup(ctx, "dir2")
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+	dirOps, err := dirCs.GetCursorOps(ctx)
+	if err != nil {
+		t.Fatal(err.Error())
+	}
+
+	// Park the lookup of dir3 in its node fetch.
+	gate.armed.Store(true)
+	done := make(chan error, 1)
+	go func() {
+		child, err := dirOps.Lookup(ctx, "dir3")
+		if err == nil {
+			_, err = child.GetCursorOps(ctx)
+			child.Release()
+		}
+		done <- err
+	}()
+	select {
+	case <-gate.entered:
+	case <-time.After(5 * time.Second):
+		close(gate.release)
+		t.Fatal("the dir3 lookup never read its node from the store")
+	}
+
+	// The filesystem lock is free while the fetch is parked.
+	lockCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	rel, lerr := fs.rmtx.Lock(lockCtx, true)
+	cancel()
+	if lerr == nil {
+		rel()
+	}
+	close(gate.release)
+	if lerr != nil {
+		t.Fatalf("fs.rmtx stayed held during a child node fetch: %v", lerr)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err.Error())
 	}
 }
