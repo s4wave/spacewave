@@ -84,6 +84,15 @@ func (s *InmemStorage) DeleteVolume(id string) error {
 	return nil
 }
 
+// HasVolume reports whether the storage holds data for the volume id: an open
+// creates it, and DeleteVolume drops it.
+func (s *InmemStorage) HasVolume(id string) bool {
+	s.mtx.Lock()
+	defer s.mtx.Unlock()
+	_, ok := s.volumes[id]
+	return ok
+}
+
 // openVolume leases the store for the volume id, creating it when absent and
 // waiting while another volume holds it. The returned release ends the lease.
 func (s *InmemStorage) openVolume(ctx context.Context, id string) (store_kvtx.Store, func(), error) {

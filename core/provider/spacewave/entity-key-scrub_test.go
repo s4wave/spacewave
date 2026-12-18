@@ -29,6 +29,7 @@ func TestProviderRetainEntityKeyBootstrapUpdatesLiveEntityClient(t *testing.T) {
 	tracker = &providerAccountTracker{
 		accountID: "acct-1",
 		accCtr:    ccontainer.NewCContainer[*ProviderAccount](acc),
+		refusal:   ccontainer.NewCContainer[error](nil),
 	}
 	ref, _, _ := p.accountRc.AddKeyRef("acct-1")
 	defer ref.Release()

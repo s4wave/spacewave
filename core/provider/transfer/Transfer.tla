@@ -64,6 +64,18 @@
 \* run from any session still listed. A run started from a session whose
 \* volume is gone remounts it empty, under a new peer key.
 \*
+\* The account delete turns the account's list entries DELETING once cleanup
+\* has deleted every moved Space, which stops the mounted sessions and is
+\* final; then it deletes the volume, and last removes the entries. No session
+\* mounts while an entry of the account is DELETING, so a volume the delete
+\* removed is never created again. The startup walk, or a mount that finds the
+\* account DELETING, resumes the delete: it deletes the volume through its
+\* storage without opening the account, then removes the entries. A tracker
+\* held by a reference taken before the delete may rerun at any time; before
+\* the entries go, the delete reruns it until it refuses, so it cannot open
+\* the volume again once nothing is DELETING. The routine can stop between
+\* any two of these steps, as anywhere else.
+\*
 \* The target's collector frees a copied World at any time once neither the
 \* stage nor the import root holds it. A stall past the stage's lease ends the
 \* stage early. Adding a Space the target does not list releases every root its
@@ -142,11 +154,17 @@ VARIABLES
   shared,   \* the source Spaces held as a member of another's shared object
   cloudSrc, \* the source is a cloud account
   alive,    \* the shared objects a second member still reads
-  keyLost   \* the target lacks the source's peer key after a Migrate deleted the
+  keyLost,  \* the target lacks the source's peer key after a Migrate deleted the
             \* source volume, or holds a new key copied over it
+  lst,      \* the state of the source account's list entries: "active" or
+            \* "deleting"
+  volGone,  \* the account delete removed the source volume
+  trk       \* the source account's tracker, held by a reference taken before
+            \* the delete: "running", or "refused" once it saw the account
+            \* DELETING and ended for good
 run == <<pc, entries, cur, step, expect, cv, moved, notMoved, staged>>
 target == <<blocks, held, tc, origin, lost, touched, touches, cloudTgt, unjust>>
-source == <<src, ver, delOk, vol, sessions, key, fresh, shared, cloudSrc, alive, keyLost>>
+source == <<src, ver, delOk, vol, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, trk>>
 vars == <<mode, picked, run, target, source, runs, faults>>
 
 Deletes == mode \in {"merge", "migrate"}
@@ -190,6 +208,9 @@ Init ==
   /\ key = FALSE
   /\ fresh = FALSE
   /\ keyLost = FALSE
+  /\ lst = "active"
+  /\ volGone = FALSE
+  /\ trk = "running"
   /\ faults = 0
 
 \* Clear this run's memory and go to pc.
@@ -198,20 +219,21 @@ Stop(to) ==
   /\ expect' = None /\ cv' = 0 /\ moved' = {} /\ notMoved' = {} /\ staged' = {}
 
 \* StartTransfer builds the source from a listed session's volume. A volume
-\* already deleted mounts again, empty and with a new peer key.
+\* already deleted mounts again, empty and with a new peer key. The mount
+\* refuses while the account's entries are DELETING.
 Start ==
-  /\ pc = "idle" /\ sessions # {}
+  /\ pc = "idle" /\ sessions # {} /\ lst = "active"
   /\ ~(Deletes /\ src \ picked # {})
   /\ pc' = "spaces"
   /\ entries' = src \cap picked
   /\ IF vol THEN UNCHANGED fresh ELSE fresh' = TRUE
   /\ vol' = TRUE
-  /\ UNCHANGED <<mode, picked, cur, step, expect, cv, moved, notMoved, staged, target, src, ver, delOk, sessions, key, shared, cloudSrc, alive, keyLost, runs, faults>>
+  /\ UNCHANGED <<mode, picked, cur, step, expect, cv, moved, notMoved, staged, target, src, ver, delOk, sessions, key, shared, cloudSrc, alive, keyLost, lst, volGone, trk, runs, faults>>
 
 \* Merge and Migrate refuse to start when the pick leaves out a Space, since
 \* deleting the volume would delete it.
 Refuse ==
-  /\ pc = "idle" /\ sessions # {} /\ vol
+  /\ pc = "idle" /\ sessions # {} /\ vol /\ lst = "active"
   /\ Deletes /\ src \ picked # {}
   /\ Stop("refused")
   /\ UNCHANGED <<mode, picked, target, source, runs, faults>>
@@ -353,7 +375,7 @@ CopyKey ==
   /\ key' = TRUE
   /\ keyLost' = (keyLost \/ fresh)
   /\ pc' = "cleanup"
-  /\ UNCHANGED <<mode, picked, entries, cur, step, expect, cv, moved, notMoved, staged, target, src, ver, delOk, vol, sessions, fresh, runs, faults, shared, cloudSrc, alive>>
+  /\ UNCHANGED <<mode, picked, entries, cur, step, expect, cv, moved, notMoved, staged, target, src, ver, delOk, vol, sessions, fresh, runs, faults, shared, cloudSrc, alive, lst, volGone, trk>>
 
 \* The target reports the Space written at the source's head: cleanupSpace
 \* reads the target again just before the delete, since a target writer may
@@ -375,7 +397,7 @@ DeleteSpace(s) ==
        IF s \in shared THEN tc[s] = Member
        ELSE tc[s].k = "src" /\ tc[s].v = ver[s] /\ tc[s].e = 0]
   /\ alive' = IF s \in shared /\ cloudSrc THEN alive \ {s} ELSE alive
-  /\ UNCHANGED <<mode, picked, run, target, ver, vol, sessions, key, fresh, runs, faults, shared, cloudSrc, keyLost>>
+  /\ UNCHANGED <<mode, picked, run, target, ver, vol, sessions, key, fresh, runs, faults, shared, cloudSrc, keyLost, lst, volGone, trk>>
 
 \* A Space whose source moved since its copy goes back to be decided again.
 Recheck(s) ==
@@ -384,20 +406,57 @@ Recheck(s) ==
   /\ moved' = moved \ {s}
   /\ UNCHANGED <<mode, picked, entries, cur, step, expect, cv, notMoved, staged, target, source, runs, faults>>
 
-\* Then it deletes every session of the source account, after every Space.
-DeleteSession(x) ==
-  /\ pc = "cleanup" /\ entries \cap src = {} /\ x \in sessions
-  /\ sessions' = sessions \ {x}
-  /\ UNCHANGED <<mode, picked, run, target, src, ver, delOk, vol, key, fresh, runs, faults, shared, cloudSrc, alive, keyLost>>
-
-\* Last it deletes the source volume, once no session lists it.
-DeleteVolume ==
-  /\ pc = "cleanup" /\ entries \cap src = {} /\ sessions = {}
-  /\ vol' = FALSE /\ src' = {}
-  /\ alive' = IF cloudSrc THEN alive \ (src \cap shared) ELSE alive
+\* Then it turns every entry of the source account DELETING, after every
+\* Space. The write is final, so a Migrate that has not given the target the
+\* source's peer key by now loses it.
+MarkDeleting ==
+  /\ pc = "cleanup" /\ entries \cap src = {} /\ lst = "active"
+  /\ lst' = "deleting"
   /\ keyLost' = (keyLost \/ (mode = "migrate" /\ ~key))
-  /\ pc' = "done"
-  /\ UNCHANGED <<mode, picked, entries, cur, step, expect, cv, moved, notMoved, staged, target, ver, delOk, sessions, key, fresh, runs, faults, shared, cloudSrc>>
+  /\ UNCHANGED <<mode, picked, run, target, src, ver, delOk, vol, sessions, key, fresh, runs, faults, shared, cloudSrc, alive, volGone, trk>>
+
+\* Next it deletes the source volume, once the entries are DELETING.
+DeleteVolume ==
+  /\ pc = "cleanup" /\ entries \cap src = {} /\ lst = "deleting" /\ vol
+  /\ vol' = FALSE /\ volGone' = TRUE /\ src' = {}
+  /\ alive' = IF cloudSrc THEN alive \ (src \cap shared) ELSE alive
+  /\ UNCHANGED <<mode, picked, run, target, ver, delOk, sessions, key, fresh, runs, faults, shared, cloudSrc, keyLost, lst, trk>>
+
+\* Then it reruns the account's tracker and waits until it refuses, while the
+\* entries are DELETING.
+RefuseTracker ==
+  /\ pc = "cleanup" /\ lst = "deleting" /\ ~vol /\ trk = "running"
+  /\ trk' = "refused"
+  /\ UNCHANGED <<mode, picked, run, target, src, ver, delOk, vol, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, runs, faults>>
+
+\* A tracker that still runs may rerun at any time, by a retry or the cloud's
+\* account deleted event. It refuses while the account has a DELETING entry;
+\* otherwise it opens the volume, creating it empty under a new peer key if
+\* the delete removed it.
+TrackerRerun ==
+  /\ trk = "running"
+  /\ IF lst = "deleting" /\ sessions # {}
+     THEN trk' = "refused" /\ UNCHANGED <<vol, fresh>>
+     ELSE ~vol /\ vol' = TRUE /\ fresh' = TRUE /\ UNCHANGED trk
+  /\ UNCHANGED <<mode, picked, run, target, src, ver, delOk, sessions, key, shared, cloudSrc, alive, keyLost, lst, volGone, runs, faults>>
+
+\* Last it removes each entry, once the volume is gone and the tracker has
+\* refused; removing the last one ends the run.
+RemoveEntry(x) ==
+  /\ pc = "cleanup" /\ entries \cap src = {} /\ lst = "deleting" /\ ~vol
+  /\ trk # "running"
+  /\ x \in sessions
+  /\ sessions' = sessions \ {x}
+  /\ pc' = IF sessions \ {x} = {} THEN "done" ELSE "cleanup"
+  /\ UNCHANGED <<mode, picked, entries, cur, step, expect, cv, moved, notMoved, staged, target, src, ver, delOk, vol, key, fresh, runs, faults, shared, cloudSrc, alive, keyLost, lst, volGone, trk>>
+
+\* The startup walk, or a mount that finds the entries DELETING, resumes the
+\* delete without opening the account: cleanup with no Space left to check,
+\* so it deletes the volume, if still there, and removes the entries.
+Resume ==
+  /\ pc = "idle" /\ lst = "deleting" /\ sessions # {}
+  /\ Stop("cleanup")
+  /\ UNCHANGED <<mode, picked, target, source, runs, faults>>
 
 \* The routine stops at any step, by a crash, a cancel or a failed copy,
 \* losing what it held in memory and ending its stage. The person may start
@@ -427,7 +486,7 @@ Free(s) ==
 SourceWrite(s) ==
   /\ s \in src /\ ver[s] < MaxEdits /\ pc # "cleanup"
   /\ ver' = [ver EXCEPT ![s] = @ + 1]
-  /\ UNCHANGED <<mode, picked, run, target, src, delOk, vol, sessions, key, fresh, runs, faults, shared, cloudSrc, alive, keyLost>>
+  /\ UNCHANGED <<mode, picked, run, target, src, delOk, vol, sessions, key, fresh, runs, faults, shared, cloudSrc, alive, keyLost, lst, volGone, trk>>
 
 \* The person writes to a Space the target lists; the target holds its World.
 \* A Space the transfer added and has not written is arriving: the target
@@ -477,20 +536,19 @@ NewRun ==
   /\ runs' = runs + 1
   /\ UNCHANGED <<target, source, faults>>
 
-\* A run stopped after deleting the account's last session: no session is
-\* left to start a run from, and the volume, if the stop came before its
-\* delete, stays on disk unlisted.
+\* A run stopped after removing the account's last entry, which follows the
+\* volume delete: nothing is left to start or resume.
 Stranded == pc = "idle" /\ sessions = {}
 
 Done == (pc \in Ends \/ Stranded) /\ UNCHANGED vars
 
 Progress ==
   \/ Start \/ Refuse \/ Decide \/ Copy \/ Hold \/ Check \/ Write \/ Release
-  \/ SpacesDone \/ CopyKey \/ DeleteVolume
-  \/ \E x \in Sessions : DeleteSession(x)
+  \/ SpacesDone \/ CopyKey \/ MarkDeleting \/ DeleteVolume \/ RefuseTracker \/ Resume
+  \/ \E x \in Sessions : RemoveEntry(x)
   \/ \E s \in Spaces : Begin(s) \/ DeleteSpace(s) \/ Recheck(s)
 Next ==
-  \/ Progress \/ Fault \/ Lapse \/ Done \/ NewRun
+  \/ Progress \/ Fault \/ Lapse \/ Done \/ NewRun \/ TrackerRerun
   \/ \E s \in Spaces :
        Free(s) \/ SourceWrite(s) \/ TargetWrite(s) \/ TargetDelete(s) \/ TargetCreate(s)
        \/ TargetConfig(s)
@@ -527,6 +585,13 @@ StateHeld == \A s \in Spaces : tc[s].k = "src" => s \in held /\ s \in blocks
 \* Migrate deletes the source volume only after the target holds its peer key,
 \* and no later run copies a different key over it.
 MigrateKeepsKey == ~keyLost
+\* A volume the account delete removed is never created again.
+NoVolumeRecreated == volGone => ~vol
+\* The source volume exists while any session lists it as active, and only
+\* while some entry lists it.
+VolumeListed ==
+  /\ (sessions # {} /\ lst = "active") => vol
+  /\ vol => sessions # {}
 \* Every run ends: done, not moved, refused, or stranded.
 Finishes == [](pc \notin Ends => <>(pc \in Ends \/ Stranded))
 ====

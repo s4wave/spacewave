@@ -269,6 +269,9 @@ func (t *Transfer) Execute(ctx context.Context) error {
 			if err := t.deleteSource(ctx); err != nil {
 				return t.fail(errors.Wrap(err, "delete source account"))
 			}
+			// The checkpoint went with the source volume. Deleting it would
+			// wait for a store no account serves any more.
+			t.checkpoint = nil
 		}
 	}
 

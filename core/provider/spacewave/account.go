@@ -50,6 +50,10 @@ type providerAccountTracker struct {
 	accountID string
 	// accCtr is the provider account container.
 	accCtr *ccontainer.CContainer[*ProviderAccount]
+	// refusal holds session.ErrAccountDeleting once the account's delete
+	// started, recorded by the delete or by a run that found it, and nil
+	// otherwise. Only an access after the delete finishes clears it.
+	refusal *ccontainer.CContainer[error]
 }
 
 // ProviderAccount implements the spacewave provider account.
@@ -311,8 +315,37 @@ func (p *Provider) buildProviderAccountTracker(accountID string) (keyed.Routine,
 		p:         p,
 		accountID: accountID,
 		accCtr:    accCtr,
+		refusal:   ccontainer.NewCContainer[error](nil),
 	}
 	return tracker.executeProviderAccountTracker, tracker
+}
+
+// accountVolumeConfig returns the storage volume config of the account.
+func accountVolumeConfig(accountID string) *storage_volume.Config {
+	volumeID := StorageVolumeID(accountID)
+	return &storage_volume.Config{
+		StorageId:       "default",
+		StorageVolumeId: volumeID,
+		VolumeConfig: &volume_controller.Config{
+			VolumeIdAlias: []string{volumeID},
+		},
+	}
+}
+
+// DeleteAccountVolume removes the account's volume without opening it, so it
+// never creates one; a volume already gone is no error. The volume must not
+// be open. A resumed account delete removes the volume through it.
+func (p *Provider) DeleteAccountVolume(ctx context.Context, accountID string) error {
+	return storage_volume.DeleteVolume(ctx, p.b, accountVolumeConfig(accountID))
+}
+
+// RefuseDeletingAccount makes the account's tracker refuse for good, if it
+// has a reference, and restarts it (session.RefuseDeletingTracker).
+func (p *Provider) RefuseDeletingAccount(accountID string) {
+	session.RefuseDeletingTracker(p.accountRc, accountID, func(t *providerAccountTracker) {
+		t.refusal.SetValue(session.ErrAccountDeleting)
+		t.accCtr.SetValue(nil)
+	})
 }
 
 // executeProviderAccountTracker executes the provider account tracker routine.
@@ -322,19 +355,32 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	defer ctxCancel()
 	le := t.p.le.WithField("account-id", t.accountID)
 
+	// Refuse to open the volume of an account whose delete has started. A
+	// reference taken before the mark can rerun this routine after the
+	// volume delete, as the cloud's account deleted event does; opening the
+	// volume then would recreate it. The delete records the refusal before
+	// it removes the entries (session.RefuseDeletingTracker), and a run that
+	// finds the entries DELETING records it too. The routine then ends
+	// without a retry; the next access after the delete finishes takes the
+	// refusal and restarts it (session.TakeDeletingRefusal).
+	if session.DeletingRefused(t.refusal) {
+		le.Info("account deleted; not opening its volume")
+		return nil
+	}
+	if err := session.CheckAccountOpenable(ctx, t.p.b, t.p.info.GetProviderId(), t.accountID); err != nil {
+		if errors.Is(err, session.ErrAccountDeleting) {
+			le.Info("account delete started; not opening its volume")
+			t.refusal.SetValue(err)
+			return nil
+		}
+		return err
+	}
+
 	// Mount the storage volume for this account.
-	storageVolumeID := StorageVolumeID(t.accountID)
-	volumeID := storageVolumeID
 	volCtrl, _, volCtrlRef, err := loader.WaitExecControllerRunningTyped[volume.Controller](
 		ctx,
 		t.p.b,
-		resolver.NewLoadControllerWithConfig(&storage_volume.Config{
-			StorageId:       "default",
-			StorageVolumeId: storageVolumeID,
-			VolumeConfig: &volume_controller.Config{
-				VolumeIdAlias: []string{volumeID},
-			},
-		}),
+		resolver.NewLoadControllerWithConfig(accountVolumeConfig(t.accountID)),
 		ctxCancel,
 	)
 	if err != nil {
@@ -654,7 +700,10 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	// Bump epoch to trigger the initial account state fetch.
 	acc.BumpLocalEpoch()
 
-	// Startup complete.
+	// Startup complete; publish the account, unless its delete refused it.
+	if session.DeletingRefused(t.refusal) {
+		return nil
+	}
 	t.accCtr.SetValue(acc)
 	defer t.accCtr.SetValue(nil)
 

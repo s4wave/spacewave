@@ -226,9 +226,48 @@ func (p *Provider) buildProviderAccountTracker(accountID string) (keyed.Routine,
 // to the tracker's retry.
 func (t *providerAccountTracker) refuseMount(ctx context.Context, err error) error {
 	if ctx.Err() == nil && volume.IsPermanent(err) {
-		t.refusal.SetValue(errors.Wrap(err, "open volume of account "+t.accountInfo.GetProviderAccountId()))
+		t.refusal.SwapValue(func(prev error) error {
+			// Keep a refusal the account delete recorded meanwhile.
+			if errors.Is(prev, session.ErrAccountDeleting) {
+				return prev
+			}
+			return errors.Wrap(err, "open volume of account "+t.accountInfo.GetProviderAccountId())
+		})
 	}
 	return err
+}
+
+// accountVolumeConfig returns the storage volume config of the account.
+func (p *Provider) accountVolumeConfig(accountID string) *storage_volume.Config {
+	// Select the storage, then name the account's volume in it.
+	storageID := p.storageID
+	if storageID == "" {
+		storageID = "default"
+	}
+	volumeID := StorageVolumeID(p.info.GetProviderId(), accountID)
+	return &storage_volume.Config{
+		StorageId:       storageID,
+		StorageVolumeId: volumeID,
+		VolumeConfig: &volume_controller.Config{
+			VolumeIdAlias: []string{volumeID},
+		},
+	}
+}
+
+// DeleteAccountVolume removes the account's volume without opening it, so it
+// never creates one; a volume already gone is no error. The volume must not
+// be open. A resumed account delete removes the volume through it.
+func (p *Provider) DeleteAccountVolume(ctx context.Context, accountID string) error {
+	return storage_volume.DeleteVolume(ctx, p.b, p.accountVolumeConfig(accountID))
+}
+
+// RefuseDeletingAccount makes the account's tracker refuse for good, if it
+// has a reference, and restarts it (session.RefuseDeletingTracker).
+func (p *Provider) RefuseDeletingAccount(accountID string) {
+	session.RefuseDeletingTracker(p.accountRc, accountID, func(t *providerAccountTracker) {
+		t.refusal.SetValue(session.ErrAccountDeleting)
+		t.accCtr.SetValue(nil)
+	})
 }
 
 // executeProviderAccountTracker executes the provider account tracker routine.
@@ -237,33 +276,36 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	ctx, ctxCancel := context.WithCancel(rctx)
 	defer ctxCancel()
 
-	// Resolve provider and account identity.
-	providerID := t.p.info.GetProviderId()
+	// Refuse to open the volume of an account whose delete has started. A
+	// reference taken before the mark can rerun this routine after the
+	// volume delete; opening the volume then would recreate it. The delete
+	// records the refusal before it removes the entries
+	// (session.RefuseDeletingTracker), and a run that finds the entries
+	// DELETING records it too. The routine then ends without a retry; the
+	// next access after the delete finishes takes the refusal and restarts
+	// it (session.TakeDeletingRefusal).
 	accountID := t.accountInfo.GetProviderAccountId()
-
-	// Select the storage volume identity.
-	storageID := t.p.storageID
-	if storageID == "" {
-		storageID = "default"
+	if session.DeletingRefused(t.refusal) {
+		return nil
+	}
+	if err := session.CheckAccountOpenable(ctx, t.p.b, t.p.info.GetProviderId(), accountID); err != nil {
+		if errors.Is(err, session.ErrAccountDeleting) {
+			t.refusal.SetValue(err)
+			return nil
+		}
+		return err
 	}
 
-	// Storage volume id
-	storageVolumeID := StorageVolumeID(providerID, accountID)
-	volumeID := storageVolumeID
+	// Select the account's volume; only a new account's first mount
+	// generates its key.
+	volConf := t.p.accountVolumeConfig(t.accountInfo.GetProviderAccountId())
+	volConf.VolumeConfig.NoGenerateKey = !t.generateKey.Load()
 
 	// Start the storage volume controller.
 	volCtrl, volCtrlRef, err := waitExecVolumeController(
 		ctx,
 		t.p.b,
-		resolver.NewLoadControllerWithConfig(&storage_volume.Config{
-			StorageId:       storageID,
-			StorageVolumeId: storageVolumeID,
-			VolumeConfig: &volume_controller.Config{
-				VolumeIdAlias: []string{volumeID},
-				// Only a new account's first mount generates its key.
-				NoGenerateKey: !t.generateKey.Load(),
-			},
-		}),
+		resolver.NewLoadControllerWithConfig(volConf),
 		ctxCancel,
 	)
 	if err != nil {
@@ -279,7 +321,13 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 
 	// The volume holds its key now, so a later open must find it stored.
 	t.generateKey.Store(false)
-	t.refusal.SetValue(nil)
+	t.refusal.SwapValue(func(err error) error {
+		// Keep a refusal the account delete recorded meanwhile.
+		if errors.Is(err, session.ErrAccountDeleting) {
+			return err
+		}
+		return nil
+	})
 
 	// Construct the ProviderAccount and keyed trackers.
 	le := t.p.le.WithField("account-id", t.accountInfo.GetProviderAccountId())
@@ -390,7 +438,10 @@ func (t *providerAccountTracker) executeProviderAccountTracker(rctx context.Cont
 	defer providerAcc.StopP2PSync()
 
 	// Publish the account and wake the Session account waiters, and again
-	// once it is withdrawn.
+	// once it is withdrawn; not once the account delete refused it.
+	if session.DeletingRefused(t.refusal) {
+		return nil
+	}
 	t.accCtr.SetValue(providerAcc)
 	t.p.wakeSessionWaiters()
 	defer t.p.wakeSessionWaiters()

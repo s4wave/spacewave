@@ -366,8 +366,18 @@ func (p *Provider) takeCreatingAccount(accountID string) bool {
 // lost its key is a lost identity.
 // released may be nil.
 func (p *Provider) AccessProviderAccount(ctx context.Context, accountID string, released func()) (provider.ProviderAccount, func(), error) {
+	// Refuse an account whose delete has started.
+	if err := session.CheckAccountOpenable(ctx, p.b, p.info.GetProviderId(), accountID); err != nil {
+		return nil, nil, err
+	}
+
 	// Acquire a reference to the account tracker.
 	ref, providerAccTkr, _ := p.accountRc.AddKeyRef(accountID)
+
+	// Rerun a tracker that ended on a delete the gate shows has finished.
+	if session.TakeDeletingRefusal(providerAccTkr.refusal) {
+		p.accountRc.RestartRoutine(accountID)
+	}
 
 	// Return the error that stops the volume from opening for good, instead of
 	// waiting out its retries.

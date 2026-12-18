@@ -57,6 +57,13 @@ type Controller struct {
 	closed bool
 	// lifetimes holds mounted Session stop functions, guarded by mtx.
 	lifetimes map[*sessionLifetime]struct{}
+	// stopped holds the refs SetSessionState moved past ACTIVE in this
+	// process, guarded by mtx. TrackSession stops a lifetime of one at once,
+	// so a mount that passed its open check before the mark and registers
+	// after it does not outlive the mark. A restart forgets them: by then no
+	// mount of such an account opens, since CheckAccountOpenable reads the
+	// stored states.
+	stopped []*session.SessionRef
 }
 
 // sessionLifetime binds a mounted Session to its provider's shutdown operation.
@@ -478,7 +485,14 @@ func (c *Controller) TrackSession(ref *session.SessionRef, stop func(context.Con
 		c.lifetimes = make(map[*sessionLifetime]struct{})
 	}
 	c.lifetimes[lifetime] = struct{}{}
+	stopNow := containsSessionRef(c.stopped, ref)
 	c.mtx.Unlock()
+
+	// Stop a lifetime of a session past ACTIVE at once, outside the lock and
+	// the caller, since stop may wait for the caller's routine to exit.
+	if stopNow {
+		go func() { _ = stop(context.Background()) }()
+	}
 
 	// Remove the completed lifetime without stopping other mounts of the Session.
 	return func() {
@@ -514,6 +528,112 @@ func (c *Controller) DeleteSession(ctx context.Context, ref *session.SessionRef)
 		}
 	}
 	return errors.Join(stopErrs...)
+}
+
+// SetSessionState sets the state of each listed entry whose ref is in refs,
+// in one transaction, and then, for any state but active, stops the entries'
+// tracked lifetimes, which releases what they hold open. The provider
+// controller refuses to mount an account with an entry past active, so a
+// stopped lifetime stays stopped.
+func (c *Controller) SetSessionState(ctx context.Context, refs []*session.SessionRef, state session.SessionListState) error {
+	// Write the states; an active entry keeps its lifetime.
+	if err := c.setSessionStateRecords(ctx, refs, state); err != nil {
+		return err
+	}
+	if state == session.SessionListState_SESSION_LIST_STATE_ACTIVE {
+		return nil
+	}
+
+	// Record the refs, so TrackSession stops a later lifetime, and collect
+	// the current ones, in one registry lock section.
+	var lifetimes []*sessionLifetime
+	c.mtx.Lock()
+	for _, ref := range refs {
+		if !containsSessionRef(c.stopped, ref) {
+			c.stopped = append(c.stopped, ref.CloneVT())
+		}
+	}
+	for lifetime := range c.lifetimes {
+		if containsSessionRef(refs, lifetime.ref) {
+			lifetimes = append(lifetimes, lifetime)
+		}
+	}
+	c.mtx.Unlock()
+
+	// Stop them outside it, since trackers release registry references.
+	var stopErrs []error
+	for _, lifetime := range lifetimes {
+		if err := lifetime.stop(ctx); err != nil {
+			stopErrs = append(stopErrs, err)
+		}
+	}
+	return errors.Join(stopErrs...)
+}
+
+// containsSessionRef reports whether refs holds a ref equal to ref.
+func containsSessionRef(refs []*session.SessionRef, ref *session.SessionRef) bool {
+	return slices.ContainsFunc(refs, ref.EqualVT)
+}
+
+// setSessionStateRecords rewrites, in one transaction, each listed entry whose
+// ref is in refs and whose state differs, then wakes the list's watchers.
+func (c *Controller) setSessionStateRecords(ctx context.Context, refs []*session.SessionRef, state session.SessionListState) error {
+	// Serialize registry writes.
+	c.writeMtx.Lock()
+	defer c.writeMtx.Unlock()
+	objStore, err := c.getObjectStore(ctx)
+	if err != nil {
+		return err
+	}
+
+	// Collect the matching entries during the scan, then write them.
+	var changed bool
+	err = kvtx.RunTransaction(ctx, true,
+		func(ctx context.Context) (kvtx.Tx, error) {
+			return objStore.NewTransaction(ctx, true)
+		},
+		func(ctx context.Context, otx kvtx.Tx) error {
+			// Find the entries to change; a retried transaction starts over.
+			changed = false
+			var next []*session.SessionListEntry
+			err := otx.ScanPrefix(ctx, sessionListPrefix, func(_ []byte, value []byte) error {
+				entry := &session.SessionListEntry{}
+				if err := entry.UnmarshalVT(value); err != nil {
+					return nil
+				}
+				if entry.GetState() != state && containsSessionRef(refs, entry.GetSessionRef()) {
+					entry.State = state
+					next = append(next, entry)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			for _, entry := range next {
+				data, err := entry.MarshalVT()
+				if err != nil {
+					return err
+				}
+				if err := otx.Set(ctx, sessionListEntryKey(entry.GetSessionIndex()), data); err != nil {
+					return err
+				}
+			}
+			changed = len(next) != 0
+			return nil
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	// Wake session list watchers.
+	if changed {
+		c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+			broadcast()
+		})
+	}
+	return nil
 }
 
 // MoveSession gives the session at index from the free index to, with its

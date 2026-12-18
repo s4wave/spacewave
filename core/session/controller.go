@@ -30,6 +30,10 @@ type SessionController interface {
 	// cloud session's link to a local session deleted before, then
 	// identifies the moved session.
 	MoveSession(ctx context.Context, from, to uint32) (*SessionListEntry, error)
+	// SetSessionState sets the state of each listed entry whose ref is in
+	// refs, in one write, and for any state but active stops the entries'
+	// tracked lifetimes. An entry keeps its index and metadata.
+	SetSessionState(ctx context.Context, refs []*SessionRef, state SessionListState) error
 	// GetSessionMetadata returns the metadata for a session by index.
 	// Returns nil, nil if not found.
 	GetSessionMetadata(ctx context.Context, idx uint32) (*SessionMetadata, error)

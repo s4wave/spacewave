@@ -2,6 +2,7 @@ package resource_session
 
 import (
 	"context"
+	"os"
 	"slices"
 	"time"
 
@@ -16,15 +17,207 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// legacyDelete selects deleteProviderAccountLegacy, the order before the
+// session list states, as a switch back while the new delete has not yet run
+// in production: SPACEWAVE_ACCOUNT_DELETE=legacy in the process environment
+// of a native build, or in a browser build's globalThis.BLDR_RUNTIME_WASM_ENV,
+// which the document merges into the runtime's environment before Go starts.
+// It is read once, at startup.
+var legacyDelete = os.Getenv("SPACEWAVE_ACCOUNT_DELETE") == "legacy"
+
 // unlinkTimeout bounds each cloud unlink after an account's volume is gone.
 const unlinkTimeout = 30 * time.Second
 
 // clearKeysTimeout bounds the key wipe after an account's sessions are gone.
 const clearKeysTimeout = 30 * time.Second
 
-// deleteProviderAccount deletes every session of a provider account and then
-// the account's volume. Account delete and the source cleanup of a Merge or
-// Migrate both remove an account through it.
+// deleteProviderAccount deletes a provider account: its volume and every
+// entry of it in the session list. Account delete and the source cleanup of
+// a Merge or Migrate both remove an account through it, after their own
+// checks have passed.
+//
+// The session list is the durable record of a delete in progress. In order:
+//
+//  1. Every listed entry of the account turns DELETING, which stops its
+//     lifetimes and so closes the volume's connections; IndexedDB's
+//     deleteDatabase blocks while any stay open. The state is final: a
+//     DELETING entry never opens again, and the next mount of the account or
+//     the next startup resumes the delete (ResumeAccountDelete).
+//  2. A fresh list must show every entry of the account DELETING.
+//  3. The session keys go, best effort, so a volume whose delete fails holds
+//     no session secrets.
+//  4. The volume goes.
+//  5. The account's tracker, if it has a reference, refuses for good.
+//  6. Each cloud session's link to one of the account's indexes goes.
+//  7. The entries go, last, so a stop anywhere before leaves a DELETING entry
+//     for the resume to find.
+//
+// Invariant: a volume the delete removed is never created again, since no
+// opener takes a new reference to an account with a DELETING entry
+// (session.CheckAccountOpenable), a tracker that ran through the delete
+// records a refusal before the entries go and never reopens the volume
+// (session.RefuseDeletingTracker), and the resume deletes the volume through
+// its storage without opening it; and no ACTIVE entry names a volume that is
+// gone, since step 4 follows step 2.
+//
+// Once step 1 starts the rest ignores ctx's cancellation, since the caller
+// may run under one of the stopped sessions. A failure up to step 5 is
+// returned with the entries DELETING, for the resume. A failure in steps 6
+// or 7 is only logged: the account is gone, and the resume finishes them.
+//
+// objectStoreID names the session object store on vol that holds the
+// sessions' keys.
+func deleteProviderAccount(
+	ctx context.Context,
+	le *logrus.Entry,
+	b bus.Bus,
+	sessCtrl session.SessionController,
+	providerID, accountID, objectStoreID string,
+	vol volume.Volume,
+) error {
+	// Run the legacy delete when selected.
+	if legacyDelete {
+		return deleteProviderAccountLegacy(ctx, le, b, sessCtrl, providerID, accountID, objectStoreID, vol)
+	}
+
+	// Serialize with a resume of the same account in this process.
+	release, err := lockAccountDeletes(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	// Turn the account's entries DELETING, which stops their lifetimes.
+	ctx = context.WithoutCancel(ctx)
+	account, err := markAccountDeleting(ctx, le, sessCtrl, providerID, accountID)
+	if err != nil {
+		return err
+	}
+
+	// Wipe the keys, best effort: the volume delete removes them too. The
+	// stopped sessions may have unloaded the volume controller, so the wipe
+	// skips an unserved store and runs within a deadline.
+	kctx, kcancel := context.WithTimeout(ctx, clearKeysTimeout)
+	err = clearSessionKeys(kctx, b, objectStoreID, vol, account)
+	kcancel()
+	if err != nil {
+		le.WithError(err).Warn("failed to clear session keys")
+	}
+
+	// Delete the volume; on a failure the entries stay DELETING.
+	if err := vol.Delete(); err != nil {
+		return errors.Wrap(err, "delete volume")
+	}
+
+	// Make the account's tracker refuse for good while the entries are
+	// DELETING, so one that ran through the delete cannot create the volume
+	// again on a later rerun.
+	if err := refuseDeletingAccount(ctx, b, providerID, accountID); err != nil {
+		return errors.Wrap(err, "account volume deleted; look up its provider")
+	}
+
+	// Past the volume delete the account is gone; what remains falls to the
+	// resume when it fails here.
+	if err := finishAccountDelete(ctx, le, b, sessCtrl, providerID, accountID); err != nil {
+		le.WithError(err).Warn("account volume deleted; the next startup finishes its entries")
+	}
+	return nil
+}
+
+// markAccountDeleting turns every listed entry of the account DELETING and
+// returns the entries once a fresh list shows each of them DELETING. A
+// session registered for the account between the two lists fails the check;
+// its entry stays ACTIVE and the caller returns before the volume goes.
+func markAccountDeleting(
+	ctx context.Context,
+	le *logrus.Entry,
+	sessCtrl session.SessionController,
+	providerID, accountID string,
+) ([]*session.SessionListEntry, error) {
+	// Write the state. An error after the write, from a lifetime that failed
+	// to stop, is logged; the check below decides.
+	entries, err := sessCtrl.ListSessions(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "list sessions")
+	}
+	refs := sessionRefs(filterAccountSessions(entries, providerID, accountID))
+	if err := sessCtrl.SetSessionState(ctx, refs, session.SessionListState_SESSION_LIST_STATE_DELETING); err != nil {
+		le.WithError(err).Warn("failed to mark the sessions deleting")
+	}
+
+	// Require every entry of the account DELETING before the volume goes.
+	entries, err = sessCtrl.ListSessions(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "list sessions after the mark")
+	}
+	account := filterAccountSessions(entries, providerID, accountID)
+	for _, entry := range account {
+		if entry.GetState() != session.SessionListState_SESSION_LIST_STATE_DELETING {
+			return nil, errors.Errorf("session %d of the account is not deleting", entry.GetSessionIndex())
+		}
+	}
+	return account, nil
+}
+
+// finishAccountDelete unlinks every cloud session from the account's indexes
+// and then removes the account's entries; the account's volume must be gone.
+// An unlink that fails keeps the entries, whose indexes the link names, so a
+// later session cannot take an index a cloud session still links.
+func finishAccountDelete(ctx context.Context, le *logrus.Entry, b bus.Bus, sessCtrl session.SessionController, providerID, accountID string) error {
+	// Unlink the cloud sessions that name one of a local account's indexes.
+	// The session list gives a new session the index after the highest, so
+	// removing these entries with a link left behind could let a later
+	// account take an index the link names; a resume retries instead.
+	entries, err := sessCtrl.ListSessions(ctx)
+	if err != nil {
+		return errors.Wrap(err, "list sessions before the unlinks")
+	}
+	account := filterAccountSessions(entries, providerID, accountID)
+	if providerID == provider_local.ProviderID {
+		if err := unlinkCloudSessions(ctx, le, b, entries, account); err != nil {
+			return errors.Wrap(err, "unlink cloud sessions")
+		}
+	}
+
+	// Remove the entries.
+	for _, entry := range account {
+		if err := sessCtrl.DeleteSession(ctx, entry.GetSessionRef()); err != nil {
+			return errors.Wrap(err, "remove a session of the deleted account")
+		}
+	}
+	return nil
+}
+
+// sessionRefs returns the refs of entries.
+func sessionRefs(entries []*session.SessionListEntry) []*session.SessionRef {
+	refs := make([]*session.SessionRef, 0, len(entries))
+	for _, entry := range entries {
+		refs = append(refs, entry.GetSessionRef())
+	}
+	return refs
+}
+
+// accountDeleteSem serializes the account deletes and resumes this process
+// runs, so a resume never deletes a volume an in-process delete holds open.
+// Deletes are rare and short, so one slot for every account suffices.
+var accountDeleteSem = make(chan struct{}, 1)
+
+// lockAccountDeletes takes accountDeleteSem until ctx ends and returns its
+// release.
+func lockAccountDeletes(ctx context.Context) (func(), error) {
+	select {
+	case accountDeleteSem <- struct{}{}:
+		return func() { <-accountDeleteSem }, nil
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+}
+
+// deleteProviderAccountLegacy is the delete legacyDelete selects, the order
+// before the session list states: it removes the account's sessions, checks
+// a fresh list shows none, wipes their keys, deletes the volume, and unlinks
+// the cloud sessions. A stop between the sessions and the volume leaves the
+// volume on disk unlisted, and nothing resumes it.
 //
 // The order is the contract. No listed session may name a volume that is gone:
 // the account's next mount would open an empty volume under a fresh peer key,
@@ -46,7 +239,7 @@ const clearKeysTimeout = 30 * time.Second
 //
 // objectStoreID names the session object store on vol that holds the
 // sessions' keys and, for a local account, their linked-cloud account ids.
-func deleteProviderAccount(
+func deleteProviderAccountLegacy(
 	ctx context.Context,
 	le *logrus.Entry,
 	b bus.Bus,
@@ -215,9 +408,79 @@ func withSessionStore(
 	)
 }
 
-// unlinkCloudSession deletes the linked-local key that the cloud session of
-// cloudAccountID keeps for its local session. It does nothing when no listed
-// cloud session names that account.
+// unlinkCloudSessions deletes the linked-local key of each listed ACTIVE
+// cloud session whose key names the index of one of deleted. A key naming
+// another local session, such as one the cloud account was linked to since,
+// stays. It logs each cloud account's failure, goes on to the next, and
+// returns the last failure.
+func unlinkCloudSessions(ctx context.Context, le *logrus.Entry, b bus.Bus, sessions, deleted []*session.SessionListEntry) error {
+	// Collect the deleted indexes and the cloud accounts to open. A cloud
+	// account under its own delete is skipped: its links go with its volume.
+	gone := make(map[uint32]struct{}, len(deleted))
+	for _, e := range deleted {
+		gone[e.GetSessionIndex()] = struct{}{}
+	}
+	cloud := make(map[string][]*session.SessionListEntry)
+	for _, e := range sessions {
+		provRef := e.GetSessionRef().GetProviderResourceRef()
+		if provRef.GetProviderId() == provider_spacewave.ProviderID &&
+			e.GetState() == session.SessionListState_SESSION_LIST_STATE_ACTIVE {
+			cloud[provRef.GetProviderAccountId()] = append(cloud[provRef.GetProviderAccountId()], e)
+		}
+	}
+
+	// Unlink each cloud account's sessions within a deadline.
+	var failed error
+	for cloudAccountID, entries := range cloud {
+		uctx, cancel := context.WithTimeout(ctx, unlinkTimeout)
+		err := unlinkCloudAccount(uctx, b, cloudAccountID, entries, gone)
+		cancel()
+		if err != nil {
+			le.WithError(err).WithField("cloud-account-id", cloudAccountID).Warn("failed to unlink cloud-side linked-local key")
+			failed = err
+		}
+	}
+	return failed
+}
+
+// unlinkCloudAccount deletes the linked-local key of each of the cloud
+// account's sessions in entries whose key names an index in gone.
+func unlinkCloudAccount(ctx context.Context, b bus.Bus, cloudAccountID string, entries []*session.SessionListEntry, gone map[uint32]struct{}) error {
+	// Open the cloud account, if a loaded provider serves it.
+	acc, accRef, err := provider.ExAccessProviderAccount(ctx, b, provider_spacewave.ProviderID, cloudAccountID, true, nil)
+	if err != nil {
+		return errors.Wrap(err, "access cloud account")
+	}
+	if accRef == nil {
+		return errors.New("no loaded provider serves the cloud account")
+	}
+	defer accRef.Release()
+	swAcc, ok := acc.(*provider_spacewave.ProviderAccount)
+	if !ok {
+		return errors.New("cloud account is not a spacewave account")
+	}
+
+	// Delete each key that names a deleted index.
+	for _, entry := range entries {
+		sid := entry.GetSessionRef().GetProviderResourceRef().GetId()
+		found, idx, err := swAcc.GetLinkedLocalSession(ctx, sid)
+		if err != nil {
+			return err
+		}
+		if _, ok := gone[idx]; !found || !ok {
+			continue
+		}
+		if err := swAcc.DeleteLinkedLocalSession(ctx, sid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unlinkCloudSession is the legacy delete's unlink. It deletes the
+// linked-local key that the cloud session of cloudAccountID keeps for its
+// local session. It does nothing when no listed cloud session names that
+// account.
 func unlinkCloudSession(ctx context.Context, b bus.Bus, sessions []*session.SessionListEntry, cloudAccountID string) error {
 	// Find the cloud session that names the account.
 	cloud := filterAccountSessions(sessions, provider_spacewave.ProviderID, cloudAccountID)
@@ -241,4 +504,21 @@ func unlinkCloudSession(ctx context.Context, b bus.Bus, sessions []*session.Sess
 
 	// Delete the cloud session's linked-local key.
 	return swAcc.DeleteLinkedLocalSession(ctx, cloud[0].GetSessionRef().GetProviderResourceRef().GetId())
+}
+
+// refuseDeletingAccount makes the account's tracker refuse for good through
+// its provider, while the account's entries are DELETING. A provider that is
+// not running has no tracker. A failed lookup keeps the entries DELETING, so
+// the resume retries.
+func refuseDeletingAccount(ctx context.Context, b bus.Bus, providerID, accountID string) error {
+	// Look up the running provider without waiting for one to load.
+	prov, provRef, err := provider.ExLookupProvider(ctx, b, providerID, true, nil)
+	if err != nil || provRef == nil {
+		return err
+	}
+	defer provRef.Release()
+	if deleter, ok := prov.(accountVolumeDeleter); ok {
+		deleter.RefuseDeletingAccount(accountID)
+	}
+	return nil
 }

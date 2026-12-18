@@ -8,13 +8,15 @@ type TransferOptions struct {
 	// Cleanup deletes each Space from the source once the target holds it,
 	// in Merge and Migrate.
 	Cleanup CleanupSource
-	// DeleteSource deletes the source account, its sessions first and then its
-	// volume, after Cleanup has deleted every moved Space. An error means the
-	// account is still listed and whole, so a retry resumes, or that its
-	// volume delete failed after its sessions went, leaving the volume
-	// unlisted on disk. Either way the run fails.
+	// DeleteSource deletes the source account after Cleanup has deleted every
+	// moved Space: it turns the account's sessions DELETING, deletes its
+	// volume and then removes the sessions. An error means the account is
+	// still listed ACTIVE and whole, so a retry resumes, or that its sessions
+	// are DELETING, so the next startup or mount finishes the delete. Either
+	// way the run fails.
 	DeleteSource func(ctx context.Context) error
-	// Checkpoint persists resumable transfer progress.
+	// Checkpoint persists resumable transfer progress. It lives on the source
+	// account's volume, so a DeleteSource that succeeds removes it too.
 	Checkpoint CheckpointStore
 	// FilterSpaceIDs restricts the transfer to the listed Space IDs. With
 	// Cleanup set, Merge and Migrate delete the whole source account, so they

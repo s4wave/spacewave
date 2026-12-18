@@ -8,6 +8,35 @@ import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
 
 /**
+ * SessionListState is the state of a session list entry.
+ *
+ * @generated from enum session.SessionListState
+ */
+export enum SessionListState {
+  /**
+   * SESSION_LIST_STATE_ACTIVE is a session that opens.
+   */
+  ACTIVE = 0,
+
+  /**
+   * SESSION_LIST_STATE_DELETING is a session of an account whose delete
+   * passed its checks. The state is final: the session never opens again,
+   * and the next mount of the account or the next startup deletes the
+   * account's volume without opening it, unlinks the cloud sessions that
+   * name its index, and removes the entry last.
+   */
+  DELETING = 1,
+}
+
+export const SessionListState_Enum = /* @__PURE__ */ createEnumType(
+  'session.SessionListState',
+  [
+    [0, 'SESSION_LIST_STATE_ACTIVE'],
+    [1, 'SESSION_LIST_STATE_DELETING'],
+  ],
+)
+
+/**
  * SessionType identifies the type of session.
  *
  * @generated from enum session.SessionType
@@ -142,6 +171,10 @@ export interface SessionListEntry {
    * SessionRef is the reference to the session.
    */
   sessionRef?: SessionRef
+  /**
+   * State is the session's state in the list.
+   */
+  state?: SessionListState
 }
 
 export const SessionListEntry: MessageType<SessionListEntry> =
@@ -150,6 +183,7 @@ export const SessionListEntry: MessageType<SessionListEntry> =
     () => [
       [1, 'session_index', 13],
       [2, 'session_ref', 11, 0, SessionRef.codec],
+      [3, 'state', 14, 0, SessionListState_Enum],
     ],
   )
 

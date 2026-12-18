@@ -386,13 +386,17 @@ func (r *SessionResource) GetTransferStatus(
 	xfer := r.transferMgr.transfer
 	r.transferMgr.mtx.Unlock()
 
-	// Return the active transfer when one is in memory.
+	// Return the active transfer when one is in memory. A run that finished
+	// left no checkpoint, and a Merge or Migrate deleted the volume it lived
+	// on, so return without reading it.
 	if xfer != nil {
 		state := xfer.GetState()
 		phase := state.GetPhase()
-		if phase != provider_transfer.TransferPhase_TransferPhase_COMPLETE &&
-			phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED &&
-			phase != provider_transfer.TransferPhase_TransferPhase_FAILED {
+		if phase == provider_transfer.TransferPhase_TransferPhase_COMPLETE ||
+			phase == provider_transfer.TransferPhase_TransferPhase_NOT_MOVED {
+			return &s4wave_session.GetTransferStatusResponse{}, nil
+		}
+		if phase != provider_transfer.TransferPhase_TransferPhase_FAILED {
 			return &s4wave_session.GetTransferStatusResponse{
 				Active: true,
 				State:  state,

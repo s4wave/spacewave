@@ -91,8 +91,15 @@ func (s *CoreRootServer) MountSessionByIdx(
 		return nil, err
 	}
 
-	// Mount the Session.
+	// Mount the Session. An account whose delete stopped part way finishes
+	// it here instead, and its session is then gone.
+	if sessInfo.GetState() != session.SessionListState_SESSION_LIST_STATE_ACTIVE {
+		return s.resumeAccountDelete(ctx, sessInfo.GetSessionRef())
+	}
 	sess, sessRef, err := session.ExMountSession(ctx, s.b, sessInfo.GetSessionRef(), false, nil)
+	if errors.Is(err, session.ErrAccountDeleting) {
+		return s.resumeAccountDelete(ctx, sessInfo.GetSessionRef())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -301,9 +308,13 @@ func (s *CoreRootServer) sessionMetadata(ctx context.Context, sessionCtrl sessio
 	}
 
 	// Resolve the Session provider account for PIN recovery lookup.
+	// An entry past ACTIVE never opens its account, which is being deleted.
 	sessInfo, err := sessionCtrl.GetSessionByIdx(ctx, sessionIdx)
 	if err != nil || sessInfo == nil {
 		return meta, err
+	}
+	if sessInfo.GetState() != session.SessionListState_SESSION_LIST_STATE_ACTIVE {
+		return meta, nil
 	}
 	ref := sessInfo.GetSessionRef()
 	provRef := ref.GetProviderResourceRef()
@@ -512,7 +523,9 @@ func (s *CoreRootServer) snapshotAllAccountStatuses(
 	for _, entry := range entries {
 		status := provider.ProviderAccountStatus_ProviderAccountStatus_READY
 		provRef := entry.GetSessionRef().GetProviderResourceRef()
-		if provRef == nil {
+		if provRef == nil || entry.GetState() != session.SessionListState_SESSION_LIST_STATE_ACTIVE {
+			// An entry past ACTIVE never opens its account, which is
+			// being deleted, so it reports no status.
 			status = provider.ProviderAccountStatus_ProviderAccountStatus_NONE
 		} else if provRef.GetProviderId() == "spacewave" {
 			accountID := provRef.GetProviderAccountId()
@@ -682,4 +695,13 @@ func (s *CoreRootServer) ResetSession(
 	}
 
 	return &s4wave_root.ResetSessionByIdxResponse{}, nil
+}
+
+// resumeAccountDelete finishes the stopped delete of the account ref names
+// and reports the session as not found.
+func (s *CoreRootServer) resumeAccountDelete(ctx context.Context, ref *session.SessionRef) (*s4wave_root.MountSessionByIdxResponse, error) {
+	if err := resource_session.ResumeAccountDelete(ctx, s.le, s.b, ref); err != nil {
+		return nil, errors.Wrap(err, "finish the account delete")
+	}
+	return &s4wave_root.MountSessionByIdxResponse{NotFound: true}, nil
 }

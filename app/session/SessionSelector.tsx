@@ -10,6 +10,7 @@ import {
   LuHardDrive,
   LuTrash2,
   LuTriangleAlert,
+  LuUser,
   LuUserPlus,
 } from 'react-icons/lu'
 import { isDesktop } from '@aptre/bldr'
@@ -19,7 +20,10 @@ import { useSpaceRootAliases } from '@s4wave/app/hooks/useSpaceRootAliases.js'
 import { useSpaceRootRuntime } from '@s4wave/app/hooks/useSpaceRootRuntime.js'
 import { useSessionMetadata } from '@s4wave/app/hooks/useSessionMetadata.js'
 import { useSessionAccountStatuses } from '@s4wave/app/hooks/useSessionAccountStatuses.js'
-import { useSessionList } from '@s4wave/app/hooks/useSessionList.js'
+import {
+  isSessionOpenable,
+  useAllSessionList,
+} from '@s4wave/app/hooks/useSessionList.js'
 import { useSelectAccount } from '@s4wave/app/hooks/useSelectAccount.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { NavigatePath } from '@s4wave/web/router/NavigatePath.js'
@@ -55,7 +59,7 @@ import { useDisplayNameEditor } from './display-name-editor.js'
 
 // SessionSelector displays a full-page session picker for users with multiple sessions.
 export function SessionSelector() {
-  const resource = useSessionList()
+  const resource = useAllSessionList()
   const rootAliases = useSpaceRootAliases()
   const addRootAlias = useAddSpaceRootAlias()
   const accountStatuses = useSessionAccountStatuses()
@@ -135,13 +139,22 @@ export function SessionSelector() {
         >
           {sessions.length > 0 && (
             <LauncherGroup heading="Accounts">
-              {sessions.map((session) => (
-                <SessionCard
-                  key={session.sessionIndex}
-                  session={session}
-                  accountStatus={accountStatuses.get(session.sessionIndex ?? 0)}
-                />
-              ))}
+              {sessions.map((session) =>
+                isSessionOpenable(session) ? (
+                  <SessionCard
+                    key={session.sessionIndex}
+                    session={session}
+                    accountStatus={accountStatuses.get(
+                      session.sessionIndex ?? 0,
+                    )}
+                  />
+                ) : (
+                  <DeletingSessionCard
+                    key={session.sessionIndex}
+                    session={session}
+                  />
+                ),
+              )}
             </LauncherGroup>
           )}
 
@@ -472,5 +485,27 @@ function SessionCard(props: {
       editor={editor}
       onSelect={handleSelect}
     />
+  )
+}
+
+// DeletingSessionCard renders a session of an account whose delete has
+// started. It offers no open: the next startup finishes the delete and the
+// row goes.
+function DeletingSessionCard(props: { session: SessionListEntry }) {
+  const sessionIndex = props.session.sessionIndex ?? 0
+  const meta = useSessionMetadata(props.session.sessionIndex ?? null)
+  return (
+    <LauncherRow
+      icon={LuUser}
+      data-testid="session-card-deleting"
+      data-session-index={sessionIndex || ''}
+      trailing={
+        <span className="bg-foreground/6 text-foreground-alt/75 micro-ten rounded-full px-1.5 py-0.5 font-medium">
+          Deleting
+        </span>
+      }
+    >
+      <LauncherRowText title={accountTitle(meta, sessionIndex)} />
+    </LauncherRow>
   )
 }

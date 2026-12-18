@@ -246,8 +246,30 @@ func (p *Provider) GetPublicBaseURL() string {
 
 // AccessProviderAccount accesses a provider account.
 func (p *Provider) AccessProviderAccount(ctx context.Context, accountID string, released func()) (provider.ProviderAccount, func(), error) {
+	// Refuse an account whose delete has started.
+	if err := session.CheckAccountOpenable(ctx, p.b, p.info.GetProviderId(), accountID); err != nil {
+		return nil, nil, err
+	}
+
+	// Acquire a reference to the account tracker.
 	ref, providerAccTkr, _ := p.accountRc.AddKeyRef(accountID)
-	providerAcc, err := providerAccTkr.accCtr.WaitValue(ctx, nil)
+
+	// Rerun a tracker that ended on a delete the gate shows has finished.
+	if session.TakeDeletingRefusal(providerAccTkr.refusal) {
+		p.accountRc.RestartRoutine(accountID)
+	}
+
+	// Fail with the tracker's refusal instead of waiting for an account it
+	// will not open.
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	refused := make(chan error, 1)
+	go func() {
+		if err, werr := providerAccTkr.refusal.WaitValue(waitCtx, nil); werr == nil {
+			refused <- err
+		}
+	}()
+	providerAcc, err := providerAccTkr.accCtr.WaitValue(ctx, refused)
 	if err != nil {
 		ref.Release()
 		return nil, nil, err

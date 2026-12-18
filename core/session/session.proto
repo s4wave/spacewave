@@ -20,6 +20,21 @@ message SessionListEntry {
 
   // SessionRef is the reference to the session.
   SessionRef session_ref = 2;
+
+  // State is the session's state in the list.
+  SessionListState state = 3;
+}
+
+// SessionListState is the state of a session list entry.
+enum SessionListState {
+  // SESSION_LIST_STATE_ACTIVE is a session that opens.
+  SESSION_LIST_STATE_ACTIVE = 0;
+  // SESSION_LIST_STATE_DELETING is a session of an account whose delete
+  // passed its checks. The state is final: the session never opens again,
+  // and the next mount of the account or the next startup deletes the
+  // account's volume without opening it, unlinks the cloud sessions that
+  // name its index, and removes the entry last.
+  SESSION_LIST_STATE_DELETING = 1;
 }
 
 // SessionType identifies the type of session.

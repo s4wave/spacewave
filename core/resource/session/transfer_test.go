@@ -390,8 +390,9 @@ func TestMergeDeletesEverySourceSession(t *testing.T) {
 
 // TestMergeLinkedSessionCompletesWhenUnlinkFails merges a local session
 // linked to a cloud account that no loaded provider serves, and checks that
-// the run completes with the source gone: the unlink follows the volume
-// delete, so its failure is only logged.
+// the run completes with the source volume gone: the unlink follows the
+// volume delete. The source entry stays DELETING, holding the index the link
+// names, so a resume retries the unlink instead of a later account taking it.
 func TestMergeLinkedSessionCompletesWhenUnlinkFails(t *testing.T) {
 	// Create a source session with one Space, linked to a cloud account.
 	ctx := context.Background()
@@ -440,13 +441,18 @@ func TestMergeLinkedSessionCompletesWhenUnlinkFails(t *testing.T) {
 		t.Fatalf("expected COMPLETE, got %s: %s", state.GetPhase(), state.GetErrorMessage())
 	}
 
-	// The source session is gone and the target holds the Space.
+	// The source volume is gone, its entry stays DELETING, and the target
+	// holds the Space.
+	srcProv := srcRef.GetProviderResourceRef()
+	if env.storage.HasVolume(provider_local.StorageVolumeID(srcProv.GetProviderId(), srcProv.GetProviderAccountId())) {
+		t.Fatal("source volume present after the Merge")
+	}
 	srcEntry, err := env.sessCtrl.GetSessionByIdx(ctx, srcIdx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srcEntry != nil {
-		t.Fatal("source session still listed after the Merge")
+	if srcEntry.GetState() != session.SessionListState_SESSION_LIST_STATE_DELETING {
+		t.Fatalf("source entry %v after the failed unlink, want DELETING", srcEntry)
 	}
 	inv, err := resource.GetTransferInventory(ctx, &s4wave_session.GetTransferInventoryRequest{SessionIndex: tgtIdx})
 	if err != nil {
