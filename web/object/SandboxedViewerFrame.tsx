@@ -1,3 +1,7 @@
+import { LuShieldQuestion } from 'react-icons/lu'
+
+import { ApprovalExpired } from '@s4wave/web/ui/ApprovalExpired.js'
+
 import {
   evaluateViewerSandboxPolicy,
   type ViewerProvenance,
@@ -24,26 +28,23 @@ export function SandboxedViewerFrame({
   const decision = evaluateViewerSandboxPolicy(provenance)
 
   if (decision.mode === 'awaiting-approval') {
+    // The gate asks once and has one answer, opening the viewer in its
+    // frame; leaving the object is the way to decline.
     return (
       <section
         aria-label="Shared plugin approval"
-        className="text-foreground bg-background-primary flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+        className="text-foreground bg-background-primary flex h-full flex-col items-center justify-center p-6"
       >
-        <h3 className="text-sm font-semibold">
-          Approve shared Space viewer before running
-        </h3>
-        <p className="text-foreground-alt max-w-md text-xs leading-relaxed">
-          {provenance.pluginId ?? title} was authored in a shared Space.
-          Approving runs it inside an isolated frame with access only to this
-          object.
-        </p>
-        <button
-          type="button"
-          onClick={onApprove}
-          className="border-border bg-background-secondary rounded border px-3 py-1.5 text-xs font-medium"
-        >
-          Approve &amp; Open in Sandbox
-        </button>
+        <div className="w-full max-w-md">
+          <ApprovalExpired
+            title="Approve shared Space viewer before running"
+            icon={<LuShieldQuestion />}
+            detail={`${provenance.pluginId ?? title} runs inside an isolated frame with access only to this object.`}
+            why="Authored in a shared Space"
+            status="waiting"
+            onApprove={onApprove}
+          />
+        </div>
       </section>
     )
   }
