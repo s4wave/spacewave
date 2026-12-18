@@ -582,6 +582,11 @@ message FlowgraphRun {
   // SettledAt is when the run became COMPLETE or CANCELLED. It is unset
   // while the run is running or paused, and a standing run never settles.
   google.protobuf.Timestamp settled_at = 19;
+  // NextActivationSeq is the smallest activation sequence number never yet
+  // assigned to a Forge Task in this run's Job. It only increases, so pruning
+  // completed Tasks of a standing run or resetting Step visits never causes a
+  // previously assigned Task key to be reused.
+  uint64 next_activation_seq = 20;
 }
 
 // FlowgraphParentCallback links a dynamically started child FlowgraphRun to
