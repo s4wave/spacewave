@@ -154,14 +154,21 @@ export function startSpaceMountingField(
     }
   }
   // drawingBufferStorage (float16 drawing buffers) is newer than the DOM
-  // typings; it is present where HDR canvases are supported.
+  // typings; it is present where HDR canvases are supported. An RGBA16F
+  // drawing buffer requires a float color-buffer extension to be enabled
+  // first; without it the call raises INVALID_ENUM (logged, not thrown), so
+  // enabling one is part of the capability check.
   const glx = gl as WebGL2RenderingContext & {
     drawingBufferStorage?: (format: number, w: number, h: number) => void
     drawingBufferFormat?: number
   }
   const hdrOk =
     matchMedia('(dynamic-range: high)').matches &&
-    typeof glx.drawingBufferStorage === 'function'
+    typeof glx.drawingBufferStorage === 'function' &&
+    !!(
+      gl.getExtension('EXT_color_buffer_float') ||
+      gl.getExtension('EXT_color_buffer_half_float')
+    )
   if (p3 && 'drawingBufferColorSpace' in gl) {
     gl.drawingBufferColorSpace = 'display-p3'
   }
