@@ -20,6 +20,11 @@ type ControllerOptions struct {
 	LinuxSourceDir string
 	// LinuxTarballDir optionally points to a read-only Buildroot dl/linux directory.
 	LinuxTarballDir string
+	// BuildrootHostDir optionally points to a trusted worker-local read-only
+	// Buildroot host/ sysroot containing the pinned cross-toolchain and host-pahole
+	// for final Linux board parity. Never populated from RPC caller inputs; when
+	// empty, Linux evaluation runs in explicit preview mode.
+	BuildrootHostDir string
 	// Now returns the current time for timestamps; defaults to time.Now.
 	Now func() time.Time
 }

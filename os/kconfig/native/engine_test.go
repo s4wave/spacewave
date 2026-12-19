@@ -800,6 +800,264 @@ func TestBuildrootBaselineTextIndependentOfScratchDir(t *testing.T) {
 	}
 }
 
+// TestParsePrintvarsAndBuildrootKernelFixups verifies multi-line Buildroot
+// printvars parsing and exact per-package provenance attribution for
+// LINUX_KCONFIG_FIXUP_CMDS without executing shell code.
+func TestParsePrintvarsAndBuildrootKernelFixups(t *testing.T) {
+	// Parse representative Buildroot printvars output matching board-88fedcca.
+	raw := "GNU_TARGET_NAME=x86_64-buildroot-linux-gnu\n" +
+		"KERNEL_ARCH=x86_64\n" +
+		"PACKAGES=intel-microcode systemd linux\n" +
+		"INTEL_MICROCODE_LINUX_CONFIG_FIXUPS=\t@if ! grep -q '^CONFIG_MICROCODE=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_MICROCODE=y' >> /; fi\n" +
+		"SYSTEMD_LINUX_CONFIG_FIXUPS=\t@if ! grep -q '^CONFIG_NET_SCH_FQ_CODEL=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_NET_SCH_FQ_CODEL=y' >> /; fi\n" +
+		"\t@if ! grep -q '^CONFIG_DMI_SYSFS=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_DMI_SYSFS=y' >> /; fi\n" +
+		"\t@/usr/sbin/sed -i / && echo '# CONFIG_RT_GROUP_SCHED is not set' >> /\n" +
+		"PACKAGES_LINUX_CONFIG_FIXUPS=\t@if ! grep -q '^CONFIG_MICROCODE=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_MICROCODE=y' >> /; fi\n" +
+		"\t@if ! grep -q '^CONFIG_NET_SCH_FQ_CODEL=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_NET_SCH_FQ_CODEL=y' >> /; fi\n" +
+		"\t@if ! grep -q '^CONFIG_DMI_SYSFS=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_DMI_SYSFS=y' >> /; fi\n" +
+		"\t@/usr/sbin/sed -i / && echo '# CONFIG_RT_GROUP_SCHED is not set' >> /\n" +
+		"LINUX_KCONFIG_FIXUP_CMDS=\t@if ! grep -q '^CONFIG_KERNEL_LZ4=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_KERNEL_LZ4=y' >> /; fi\n" +
+		"\t@/usr/sbin/sed -i / && echo '# CONFIG_KERNEL_GZIP is not set' >> /\n" +
+		"\t@/usr/sbin/sed -i / && echo '# CONFIG_GCC_PLUGINS is not set' >> /\n" +
+		"\t@if ! grep -q '^CONFIG_MICROCODE=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_MICROCODE=y' >> /; fi\n" +
+		"\t@if ! grep -q '^CONFIG_NET_SCH_FQ_CODEL=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_NET_SCH_FQ_CODEL=y' >> /; fi\n" +
+		"\t@if ! grep -q '^CONFIG_DMI_SYSFS=[my]' /; then /usr/sbin/sed -i / && echo 'CONFIG_DMI_SYSFS=y' >> /; fi\n" +
+		"\t@/usr/sbin/sed -i / && echo '# CONFIG_RT_GROUP_SCHED is not set' >> /\n"
+
+	vars := parsePrintvarsOutput(raw)
+	plan := parseBuildrootKernelPlanFromPrintvars(vars, map[string]string{
+		"BR2_LINUX_KERNEL_NEEDS_HOST_PAHOLE": "y",
+	})
+	if plan.KernelArch != "x86_64" || plan.GnuTargetName != "x86_64-buildroot-linux-gnu" || !plan.NeedsHostPahole {
+		t.Fatalf("unexpected kernel plan header: %+v", plan)
+	}
+	want := []buildrootKernelFixup{
+		{Kind: fixupEnable, Symbol: "CONFIG_KERNEL_LZ4", Value: "y", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupDisable, Symbol: "CONFIG_KERNEL_GZIP", Value: "n", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupDisable, Symbol: "CONFIG_GCC_PLUGINS", Value: "n", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupEnable, Symbol: "CONFIG_MICROCODE", Value: "y", Source: "buildroot/package/intel-microcode"},
+		{Kind: fixupEnable, Symbol: "CONFIG_NET_SCH_FQ_CODEL", Value: "y", Source: "buildroot/package/systemd"},
+		{Kind: fixupEnable, Symbol: "CONFIG_DMI_SYSFS", Value: "y", Source: "buildroot/package/systemd"},
+		{Kind: fixupDisable, Symbol: "CONFIG_RT_GROUP_SCHED", Value: "n", Source: "buildroot/package/systemd"},
+	}
+	if !slices.Equal(plan.Fixups, want) {
+		t.Fatalf("fixup attribution mismatch:\ngot:  %+v\nwant: %+v", plan.Fixups, want)
+	}
+}
+
+// TestApplyBuildrootKernelFixupsSemantics verifies Buildroot KCONFIG_ENABLE_OPT
+// preserves existing =m values while enabling disabled symbols, KCONFIG_DISABLE_OPT
+// forces explicit disables, and KCONFIG_SET_OPT forces literal assignments.
+func TestApplyBuildrootKernelFixupsSemantics(t *testing.T) {
+	// Write a sample Linux .config and apply enable/disable/set fixups.
+	cfgPath := filepath.Join(t.TempDir(), ".config")
+	initial := "CONFIG_KERNEL_GZIP=y\n# CONFIG_KERNEL_LZ4 is not set\nCONFIG_GCC_PLUGINS=y\nCONFIG_DMI_SYSFS=m\n# CONFIG_NET_SCH_FQ_CODEL is not set\n"
+	if err := os.WriteFile(cfgPath, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixups := []buildrootKernelFixup{
+		{Kind: fixupEnable, Symbol: "CONFIG_KERNEL_LZ4", Value: "y", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupDisable, Symbol: "CONFIG_KERNEL_GZIP", Value: "n", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupDisable, Symbol: "CONFIG_GCC_PLUGINS", Value: "n", Source: "buildroot/linux/linux.mk"},
+		{Kind: fixupEnable, Symbol: "CONFIG_DMI_SYSFS", Value: "y", Source: "buildroot/package/systemd"},
+		{Kind: fixupEnable, Symbol: "CONFIG_NET_SCH_FQ_CODEL", Value: "y", Source: "buildroot/package/systemd"},
+		{Kind: fixupSet, Symbol: "CONFIG_INITRAMFS_ROOT_UID", Value: "0", Source: "buildroot/linux/linux.mk"},
+	}
+	if err := applyBuildrootKernelFixups(cfgPath, fixups); err != nil {
+		t.Fatalf("applyBuildrootKernelFixups: %v", err)
+	}
+	gotBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parseDotConfig(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, string(gotBytes))
+	for sym, want := range map[string]string{
+		"CONFIG_KERNEL_LZ4":         "y",
+		"CONFIG_KERNEL_GZIP":        "n",
+		"CONFIG_GCC_PLUGINS":        "n",
+		"CONFIG_DMI_SYSFS":          "m", // KCONFIG_ENABLE_OPT preserves =m
+		"CONFIG_NET_SCH_FQ_CODEL":   "y",
+		"CONFIG_INITRAMFS_ROOT_UID": "0",
+	} {
+		if got[sym] != want {
+			t.Fatalf("post-fixup %s = %q, want %q", sym, got[sym], want)
+		}
+	}
+}
+
+// TestResolvePinnedLinuxToolchainPreviewAndFailClosed verifies preview mode
+// when BuildrootHostDir is unset, fail-closed rejection on invalid/incomplete
+// or symlink-escaping host dirs, and final-mode pin validation when complete.
+func TestResolvePinnedLinuxToolchainPreviewAndFailClosed(t *testing.T) {
+	plan := &buildrootKernelPlan{
+		KernelArch:      "x86_64",
+		GnuTargetName:   "x86_64-buildroot-linux-gnu",
+		NeedsHostPahole: true,
+	}
+
+	// Empty BuildrootHostDir enters explicit preview mode with a warning diagnostic.
+	previewTC, err := resolvePinnedLinuxToolchain(t.Context(), "cc", "", plan)
+	if err != nil {
+		t.Fatalf("preview mode failed: %v", err)
+	}
+	if !previewTC.Preview || previewTC.PreviewReason == "" {
+		t.Fatalf("expected preview mode with reason, got %+v", previewTC)
+	}
+	pin := effectiveLinuxSourcePin(&os_kconfig.SourcePin{Revision: "7.3.9", Arch: "x86_64"}, previewTC)
+	if pin.GetSourceId() != "linux-preview" || pin.GetTreeDigest() == "" {
+		t.Fatalf("expected linux-preview SourcePin, got %+v", pin)
+	}
+	diag := buildPreviewDiagnostic(previewTC)
+	if diag == nil || diag.GetSeverity() != os_kconfig.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_WARNING ||
+		!strings.Contains(diag.GetMessage(), "x86_64-buildroot-linux-gnu") ||
+		!strings.Contains(diag.GetMessage(), "host-pahole") {
+		t.Fatalf("unexpected preview diagnostic: %+v", diag)
+	}
+
+	// Reject relative hostDir, empty hostDir missing cross tools, and bad target triple.
+	emptyHost := t.TempDir()
+	for _, tc := range []struct {
+		name    string
+		hostDir string
+		p       *buildrootKernelPlan
+	}{
+		{"relative-host-dir", "relative/host", plan},
+		{"missing-cross-tools", emptyHost, plan},
+		{"bad-gnu-target", emptyHost, &buildrootKernelPlan{GnuTargetName: "../escape"}},
+	} {
+		if _, err := resolvePinnedLinuxToolchain(t.Context(), "cc", tc.hostDir, tc.p); !errors.Is(err, os_kconfig.ErrMissingSource) {
+			t.Fatalf("%s: expected ErrMissingSource, got %v", tc.name, err)
+		}
+	}
+
+	// Build a confined fake host/bin directory and verify missing pahole fails closed,
+	// symlink escape outside hostDir fails closed, and complete confined tools succeed.
+	hostDir := t.TempDir()
+	binDir := filepath.Join(hostDir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubScript := "#!/bin/sh\necho stub 1.0.0\n"
+	for _, name := range []string{
+		"x86_64-buildroot-linux-gnu-gcc",
+		"x86_64-buildroot-linux-gnu-ld",
+		"x86_64-buildroot-linux-gnu-as",
+	} {
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(stubScript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := resolvePinnedLinuxToolchain(t.Context(), "cc", hostDir, plan); !errors.Is(err, os_kconfig.ErrMissingSource) {
+		t.Fatalf("expected ErrMissingSource when host-pahole is missing, got %v", err)
+	}
+
+	// Symlink pahole to an executable outside hostDir and verify fail-closed refusal.
+	outsideBin := filepath.Join(t.TempDir(), "outside-pahole")
+	if err := os.WriteFile(outsideBin, []byte(stubScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paholePath := filepath.Join(binDir, "pahole")
+	if err := os.Symlink(outsideBin, paholePath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolvePinnedLinuxToolchain(t.Context(), "cc", hostDir, plan); !errors.Is(err, os_kconfig.ErrMissingSource) {
+		t.Fatalf("expected ErrMissingSource for symlink escaping hostDir, got %v", err)
+	}
+
+	// Replace pahole with a confined executable inside hostDir and verify final mode succeeds.
+	if err := os.Remove(paholePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paholePath, []byte(stubScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	finalTC, err := resolvePinnedLinuxToolchain(t.Context(), "cc", hostDir, plan)
+	if err != nil {
+		t.Fatalf("expected confined final toolchain to succeed, got %v", err)
+	}
+	if finalTC.Preview || finalTC.CrossCompile == "" || finalTC.Pahole == "" || finalTC.PinDigest == "" {
+		t.Fatalf("unexpected final toolchain descriptor: %+v", finalTC)
+	}
+	finalPin := effectiveLinuxSourcePin(&os_kconfig.SourcePin{Revision: "7.3.9", Arch: "x86_64"}, finalTC)
+	if finalPin.GetSourceId() != "linux" {
+		t.Fatalf("expected final SourceId 'linux', got %q", finalPin.GetSourceId())
+	}
+	if got := parsePaholeVersionNumber("v1.31"); got != "131" {
+		t.Fatalf("parsePaholeVersionNumber(v1.31) = %q, want 131", got)
+	}
+	if got := parsePaholeVersionNumber(""); got != "0" {
+		t.Fatalf("parsePaholeVersionNumber('') = %q, want 0", got)
+	}
+}
+
+// TestLateBuildrootFixupProvenanceAndOverrideBlocking verifies that late
+// Buildroot linux.mk/package fixups shadow earlier layer assignments and block
+// conflicting user overrides with clear provenance diagnostics.
+func TestLateBuildrootFixupProvenanceAndOverrideBlocking(t *testing.T) {
+	// Seed layer provenance with an earlier layer enabling CONFIG_GCC_PLUGINS, then apply linux.mk fixup.
+	prov := map[string][]*os_kconfig.AssignmentRecord{
+		"CONFIG_GCC_PLUGINS": {
+			{
+				LayerName: "intel/x64",
+				FilePath:  "kernel/base",
+				Origin:    os_kconfig.ValueOrigin_VALUE_ORIGIN_LAYER,
+				Value:     "y",
+			},
+		},
+	}
+	appendFixupProvenance(prov, []buildrootKernelFixup{
+		{Kind: fixupDisable, Symbol: "CONFIG_GCC_PLUGINS", Value: "n", Source: "buildroot/linux/linux.mk"},
+	})
+	if len(prov["CONFIG_GCC_PLUGINS"]) != 2 || !prov["CONFIG_GCC_PLUGINS"][0].GetShadowed() ||
+		prov["CONFIG_GCC_PLUGINS"][0].GetShadowedByLayer() != "buildroot/linux/linux.mk" {
+		t.Fatalf("expected earlier layer shadowed by linux.mk fixup, got %+v", prov["CONFIG_GCC_PLUGINS"])
+	}
+
+	// Simulate a user explicitly requesting CONFIG_GCC_PLUGINS=y while linux.mk forces n.
+	makeSnap := func() *inspectedSnapshot {
+		return &inspectedSnapshot{
+			ByName: map[string]*inspectedSymbol{
+				"CONFIG_GCC_PLUGINS": {
+					Entry: &os_kconfig.SymbolEntry{
+						Name:           "CONFIG_GCC_PLUGINS",
+						Type:           os_kconfig.SymbolType_SYMBOL_TYPE_BOOL,
+						EffectiveValue: "n",
+						Visible:        true,
+						Changeable:     true,
+					},
+				},
+			},
+		}
+	}
+	res := buildResolution(&resolutionInputs{
+		Req: &os_kconfig.EvaluateRequest{
+			Domain:        os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX,
+			WorkspaceName: "skiffos",
+			DraftRevision: 3,
+		},
+		BaselineConfig:  []byte("# CONFIG_GCC_PLUGINS is not set\n"),
+		EditedConfig:    []byte("# CONFIG_GCC_PLUGINS is not set\n"),
+		RoundtripConfig: []byte("# CONFIG_GCC_PLUGINS is not set\n"),
+		BaselineSnap:    makeSnap(),
+		EditedSnap:      makeSnap(),
+		Provenance:      prov,
+		ExplicitOverrides: map[string]string{
+			"CONFIG_GCC_PLUGINS": "y",
+		},
+		BuildrootFixupSources: map[string]string{
+			"CONFIG_GCC_PLUGINS": "buildroot/linux/linux.mk",
+		},
+	})
+	if !res.GetHasConflicts() {
+		t.Fatal("expected HasConflicts=true when late Buildroot fixup overrides user request")
+	}
+	sym := findSymbolByName(res.GetChangedSymbols(), "CONFIG_GCC_PLUGINS")
+	if sym == nil || !sym.GetBlocked() || sym.GetEffectiveSourceLayer() != "buildroot/linux/linux.mk" ||
+		!strings.Contains(sym.GetBlockingExpr(), "buildroot/linux/linux.mk") {
+		t.Fatalf("expected blocked CONFIG_GCC_PLUGINS attributed to buildroot/linux/linux.mk, got %+v", sym)
+	}
+}
+
 // TestNativeSkiffOSIntegration runs the full Buildroot and Linux native Kconfig
 // catalog and round-trip evaluation against a read-only SkiffOS checkout
 // (intel/x64,virt/qemu) when SPACEWAVE_NATIVE_KCONFIG_SKIFFOS_DIR is set.
@@ -1036,6 +1294,222 @@ func TestNativeSkiffOSBoardParity(t *testing.T) {
 	}
 	t.Logf("Board parity verified against %s: 0 semantic diffs across %d symbols (only named path exceptions differ); derived Linux=%s",
 		refPath, len(gotMap), DeriveLinuxVersionFromSymbols(brCat.GetSymbols()))
+}
+
+// TestNativeSkiffOSKernelParity verifies exact Linux 7.3.9 board parity against
+// Buildroot's real workspaces/skiffos/build/linux-7.3.9/.config when a pinned
+// Buildroot host/ sysroot is provided, verifies explicit preview-mode diagnostics
+// when cross tools are absent, and confirms fail-closed refusal on invalid host dirs.
+func TestNativeSkiffOSKernelParity(t *testing.T) {
+	// Skip unless pointed at a SkiffOS board checkout with built linux-7.3.9/.config and host/ sysroot.
+	skiffDir := strings.TrimSpace(os.Getenv("SPACEWAVE_NATIVE_KCONFIG_SKIFFOS_DIR"))
+	if skiffDir == "" {
+		t.Skip("SPACEWAVE_NATIVE_KCONFIG_SKIFFOS_DIR is unset")
+	}
+	refLinuxCfg := strings.TrimSpace(os.Getenv("SPACEWAVE_NATIVE_KCONFIG_REFERENCE_LINUX_CONFIG"))
+	if refLinuxCfg == "" {
+		refLinuxCfg = filepath.Join(skiffDir, "workspaces", "skiffos", "build", "linux-7.3.9", ".config")
+	}
+	refBytes, err := os.ReadFile(refLinuxCfg)
+	if err != nil {
+		t.Skipf("reference Linux .config unavailable at %s: %v", refLinuxCfg, err)
+	}
+	hostDir := strings.TrimSpace(os.Getenv("SPACEWAVE_NATIVE_KCONFIG_BUILDROOT_HOST_DIR"))
+	if hostDir == "" {
+		hostDir = filepath.Join(skiffDir, "workspaces", "skiffos", "host")
+	}
+	if info, statErr := os.Stat(hostDir); statErr != nil || !info.IsDir() {
+		t.Skipf("pinned Buildroot host/ sysroot unavailable at %s", hostDir)
+	}
+
+	// Resolve SkiffOS layers and Buildroot baseline to obtain the resolved Buildroot .config and Linux version.
+	proj, err := os_kconfig.LoadSkiffOSProject(skiffDir, nil)
+	if err != nil {
+		t.Fatalf("LoadSkiffOSProject: %v", err)
+	}
+	plan, err := proj.ResolveLayers([]os_kconfig.LayerSpec{{Name: "intel/x64"}, {Name: "virt/qemu"}}, "skiffos")
+	if err != nil || plan.Blocked {
+		t.Fatalf("ResolveLayers: blocked=%v err=%v", plan.Blocked, err)
+	}
+	eng := NewNativeEngine()
+	finalScratch := t.TempDir()
+	brReq := &os_kconfig.EvaluateRequest{
+		Domain:                os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT,
+		SourceRoot:            skiffDir,
+		ScratchDir:            finalScratch,
+		WorkspaceName:         "skiffos",
+		Layers:                plan.BuildFragmentLayers(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT),
+		BuildrootExternalDirs: plan.BuildrootExternalDirs(),
+		BuildrootPatchesDirs:  plan.BuildrootPatchesDirs(),
+		KernelPatchesDirs:     plan.KernelPatchesDirs(),
+		UbootPatchesDirs:      plan.UbootPatchesDirs(),
+		RootOverlayDirs:       plan.RootOverlayDirs(),
+		TargetOptimization:    plan.TargetOptimizationFlags(),
+		SourcePin:             &os_kconfig.SourcePin{SourceId: "buildroot", Arch: "x86_64"},
+	}
+	brCat, err := eng.Catalog(t.Context(), brReq)
+	if err != nil {
+		t.Fatalf("buildroot Catalog: %v", err)
+	}
+	linuxVer := DeriveLinuxVersionFromSymbols(brCat.GetSymbols())
+	if linuxVer != "7.3.9" {
+		t.Fatalf("derived Linux version = %q, want 7.3.9", linuxVer)
+	}
+	brCfgBytes, err := os.ReadFile(filepath.Join(finalScratch, "buildroot", "baseline-out", ".config"))
+	if err != nil {
+		t.Fatalf("read buildroot baseline .config: %v", err)
+	}
+
+	// 1. Final board parity mode with pinned Buildroot host/ sysroot: assert 0 diffs across all symbols.
+	finalLinuxReq := &os_kconfig.EvaluateRequest{
+		Domain:                os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX,
+		SourceRoot:            skiffDir,
+		ScratchDir:            finalScratch,
+		WorkspaceName:         "skiffos",
+		Arch:                  "x86_64",
+		LinuxTarballDir:       os.Getenv("SPACEWAVE_NATIVE_KCONFIG_LINUX_TARBALL_DIR"),
+		BuildrootHostDir:      hostDir,
+		Layers:                plan.BuildFragmentLayers(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX),
+		BuildrootExternalDirs: plan.BuildrootExternalDirs(),
+		BuildrootConfig:       brCfgBytes,
+		SourcePin:             &os_kconfig.SourcePin{SourceId: "linux", Revision: linuxVer, Arch: "x86_64"},
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, SymbolName: "CONFIG_WIREGUARD", Value: "m"},
+		},
+	}
+	finalCat, err := eng.Catalog(t.Context(), finalLinuxReq)
+	if err != nil {
+		t.Fatalf("final linux Catalog: %v", err)
+	}
+	if finalCat.GetSourcePin().GetSourceId() != "linux" || finalCat.GetSourcePin().GetRevision() != "7.3.9" {
+		t.Fatalf("unexpected final catalog SourcePin: %+v", finalCat.GetSourcePin())
+	}
+	gotFinalBytes, err := os.ReadFile(filepath.Join(finalScratch, "linux", "baseline-out", ".config"))
+	if err != nil {
+		t.Fatalf("read final linux baseline .config: %v", err)
+	}
+	refMap := parseDotConfig(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, string(refBytes))
+	gotMap := parseDotConfig(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, string(gotFinalBytes))
+	allKeys := make(map[string]struct{}, len(refMap)+len(gotMap))
+	for k := range refMap {
+		allKeys[k] = struct{}{}
+	}
+	for k := range gotMap {
+		allKeys[k] = struct{}{}
+	}
+	var kDiffs []string
+	for _, k := range slices.Sorted(maps.Keys(allKeys)) {
+		if refMap[k] != gotMap[k] {
+			kDiffs = append(kDiffs, k+": ref="+refMap[k]+" got="+gotMap[k])
+		}
+	}
+	if len(kDiffs) != 0 {
+		t.Fatalf("final Linux 7.3.9 board parity failed with %d diffs:\n%s", len(kDiffs), strings.Join(kDiffs, "\n"))
+	}
+
+	// Assert late Buildroot fixup provenance and toolchain-probed symbols in the final catalog.
+	for symName, want := range map[string]struct {
+		val   string
+		layer string
+	}{
+		"CONFIG_KERNEL_LZ4":       {"y", "buildroot/linux/linux.mk"},
+		"CONFIG_KERNEL_GZIP":      {"n", "buildroot/linux/linux.mk"},
+		"CONFIG_GCC_PLUGINS":      {"n", "buildroot/linux/linux.mk"},
+		"CONFIG_NET_SCH_FQ_CODEL": {"y", "buildroot/package/systemd"},
+		"CONFIG_DMI_SYSFS":        {"y", "buildroot/package/systemd"},
+	} {
+		sym := findSymbolByName(finalCat.GetSymbols(), symName)
+		if sym == nil || sym.GetEffectiveValue() != want.val || sym.GetEffectiveSourceLayer() != want.layer {
+			t.Fatalf("final catalog %s = %v, want val=%q layer=%q", symName, sym, want.val, want.layer)
+		}
+	}
+	if btf := findSymbolByName(finalCat.GetSymbols(), "CONFIG_DEBUG_INFO_BTF"); btf == nil || btf.GetEffectiveValue() != "y" {
+		t.Fatalf("expected CONFIG_DEBUG_INFO_BTF=y with pinned host-pahole, got %v", btf)
+	}
+	if paholeSym := findSymbolByName(finalCat.GetSymbols(), "CONFIG_PAHOLE_VERSION"); paholeSym == nil || paholeSym.GetEffectiveValue() != "131" {
+		t.Fatalf("expected CONFIG_PAHOLE_VERSION=131 with pinned host-pahole, got %v", paholeSym)
+	}
+
+	// Verify final-mode edit + round-trip passes cleanly with zero preview warnings.
+	finalRes, err := eng.Evaluate(t.Context(), finalLinuxReq)
+	if err != nil {
+		t.Fatalf("final linux Evaluate: %v", err)
+	}
+	if !finalRes.GetRoundtripVerified() || finalRes.GetSourcePin().GetSourceId() != "linux" {
+		t.Fatalf("unexpected final Evaluate result: rt=%v pin=%+v", finalRes.GetRoundtripVerified(), finalRes.GetSourcePin())
+	}
+	for _, d := range finalRes.GetDiagnostics() {
+		if strings.Contains(d.GetMessage(), "preview mode") {
+			t.Fatalf("unexpected preview warning in final board parity mode: %+v", d)
+		}
+	}
+
+	// Verify attempting to override a late Buildroot-forced setting (CONFIG_GCC_PLUGINS=y) is surfaced and blocked.
+	forcedReq := *finalLinuxReq
+	forcedReq.Edits = []*os_kconfig.KconfigEdit{
+		{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, SymbolName: "CONFIG_GCC_PLUGINS", Value: "y"},
+	}
+	forcedRes, err := eng.Evaluate(t.Context(), &forcedReq)
+	if err != nil {
+		t.Fatalf("forced override Evaluate: %v", err)
+	}
+	if !forcedRes.GetHasConflicts() {
+		t.Fatal("expected HasConflicts=true when user edit conflicts with late Buildroot linux.mk fixup")
+	}
+	if gccPlug := findSymbolByName(forcedRes.GetChangedSymbols(), "CONFIG_GCC_PLUGINS"); gccPlug == nil || !gccPlug.GetBlocked() || gccPlug.GetEffectiveSourceLayer() != "buildroot/linux/linux.mk" {
+		t.Fatalf("expected CONFIG_GCC_PLUGINS blocked by buildroot/linux/linux.mk, got %v", gccPlug)
+	}
+
+	// 2. Preview mode (BuildrootHostDir empty): tagged linux-preview, emits preview warning, still applies fixups.
+	previewScratch := t.TempDir()
+	previewReq := *finalLinuxReq
+	previewReq.ScratchDir = previewScratch
+	previewReq.BuildrootHostDir = ""
+	previewRes, err := eng.Evaluate(t.Context(), &previewReq)
+	if err != nil {
+		t.Fatalf("preview linux Evaluate: %v", err)
+	}
+	if previewRes.GetSourcePin().GetSourceId() != "linux-preview" || !previewRes.GetRoundtripVerified() {
+		t.Fatalf("unexpected preview Evaluate result: pin=%+v rt=%v", previewRes.GetSourcePin(), previewRes.GetRoundtripVerified())
+	}
+	var sawPreviewDiag bool
+	for _, d := range previewRes.GetDiagnostics() {
+		if d.GetSeverity() == os_kconfig.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_WARNING &&
+			strings.Contains(d.GetMessage(), "preview mode") &&
+			strings.Contains(d.GetMessage(), "x86_64-buildroot-linux-gnu") {
+			sawPreviewDiag = true
+		}
+	}
+	if !sawPreviewDiag {
+		t.Fatalf("expected preview-mode warning diagnostic, got %+v", previewRes.GetDiagnostics())
+	}
+	previewCfgBytes, err := os.ReadFile(filepath.Join(previewScratch, "linux", "baseline-out", ".config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewMap := parseDotConfig(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, string(previewCfgBytes))
+	for sym, want := range map[string]string{
+		"CONFIG_KERNEL_LZ4":       "y",
+		"CONFIG_KERNEL_GZIP":      "n",
+		"CONFIG_GCC_PLUGINS":      "n",
+		"CONFIG_NET_SCH_FQ_CODEL": "y",
+		"CONFIG_DMI_SYSFS":        "y",
+	} {
+		if previewMap[sym] != want {
+			t.Fatalf("preview mode should still apply Buildroot fixup %s=%q, got %q", sym, want, previewMap[sym])
+		}
+	}
+
+	// 3. Fail-closed check: invalid BuildrootHostDir lacking cross-tools must return ErrMissingSource.
+	badHostReq := *finalLinuxReq
+	badHostReq.ScratchDir = t.TempDir()
+	badHostReq.BuildrootHostDir = t.TempDir()
+	if _, err := eng.Catalog(t.Context(), &badHostReq); !errors.Is(err, os_kconfig.ErrMissingSource) {
+		t.Fatalf("expected ErrMissingSource for invalid BuildrootHostDir, got %v", err)
+	}
+
+	t.Logf("Final Linux 7.3.9 board parity verified against %s: 0 diffs across %d symbols (final pin=%s, preview pin=%s)",
+		refLinuxCfg, len(gotMap), finalRes.GetSourcePin().GetSourceId(), previewRes.GetSourcePin().GetSourceId())
 }
 
 // buildrootWorkspacePathExceptions lists the exact Buildroot config symbols

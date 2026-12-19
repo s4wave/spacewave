@@ -79,6 +79,12 @@ type resolutionInputs struct {
 	ExplicitOverrides map[string]string
 	// MinimalFragment is the minimal override fragment text.
 	MinimalFragment string
+	// EffectivePin optionally overrides Req.SourcePin (for example, linux vs linux-preview).
+	EffectivePin *os_kconfig.SourcePin
+	// BuildrootFixupSources maps Linux symbol names forced by late Buildroot fixups to their source rule.
+	BuildrootFixupSources map[string]string
+	// ExtraDiagnostics holds domain-level diagnostics such as preview-mode parity warnings.
+	ExtraDiagnostics []*os_kconfig.Diagnostic
 }
 
 // NativeEngine implements os_kconfig.Engine by compiling and running pinned
@@ -218,6 +224,9 @@ func collectReadOnlyDirs(req *os_kconfig.EvaluateRequest) []string {
 		if strings.TrimSpace(ext) != "" {
 			dirs = append(dirs, ext)
 		}
+	}
+	if strings.TrimSpace(req.BuildrootHostDir) != "" {
+		dirs = append(dirs, req.BuildrootHostDir)
 	}
 	return dirs
 }
@@ -787,6 +796,7 @@ func buildResolution(in *resolutionInputs) *os_kconfig.DomainResolution {
 	// Collect changed symbols, symbol deltas, and per-symbol solver diagnostics.
 	changed, deltas, symDiags := computeSymbolChangesAndDiagnostics(in)
 	diags = append(diags, symDiags...)
+	diags = append(diags, in.ExtraDiagnostics...)
 	sortDiagnostics(diags)
 
 	// Determine whether any error diagnostic blocks saving.
@@ -798,9 +808,14 @@ func buildResolution(in *resolutionInputs) *os_kconfig.DomainResolution {
 		}
 	}
 
+	// Assemble the final DomainResolution using the effective SourcePin.
+	pin := in.Req.SourcePin
+	if in.EffectivePin != nil {
+		pin = in.EffectivePin
+	}
 	return &os_kconfig.DomainResolution{
 		Domain:                in.Req.Domain,
-		SourcePin:             cloneSourcePin(in.Req.SourcePin),
+		SourcePin:             cloneSourcePin(pin),
 		DraftRevision:         in.Req.DraftRevision,
 		BaselineConfigDigest:  baseDigest,
 		EffectiveConfigDigest: effDigest,
@@ -924,6 +939,22 @@ func reconcileSymbolEntry(
 		entry.EffectiveSourceLayer = cmp.Or(in.Req.WorkspaceName, "workspace")
 		if entry.GetEffectiveValue() != reqVal {
 			entry.Blocked = true
+			if fixupSrc := in.BuildrootFixupSources[entry.GetName()]; fixupSrc != "" {
+				entry.EffectiveOrigin = os_kconfig.ValueOrigin_VALUE_ORIGIN_BASE_POST
+				entry.EffectiveSourceLayer = fixupSrc
+				entry.BlockingExpr = "forced by " + fixupSrc
+				return &os_kconfig.Diagnostic{
+					Severity:     os_kconfig.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_ERROR,
+					Code:         os_kconfig.DiagnosticCode_DIAGNOSTIC_CODE_BLOCKED_BY_DEPENDENCY,
+					Domain:       in.Req.Domain,
+					SymbolName:   entry.GetName(),
+					LayerName:    fixupSrc,
+					BlockingExpr: entry.BlockingExpr,
+					Message: "requested value " + reqVal + " for " + entry.GetName() +
+						" was overridden to " + entry.GetEffectiveValue() +
+						" by late Buildroot fixup (" + fixupSrc + ")",
+				}
+			}
 			if len(entry.GetSelectedBy()) > 0 {
 				entry.EffectiveOrigin = os_kconfig.ValueOrigin_VALUE_ORIGIN_SELECTED
 				entry.EffectiveSourceLayer = "selected by " + strings.Join(entry.GetSelectedBy(), ", ")

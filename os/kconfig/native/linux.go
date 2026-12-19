@@ -22,24 +22,40 @@ type linuxTools struct {
 }
 
 // catalogLinux loads the pinned Linux Kconfig catalog using native out-of-tree
-// scripts/kconfig/conf and kconfig_inspect inside req.ScratchDir.
+// scripts/kconfig/conf and kconfig_inspect inside req.ScratchDir, applying
+// Buildroot linux.mk + package fixups and validating any pinned Buildroot
+// cross-toolchain (or tagging the catalog as preview when cross tools are absent).
 func catalogLinux(
 	ctx context.Context,
 	cc string,
 	req *os_kconfig.EvaluateRequest,
 ) (*os_kconfig.DomainCatalog, error) {
-	// Locate or extract the Linux kernel source tree and build or reuse Kconfig tools.
+	// Resolve Buildroot linux.mk kernel fixups and validate pinned cross-toolchain (or preview mode).
+	brPlan, err := resolveBuildrootKernelPlan(ctx, cc, req)
+	if err != nil {
+		return nil, err
+	}
+	tc, err := resolvePinnedLinuxToolchain(ctx, cc, req.BuildrootHostDir, brPlan)
+	if err != nil {
+		return nil, err
+	}
+
+	// Locate or extract the pinned Linux kernel source tree and build or reuse Kconfig tools.
 	linuxSrc, err := locateOrExtractLinuxSource(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	arch, _ := normalizeLinuxArch(req.Arch)
+	rawArch := req.Arch
+	if rawArch == "" && brPlan != nil {
+		rawArch = brPlan.KernelArch
+	}
+	arch, _ := normalizeLinuxArch(rawArch)
 	tools, err := ensureLinuxTools(ctx, cc, linuxSrc, arch, req.ScratchDir)
 	if err != nil {
 		return nil, err
 	}
 
-	// Merge baseline fragments into ScratchDir/linux/baseline.fragment.
+	// Merge baseline fragments and append Buildroot fixup provenance.
 	workDir := filepath.Join(req.ScratchDir, "linux")
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, errors.Wrap(err, "create linux scratch dir")
@@ -47,6 +63,13 @@ func catalogLinux(
 	finalConfigDir, _ := deterministicSkiffWorkspacePaths(req)
 	meta := buildSkiffSubstitutions(req, finalConfigDir)
 	merged := mergeLayerFragmentsWithMeta(req.Domain, req.Layers, req.SourceRoot, meta)
+
+	// Record late Buildroot fixup provenance and materialize baseline.fragment.
+	var fixups []buildrootKernelFixup
+	if brPlan != nil {
+		fixups = brPlan.Fixups
+		appendFixupProvenance(merged.Provenance, fixups)
+	}
 	var baseFrags []string
 	if strings.TrimSpace(merged.MergedText) != "" {
 		baseFragPath := filepath.Join(workDir, "baseline.fragment")
@@ -56,18 +79,19 @@ func catalogLinux(
 		baseFrags = append(baseFrags, baseFragPath)
 	}
 
-	// Resolve clean ARCH defconfig plus baseline fragments and introspect the result.
+	// Resolve clean ARCH defconfig + baseline fragments + Buildroot fixups and introspect.
 	baseOutDir := filepath.Join(workDir, "baseline-out")
-	baseCfgPath, _, err := resolveLinuxConfig(ctx, cc, linuxSrc, arch, baseOutDir, baseFrags)
+	baseCfgPath, _, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, baseOutDir, baseFrags, fixups)
 	if err != nil {
 		return nil, err
 	}
-	snap, err := inspectLinuxConfig(ctx, cc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, req)
+	effectivePin := effectiveLinuxSourcePin(req.SourcePin, tc)
+	snap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
 
-	// Attach merged layer provenance to every baseline catalog symbol.
+	// Attach merged layer and late Buildroot fixup provenance to every baseline catalog symbol.
 	for name, sym := range snap.ByName {
 		attachProvenance(sym.Entry, merged.Provenance[name])
 	}
@@ -75,24 +99,40 @@ func catalogLinux(
 }
 
 // evaluateLinux resolves baseline, edited, and clean-room round-trip Linux
-// kernel configurations natively inside req.ScratchDir.
+// kernel configurations natively inside req.ScratchDir, applying Buildroot
+// linux.mk + package fixups and surfacing late forced settings and preview vs
+// final board parity mode.
 func evaluateLinux(
 	ctx context.Context,
 	cc string,
 	req *os_kconfig.EvaluateRequest,
 ) (*os_kconfig.DomainResolution, error) {
-	// Locate or extract the Linux kernel source tree and build or reuse Kconfig tools.
+	// Resolve Buildroot linux.mk kernel fixups and validate pinned cross-toolchain (or preview mode).
+	brPlan, err := resolveBuildrootKernelPlan(ctx, cc, req)
+	if err != nil {
+		return nil, err
+	}
+	tc, err := resolvePinnedLinuxToolchain(ctx, cc, req.BuildrootHostDir, brPlan)
+	if err != nil {
+		return nil, err
+	}
+
+	// Locate or extract the pinned Linux kernel source tree and build or reuse Kconfig tools.
 	linuxSrc, err := locateOrExtractLinuxSource(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	arch, _ := normalizeLinuxArch(req.Arch)
+	rawArch := req.Arch
+	if rawArch == "" && brPlan != nil {
+		rawArch = brPlan.KernelArch
+	}
+	arch, _ := normalizeLinuxArch(rawArch)
 	tools, err := ensureLinuxTools(ctx, cc, linuxSrc, arch, req.ScratchDir)
 	if err != nil {
 		return nil, err
 	}
 
-	// Merge baseline fragments into ScratchDir/linux/baseline.fragment.
+	// Merge baseline fragments and prepare ScratchDir/linux.
 	workDir := filepath.Join(req.ScratchDir, "linux")
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, errors.Wrap(err, "create linux scratch dir")
@@ -100,6 +140,17 @@ func evaluateLinux(
 	finalConfigDir, _ := deterministicSkiffWorkspacePaths(req)
 	meta := buildSkiffSubstitutions(req, finalConfigDir)
 	merged := mergeLayerFragmentsWithMeta(req.Domain, req.Layers, req.SourceRoot, meta)
+
+	// Record late Buildroot fixup provenance and materialize baseline.fragment.
+	var fixups []buildrootKernelFixup
+	fixupSources := make(map[string]string)
+	if brPlan != nil {
+		fixups = brPlan.Fixups
+		appendFixupProvenance(merged.Provenance, fixups)
+		for _, fx := range fixups {
+			fixupSources[fx.Symbol] = fx.Source
+		}
+	}
 	var baseFrags []string
 	if strings.TrimSpace(merged.MergedText) != "" {
 		baseFragPath := filepath.Join(workDir, "baseline.fragment")
@@ -110,12 +161,13 @@ func evaluateLinux(
 	}
 
 	// Resolve and introspect the clean baseline kernel .config.
+	effectivePin := effectiveLinuxSourcePin(req.SourcePin, tc)
 	baseOutDir := filepath.Join(workDir, "baseline-out")
-	baseCfgPath, baseCfgBytes, err := resolveLinuxConfig(ctx, cc, linuxSrc, arch, baseOutDir, baseFrags)
+	baseCfgPath, baseCfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, baseOutDir, baseFrags, fixups)
 	if err != nil {
 		return nil, err
 	}
-	baseSnap, err := inspectLinuxConfig(ctx, cc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, req)
+	baseSnap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, baseOutDir, baseCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
@@ -134,11 +186,11 @@ func evaluateLinux(
 
 	// Resolve and introspect the edited Linux kernel .config.
 	editOutDir := filepath.Join(workDir, "edited-out")
-	editCfgPath, editCfgBytes, err := resolveLinuxConfig(ctx, cc, linuxSrc, arch, editOutDir, editFrags)
+	editCfgPath, editCfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, editOutDir, editFrags, fixups)
 	if err != nil {
 		return nil, err
 	}
-	editSnap, err := inspectLinuxConfig(ctx, cc, tools, linuxSrc, arch, editOutDir, editCfgPath, req)
+	editSnap, err := inspectLinuxConfig(ctx, cc, tc, tools, linuxSrc, arch, editOutDir, editCfgPath, effectivePin)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +200,7 @@ func evaluateLinux(
 	editMap := parseDotConfig(req.Domain, string(editCfgBytes))
 	minimalFragment := buildMinimalFragment(explicitOverrides, baseMap, editMap, editSnap)
 
-	// Run clean-room round-trip regeneration from clean arch defconfig plus baseline and minimal fragment alone.
+	// Run clean-room round-trip regeneration from clean arch defconfig plus baseline, minimal fragment, and Buildroot fixups.
 	rtOutDir := filepath.Join(workDir, "roundtrip-out")
 	if err := os.RemoveAll(rtOutDir); err != nil {
 		return nil, errors.Wrap(err, "clean linux roundtrip dir")
@@ -161,22 +213,29 @@ func evaluateLinux(
 		}
 		rtFrags = append(rtFrags, minimalPath)
 	}
-	_, rtCfgBytes, err := resolveLinuxConfig(ctx, cc, linuxSrc, arch, rtOutDir, rtFrags)
+	_, rtCfgBytes, err := resolveLinuxConfig(ctx, cc, tc, linuxSrc, arch, rtOutDir, rtFrags, fixups)
 	if err != nil {
 		return nil, err
 	}
 
-	// Assemble the authoritative DomainResolution with digests, deltas, and diagnostics.
+	// Assemble the authoritative DomainResolution with digests, deltas, late fixup provenance, and preview warnings.
+	var extraDiags []*os_kconfig.Diagnostic
+	if previewDiag := buildPreviewDiagnostic(tc); previewDiag != nil {
+		extraDiags = append(extraDiags, previewDiag)
+	}
 	return buildResolution(&resolutionInputs{
-		Req:               req,
-		BaselineConfig:    baseCfgBytes,
-		EditedConfig:      editCfgBytes,
-		RoundtripConfig:   rtCfgBytes,
-		BaselineSnap:      baseSnap,
-		EditedSnap:        editSnap,
-		Provenance:        merged.Provenance,
-		ExplicitOverrides: explicitOverrides,
-		MinimalFragment:   minimalFragment,
+		Req:                   req,
+		BaselineConfig:        baseCfgBytes,
+		EditedConfig:          editCfgBytes,
+		RoundtripConfig:       rtCfgBytes,
+		BaselineSnap:          baseSnap,
+		EditedSnap:            editSnap,
+		Provenance:            merged.Provenance,
+		ExplicitOverrides:     explicitOverrides,
+		MinimalFragment:       minimalFragment,
+		EffectivePin:          effectivePin,
+		BuildrootFixupSources: fixupSources,
+		ExtraDiagnostics:      extraDiags,
 	}), nil
 }
 
@@ -490,37 +549,35 @@ func buildLinuxInspectBinary(
 }
 
 // resolveLinuxConfig runs clean ARCH=<arch> defconfig, merges any ordered
-// fragments via merge_config.sh, and finalizes with olddefconfig inside outDir.
+// fragments via merge_config.sh, runs olddefconfig, applies Buildroot native
+// linux.mk + package fixups, and runs final olddefconfig inside outDir.
 func resolveLinuxConfig(
 	ctx context.Context,
 	cc string,
+	tc *pinnedLinuxToolchain,
 	linuxSrc string,
 	arch string,
 	outDir string,
 	fragmentPaths []string,
+	fixups []buildrootKernelFixup,
 ) (string, []byte, error) {
-	// Recreate outDir and generate the clean architecture defconfig.
+	// Recreate outDir and build deterministic make flags and environment.
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", nil, errors.Wrap(err, "create linux out dir")
 	}
-	defconfigArgs := []string{
-		"-C", linuxSrc,
-		"O=" + outDir,
-		"ARCH=" + arch,
-		"HOSTCC=" + cc,
-		"defconfig",
-	}
-	if _, err := runNativeCommand(ctx, outDir, os.Environ(), "make", defconfigArgs...); err != nil {
+	makeEnv, makeBaseArgs := linuxMakeEnvAndArgs(cc, tc, linuxSrc, arch, outDir)
+	defconfigArgs := append(slices.Clone(makeBaseArgs), "defconfig")
+	if _, err := runNativeCommand(ctx, outDir, makeEnv, "make", defconfigArgs...); err != nil {
 		return "", nil, errors.Wrap(err, "run linux defconfig")
 	}
 
-	// Merge fragments using Linux's merge_config.sh and settle with olddefconfig.
+	// Merge ordered kernel fragments via merge_config.sh and settle with olddefconfig.
 	outCfg := filepath.Join(outDir, ".config")
 	if len(fragmentPaths) > 0 {
 		mergeScript := filepath.Join(linuxSrc, "scripts", "kconfig", "merge_config.sh")
 		if info, err := os.Stat(mergeScript); err == nil && !info.IsDir() {
 			mergeArgs := append([]string{mergeScript, "-m", "-O", outDir, outCfg}, fragmentPaths...)
-			mergeEnv := linuxKconfigEnv(cc, linuxSrc, arch, outDir, outCfg)
+			mergeEnv := linuxKconfigEnv(cc, tc, linuxSrc, arch, outDir, outCfg)
 			if _, err := runNativeCommand(ctx, linuxSrc, mergeEnv, "sh", mergeArgs...); err != nil {
 				return "", nil, errors.Wrap(err, "run linux merge_config.sh")
 			}
@@ -529,15 +586,21 @@ func resolveLinuxConfig(
 				return "", nil, err
 			}
 		}
-		olddefArgs := []string{
-			"-C", linuxSrc,
-			"O=" + outDir,
-			"ARCH=" + arch,
-			"HOSTCC=" + cc,
-			"olddefconfig",
-		}
-		if _, err := runNativeCommand(ctx, outDir, os.Environ(), "make", olddefArgs...); err != nil {
+		olddefArgs := append(slices.Clone(makeBaseArgs), "olddefconfig")
+		if _, err := runNativeCommand(ctx, outDir, makeEnv, "make", olddefArgs...); err != nil {
 			return "", nil, errors.Wrap(err, "run linux olddefconfig")
+		}
+	}
+
+	// Apply Buildroot LINUX_KCONFIG_FIXUP_CMDS (linux.mk + enabled package fixups)
+	// followed by Buildroot's kconfig-package-regen-dot-config olddefconfig pass.
+	if len(fixups) > 0 {
+		if err := applyBuildrootKernelFixups(outCfg, fixups); err != nil {
+			return "", nil, err
+		}
+		finalOlddefArgs := append(slices.Clone(makeBaseArgs), "olddefconfig")
+		if _, err := runNativeCommand(ctx, outDir, makeEnv, "make", finalOlddefArgs...); err != nil {
+			return "", nil, errors.Wrap(err, "run linux post-fixup olddefconfig")
 		}
 	}
 
@@ -547,6 +610,62 @@ func resolveLinuxConfig(
 		return "", nil, errors.Wrap(err, "read resolved linux .config")
 	}
 	return outCfg, cfgBytes, nil
+}
+
+// sanitizedBuildrootSystemPath matches Buildroot's standard system PATH suffix
+// in LINUX_MAKE_ENV so user-local directories (such as ~/.cargo/bin) cannot
+// leak ambient compilers or rustc into final board parity probes.
+const sanitizedBuildrootSystemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// linuxMakeEnvAndArgs constructs the sanitized make environment and flags for
+// Linux defconfig/olddefconfig in either pinned final mode or isolated preview mode.
+func linuxMakeEnvAndArgs(
+	hostCC string,
+	tc *pinnedLinuxToolchain,
+	linuxSrc string,
+	arch string,
+	outDir string,
+) ([]string, []string) {
+	// Strip ambient cross-compiler/pahole variables so preview runs never silently pick up host tools.
+	env := make([]string, 0, len(os.Environ())+4)
+	origPath := ""
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "CROSS_COMPILE=") || strings.HasPrefix(kv, "PAHOLE=") || strings.HasPrefix(kv, "KCONFIG_NOTIMESTAMP=") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(kv, "PATH="); ok {
+			origPath = rest
+			continue
+		}
+		env = append(env, kv)
+	}
+	if tc != nil && !tc.Preview && tc.HostBinDir != "" {
+		hostSbin := filepath.Join(filepath.Dir(tc.HostBinDir), "sbin")
+		env = append(env, "PATH="+tc.HostBinDir+string(os.PathListSeparator)+hostSbin+string(os.PathListSeparator)+sanitizedBuildrootSystemPath)
+	} else {
+		env = append(env, "PATH="+origPath)
+	}
+	env = append(env, "KCONFIG_NOTIMESTAMP=1")
+
+	// Assemble base make arguments with pinned CROSS_COMPILE and PAHOLE in final mode.
+	args := []string{
+		"-C", linuxSrc,
+		"O=" + outDir,
+		"ARCH=" + arch,
+		"HOSTCC=" + hostCC,
+		"WERROR=0",
+	}
+	if tc != nil && !tc.Preview {
+		args = append(args, "CROSS_COMPILE="+tc.CrossCompile)
+		if tc.Pahole != "" {
+			args = append(args, "PAHOLE="+tc.Pahole)
+		} else {
+			args = append(args, "PAHOLE=")
+		}
+	} else {
+		args = append(args, "PAHOLE=")
+	}
+	return env, args
 }
 
 // appendFragmentsToConfig appends fragment files to configPath when a minimal
@@ -574,42 +693,76 @@ func appendFragmentsToConfig(configPath string, fragmentPaths []string) error {
 func inspectLinuxConfig(
 	ctx context.Context,
 	cc string,
+	tc *pinnedLinuxToolchain,
 	tools *linuxTools,
 	linuxSrc string,
 	arch string,
 	outDir string,
 	configPath string,
-	req *os_kconfig.EvaluateRequest,
+	effectivePin *os_kconfig.SourcePin,
 ) (*inspectedSnapshot, error) {
 	// Run kconfig_inspect against linuxSrc/Kconfig with out-of-tree environment variables.
-	env := linuxKconfigEnv(cc, linuxSrc, arch, outDir, configPath)
+	env := linuxKconfigEnv(cc, tc, linuxSrc, arch, outDir, configPath)
 	out, err := runNativeCommand(ctx, linuxSrc, env, tools.InspectBin, "Kconfig", configPath)
 	if err != nil {
 		return nil, errors.Wrap(err, "run linux kconfig_inspect")
 	}
-	return parseInspectJSON(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, req.SourcePin, out)
+	return parseInspectJSON(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, effectivePin, out)
 }
 
 // linuxKconfigEnv constructs the environment for Linux merge_config.sh and
-// kconfig_inspect so all generated outputs remain inside outDir.
+// kconfig_inspect so all generated outputs remain inside outDir and compiler
+// probes match the active pinned toolchain (or isolated host preview compiler).
 func linuxKconfigEnv(
-	cc string,
+	hostCC string,
+	tc *pinnedLinuxToolchain,
 	linuxSrc string,
 	arch string,
 	outDir string,
 	configPath string,
 ) []string {
-	// Filter ambient Kconfig variables before injecting isolated Linux paths.
+	// Filter ambient Kconfig and cross-tool variables before injecting isolated Linux paths.
 	normArch, srcArch := normalizeLinuxArch(arch)
-	env := make([]string, 0, len(os.Environ())+12)
+	env := make([]string, 0, len(os.Environ())+16)
+	origPath := ""
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "KCONFIG_") || strings.HasPrefix(kv, "CONFIG_=") {
+		if strings.HasPrefix(kv, "KCONFIG_") || strings.HasPrefix(kv, "CONFIG_=") ||
+			strings.HasPrefix(kv, "CROSS_COMPILE=") || strings.HasPrefix(kv, "PAHOLE=") ||
+			strings.HasPrefix(kv, "PAHOLE_VERSION=") || strings.HasPrefix(kv, "CC_VERSION_TEXT=") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(kv, "PATH="); ok {
+			origPath = rest
 			continue
 		}
 		env = append(env, kv)
 	}
 
+	// Select pinned cross-toolchain executables in final mode or isolated host compiler in preview mode.
+	targetCC, targetLD, targetAS := hostCC, "ld", "as"
+	crossCompile, pahole := "", ""
+	if tc != nil && !tc.Preview {
+		targetCC, targetLD, targetAS = tc.CC, tc.LD, tc.AS
+		crossCompile, pahole = tc.CrossCompile, tc.Pahole
+		if tc.HostBinDir != "" {
+			hostSbin := filepath.Join(filepath.Dir(tc.HostBinDir), "sbin")
+			env = append(env, "PATH="+tc.HostBinDir+string(os.PathListSeparator)+hostSbin+string(os.PathListSeparator)+sanitizedBuildrootSystemPath)
+		} else {
+			env = append(env, "PATH="+origPath)
+		}
+	} else {
+		env = append(env, "PATH="+origPath)
+	}
+
 	// Populate Linux Kconfig variables pointing at read-only srctree and scratch outDir.
+	ccVersionText := ""
+	paholeVersionNum := "0"
+	if tc != nil {
+		ccVersionText = tc.CCVersionText
+		if tc.PaholeVersionNum != "" {
+			paholeVersionNum = tc.PaholeVersionNum
+		}
+	}
 	env = append(env,
 		"ARCH="+normArch,
 		"SRCARCH="+srcArch,
@@ -620,9 +773,14 @@ func linuxKconfigEnv(
 		"KCONFIG_AUTOCONFIG="+filepath.Join(outDir, "include", "config", "auto.conf"),
 		"KCONFIG_AUTOHEADER="+filepath.Join(outDir, "include", "generated", "autoconf.h"),
 		"KERNELVERSION="+cmp.Or(readLinuxVersion(linuxSrc), "0.0.0"),
-		"CC="+cc,
-		"HOSTCC="+cc,
-		"LD=ld",
+		"CC="+targetCC,
+		"HOSTCC="+hostCC,
+		"LD="+targetLD,
+		"AS="+targetAS,
+		"CROSS_COMPILE="+crossCompile,
+		"PAHOLE="+pahole,
+		"PAHOLE_VERSION="+paholeVersionNum,
+		"CC_VERSION_TEXT="+ccVersionText,
 	)
 	return env
 }
