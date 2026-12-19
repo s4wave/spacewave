@@ -71,6 +71,16 @@ func (t *LocalTransferTarget) GetBlockStore(ctx context.Context, ref *sobject.Sh
 	return bs, rel, nil
 }
 
+// WaitSharedOperation waits until the account's copy of the shared Space
+// holds the operation at pos, watching the mounted Space's state.
+func (t *LocalTransferTarget) WaitSharedOperation(ctx context.Context, sharedObjectID string, pos *sobject.SOOperationPosition) (bool, error) {
+	stored, err := t.account.ReadStoredSharedObject(ctx, sharedObjectID)
+	if err != nil || stored.Entry.GetSource() != "shared" {
+		return false, err
+	}
+	return true, waitOperation(ctx, t.account, stored.Entry.GetRef(), pos)
+}
+
 // ReadSharedObject reads what the account stores under sharedObjectID. A
 // written Space whose state hash no longer matches is replayed. It counts as
 // written when its World is the source's current one, since no write follows,

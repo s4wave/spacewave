@@ -255,7 +255,7 @@
     "replace": [
       [
         "  /\\ Stop(\"cleanup\")\n  /\\ UNCHANGED <<mode, picked, target, source, runs, faults>>",
-        "  /\\ Stop(\"cleanup\") /\\ vol' = TRUE\n  /\\ UNCHANGED <<mode, picked, target, src, ver, delOk, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, trk, late, runs, faults>>"
+        "  /\\ Stop(\"cleanup\") /\\ vol' = TRUE\n  /\\ UNCHANGED <<mode, picked, target, src, ver, delOk, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, trk, late, unsent, runs, faults>>"
       ]
     ],
     "expect": "NoVolumeRecreated"
@@ -292,5 +292,16 @@
       ]
     ],
     "expect": "NoSpaceLost"
+  },
+  {
+    "name": "cleanup deletes a shared Space whose operations the target lacks",
+    "config": "Transfer-tgt-local-src-local-shared-a.cfg",
+    "replace": [
+      [
+        "  /\\ s \\notin unsent\n",
+        ""
+      ]
+    ],
+    "expect": "NoOpsLost"
   }
 ]

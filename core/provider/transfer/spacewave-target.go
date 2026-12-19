@@ -127,13 +127,20 @@ type cloudResync struct {
 	head []byte
 }
 
-// ReadSharedObject reads what the cloud holds under sharedObjectID. A Space
-// the cloud stores this source's origin for, unchanged since that write, is
-// written at the origin's source head. A Space with another source's origin,
-// changed since, or that only its managers may read, is another's. A Space
-// with no stored origin, as an older client or a cloud without origins
-// writes, reads as the target without origins reads it (readNoOrigin).
-func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logrus.Entry, sharedObjectID string, origin *TransferOrigin) (*TargetSpace, error) {
+// WaitSharedOperation waits until the account's copy of the shared Space
+// holds the operation at pos, watching the mounted Space's state, which the
+// cloud pushes.
+func (t *SpacewaveTransferTarget) WaitSharedOperation(ctx context.Context, sharedObjectID string, pos *sobject.SOOperationPosition) (bool, error) {
+	entry, err := t.listed(ctx, sharedObjectID)
+	if err != nil || entry.GetSource() != "shared" {
+		return false, err
+	}
+	return true, waitOperation(ctx, t.account, entry.GetRef(), pos)
+}
+
+// listed returns the account's confirmed list entry of the Space, nil when
+// the account does not list it.
+func (t *SpacewaveTransferTarget) listed(ctx context.Context, sharedObjectID string) (*sobject.SharedObjectListEntry, error) {
 	// Read the account's list of Spaces.
 	ctr, rel, err := t.account.AccessSharedObjectList(ctx, nil)
 	if err != nil {
@@ -145,13 +152,26 @@ func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logr
 		return nil, err
 	}
 
-	// Find the Space and judge it by how the cloud lists it.
-	var entry *sobject.SharedObjectListEntry
+	// Find the Space.
 	for _, e := range list.GetSharedObjects() {
 		if e.GetRef().GetProviderResourceRef().GetId() == sharedObjectID {
-			entry = e
-			break
+			return e, nil
 		}
+	}
+	return nil, nil
+}
+
+// ReadSharedObject reads what the cloud holds under sharedObjectID. A Space
+// the cloud stores this source's origin for, unchanged since that write, is
+// written at the origin's source head. A Space with another source's origin,
+// changed since, or that only its managers may read, is another's. A Space
+// with no stored origin, as an older client or a cloud without origins
+// writes, reads as the target without origins reads it (readNoOrigin).
+func (t *SpacewaveTransferTarget) ReadSharedObject(ctx context.Context, le *logrus.Entry, sharedObjectID string, origin *TransferOrigin) (*TargetSpace, error) {
+	// Find the Space and judge it by how the cloud lists it.
+	entry, err := t.listed(ctx, sharedObjectID)
+	if err != nil {
+		return nil, err
 	}
 	switch {
 	case entry == nil:

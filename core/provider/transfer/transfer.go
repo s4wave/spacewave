@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/aperturerobotics/util/broadcast"
 	"github.com/pkg/errors"
@@ -134,7 +135,13 @@ const (
 	reasonNoOrigin      = "the cloud account holds an earlier copy of this Space or a different one, and cannot tell which yet; both copies stay as they are"
 	reasonSourceMoving  = "the Space kept changing on the source during cleanup"
 	reasonTargetKeys    = "this sign-in on the target account cannot open the Space's keys there; both copies stay as they are"
+	reasonOpsNotSent    = "the target account has not received this account's latest changes to the shared Space yet; open both accounts while online and try again"
 )
+
+// sendTimeout bounds how long cleanup waits for the target's copy of a
+// shared Space to receive the source's operations. A variable only so a test
+// can shorten it.
+var sendTimeout = 2 * time.Minute
 
 // maxCleanupMoves bounds how often cleanup moves a Space again that changed
 // on the source after it was moved.
@@ -298,6 +305,10 @@ func (t *Transfer) finish(ctx context.Context, phase TransferPhase) error {
 // moved again, at most maxCleanupMoves times. It returns a reason when the
 // Space must stay on the source.
 //
+// A shared Space has no head of its own here, but the source's copy may
+// hold operations the source wrote and the target's copy lacks; cleanup
+// deletes it only once the target's copy holds them (sharedSent).
+//
 // A write to the source between the head check and the delete is lost with
 // the source. The source has no delete conditioned on its head yet. Likewise,
 // a target write between the target check and the delete can still leave the
@@ -309,8 +320,14 @@ func (t *Transfer) cleanupSpace(ctx context.Context, idx int, entry *sobject.Sha
 	le := t.le.WithField("so-id", soID)
 
 	// A shared Space the target is a member of has no head of its own here:
-	// the source's delete leaves it to its other members.
-	if entry.GetSource() != "shared" {
+	// the source's delete leaves it to its other members, once the target's
+	// copy holds what the source wrote in it.
+	if entry.GetSource() == "shared" {
+		reason, err := t.sharedSent(ctx, le, soID)
+		if err != nil || reason != "" {
+			return reason, err
+		}
+	} else {
 		for moves := 0; ; moves++ {
 			now, err := t.sourceHead(ctx, le, soRef)
 			if err != nil {
@@ -354,6 +371,80 @@ func (t *Transfer) cleanupSpace(ctx context.Context, idx int, entry *sobject.Sha
 	// Delete the Space from the source.
 	if err := t.cleanup.DeleteSharedObject(ctx, soID); err != nil {
 		le.WithError(err).Warn("failed to delete source SO")
+	}
+	return "", nil
+}
+
+// sharedSent returns a reason to keep the shared Space soID on the source
+// while the target's copy lacks an operation the source's copy holds. It asks
+// the source to send what the target lacks and waits at most sendTimeout for
+// the target's copy to hold the source's latest operation. A source that
+// wrote nothing in the Space needs no wait.
+//
+// The source may write while the wait runs, so sharedSent reads the source's
+// latest operation again after each wait and returns only once two reads
+// match, at most maxCleanupMoves waits. A write between the last read and the
+// delete is still lost, as on a Space that is not shared.
+//
+// Invariant (Transfer.tla NoOpsLost): the source deletes its copy of a
+// shared Space only once the target's copy holds every operation the source
+// wrote in it. Other members may hold them too, but the source cannot prove
+// it, so it keeps them. An error leaves the Space on the source and fails the
+// run.
+func (t *Transfer) sharedSent(ctx context.Context, le *logrus.Entry, soID string) (string, error) {
+	// A source that cannot read its operations keeps the Space.
+	ops, ok := t.cleanup.(SharedOpsSource)
+	if !ok {
+		return reasonOpsNotSent, nil
+	}
+
+	// Wait for each latest operation until the source holds no newer one.
+	var sent *sobject.SOOperationPosition
+	for waits := 0; ; waits++ {
+		pos, err := ops.SharedHead(ctx, soID)
+		if err != nil {
+			return "", errors.Wrap(err, "read the source's operations")
+		}
+		if pos == nil || (sent != nil && pos.EqualVT(sent)) {
+			return "", nil
+		}
+		if waits == maxCleanupMoves {
+			return reasonSourceMoving, nil
+		}
+		if waits != 0 {
+			le.Info("source wrote to the shared space during cleanup, waiting again")
+		}
+		reason, err := t.sendOperation(ctx, le, ops, soID, pos)
+		if err != nil || reason != "" {
+			return reason, err
+		}
+		sent = pos
+	}
+}
+
+// sendOperation asks the source to send the shared Space soID and waits at
+// most sendTimeout for the target's copy to hold the operation at pos. It
+// returns a reason when the target lacks it by then or no longer lists the
+// Space as shared.
+func (t *Transfer) sendOperation(ctx context.Context, le *logrus.Entry, ops SharedOpsSource, soID string, pos *sobject.SOOperationPosition) (string, error) {
+	// Restart the sync, which sends what the target lacks.
+	if !ops.SendSharedObject(soID) {
+		le.Debug("no sync of the shared space runs to send its operations")
+	}
+
+	// Wait for the target's copy. A timed out wait may surface as any
+	// error, so the wait context decides it.
+	wctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	listed, err := t.target.WaitSharedOperation(wctx, soID, pos)
+	switch {
+	case err != nil && wctx.Err() != nil && ctx.Err() == nil:
+		le.WithField("nonce", pos.GetNonce()).Warn("target lacks the source's operations on the shared space, keeping the source")
+		return reasonOpsNotSent, nil
+	case err != nil:
+		return "", errors.Wrap(err, "wait for the target to hold the source's operations")
+	case !listed:
+		return reasonTargetChanged, nil
 	}
 	return "", nil
 }

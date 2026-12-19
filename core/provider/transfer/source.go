@@ -42,6 +42,57 @@ type CleanupSource interface {
 	DeleteSharedObject(ctx context.Context, soID string) error
 }
 
+// SharedOpsSource is a CleanupSource whose delete of a shared Space takes the
+// account's copy of it, which may hold the only copy of operations the
+// account wrote there. Cleanup deletes such a copy only once the target's
+// copy holds them, and keeps the Space on a source without it.
+type SharedOpsSource interface {
+	// SharedHead returns the position of the latest operation the source
+	// account wrote in the shared Space soID that its stored copy holds, nil
+	// when it wrote none.
+	SharedHead(ctx context.Context, soID string) (*sobject.SOOperationPosition, error)
+	// SendSharedObject asks the source to send its operations on the shared
+	// Space soID to the other members now. It reports whether a sync ran to
+	// ask.
+	SendSharedObject(soID string) bool
+}
+
+// waitOperation waits until provider's copy of the Space at ref holds the
+// operation at pos: the operation itself, or a checkpoint that covers its
+// author's chain through it. Operations are admitted parent first, so a copy
+// that holds it holds every earlier one of its author. It watches the mounted
+// Space's state and returns ctx's error when ctx ends first.
+//
+// A checkpoint covers by nonce only, so a different operation of the same
+// author at the same nonce, such as one signed after restoring an older
+// volume, counts as held.
+func waitOperation(ctx context.Context, provider sobject.SharedObjectProvider, ref *sobject.SharedObjectRef, pos *sobject.SOOperationPosition) error {
+	// Mount the Space and watch its state.
+	so, relSO, err := provider.MountSharedObject(ctx, ref, nil)
+	if err != nil {
+		return errors.Wrap(err, "mount shared object")
+	}
+	defer relSO()
+	snapCtr, relSnap, err := so.AccessSharedObjectState(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer relSnap()
+
+	// Wait for a state that holds the operation.
+	_, err = snapCtr.WaitValueWithValidator(ctx, func(snap sobject.SharedObjectStateSnapshot) (bool, error) {
+		if snap == nil {
+			return false, nil
+		}
+		set, err := snap.GetOperationSet(ctx)
+		if err != nil {
+			return false, err
+		}
+		return set.Get(pos.GetOpHash()) != nil || set.Covers(pos.GetPeerId(), pos.GetNonce()), nil
+	}, nil)
+	return err
+}
+
 // FencedSource is a CleanupSource whose account can refuse new Spaces while
 // a run that deletes it lists and moves them. A source without it creates
 // Spaces only where the run's delete keeps them.

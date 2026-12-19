@@ -65,6 +65,11 @@ type TransferTarget interface {
 	// from the source origin identifies. For a Space the source holds
 	// itself, origin's SourceHead is the head of the source's current World.
 	ReadSharedObject(ctx context.Context, le *logrus.Entry, sharedObjectID string, origin *TransferOrigin) (*TargetSpace, error)
+	// WaitSharedOperation waits until the target's copy of the shared Space
+	// holds the operation at pos, or a checkpoint covering it. It returns
+	// false when the target does not list the Space as shared, and ctx's
+	// error when ctx ends first.
+	WaitSharedOperation(ctx context.Context, sharedObjectID string, pos *sobject.SOOperationPosition) (bool, error)
 	// AddSharedObject lists a Space the target does not list, arriving from
 	// the source origin identifies, and returns what the target then holds.
 	// It returns sobject.ErrSharedObjectExists, writing nothing, when the

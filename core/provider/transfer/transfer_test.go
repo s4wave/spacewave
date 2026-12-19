@@ -85,6 +85,10 @@ func (t *orderTestTarget) GetBlockStore(context.Context, *sobject.SharedObjectRe
 	return nil, func() {}, nil
 }
 
+func (t *orderTestTarget) WaitSharedOperation(context.Context, string, *sobject.SOOperationPosition) (bool, error) {
+	return false, nil
+}
+
 func (t *orderTestTarget) ReadSharedObject(context.Context, *logrus.Entry, string, *provider_transfer.TransferOrigin) (*provider_transfer.TargetSpace, error) {
 	return &provider_transfer.TargetSpace{Holds: t.holds}, nil
 }
@@ -1941,5 +1945,232 @@ func TestCloudTransferOriginVolumeRoundTrip(t *testing.T) {
 	}
 	if gotLegacy.Holds != provider_transfer.TargetHoldsOther {
 		t.Fatalf("legacy cloud origin read by new device = %v; want TargetHoldsOther", gotLegacy.Holds)
+	}
+}
+
+// sharedOpsSource lists every Space of a local source other than
+// account-private ones as shared.
+type sharedOpsSource struct {
+	*provider_transfer.LocalTransferSource
+}
+
+func (s *sharedOpsSource) GetSharedObjectList(ctx context.Context) (*sobject.SharedObjectList, error) {
+	list, err := s.LocalTransferSource.GetSharedObjectList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range list.GetSharedObjects() {
+		if !entry.GetMeta().GetAccountPrivate() {
+			entry.Source = "shared"
+		}
+	}
+	return list, nil
+}
+
+// sharedOpsTarget reads every Space as shared with the target account and
+// answers WaitSharedOperation with wait.
+type sharedOpsTarget struct {
+	*provider_transfer.LocalTransferTarget
+	wait func(ctx context.Context, pos *sobject.SOOperationPosition) (bool, error)
+}
+
+func (t *sharedOpsTarget) ReadSharedObject(context.Context, *logrus.Entry, string, *provider_transfer.TransferOrigin) (*provider_transfer.TargetSpace, error) {
+	return &provider_transfer.TargetSpace{Holds: provider_transfer.TargetHoldsShared}, nil
+}
+
+func (t *sharedOpsTarget) WaitSharedOperation(ctx context.Context, _ string, pos *sobject.SOOperationPosition) (bool, error) {
+	return t.wait(ctx, pos)
+}
+
+// startSharedOpsMerge opens a source account holding the Space "space-s"
+// with an operation the source wrote in it, and a Merge of it to a target
+// account whose wait for that operation is wait. It returns the Merge, the
+// source and the source's latest operation in the Space.
+func startSharedOpsMerge(ctx context.Context, t *testing.T, wait func(context.Context, *sobject.SOOperationPosition) (bool, error)) (*provider_transfer.Transfer, *provider_transfer.LocalTransferSource, *sobject.SOOperationPosition, func(context.Context) error) {
+	// Open a source and a target account.
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	providerID := "local"
+	prov, provRel := setupLocalProvider(ctx, t, tb, providerID)
+	t.Cleanup(provRel)
+	srcAcc, _, srcRel := createAccount(ctx, t, prov)
+	t.Cleanup(srcRel)
+	tgtAcc, tgtAccountID, tgtRel := createAccount(ctx, t, prov)
+	t.Cleanup(tgtRel)
+
+	// The source writes an operation in the Space.
+	soRef := createTestSpace(ctx, t, srcAcc, "space-s")
+	write := func(ctx context.Context) error {
+		so, soRel, err := srcAcc.MountSharedObject(ctx, soRef, nil)
+		if err != nil {
+			return err
+		}
+		defer soRel()
+		_, _, err = so.QueueOperation(ctx, []byte("written on the source"))
+		return err
+	}
+	if err := write(ctx); err != nil {
+		t.Fatal(err)
+	}
+	src := provider_transfer.NewLocalTransferSource(srcAcc, tb.Bus)
+	pos, err := src.SharedHead(ctx, "space-s")
+	if err != nil || pos == nil {
+		t.Fatalf("source head = %v, %v; want the written operation", pos, err)
+	}
+
+	// Merge it as a Space shared with the target.
+	tgt := &sharedOpsTarget{provider_transfer.NewLocalTransferTarget(tgtAcc, providerID, tgtAccountID, tb.Bus), wait}
+	le := logrus.NewEntry(logrus.StandardLogger())
+	xfer := provider_transfer.NewTransfer(le, provider_transfer.TransferMode_TransferMode_MERGE, &sharedOpsSource{src}, tgt, ownerKey(ctx, t, tgtAcc), 1, 2, &provider_transfer.TransferOptions{Cleanup: src})
+	return xfer, src, pos, write
+}
+
+// TestLocalMergeKeepsSharedSpaceWithUnsentOps checks that a Merge keeps a
+// shared Space, and the operation in it, on the source while the target's
+// copy lacks an operation the source wrote: the source's copy may hold the
+// only one.
+func TestLocalMergeKeepsSharedSpaceWithUnsentOps(t *testing.T) {
+	// The target never receives the operation.
+	ctx := context.Background()
+	defer provider_transfer.SetSendTimeout(200 * time.Millisecond)()
+	xfer, src, pos, _ := startSharedOpsMerge(ctx, t, func(ctx context.Context, _ *sobject.SOOperationPosition) (bool, error) {
+		<-ctx.Done()
+		return true, ctx.Err()
+	})
+	if err := xfer.Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The run keeps the Space, saying why.
+	state := xfer.GetState()
+	spaces := state.GetSpaces()
+	if state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(spaces) != 1 || !strings.Contains(spaces[0].GetNotMovedReason(), "has not received") {
+		t.Fatalf("transfer = %s %v; want the Space not moved, its changes not received", state.GetPhase(), spaces)
+	}
+
+	// The source still stores the operation.
+	kept, err := src.SharedHead(ctx, "space-s")
+	if err != nil || kept.GetNonce() != pos.GetNonce() {
+		t.Fatalf("source head after the Merge = %v, %v; want nonce %d", kept, err, pos.GetNonce())
+	}
+}
+
+// TestLocalMergeDeletesSharedSpaceOnceSent checks that a Merge deletes the
+// source's copy of a shared Space once the target's copy holds the source's
+// latest operation in it.
+func TestLocalMergeDeletesSharedSpaceOnceSent(t *testing.T) {
+	// The target holds the operation it is asked about.
+	ctx := context.Background()
+	var asked *sobject.SOOperationPosition
+	xfer, src, pos, _ := startSharedOpsMerge(ctx, t, func(_ context.Context, pos *sobject.SOOperationPosition) (bool, error) {
+		asked = pos
+		return true, nil
+	})
+	if err := xfer.Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The run asked for the source's latest operation and deleted the Space.
+	if state := xfer.GetState(); state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_COMPLETE {
+		t.Fatalf("transfer = %s %v; want complete", state.GetPhase(), state.GetSpaces())
+	}
+	if !asked.EqualVT(pos) {
+		t.Fatalf("asked the target for %v; want the source head %v", asked, pos)
+	}
+	list, err := src.GetSharedObjectList(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range list.GetSharedObjects() {
+		if entry.GetRef().GetProviderResourceRef().GetId() == "space-s" {
+			t.Fatal("the source still lists the shared Space")
+		}
+	}
+}
+
+// TestLocalMergeWaitsForSharedWriteDuringCleanup checks that a Merge reads
+// the source's latest operation again after the target's copy holds the one
+// it waited for, and waits for an operation the source wrote meanwhile
+// before it deletes the source's copy.
+func TestLocalMergeWaitsForSharedWriteDuringCleanup(t *testing.T) {
+	// The source writes again during the first wait.
+	ctx := context.Background()
+	var asked []*sobject.SOOperationPosition
+	var write func(context.Context) error
+	xfer, src, pos, w := startSharedOpsMerge(ctx, t, func(ctx context.Context, pos *sobject.SOOperationPosition) (bool, error) {
+		asked = append(asked, pos)
+		if len(asked) == 1 {
+			return true, write(ctx)
+		}
+		return true, nil
+	})
+	write = w
+	if err := xfer.Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// The run waited for the later operation too, then deleted the Space.
+	if state := xfer.GetState(); state.GetPhase() != provider_transfer.TransferPhase_TransferPhase_COMPLETE {
+		t.Fatalf("transfer = %s %v; want complete", state.GetPhase(), state.GetSpaces())
+	}
+	if len(asked) != 2 || !asked[0].EqualVT(pos) || asked[1].GetNonce() != pos.GetNonce()+1 {
+		t.Fatalf("asked the target for %v; want nonce %d, then %d", asked, pos.GetNonce(), pos.GetNonce()+1)
+	}
+	if head, err := src.SharedHead(ctx, "space-s"); err != nil || head != nil {
+		t.Fatalf("source head after the Merge = %v, %v; want the Space deleted", head, err)
+	}
+}
+
+// TestWaitOperation checks that a copy of a Space counts as holding an
+// operation only when it holds that exact operation: another hash at the
+// same position, or a later position, does not count.
+func TestWaitOperation(t *testing.T) {
+	// Write an operation on an account's Space.
+	ctx := context.Background()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	prov, provRel := setupLocalProvider(ctx, t, tb, "local")
+	defer provRel()
+	acc, _, accRel := createAccount(ctx, t, prov)
+	defer accRel()
+	soRef := createTestSpace(ctx, t, acc, "space-w")
+	so, soRel, err := acc.MountSharedObject(ctx, soRef, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = so.QueueOperation(ctx, []byte("held"))
+	soRel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos, err := provider_transfer.NewLocalTransferSource(acc, tb.Bus).SharedHead(ctx, "space-w")
+	if err != nil || pos == nil {
+		t.Fatalf("head = %v, %v", pos, err)
+	}
+
+	// The copy holds the operation.
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := provider_transfer.WaitOperation(wctx, acc, soRef, pos); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another hash at the position, and the next position, are not held.
+	for _, missing := range []*sobject.SOOperationPosition{
+		{PeerId: pos.GetPeerId(), Nonce: pos.GetNonce(), OpHash: []byte("another operation")},
+		{PeerId: pos.GetPeerId(), Nonce: pos.GetNonce() + 1, OpHash: []byte("a later operation")},
+	} {
+		mctx, mcancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		err := provider_transfer.WaitOperation(mctx, acc, soRef, missing)
+		mcancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("wait for %v = %v; want the deadline", missing, err)
+		}
 	}
 }

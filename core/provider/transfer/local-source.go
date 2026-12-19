@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aperturerobotics/controllerbus/bus"
+	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/core/bstore"
 	"github.com/s4wave/spacewave/core/provider"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
@@ -93,6 +94,47 @@ func (s *LocalTransferSource) DeleteSharedObject(ctx context.Context, soID strin
 	return s.account.DeleteSharedObject(ctx, soID)
 }
 
+// SharedHead returns the position of the latest operation the account wrote
+// in the shared Space soID, read from its stored state: the account signs
+// every operation as its volume peer, and an operation is in the stored
+// state before QueueOperation returns. It returns nil when the account wrote
+// none, or stores no state for the Space.
+func (s *LocalTransferSource) SharedHead(ctx context.Context, soID string) (*sobject.SOOperationPosition, error) {
+	// Name the peer the account signs as.
+	p, err := s.account.GetVolume().GetPeer(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	peerID := p.GetPeerID().String()
+
+	// Read the stored state.
+	stored, err := s.account.ReadStoredSharedObject(ctx, soID)
+	if err != nil || stored.State == nil {
+		return nil, err
+	}
+	state := &sobject.SOState{}
+	if err := state.UnmarshalVT(stored.State); err != nil {
+		return nil, errors.Wrap(err, "read the stored state")
+	}
+
+	// Find the peer's latest operation in it.
+	set, err := state.OperationSet(soID)
+	if err != nil {
+		return nil, err
+	}
+	nonce, hash := set.AuthorHead(peerID)
+	if nonce == 0 {
+		return nil, nil
+	}
+	return &sobject.SOOperationPosition{PeerId: peerID, Nonce: nonce, OpHash: hash}, nil
+}
+
+// SendSharedObject restarts the account's sync of the shared Space soID with
+// its other members, which sends them the operations they lack.
+func (s *LocalTransferSource) SendSharedObject(soID string) bool {
+	return s.account.RetrySharedObjectSync(soID)
+}
+
 // FenceSharedObjects refuses creates and joins of shared objects on the
 // source account until release runs. See
 // provider_local.ProviderAccount.FenceSharedObjects.
@@ -105,5 +147,6 @@ var (
 	_ TransferSource                       = (*LocalTransferSource)(nil)
 	_ CleanupSource                        = (*LocalTransferSource)(nil)
 	_ FencedSource                         = (*LocalTransferSource)(nil)
+	_ SharedOpsSource                      = (*LocalTransferSource)(nil)
 	_ provider.AccountSessionStoreProvider = (*LocalTransferSource)(nil)
 )
