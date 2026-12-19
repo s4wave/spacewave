@@ -130,7 +130,7 @@ func runGuestShell(
 			if stager.running(pid) {
 				if stager.stageExited(status) {
 					println("SPACEWAVE_OS_STAGED_REBOOT")
-					return Reboot, false, nil
+					return RebootTryboot, false, nil
 				}
 				continue
 			}

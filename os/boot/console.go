@@ -83,9 +83,25 @@ func RunConsole(ctx context.Context, requests <-chan os.Signal, system, data, co
 		return PowerOff, err
 	}
 	le := logrus.NewEntry(logrus.New())
-	sel, err := SelectRevision(ctx, le, system, pinned)
+	sel, err := SelectRevisionWithBootSet(ctx, le, system, BootSetMountDir(), pinned)
 	if err != nil {
 		return PowerOff, err
+	}
+
+	// If boot-time recovery just flipped the durable boot-set selector to match
+	// accepted, reboot cleanly into the newly promoted kernel/initramfs before
+	// opening or verifying the rootfs against the older running init binary.
+	if sel.RebootRequired {
+		println("SPACEWAVE_OS_REBOOT_FOR_BOOT_SET root=" + sel.Image.GetRootRef().MarshalString())
+		return Reboot, nil
+	}
+
+	// Never serve or accept an untried boot set: if a staged trial boot set
+	// exists but reliable firmware/kernel evidence does not confirm it booted,
+	// reboot (non-tryboot) immediately so the next boot rolls back cleanly.
+	if sel.TrialBootMismatch {
+		println("SPACEWAVE_OS_TRIAL_BOOT_MISMATCH_REBOOT root=" + sel.Image.GetRootRef().MarshalString())
+		return Reboot, ErrUntriedBootSet
 	}
 
 	// A trial's deadline runs from here, and a trial that fails before the

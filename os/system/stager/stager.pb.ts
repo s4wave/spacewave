@@ -118,17 +118,24 @@ export const WatchReleaseResponse: MessageType<WatchReleaseResponse> =
   )
 
 /**
- * RequestRebootRequest triggers a reboot into a revision held at Ready to
- * reboot.
+ * RequestRebootRequest triggers a reboot into a specific staged revision held
+ * at Ready to reboot. The node refuses an empty target_root or one that does
+ * not match its authoritative current release.
  *
  * @generated from message os.system.stager.RequestRebootRequest
  */
-export interface RequestRebootRequest {}
+export interface RequestRebootRequest {
+  /**
+   * TargetRoot is the immutable image root ref approved for reboot.
+   * ref: wire, immutable candidate image root approved by the caller
+   */
+  targetRoot?: BlockRef
+}
 
 export const RequestRebootRequest: MessageType<RequestRebootRequest> =
   /* @__PURE__ */ createMessageType<RequestRebootRequest>(
     'os.system.stager.RequestRebootRequest',
-    () => [],
+    () => [[1, 'target_root', 11, 0, BlockRef.codec]],
   )
 
 /**

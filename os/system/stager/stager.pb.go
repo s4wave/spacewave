@@ -193,10 +193,14 @@ func (x *WatchReleaseResponse) GetRebootRequested() bool {
 	return false
 }
 
-// RequestRebootRequest triggers a reboot into a revision held at Ready to
-// reboot.
+// RequestRebootRequest triggers a reboot into a specific staged revision held
+// at Ready to reboot. The node refuses an empty target_root or one that does
+// not match its authoritative current release.
 type RequestRebootRequest struct {
 	unknownFields []byte
+	// TargetRoot is the immutable image root ref approved for reboot.
+	// ref: wire, immutable candidate image root approved by the caller
+	TargetRoot *block.BlockRef `protobuf:"bytes,1,opt,name=target_root,json=targetRoot,proto3" json:"targetRoot,omitempty"`
 }
 
 func (x *RequestRebootRequest) Reset() {
@@ -204,6 +208,13 @@ func (x *RequestRebootRequest) Reset() {
 }
 
 func (*RequestRebootRequest) ProtoMessage() {}
+
+func (x *RequestRebootRequest) GetTargetRoot() *block.BlockRef {
+	if x != nil {
+		return x.TargetRoot
+	}
+	return nil
+}
 
 // RequestRebootResponse acknowledges RequestReboot.
 type RequestRebootResponse struct {
@@ -355,6 +366,7 @@ func (m *RequestRebootRequest) CloneVT() *RequestRebootRequest {
 		return (*RequestRebootRequest)(nil)
 	}
 	r := new(RequestRebootRequest)
+	r.TargetRoot = protobuf_go_lite.CloneVTValue(m.TargetRoot)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -559,6 +571,9 @@ func (this *RequestRebootRequest) EqualVT(that *RequestRebootRequest) bool {
 	if this == that {
 		return true
 	} else if this == nil || that == nil {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.TargetRoot, that.TargetRoot) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -850,6 +865,12 @@ func (x *RequestRebootRequest) MarshalProtoJSON(s *json.MarshalState) {
 		return
 	}
 	s.WriteObjectStart()
+	var wroteField bool
+	if x.TargetRoot != nil || s.HasField("targetRoot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetRoot")
+		x.TargetRoot.MarshalProtoJSON(s.WithField("targetRoot"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -864,7 +885,17 @@ func (x *RequestRebootRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		return
 	}
 	s.ReadObject(func(key string) {
-		// no fields
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "target_root", "targetRoot":
+			if s.ReadNil() {
+				x.TargetRoot = nil
+				return
+			}
+			x.TargetRoot = &block.BlockRef{}
+			x.TargetRoot.UnmarshalProtoJSON(s.WithField("target_root", true))
+		}
 	})
 }
 
@@ -1227,6 +1258,16 @@ func (m *RequestRebootRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) 
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.TargetRoot != nil {
+		size, err := m.TargetRoot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0xa
+	}
 	return len(dAtA) - i, nil
 }
 
@@ -1391,6 +1432,10 @@ func (m *RequestRebootRequest) SizeVT() (n int) {
 	}
 	var l int
 	_ = l
+	if m.TargetRoot != nil {
+		l = m.TargetRoot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -1521,7 +1566,11 @@ func (x *RequestRebootRequest) MarshalProtoText() string {
 		return "RequestRebootRequest {}"
 	}
 	var sb protobuf_go_lite.TextBuilder
-	protobuf_go_lite.TextStartMessage(&sb, "RequestRebootRequest")
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "RequestRebootRequest")
+	if x.TargetRoot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_root")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.TargetRoot)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
@@ -1907,6 +1956,21 @@ func (m *RequestRebootRequest) UnmarshalVT(dAtA []byte) error {
 			return fmt.Errorf("proto: RequestRebootRequest: illegal tag %d (wire type %d)", fieldNum, wire)
 		}
 		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetRoot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.TargetRoot == nil {
+				m.TargetRoot = &block.BlockRef{}
+			}
+			if err := m.TargetRoot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

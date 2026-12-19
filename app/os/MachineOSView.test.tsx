@@ -94,4 +94,43 @@ describe('MachineOSView', () => {
     expect(screen.queryByRole('button', { name: /reboot now/i })).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('Up to date')
   })
+
+  it('disables an action whose caller gives a reason, and shows the reason', async () => {
+    const user = userEvent.setup()
+    render(
+      React.createElement(MachineOSView, {
+        machineName: 'Garage Pi',
+        config: {
+          objectKey: 'os/release/garage-pi',
+          rebootPolicy: RebootPolicy.MANUAL,
+        },
+        revision: {
+          update: {
+            case: 'readyToReboot',
+            value: { hash: { hash: new Uint8Array([0x11, 0x22]) } },
+          },
+        },
+        services: [],
+        policyUnavailableReason: 'Policy is set elsewhere.',
+        rebootUnavailableReason: 'Approve on the Machine.',
+        onOpenConsole: vi.fn(),
+      }),
+    )
+
+    const select = screen.getByLabelText('Update policy') as HTMLSelectElement
+    const reboot = screen.getByRole('button', {
+      name: /reboot now/i,
+    }) as HTMLButtonElement
+    expect(select.disabled).toBe(true)
+    expect(reboot.disabled).toBe(true)
+    for (const [el, reason] of [
+      [select, 'Policy is set elsewhere.'],
+      [reboot, 'Approve on the Machine.'],
+    ] as const) {
+      const id = el.getAttribute('aria-describedby')
+      expect(id && document.getElementById(id)?.textContent).toBe(reason)
+    }
+    await user.click(reboot)
+    expect(select.value).toBe(String(RebootPolicy.MANUAL))
+  })
 })

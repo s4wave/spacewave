@@ -1,23 +1,26 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 
 import type { ObjectViewerComponentProps } from '@s4wave/web/object/object.js'
 import { getObjectKey } from '@s4wave/web/object/object.js'
 import { SpaceContainerContext } from '@s4wave/web/contexts/space-container-context.js'
 import { useObjectQuery } from '@s4wave/web/sync/useObjectQuery.js'
-import { toast } from '@s4wave/web/ui/toast.js'
-import {
-  Config as OSSystemConfig,
-  RebootPolicy,
-  type Config as OSSystemConfigMsg,
-} from '@go/github.com/s4wave/spacewave/os/system/system.pb.js'
+import { RebootPolicy } from '@go/github.com/s4wave/spacewave/os/system/system.pb.js'
 import type { Revision } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
-import { RequestRebootRequest } from '@go/github.com/s4wave/spacewave/os/system/stager/stager.pb.js'
 import { MachineOSView } from './MachineOSView.js'
 import {
   decodeOSSystemConfig,
   decodeStagerRevision,
   revisionKeyForSystem,
 } from './machine-revision.js'
+
+// The viewer has no typed handle that can perform either Machine action: the
+// reboot policy is the reboot_policy parameter of the Machine's System
+// Flowgraph node, and Stager.RequestReboot is served only on the Machine's
+// own Device. Both controls stay disabled and show these reasons.
+const policyUnavailableReason =
+  "Set reboot_policy on this Machine's System node in its Flowgraph to change it."
+const rebootUnavailableReason =
+  'Reboot approval runs only on the Machine, and this view cannot reach it.'
 
 const queryRawBytes = async (obj: {
   readBytes?: () => Promise<Uint8Array | null>
@@ -45,7 +48,7 @@ export function MachineOSViewer({
     queryRawBytes as never,
   )
 
-  const decodedConfig = useMemo(
+  const config = useMemo(
     () =>
       configResource.value
         ? decodeOSSystemConfig(configResource.value, objectKey)
@@ -55,14 +58,6 @@ export function MachineOSViewer({
           },
     [configResource.value, objectKey],
   )
-  const [draftConfig, setDraftConfig] = useState<{
-    source: Uint8Array | null | undefined
-    value: OSSystemConfigMsg
-  } | null>(null)
-  const config =
-    draftConfig && draftConfig.source === configResource.value
-      ? draftConfig.value
-      : decodedConfig
   const revision = useMemo<Revision>(
     () =>
       revisionResource.value
@@ -70,49 +65,6 @@ export function MachineOSViewer({
         : {},
     [revisionResource.value],
   )
-
-  const handlePolicyChange = useCallback(
-    (policy: RebootPolicy) => {
-      const next: OSSystemConfigMsg = { ...config, rebootPolicy: policy }
-      setDraftConfig({ source: configResource.value, value: next })
-      const engine = worldState?.value?.getEngine?.() as
-        | {
-            applyOps?: (
-              ops: Array<{ opId: string; opData: Uint8Array }>,
-            ) => Promise<unknown>
-          }
-        | undefined
-      if (engine?.applyOps) {
-        void engine.applyOps([
-          {
-            opId: 'spacewave/os/system/set-config',
-            opData: OSSystemConfig.toBinary(next),
-          },
-        ])
-      }
-      toast.info('Updated Machine reboot policy')
-    },
-    [config, configResource.value, worldState],
-  )
-
-  const handleRequestReboot = useCallback(() => {
-    const engine = worldState?.value?.getEngine?.() as
-      | {
-          applyOps?: (
-            ops: Array<{ opId: string; opData: Uint8Array }>,
-          ) => Promise<unknown>
-        }
-      | undefined
-    if (engine?.applyOps) {
-      void engine.applyOps([
-        {
-          opId: 'spacewave/os/system/request-reboot',
-          opData: RequestRebootRequest.toBinary({}),
-        },
-      ])
-    }
-    toast.info('Requested trial reboot')
-  }, [worldState])
 
   const handleOpenConsole = useCallback(() => {
     navigateToObjects([`${objectKey}/console`])
@@ -124,8 +76,8 @@ export function MachineOSViewer({
       config={config}
       revision={revision}
       services={[]}
-      onPolicyChange={handlePolicyChange}
-      onRequestReboot={handleRequestReboot}
+      policyUnavailableReason={policyUnavailableReason}
+      rebootUnavailableReason={rebootUnavailableReason}
       onOpenConsole={handleOpenConsole}
     />
   )
