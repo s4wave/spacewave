@@ -15,7 +15,13 @@ import { watchTask } from '@s4wave/sdk/forge/task.js'
 import { Space } from '@s4wave/sdk/space/space.js'
 import type { ValidatePluginRepositoryResponse } from '@s4wave/sdk/space/space.pb.js'
 import type { IWorldState } from '@s4wave/sdk/world/world-state.js'
-import { SessionContext } from '@s4wave/web/contexts/resource-contexts.js'
+import { DeviceTypeID } from '@s4wave/sdk/device/device_typeid.pb.js'
+import { CreateWizardObjectOp } from '@s4wave/sdk/world/wizard/wizard.pb.js'
+import { CreateWizardObjectOpTypeID } from '@s4wave/sdk/world/wizard/wizard_typeid.pb.js'
+import {
+  SessionContext,
+  useSessionNavigate,
+} from '@s4wave/web/contexts/resource-contexts.js'
 import { useWorldQuery } from '@s4wave/web/hooks/useWorldQuery.js'
 import { useNavigate } from '@s4wave/web/router/router-context.js'
 import { DashboardButton } from '@s4wave/web/ui/DashboardButton.js'
@@ -26,6 +32,14 @@ import {
   type PluginRepository,
 } from './plugin-repositories.js'
 import { PluginRepositorySheet } from './PluginRepositorySheet.js'
+import {
+  AddDeviceDefaultName,
+  AddDeviceWizardTargetKeyPrefix,
+  AddDeviceWizardTypeID,
+} from '../../device/add-device-wizard.js'
+import { buildWizardObjectKey } from '../../space/create-op-builders.js'
+import { SpacePluginDevicePicker } from '../../space/SpacePluginDevicePicker.js'
+import type { BuildDeviceChoice } from '../../space/space-plugin-devices.js'
 import {
   SettingsCard,
   SettingsSection,
@@ -43,6 +57,10 @@ const BUILD_MEMORY_BYTES = 2n << 30n
  * Space, checks them for newer commits, and builds a reviewed commit. Each
  * fetch and build runs as a Forge Job on a Device of that Space. The list
  * re-reads its commits on each World revision.
+ *
+ * States: the Space loading; the Space failing to load (retry); no Device in
+ * the Space (Add a Device opens the Space's Add Device wizard); Devices but
+ * none able to build (Add a Device, or pick another in the picker); and ready.
  */
 export function PluginRepositoriesPage() {
   // Read the developer Space's Devices and repositories on each revision.
@@ -50,66 +68,55 @@ export function PluginRepositoriesPage() {
   // drawn under the error line. Only a live read claims no Devices.
   const navigate = useNavigate()
   const { spaceResource, worldResource } = useDeveloperSpace()
+  const space = spaceResource.value?.space
+  const sharedObjectId = spaceResource.value?.sharedObjectId ?? ''
   const inventory = useWorldQuery(worldResource, readPluginRepositories, [])
   const inventoryContent = resourceContent(inventory)
-  const devices = inventoryContent?.devices ?? []
+  const devices = inventoryContent?.devices ?? noDevices
   const repositories = inventoryContent?.repositories ?? []
 
-  // Fetch and build on the chosen Device, or the only one.
+  // Fetch and build on the chosen Device, or the first build-capable one.
   const [deviceKey, setDeviceKey] = useState('')
-  const device = deviceKey || (devices[0] ?? '')
-  const jobs = usePluginRepositoryJobs(
-    spaceResource.value,
-    worldResource,
-    device,
+  const device =
+    devices.find((choice) => choice.key === deviceKey) ??
+    devices.find((choice) => choice.buildCapable)
+  const jobs = usePluginRepositoryJobs(space, worldResource, device)
+  const canFetch = space != null && device != null && !jobs.busy
+
+  // Open the Space's Add Device wizard, creating one when none is open.
+  const addDevice = useAddDevice(
+    worldResource.value,
+    sharedObjectId,
+    inventoryContent?.addDeviceWizards[0] ?? '',
   )
-  const canFetch = spaceResource.value != null && device !== '' && !jobs.busy
 
   // Review a repository's checked-out commit before building it.
-  const review = usePluginRepositoryReview(spaceResource.value)
+  const review = usePluginRepositoryReview(space)
   const message = review.error || jobs.message
-  const loadError = spaceResource.error ?? inventory.error
+  const failed = spaceResource.error ? spaceResource : inventory
+  const loading = !inventoryContent && !failed.error
 
   return (
     <SettingsPage
       icon={<LuPuzzle />}
       title="Plugins"
-      description="Spacewave pins each repository's commit until you update it."
+      description="Add app plugins from public GitHub repositories. Review each one before it builds on your Device."
       onBack={() => navigate({ path: '../../' })}
     >
-      {loadError && (
-        <p role="alert" className="text-destructive text-xs">
-          {loadError.message}
-        </p>
+      {failed.error && (
+        <LoadFailure message={failed.error.message} onRetry={failed.retry} />
       )}
-      <SettingsSection title="Add from GitHub">
-        <div className="border-foreground/6 bg-background-card/30 space-y-3 rounded-lg border px-3.5 py-3">
-          {inventory.value && devices.length === 0 && (
-            <p className="text-foreground-alt text-xs">
-              Fetching needs a desktop or command-line Device linked to your
-              developer Space. Link one, then add the repository.
-            </p>
-          )}
-          {devices.length > 1 && (
-            <DeviceSelect
-              devices={devices}
-              value={device}
-              disabled={jobs.busy}
-              onChange={setDeviceKey}
-            />
-          )}
-          <AddRepositoryForm
-            disabled={!canFetch}
-            busy={jobs.busy}
-            onAdd={(repository) => void jobs.fetchRepository(repository)}
-          />
-          {message && (
-            <p role="status" className="text-foreground-alt text-xs">
-              {message}
-            </p>
-          )}
-        </div>
-      </SettingsSection>
+      <AddFromGitHub
+        loading={loading}
+        devices={inventoryContent ? devices : undefined}
+        device={device}
+        busy={jobs.busy}
+        canFetch={canFetch}
+        message={message}
+        addDevice={addDevice}
+        onDevice={setDeviceKey}
+        onAdd={(repository) => void jobs.fetchRepository('add', repository)}
+      />
       {repositories.length > 0 && (
         <SettingsSection title="Repositories">
           <SettingsCard>
@@ -119,7 +126,7 @@ export function PluginRepositoriesPage() {
                   key={repo.name}
                   repository={repo}
                   disabled={!canFetch || review.pending}
-                  onCheck={() => void jobs.fetchRepository(repo.name)}
+                  onCheck={() => void jobs.fetchRepository('check', repo.name)}
                   onReview={() => void review.open(repo.name)}
                 />
               ))}
@@ -130,12 +137,177 @@ export function PluginRepositoriesPage() {
       <ReviewSheet
         review={review}
         repositories={repositories}
-        device={device}
+        device={device?.label ?? ''}
         busy={!canFetch}
         onBuild={(reviewed) => void jobs.buildRepository(reviewed)}
       />
     </SettingsPage>
   )
+}
+
+/**
+ * AddFromGitHub takes a repository to add, once the developer Space has a
+ * Device that can fetch it. devices is undefined until the first read.
+ */
+function AddFromGitHub({
+  loading,
+  devices,
+  device,
+  busy,
+  canFetch,
+  message,
+  addDevice,
+  onDevice,
+  onAdd,
+}: {
+  loading: boolean
+  devices: BuildDeviceChoice[] | undefined
+  device: BuildDeviceChoice | undefined
+  busy: boolean
+  canFetch: boolean
+  message: string
+  addDevice: ReturnType<typeof useAddDevice>
+  onDevice: (key: string) => void
+  onAdd: (repository: string) => void
+}) {
+  return (
+    <SettingsSection title="Add from GitHub">
+      <SettingsCard>
+        <div className="space-y-3 px-3.5 py-3">
+          {loading && (
+            <p role="status" className="text-foreground-alt text-xs">
+              Opening your Developer Space…
+            </p>
+          )}
+          {devices && device == null && (
+            <DeviceNeeded
+              hasDevices={devices.length !== 0}
+              addDevice={addDevice}
+            />
+          )}
+          {devices && devices.length > 1 && (
+            <SpacePluginDevicePicker
+              label="Device"
+              value={device?.key ?? ''}
+              devices={devices}
+              placeholder="Choose a Device"
+              disabled={busy}
+              onChange={onDevice}
+            />
+          )}
+          {device != null && (
+            <AddRepositoryForm disabled={!canFetch} busy={busy} onAdd={onAdd} />
+          )}
+          {message && (
+            <p role="status" className="text-foreground-alt text-xs">
+              {message}
+            </p>
+          )}
+        </div>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+/** LoadFailure reports a failed load of the developer Space with a retry. */
+function LoadFailure({
+  message,
+  onRetry,
+}: {
+  message: string
+  onRetry: () => void
+}) {
+  return (
+    <div role="alert" className="flex items-center gap-3">
+      <p className="text-destructive min-w-0 flex-1 text-xs">
+        Could not open your Developer Space: {message}
+      </p>
+      <DashboardButton icon={null} onClick={onRetry}>
+        Retry
+      </DashboardButton>
+    </div>
+  )
+}
+
+/**
+ * DeviceNeeded explains that a Device fetches and builds repositories, and
+ * opens the Add Device wizard when the developer Space has none that can.
+ */
+function DeviceNeeded({
+  hasDevices,
+  addDevice,
+}: {
+  hasDevices: boolean
+  addDevice: ReturnType<typeof useAddDevice>
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <p className="text-foreground-alt min-w-0 flex-1 text-xs">
+          {hasDevices
+            ? 'None of the Devices in your Developer Space can build right now. Open Spacewave on one of them, or add another Device.'
+            : 'A Device downloads and builds each repository. Add your computer running the Spacewave desktop app or command line to your Developer Space.'}
+        </p>
+        <DashboardButton
+          variant="primary"
+          icon={null}
+          disabled={addDevice.opening}
+          onClick={() => void addDevice.open()}
+        >
+          {addDevice.opening ? 'Opening…' : 'Add a Device'}
+        </DashboardButton>
+      </div>
+      {addDevice.error && (
+        <p role="alert" className="text-destructive text-xs">
+          {addDevice.error}
+        </p>
+      )}
+    </>
+  )
+}
+
+// noDevices is the stable empty Device list before the first read.
+const noDevices: BuildDeviceChoice[] = []
+
+/**
+ * useAddDevice opens the developer Space's Add Device wizard, the same object
+ * the Space's Computers dashboard opens, creating it when none exists.
+ */
+function useAddDevice(
+  world: IWorldState | null | undefined,
+  sharedObjectId: string,
+  openWizardKey: string,
+) {
+  const navigateSession = useSessionNavigate()
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState('')
+  const open = useCallback(async () => {
+    if (!world || !sharedObjectId) return
+    setOpening(true)
+    setError('')
+    try {
+      let wizardKey = openWizardKey
+      if (!wizardKey) {
+        wizardKey = await buildWizardObjectKey(world, AddDeviceDefaultName)
+        const opData = CreateWizardObjectOp.toBinary({
+          objectKey: wizardKey,
+          wizardTypeId: AddDeviceWizardTypeID,
+          targetTypeId: DeviceTypeID,
+          targetKeyPrefix: AddDeviceWizardTargetKeyPrefix,
+          name: AddDeviceDefaultName,
+          timestamp: new Date(),
+        })
+        await world.applyWorldOp(CreateWizardObjectOpTypeID, opData, '')
+      }
+      navigateSession({ path: `so/${sharedObjectId}/-/${wizardKey}` })
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause)
+      setError(`Could not open Add Device: ${reason}. Try again.`)
+    } finally {
+      setOpening(false)
+    }
+  }, [world, sharedObjectId, openWizardKey, navigateSession])
+  return { opening, error, open }
 }
 
 /** useDeveloperSpace mounts the account's developer Space and its World. */
@@ -151,14 +323,17 @@ function useDeveloperSpace() {
         await session.mountSharedObject({ sharedObjectId }, signal),
       )
       const body = cleanup(await so.mountSharedObjectBody({}, signal))
-      return cleanup(new Space(body.resourceRef.createRef(body.id)))
+      const space = cleanup(new Space(body.resourceRef.createRef(body.id)))
+      return { space, sharedObjectId: sharedObjectId ?? '' }
     },
     [],
   )
   const worldResource = useResource(
     spaceResource,
-    async (space, signal, cleanup) =>
-      space ? cleanup(await space.accessWorldState(true, signal)) : null,
+    async (developer, signal, cleanup) =>
+      developer
+        ? cleanup(await developer.space.accessWorldState(true, signal))
+        : null,
     [],
   )
   return { spaceResource, worldResource }
@@ -237,7 +412,8 @@ function usePluginRepositoryReview(space: Space | null | undefined) {
 
 // Submitted is the queued Jobs' Tasks the page watches, in order.
 interface Submitted {
-  action: 'fetch' | 'build'
+  // action is a first add, a check for a newer commit, or a build.
+  action: 'add' | 'check' | 'build'
   repository: string
   taskKeys: string[]
 }
@@ -255,8 +431,9 @@ interface WatchedTask {
 function usePluginRepositoryJobs(
   space: Space | null | undefined,
   worldResource: Resource<IWorldState>,
-  deviceKey: string,
+  device: BuildDeviceChoice | undefined,
 ) {
+  const deviceKey = device?.key ?? ''
   // Watch the submitted Tasks in order until one fails or all complete.
   const [submitted, setSubmitted] = useState<Submitted | null>(null)
   const [pending, setPending] = useState(false)
@@ -297,8 +474,8 @@ function usePluginRepositoryJobs(
 
   // Fetch the repository's newest commit, or clone it on first add.
   const fetchRepository = useCallback(
-    (repository: string) =>
-      submit('fetch', repository, async (space) => {
+    (action: 'add' | 'check', repository: string) =>
+      submit(action, repository, async (space) => {
         const response = await space.fetchPluginRepository({
           repository,
           deviceKey,
@@ -332,7 +509,14 @@ function usePluginRepositoryJobs(
   return {
     busy: pending || running,
     message:
-      error || jobMessage(submitted, running, failError, complete && !running),
+      error ||
+      jobMessage(
+        submitted,
+        device?.label ?? '',
+        running,
+        failError,
+        complete && !running,
+      ),
     fetchRepository,
     buildRepository,
   }
@@ -352,9 +536,13 @@ async function* watchTasks(
   }
 }
 
-/** jobMessage describes the submitted Jobs' progress or result. */
+/**
+ * jobMessage describes the submitted Jobs' progress, or their result and the
+ * step that follows it.
+ */
 function jobMessage(
   submitted: Submitted | null,
+  deviceLabel: string,
   running: boolean,
   failError: string | undefined,
   succeeded: boolean,
@@ -362,14 +550,21 @@ function jobMessage(
   // Prefer progress over a stale result while a Task runs.
   if (!submitted) return ''
   const { action, repository } = submitted
+  const on = deviceLabel ? ` on ${deviceLabel}` : ''
   if (running) {
-    const verb = action === 'fetch' ? 'Fetching' : 'Building'
-    return `${verb} ${repository} on your device.`
+    if (action === 'add') return `Downloading ${repository}${on}…`
+    if (action === 'check') return `Checking ${repository} for updates${on}…`
+    return `Building ${repository}${on}…`
   }
-  if (failError) return failError
-  if (succeeded)
-    return `${action === 'fetch' ? 'Fetched' : 'Built'} ${repository}.`
-  return ''
+  if (failError) {
+    if (action === 'build') return `Could not build ${repository}: ${failError}`
+    return `Could not download ${repository}: ${failError}`
+  }
+  if (!succeeded) return ''
+  if (action === 'add')
+    return `Added ${repository}. Review it below to build its plugins.`
+  if (action === 'check') return `Checked ${repository} for updates.`
+  return `Built ${repository} into your Developer Space.`
 }
 
 /** AddRepositoryForm takes the owner/repo of a repository to add. */
@@ -401,7 +596,7 @@ function AddRepositoryForm({
           id={id}
           value={repository}
           onChange={(event) => setRepository(event.target.value)}
-          placeholder="owner/repo"
+          placeholder="owner/repo or GitHub URL"
           disabled={busy}
         />
         <DashboardButton
@@ -414,42 +609,6 @@ function AddRepositoryForm({
         </DashboardButton>
       </div>
     </form>
-  )
-}
-
-/** DeviceSelect picks the Device that runs fetches and builds. */
-function DeviceSelect({
-  devices,
-  value,
-  disabled,
-  onChange,
-}: {
-  devices: string[]
-  value: string
-  disabled: boolean
-  onChange: (value: string) => void
-}) {
-  const id = useId()
-
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-foreground-alt text-xs">
-        Device
-      </label>
-      <select
-        id={id}
-        className="border-foreground/10 bg-background/20 focus-visible:ring-brand h-7 w-full rounded-md border px-2 font-mono text-xs focus-visible:ring-2 focus-visible:outline-none"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-      >
-        {devices.map((key) => (
-          <option key={key} value={key}>
-            {key}
-          </option>
-        ))}
-      </select>
-    </div>
   )
 }
 
@@ -475,6 +634,12 @@ function PluginRepositoryRow({
 }) {
   const { name, pinnedCommit, fetchedCommit } = repository
   const update = fetchedCommit !== '' && fetchedCommit !== pinnedCommit
+  // Lead with the state, since a narrow row truncates the line's end.
+  const pinned = shortCommit(pinnedCommit)
+  const status = update ? 'Update available' : `Up to date · ${pinned}`
+  const detail = update
+    ? `Pinned at ${pinned}. GitHub has ${shortCommit(fetchedCommit)}.`
+    : `Pinned at ${pinned}.`
 
   return (
     <li className="flex items-center gap-3 px-3.5 py-3">
@@ -484,11 +649,8 @@ function PluginRepositoryRow({
       />
       <div className="min-w-0 flex-1">
         <p className="text-foreground truncate text-xs font-medium">{name}</p>
-        <p className="text-foreground-alt/70 text-xs">
-          Pinned at {shortCommit(pinnedCommit)}
-          {update
-            ? ` · Update available: ${shortCommit(fetchedCommit)}`
-            : ' · Up to date'}
+        <p className="text-foreground-alt/70 truncate text-xs" title={detail}>
+          {status}
         </p>
       </div>
       <DashboardButton icon={null} disabled={disabled} onClick={onCheck}>

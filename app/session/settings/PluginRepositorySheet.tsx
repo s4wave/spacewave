@@ -99,7 +99,7 @@ export function PluginRepositorySheet({
               <section aria-label="Target">
                 <h3 className="text-foreground text-xs font-medium">Target</h3>
                 <p className="text-foreground-alt mt-1 text-xs">
-                  Builds on {device} into your developer Space, at this commit
+                  Builds on {device} into your Developer Space, at this commit
                   only.
                 </p>
               </section>

@@ -73,7 +73,7 @@ describe('PluginRepositorySheet', () => {
     ).toBeDefined()
     expect(
       screen.getByText(
-        'Builds on devices/laptop into your developer Space, at this commit only.',
+        'Builds on devices/laptop into your Developer Space, at this commit only.',
       ),
     ).toBeDefined()
 

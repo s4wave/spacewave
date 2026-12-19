@@ -6,6 +6,7 @@ import { State } from '@go/github.com/s4wave/spacewave/forge/task/task.pb.js'
 import type { PluginRepositoryInventory } from './plugin-repositories.js'
 
 const mocks = vi.hoisted(() => ({
+  navigateSession: vi.fn(),
   space: {
     fetchPluginRepository: vi.fn(),
     validatePluginRepository: vi.fn(),
@@ -21,7 +22,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@aptre/bldr-sdk/hooks/useResource.js', () => ({
-  useResource: () => ({ value: mocks.space, loading: false, error: null }),
+  useResource: () => ({
+    value: { space: mocks.space, sharedObjectId: 'developer' },
+    loading: false,
+    error: null,
+  }),
 }))
 
 vi.mock('@aptre/bldr-sdk/hooks/useStreamingResource.js', () => ({
@@ -42,6 +47,7 @@ vi.mock('@s4wave/web/hooks/useWorldQuery.js', () => ({
 
 vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   SessionContext: { useContext: () => ({ value: null }) },
+  useSessionNavigate: () => mocks.navigateSession,
 }))
 
 vi.mock('@s4wave/web/router/router-context.js', () => ({
@@ -49,6 +55,8 @@ vi.mock('@s4wave/web/router/router-context.js', () => ({
 }))
 
 import { PluginRepositoriesPage } from './PluginRepositoriesPage.js'
+
+const laptop = { key: 'devices/laptop', label: 'Laptop', buildCapable: true }
 
 const pinned = 'aaaaaaa1111111111111111111111111111111111'
 const newer = 'bbbbbbb2222222222222222222222222222222222'
@@ -60,39 +68,59 @@ describe('PluginRepositoriesPage', () => {
       taskKey: 'fetch/task',
     })
     mocks.space.buildSpacePlugin.mockResolvedValue({ taskKey: 'build/task' })
-    mocks.inventory = { devices: ['devices/laptop'], repositories: [] }
+    mocks.inventory = {
+      devices: [laptop],
+      addDeviceWizards: [],
+      repositories: [],
+    }
     mocks.watched = undefined
   })
   afterEach(cleanup)
 
-  it('asks for a linked Device when the Space has none', () => {
-    // Render a Space without Devices.
-    mocks.inventory = { devices: [], repositories: [] }
+  it('offers to add a Device when the Space has none', () => {
+    // Render a Space without Devices but with an open Add Device wizard.
+    mocks.inventory = {
+      devices: [],
+      addDeviceWizards: ['wizard/add-device-1'],
+      repositories: [],
+    }
     render(<PluginRepositoriesPage />)
 
-    // The page explains the missing Device and refuses to add a repository.
-    expect(
-      screen.getByText(/needs a desktop or command-line Device/),
-    ).toBeDefined()
-    fireEvent.change(screen.getByPlaceholderText('owner/repo'), {
-      target: { value: 's4wave/spreadsheet' },
+    // The page explains the missing Device and hides the form it can't use.
+    expect(screen.getByText(/A Device downloads and builds/)).toBeDefined()
+    expect(screen.queryByPlaceholderText('owner/repo or GitHub URL')).toBe(null)
+
+    // Adding a Device reopens the Space's wizard.
+    fireEvent.click(screen.getByRole('button', { name: 'Add a Device' }))
+    expect(mocks.navigateSession).toHaveBeenCalledWith({
+      path: 'so/developer/-/wizard/add-device-1',
     })
-    expect(
-      screen.getByRole('button', { name: 'Add' }).hasAttribute('disabled'),
-    ).toBe(true)
+  })
+
+  it('asks for a Device that can build when none can', () => {
+    // Render a Space whose only Device has no Worker.
+    mocks.inventory = {
+      devices: [{ ...laptop, buildCapable: false }],
+      addDeviceWizards: [],
+      repositories: [],
+    }
+    render(<PluginRepositoriesPage />)
+
+    expect(screen.getByText(/can build right now/)).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Add a Device' })).toBeDefined()
   })
 
   it('queues the fetch on the Device and reports its Task', async () => {
     // Submit a repository with surrounding spaces.
     const { rerender } = render(<PluginRepositoriesPage />)
-    fireEvent.change(screen.getByPlaceholderText('owner/repo'), {
+    fireEvent.change(screen.getByPlaceholderText('owner/repo or GitHub URL'), {
       target: { value: ' s4wave/spreadsheet ' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     // The fetch runs on the only Device and shows progress.
     expect(
-      await screen.findByText('Fetching s4wave/spreadsheet on your device.'),
+      await screen.findByText('Downloading s4wave/spreadsheet on Laptop…'),
     ).toBeDefined()
     expect(mocks.space.fetchPluginRepository).toHaveBeenCalledWith({
       repository: 's4wave/spreadsheet',
@@ -105,13 +133,18 @@ describe('PluginRepositoriesPage', () => {
       last: true,
     }
     rerender(<PluginRepositoriesPage />)
-    expect(screen.getByText('Fetched s4wave/spreadsheet.')).toBeDefined()
+    expect(
+      screen.getByText(
+        'Added s4wave/spreadsheet. Review it below to build its plugins.',
+      ),
+    ).toBeDefined()
   })
 
   it('shows a fetched commit newer than the pinned one', () => {
     // Render one current and one stale repository.
     mocks.inventory = {
-      devices: ['devices/laptop'],
+      devices: [laptop],
+      addDeviceWizards: [],
       repositories: [
         { name: 's4wave/current', pinnedCommit: pinned, fetchedCommit: pinned },
         { name: 's4wave/stale', pinnedCommit: pinned, fetchedCommit: newer },
@@ -120,9 +153,9 @@ describe('PluginRepositoriesPage', () => {
     render(<PluginRepositoriesPage />)
 
     // Only the stale repository offers its newer commit. Checking it refetches.
-    expect(screen.getByText('Pinned at aaaaaaa · Up to date')).toBeDefined()
+    expect(screen.getByText('Up to date · aaaaaaa')).toBeDefined()
     expect(
-      screen.getByText('Pinned at aaaaaaa · Update available: bbbbbbb'),
+      screen.getByTitle('Pinned at aaaaaaa. GitHub has bbbbbbb.'),
     ).toBeDefined()
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Check for updates' })[1],
@@ -136,7 +169,8 @@ describe('PluginRepositoriesPage', () => {
   it('reviews the pinned commit and builds it on confirm', async () => {
     // Render one repository whose pinned commit validates.
     mocks.inventory = {
-      devices: ['devices/laptop'],
+      devices: [laptop],
+      addDeviceWizards: [],
       repositories: [
         { name: 's4wave/colors', pinnedCommit: pinned, fetchedCommit: pinned },
       ],
@@ -158,7 +192,7 @@ describe('PluginRepositoriesPage', () => {
     // Confirming builds the reviewed commit on the Device.
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     expect(
-      await screen.findByText('Building s4wave/colors on your device.'),
+      await screen.findByText('Building s4wave/colors on Laptop…'),
     ).toBeDefined()
     expect(mocks.space.buildSpacePlugin).toHaveBeenCalledWith({
       sourceKey: 'plugin-repos/s4wave/colors/workdir',
