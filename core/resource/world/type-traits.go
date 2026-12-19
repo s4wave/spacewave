@@ -16,9 +16,13 @@ import (
 // declareFunc reads what root bodies of one type declare, in body order.
 type declareFunc func(ctx context.Context, bodies [][]byte) ([]*s4wave_world.ObjectDeclaration, error)
 
-// typeTraitPluginTTL bounds how long plugin and unknown type traits stay cached
-// across RPC calls so newly loaded plugins become visible promptly.
-const typeTraitPluginTTL = 5 * time.Second
+// typeTraitPluginTTL bounds how long registered plugin type traits stay cached
+// across RPC calls.
+const typeTraitPluginTTL = 30 * time.Second
+
+// typeTraitUnknownTTL bounds how long unresolved type lookups stay cached so
+// newly loaded plugins become visible promptly.
+const typeTraitUnknownTTL = 5 * time.Second
 
 // typeTraits is what a World type's bodies declare about their objects.
 type typeTraits struct {
@@ -147,7 +151,11 @@ func (c *typeTraitCache) get(ctx context.Context, typeID string) (typeTraits, er
 	}
 	var expires time.Time
 	if !tr.immutable {
-		expires = now.Add(typeTraitPluginTTL)
+		if tr.declare != nil {
+			expires = now.Add(typeTraitPluginTTL)
+		} else {
+			expires = now.Add(typeTraitUnknownTTL)
+		}
 	}
 	c.mtx.Lock()
 	c.m[typeID] = cachedTypeTrait{tr: tr, expires: expires}
@@ -179,8 +187,7 @@ func listTypeCountEntries(ctx context.Context, traits *typeTraitCache, ws world.
 
 // watchTypeCountEntries sends every type count of ws with its traits, then the
 // counts each change moves, as world.WatchTypeCounts steps them.
-func watchTypeCountEntries(ctx context.Context, b bus.Bus, ws world.WorldState, send func(*s4wave_world.WatchTypeCountsResponse) error) error {
-	traits := newTypeTraitCache(b)
+func watchTypeCountEntries(ctx context.Context, traits *typeTraitCache, ws world.WorldState, send func(*s4wave_world.WatchTypeCountsResponse) error) error {
 	return world.WatchTypeCounts(ctx, ws, func(seqno uint64, counts []*world.TypeCount) error {
 		entries, err := traits.entries(ctx, counts)
 		if err != nil {

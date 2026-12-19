@@ -60,13 +60,19 @@ func newWorldStateResource(
 	engine world.Engine,
 	typed bool,
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error),
+	traits *typeTraitCache,
 	access mountOptions,
 ) *WorldStateResource {
+	// Default to a per-resource type-trait cache when the mount supplied none.
+	if traits == nil {
+		traits = newTypeTraitCache(b)
+	}
+
 	// Select the granting storage and capture its trusted Resource options.
 	wsResource := &WorldStateResource{
 		le: le, b: b, lookupOp: lookupOp, storage: world.WorldStorage(ws),
 		mountOptions: access, mountEngine: mountEngine,
-		traits: newTypeTraitCache(b),
+		traits: traits,
 	}
 	wsResource.ws = world.GuardWorldState(ws, wsResource.writeGuard)
 	if engine != nil {
@@ -419,7 +425,11 @@ func (r *WorldStateResource) ListObjects(ctx context.Context, req *s4wave_world.
 	// listing names each object by its declared title.
 	objects := objectMetadataToProto(metadata)
 	if req.GetDeclared() {
-		if err := setObjectMetadataDeclarations(ctx, r.b, r.ws, objects); err != nil {
+		traits := r.traits
+		if traits == nil {
+			traits = newTypeTraitCache(r.b)
+		}
+		if err := setObjectMetadataDeclarations(ctx, traits, r.ws, objects); err != nil {
 			return nil, err
 		}
 	}
@@ -736,7 +746,11 @@ func (r *WorldStateResource) ListTypeCounts(ctx context.Context, req *s4wave_wor
 // WatchTypeCounts streams every type count, then the counts each World change
 // moves.
 func (r *WorldStateResource) WatchTypeCounts(req *s4wave_world.WatchTypeCountsRequest, strm s4wave_world.SRPCWorldStateResourceService_WatchTypeCountsStream) error {
-	return watchTypeCountEntries(strm.Context(), r.b, r.ws, strm.Send)
+	traits := r.traits
+	if traits == nil {
+		traits = newTypeTraitCache(r.b)
+	}
+	return watchTypeCountEntries(strm.Context(), traits, r.ws, strm.Send)
 }
 
 // GetObjectRootRefsBatch returns root references for object keys.
@@ -795,7 +809,11 @@ func (r *WorldStateResource) GetObjectMetadataBatch(
 
 	// Read the declarations when asked, one batch per declaring type.
 	if req.GetDeclared() {
-		if err := setObjectMetadataDeclarations(ctx, r.b, r.ws, out); err != nil {
+		traits := r.traits
+		if traits == nil {
+			traits = newTypeTraitCache(r.b)
+		}
+		if err := setObjectMetadataDeclarations(ctx, traits, r.ws, out); err != nil {
 			return nil, err
 		}
 	}
@@ -804,7 +822,7 @@ func (r *WorldStateResource) GetObjectMetadataBatch(
 
 // setObjectMetadataDeclarations fills the declaration of each entry whose type
 // declares anything, reading each type's bodies in one budgeted batch.
-func setObjectMetadataDeclarations(ctx context.Context, b bus.Bus, ws world.WorldState, mds []*s4wave_world.ObjectMetadata) error {
+func setObjectMetadataDeclarations(ctx context.Context, traits *typeTraitCache, ws world.WorldState, mds []*s4wave_world.ObjectMetadata) error {
 	// Group the entries by type, keeping request order within each type.
 	byType := make(map[string][]*s4wave_world.ObjectMetadata)
 	var order []string
@@ -820,7 +838,6 @@ func setObjectMetadataDeclarations(ctx context.Context, b bus.Bus, ws world.Worl
 	}
 
 	// Read each declaring type's bodies in one batch.
-	traits := newTypeTraitCache(b)
 	for _, typeID := range order {
 		tr, err := traits.get(ctx, typeID)
 		if err != nil {

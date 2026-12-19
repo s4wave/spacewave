@@ -36,8 +36,8 @@ func TestBuildAutoDefaultSpec_Unset(t *testing.T) {
 	}
 
 	// Verify the default log level, format, and expanded timestamp path.
-	if spec.Level != logrus.DebugLevel {
-		t.Errorf("level = %v, want DEBUG", spec.Level)
+	if spec.Level != logrus.InfoLevel {
+		t.Errorf("level = %v, want INFO", spec.Level)
 	}
 	if spec.Format != "text" {
 		t.Errorf("format = %q, want text", spec.Format)

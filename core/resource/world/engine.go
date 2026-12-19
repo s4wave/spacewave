@@ -57,6 +57,8 @@ type EngineResource struct {
 	typedResource *TypedObjectResource
 	// readOnlyScope marks a cross-Space read-only scoped World view.
 	readOnlyScope bool
+	// traits caches resolved type metadata across RPCs on this Engine mount.
+	traits *typeTraitCache
 }
 
 // newEngineResource binds Engine RPCs to descendant Engine registration.
@@ -67,12 +69,16 @@ func newEngineResource(
 	lookupOp world.LookupOp,
 	engineInfo *s4wave_world.EngineInfo,
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error),
+	traits *typeTraitCache,
 	opts ...WorldStateResourceOption,
 ) *EngineResource {
 	// Guard the engine itself, so no handle or factory under this mount can
 	// open a transaction past the mount's write guard.
 	access := newMountOptions(opts...)
 	retainer, w := w, world.GuardEngine(w, access.writeGuard)
+	if traits == nil {
+		traits = newTypeTraitCache(b)
+	}
 
 	// Capture trusted access options and initialize the resource wrapper.
 	engineResource := &EngineResource{
@@ -85,6 +91,7 @@ func newEngineResource(
 		worldStateOptions: opts,
 		mountEngine:       mountEngine,
 		readOnlyScope:     access.readOnlyScope,
+		traits:            traits,
 	}
 
 	// Attach typed-object access to the world engine.
@@ -152,7 +159,7 @@ func (r *EngineResource) ExecuteWorldOp(ctx context.Context, req *s4wave_world.A
 		return nil, unbridgedScopeErr("cross-space world view is read-only")
 	}
 	state := newWorldStateResource(
-		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, newMountOptions(r.worldStateOptions...),
+		r.le, r.b, world.NewEngineWorldState(r.engine, true), r.lookupOp, srpc.NewMux(), nil, false, r.mountEngine, r.traits, newMountOptions(r.worldStateOptions...),
 	)
 	return state.ApplyWorldOp(ctx, req)
 }
@@ -266,7 +273,7 @@ func (r *EngineResource) WaitSeqno(ctx context.Context, req *s4wave_world.WaitSe
 
 // WatchTypeCounts streams every type count, then the counts each commit moves.
 func (r *EngineResource) WatchTypeCounts(req *s4wave_world.WatchTypeCountsRequest, strm s4wave_world.SRPCEngineResourceService_WatchTypeCountsStream) error {
-	return watchTypeCountEntries(strm.Context(), r.b, world.NewEngineWorldState(r.engine, false), strm.Send)
+	return watchTypeCountEntries(strm.Context(), r.traits, world.NewEngineWorldState(r.engine, false), strm.Send)
 }
 
 // SearchObjectsWithType streams the objects of a type whose key or title holds
@@ -326,7 +333,7 @@ func (r *EngineResource) NewTransaction(ctx context.Context, req *s4wave_world.N
 	}
 
 	// Register the transaction resource with its release hook.
-	txResource := newTxResource(r.le, r.b, wtx, r.lookupOp, r.engine, r.mountEngine, r.worldStateOptions...)
+	txResource := newTxResource(r.le, r.b, wtx, r.lookupOp, r.engine, r.mountEngine, r.traits, r.worldStateOptions...)
 	id, err := resourceCtx.AddResource(txResource.GetMux(), func() {
 		txResource.Release()
 	})
@@ -505,7 +512,7 @@ func (r *EngineResource) addTrackedWorldState(
 
 	// Register the tracked resource over the transaction lease.
 	trackedResource := newWorldStateResource(
-		r.le, r.b, reads.Track(wtx), r.lookupOp, srpc.NewMux(), r.engine, true, r.mountEngine, newMountOptions(r.worldStateOptions...),
+		r.le, r.b, reads.Track(wtx), r.lookupOp, srpc.NewMux(), r.engine, true, r.mountEngine, r.traits, newMountOptions(r.worldStateOptions...),
 	)
 	txLease := newResourceLease(wtx.Discard)
 	release := func() {

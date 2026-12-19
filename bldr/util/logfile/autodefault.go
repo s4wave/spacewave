@@ -22,7 +22,7 @@ const DefaultRetention = 7 * 24 * time.Hour
 // BuildAutoDefaultSpec returns the auto-default LogFileSpec for an
 // entrypoint that has no explicit BLDR_LOG_FILE configuration.
 //
-// The resolved spec writes DEBUG-level text records to
+// The resolved spec writes INFO-level text records to
 // <storageRoot>/logs/{ts}.log, where {ts} is expanded against now.
 // If BLDR_LOG_FILE is set to a non-empty value (including "none"), the user's
 // configuration takes precedence and this function returns ok=false so the
@@ -40,7 +40,7 @@ func BuildAutoDefaultSpec(storageRoot string, now time.Time) (LogFileSpec, bool)
 	}
 	path := filepath.Join(storageRoot, "logs", "{ts}.log")
 	return LogFileSpec{
-		Level:  logrus.DebugLevel,
+		Level:  logrus.InfoLevel,
 		Format: "text",
 		Path:   ExpandTemplate(path, now),
 	}, true

@@ -251,6 +251,49 @@ func (t *sobjectTracker) executeSharedObjectTracker(rctx context.Context) (rerr 
 		return err
 	}
 
+	// Retry mount attempts after entity key unlocks rather than crash-looping
+	// on keyed's timer when recovery requires an unlocked entity credential.
+	for {
+		var keysChanged <-chan struct{}
+		if t.a != nil {
+			if store := t.a.GetEntityKeyStore(); store != nil {
+				_, keysChanged = store.WatchUnlockedCount()
+			}
+		}
+		err := t.executeSharedObjectMountAttempt(ctx, ctxCancel, le, sobjectRef)
+		if keysChanged == nil || !errors.Is(err, sobject.ErrSharedObjectRecoveryCredentialRequired) {
+			return err
+		}
+
+		// Surface the credential requirement to waiters while holding the
+		// tracker idle until an entity key unlock wakes a fresh attempt.
+		t.setHealth(sobject.BuildSharedObjectHealthFromError(
+			sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
+			err,
+		))
+		t.sobjectProm.SetResult(nil, err)
+		select {
+		case <-ctx.Done():
+			return context.Canceled
+		case <-keysChanged:
+		}
+		t.sobjectProm.SetPromise(nil)
+		t.setHealth(
+			sobject.NewSharedObjectLoadingHealth(
+				sobject.SharedObjectHealthLayer_SHARED_OBJECT_HEALTH_LAYER_SHARED_OBJECT,
+			),
+		)
+	}
+}
+
+// executeSharedObjectMountAttempt mounts the block store and runs one cloud
+// SharedObject host lifecycle for sobjectRef.
+func (t *sobjectTracker) executeSharedObjectMountAttempt(
+	ctx context.Context,
+	ctxCancel context.CancelFunc,
+	le *logrus.Entry,
+	sobjectRef *sobject.SharedObjectRef,
+) error {
 	// Resolve the provider resource identifiers.
 	provRef := sobjectRef.GetProviderResourceRef()
 	providerID := provRef.GetProviderId()
