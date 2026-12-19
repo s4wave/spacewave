@@ -8,6 +8,7 @@ import (
 	forge_task_ops "github.com/s4wave/spacewave/core/forge/task"
 	unixfs_world "github.com/s4wave/spacewave/db/unixfs/world"
 	forge_world "github.com/s4wave/spacewave/forge/world"
+	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	s4wave_camera "github.com/s4wave/spacewave/sdk/camera"
 	spacewave_chat "github.com/s4wave/spacewave/sdk/chat"
 	s4wave_device "github.com/s4wave/spacewave/sdk/device"
@@ -44,5 +45,6 @@ var Types = slices.Concat(
 	forge_dashboard.DashboardTypes,
 	forge_job_ops.JobTypes,
 	forge_task_ops.TaskTypes,
+	os_workspace.WorldTypes,
 	buildTypes,
 )

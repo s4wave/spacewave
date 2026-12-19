@@ -3579,6 +3579,16 @@
             "forge/lib/skiffos/audit/config.proto"
           ]
         },
+        "github.com/s4wave/spacewave/forge/lib/skiffos/kconfig": {
+          "hash": "907bb0acbe74c9a4c546ba8daf3c3e74e7082fb99474967e25ce786fb0126650",
+          "generatedFiles": [
+            "forge/lib/skiffos/kconfig/config.pb.go",
+            "forge/lib/skiffos/kconfig/config.pb.ts"
+          ],
+          "protoFiles": [
+            "forge/lib/skiffos/kconfig/config.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/forge/lib/skiffos/update": {
           "hash": "85a58ed648083d204920f99f1a1002017500d04f3bfe983ee0d956ce12749971",
           "generatedFiles": [
@@ -4381,6 +4391,16 @@
             "os/image/sign/config.proto"
           ]
         },
+        "github.com/s4wave/spacewave/os/kconfig": {
+          "hash": "fc46c9d64b22f289ba98c8e3dbf0af1b76fd041618b4814a1945f67855e838cb",
+          "generatedFiles": [
+            "os/kconfig/kconfig.pb.go",
+            "os/kconfig/kconfig.pb.ts"
+          ],
+          "protoFiles": [
+            "os/kconfig/kconfig.proto"
+          ]
+        },
         "github.com/s4wave/spacewave/os/release": {
           "hash": "df5546fc30c295c806f4c6dfaf809bb69bef51e568e7fd4da53bd9dea7a7b5fb",
           "generatedFiles": [
@@ -4426,14 +4446,21 @@
           ]
         },
         "github.com/s4wave/spacewave/os/workspace": {
-          "hash": "389fd0936b15faa8ce9fca7c8bf25b9dc88de8c18eb47be0ce027e575775bf5c",
+          "hash": "51865939eec6a378a6cc16e573ec1917e9a825b40680d5da7d48404c386113f1",
           "generatedFiles": [
+            "os/workspace/authoring.pb.go",
+            "os/workspace/authoring.pb.ts",
+            "os/workspace/authoring_srpc.pb.go",
+            "os/workspace/authoring_srpc.pb.ts",
+            "os/workspace/authoring_typeid.pb.go",
+            "os/workspace/authoring_typeid.pb.ts",
             "os/workspace/workspace.pb.go",
             "os/workspace/workspace.pb.ts",
             "os/workspace/workspace_typeid.pb.go",
             "os/workspace/workspace_typeid.pb.ts"
           ],
           "protoFiles": [
+            "os/workspace/authoring.proto",
             "os/workspace/workspace.proto"
           ]
         },

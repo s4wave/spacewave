@@ -1,0 +1,57 @@
+syntax = "proto3";
+package forge.lib.skiffos.kconfig;
+
+import "github.com/s4wave/spacewave/os/kconfig/kconfig.proto";
+import "github.com/s4wave/spacewave/os/workspace/workspace.proto";
+
+// Config configures one native pinned Kconfig resolve Step on a Linux Forge Worker.
+//
+// Evaluates Buildroot and/or Linux Kconfig natively against a pinned SkiffOS
+// source Repo snapshot without mutating the source tree, writes minimal
+// override fragments, verifies clean-room round-trip digest equality, and
+// publishes typed protobuf resolution and catalog outputs to the Task's World.
+//
+// Inputs:
+//  - skiffos: a SkiffOS Repo snapshot (checked out read-only into the Worker's
+//    pinned checkout directory, or evaluated via SkiffDir).
+//  - each name in extra_config_inputs: a UnixFS directory of extra config packages.
+//  - overrides: optional UnixFS directory holding existing workspace override fragments.
+//
+// Outputs:
+//  - resolution: protobuf-encoded os.workspace.SolveResolved blob.
+//  - buildroot_catalog: protobuf-encoded os.kconfig.DomainCatalog blob (when requested).
+//  - linux_catalog: protobuf-encoded os.kconfig.DomainCatalog blob (when requested).
+//  - fragments: UnixFS directory containing generated minimal override fragments.
+message Config {
+  // SkiffDir is the absolute path of the pinned SkiffOS checkout on the Worker host.
+  // The controller treats this tree strictly read-only when ReadOnlySource is true
+  // and runs all Kconfig compilation and output in ScratchDir.
+  string skiff_dir = 1;
+  // ScratchDir is the isolated scratch workspace directory on the Worker host
+  // where Kconfig tools, merged fragments, and .config outputs are written.
+  string scratch_dir = 2;
+  // Workspace selects the SKIFF_WORKSPACE override namespace (default "default").
+  string workspace = 3;
+  // Configs is the ordered SKIFF_CONFIG package list (for example, ["intel/x64", "virt/qemu"]).
+  repeated string configs = 4;
+  // ExtraConfigInputs lists Step inputs holding out-of-tree config package directories.
+  repeated string extra_config_inputs = 5;
+  // Domains lists which Kconfig domains to solve; empty solves both Buildroot and Linux.
+  repeated .os.kconfig.KconfigDomain domains = 6;
+  // DraftRevision binds the emitted DomainResolution messages to the caller's draft revision.
+  uint64 draft_revision = 7;
+  // Edits carries explicit Kconfig edit intents to apply on top of the baseline layers.
+  repeated .os.kconfig.KconfigEdit edits = 8;
+  // OverrideFragments carries pre-existing workspace override fragments sorted by path.
+  repeated .os.workspace.WorkspaceOverrideFragment override_fragments = 9;
+  // LinuxSourceDir optionally points to a pre-extracted read-only Linux kernel tree
+  // on the Worker host; when empty, the controller locates or extracts the pinned tarball.
+  string linux_source_dir = 10;
+  // LinuxTarballDir optionally points to a read-only Buildroot download cache (dl/linux)
+  // containing pinned kernel tarballs.
+  string linux_tarball_dir = 11;
+  // IncludeCatalog controls whether full DomainCatalog blobs are emitted as Task outputs.
+  bool include_catalog = 12;
+  // ReadOnlySource prevents syncing or modifying SkiffDir in place when true.
+  bool read_only_source = 13;
+}
