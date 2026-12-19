@@ -465,8 +465,9 @@ func editedWorld() *space_world.InnerState {
 type recordCleanup struct {
 	// deleted are the deleted Space ids.
 	deleted []string
-	// volume reports whether the source volume was deleted.
-	volume bool
+	// source reports whether the source account, and with it its volume, was
+	// deleted.
+	source bool
 }
 
 // DeleteSharedObject records the delete.
@@ -475,9 +476,10 @@ func (c *recordCleanup) DeleteSharedObject(_ context.Context, soID string) error
 	return nil
 }
 
-// DeleteVolume records the delete.
-func (c *recordCleanup) DeleteVolume(context.Context) error {
-	c.volume = true
+// DeleteSource records the delete of the source account, as the run's
+// DeleteSource hook.
+func (c *recordCleanup) DeleteSource(context.Context) error {
+	c.source = true
 	return nil
 }
 
@@ -487,7 +489,7 @@ func migrate(t *testing.T, src *worldSource, tgt *provider_transfer.SpacewaveTra
 	t.Helper()
 	cleanup := &recordCleanup{}
 	le := logrus.NewEntry(logrus.New())
-	xfer := provider_transfer.NewTransfer(le, provider_transfer.TransferMode_TransferMode_MIGRATE, src, tgt, nil, 1, 2, &provider_transfer.TransferOptions{Cleanup: cleanup})
+	xfer := provider_transfer.NewTransfer(le, provider_transfer.TransferMode_TransferMode_MIGRATE, src, tgt, nil, 1, 2, &provider_transfer.TransferOptions{Cleanup: cleanup, DeleteSource: cleanup.DeleteSource})
 	if err := xfer.Execute(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -668,8 +670,8 @@ func TestCloudTransferTargetNoOrigin(t *testing.T) {
 		phase, cleanup := migrate(t, src, tgt)
 		writes := cloud.view().writes
 		srv.Close()
-		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.volume || len(writes) != 0 {
-			t.Fatalf("origin status %d, configured: Migrate %s deleted %v, volume %v, wrote %v; want not moved, nothing deleted or written", status, phase, cleanup.deleted, cleanup.volume, writes)
+		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.source || len(writes) != 0 {
+			t.Fatalf("origin status %d, configured: Migrate %s deleted %v, volume %v, wrote %v; want not moved, nothing deleted or written", status, phase, cleanup.deleted, cleanup.source, writes)
 		}
 	}
 }
@@ -731,7 +733,7 @@ func TestCloudTransferTargetKeepsChangedSpace(t *testing.T) {
 	// Unchanged, the Space is written: a Migrate skips it and deletes it from
 	// the source.
 	phase, cleanup := migrate(t, src, tgt)
-	if phase != provider_transfer.TransferPhase_TransferPhase_COMPLETE || len(cleanup.deleted) != 1 || !cleanup.volume {
+	if phase != provider_transfer.TransferPhase_TransferPhase_COMPLETE || len(cleanup.deleted) != 1 || !cleanup.source {
 		t.Fatalf("Migrate of the unchanged Space: %s deleted %v; want complete, test-so deleted", phase, cleanup.deleted)
 	}
 	stale, err := tgt.ReadSharedObject(ctx, le, "test-so", at)
@@ -762,8 +764,8 @@ func TestCloudTransferTargetKeepsChangedSpace(t *testing.T) {
 	for _, world := range []*space_world.InnerState{{}, editedWorld()} {
 		src.world = world
 		phase, cleanup = migrate(t, src, tgt)
-		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.volume {
-			t.Fatalf("Migrate of the changed Space: %s deleted %v, volume %v; want not moved, nothing deleted", phase, cleanup.deleted, cleanup.volume)
+		if phase != provider_transfer.TransferPhase_TransferPhase_NOT_MOVED || len(cleanup.deleted) != 0 || cleanup.source {
+			t.Fatalf("Migrate of the changed Space: %s deleted %v, volume %v; want not moved, nothing deleted", phase, cleanup.deleted, cleanup.source)
 		}
 	}
 	if n := len(cloud.view().writes); n != writes {
