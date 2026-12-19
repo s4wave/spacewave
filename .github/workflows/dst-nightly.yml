@@ -51,9 +51,11 @@ jobs:
             CLI="$(node -e 'console.log(require.resolve("tla-ts/dist/cli.js"))')"
           else
             git clone --depth 1 https://github.com/aperturerobotics/tla-ts.git "${RUNNER_TEMP}/tla-ts"
-            (cd "${RUNNER_TEMP}/tla-ts" && git fetch --depth 1 origin 8be9a3b7d && git checkout --detach 8be9a3b7d && bun install --frozen-lockfile && bun --cwd packages/tla-ts run build)
+            (cd "${RUNNER_TEMP}/tla-ts" && git fetch --depth 1 origin 8be9a3b7d427fa2545c20df0e8b1f0815d44a539 && git checkout --detach FETCH_HEAD && bun install --frozen-lockfile && cd packages/tla-ts && bun run build)
             CLI="${RUNNER_TEMP}/tla-ts/packages/tla-ts/dist/cli.js"
           fi
+          test -f "$CLI"
+          node "$CLI" trace-check --help
           echo "TLA_TS_CLI=${CLI}" >> "$GITHUB_ENV"
 
       - name: Check DSTDurability TLA+ model and mutants
