@@ -75,12 +75,12 @@ def check_revision_option(
         cmd = (
             'if [ "$(cat /etc/spacewave-revision 2>/dev/null)" = good ] '
             f'&& [ "$(cat /etc/spacewave-option-trace 2>/dev/null)" = {quoted} ]; '
-            'then echo OPTION_TRACE_OK; else echo OPTION_TRACE_BAD; fi'
+            "then echo OPTION_TRACE_OK; else echo OPTION_TRACE_BAD; fi"
         )
     else:
         cmd = (
-            'if [ ! -e /etc/spacewave-option-trace ]; '
-            'then echo OPTION_TRACE_ABSENT; else echo OPTION_TRACE_UNEXPECTED; fi'
+            "if [ ! -e /etc/spacewave-option-trace ]; "
+            "then echo OPTION_TRACE_ABSENT; else echo OPTION_TRACE_UNEXPECTED; fi"
         )
     console.send(cmd)
     if expect_good:
@@ -101,7 +101,9 @@ def check_revision_option(
             .rstrip()
             .endswith("OPTION_TRACE_ABSENT")
         ):
-            raise RuntimeError("baseline guest unexpectedly carried staged option trace")
+            raise RuntimeError(
+                "baseline guest unexpectedly carried staged option trace"
+            )
 
 
 def has_staging(console: Console, name: str) -> bool:
@@ -267,7 +269,10 @@ def main() -> int:
                 + r" reason=image authorization: signer \S+ is not pinned",
                 0,
             )
-            if any("SPACEWAVE_OS_TRIAL root=" + unapproved in line for line in console.lines):
+            if any(
+                "SPACEWAVE_OS_TRIAL root=" + unapproved in line
+                for line in console.lines
+            ):
                 raise RuntimeError("unpinned revision booted as a trial")
             if served(console) != good:
                 raise RuntimeError("unpinned refusal did not keep good serving")

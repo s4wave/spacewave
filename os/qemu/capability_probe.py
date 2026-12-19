@@ -33,8 +33,8 @@ KNOWN_PROBES = ("jq", "wireguard")
 # Real jq JSON transformation command: parses JSON, computes array length and
 # arithmetic, and emits compact JSON matching the expected string exactly.
 JQ_PROBE_CMD = (
-    'if command -v jq >/dev/null 2>&1 '
-    "&& out=$(printf '{\"board\":\"qemu\",\"opts\":[\"jq\",\"wg\"],\"n\":41}\\n' "
+    "if command -v jq >/dev/null 2>&1 "
+    '&& out=$(printf \'{"board":"qemu","opts":["jq","wg"],"n":41}\\n\' '
     "| jq -ce '{board, count: (.opts | length), next: (.n + 1)}' 2>/dev/null) "
     ' && [ "$out" = \'{"board":"qemu","count":2,"next":42}\' ]; '
     "then echo CAPABILITY_JQ_OK; else echo CAPABILITY_JQ_FAIL; fi"
@@ -54,9 +54,9 @@ WIREGUARD_PROBE_CMD = (
     "&& ([ -d /sys/module/wireguard ] || (command -v ip >/dev/null 2>&1 "
     "&& ip link add dev wgprobe0 type wireguard 2>/dev/null "
     "&& ip link del dev wgprobe0 2>/dev/null)); then wg_ok=modprobe; "
-    "elif command -v insmod >/dev/null 2>&1 && [ -d \"/lib/modules/$(uname -r)\" ]; then "
+    'elif command -v insmod >/dev/null 2>&1 && [ -d "/lib/modules/$(uname -r)" ]; then '
     "  for mod in $(find \"/lib/modules/$(uname -r)\" -type f -name 'wireguard.ko' 2>/dev/null); do "
-    "    if insmod \"$mod\" 2>/dev/null && ([ -d /sys/module/wireguard ] "
+    '    if insmod "$mod" 2>/dev/null && ([ -d /sys/module/wireguard ] '
     "      || (command -v ip >/dev/null 2>&1 && ip link add dev wgprobe0 type wireguard 2>/dev/null "
     "      && ip link del dev wgprobe0 2>/dev/null)); then wg_ok=insmod; break; fi; "
     "  done; "
@@ -72,7 +72,9 @@ PROBE_COMMANDS = {
 
 PROBE_PATTERNS = {
     "jq": output(r"(CAPABILITY_JQ_OK|CAPABILITY_JQ_FAIL)"),
-    "wireguard": output(r"(CAPABILITY_WIREGUARD_OK method=\S+|CAPABILITY_WIREGUARD_FAIL)"),
+    "wireguard": output(
+        r"(CAPABILITY_WIREGUARD_OK method=\S+|CAPABILITY_WIREGUARD_FAIL)"
+    ),
 }
 
 
@@ -168,7 +170,9 @@ def main() -> int:
                 raise RuntimeError(
                     f"negative test failed: probe(s) unexpectedly passed on fixture: {passed}"
                 )
-            note(f"CAPABILITY_PROBE_NEGATIVE_PASS failed_as_expected={','.join(failed)}")
+            note(
+                f"CAPABILITY_PROBE_NEGATIVE_PASS failed_as_expected={','.join(failed)}"
+            )
             return 0
         if failed:
             raise RuntimeError(
