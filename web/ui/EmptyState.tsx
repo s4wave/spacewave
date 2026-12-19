@@ -6,20 +6,24 @@ import { Button } from './button.js'
 /** EmptyStateAction describes a button configuration for EmptyState. */
 export interface EmptyStateAction {
   label: string
-  onClick: () => void
+  onClick?: () => void
+  onPress?: () => void
 }
 
 /** EmptyStateProps configures the placeholder for empty lists or panels. */
 export interface EmptyStateProps {
   icon?: ReactNode
+  motif?: ReactNode
   title: string
-  description?: string
+  description?: ReactNode
+  note?: ReactNode
   action?: EmptyStateAction | ReactNode
   className?: string
   variant?: 'default' | 'compact' | 'panel'
+  compact?: boolean
 }
 
-// isEmptyStateAction distinguishes a legacy { label, onClick } descriptor from a ReactNode.
+// isEmptyStateAction distinguishes a legacy { label, onClick|onPress } descriptor from a ReactNode.
 function isEmptyStateAction(
   action: EmptyStateAction | ReactNode,
 ): action is EmptyStateAction {
@@ -28,9 +32,9 @@ function isEmptyStateAction(
     action !== null &&
     !isValidElement(action) &&
     'label' in action &&
-    'onClick' in action &&
     typeof (action as EmptyStateAction).label === 'string' &&
-    typeof (action as EmptyStateAction).onClick === 'function'
+    (typeof (action as EmptyStateAction).onClick === 'function' ||
+      typeof (action as EmptyStateAction).onPress === 'function')
   )
 }
 
@@ -45,14 +49,15 @@ function EmptyStateActionSlot({
   if (!action) return null
   const marginClass = isCompact ? 'mt-3' : 'mt-4'
   if (isEmptyStateAction(action)) {
+    const handler = action.onClick ?? action.onPress
     return (
       <Button
         variant="outline"
         size={isCompact ? 'sm' : 'default'}
-        onClick={action.onClick}
+        onClick={handler}
         className={marginClass}
       >
-        <LuPlus className="mr-1.5 size-4" />
+        {action.onClick ? <LuPlus className="mr-1.5 size-4" /> : null}
         {action.label}
       </Button>
     )
@@ -63,13 +68,16 @@ function EmptyStateActionSlot({
 // EmptyState renders a placeholder for empty lists or panels.
 export function EmptyState({
   icon,
+  motif,
   title,
   description,
+  note,
   action,
   className,
   variant = 'default',
+  compact = false,
 }: EmptyStateProps) {
-  const isCompact = variant === 'compact'
+  const isCompact = compact || variant === 'compact'
   const paddingClass = isCompact
     ? 'p-4'
     : variant === 'panel'
@@ -78,27 +86,32 @@ export function EmptyState({
 
   return (
     <div
+      data-empty-state
       className={cn(
         'flex flex-col items-center justify-center text-center',
         paddingClass,
         className,
       )}
     >
-      <div
-        className={cn(
-          'bg-muted/50 flex items-center justify-center rounded-full',
-          isCompact ? 'size-10' : 'size-14',
-        )}
-      >
-        {icon ?? (
-          <LuFolderOpen
-            className={cn(
-              'text-foreground-alt',
-              isCompact ? 'size-5' : 'size-7',
-            )}
-          />
-        )}
-      </div>
+      {motif ? (
+        motif
+      ) : (
+        <div
+          className={cn(
+            'bg-muted/50 flex items-center justify-center rounded-full',
+            isCompact ? 'size-10' : 'size-14',
+          )}
+        >
+          {icon ?? (
+            <LuFolderOpen
+              className={cn(
+                'text-foreground-alt',
+                isCompact ? 'size-5' : 'size-7',
+              )}
+            />
+          )}
+        </div>
+      )}
       <h3
         className={cn(
           'text-foreground font-medium',
@@ -118,6 +131,9 @@ export function EmptyState({
         </p>
       ) : null}
       <EmptyStateActionSlot action={action} isCompact={isCompact} />
+      {note ? (
+        <p className="text-foreground-alt/62 mt-2 text-xs">{note}</p>
+      ) : null}
     </div>
   )
 }

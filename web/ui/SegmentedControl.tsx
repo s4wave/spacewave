@@ -13,8 +13,9 @@ export interface SegmentedControlProps<V extends string | number> {
   // label names the choice for assistive technology.
   label: string
   options: readonly SegmentedOption<V>[]
-  value: V
+  value: V | null
   onChange: (value: V) => void
+  disabled?: boolean
   className?: string
 }
 
@@ -36,23 +37,26 @@ export function SegmentedControl<V extends string | number>({
   options,
   value,
   onChange,
+  disabled = false,
   className,
 }: SegmentedControlProps<V>) {
   const groupRef = useRef<HTMLDivElement>(null)
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       // Arrow keys move the choice and the focus together, wrapping at the ends.
+      if (disabled) return
       const step = stepKeys[event.key]
       if (!step || options.length === 0) return
       event.preventDefault()
       const index = options.findIndex((option) => option.value === value)
-      const next = (index + step + options.length) % options.length
+      const start = index < 0 ? 0 : index
+      const next = (start + step + options.length) % options.length
       onChange(options[next].value)
       groupRef.current
         ?.querySelectorAll<HTMLButtonElement>('[role=radio]')
         [next]?.focus()
     },
-    [onChange, options, value],
+    [disabled, onChange, options, value],
   )
 
   return (
@@ -66,21 +70,24 @@ export function SegmentedControl<V extends string | number>({
         className,
       )}
     >
-      {options.map((option) => {
+      {options.map((option, idx) => {
         const selected = option.value === value
+        const focusable = selected || (value === null && idx === 0)
         return (
           <button
             key={option.value}
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            disabled={disabled}
+            tabIndex={focusable ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
-              'focus-visible:ring-ring/50 h-7 min-w-0 truncate rounded px-1 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2',
+              'focus-visible:ring-ring/50 h-7 min-w-0 truncate rounded px-1 text-xs font-medium tabular-nums transition-colors outline-none focus-visible:ring-2 disabled:cursor-default',
               selected
                 ? 'bg-background text-foreground shadow-sm'
-                : 'text-foreground-alt hover:text-foreground',
+                : 'text-foreground-alt hover:text-foreground disabled:hover:text-foreground-alt',
+              disabled && !selected && 'opacity-45',
             )}
           >
             {option.label}
