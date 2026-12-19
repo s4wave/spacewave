@@ -19,10 +19,11 @@ Buttons == {"retryDevices", "choose", "start", "retryApprove"}
 VARIABLES
   devices, \* the Device list: loading, failed or ready
   capable, \* some listed Device can run the file
-  chosen,  \* the person chose a Device that can run it
+  picked,  \* the person chose a Device, kept while it cannot run the file
+  chosen,  \* the picked Device is listed and can run the file
   named,   \* the name is one object key segment
   start    \* idle, applying, refused, approving, unapproved or started
-vars == <<devices, capable, chosen, named, start>>
+vars == <<devices, capable, picked, chosen, named, start>>
 
 Editable == start \in {"idle", "refused"}
 Choosing == devices = "ready" /\ capable /\ Editable
@@ -54,48 +55,51 @@ Hint(p) ==
 Init ==
   /\ devices = "loading"
   /\ capable = FALSE
+  /\ picked = FALSE
   /\ chosen = FALSE
   /\ named \in BOOLEAN
   /\ start = "idle"
 
 \* The list reads or fails, and a Device can gain or lose its Worker or card,
-\* until Start; from then on the dialog shows the start alone.
+\* until Start; from then on the dialog shows the start alone. A picked Device
+\* that can run the file again is chosen again, as the dialog derives it.
 DevicesStep ==
   /\ Editable
   /\ devices \in {"loading", "ready"}
   /\ devices' \in {"ready", "failed"}
   /\ capable' \in BOOLEAN
-  /\ chosen' = (chosen /\ capable' /\ devices' = "ready")
-  /\ UNCHANGED <<named, start>>
+  /\ chosen' = (picked /\ capable' /\ devices' = "ready")
+  /\ UNCHANGED <<picked, named, start>>
 RetryDevices(p) ==
   /\ "retryDevices" \in Shown(p)
   /\ devices' = "loading"
-  /\ UNCHANGED <<capable, chosen, named, start>>
+  /\ UNCHANGED <<capable, picked, chosen, named, start>>
 Choose(p) ==
   /\ "choose" \in Shown(p)
+  /\ picked' = TRUE
   /\ chosen' = TRUE
   /\ UNCHANGED <<devices, capable, named, start>>
 Rename ==
   /\ Editable
   /\ named' \in BOOLEAN
-  /\ UNCHANGED <<devices, capable, chosen, start>>
+  /\ UNCHANGED <<devices, capable, picked, chosen, start>>
 Start(p) ==
   /\ "start" \in Shown(p)
   /\ start' = "applying"
-  /\ UNCHANGED <<devices, capable, chosen, named>>
+  /\ UNCHANGED <<devices, capable, picked, chosen, named>>
 \* The op applies or is refused, and the approval lands or fails.
 Apply ==
   /\ start = "applying"
   /\ start' \in {"approving", "refused"}
-  /\ UNCHANGED <<devices, capable, chosen, named>>
+  /\ UNCHANGED <<devices, capable, picked, chosen, named>>
 Approve ==
   /\ start = "approving"
   /\ start' \in {"started", "unapproved"}
-  /\ UNCHANGED <<devices, capable, chosen, named>>
+  /\ UNCHANGED <<devices, capable, picked, chosen, named>>
 RetryApprove(p) ==
   /\ "retryApprove" \in Shown(p)
   /\ start' = "approving"
-  /\ UNCHANGED <<devices, capable, chosen, named>>
+  /\ UNCHANGED <<devices, capable, picked, chosen, named>>
 
 \* The run opens in place of the dialog, which draws nothing more.
 Opened ==
@@ -111,6 +115,8 @@ Next ==
   \/ \E p \in People :
        RetryDevices(p) \/ Choose(p) \/ Start(p) \/ RetryApprove(p)
 
+Spec == Init /\ [][Next]_vars
+
 S == INSTANCE Surface WITH Actions <- Buttons, Next <- Hint
 EveryShownActionWorks == S!EveryShownActionWorks
 NobodyIsStuck == S!NobodyIsStuck
@@ -124,6 +130,7 @@ ChosenIsCapable == chosen => capable /\ devices = "ready"
 TypeOK ==
   /\ devices \in {"loading", "failed", "ready"}
   /\ capable \in BOOLEAN
+  /\ picked \in BOOLEAN
   /\ chosen \in BOOLEAN
   /\ named \in BOOLEAN
   /\ start \in {"idle", "applying", "refused", "approving", "unapproved", "started"}

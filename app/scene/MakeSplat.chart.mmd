@@ -23,21 +23,25 @@ stateDiagram-v2
   s3 --> s1: list fails
   s3 --> s2: no capable Device
   s3 --> s4: chooses a Device or edits the name
+  s4 --> s3: edits the name
   s4 --> s1: list fails
   s4 --> s2: no capable Device
-  s4 --> s3: edits the name
   s4 --> s5: presses Start
+  s2 --> s4: a capable Device listed
   s5 --> s6: op applies
   s5 --> s7: op refused
+  s0 --> s4: a capable Device listed
   s6 --> s9: run approved
   s6 --> s10: approval fails
   s7 --> s5: presses Start
   s7 --> s1: list fails
   s7 --> s2: no capable Device
   s7 --> s8: edits the name
-  s2 --> s8: a capable Device listed
-  s8 --> s7: edits the name or chooses a Device
+  s2 --> s7: a capable Device listed
+  s8 --> s7: edits the name
   s8 --> s1: list fails
   s8 --> s2: no capable Device
   s10 --> s6: presses Retry
+  s0 --> s7: a capable Device listed
+  s2 --> s8: a capable Device listed
   s0 --> s8: a capable Device listed

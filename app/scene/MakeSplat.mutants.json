@@ -14,7 +14,7 @@
     "name": "A chosen Device that can no longer run the file stays chosen",
     "replace": [
       [
-        "/\\ chosen' = (chosen /\\ capable' /\\ devices' = \"ready\")",
+        "/\\ chosen' = (picked /\\ capable' /\\ devices' = \"ready\")",
         "/\\ UNCHANGED chosen"
       ]
     ],
