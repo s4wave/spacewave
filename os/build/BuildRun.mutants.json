@@ -1,0 +1,62 @@
+[
+  {
+    "name": "submission reports success before Forge Job completion and verification",
+    "replace": [
+      [
+        "          /\\ phase' = \"running\" /\\ jobState' = \"pending\"",
+        "          /\\ phase' = \"succeeded\" /\\ jobState' = \"pending\""
+      ]
+    ],
+    "expect": "NoFalseSuccess"
+  },
+  {
+    "name": "promotion runs before output readback verification completes",
+    "replace": [
+      [
+        "Promote == /\\ phase = \"succeeded\" /\\ outputsVerified /\\ hasParentGrant",
+        "Promote == /\\ phase = \"verifying\" /\\ hasParentGrant"
+      ]
+    ],
+    "expect": "NoPromotionBeforeSuccess"
+  },
+  {
+    "name": "denied consent falls back to running a job without grants",
+    "replace": [
+      [
+        "          /\\ hasChildGrant /\\ hasConsent",
+        "          /\\ hasChildGrant"
+      ]
+    ],
+    "expect": "NoHostFallbackOnDenied"
+  },
+  {
+    "name": "stale plan submits after workspace edit",
+    "replace": [
+      [
+        "Submit == /\\ phase = \"planned\" /\\ wsRev = planRev",
+        "Submit == /\\ phase = \"planned\""
+      ]
+    ],
+    "expect": "StalePlanNeverRuns"
+  },
+  {
+    "name": "cache hit still launches a build pass",
+    "replace": [
+      [
+        "CompleteCached == /\\ phase = \"running\" /\\ jobState = \"pending\" /\\ cacheHit\n                  /\\ jobState' = \"complete\" /\\ outputsPublished' = TRUE\n                  /\\ phase' = \"verifying\"\n                  /\\ UNCHANGED <<wsRev, planRev, hasChildGrant, hasConsent,\n                                 hasParentGrant, cacheHit, passCount,\n                                 outputsVerified, promoted, hostFallbackUsed>>",
+        "CompleteCached == /\\ phase = \"running\" /\\ jobState = \"pending\" /\\ cacheHit\n                  /\\ jobState' = \"complete\" /\\ outputsPublished' = TRUE\n                  /\\ phase' = \"verifying\" /\\ passCount' = 1\n                  /\\ UNCHANGED <<wsRev, planRev, hasChildGrant, hasConsent,\n                                 hasParentGrant, cacheHit,\n                                 outputsVerified, promoted, hostFallbackUsed>>"
+      ]
+    ],
+    "expect": "CacheHitSkipsPass"
+  },
+  {
+    "name": "failed compile still leaves outputs verified",
+    "replace": [
+      [
+        "                     /\\ outputsVerified' = FALSE /\\ phase' = \"failed\"",
+        "                     /\\ outputsVerified' = TRUE /\\ phase' = \"failed\""
+      ]
+    ],
+    "expect": "FailedOrCanceledPrivate"
+  }
+]
