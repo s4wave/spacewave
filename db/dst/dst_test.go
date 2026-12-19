@@ -36,7 +36,7 @@ func TestDSTSingleSeedDeterminism(t *testing.T) {
 		t.Fatalf("expected meaningful simulation coverage, got %+v", resA)
 	}
 
-	// Validate the exported trace through tla-ts trace-check when configured.
+	// Check the exported trace with everystate when configured.
 	maybeValidateTrace(t, "determinism-20261208.jsonl", traceA.Bytes(), true)
 }
 
@@ -76,7 +76,7 @@ func TestDSTMultiSeedCrashAndGC(t *testing.T) {
 		totalReclaimed += res.BlocksReclaimed
 		totalAudits += res.AuditsRun
 
-		// Persist trace when DST_TRACE_DIR is set and validate via tla-ts if configured.
+		// Persist trace when DST_TRACE_DIR is set and check it with everystate if configured.
 		name := "dst-seed-" + strconv.FormatUint(seed, 10) + ".jsonl"
 		if traceDir != "" {
 			if err := os.WriteFile(filepath.Join(traceDir, name), buf.Bytes(), 0o644); err != nil {
@@ -98,7 +98,7 @@ func TestDSTMultiSeedCrashAndGC(t *testing.T) {
 
 // TestDSTCatchesInjectedBugFromSeed proves that deliberate retention and
 // durability bugs fail deterministically at the exact same step from a single
-// seed, trigger -tags=dst_assert panics when enabled, and fail tla-ts trace-check.
+// seed, trigger -tags=dst_assert panics when enabled, and fail everystate.
 func TestDSTCatchesInjectedBugFromSeed(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -170,7 +170,7 @@ func TestDSTCatchesInjectedBugFromSeed(t *testing.T) {
 				t.Fatalf("bug replay not deterministic: run1=(step=%d msg=%q) run2=(step=%d msg=%q)", res1.FailureStep, msg1, res2.FailureStep, msg2)
 			}
 
-			// Optionally persist the buggy trace and verify tla-ts trace-check rejects it.
+			// Optionally persist the buggy trace and verify everystate rejects it.
 			if traceDir := os.Getenv("DST_TRACE_DIR"); traceDir != "" {
 				if err := os.MkdirAll(traceDir, 0o755); err != nil {
 					t.Fatalf("create DST_TRACE_DIR: %v", err)
@@ -184,24 +184,41 @@ func TestDSTCatchesInjectedBugFromSeed(t *testing.T) {
 	}
 }
 
-// maybeValidateTrace invokes TLA_TS_CLI (when set in the environment) to stream
-// traceBytes through `tla-ts trace-check DSTDurability.tla DSTDurability.tracecfg`.
+// maybeValidateTrace checks traceBytes with the everystate binary named by
+// EVERYSTATE, when set: `DST_TRACE=<file> everystate -config
+// DSTDurabilityTrace.tracecfg DSTDurabilityTrace.tla`. A valid trace must
+// pass, exit 0. A buggy trace must be rejected by the spec: a line no step
+// of NextTrace reaches (deadlock, 11) or one that breaks an invariant (12).
+// Any other exit, such as an unreadable trace or a parse error, fails the
+// test either way, so a broken harness cannot pass as a caught bug.
 func maybeValidateTrace(t *testing.T, name string, traceBytes []byte, expectPass bool) {
 	t.Helper()
-	cli := os.Getenv("TLA_TS_CLI")
-	if cli == "" {
+	bin := os.Getenv("EVERYSTATE")
+	if bin == "" {
 		return
 	}
 
-	// Stream the trace bytes directly into tla-ts trace-check via stdin.
-	cmd := exec.Command("node", cli, "trace-check", "DSTDurability.tla", "DSTDurability.tracecfg", "-")
-	cmd.Stdin = bytes.NewReader(traceBytes)
-	out, err := cmd.CombinedOutput()
-	if expectPass && err != nil {
-		t.Fatalf("tla-ts trace-check failed on valid trace %s: %v\n%s", name, err, string(out))
+	// The trace spec reads the run from the file named by DST_TRACE.
+	file := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(file, traceBytes, 0o644); err != nil {
+		t.Fatalf("write trace %s: %v", name, err)
 	}
-	if !expectPass && err == nil {
-		t.Fatalf("tla-ts trace-check unexpectedly accepted buggy trace %s:\n%s", name, string(out))
+	cmd := exec.Command(bin, "-config", "DSTDurabilityTrace.tracecfg", "DSTDurabilityTrace.tla")
+	cmd.Env = append(os.Environ(), "DST_TRACE="+file)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if exit, ok := err.(*exec.ExitError); ok {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run everystate on trace %s: %v", name, err)
+	}
+	switch {
+	case expectPass && code != 0:
+		t.Fatalf("everystate rejected valid trace %s (exit %d):\n%s", name, code, string(out))
+	case !expectPass && code == 0:
+		t.Fatalf("everystate accepted buggy trace %s:\n%s", name, string(out))
+	case !expectPass && code != 11 && code != 12:
+		t.Fatalf("everystate could not judge buggy trace %s (exit %d):\n%s", name, code, string(out))
 	}
 }
 

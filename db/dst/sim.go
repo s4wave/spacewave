@@ -19,7 +19,7 @@ import (
 )
 
 // BugInjection selects an optional deliberate defect injected into the
-// simulator to prove that DST, -tags=dst_assert, and tla-ts trace-check catch
+// simulator to prove that DST, -tags=dst_assert, and the everystate trace check catch
 // real retention and durability bugs deterministically from a single seed.
 type BugInjection int
 
@@ -42,7 +42,7 @@ type SimConfig struct {
 	Steps int
 	// Grace is the virtual-clock GC grace period (defaults to 15 minutes).
 	Grace time.Duration
-	// Trace receives streaming JSONL states for tla-ts trace-check (optional).
+	// Trace receives streaming JSONL states for the everystate trace check (optional).
 	Trace io.Writer
 	// InjectBug optionally injects a deliberate defect for replay-proof tests.
 	InjectBug BugInjection
@@ -685,7 +685,7 @@ func (r *simRunner) stepInjectReclaimPinned(ctx context.Context, step int) error
 		return err
 	}
 
-	// Emit the broken state so tla-ts trace-check catches it alongside Go assertions.
+	// Emit the broken state so the everystate trace check catches it alongside Go assertions.
 	r.roots = roots
 	r.state.Live = live
 	r.state.Pinned = pinned
@@ -698,7 +698,7 @@ func (r *simRunner) stepInjectReclaimPinned(ctx context.Context, step int) error
 // stepInjectDropDurableOnCrash injects BugDropDurableOnCrash by committing a
 // block ordered without flushing, falsely marking it durable, sealing the
 // device crashed before closeDB so the unflushed block never persists, and
-// verifying that recovery + tla-ts trace-check catch the lost durable block.
+// verifying that recovery + the everystate trace check catch the lost durable block.
 func (r *simRunner) stepInjectDropDurableOnCrash(ctx context.Context, step int) error {
 	// Flush prior state cleanly so only the injected ordered block is unflushed.
 	if err := r.stepFlush(ctx, step); err != nil {

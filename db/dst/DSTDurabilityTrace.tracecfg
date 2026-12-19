@@ -1,0 +1,15 @@
+\* Trace validation of DST runs: DST_TRACE=<run.jsonl> everystate -config
+\* DSTDurabilityTrace.tracecfg DSTDurabilityTrace.tla. The .tracecfg extension
+\* keeps aptre-tla from checking it as a model, since it needs a trace.
+\* NextTrace checks each step in O(|live|) time.
+INIT TraceInit
+NEXT TraceNext
+CONSTANTS
+    MaxSeq = 1000000
+INVARIANT DurableMonotonic
+INVARIANT DurableBlocksSubsetLive
+INVARIANT PinnedBounds
+INVARIANT PinnedNeverReclaimed
+INVARIANT PinnedAlwaysLive
+INVARIANT ReclaimedDisjointLive
+INVARIANT BlocksBoundedBySeq

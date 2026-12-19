@@ -7,8 +7,10 @@ import (
 	"github.com/aperturerobotics/fastjson"
 )
 
-// TraceWriter streams TraceState records as canonical JSONL lines compatible
-// with tla-ts trace-check without buffering the trace in memory.
+// TraceWriter streams TraceState records as JSON Lines, one object of
+// DSTDurability.tla's variables per state, without buffering the trace in
+// memory. DSTDurabilityTrace.tla reads the file and checks that each line
+// follows from the one before by a step of NextTrace.
 type TraceWriter struct {
 	w     io.Writer
 	arena fastjson.Arena
@@ -36,7 +38,7 @@ func (tw *TraceWriter) Emit(state TraceState) error {
 		return nil
 	}
 
-	// Build the scalar fields of the canonical TLA+ JSON object.
+	// Build the scalar fields of the observed state.
 	tw.arena.Reset()
 	obj := tw.arena.NewObject()
 	obj.Set("crashed", tw.boolVal(state.Crashed))
@@ -68,19 +70,17 @@ func (tw *TraceWriter) boolVal(v bool) *fastjson.Value {
 }
 
 // intSetVal encodes a slice of integer block IDs as a sorted, deduplicated
-// tla-ts finite set object: {"$set": [1, 2, ...]}.
+// JSON array, which DSTDurabilityTrace.tla reads back as a set.
 func (tw *TraceWriter) intSetVal(ids []int) *fastjson.Value {
 	// Sort and deduplicate a scratch copy so emitted JSON is deterministic.
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
 	sorted = slices.Compact(sorted)
 
-	// Populate the {"$set": [...]} tagged object expected by tla-ts trace-check.
+	// Append each ID in order as a JSON number.
 	arr := tw.arena.NewArray()
 	for i, id := range sorted {
 		arr.SetArrayItem(i, tw.arena.NewNumberInt(id))
 	}
-	setObj := tw.arena.NewObject()
-	setObj.Set("$set", arr)
-	return setObj
+	return arr
 }

@@ -45,57 +45,24 @@ jobs:
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 
-      - name: Prepare tla-ts trace-check CLI
+      - name: Locate the everystate checker
         run: |
-          if bunx tla-ts trace-check --help >/dev/null 2>&1; then
-            CLI="$(node -e 'console.log(require.resolve("tla-ts/dist/cli.js"))')"
-          else
-            git clone --depth 1 https://github.com/aperturerobotics/tla-ts.git "${RUNNER_TEMP}/tla-ts"
-            (cd "${RUNNER_TEMP}/tla-ts" && git fetch --depth 1 origin 8be9a3b7d427fa2545c20df0e8b1f0815d44a539 && git checkout --detach FETCH_HEAD && bun install --frozen-lockfile && cd packages/tla-ts && bun run build)
-            CLI="${RUNNER_TEMP}/tla-ts/packages/tla-ts/dist/cli.js"
-          fi
-          test -f "$CLI"
-          node "$CLI" trace-check --help
-          echo "TLA_TS_CLI=${CLI}" >> "$GITHUB_ENV"
+          bin="$(node -e 'const p=require("path");console.log(p.join(p.dirname(require.resolve("everystate")),"..","native",process.platform+"-"+process.arch,"everystate"))')"
+          chmod +x "$bin"
+          "$bin" -version
+          echo "EVERYSTATE=${bin}" >> "$GITHUB_ENV"
 
       - name: Check DSTDurability TLA+ model and mutants
         run: |
           bun run check:tla:configs db/dst/DSTDurability.cfg
           bun run check:tla:mutants db/dst/DSTDurability.tla
 
-      - name: Run DST with compiled runtime assertions (-tags=dst_assert) and trace-check
+      - name: Run DST with compiled runtime assertions (-tags=dst_assert) and check its traces with everystate
         env:
           DST_TRACE_DIR: ${{ runner.temp }}/dst-traces
         run: |
           mkdir -p "$DST_TRACE_DIR"
           go test -tags=dst_assert -v -timeout=15m -run '^(TestDSTSingleSeedDeterminism|TestDSTMultiSeedCrashAndGC|TestDSTCatchesInjectedBugFromSeed)$' ./db/dst
-
-      - name: Verify exported traces and negative-control bug traces with streaming tla-ts trace-check
-        env:
-          DST_TRACE_DIR: ${{ runner.temp }}/dst-traces
-        run: |
-          shopt -s nullglob
-          traces=("$DST_TRACE_DIR"/dst-seed-*.jsonl)
-          if [ "${#traces[@]}" -eq 0 ]; then
-            echo "no DST traces exported" >&2
-            exit 1
-          fi
-          for trace in "${traces[@]}"; do
-            echo "Validating $trace ..."
-            node "$TLA_TS_CLI" trace-check db/dst/DSTDurability.tla db/dst/DSTDurability.tracecfg "$trace"
-          done
-          bugs=("$DST_TRACE_DIR"/bug-*.jsonl)
-          if [ "${#bugs[@]}" -eq 0 ]; then
-            echo "no negative-control bug traces exported" >&2
-            exit 1
-          fi
-          for bug in "${bugs[@]}"; do
-            echo "Checking negative-control $bug ..."
-            if node "$TLA_TS_CLI" trace-check db/dst/DSTDurability.tla db/dst/DSTDurability.tracecfg "$bug"; then
-              echo "ERROR: trace-check unexpectedly accepted buggy trace $bug" >&2
-              exit 1
-            fi
-          done
 
       - name: Upload failing DST traces and seed artifacts
         if: failure()
