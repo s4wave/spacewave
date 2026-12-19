@@ -72,9 +72,16 @@ vi.mock('@s4wave/web/contexts/resource-contexts.js', () => ({
   useSessionIndex: () => 7,
 }))
 
-vi.mock('@s4wave/web/router/router-context.js', () => ({
-  useNavigate: () => cliPageMocks.navigate,
-}))
+vi.mock('@s4wave/web/router/router-context.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@s4wave/web/router/router-context.js')
+    >()
+  return {
+    ...actual,
+    useNavigate: () => cliPageMocks.navigate,
+  }
+})
 
 import { asyncValues } from '@s4wave/web/test/async-values.js'
 
