@@ -8,10 +8,55 @@ import (
 	fmt "fmt"
 	io "io"
 	slices "slices"
+	strconv "strconv"
 
 	protobuf_go_lite "github.com/aperturerobotics/protobuf-go-lite"
 	json "github.com/aperturerobotics/protobuf-go-lite/json"
 )
+
+// SystemSourceMode selects which authoring level drives this OS workspace.
+type SystemSourceMode int32
+
+const (
+	// SYSTEM_SOURCE_MODE_UNKNOWN defaults to SkiffOS layered composition.
+	SystemSourceMode_SYSTEM_SOURCE_MODE_UNKNOWN SystemSourceMode = 0
+	// SYSTEM_SOURCE_MODE_SKIFFOS composes SkiffOS layers above Buildroot.
+	SystemSourceMode_SYSTEM_SOURCE_MODE_SKIFFOS SystemSourceMode = 1
+	// SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT edits a standalone Buildroot defconfig and kernel config.
+	SystemSourceMode_SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT SystemSourceMode = 2
+	// SYSTEM_SOURCE_MODE_SPACEWAVE_OS composes a Spacewave OS machine profile with interchangeable sources.
+	SystemSourceMode_SYSTEM_SOURCE_MODE_SPACEWAVE_OS SystemSourceMode = 3
+)
+
+// Enum value maps for SystemSourceMode.
+var (
+	SystemSourceMode_name = map[int32]string{
+		0: "SYSTEM_SOURCE_MODE_UNKNOWN",
+		1: "SYSTEM_SOURCE_MODE_SKIFFOS",
+		2: "SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT",
+		3: "SYSTEM_SOURCE_MODE_SPACEWAVE_OS",
+	}
+	SystemSourceMode_value = map[string]int32{
+		"SYSTEM_SOURCE_MODE_UNKNOWN":              0,
+		"SYSTEM_SOURCE_MODE_SKIFFOS":              1,
+		"SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT": 2,
+		"SYSTEM_SOURCE_MODE_SPACEWAVE_OS":         3,
+	}
+)
+
+func (x SystemSourceMode) Enum() *SystemSourceMode {
+	p := new(SystemSourceMode)
+	*p = x
+	return p
+}
+
+func (x SystemSourceMode) String() string {
+	name, valid := SystemSourceMode_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
 
 // SkiffOSLayer references one ordered configuration layer inside a Spacewave
 // OS Workspace (matching SkiffOS SKIFF_CONFIG composition).
@@ -23,6 +68,12 @@ type SkiffOSLayer struct {
 	SourceObjectKey string `protobuf:"bytes,2,opt,name=source_object_key,json=sourceObjectKey,proto3" json:"sourceObjectKey,omitempty"`
 	// Subpath selects the directory inside SourceObjectKey when non-empty.
 	Subpath string `protobuf:"bytes,3,opt,name=subpath,proto3" json:"subpath,omitempty"`
+	// SourceRevision pins the immutable source commit or content digest.
+	SourceRevision string `protobuf:"bytes,4,opt,name=source_revision,json=sourceRevision,proto3" json:"sourceRevision,omitempty"`
+	// AddedDependencies adds explicit dependency layer names beyond metadata/dependencies.
+	AddedDependencies []string `protobuf:"bytes,5,rep,name=added_dependencies,json=addedDependencies,proto3" json:"addedDependencies,omitempty"`
+	// RemovedDependencies suppresses named dependencies declared in metadata/dependencies.
+	RemovedDependencies []string `protobuf:"bytes,6,rep,name=removed_dependencies,json=removedDependencies,proto3" json:"removedDependencies,omitempty"`
 }
 
 func (x *SkiffOSLayer) Reset() {
@@ -52,6 +103,59 @@ func (x *SkiffOSLayer) GetSubpath() string {
 	return ""
 }
 
+func (x *SkiffOSLayer) GetSourceRevision() string {
+	if x != nil {
+		return x.SourceRevision
+	}
+	return ""
+}
+
+func (x *SkiffOSLayer) GetAddedDependencies() []string {
+	if x != nil {
+		return x.AddedDependencies
+	}
+	return nil
+}
+
+func (x *SkiffOSLayer) GetRemovedDependencies() []string {
+	if x != nil {
+		return x.RemovedDependencies
+	}
+	return nil
+}
+
+// WorkspaceOverrideFragment stores one minimal Kconfig override fragment inside
+// a SkiffOSWorkspace in deterministic path-sorted order so World block hashes
+// are identical across replicas.
+type WorkspaceOverrideFragment struct {
+	unknownFields []byte
+	// Path is the workspace-relative override path (for example, "buildroot/override"
+	// or "kernel/override").
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Content holds the minimal Kconfig fragment text.
+	Content string `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+}
+
+func (x *WorkspaceOverrideFragment) Reset() {
+	*x = WorkspaceOverrideFragment{}
+}
+
+func (*WorkspaceOverrideFragment) ProtoMessage() {}
+
+func (x *WorkspaceOverrideFragment) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *WorkspaceOverrideFragment) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
 // SkiffOSWorkspace holds the end-user OS Config edited by the OS Editor UI and
 // compiled into the Spacewave OS build Flowgraph.
 type SkiffOSWorkspace struct {
@@ -76,6 +180,33 @@ type SkiffOSWorkspace struct {
 	SealedAppliance bool `protobuf:"varint,7,opt,name=sealed_appliance,json=sealedAppliance,proto3" json:"sealedAppliance,omitempty"`
 	// ReleaseObjectKey names the os/release World object updated by builds.
 	ReleaseObjectKey string `protobuf:"bytes,8,opt,name=release_object_key,json=releaseObjectKey,proto3" json:"releaseObjectKey,omitempty"`
+	// SkiffWorkspaceName selects the SKIFF_WORKSPACE override namespace (default "default").
+	SkiffWorkspaceName string `protobuf:"bytes,9,opt,name=skiff_workspace_name,json=skiffWorkspaceName,proto3" json:"skiffWorkspaceName,omitempty"`
+	// SkiffosSourceKey names the pinned SkiffOS Repo or UnixFS object in the Space.
+	SkiffosSourceKey string `protobuf:"bytes,10,opt,name=skiffos_source_key,json=skiffosSourceKey,proto3" json:"skiffosSourceKey,omitempty"`
+	// SkiffosRevision pins the SkiffOS Git commit SHA evaluated by the solver.
+	SkiffosRevision string `protobuf:"bytes,11,opt,name=skiffos_revision,json=skiffosRevision,proto3" json:"skiffosRevision,omitempty"`
+	// BuildrootSourceKey names an optional standalone Buildroot source object in the Space.
+	BuildrootSourceKey string `protobuf:"bytes,12,opt,name=buildroot_source_key,json=buildrootSourceKey,proto3" json:"buildrootSourceKey,omitempty"`
+	// BuildrootRevision pins the Buildroot Git commit SHA evaluated by the solver.
+	BuildrootRevision string `protobuf:"bytes,13,opt,name=buildroot_revision,json=buildrootRevision,proto3" json:"buildrootRevision,omitempty"`
+	// LinuxRevision pins the Linux kernel version or commit evaluated by the solver.
+	LinuxRevision string `protobuf:"bytes,14,opt,name=linux_revision,json=linuxRevision,proto3" json:"linuxRevision,omitempty"`
+	// DraftRevision increments monotonically on each saved workspace revision for
+	// optimistic concurrency control and stale-response rejection.
+	DraftRevision uint64 `protobuf:"varint,15,opt,name=draft_revision,json=draftRevision,proto3" json:"draftRevision,omitempty"`
+	// BaseRevisionDigest records the canonical SHA-256 digest of the committed workspace.
+	BaseRevisionDigest string `protobuf:"bytes,16,opt,name=base_revision_digest,json=baseRevisionDigest,proto3" json:"baseRevisionDigest,omitempty"`
+	// OverrideFragments lists minimal Kconfig override fragments sorted by Path
+	// (for example, "buildroot/override" and "kernel/override"), keeping upstream
+	// files untouched and World block serialization deterministic.
+	OverrideFragments []*WorkspaceOverrideFragment `protobuf:"bytes,17,rep,name=override_fragments,json=overrideFragments,proto3" json:"overrideFragments,omitempty"`
+	// BuildrootConfigDigest records the verified SHA-256 digest of the resolved Buildroot .config.
+	BuildrootConfigDigest string `protobuf:"bytes,18,opt,name=buildroot_config_digest,json=buildrootConfigDigest,proto3" json:"buildrootConfigDigest,omitempty"`
+	// LinuxConfigDigest records the verified SHA-256 digest of the resolved Linux .config.
+	LinuxConfigDigest string `protobuf:"bytes,19,opt,name=linux_config_digest,json=linuxConfigDigest,proto3" json:"linuxConfigDigest,omitempty"`
+	// SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile authoring.
+	SourceMode SystemSourceMode `protobuf:"varint,20,opt,name=source_mode,json=sourceMode,proto3" json:"sourceMode,omitempty"`
 }
 
 func (x *SkiffOSWorkspace) Reset() {
@@ -140,6 +271,90 @@ func (x *SkiffOSWorkspace) GetReleaseObjectKey() string {
 	return ""
 }
 
+func (x *SkiffOSWorkspace) GetSkiffWorkspaceName() string {
+	if x != nil {
+		return x.SkiffWorkspaceName
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetSkiffosSourceKey() string {
+	if x != nil {
+		return x.SkiffosSourceKey
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetSkiffosRevision() string {
+	if x != nil {
+		return x.SkiffosRevision
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetBuildrootSourceKey() string {
+	if x != nil {
+		return x.BuildrootSourceKey
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetBuildrootRevision() string {
+	if x != nil {
+		return x.BuildrootRevision
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetLinuxRevision() string {
+	if x != nil {
+		return x.LinuxRevision
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetDraftRevision() uint64 {
+	if x != nil {
+		return x.DraftRevision
+	}
+	return 0
+}
+
+func (x *SkiffOSWorkspace) GetBaseRevisionDigest() string {
+	if x != nil {
+		return x.BaseRevisionDigest
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetOverrideFragments() []*WorkspaceOverrideFragment {
+	if x != nil {
+		return x.OverrideFragments
+	}
+	return nil
+}
+
+func (x *SkiffOSWorkspace) GetBuildrootConfigDigest() string {
+	if x != nil {
+		return x.BuildrootConfigDigest
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetLinuxConfigDigest() string {
+	if x != nil {
+		return x.LinuxConfigDigest
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetSourceMode() SystemSourceMode {
+	if x != nil {
+		return x.SourceMode
+	}
+	return SystemSourceMode_SYSTEM_SOURCE_MODE_UNKNOWN
+}
+
 func (m *SkiffOSLayer) CloneVT() *SkiffOSLayer {
 	if m == nil {
 		return (*SkiffOSLayer)(nil)
@@ -148,6 +363,9 @@ func (m *SkiffOSLayer) CloneVT() *SkiffOSLayer {
 	r.Name = m.Name
 	r.SourceObjectKey = m.SourceObjectKey
 	r.Subpath = m.Subpath
+	r.SourceRevision = m.SourceRevision
+	r.AddedDependencies = protobuf_go_lite.CloneSlice(m.AddedDependencies)
+	r.RemovedDependencies = protobuf_go_lite.CloneSlice(m.RemovedDependencies)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -155,6 +373,23 @@ func (m *SkiffOSLayer) CloneVT() *SkiffOSLayer {
 }
 
 func (m *SkiffOSLayer) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *WorkspaceOverrideFragment) CloneVT() *WorkspaceOverrideFragment {
+	if m == nil {
+		return (*WorkspaceOverrideFragment)(nil)
+	}
+	r := new(WorkspaceOverrideFragment)
+	r.Path = m.Path
+	r.Content = m.Content
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *WorkspaceOverrideFragment) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -169,8 +404,20 @@ func (m *SkiffOSWorkspace) CloneVT() *SkiffOSWorkspace {
 	r.RequireApproval = m.RequireApproval
 	r.SealedAppliance = m.SealedAppliance
 	r.ReleaseObjectKey = m.ReleaseObjectKey
+	r.SkiffWorkspaceName = m.SkiffWorkspaceName
+	r.SkiffosSourceKey = m.SkiffosSourceKey
+	r.SkiffosRevision = m.SkiffosRevision
+	r.BuildrootSourceKey = m.BuildrootSourceKey
+	r.BuildrootRevision = m.BuildrootRevision
+	r.LinuxRevision = m.LinuxRevision
+	r.DraftRevision = m.DraftRevision
+	r.BaseRevisionDigest = m.BaseRevisionDigest
+	r.BuildrootConfigDigest = m.BuildrootConfigDigest
+	r.LinuxConfigDigest = m.LinuxConfigDigest
+	r.SourceMode = m.SourceMode
 	r.Layers = protobuf_go_lite.CloneVTSlice(m.Layers)
 	r.PackageTrees = protobuf_go_lite.CloneSlice(m.PackageTrees)
+	r.OverrideFragments = protobuf_go_lite.CloneVTSlice(m.OverrideFragments)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -196,11 +443,43 @@ func (this *SkiffOSLayer) EqualVT(that *SkiffOSLayer) bool {
 	if this.Subpath != that.Subpath {
 		return false
 	}
+	if this.SourceRevision != that.SourceRevision {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.AddedDependencies, that.AddedDependencies) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RemovedDependencies, that.RemovedDependencies) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SkiffOSLayer) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SkiffOSLayer)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *WorkspaceOverrideFragment) EqualVT(that *WorkspaceOverrideFragment) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Path != that.Path {
+		return false
+	}
+	if this.Content != that.Content {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *WorkspaceOverrideFragment) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*WorkspaceOverrideFragment)
 	if !ok {
 		return false
 	}
@@ -237,6 +516,42 @@ func (this *SkiffOSWorkspace) EqualVT(that *SkiffOSWorkspace) bool {
 	if this.ReleaseObjectKey != that.ReleaseObjectKey {
 		return false
 	}
+	if this.SkiffWorkspaceName != that.SkiffWorkspaceName {
+		return false
+	}
+	if this.SkiffosSourceKey != that.SkiffosSourceKey {
+		return false
+	}
+	if this.SkiffosRevision != that.SkiffosRevision {
+		return false
+	}
+	if this.BuildrootSourceKey != that.BuildrootSourceKey {
+		return false
+	}
+	if this.BuildrootRevision != that.BuildrootRevision {
+		return false
+	}
+	if this.LinuxRevision != that.LinuxRevision {
+		return false
+	}
+	if this.DraftRevision != that.DraftRevision {
+		return false
+	}
+	if this.BaseRevisionDigest != that.BaseRevisionDigest {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.OverrideFragments, that.OverrideFragments, func() *WorkspaceOverrideFragment { return &WorkspaceOverrideFragment{} }) {
+		return false
+	}
+	if this.BuildrootConfigDigest != that.BuildrootConfigDigest {
+		return false
+	}
+	if this.LinuxConfigDigest != that.LinuxConfigDigest {
+		return false
+	}
+	if this.SourceMode != that.SourceMode {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
@@ -246,6 +561,46 @@ func (this *SkiffOSWorkspace) EqualMessageVT(thatMsg any) bool {
 		return false
 	}
 	return this.EqualVT(that)
+}
+
+// MarshalProtoJSON marshals the SystemSourceMode to JSON.
+func (x SystemSourceMode) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), SystemSourceMode_name)
+}
+
+// MarshalText marshals the SystemSourceMode to text.
+func (x SystemSourceMode) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), SystemSourceMode_name)), nil
+}
+
+// MarshalJSON marshals the SystemSourceMode to JSON.
+func (x SystemSourceMode) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SystemSourceMode from JSON.
+func (x *SystemSourceMode) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(SystemSourceMode_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read SystemSourceMode enum: %v", err)
+		return
+	}
+	*x = SystemSourceMode(v)
+}
+
+// UnmarshalText unmarshals the SystemSourceMode from text.
+func (x *SystemSourceMode) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), SystemSourceMode_value)
+	if err != nil {
+		return err
+	}
+	*x = SystemSourceMode(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the SystemSourceMode from JSON.
+func (x *SystemSourceMode) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
 // MarshalProtoJSON marshals the SkiffOSLayer message to JSON.
@@ -270,6 +625,21 @@ func (x *SkiffOSLayer) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("subpath")
 		s.WriteString(x.Subpath)
+	}
+	if x.SourceRevision != "" || s.HasField("sourceRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourceRevision")
+		s.WriteString(x.SourceRevision)
+	}
+	if len(x.AddedDependencies) > 0 || s.HasField("addedDependencies") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("addedDependencies")
+		s.WriteStringArray(x.AddedDependencies)
+	}
+	if len(x.RemovedDependencies) > 0 || s.HasField("removedDependencies") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("removedDependencies")
+		s.WriteStringArray(x.RemovedDependencies)
 	}
 	s.WriteObjectEnd()
 }
@@ -297,12 +667,79 @@ func (x *SkiffOSLayer) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "subpath":
 			s.AddField("subpath")
 			x.Subpath = s.ReadString()
+		case "source_revision", "sourceRevision":
+			s.AddField("source_revision")
+			x.SourceRevision = s.ReadString()
+		case "added_dependencies", "addedDependencies":
+			s.AddField("added_dependencies")
+			if s.ReadNil() {
+				x.AddedDependencies = nil
+				return
+			}
+			x.AddedDependencies = s.ReadStringArray()
+		case "removed_dependencies", "removedDependencies":
+			s.AddField("removed_dependencies")
+			if s.ReadNil() {
+				x.RemovedDependencies = nil
+				return
+			}
+			x.RemovedDependencies = s.ReadStringArray()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SkiffOSLayer from JSON.
 func (x *SkiffOSLayer) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the WorkspaceOverrideFragment message to JSON.
+func (x *WorkspaceOverrideFragment) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Path != "" || s.HasField("path") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("path")
+		s.WriteString(x.Path)
+	}
+	if x.Content != "" || s.HasField("content") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("content")
+		s.WriteString(x.Content)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the WorkspaceOverrideFragment to JSON.
+func (x *WorkspaceOverrideFragment) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the WorkspaceOverrideFragment message from JSON.
+func (x *WorkspaceOverrideFragment) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "path":
+			s.AddField("path")
+			x.Path = s.ReadString()
+		case "content":
+			s.AddField("content")
+			x.Content = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the WorkspaceOverrideFragment from JSON.
+func (x *WorkspaceOverrideFragment) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -359,6 +796,72 @@ func (x *SkiffOSWorkspace) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteMoreIf(&wroteField)
 		s.WriteObjectField("releaseObjectKey")
 		s.WriteString(x.ReleaseObjectKey)
+	}
+	if x.SkiffWorkspaceName != "" || s.HasField("skiffWorkspaceName") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("skiffWorkspaceName")
+		s.WriteString(x.SkiffWorkspaceName)
+	}
+	if x.SkiffosSourceKey != "" || s.HasField("skiffosSourceKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("skiffosSourceKey")
+		s.WriteString(x.SkiffosSourceKey)
+	}
+	if x.SkiffosRevision != "" || s.HasField("skiffosRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("skiffosRevision")
+		s.WriteString(x.SkiffosRevision)
+	}
+	if x.BuildrootSourceKey != "" || s.HasField("buildrootSourceKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("buildrootSourceKey")
+		s.WriteString(x.BuildrootSourceKey)
+	}
+	if x.BuildrootRevision != "" || s.HasField("buildrootRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("buildrootRevision")
+		s.WriteString(x.BuildrootRevision)
+	}
+	if x.LinuxRevision != "" || s.HasField("linuxRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("linuxRevision")
+		s.WriteString(x.LinuxRevision)
+	}
+	if x.DraftRevision != 0 || s.HasField("draftRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("draftRevision")
+		s.WriteUint64(x.DraftRevision)
+	}
+	if x.BaseRevisionDigest != "" || s.HasField("baseRevisionDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseRevisionDigest")
+		s.WriteString(x.BaseRevisionDigest)
+	}
+	if len(x.OverrideFragments) > 0 || s.HasField("overrideFragments") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("overrideFragments")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.OverrideFragments {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("overrideFragments"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.BuildrootConfigDigest != "" || s.HasField("buildrootConfigDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("buildrootConfigDigest")
+		s.WriteString(x.BuildrootConfigDigest)
+	}
+	if x.LinuxConfigDigest != "" || s.HasField("linuxConfigDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("linuxConfigDigest")
+		s.WriteString(x.LinuxConfigDigest)
+	}
+	if x.SourceMode != 0 || s.HasField("sourceMode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourceMode")
+		x.SourceMode.MarshalProtoJSON(s)
 	}
 	s.WriteObjectEnd()
 }
@@ -420,6 +923,57 @@ func (x *SkiffOSWorkspace) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "release_object_key", "releaseObjectKey":
 			s.AddField("release_object_key")
 			x.ReleaseObjectKey = s.ReadString()
+		case "skiff_workspace_name", "skiffWorkspaceName":
+			s.AddField("skiff_workspace_name")
+			x.SkiffWorkspaceName = s.ReadString()
+		case "skiffos_source_key", "skiffosSourceKey":
+			s.AddField("skiffos_source_key")
+			x.SkiffosSourceKey = s.ReadString()
+		case "skiffos_revision", "skiffosRevision":
+			s.AddField("skiffos_revision")
+			x.SkiffosRevision = s.ReadString()
+		case "buildroot_source_key", "buildrootSourceKey":
+			s.AddField("buildroot_source_key")
+			x.BuildrootSourceKey = s.ReadString()
+		case "buildroot_revision", "buildrootRevision":
+			s.AddField("buildroot_revision")
+			x.BuildrootRevision = s.ReadString()
+		case "linux_revision", "linuxRevision":
+			s.AddField("linux_revision")
+			x.LinuxRevision = s.ReadString()
+		case "draft_revision", "draftRevision":
+			s.AddField("draft_revision")
+			x.DraftRevision = s.ReadUint64()
+		case "base_revision_digest", "baseRevisionDigest":
+			s.AddField("base_revision_digest")
+			x.BaseRevisionDigest = s.ReadString()
+		case "override_fragments", "overrideFragments":
+			s.AddField("override_fragments")
+			if s.ReadNil() {
+				x.OverrideFragments = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.OverrideFragments = append(x.OverrideFragments, nil)
+					return
+				}
+				v := &WorkspaceOverrideFragment{}
+				v.UnmarshalProtoJSON(s.WithField("override_fragments", false))
+				if s.Err() != nil {
+					return
+				}
+				x.OverrideFragments = append(x.OverrideFragments, v)
+			})
+		case "buildroot_config_digest", "buildrootConfigDigest":
+			s.AddField("buildroot_config_digest")
+			x.BuildrootConfigDigest = s.ReadString()
+		case "linux_config_digest", "linuxConfigDigest":
+			s.AddField("linux_config_digest")
+			x.LinuxConfigDigest = s.ReadString()
+		case "source_mode", "sourceMode":
+			s.AddField("source_mode")
+			x.SourceMode.UnmarshalProtoJSON(s)
 		}
 	})
 }
@@ -458,6 +1012,25 @@ func (m *SkiffOSLayer) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.RemovedDependencies) > 0 {
+		for iNdEx := len(m.RemovedDependencies) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RemovedDependencies[iNdEx])
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if len(m.AddedDependencies) > 0 {
+		for iNdEx := len(m.AddedDependencies) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.AddedDependencies[iNdEx])
+			i--
+			dAtA[i] = 0x2a
+		}
+	}
+	if len(m.SourceRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SourceRevision)
+		i--
+		dAtA[i] = 0x22
+	}
 	if len(m.Subpath) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Subpath)
 		i--
@@ -470,6 +1043,48 @@ func (m *SkiffOSLayer) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Name) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Name)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *WorkspaceOverrideFragment) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *WorkspaceOverrideFragment) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *WorkspaceOverrideFragment) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.Content) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Content)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Path) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Path)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -504,6 +1119,83 @@ func (m *SkiffOSWorkspace) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.SourceMode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SourceMode))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xa0
+	}
+	if len(m.LinuxConfigDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LinuxConfigDigest)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x9a
+	}
+	if len(m.BuildrootConfigDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BuildrootConfigDigest)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x92
+	}
+	if len(m.OverrideFragments) > 0 {
+		for iNdEx := len(m.OverrideFragments) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.OverrideFragments[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x1
+			i--
+			dAtA[i] = 0x8a
+		}
+	}
+	if len(m.BaseRevisionDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BaseRevisionDigest)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0x82
+	}
+	if m.DraftRevision != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.DraftRevision))
+		i--
+		dAtA[i] = 0x78
+	}
+	if len(m.LinuxRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LinuxRevision)
+		i--
+		dAtA[i] = 0x72
+	}
+	if len(m.BuildrootRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BuildrootRevision)
+		i--
+		dAtA[i] = 0x6a
+	}
+	if len(m.BuildrootSourceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BuildrootSourceKey)
+		i--
+		dAtA[i] = 0x62
+	}
+	if len(m.SkiffosRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SkiffosRevision)
+		i--
+		dAtA[i] = 0x5a
+	}
+	if len(m.SkiffosSourceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SkiffosSourceKey)
+		i--
+		dAtA[i] = 0x52
+	}
+	if len(m.SkiffWorkspaceName) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SkiffWorkspaceName)
+		i--
+		dAtA[i] = 0x4a
 	}
 	if len(m.ReleaseObjectKey) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.ReleaseObjectKey)
@@ -566,6 +1258,21 @@ func (m *SkiffOSLayer) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Name)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceObjectKey)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Subpath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SourceRevision)
+	n += protobuf_go_lite.SizeStringSlice(1, m.AddedDependencies)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RemovedDependencies)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *WorkspaceOverrideFragment) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Path)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Content)
 	n += len(m.unknownFields)
 	return n
 }
@@ -587,8 +1294,27 @@ func (m *SkiffOSWorkspace) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequireApproval)
 	n += protobuf_go_lite.SizeBoolNonZero(1, m.SealedAppliance)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ReleaseObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SkiffWorkspaceName)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SkiffosSourceKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SkiffosRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BuildrootSourceKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BuildrootRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LinuxRevision)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.DraftRevision)
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.BaseRevisionDigest)
+	for _, e := range m.OverrideFragments {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.BuildrootConfigDigest)
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.LinuxConfigDigest)
+	n += protobuf_go_lite.SizeVarintNonZero(2, m.SourceMode)
 	n += len(m.unknownFields)
 	return n
+}
+
+func (x SystemSourceMode) MarshalProtoText() string {
+	return x.String()
 }
 
 func (x *SkiffOSLayer) MarshalProtoText() string {
@@ -609,10 +1335,51 @@ func (x *SkiffOSLayer) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "subpath")
 		protobuf_go_lite.TextWriteString(&sb, x.Subpath)
 	}
+	if x.SourceRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.SourceRevision)
+	}
+	if len(x.AddedDependencies) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "added_dependencies")
+		for i, v := range x.AddedDependencies {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.RemovedDependencies) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "removed_dependencies")
+		for i, v := range x.RemovedDependencies {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SkiffOSLayer) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *WorkspaceOverrideFragment) MarshalProtoText() string {
+	if x == nil {
+		return "WorkspaceOverrideFragment {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "WorkspaceOverrideFragment")
+	if x.Path != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "path")
+		protobuf_go_lite.TextWriteString(&sb, x.Path)
+	}
+	if x.Content != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "content")
+		protobuf_go_lite.TextWriteString(&sb, x.Content)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *WorkspaceOverrideFragment) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -665,6 +1432,62 @@ func (x *SkiffOSWorkspace) MarshalProtoText() string {
 	if x.ReleaseObjectKey != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "release_object_key")
 		protobuf_go_lite.TextWriteString(&sb, x.ReleaseObjectKey)
+	}
+	if x.SkiffWorkspaceName != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "skiff_workspace_name")
+		protobuf_go_lite.TextWriteString(&sb, x.SkiffWorkspaceName)
+	}
+	if x.SkiffosSourceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "skiffos_source_key")
+		protobuf_go_lite.TextWriteString(&sb, x.SkiffosSourceKey)
+	}
+	if x.SkiffosRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "skiffos_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.SkiffosRevision)
+	}
+	if x.BuildrootSourceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "buildroot_source_key")
+		protobuf_go_lite.TextWriteString(&sb, x.BuildrootSourceKey)
+	}
+	if x.BuildrootRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "buildroot_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.BuildrootRevision)
+	}
+	if x.LinuxRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "linux_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.LinuxRevision)
+	}
+	if x.DraftRevision != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "draft_revision")
+		protobuf_go_lite.TextWriteUint(&sb, x.DraftRevision)
+	}
+	if x.BaseRevisionDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_revision_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.BaseRevisionDigest)
+	}
+	if len(x.OverrideFragments) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "override_fragments")
+		for i, v := range x.OverrideFragments {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &WorkspaceOverrideFragment{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.BuildrootConfigDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "buildroot_config_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.BuildrootConfigDigest)
+	}
+	if x.LinuxConfigDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "linux_config_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.LinuxConfigDigest)
+	}
+	if x.SourceMode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_mode")
+		protobuf_go_lite.TextWriteStringer(&sb, SystemSourceMode(x.SourceMode))
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -723,6 +1546,99 @@ func (m *SkiffOSLayer) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.Subpath = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourceRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourceRevision = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AddedDependencies", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AddedDependencies = append(m.AddedDependencies, v)
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RemovedDependencies", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RemovedDependencies = append(m.RemovedDependencies, v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *WorkspaceOverrideFragment) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: WorkspaceOverrideFragment: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: WorkspaceOverrideFragment: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Path", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Path = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Content", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Content = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -849,6 +1765,129 @@ func (m *SkiffOSWorkspace) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.ReleaseObjectKey = v
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SkiffWorkspaceName", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SkiffWorkspaceName = v
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SkiffosSourceKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SkiffosSourceKey = v
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SkiffosRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SkiffosRevision = v
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BuildrootSourceKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BuildrootSourceKey = v
+		case 13:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BuildrootRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BuildrootRevision = v
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LinuxRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LinuxRevision = v
+		case 15:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DraftRevision", wireType)
+			}
+			m.DraftRevision = 0
+			m.DraftRevision, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 16:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseRevisionDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BaseRevisionDigest = v
+		case 17:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OverrideFragments", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OverrideFragments = append(m.OverrideFragments, &WorkspaceOverrideFragment{})
+			if err := m.OverrideFragments[len(m.OverrideFragments)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 18:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BuildrootConfigDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BuildrootConfigDigest = v
+		case 19:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LinuxConfigDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LinuxConfigDigest = v
+		case 20:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourceMode", wireType)
+			}
+			m.SourceMode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.SourceMode = SystemSourceMode(_v)
+			if err != nil {
+				return err
+			}
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

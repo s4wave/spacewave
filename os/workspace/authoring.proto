@@ -1,0 +1,339 @@
+syntax = "proto3";
+package os.workspace;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/os/kconfig/kconfig.proto";
+import "github.com/s4wave/spacewave/os/workspace/workspace.proto";
+import "google/protobuf/timestamp.proto";
+
+// LayerRole classifies why a layer participates in the effective SkiffOS merge order.
+enum LayerRole {
+  // LAYER_ROLE_UNKNOWN indicates an unset role.
+  LAYER_ROLE_UNKNOWN = 0;
+  // LAYER_ROLE_BASE_PRE indicates configs-base/pre.
+  LAYER_ROLE_BASE_PRE = 1;
+  // LAYER_ROLE_DEPENDENCY indicates an automatically expanded metadata/dependencies layer.
+  LAYER_ROLE_DEPENDENCY = 2;
+  // LAYER_ROLE_REQUESTED indicates a layer explicitly selected by the user.
+  LAYER_ROLE_REQUESTED = 3;
+  // LAYER_ROLE_REPO_OVERRIDE indicates repository-wide overrides/.
+  LAYER_ROLE_REPO_OVERRIDE = 4;
+  // LAYER_ROLE_WORKSPACE_OVERRIDE indicates overrides/workspaces/<workspace>.
+  LAYER_ROLE_WORKSPACE_OVERRIDE = 5;
+  // LAYER_ROLE_BASE_POST indicates configs-base/post.
+  LAYER_ROLE_BASE_POST = 6;
+}
+
+// ConflictKind classifies a concurrent edit conflict between a local draft and remote head.
+enum ConflictKind {
+  // CONFLICT_KIND_UNKNOWN indicates an unclassified conflict.
+  CONFLICT_KIND_UNKNOWN = 0;
+  // CONFLICT_KIND_WORKSPACE_FIELD indicates a conflicting workspace metadata or layer-order edit.
+  CONFLICT_KIND_WORKSPACE_FIELD = 1;
+  // CONFLICT_KIND_KCONFIG_SYMBOL indicates a conflicting Kconfig symbol override.
+  CONFLICT_KIND_KCONFIG_SYMBOL = 2;
+}
+
+// ResolvedLayer describes one layer in the effective SkiffOS merge sequence
+// with its dependency links and fragment inventory.
+message ResolvedLayer {
+  // Name identifies the layer (for example, "intel/x64", "virt/qemu", "util/rootlogin").
+  string name = 1;
+  // Role classifies the layer's stage in the SkiffOS merge pipeline.
+  LayerRole role = 2;
+  // EffectiveOrder is the 0-based position in the effective merge order.
+  uint32 effective_order = 3;
+  // SourceObjectKey identifies the Space source object supplying this layer.
+  string source_object_key = 4;
+  // SourceRevision pins the commit or content digest of SourceObjectKey.
+  string source_revision = 5;
+  // Subpath holds the layer's path inside the source tree.
+  string subpath = 6;
+  // Description holds the layer's metadata/description text when present.
+  string description = 7;
+  // DirectDependencies lists the effective dependency layer names required by this layer.
+  repeated string direct_dependencies = 8;
+  // RequiredBy lists all requested or parent layers that depend on this shared dependency.
+  repeated string required_by = 9;
+  // BuildrootFragments lists sorted Buildroot fragment filenames contributed by this layer.
+  repeated string buildroot_fragments = 10;
+  // KernelFragments lists sorted Linux kernel fragment filenames contributed by this layer.
+  repeated string kernel_fragments = 11;
+  // HasBuildrootExt reports whether this layer supplies a buildroot_ext/ external tree.
+  bool has_buildroot_ext = 12;
+  // HasRootOverlay reports whether this layer supplies a root_overlay/ directory.
+  bool has_root_overlay = 13;
+}
+
+// LayerPlan captures the deterministic SkiffOS layer expansion, merge order,
+// and any dependency cycles or missing-layer blockers.
+message LayerPlan {
+  // RequestedLayers lists the user-selected layer names in user order.
+  repeated string requested_layers = 1;
+  // EffectiveLayers lists every participating layer in exact SkiffOS merge order.
+  repeated ResolvedLayer effective_layers = 2;
+  // Diagnostics lists cycle, missing-layer, override-overlap, or shadowing notices.
+  repeated .os.kconfig.Diagnostic diagnostics = 3;
+  // Blocked is true when any error diagnostic prevents Kconfig solving.
+  bool blocked = 4;
+  // PlanDigest is the SHA-256 hex digest of pinned sources and effective layer order.
+  string plan_digest = 5;
+}
+
+// ConflictEntry describes one conflicting field or Kconfig symbol discovered when
+// saving a draft against an advanced World head revision.
+message ConflictEntry {
+  // Kind classifies whether this conflict is a workspace field or Kconfig symbol.
+  ConflictKind kind = 1;
+  // Domain identifies the Kconfig domain when Kind is CONFLICT_KIND_KCONFIG_SYMBOL.
+  .os.kconfig.KconfigDomain domain = 2;
+  // Target identifies the field path (for example, "board" or "layers") or symbol name.
+  string target = 3;
+  // BaseValue holds the value at the draft's base revision.
+  string base_value = 4;
+  // LocalValue holds the value in the user's local draft.
+  string local_value = 5;
+  // RemoteValue holds the value currently committed at the World head revision.
+  string remote_value = 6;
+}
+
+// SolveIdle indicates no native solve has run yet for the current draft.
+message SolveIdle {}
+
+// SolveRunning indicates a native Kconfig solve is currently executing on a Worker.
+message SolveRunning {
+  // Stage describes the active native solver step (for example, "buildroot-defconfig").
+  string stage = 1;
+  // StartedAt records when this solve attempt began.
+  google.protobuf.Timestamp started_at = 2;
+}
+
+// SolveResolved holds a verified native solve for both Buildroot and Linux domains.
+message SolveResolved {
+  // LayerPlan holds the resolved layer chain and effective merge order.
+  LayerPlan layer_plan = 1;
+  // Buildroot holds the native Buildroot Kconfig resolution when evaluated.
+  .os.kconfig.DomainResolution buildroot = 2;
+  // Linux holds the native Linux Kconfig resolution when evaluated.
+  .os.kconfig.DomainResolution linux = 3;
+  // CanSave is true only when every evaluated domain passed round-trip verification
+  // with zero error diagnostics and no concurrent edit conflicts.
+  bool can_save = 4;
+}
+
+// SolveConflict indicates the draft conflicts with a newer committed workspace revision
+// or contains blocking Kconfig/layer errors.
+message SolveConflict {
+  // ExpectedBaseRevision is the committed revision the draft started from.
+  uint64 expected_base_revision = 1;
+  // ActualHeadRevision is the latest committed revision observed in the World.
+  uint64 actual_head_revision = 2;
+  // Conflicts lists the specific fields and Kconfig symbols that disagree.
+  repeated ConflictEntry conflicts = 3;
+  // Diagnostics lists blocking diagnostics accompanying the conflict.
+  repeated .os.kconfig.Diagnostic diagnostics = 4;
+}
+
+// SolveStale indicates the last resolution no longer matches the active draft
+// or cannot refresh because no Linux Kconfig Worker is currently reachable.
+message SolveStale {
+  // Reason explains why the resolution is stale (for example, offline or newer edits).
+  string reason = 1;
+  // LastResolvedRevision records the draft revision of the retained prior resolution.
+  uint64 last_resolved_revision = 2;
+  // LastResolved retains the previous resolved result for offline inspection when available.
+  SolveResolved last_resolved = 3;
+}
+
+// SolveFailed indicates the native Kconfig solver failed due to an execution error.
+message SolveFailed {
+  // Message explains the failure in plain language.
+  string message = 1;
+  // Diagnostics lists structured error diagnostics when available.
+  repeated .os.kconfig.Diagnostic diagnostics = 2;
+}
+
+// SolveState represents the explicit state machine for workspace Kconfig resolution.
+message SolveState {
+  // DraftRevision identifies which draft revision this state belongs to.
+  // Clients must ignore updates whose DraftRevision is older than their active draft.
+  uint64 draft_revision = 1;
+  // State holds the mutually exclusive solve lifecycle state.
+  oneof state {
+    // Idle indicates no solve has been requested for DraftRevision.
+    SolveIdle idle = 2;
+    // Running indicates a native solve is in progress.
+    SolveRunning running = 3;
+    // Resolved indicates native Kconfig solving succeeded.
+    SolveResolved resolved = 4;
+    // Conflict indicates blocking edit or dependency conflicts prevent saving.
+    SolveConflict conflict = 5;
+    // Stale indicates the cached solve is outdated or waiting for a Worker.
+    SolveStale stale = 6;
+    // Failed indicates native execution failed.
+    SolveFailed failed = 7;
+  }
+}
+
+// WorkspaceAuthoringState is the complete typed snapshot streamed to React and TUI
+// clients for one OS Workspace authoring session.
+message WorkspaceAuthoringState {
+  // WorkspaceKey identifies the os/workspace World object.
+  string workspace_key = 1;
+  // Workspace holds the current draft workspace configuration.
+  SkiffOSWorkspace workspace = 2;
+  // CommittedRevision is the latest committed draft_revision in the Space World.
+  uint64 committed_revision = 3;
+  // ActiveDraftRevision is the monotonic revision of the local authoring draft.
+  uint64 active_draft_revision = 4;
+  // LayerPlan holds the current resolved layer plan and diagnostics.
+  LayerPlan layer_plan = 5;
+  // SolveState holds the current native Kconfig solve lifecycle state.
+  SolveState solve_state = 6;
+  // PendingEdits lists the active user Kconfig edits against the baseline.
+  repeated .os.kconfig.KconfigEdit pending_edits = 7;
+  // UpstreamClean reports whether read-only upstream source verification passed.
+  bool upstream_clean = 8;
+}
+
+// SaveWorkspaceOp creates or updates an os/workspace World object with optimistic
+// revision checking so concurrent edits are detected instead of silently overwritten.
+message SaveWorkspaceOp {
+  option (typeid.id) = "spacewave/os/workspace/save";
+
+  // ObjectKey identifies the os/workspace World object to create or update.
+  string object_key = 1;
+  // ExpectedRevision requires the current stored draft_revision to equal this value
+  // (0 when creating a new workspace object).
+  uint64 expected_revision = 2;
+  // Workspace carries the new workspace configuration whose draft_revision must be
+  // ExpectedRevision + 1.
+  SkiffOSWorkspace workspace = 3;
+  // Timestamp records when the save intent was created.
+  google.protobuf.Timestamp timestamp = 4;
+}
+
+// ImportProjectRequest asks the backend to import an existing pinned SkiffOS or
+// Buildroot project read-only without rewriting upstream files.
+message ImportProjectRequest {
+  // WorkspaceKey identifies the target os/workspace object key.
+  string workspace_key = 1;
+  // SourceRoot identifies the pinned read-only SkiffOS or Buildroot source path or key.
+  string source_root = 2;
+  // SkiffConfig lists the ordered SKIFF_CONFIG packages (for example, ["intel/x64", "virt/qemu"]).
+  repeated string skiff_config = 3;
+  // SkiffWorkspaceName selects the SKIFF_WORKSPACE override namespace to read.
+  string skiff_workspace_name = 4;
+  // ExtraConfigRoots lists optional additional config package roots.
+  repeated string extra_config_roots = 5;
+  // SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile mode.
+  SystemSourceMode source_mode = 6;
+}
+
+// ImportProjectResponse returns the imported workspace, available layers, and initial plan.
+message ImportProjectResponse {
+  // State holds the initialized WorkspaceAuthoringState.
+  WorkspaceAuthoringState state = 1;
+  // AvailableLayers lists discoverable layers in the pinned source tree.
+  repeated ResolvedLayer available_layers = 2;
+}
+
+// PreviewLayersRequest asks for dependency expansion and reorder/removal impact
+// without mutating the committed workspace.
+message PreviewLayersRequest {
+  // WorkspaceKey identifies the authoring session.
+  string workspace_key = 1;
+  // Board names the target board layer.
+  string board = 2;
+  // Layers lists the proposed ordered SkiffOSLayer entries.
+  repeated SkiffOSLayer layers = 3;
+}
+
+// PreviewLayersResponse returns the expanded layer plan and any cycle or missing-layer errors.
+message PreviewLayersResponse {
+  // LayerPlan holds the resolved layer sequence and diagnostics.
+  LayerPlan layer_plan = 1;
+}
+
+// GetCatalogRequest loads the pinned Kconfig menu and symbol catalog for one domain.
+message GetCatalogRequest {
+  // WorkspaceKey identifies the authoring session.
+  string workspace_key = 1;
+  // Domain selects Buildroot or Linux Kconfig.
+  .os.kconfig.KconfigDomain domain = 2;
+}
+
+// GetCatalogResponse returns the pinned DomainCatalog.
+message GetCatalogResponse {
+  // Catalog holds the collapsible menu hierarchy and symbol catalog.
+  .os.kconfig.DomainCatalog catalog = 1;
+}
+
+// ResolveDraftRequest submits draft layer changes and Kconfig edits for native
+// resolution keyed to DraftRevision.
+message ResolveDraftRequest {
+  // WorkspaceKey identifies the authoring session.
+  string workspace_key = 1;
+  // DraftRevision is the caller's monotonic draft revision; responses carry this exact value.
+  uint64 draft_revision = 2;
+  // BaseCommittedRevision is the World revision this draft was derived from.
+  uint64 base_committed_revision = 3;
+  // Workspace carries the proposed workspace metadata and layer order.
+  SkiffOSWorkspace workspace = 4;
+  // Edits carries the user's explicit Buildroot and Linux Kconfig edit intents.
+  repeated .os.kconfig.KconfigEdit edits = 5;
+  // Domains restricts resolution to the requested domains; empty resolves both Buildroot and Linux.
+  repeated .os.kconfig.KconfigDomain domains = 6;
+}
+
+// ResolveDraftResponse returns the updated SolveState for the requested draft revision.
+message ResolveDraftResponse {
+  // SolveState holds the resolved, conflicted, stale, or failed state for DraftRevision.
+  SolveState solve_state = 1;
+}
+
+// SaveDraftRequest commits a verified resolved draft to the Space World using
+// minimal override fragments and optimistic revision fencing.
+message SaveDraftRequest {
+  // WorkspaceKey identifies the os/workspace object to save.
+  string workspace_key = 1;
+  // DraftRevision must match the active verified SolveResolved revision.
+  uint64 draft_revision = 2;
+  // ExpectedCommittedRevision must match the current World committed revision.
+  uint64 expected_committed_revision = 3;
+  // ForceResolution skips conflict rejection only after explicit user merge choices
+  // carry the latest head revision as ExpectedCommittedRevision.
+  bool allow_rebased_save = 4;
+}
+
+// SaveDraftResponse returns the committed authoring state or typed conflict details.
+message SaveDraftResponse {
+  // Saved reports whether the workspace was committed to the World.
+  bool saved = 1;
+  // State holds the updated WorkspaceAuthoringState after save or conflict detection.
+  WorkspaceAuthoringState state = 2;
+}
+
+// WatchAuthoringStateRequest subscribes to live WorkspaceAuthoringState updates.
+message WatchAuthoringStateRequest {
+  // WorkspaceKey identifies the os/workspace object to watch.
+  string workspace_key = 1;
+}
+
+// WorkspaceAuthoringService exposes pinned SkiffOS and Buildroot authoring,
+// native Kconfig resolution, conflict detection, and verified persistence to
+// React and TUI clients.
+service WorkspaceAuthoringService {
+  // ImportProject reads a pinned SkiffOS or Buildroot project without modifying upstream files.
+  rpc ImportProject(ImportProjectRequest) returns (ImportProjectResponse);
+  // PreviewLayers computes SkiffOS dependency expansion, cycle checks, and merge order.
+  rpc PreviewLayers(PreviewLayersRequest) returns (PreviewLayersResponse);
+  // GetCatalog returns the initial Kconfig menu and symbol catalog once per pinned revision.
+  rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse);
+  // ResolveDraft runs native Buildroot and Linux Kconfig resolution for a draft revision.
+  rpc ResolveDraft(ResolveDraftRequest) returns (ResolveDraftResponse);
+  // SaveDraft commits verified minimal override fragments and digests to the World.
+  rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
+  // WatchAuthoringState streams authoring state snapshots whenever draft or World state changes.
+  rpc WatchAuthoringState(WatchAuthoringStateRequest) returns (stream WorkspaceAuthoringState);
+}

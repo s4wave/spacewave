@@ -2,8 +2,46 @@
 // @generated from file github.com/s4wave/spacewave/os/workspace/workspace.proto (package os.workspace, syntax proto3)
 /* eslint-disable */
 
+import { createEnumType } from '@aptre/protobuf-es-lite/enum'
 import type { MessageType } from '@aptre/protobuf-es-lite/message'
 import { createMessageType } from '@aptre/protobuf-es-lite/message'
+
+/**
+ * SystemSourceMode selects which authoring level drives this OS workspace.
+ *
+ * @generated from enum os.workspace.SystemSourceMode
+ */
+export enum SystemSourceMode {
+  /**
+   * SYSTEM_SOURCE_MODE_UNKNOWN defaults to SkiffOS layered composition.
+   */
+  UNKNOWN = 0,
+
+  /**
+   * SYSTEM_SOURCE_MODE_SKIFFOS composes SkiffOS layers above Buildroot.
+   */
+  SKIFFOS = 1,
+
+  /**
+   * SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT edits a standalone Buildroot defconfig and kernel config.
+   */
+  STANDALONE_BUILDROOT = 2,
+
+  /**
+   * SYSTEM_SOURCE_MODE_SPACEWAVE_OS composes a Spacewave OS machine profile with interchangeable sources.
+   */
+  SPACEWAVE_OS = 3,
+}
+
+export const SystemSourceMode_Enum = /* @__PURE__ */ createEnumType(
+  'os.workspace.SystemSourceMode',
+  [
+    [0, 'SYSTEM_SOURCE_MODE_UNKNOWN'],
+    [1, 'SYSTEM_SOURCE_MODE_SKIFFOS'],
+    [2, 'SYSTEM_SOURCE_MODE_STANDALONE_BUILDROOT'],
+    [3, 'SYSTEM_SOURCE_MODE_SPACEWAVE_OS'],
+  ],
+)
 
 /**
  * SkiffOSLayer references one ordered configuration layer inside a Spacewave
@@ -24,6 +62,18 @@ export interface SkiffOSLayer {
    * Subpath selects the directory inside SourceObjectKey when non-empty.
    */
   subpath?: string
+  /**
+   * SourceRevision pins the immutable source commit or content digest.
+   */
+  sourceRevision?: string
+  /**
+   * AddedDependencies adds explicit dependency layer names beyond metadata/dependencies.
+   */
+  addedDependencies?: string[]
+  /**
+   * RemovedDependencies suppresses named dependencies declared in metadata/dependencies.
+   */
+  removedDependencies?: string[]
 }
 
 export const SkiffOSLayer: MessageType<SkiffOSLayer> =
@@ -33,6 +83,37 @@ export const SkiffOSLayer: MessageType<SkiffOSLayer> =
       [1, 'name', 9],
       [2, 'source_object_key', 9],
       [3, 'subpath', 9],
+      [4, 'source_revision', 9],
+      [5, 'added_dependencies', 9, 1],
+      [6, 'removed_dependencies', 9, 1],
+    ],
+  )
+
+/**
+ * WorkspaceOverrideFragment stores one minimal Kconfig override fragment inside
+ * a SkiffOSWorkspace in deterministic path-sorted order so World block hashes
+ * are identical across replicas.
+ *
+ * @generated from message os.workspace.WorkspaceOverrideFragment
+ */
+export interface WorkspaceOverrideFragment {
+  /**
+   * Path is the workspace-relative override path (for example, "buildroot/override"
+   * or "kernel/override").
+   */
+  path?: string
+  /**
+   * Content holds the minimal Kconfig fragment text.
+   */
+  content?: string
+}
+
+export const WorkspaceOverrideFragment: MessageType<WorkspaceOverrideFragment> =
+  /* @__PURE__ */ createMessageType<WorkspaceOverrideFragment>(
+    'os.workspace.WorkspaceOverrideFragment',
+    () => [
+      [1, 'path', 9],
+      [2, 'content', 9],
     ],
   )
 
@@ -79,6 +160,57 @@ export interface SkiffOSWorkspace {
    * ReleaseObjectKey names the os/release World object updated by builds.
    */
   releaseObjectKey?: string
+  /**
+   * SkiffWorkspaceName selects the SKIFF_WORKSPACE override namespace (default "default").
+   */
+  skiffWorkspaceName?: string
+  /**
+   * SkiffosSourceKey names the pinned SkiffOS Repo or UnixFS object in the Space.
+   */
+  skiffosSourceKey?: string
+  /**
+   * SkiffosRevision pins the SkiffOS Git commit SHA evaluated by the solver.
+   */
+  skiffosRevision?: string
+  /**
+   * BuildrootSourceKey names an optional standalone Buildroot source object in the Space.
+   */
+  buildrootSourceKey?: string
+  /**
+   * BuildrootRevision pins the Buildroot Git commit SHA evaluated by the solver.
+   */
+  buildrootRevision?: string
+  /**
+   * LinuxRevision pins the Linux kernel version or commit evaluated by the solver.
+   */
+  linuxRevision?: string
+  /**
+   * DraftRevision increments monotonically on each saved workspace revision for
+   * optimistic concurrency control and stale-response rejection.
+   */
+  draftRevision?: bigint
+  /**
+   * BaseRevisionDigest records the canonical SHA-256 digest of the committed workspace.
+   */
+  baseRevisionDigest?: string
+  /**
+   * OverrideFragments lists minimal Kconfig override fragments sorted by Path
+   * (for example, "buildroot/override" and "kernel/override"), keeping upstream
+   * files untouched and World block serialization deterministic.
+   */
+  overrideFragments?: WorkspaceOverrideFragment[]
+  /**
+   * BuildrootConfigDigest records the verified SHA-256 digest of the resolved Buildroot .config.
+   */
+  buildrootConfigDigest?: string
+  /**
+   * LinuxConfigDigest records the verified SHA-256 digest of the resolved Linux .config.
+   */
+  linuxConfigDigest?: string
+  /**
+   * SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile authoring.
+   */
+  sourceMode?: SystemSourceMode
 }
 
 export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
@@ -93,5 +225,17 @@ export const SkiffOSWorkspace: MessageType<SkiffOSWorkspace> =
       [6, 'require_approval', 8],
       [7, 'sealed_appliance', 8],
       [8, 'release_object_key', 9],
+      [9, 'skiff_workspace_name', 9],
+      [10, 'skiffos_source_key', 9],
+      [11, 'skiffos_revision', 9],
+      [12, 'buildroot_source_key', 9],
+      [13, 'buildroot_revision', 9],
+      [14, 'linux_revision', 9],
+      [15, 'draft_revision', 4],
+      [16, 'base_revision_digest', 9],
+      [17, 'override_fragments', 11, 1, WorkspaceOverrideFragment.codec],
+      [18, 'buildroot_config_digest', 9],
+      [19, 'linux_config_digest', 9],
+      [20, 'source_mode', 14, 0, SystemSourceMode_Enum],
     ],
   )
