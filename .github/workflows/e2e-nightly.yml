@@ -28,9 +28,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           # setup-go keys its shared entry by go.sum alone, so the first job to
           # save it decides its contents, and it misses this job's native
           # desktop plugin builds. This job keeps its own build cache below.
@@ -45,7 +45,7 @@ jobs:
         run: echo "path=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
 
       - name: Restore Go build cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.go-build-cache.outputs.path }}
           key: ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-${{ github.run_id }}
@@ -53,11 +53,11 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -72,7 +72,7 @@ jobs:
 
       - name: Cache aptre tools
         if: runner.os == 'Linux'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ./.tools
           key: ${{ runner.os }}-aptre-tools-${{ hashFiles('go.sum') }}
@@ -90,7 +90,7 @@ jobs:
 
       - name: Upload electron runtime diagnostics
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-electron-diagnostics-${{ matrix.os }}-${{ github.run_id }}
           path: .bldr/e2e-electron/artifacts
@@ -101,7 +101,7 @@ jobs:
       # Older entries are never restored again, so they are evicted first.
       - name: Save Go build cache
         if: always() && steps.go-build-cache.outputs.path != ''
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ steps.go-build-cache.outputs.path }}
           key: ${{ runner.os }}-${{ runner.arch }}-nightly-electron-gocache-${{ github.run_id }}
@@ -131,23 +131,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Cache aptre tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ./.tools
           key: ${{ runner.os }}-aptre-tools-${{ hashFiles('go.sum') }}
@@ -158,7 +158,7 @@ jobs:
       # Both caches check every entry against its inputs' content, so a
       # restored cache from an older revision is safe and replays what held.
       - name: Cache GoScript and bldr build outputs
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cache/goscript
@@ -265,7 +265,7 @@ jobs:
 
       - name: Upload release-WASM build telemetry
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-release-wasm-build-telemetry-${{ matrix.compiler }}-${{ github.run_id }}
           path: |
@@ -275,7 +275,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload release-WASM browser artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-release-wasm-browser-${{ matrix.compiler }}-${{ github.run_id }}
           path: .bldr/e2e-releasewasm/release-artifacts
@@ -301,17 +301,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -319,7 +319,7 @@ jobs:
         run: go run github.com/mxschmitt/playwright-go/cmd/playwright install --with-deps chromium
 
       - name: Cache aptre tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ./.tools
           key: ${{ runner.os }}-aptre-tools-${{ hashFiles('go.sum') }}
@@ -328,7 +328,7 @@ jobs:
         run: bun run prepare
 
       - name: Download release-WASM browser artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: nightly-release-wasm-browser-${{ matrix.compiler }}-${{ github.run_id }}
           path: .bldr/e2e-releasewasm/release-artifacts
@@ -338,7 +338,7 @@ jobs:
 
       - name: Upload release-WASM smoke artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-release-wasm-smoke-artifacts-${{ matrix.compiler }}-${{ github.run_id }}
           path: .bldr/e2e-releasewasm/artifacts
@@ -366,7 +366,7 @@ jobs:
 
       - name: Cache the previous release build
         id: cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .tmp/upgrade-from
           key: ${{ runner.os }}-release-wasm-upgrade-from-${{ steps.previous.outputs.tag }}
@@ -377,18 +377,18 @@ jobs:
 
       - name: Setup Go
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Setup Node
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: steps.cache.outputs.cache-hit != 'true'
 
       - name: Build the previous release
@@ -406,7 +406,7 @@ jobs:
           cp -a app/prerender/dist .tmp/upgrade-from/prerender
 
       - name: Upload the previous release build
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-release-wasm-upgrade-from-${{ github.run_id }}
           path: .tmp/upgrade-from
@@ -433,17 +433,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 25.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -452,7 +452,7 @@ jobs:
         run: go run github.com/mxschmitt/playwright-go/cmd/playwright install --with-deps ${{ matrix.browser }}
 
       - name: Cache aptre tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ./.tools
           key: ${{ runner.os }}-aptre-tools-${{ hashFiles('go.sum') }}
@@ -461,13 +461,13 @@ jobs:
         run: bun run prepare
 
       - name: Download this revision's release build
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: nightly-release-wasm-browser-go-${{ github.run_id }}
           path: .bldr/e2e-releasewasm/release-artifacts
 
       - name: Download the previous release build
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: nightly-release-wasm-upgrade-from-${{ github.run_id }}
           path: .tmp/upgrade-from
@@ -477,7 +477,7 @@ jobs:
 
       - name: Upload release-WASM upgrade artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-release-wasm-upgrade-artifacts-${{ matrix.browser }}-${{ github.run_id }}
           path: .bldr/e2e-releasewasm/artifacts
@@ -509,12 +509,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: true
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Install Bun dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -525,7 +525,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-browser-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cache/ms-playwright
@@ -550,7 +550,7 @@ jobs:
           exit 1
 
       - name: Cache aptre tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ./.tools
           key: ${{ runner.os }}-${{ runner.arch }}-aptre-tools-${{ hashFiles('go.mod', 'go.sum', '.custom-gcl.yml', 'lint/nonavigate/**', 'lint/quadscan/**', 'bldr/**/*.go') }}
@@ -562,7 +562,7 @@ jobs:
       # snapshot validates a restored build against the current plugin
       # sources; a stale entry falls back to a normal rebuild.
       - name: Cache bldr startup manifests
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .bldr/e2e-wasm
           key: ${{ runner.os }}-${{ runner.arch }}-e2e-wasm-manifests-${{ matrix.slice.name }}-${{ github.sha }}
@@ -584,7 +584,7 @@ jobs:
 
       - name: Upload wasm runtime diagnostics
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-wasm-diagnostics-${{ matrix.slice.name }}-${{ github.run_id }}
           path: .bldr/e2e-wasm
