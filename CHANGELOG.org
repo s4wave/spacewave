@@ -1,5 +1,117 @@
 #+TITLE: Spacewave Changelog
 
+* v0.57.35
+<2026-12-18 Fri>
+
+Spacewave 0.57.35 adds chat threads, @mentions and a Rooms list. It shows the
+status of linked folders in Drive and adds a Keep a full copy switch. The
+Plugins page gets Update and Add a Device actions. Moving Spaces between
+accounts no longer loses data, and sandbox screens get audio and smoother video.
+New local sessions also use post-quantum keys by default.
+
+** Features
+- Chat threads: a channel splits into its main timeline and threads. A message
+  shows how many replies its thread holds, and opening it shows the replies
+  beside the channel or over a narrow pane.
+- Chat mentions: typing @ in a message opens a list of the channel's writers and
+  @room. Arrow keys, Enter, Tab or a click pick one, and the mention is sent
+  with the message.
+- Chat Rooms: a new Rooms page lists the chat channels of every open Space with
+  live unread counts. Rooms that mention you come first, then unread rooms, then
+  the most recent. The new Go to Rooms command opens it. Channels read your
+  position as you scroll to the newest message.
+- Chat moderators: a channel now has a moderator list. Space owners add or
+  remove moderators from a Moderators panel, and everyone else can read the
+  list. An author can still remove their own message, and a listed moderator can
+  remove any message in the channel.
+- Linked folders: a Drive shows a linked folder's state above its files. The
+  Device that linked the folder sees indexing progress, Linked, a changed folder
+  root with Reset, and any Spacewave Cloud hold. Members see "A newer version is
+  on its way" while files change, or "Unavailable: no holder can serve it now"
+  when the Device is asleep and no cloud copy exists.
+- Keep a full copy: a new switch under a linked folder's Drive sets whether this
+  Device keeps a full copy of the folder. It shows Turning on and Turning off
+  while it saves, and offers Retry if it could not save.
+- Cloud storage limits: the sync status button now says "Spacewave Cloud storage
+  full" or "Spacewave Cloud spending limit reached" when uploads are on hold,
+  and offers Manage billing.
+- Plugins: a plugin repository with a newer commit shows Update. Update checks
+  out the commit you saw, then opens its review before anything builds. If the
+  commit has moved since you looked, the update is refused.
+- Plugins page: when your developer Space has no Device, the page explains what
+  a Device is for and offers Add a Device. Devices appear by label,
+  build-capable ones first. Each row says what runs where and what happens next.
+- Space mounting: the Opening your space screen is now a checklist card with a
+  progress meter and a live detail line. It offers Retry after five seconds.
+- Space browser: object search results have row actions, and delete and rename
+  ask for confirmation in a dialog. Objects with numbered names show readable
+  names, and loading levels show as rows. Search matches refresh after a delete
+  or rename.
+- Window layout: bottom bar levels can be dragged into the window layout. Each
+  level's breadcrumb returns to the route it came from.
+- SQL: the query result grid sorts when you click a column header.
+- Docs: the docs search uses the shared search list.
+- Chat, sandboxes and viewers: forge, SQL, git, KV, terminal, VM, pairing,
+  download and org viewers use plain owner copy and shared notices that wrap on
+  narrow screens.
+- Sandboxes: sandboxes can run from a Space's folders and mounts. A new internet
+  network mode is available. Virtual machine screens stream with live audio and
+  scroll gestures, and Linux desktop sandboxes follow your display's refresh
+  rate. A failed sandbox start can be picked up by another capable Device.
+
+** Fixes
+- Moving a shared Space to another account no longer deletes it from the source
+  before the destination holds its latest changes. If the destination is not
+  caught up after waiting, the Space stays where it was and the move ends not
+  moved, asking you to open both accounts online and retry.
+- A Space created or joined during a Merge or Migrate is no longer lost.
+  Creating or joining is held back until the move finishes.
+- A stopped account delete can be resumed from the session list. Deleting an
+  account now removes its sessions first.
+- Local writes in shared Spaces are no longer refused when a large amount of
+  changes is waiting to sync.
+- Checking a plugin repository for updates no longer shows "Update available"
+  with nothing to click.
+- Menubar menus switch on hover while one is open.
+- The Opening your space screen no longer leaves hidden corner links clickable
+  on the landing page.
+- Virtual machine video has less stutter and recovers sooner from dropped
+  frames.
+- Local and cloud Spaces whose blocks are temporarily unavailable report it at
+  once instead of waiting.
+- Local accounts no longer open when their peer key is missing.
+- Git remote errors now name the step that failed.
+
+** Improvements
+- Large Spaces open and sync faster, with leaner storage reads and less memory
+  used while syncing and copying them.
+- Browser plugin loading is faster. Cold starts reload less often, and plugins
+  load their files in the background.
+- Drive listings of large folders load faster, and linked folders fill in the
+  background when mounted.
+- Peer discovery on local networks and Wi-Fi is more reliable.
+- The cloud and peer-to-peer sources now show when peers are ready and combine
+  their reads.
+- Sandboxes and the desktop app use less CPU while streaming video.
+- The Flowgraph viewer has redesigned object viewers, and long-running graphs
+  clear finished work so they stay responsive.
+- Pairing ends idle waits and connects only to the peer you chose.
+- Plugins in a Space can only reach their own Space unless it allows more, and
+  they ask for member consent when installed from a Space.
+- The CLI has new plugin catalog options and streams long object lists as they
+  load.
+- Space object lists, Flowgraph and device views update only when their data
+  changes.
+
+** Security
+- New local sessions now use post-quantum keys by default.
+- Pairing and sign-in tickets verify post-quantum keys, and a missing key is
+  uploaded automatically.
+- Space owners can rotate their key from the CLI, and old owner grants are
+  detected.
+- Plugins that do not run on your own device are limited to their own Space and
+  cannot write to a Space they are not installed in.
+
 * v0.57.34
 <2026-12-11 Fri>
 
