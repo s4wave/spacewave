@@ -73,7 +73,8 @@ func TestResolveWebPkgRefsFromConfigDirectoryEntrypointIncludesDirectFiles(t *te
 		t.Fatal(err)
 	}
 
-	// Populate direct command files, a test file, and a nested entrypoint.
+	// Populate direct command files, a test file, a stylesheet, and a nested
+	// entrypoint.
 	if err := os.WriteFile(filepath.Join(commandDir, "useCommand.ts"), []byte("export const useCommand = true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +82,9 @@ func TestResolveWebPkgRefsFromConfigDirectoryEntrypointIncludesDirectFiles(t *te
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(commandDir, "useCommand.test.tsx"), []byte("export const testOnly = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(commandDir, "command.css"), []byte("@import 'tailwindcss' source(none);\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(commandDir, "child", "nested.ts"), []byte("export const nested = true\n"), 0o644); err != nil {
@@ -115,7 +119,8 @@ func TestResolveWebPkgRefsFromConfigDirectoryEntrypointIncludesDirectFiles(t *te
 		t.Fatal(err)
 	}
 
-	// Verify the command imports include direct files and exclude tests and children.
+	// Verify the command imports include direct files and exclude tests,
+	// stylesheets and children.
 	if len(refs) != 1 {
 		t.Fatalf("expected 1 ref, got %d", len(refs))
 	}

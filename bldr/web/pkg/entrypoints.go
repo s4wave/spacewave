@@ -306,7 +306,7 @@ func normalizeResolvedExport(resolved string) (string, bool) {
 // Resolution order:
 //  1. Direct file match (with extensions): "./foo" -> "foo.ts"
 //  2. Explicit file path: "./style/app.css" -> "style/app.css"
-//  3. Directory index plus direct bundleable files:
+//  3. Directory index plus direct script files:
 //     "./foo" -> "foo/index.ts", "foo/Feature.tsx", ...
 //
 // Nested directories are separate entrypoints, and test files are not bundled.
@@ -382,12 +382,18 @@ func resolveSubpathEntrypoints(pkgRoot, subpath string) ([]string, error) {
 	return nil, errors.Errorf("could not resolve entry point %q in %s", subpath, pkgRoot)
 }
 
+// isBundleableEntrypointFile reports whether a directory entrypoint serves a
+// direct file. Stylesheets are excluded: consumers keep CSS imports in their
+// own bundle (webAssetExts in bldr/web/bundler/vite/plugin.ts) so their
+// Tailwind and PostCSS pipeline processes them, and the web pkg build has no
+// such pipeline, so it cannot build a Tailwind source such as
+// web/style/app.css. An explicit "./dir/file.css" entrypoint still resolves.
 func isBundleableEntrypointFile(name string) bool {
 	if strings.Contains(name, ".test.") {
 		return false
 	}
 	switch filepath.Ext(name) {
-	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".css":
+	case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
 		return true
 	default:
 		return false
