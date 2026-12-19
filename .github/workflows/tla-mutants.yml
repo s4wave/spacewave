@@ -52,8 +52,6 @@ jobs:
       - name: Judge mutants
         env:
           TARGETS: ${{ matrix.targets }}
-          # tla-ts keeps the whole state space in the Node heap.
-          NODE_OPTIONS: --max-old-space-size=12288
         run: |
           read -ra targets <<<"$TARGETS"
           bun run check:tla:mutants -workers 1 "${targets[@]}"

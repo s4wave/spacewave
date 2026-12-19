@@ -262,7 +262,7 @@
     "format:ci": "oxfmt scripts/ci-affected.ts .github/workflows/ci.yml .github/workflows/daily-failure.yml scripts/test-js.js .github/workflows/e2e.yml"
   },
   "devDependencies": {
-    "@aptre/common": "0.38.4",
+    "@aptre/common": "0.39.0",
     "@google/design.md": "^0.4.0",
     "@playwright/test": "^1.64.1",
     "@reylosql/mysql": "0.6.0",
@@ -280,7 +280,7 @@
     "@vitest/ui": "^5.0.0",
     "class-variance-authority": "^0.7.1",
     "cross-env": "^10.1.0",
-    "everystate": "0.4.9",
+    "everystate": "0.4.13",
     "fast-check": "4.11.0",
     "happy-dom": "^21.0.0",
     "knip": "6.50.0",

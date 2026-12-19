@@ -202,88 +202,37 @@ interface SpecEntry {
   timeout: number
 }
 
-// ownSpecJobs are the models that take minutes, each checked in its own job so
-// no job nears its timeout, alone or with a family of configs whose times sum
-// within the timeout. Every other config, including a new one, checks in the
-// models job, whose configs take about 7 minutes on one core. A model that
-// needs longer than 25 minutes on one core checks on the runner's four cores
-// when tla-ts spreads the model across those cores and the run fits 25 minutes,
-// and otherwise is made smaller. The times are on one core of a build host,
-// which runs as fast as a GitHub runner.
+// ownSpecJobs are the families of models that take minutes, checked apart from
+// the models job so each job stays well within its timeout. Every other
+// config, including a new one, checks in the models job, whose configs take
+// about 140 s. The times are everystate's on one core of a build host,
+// which runs as fast as a GitHub runner; a model that grows past 25 minutes on
+// one core moves to more workers or is made smaller.
 const ownSpecJobs: SpecEntry[] = [
   {
-    // OptimisticCommit-legacy takes 344 s and OptimisticCommit 222 s.
-    name: 'OptimisticCommit',
-    configs: 'db/s4db/OptimisticCommit*.cfg',
+    // The block GC specs take 520 s: Adopt 162 s, AuditWalk 155 s, its
+    // faults config 22 s, and the eleven Settle configs 181 s together.
+    name: 'block-gc',
+    configs:
+      'db/block/gc/Adopt.cfg db/block/gc/AuditWalk*.cfg db/block/gc/Settle*.cfg',
     workers: 1,
     timeout: 25,
   },
   {
-    // The other models over a minute: FallbackFillQueue takes 108 s,
-    // CacheBound 93 s, CacheBound-unbounded 78 s, ReplayWriteGate-Skip 73 s
-    // and CloudConfigPublication 67 s.
+    // The sixteen Transfer configs take 357 s, the cloud target with a local
+    // source and nothing shared 85 s.
+    name: 'Transfer',
+    configs: 'core/provider/transfer/Transfer-tgt-*.cfg',
+    workers: 1,
+    timeout: 25,
+  },
+  {
+    // The other models over 15 s take 248 s together: ReplaySkip-Stale
+    // 102 s, CacheBound 47 s, OptimisticCommit-legacy 41 s,
+    // CacheBound-unbounded 31 s and OptimisticCommit 27 s.
     name: 'models-minutes',
     configs:
-      'core/provider/local/FallbackFillQueue.cfg db/world/viewcache/CacheBound.cfg db/world/viewcache/CacheBound-unbounded.cfg core/space/world/ReplayWriteGate-Skip.cfg core/provider/spacewave/spec/CloudConfigPublication.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // The sixteen Transfer configs take 1630 s together, past one job, so
-    // they split by target and source. Each source and target pair's
-    // shared-none config dominates its family. These four take 497 s, the
-    // shared-none config 371 s.
-    name: 'Transfer-cloud-cloud',
-    configs: 'core/provider/transfer/Transfer-tgt-cloud-src-cloud-*.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // These four take 605 s, the shared-none config 395 s.
-    name: 'Transfer-cloud-local',
-    configs: 'core/provider/transfer/Transfer-tgt-cloud-src-local-*.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // These eight take 528 s, each shared-none config about 160 s.
-    name: 'Transfer-local',
-    configs: 'core/provider/transfer/Transfer-tgt-local-*.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // AuditWalk takes 264 s and its siblings 41 s.
-    name: 'AuditWalk',
-    configs: 'db/block/gc/AuditWalk*.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // Adopt takes 1250 s on one core and 414 s on four, a million states.
-    name: 'Adopt',
-    configs: 'db/block/gc/Adopt.cfg',
-    workers: 4,
-    timeout: 25,
-  },
-  {
-    // Settle-upgrade-g takes 240 s, Settle 110 s and the other five 183 s.
-    name: 'Settle',
-    configs:
-      'db/block/gc/Settle.cfg db/block/gc/Settle-upgrade*.cfg db/block/gc/Settle-rollback.cfg db/block/gc/Settle-off.cfg db/block/gc/Settle-one.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    // Settle-reopen-g takes 204 s and the other three 237 s.
-    name: 'Settle-reopen',
-    configs: 'db/block/gc/Settle-reopen-*.cfg db/block/gc/Settle-lost.cfg',
-    workers: 1,
-    timeout: 25,
-  },
-  {
-    name: 'ReplaySkip-Stale',
-    configs: 'core/space/world/ReplaySkip-Stale.cfg',
+      'db/s4db/OptimisticCommit*.cfg db/world/viewcache/CacheBound*.cfg core/space/world/ReplaySkip-Stale.cfg',
     workers: 1,
     timeout: 25,
   },

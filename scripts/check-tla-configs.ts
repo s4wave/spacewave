@@ -49,14 +49,12 @@ function report(r: ModelResult) {
   }
 }
 
-// progress prints a long search's progress, which the checker reports every
-// 60 s, so a job log shows where a check had got to when it stopped.
-function progress(name: string, start: number) {
+// progress prints that a long search is still running, which the checker
+// reports every 60 s, so a job log shows which check was running when it
+// stopped. everystate reports no counts until it finishes.
+function progress(name: string) {
   return (p: Progress) => {
-    const s = ((performance.now() - start) / 1000).toFixed(0)
-    console.log(
-      `progress  ${name}  ${s}s  distinct ${p.distinctStates}  generated ${p.generatedStates}  depth ${p.depth}  queue ${p.queuedStates}`,
-    )
+    console.log(`progress  ${name}  ${(p.ms / 1000).toFixed(0)}s`)
   }
 }
 
@@ -117,7 +115,7 @@ async function checkConfigs(
       models[0],
       shared,
       workers,
-      progress(name, performance.now()),
+      progress(name),
     )
     console.log(line(r.ok ? 'pass' : 'FAIL', r, name))
     if (!r.ok) {
@@ -154,7 +152,7 @@ async function judgeMutants(
         mutant,
         shared,
         workers,
-        progress(name, performance.now()),
+        progress(name),
       ),
       name,
     )
@@ -172,7 +170,7 @@ async function judgeMutants(
             mutant,
             shared,
             workers,
-            progress(name, performance.now()),
+            progress(name),
           ),
       name,
     )
