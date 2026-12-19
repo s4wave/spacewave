@@ -449,13 +449,30 @@ func TestOSSourcesServiceSecurityAndFailClosedGates(t *testing.T) {
 	}
 }
 
-// seedApprovedBwrapDevice writes a test sdk/device.Device object into engine.
+// seedApprovedBwrapDevice writes a test sdk/device.Device object bound to the
+// default fixture writer peer ID into engine.
 func seedApprovedBwrapDevice(
 	t *testing.T,
 	ctx context.Context,
 	engine world.Engine,
 	deviceKey string,
 	workerKey string,
+	hasBwrap bool,
+	revoked bool,
+) {
+	t.Helper()
+	seedApprovedBwrapDeviceWithPeer(t, ctx, engine, deviceKey, workerKey, peer.ID("writer").String(), hasBwrap, revoked)
+}
+
+// seedApprovedBwrapDeviceWithPeer writes a test sdk/device.Device object bound
+// to peerID into engine.
+func seedApprovedBwrapDeviceWithPeer(
+	t *testing.T,
+	ctx context.Context,
+	engine world.Engine,
+	deviceKey string,
+	workerKey string,
+	peerID string,
 	hasBwrap bool,
 	revoked bool,
 ) {
@@ -466,7 +483,7 @@ func seedApprovedBwrapDevice(
 		backends = []string{forge_sandbox.BackendBwrap}
 	}
 	dev := &s4wave_device.Device{
-		PeerId:     "test-worker-peer",
+		PeerId:     peerID,
 		Label:      "test-qemu-bwrap",
 		SetupState: s4wave_device.DeviceSetupState_DEVICE_SETUP_STATE_DEVICE_SESSION_READY,
 		Capabilities: []*s4wave_device.DeviceCapability{

@@ -38,6 +38,21 @@ func EngineIDFromContext(ctx context.Context) string {
 	return v
 }
 
+// spaceIDKey is the context key for the mounted Space ID.
+type spaceIDKey struct{}
+
+// WithSpaceID returns a context with the Space shared object ID attached.
+func WithSpaceID(ctx context.Context, spaceID string) context.Context {
+	return context.WithValue(ctx, spaceIDKey{}, spaceID)
+}
+
+// SpaceIDFromContext returns the Space shared object ID from the context.
+// Returns empty string if not set.
+func SpaceIDFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(spaceIDKey{}).(string)
+	return v
+}
+
 // pluginBusKey is the context key for the plugin bus.
 type pluginBusKey struct{}
 

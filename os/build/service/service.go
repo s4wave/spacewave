@@ -206,7 +206,7 @@ func (s *Service) PlanBuild(ctx context.Context, req *PlanBuildRequest) (*PlanBu
 	}
 
 	// Validate the approved Space Device, Forge Worker bwrap backend, and local policy consent.
-	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID)
+	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func (s *Service) StartBuild(ctx context.Context, req *StartBuildRequest) (*Star
 	}
 
 	// Re-validate the approved Device and local sandbox consent before running.
-	if _, err := ValidateApprovedDevice(ctx, s.parentWS, run.device.DeviceKey, s.consent, s.parentSpaceID); err != nil {
+	if _, err := ValidateApprovedDevice(ctx, s.parentWS, run.device.DeviceKey, s.consent, s.parentSpaceID, s.hostPeerID()); err != nil {
 		s.persistRunFailure(run, err.Error())
 		s.publishDenied(run, err.Error(), "device_or_consent")
 		run.releaseRunSpace()
@@ -1038,7 +1038,16 @@ func (s *Service) monitorRunLoop(ctx context.Context, run *managedRun) {
 					FailureReason:     os_build.ErrWorkerLost.Error(),
 					Tasks:             rawSnap.Tasks,
 				}
-				lostProto := runSnapshotToProto(run.plan, lostRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
+				lostProto := runSnapshotToProto(
+					run.plan,
+					lostRaw,
+					run.device.DeviceKey,
+					run.device.WorkerKey,
+					run.clusterKey,
+					run.promoteTargets,
+					run.promotedList(),
+					s.nowFn(),
+				)
 				run.publish(lostProto, lostRaw)
 				s.persistRunFailure(run, os_build.ErrWorkerLost.Error())
 			}
@@ -1184,7 +1193,16 @@ func (s *Service) watchReconnectedRun(
 				Phase:             os_build.PhaseCanceled,
 				FailureReason:     reason,
 			}
-			proj := runSnapshotToProto(plan, canceledRaw, latestRec.GetDeviceKey(), latestRec.GetWorkerKey(), latestRec.GetClusterKey(), latestRec.GetPromoteTargets(), nil, s.nowFn())
+			proj := runSnapshotToProto(
+				plan,
+				canceledRaw,
+				latestRec.GetDeviceKey(),
+				latestRec.GetWorkerKey(),
+				latestRec.GetClusterKey(),
+				latestRec.GetPromoteTargets(),
+				nil,
+				s.nowFn(),
+			)
 			if proj.GetPreview().GetPlanDigest() == "" && latestRec.GetPreview().GetPlanDigest() != "" {
 				proj.Preview = latestRec.GetPreview().CloneVT()
 			}
@@ -1206,7 +1224,16 @@ func (s *Service) watchReconnectedRun(
 					Phase:             os_build.PhaseFailed,
 					FailureReason:     reason,
 				}
-				proj := runSnapshotToProto(plan, failRaw, latestRec.GetDeviceKey(), latestRec.GetWorkerKey(), latestRec.GetClusterKey(), latestRec.GetPromoteTargets(), nil, s.nowFn())
+				proj := runSnapshotToProto(
+					plan,
+					failRaw,
+					latestRec.GetDeviceKey(),
+					latestRec.GetWorkerKey(),
+					latestRec.GetClusterKey(),
+					latestRec.GetPromoteTargets(),
+					nil,
+					s.nowFn(),
+				)
 				if proj.GetPreview().GetPlanDigest() == "" && latestRec.GetPreview().GetPlanDigest() != "" {
 					proj.Preview = latestRec.GetPreview().CloneVT()
 				}
@@ -1221,7 +1248,16 @@ func (s *Service) watchReconnectedRun(
 		if attachErr := attachPersistedHandoffOutputs(ctx, child.WorldState, rawSnap, latestRec); attachErr != nil {
 			return attachErr
 		}
-		proj := runSnapshotToProto(plan, rawSnap, latestRec.GetDeviceKey(), latestRec.GetWorkerKey(), latestRec.GetClusterKey(), latestRec.GetPromoteTargets(), nil, s.nowFn())
+		proj := runSnapshotToProto(
+			plan,
+			rawSnap,
+			latestRec.GetDeviceKey(),
+			latestRec.GetWorkerKey(),
+			latestRec.GetClusterKey(),
+			latestRec.GetPromoteTargets(),
+			nil,
+			s.nowFn(),
+		)
 		if proj.GetPreview().GetPlanDigest() == "" && latestRec.GetPreview().GetPlanDigest() != "" {
 			proj.Preview = latestRec.GetPreview().CloneVT()
 		}
@@ -1508,6 +1544,15 @@ func (s *Service) requireCaller(ctx context.Context) error {
 	return nil
 }
 
+// hostPeerID returns the executing host's Space session peer ID for self-peer
+// Device validation, or empty when no authorizer peer is configured.
+func (s *Service) hostPeerID() string {
+	if s.authorizer == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.authorizer.WriterPeerID().String())
+}
+
 // requireWriter enforces both Space caller binding and writer/owner authority.
 func (s *Service) requireWriter(ctx context.Context) error {
 	if err := s.requireCaller(ctx); err != nil {
@@ -1693,7 +1738,16 @@ func (s *Service) finalizePreStartCancel(ctx context.Context, run *managedRun, r
 		Phase:             os_build.PhaseCanceled,
 		FailureReason:     reason,
 	}
-	canceledProto := runSnapshotToProto(run.plan, canceledRaw, run.device.DeviceKey, run.device.WorkerKey, run.clusterKey, run.promoteTargets, run.promotedList(), s.nowFn())
+	canceledProto := runSnapshotToProto(
+		run.plan,
+		canceledRaw,
+		run.device.DeviceKey,
+		run.device.WorkerKey,
+		run.clusterKey,
+		run.promoteTargets,
+		run.promotedList(),
+		s.nowFn(),
+	)
 	run.publish(canceledProto, canceledRaw)
 	run.releaseRunSpace()
 }

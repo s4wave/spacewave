@@ -28,6 +28,8 @@ const (
 	SshClientNodeTypeID = "ssh-client"
 	// ForgeWorkerNodeTypeID selects the Forge Worker a Device hosts.
 	ForgeWorkerNodeTypeID = "forge-worker"
+	// OSHostNodeTypeID selects the Space-scoped Linux OS services host a Device serves.
+	OSHostNodeTypeID = "os-host"
 	// StepNodeTypeID selects a node that runs once per activation.
 	StepNodeTypeID = "step"
 	// EventSourceNodeTypeID selects a node bound to an object that serves

@@ -6,6 +6,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
+	"github.com/s4wave/spacewave/net/protocol"
 )
 
 const (
@@ -19,6 +20,8 @@ const (
 	DeviceCapabilityKindForgeWorker = "forge-worker"
 	// DeviceCapabilityKindFlowgraphNode identifies a Flowgraph node placed on a Device.
 	DeviceCapabilityKindFlowgraphNode = "flowgraph-node"
+	// DeviceCapabilityKindOSHost identifies a Space-scoped Linux OS services host.
+	DeviceCapabilityKindOSHost = "os-host"
 	// DeviceCapabilityKindPoseTrack identifies a pose track served by a Device,
 	// which moves the SpatialFrames whose LivePose names its node.
 	DeviceCapabilityKindPoseTrack = "pose-track"
@@ -29,6 +32,15 @@ const (
 	// DeviceCapabilityKindSystem identifies the operating system image a Device
 	// runs, which its os/system node moves between releases.
 	DeviceCapabilityKindSystem = "system"
+	// OSServicesProtocolPrefix is the Bifrost protocol prefix for Space-scoped
+	// remote OS service RPCs.
+	OSServicesProtocolPrefix = "spacewave/os-services/1/"
+	// OSWorkspaceAuthoringServiceID is the StarPC service ID for WorkspaceAuthoringService.
+	OSWorkspaceAuthoringServiceID = "os.workspace.WorkspaceAuthoringService"
+	// OSSourcesServiceID is the StarPC service ID for OSSourcesService.
+	OSSourcesServiceID = "os.sources.service.OSSourcesService"
+	// OSBuildServiceID is the StarPC service ID for OSBuildService.
+	OSBuildServiceID = "os.build.service.OSBuildService"
 )
 
 // NewDeviceBlock constructs a new Device block.
@@ -105,6 +117,23 @@ func (d *Device) Validate() error {
 			default:
 				if checkoutRoot.GetReadAvailable() || checkoutRoot.GetWriteAvailable() {
 					return errors.Errorf("device capability %q checkout_root access is required when availability is set", id)
+				}
+			}
+		}
+
+		// Validate os-host metadata against the capability kind and protocol prefix.
+		if osHost := cap.GetOsHost(); osHost.SizeVT() != 0 {
+			if strings.TrimSpace(cap.GetKind()) != DeviceCapabilityKindOSHost {
+				return errors.Errorf("device capability %q os_host requires os-host kind", id)
+			}
+			spaceID := strings.TrimSpace(osHost.GetSpaceId())
+			if spaceID == "" {
+				return errors.Errorf("device capability %q os_host space_id is required", id)
+			}
+			if protoID := strings.TrimSpace(link.GetProtocolId()); protoID != "" {
+				wantProto, perr := OSServicesProtocolID(spaceID)
+				if perr != nil || protoID != string(wantProto) {
+					return errors.Errorf("device capability %q os_host protocol_id %q does not match space %q", id, protoID, spaceID)
 				}
 			}
 		}
@@ -304,6 +333,99 @@ func (d *Device) FindSelectableForgeWorker() *DeviceCapability {
 		return cap
 	}
 	return nil
+}
+
+// OSServicesProtocolID builds the Space-scoped Bifrost protocol ID for remote
+// OS service calls targeting spaceID.
+func OSServicesProtocolID(spaceID string) (protocol.ID, error) {
+	// Reject empty, whitespace, or path-separated Space IDs.
+	clean := strings.TrimSpace(spaceID)
+	if clean == "" || strings.ContainsAny(clean, "/\\ \t\r\n") {
+		return "", errors.Errorf("invalid OS services space id %q", spaceID)
+	}
+	return protocol.ID(OSServicesProtocolPrefix + clean), nil
+}
+
+// IsAllowedOSServiceID reports whether serviceID is one of the three
+// whitelisted OS StarPC services exposed over remote OS host routing.
+func IsAllowedOSServiceID(serviceID string) bool {
+	switch serviceID {
+	case OSWorkspaceAuthoringServiceID, OSSourcesServiceID, OSBuildServiceID:
+		return true
+	default:
+		return false
+	}
+}
+
+// AllowedOSServiceIDs returns a fresh slice of the three whitelisted OS StarPC
+// service IDs.
+func AllowedOSServiceIDs() []string {
+	return []string{
+		OSWorkspaceAuthoringServiceID,
+		OSSourcesServiceID,
+		OSBuildServiceID,
+	}
+}
+
+// DeviceCapabilityIsSelectableOSHost reports whether cap is a selectable,
+// policy-permitted os-host capability ready to serve OS RPCs for spaceID.
+// When spaceID is empty, any valid Space-scoped protocol is accepted.
+func DeviceCapabilityIsSelectableOSHost(cap *DeviceCapability, spaceID string) bool {
+	// Require an available or active os-host capability not blocked by policy.
+	if cap == nil || strings.TrimSpace(cap.GetKind()) != DeviceCapabilityKindOSHost {
+		return false
+	}
+	if !DeviceCapabilityIsSelectable(cap) {
+		return false
+	}
+	pol := cap.GetPolicy()
+	if pol.GetLocalState() == DeviceCapabilityLocalState_DEVICE_CAPABILITY_LOCAL_STATE_DISABLED ||
+		pol.GetGrantState() == DeviceCapabilityGrantState_DEVICE_CAPABILITY_GRANT_STATE_BLOCKED {
+		return false
+	}
+
+	// Require verified Bubblewrap and all three OS service toolroots to be ready.
+	osHost := cap.GetOsHost()
+	if osHost == nil || !osHost.GetBwrapAvailable() ||
+		!osHost.GetAuthoringReady() || !osHost.GetSourcesReady() || !osHost.GetBuildReady() {
+		return false
+	}
+
+	// Verify the advertised Space ID and its derived Bifrost OS-services protocol ID.
+	capSpaceID := strings.TrimSpace(osHost.GetSpaceId())
+	if capSpaceID == "" {
+		return false
+	}
+	wantSpaceID := strings.TrimSpace(spaceID)
+	if wantSpaceID != "" && capSpaceID != wantSpaceID {
+		return false
+	}
+	wantProto, err := OSServicesProtocolID(capSpaceID)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(cap.GetLink().GetProtocolId()) == string(wantProto)
+}
+
+// FindSelectableOSHost returns the first selectable os-host capability on d
+// ready to serve OS services for spaceID.
+func (d *Device) FindSelectableOSHost(spaceID string) *DeviceCapability {
+	// Require a session-ready, non-revoked Device before scanning capabilities.
+	if d == nil || !d.IsSelectable() || d.GetRevokedAt().SizeVT() != 0 {
+		return nil
+	}
+	for _, cap := range d.GetCapabilities() {
+		if DeviceCapabilityIsSelectableOSHost(cap, spaceID) {
+			return cap
+		}
+	}
+	return nil
+}
+
+// HasSelectableOSHost reports whether d advertises a selectable, ready os-host
+// capability for spaceID.
+func (d *Device) HasSelectableOSHost(spaceID string) bool {
+	return d.FindSelectableOSHost(spaceID) != nil
 }
 
 // _ is a type assertion.

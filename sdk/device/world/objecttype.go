@@ -50,7 +50,15 @@ func deviceFactory(
 		return nil, nil, objecttype.ErrWorldStateRequired
 	}
 
-	// Serve Device watches directly from the granted World and Session transport.
-	resource := s4wave_device.NewDeviceResource(le, b, objecttype.SessionPeerIDFromContext(ctx), engine, ws, objectKey)
+	// Serve Device watches and capabilities with the granted World, Session, and Space scope.
+	resource := s4wave_device.NewDeviceResourceWithSpaceID(
+		le,
+		b,
+		objecttype.SessionPeerIDFromContext(ctx),
+		engine,
+		ws,
+		objectKey,
+		objecttype.SpaceIDFromContext(ctx),
+	)
 	return resource.GetMux(), func() {}, nil
 }

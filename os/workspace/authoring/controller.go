@@ -24,8 +24,27 @@ import (
 	"github.com/s4wave/spacewave/net/peer"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
+	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
+
+// authoringSessionKey scopes an in-memory authoring draft to one authenticated
+// caller peer and workspace object key. Empty callerPeerID preserves local
+// in-process session behavior.
+type authoringSessionKey struct {
+	// callerPeerID is the authenticated remote caller peer, or empty locally.
+	callerPeerID string
+	// wsKey is the trimmed Space World workspace object key.
+	wsKey string
+}
+
+// sessionKeyFromContext builds the caller-isolated session map key for wsKey.
+func sessionKeyFromContext(ctx context.Context, wsKey string) authoringSessionKey {
+	return authoringSessionKey{
+		callerPeerID: strings.TrimSpace(objecttype.CallerFromContext(ctx).PeerID),
+		wsKey:        strings.TrimSpace(wsKey),
+	}
+}
 
 // AuthoringController coordinates pinned SkiffOS project import, layer
 // dependency resolution, native Buildroot and Linux Kconfig solving,
@@ -52,8 +71,8 @@ type AuthoringController struct {
 
 	// bcast guards sessions, nextSessionID, and nextAttemptID, and notifies watchers.
 	bcast broadcast.Broadcast
-	// sessions maps workspace object keys to active authoring sessions.
-	sessions map[string]*workspaceSession
+	// sessions maps caller-scoped workspace keys to active authoring sessions.
+	sessions map[authoringSessionKey]*workspaceSession
 	// nextSessionID assigns a unique monotonic session ID on each ImportProject.
 	nextSessionID uint64
 	// nextAttemptID assigns a unique monotonic solve attempt ID on each ResolveDraft.
@@ -81,7 +100,7 @@ func NewAuthoringController(
 		linuxTarballDir:  opts.LinuxTarballDir,
 		buildrootHostDir: opts.BuildrootHostDir,
 		now:              nowFn,
-		sessions:         make(map[string]*workspaceSession),
+		sessions:         make(map[authoringSessionKey]*workspaceSession),
 	}
 }
 
@@ -190,7 +209,7 @@ func (c *AuthoringController) ImportProject(
 			upstreamClean:      true,
 			version:            1,
 		}
-		c.sessions[wsKey] = sess
+		c.sessions[sessionKeyFromContext(ctx, wsKey)] = sess
 		snap = sess.snapshot()
 		broadcast()
 	})
@@ -210,7 +229,7 @@ func (c *AuthoringController) PreviewLayers(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring: workspace_key is required")
 	}
-	sess, err := c.requireSession(req.GetWorkspaceKey())
+	sess, err := c.requireSession(ctx, req.GetWorkspaceKey())
 	if err != nil {
 		return nil, err
 	}
@@ -259,8 +278,9 @@ func (c *AuthoringController) GetCatalog(
 		linuxTar         string
 		buildrootHostDir string
 	)
+	sessKey := sessionKeyFromContext(ctx, req.GetWorkspaceKey())
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if sess, ok := c.sessions[req.GetWorkspaceKey()]; ok {
+		if sess, ok := c.sessions[sessKey]; ok {
 			sessionID = sess.sessionID
 			cached = sess.catalogs[domain]
 			cachedDomDigest = sess.catalogPlanDigests[domain]
@@ -333,7 +353,7 @@ func (c *AuthoringController) GetCatalog(
 
 	// Cache the catalog (and any derived Linux version) only if the same session is still active.
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if sess, ok := c.sessions[req.GetWorkspaceKey()]; ok && sess.sessionID == sessionID {
+		if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID {
 			sess.catalogs[domain] = catalog.CloneVT()
 			sess.catalogPlanDigests[domain] = plan.PlanDigest
 			if newlyResolvedBrCat != nil {
@@ -381,9 +401,10 @@ func (c *AuthoringController) ResolveDraft(
 		staleReason      string
 		baseMismatch     bool
 	)
+	sessKey := sessionKeyFromContext(ctx, wsKey)
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Look up the workspace session and capture any previous resolved snapshot.
-		sess, ok := c.sessions[wsKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok {
 			return
 		}
@@ -503,7 +524,7 @@ func (c *AuthoringController) ResolveDraft(
 				Failed: &os_workspace.SolveFailed{Message: msg},
 			},
 		}
-		c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, priorPlan, terminal, priorResolvedAt, priorResolved)
+		c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, priorPlan, terminal, priorResolvedAt, priorResolved)
 	}()
 
 	// Resolve SkiffOS layer dependencies first and block immediately on cycles or missing layers.
@@ -525,7 +546,7 @@ func (c *AuthoringController) ResolveDraft(
 			},
 		}
 		settled = true
-		applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, conflictState, priorResolvedAt, priorResolved)
+		applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, conflictState, priorResolvedAt, priorResolved)
 		return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 	}
 
@@ -542,7 +563,7 @@ func (c *AuthoringController) ResolveDraft(
 			},
 		}
 		settled = true
-		applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, staleState, priorResolvedAt, priorResolved)
+		applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, staleState, priorResolvedAt, priorResolved)
 		return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 	}
 
@@ -565,7 +586,7 @@ func (c *AuthoringController) ResolveDraft(
 		if domain == os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX {
 			var matchingBrCat *os_kconfig.DomainCatalog
 			c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-				if sess, ok := c.sessions[wsKey]; ok && sess.sessionID == sessionID &&
+				if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID &&
 					sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] == plan.PlanDigest {
 					matchingBrCat = sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT]
 				}
@@ -581,12 +602,12 @@ func (c *AuthoringController) ResolveDraft(
 					},
 				}
 				settled = true
-				applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, failedState, priorResolvedAt, priorResolved)
+				applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, failedState, priorResolvedAt, priorResolved)
 				return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 			}
 			if brCat != nil {
 				c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-					if sess, ok := c.sessions[wsKey]; ok && sess.sessionID == sessionID {
+					if sess, ok := c.sessions[sessKey]; ok && sess.sessionID == sessionID {
 						sess.catalogs[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = brCat.CloneVT()
 						sess.catalogPlanDigests[os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT] = plan.PlanDigest
 					}
@@ -612,7 +633,7 @@ func (c *AuthoringController) ResolveDraft(
 					},
 				}
 				settled = true
-				applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, staleState, priorResolvedAt, priorResolved)
+				applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, staleState, priorResolvedAt, priorResolved)
 				return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 			}
 			failedState := &os_workspace.SolveState{
@@ -624,7 +645,7 @@ func (c *AuthoringController) ResolveDraft(
 				},
 			}
 			settled = true
-			applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, failedState, priorResolvedAt, priorResolved)
+			applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, failedState, priorResolvedAt, priorResolved)
 			return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 		}
 		if !res.GetRoundtripVerified() || res.GetHasConflicts() {
@@ -644,7 +665,7 @@ func (c *AuthoringController) ResolveDraft(
 		State:         &os_workspace.SolveState_Resolved{Resolved: resolved},
 	}
 	settled = true
-	applied := c.commitSolveStateIfCurrent(wsKey, sessionID, attemptID, draftRev, protoPlan, nextState, priorResolvedAt, priorResolved)
+	applied := c.commitSolveStateIfCurrent(sessKey, sessionID, attemptID, draftRev, protoPlan, nextState, priorResolvedAt, priorResolved)
 	return &os_workspace.ResolveDraftResponse{SolveState: applied}, nil
 }
 
@@ -659,7 +680,10 @@ func (c *AuthoringController) SaveDraft(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return nil, errors.New("authoring: workspace_key is required")
 	}
+
+	// Snapshot the caller's session state and verified solve output under bcast.
 	wsKey := strings.TrimSpace(req.GetWorkspaceKey())
+	sessKey := sessionKeyFromContext(ctx, wsKey)
 	var (
 		sessionID       uint64
 		attemptID       uint64
@@ -672,7 +696,7 @@ func (c *AuthoringController) SaveDraft(
 	)
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Look up the session and copy its identity and revision state.
-		sess, ok := c.sessions[wsKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok {
 			return
 		}
@@ -740,19 +764,19 @@ func (c *AuthoringController) SaveDraft(
 			actualRev = headWS.GetDraftRevision()
 		}
 		if expectedRev != resolvedBaseRev || actualRev != resolvedBaseRev {
-			return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, actualRev, baseWS, candidate, headWS), nil
+			return c.reportSaveConflict(sessKey, sessionID, attemptID, draftRev, resolvedBaseRev, actualRev, baseWS, candidate, headWS), nil
 		}
 
 		// Commit atomically against the submitted base revision without adopting any post-write competitor readback.
 		op := os_workspace.NewSaveWorkspaceOp(wsKey, resolvedBaseRev, candidate, c.now())
 		if _, _, err := c.worldState.ApplyWorldOp(ctx, op, c.sender); err != nil {
 			if errors.Is(err, os_workspace.ErrRevisionConflict) {
-				return c.handleSaveRaceConflict(ctx, wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, baseWS, candidate)
+				return c.handleSaveRaceConflict(ctx, sessKey, sessionID, attemptID, draftRev, resolvedBaseRev, baseWS, candidate)
 			}
 			return nil, errors.Wrap(err, "apply save workspace op")
 		}
 	} else if expectedRev != resolvedBaseRev {
-		return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, resolvedBaseRev, expectedRev, baseWS, candidate, baseWS), nil
+		return c.reportSaveConflict(sessKey, sessionID, attemptID, draftRev, resolvedBaseRev, expectedRev, baseWS, candidate, baseWS), nil
 	}
 
 	// Update committed metadata on the matching session while keeping any
@@ -760,7 +784,7 @@ func (c *AuthoringController) SaveDraft(
 	var snap *os_workspace.WorkspaceAuthoringState
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Leave a re-imported session untouched and return the submitted snapshot.
-		sess, ok := c.sessions[wsKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok || sess.sessionID != sessionID {
 			snap = &os_workspace.WorkspaceAuthoringState{
 				WorkspaceKey:        wsKey,
@@ -807,13 +831,23 @@ func (c *AuthoringController) SyncCommittedWorkspace(
 	wsKey string,
 	saved *os_workspace.SkiffOSWorkspace,
 ) bool {
+	return c.SyncCommittedWorkspaceFor(context.Background(), wsKey, saved)
+}
+
+// SyncCommittedWorkspaceFor advances the caller-scoped session's committed
+// World head monotonically without disturbing other callers' isolated drafts.
+func (c *AuthoringController) SyncCommittedWorkspaceFor(
+	ctx context.Context,
+	wsKey string,
+	saved *os_workspace.SkiffOSWorkspace,
+) bool {
 	// Require a valid controller, workspace key, and positive committed revision.
 	if c == nil || saved == nil {
 		return false
 	}
-	cleanKey := strings.TrimSpace(wsKey)
+	sessKey := sessionKeyFromContext(ctx, wsKey)
 	newRev := saved.GetDraftRevision()
-	if cleanKey == "" || newRev == 0 {
+	if sessKey.wsKey == "" || newRev == 0 {
 		return false
 	}
 
@@ -825,7 +859,7 @@ func (c *AuthoringController) SyncCommittedWorkspace(
 	)
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		// Check whether the session exists and lags behind newRev.
-		sess, ok := c.sessions[cleanKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok || newRev <= sess.committedRevision {
 			return
 		}
@@ -849,7 +883,7 @@ func (c *AuthoringController) SyncCommittedWorkspace(
 	synced := false
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Re-verify session identity and detect any active local draft or in-flight solve.
-		sess, ok := c.sessions[cleanKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok || sess.sessionID != sessionID || newRev <= sess.committedRevision {
 			return
 		}
@@ -892,8 +926,8 @@ func (c *AuthoringController) WatchAuthoringState(
 	if req == nil || strings.TrimSpace(req.GetWorkspaceKey()) == "" {
 		return errors.New("authoring: workspace_key is required")
 	}
-	wsKey := strings.TrimSpace(req.GetWorkspaceKey())
 	ctx := strm.Context()
+	sessKey := sessionKeyFromContext(ctx, req.GetWorkspaceKey())
 	var lastSessionID uint64
 	var lastVersion uint64
 
@@ -903,7 +937,7 @@ func (c *AuthoringController) WatchAuthoringState(
 		var waitCh <-chan struct{}
 		c.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
 			waitCh = getWaitCh()
-			if sess, ok := c.sessions[wsKey]; ok && (sess.sessionID != lastSessionID || sess.version != lastVersion) {
+			if sess, ok := c.sessions[sessKey]; ok && (sess.sessionID != lastSessionID || sess.version != lastVersion) {
 				lastSessionID = sess.sessionID
 				lastVersion = sess.version
 				snap = sess.snapshot()
@@ -1054,7 +1088,7 @@ func (c *AuthoringController) allocOpScratchDir(prefix string) (string, func(), 
 // commitSolveStateIfCurrent applies nextState only when (sessionID, attemptID,
 // draftRev) still matches the active session; superseded results are discarded.
 func (c *AuthoringController) commitSolveStateIfCurrent(
-	wsKey string,
+	sessKey authoringSessionKey,
 	sessionID uint64,
 	attemptID uint64,
 	draftRev uint64,
@@ -1066,7 +1100,7 @@ func (c *AuthoringController) commitSolveStateIfCurrent(
 	var out *os_workspace.SolveState
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Commit nextState only if the exact session incarnation and solve attempt still own the draft.
-		sess, ok := c.sessions[wsKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok || sess.sessionID != sessionID {
 			out = staleResponseState(draftRev, "stale solve response discarded because session was re-imported", priorResolvedAt, priorResolved)
 			return
@@ -1092,7 +1126,7 @@ func (c *AuthoringController) commitSolveStateIfCurrent(
 // reportSaveConflict builds a SaveDraftResponse carrying three-way conflicts
 // while leaving any newer session or successor draft untouched.
 func (c *AuthoringController) reportSaveConflict(
-	wsKey string,
+	sessKey authoringSessionKey,
 	sessionID uint64,
 	attemptID uint64,
 	draftRev uint64,
@@ -1125,10 +1159,10 @@ func (c *AuthoringController) reportSaveConflict(
 	var snap *os_workspace.WorkspaceAuthoringState
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Leave a re-imported session untouched and return the conflict state directly.
-		sess, ok := c.sessions[wsKey]
+		sess, ok := c.sessions[sessKey]
 		if !ok || sess.sessionID != sessionID {
 			snap = &os_workspace.WorkspaceAuthoringState{
-				WorkspaceKey:        wsKey,
+				WorkspaceKey:        sessKey.wsKey,
 				Workspace:           candidate.CloneVT(),
 				CommittedRevision:   actualRev,
 				ActiveDraftRevision: draftRev,
@@ -1160,7 +1194,7 @@ func (c *AuthoringController) reportSaveConflict(
 // as a typed SolveConflict response.
 func (c *AuthoringController) handleSaveRaceConflict(
 	ctx context.Context,
-	wsKey string,
+	sessKey authoringSessionKey,
 	sessionID uint64,
 	attemptID uint64,
 	draftRev uint64,
@@ -1169,18 +1203,20 @@ func (c *AuthoringController) handleSaveRaceConflict(
 	candidate *os_workspace.SkiffOSWorkspace,
 ) (*os_workspace.SaveDraftResponse, error) {
 	// Read the latest committed head and compute three-way conflicts.
-	headWS, _, err := os_workspace.ReadWorkspace(ctx, c.worldState, wsKey)
+	headWS, _, err := os_workspace.ReadWorkspace(ctx, c.worldState, sessKey.wsKey)
 	if err != nil {
 		return nil, err
 	}
-	return c.reportSaveConflict(wsKey, sessionID, attemptID, draftRev, expectedRev, headWS.GetDraftRevision(), baseWS, candidate, headWS), nil
+	return c.reportSaveConflict(sessKey, sessionID, attemptID, draftRev, expectedRev, headWS.GetDraftRevision(), baseWS, candidate, headWS), nil
 }
 
-// requireSession returns a shallow copy of the workspace session or ErrWorkspaceNotFound.
-func (c *AuthoringController) requireSession(wsKey string) (*workspaceSession, error) {
+// requireSession returns a shallow copy of the caller's workspace session or ErrWorkspaceNotFound.
+func (c *AuthoringController) requireSession(ctx context.Context, wsKey string) (*workspaceSession, error) {
+	// Look up the caller-scoped session under the broadcast lock.
 	var found *workspaceSession
+	sessKey := sessionKeyFromContext(ctx, wsKey)
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
-		if sess, ok := c.sessions[strings.TrimSpace(wsKey)]; ok {
+		if sess, ok := c.sessions[sessKey]; ok {
 			cp := *sess
 			found = &cp
 		}

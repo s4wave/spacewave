@@ -4,11 +4,15 @@ import (
 	"context"
 	"sync"
 
+	"strings"
+
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
 	"github.com/pkg/errors"
+
 	"github.com/s4wave/spacewave/core/sobject"
 	"github.com/s4wave/spacewave/net/peer"
+	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
 
@@ -160,14 +164,86 @@ func (r *SpaceResource) GetSessionPeerID() string {
 	return r.sessionPeerID
 }
 
-// CheckSpaceCaller enforces that ctx belongs either to a host-set caller or to
-// a plugin explicitly bound to this Space.
+// GetSharedObject returns the underlying Space SharedObject, or nil when absent.
+func (r *SpaceResource) GetSharedObject() sobject.SharedObject {
+	if r == nil || r.space == nil {
+		return nil
+	}
+	return r.space.GetSharedObject()
+}
+
+// remoteCallerPeerID extracts the authenticated remote peer ID from ctx, or
+// empty string for local in-process callers.
+func remoteCallerPeerID(ctx context.Context) string {
+	return strings.TrimSpace(objecttype.CallerFromContext(ctx).PeerID)
+}
+
+// lookupParticipantRole resolves the live Space role for peerID against state,
+// failing closed when state or participant config is missing.
+func lookupParticipantRole(
+	ctx context.Context,
+	state sobject.SharedObjectStateSnapshot,
+	peerID string,
+) (sobject.SOParticipantRole, error) {
+	// Require live state and a registered participant entry for peerID.
+	if state == nil {
+		return sobject.SOParticipantRole_SOParticipantRole_UNKNOWN, errors.New("Space SharedObject state is unavailable")
+	}
+	participant, err := state.GetParticipantConfigForPeer(ctx, peerID)
+	if err != nil {
+		return sobject.SOParticipantRole_SOParticipantRole_UNKNOWN, errors.Wrap(err, "lookup Space participant role")
+	}
+	if participant == nil {
+		return sobject.SOParticipantRole_SOParticipantRole_UNKNOWN, errors.Errorf("Space peer %s is not a registered participant", peerID)
+	}
+	return participant.GetRole(), nil
+}
+
+// CheckSpaceCaller enforces local plugin binding and, when ctx carries an
+// authenticated remote caller peer, verifies that peer currently holds a
+// readable role in this Space's live SharedObjectState.
 func (r *SpaceResource) CheckSpaceCaller(ctx context.Context) error {
-	return r.checkSecretCaller(ctx)
+	// Enforce local plugin binding first so non-host plugins cannot escape Space scope.
+	if err := r.checkSecretCaller(ctx); err != nil {
+		return err
+	}
+	remotePeer := remoteCallerPeerID(ctx)
+	if remotePeer == "" {
+		return nil
+	}
+
+	// Load the live SharedObject state for this Space before checking remote membership.
+	if r == nil || r.space == nil {
+		return errors.New("Space resource is not mounted")
+	}
+	sharedObject := r.space.GetSharedObject()
+	if sharedObject == nil {
+		return errors.New("Space SharedObject is unavailable for remote caller verification")
+	}
+	state, err := sharedObject.GetSharedObjectState(ctx)
+	if err != nil {
+		return errors.Wrap(err, "read Space SharedObject state")
+	}
+
+	// Verify the authenticated remote peer currently holds a readable Space role.
+	lookupPeer := remotePeer
+	if r.sessionPeerID != "" && remotePeer == r.sessionPeerID && sharedObject.GetPeerID() != "" {
+		lookupPeer = sharedObject.GetPeerID().String()
+	}
+	role, err := lookupParticipantRole(ctx, state, lookupPeer)
+	if err != nil {
+		return err
+	}
+	if !sobject.CanReadState(role) {
+		return errors.Errorf("remote Space peer %s role %s cannot read", remotePeer, role.String())
+	}
+	return nil
 }
 
 // CheckSpaceWriter enforces Space caller authorization and verifies that this
-// mounted Space holds writer or owner authority for mutations.
+// mounted Space holds writer or owner authority for mutations. When ctx carries
+// an authenticated remote caller peer, both the remote caller and the local
+// mounted Space session must currently hold WRITER or OWNER role.
 func (r *SpaceResource) CheckSpaceWriter(ctx context.Context) (peer.ID, error) {
 	// Enforce Space caller binding and a non-empty writable session peer ID.
 	if r == nil || r.space == nil {
@@ -184,32 +260,52 @@ func (r *SpaceResource) CheckSpaceWriter(ctx context.Context) (peer.ID, error) {
 		return "", errors.Wrap(err, "decode session peer id")
 	}
 
-	// Verify the Space participant config permits writing when a SharedObject is mounted.
+	// Require a mounted SharedObject when verifying a remote caller.
+	remotePeer := remoteCallerPeerID(ctx)
 	sharedObject := r.space.GetSharedObject()
-	if sharedObject != nil {
-		callerPeer := sharedObject.GetPeerID()
-		if callerPeer == "" {
-			return "", errors.New("read-only Space SharedObject has no local peer")
+	if sharedObject == nil {
+		if remotePeer != "" {
+			return "", errors.New("Space SharedObject is unavailable for remote writer verification")
 		}
-		state, serr := sharedObject.GetSharedObjectState(ctx)
-		if serr != nil {
-			return "", errors.Wrap(serr, "read Space SharedObject state")
+		return sessionPeer, nil
+	}
+
+	// Verify the local mounted session holds WRITER or OWNER role in live state.
+	localPeer := sharedObject.GetPeerID()
+	if localPeer == "" {
+		return "", errors.New("read-only Space SharedObject has no local peer")
+	}
+	state, serr := sharedObject.GetSharedObjectState(ctx)
+	if serr != nil {
+		return "", errors.Wrap(serr, "read Space SharedObject state")
+	}
+	localRole, err := lookupParticipantRole(ctx, state, localPeer.String())
+	if err != nil {
+		return "", err
+	}
+	if !isSpaceWriterRole(localRole) {
+		return "", errors.Errorf("Space participant role %s cannot write", localRole.String())
+	}
+
+	// Also verify the remote caller holds WRITER or OWNER role to prevent confused-deputy writes.
+	if remotePeer != "" {
+		lookupPeer := remotePeer
+		if remotePeer == r.sessionPeerID {
+			lookupPeer = localPeer.String()
 		}
-		if state == nil {
-			return "", errors.New("Space SharedObject state is unavailable")
+		remoteRole, err := lookupParticipantRole(ctx, state, lookupPeer)
+		if err != nil {
+			return "", err
 		}
-		participant, perr := state.GetParticipantConfigForPeer(ctx, callerPeer.String())
-		if perr != nil {
-			return "", errors.Wrap(perr, "lookup Space participant role")
-		}
-		if participant == nil {
-			return "", errors.Errorf("Space peer %s is not a registered participant", callerPeer.String())
-		}
-		role := participant.GetRole()
-		if role != sobject.SOParticipantRole_SOParticipantRole_WRITER &&
-			role != sobject.SOParticipantRole_SOParticipantRole_OWNER {
-			return "", errors.Errorf("Space participant role %s cannot write", role.String())
+		if !isSpaceWriterRole(remoteRole) {
+			return "", errors.Errorf("remote Space peer %s role %s cannot write", remotePeer, remoteRole.String())
 		}
 	}
 	return sessionPeer, nil
+}
+
+// isSpaceWriterRole reports whether role permits writing Space World operations.
+func isSpaceWriterRole(role sobject.SOParticipantRole) bool {
+	return role == sobject.SOParticipantRole_SOParticipantRole_WRITER ||
+		role == sobject.SOParticipantRole_SOParticipantRole_OWNER
 }

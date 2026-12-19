@@ -558,6 +558,10 @@ export interface DeviceCapability {
    * WorkerDeclaration records the declared capacity for forge-worker capabilities.
    */
   workerDeclaration?: ForgeWorkerDeclaration
+  /**
+   * OsHost records readiness metadata for os-host capabilities.
+   */
+  osHost?: DeviceOSHostCapability
 }
 
 export const DeviceCapability: MessageType<DeviceCapability> =
@@ -573,6 +577,58 @@ export const DeviceCapability: MessageType<DeviceCapability> =
       [7, 'policy', 11, 0, DeviceCapabilityPolicy.codec],
       [8, 'checkout_root', 11, 0, DeviceCheckoutRootCapability.codec],
       [9, 'worker_declaration', 11, 0, ForgeWorkerDeclaration.codec],
+      [10, 'os_host', 11, 0, DeviceOSHostCapability.codec],
+    ],
+  )
+
+/**
+ * DeviceOSHostCapability records readiness metadata for a Space-scoped Linux
+ * OS services host capability.
+ *
+ * @generated from message s4wave.device.DeviceOSHostCapability
+ */
+export interface DeviceOSHostCapability {
+  /**
+   * SpaceId is the Space whose OS services this Device serves.
+   */
+  spaceId?: string
+  /**
+   * Services lists the whitelisted StarPC service IDs served by this host.
+   */
+  services?: string[]
+  /**
+   * AuthoringReady reports whether the Kconfig authoring toolroot is ready.
+   */
+  authoringReady?: boolean
+  /**
+   * SourcesReady reports whether the OS sources staging toolroot is ready.
+   */
+  sourcesReady?: boolean
+  /**
+   * BuildReady reports whether the OS build toolroot and digest are ready.
+   */
+  buildReady?: boolean
+  /**
+   * BwrapAvailable reports whether Linux Bubblewrap is available on the host.
+   */
+  bwrapAvailable?: boolean
+  /**
+   * ReadinessDetail summarizes any missing toolroot, policy, or runtime requirement.
+   */
+  readinessDetail?: string
+}
+
+export const DeviceOSHostCapability: MessageType<DeviceOSHostCapability> =
+  /* @__PURE__ */ createMessageType<DeviceOSHostCapability>(
+    's4wave.device.DeviceOSHostCapability',
+    () => [
+      [1, 'space_id', 9],
+      [2, 'services', 9, 1],
+      [3, 'authoring_ready', 8],
+      [4, 'sources_ready', 8],
+      [5, 'build_ready', 8],
+      [6, 'bwrap_available', 8],
+      [7, 'readiness_detail', 9],
     ],
   )
 
@@ -1163,5 +1219,77 @@ export const AccessCheckoutRootResponse: MessageType<AccessCheckoutRootResponse>
       [5, 'checkout_root', 11, 0, DeviceCheckoutRootCapability.codec],
       [6, 'write_available', 8],
       [7, 'write_enabled', 8],
+    ],
+  )
+
+/**
+ * AccessOSServicesRequest opens a Space-scoped OS services proxy resource
+ * routed to this Device over the viewer's authenticated Session transport.
+ *
+ * @generated from message s4wave.device.AccessOSServicesRequest
+ */
+export interface AccessOSServicesRequest {
+  /**
+   * ExpectedSpaceId optionally verifies that the Device's os-host capability
+   * targets the caller's mounted Space. Required when the Device resource is
+   * not already bound to a Space ID.
+   */
+  expectedSpaceId?: string
+}
+
+export const AccessOSServicesRequest: MessageType<AccessOSServicesRequest> =
+  /* @__PURE__ */ createMessageType<AccessOSServicesRequest>(
+    's4wave.device.AccessOSServicesRequest',
+    () => [[1, 'expected_space_id', 9]],
+  )
+
+/**
+ * AccessOSServicesResponse contains the mounted OS services child resource.
+ *
+ * @generated from message s4wave.device.AccessOSServicesResponse
+ */
+export interface AccessOSServicesResponse {
+  /**
+   * ResourceId is the child resource id whose mux forwards strictly the three
+   * whitelisted OS StarPC services to the target Device.
+   */
+  resourceId?: number
+  /**
+   * CapabilityId is the selected Device capability id.
+   */
+  capabilityId?: string
+  /**
+   * PeerId is the target Device peer ID.
+   */
+  peerId?: string
+  /**
+   * SpaceId is the Space ID bound to the remote OS services endpoint.
+   */
+  spaceId?: string
+  /**
+   * ProtocolId is the Bifrost protocol ID dialed on the target Device.
+   */
+  protocolId?: string
+  /**
+   * Services lists the whitelisted StarPC service IDs forwarded by resource_id.
+   */
+  services?: string[]
+  /**
+   * OsHost is a copy of the selected capability's readiness metadata.
+   */
+  osHost?: DeviceOSHostCapability
+}
+
+export const AccessOSServicesResponse: MessageType<AccessOSServicesResponse> =
+  /* @__PURE__ */ createMessageType<AccessOSServicesResponse>(
+    's4wave.device.AccessOSServicesResponse',
+    () => [
+      [1, 'resource_id', 13],
+      [2, 'capability_id', 9],
+      [3, 'peer_id', 9],
+      [4, 'space_id', 9],
+      [5, 'protocol_id', 9],
+      [6, 'services', 9, 1],
+      [7, 'os_host', 11, 0, DeviceOSHostCapability.codec],
     ],
   )

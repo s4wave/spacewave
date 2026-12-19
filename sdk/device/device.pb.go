@@ -640,6 +640,8 @@ type DeviceCapability struct {
 	CheckoutRoot *DeviceCheckoutRootCapability `protobuf:"bytes,8,opt,name=checkout_root,json=checkoutRoot,proto3" json:"checkoutRoot,omitempty"`
 	// WorkerDeclaration records the declared capacity for forge-worker capabilities.
 	WorkerDeclaration *ForgeWorkerDeclaration `protobuf:"bytes,9,opt,name=worker_declaration,json=workerDeclaration,proto3" json:"workerDeclaration,omitempty"`
+	// OsHost records readiness metadata for os-host capabilities.
+	OsHost *DeviceOSHostCapability `protobuf:"bytes,10,opt,name=os_host,json=osHost,proto3" json:"osHost,omitempty"`
 }
 
 func (x *DeviceCapability) Reset() {
@@ -709,6 +711,88 @@ func (x *DeviceCapability) GetWorkerDeclaration() *ForgeWorkerDeclaration {
 		return x.WorkerDeclaration
 	}
 	return nil
+}
+
+func (x *DeviceCapability) GetOsHost() *DeviceOSHostCapability {
+	if x != nil {
+		return x.OsHost
+	}
+	return nil
+}
+
+// DeviceOSHostCapability records readiness metadata for a Space-scoped Linux
+// OS services host capability.
+type DeviceOSHostCapability struct {
+	unknownFields []byte
+	// SpaceId is the Space whose OS services this Device serves.
+	SpaceId string `protobuf:"bytes,1,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+	// Services lists the whitelisted StarPC service IDs served by this host.
+	Services []string `protobuf:"bytes,2,rep,name=services,proto3" json:"services,omitempty"`
+	// AuthoringReady reports whether the Kconfig authoring toolroot is ready.
+	AuthoringReady bool `protobuf:"varint,3,opt,name=authoring_ready,json=authoringReady,proto3" json:"authoringReady,omitempty"`
+	// SourcesReady reports whether the OS sources staging toolroot is ready.
+	SourcesReady bool `protobuf:"varint,4,opt,name=sources_ready,json=sourcesReady,proto3" json:"sourcesReady,omitempty"`
+	// BuildReady reports whether the OS build toolroot and digest are ready.
+	BuildReady bool `protobuf:"varint,5,opt,name=build_ready,json=buildReady,proto3" json:"buildReady,omitempty"`
+	// BwrapAvailable reports whether Linux Bubblewrap is available on the host.
+	BwrapAvailable bool `protobuf:"varint,6,opt,name=bwrap_available,json=bwrapAvailable,proto3" json:"bwrapAvailable,omitempty"`
+	// ReadinessDetail summarizes any missing toolroot, policy, or runtime requirement.
+	ReadinessDetail string `protobuf:"bytes,7,opt,name=readiness_detail,json=readinessDetail,proto3" json:"readinessDetail,omitempty"`
+}
+
+func (x *DeviceOSHostCapability) Reset() {
+	*x = DeviceOSHostCapability{}
+}
+
+func (*DeviceOSHostCapability) ProtoMessage() {}
+
+func (x *DeviceOSHostCapability) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+func (x *DeviceOSHostCapability) GetServices() []string {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *DeviceOSHostCapability) GetAuthoringReady() bool {
+	if x != nil {
+		return x.AuthoringReady
+	}
+	return false
+}
+
+func (x *DeviceOSHostCapability) GetSourcesReady() bool {
+	if x != nil {
+		return x.SourcesReady
+	}
+	return false
+}
+
+func (x *DeviceOSHostCapability) GetBuildReady() bool {
+	if x != nil {
+		return x.BuildReady
+	}
+	return false
+}
+
+func (x *DeviceOSHostCapability) GetBwrapAvailable() bool {
+	if x != nil {
+		return x.BwrapAvailable
+	}
+	return false
+}
+
+func (x *DeviceOSHostCapability) GetReadinessDetail() string {
+	if x != nil {
+		return x.ReadinessDetail
+	}
+	return ""
 }
 
 // DeviceCapabilityLink points at the capability execution owner.
@@ -1496,6 +1580,104 @@ func (x *AccessCheckoutRootResponse) GetWriteEnabled() bool {
 	return false
 }
 
+// AccessOSServicesRequest opens a Space-scoped OS services proxy resource
+// routed to this Device over the viewer's authenticated Session transport.
+type AccessOSServicesRequest struct {
+	unknownFields []byte
+	// ExpectedSpaceId optionally verifies that the Device's os-host capability
+	// targets the caller's mounted Space. Required when the Device resource is
+	// not already bound to a Space ID.
+	ExpectedSpaceId string `protobuf:"bytes,1,opt,name=expected_space_id,json=expectedSpaceId,proto3" json:"expectedSpaceId,omitempty"`
+}
+
+func (x *AccessOSServicesRequest) Reset() {
+	*x = AccessOSServicesRequest{}
+}
+
+func (*AccessOSServicesRequest) ProtoMessage() {}
+
+func (x *AccessOSServicesRequest) GetExpectedSpaceId() string {
+	if x != nil {
+		return x.ExpectedSpaceId
+	}
+	return ""
+}
+
+// AccessOSServicesResponse contains the mounted OS services child resource.
+type AccessOSServicesResponse struct {
+	unknownFields []byte
+	// ResourceId is the child resource id whose mux forwards strictly the three
+	// whitelisted OS StarPC services to the target Device.
+	ResourceId uint32 `protobuf:"varint,1,opt,name=resource_id,json=resourceId,proto3" json:"resourceId,omitempty"`
+	// CapabilityId is the selected Device capability id.
+	CapabilityId string `protobuf:"bytes,2,opt,name=capability_id,json=capabilityId,proto3" json:"capabilityId,omitempty"`
+	// PeerId is the target Device peer ID.
+	PeerId string `protobuf:"bytes,3,opt,name=peer_id,json=peerId,proto3" json:"peerId,omitempty"`
+	// SpaceId is the Space ID bound to the remote OS services endpoint.
+	SpaceId string `protobuf:"bytes,4,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
+	// ProtocolId is the Bifrost protocol ID dialed on the target Device.
+	ProtocolId string `protobuf:"bytes,5,opt,name=protocol_id,json=protocolId,proto3" json:"protocolId,omitempty"`
+	// Services lists the whitelisted StarPC service IDs forwarded by resource_id.
+	Services []string `protobuf:"bytes,6,rep,name=services,proto3" json:"services,omitempty"`
+	// OsHost is a copy of the selected capability's readiness metadata.
+	OsHost *DeviceOSHostCapability `protobuf:"bytes,7,opt,name=os_host,json=osHost,proto3" json:"osHost,omitempty"`
+}
+
+func (x *AccessOSServicesResponse) Reset() {
+	*x = AccessOSServicesResponse{}
+}
+
+func (*AccessOSServicesResponse) ProtoMessage() {}
+
+func (x *AccessOSServicesResponse) GetResourceId() uint32 {
+	if x != nil {
+		return x.ResourceId
+	}
+	return 0
+}
+
+func (x *AccessOSServicesResponse) GetCapabilityId() string {
+	if x != nil {
+		return x.CapabilityId
+	}
+	return ""
+}
+
+func (x *AccessOSServicesResponse) GetPeerId() string {
+	if x != nil {
+		return x.PeerId
+	}
+	return ""
+}
+
+func (x *AccessOSServicesResponse) GetSpaceId() string {
+	if x != nil {
+		return x.SpaceId
+	}
+	return ""
+}
+
+func (x *AccessOSServicesResponse) GetProtocolId() string {
+	if x != nil {
+		return x.ProtocolId
+	}
+	return ""
+}
+
+func (x *AccessOSServicesResponse) GetServices() []string {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+func (x *AccessOSServicesResponse) GetOsHost() *DeviceOSHostCapability {
+	if x != nil {
+		return x.OsHost
+	}
+	return nil
+}
+
 type Device_LabelsEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -1592,6 +1774,7 @@ func (m *DeviceCapability) CloneVT() *DeviceCapability {
 	r.Policy = protobuf_go_lite.CloneVTValue(m.Policy)
 	r.CheckoutRoot = protobuf_go_lite.CloneVTValue(m.CheckoutRoot)
 	r.WorkerDeclaration = protobuf_go_lite.CloneVTValue(m.WorkerDeclaration)
+	r.OsHost = protobuf_go_lite.CloneVTValue(m.OsHost)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -1599,6 +1782,28 @@ func (m *DeviceCapability) CloneVT() *DeviceCapability {
 }
 
 func (m *DeviceCapability) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *DeviceOSHostCapability) CloneVT() *DeviceOSHostCapability {
+	if m == nil {
+		return (*DeviceOSHostCapability)(nil)
+	}
+	r := new(DeviceOSHostCapability)
+	r.SpaceId = m.SpaceId
+	r.AuthoringReady = m.AuthoringReady
+	r.SourcesReady = m.SourcesReady
+	r.BuildReady = m.BuildReady
+	r.BwrapAvailable = m.BwrapAvailable
+	r.ReadinessDetail = m.ReadinessDetail
+	r.Services = protobuf_go_lite.CloneSlice(m.Services)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *DeviceOSHostCapability) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -1936,6 +2141,44 @@ func (m *AccessCheckoutRootResponse) CloneMessageVT() protobuf_go_lite.CloneMess
 	return m.CloneVT()
 }
 
+func (m *AccessOSServicesRequest) CloneVT() *AccessOSServicesRequest {
+	if m == nil {
+		return (*AccessOSServicesRequest)(nil)
+	}
+	r := new(AccessOSServicesRequest)
+	r.ExpectedSpaceId = m.ExpectedSpaceId
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AccessOSServicesRequest) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *AccessOSServicesResponse) CloneVT() *AccessOSServicesResponse {
+	if m == nil {
+		return (*AccessOSServicesResponse)(nil)
+	}
+	r := new(AccessOSServicesResponse)
+	r.ResourceId = m.ResourceId
+	r.CapabilityId = m.CapabilityId
+	r.PeerId = m.PeerId
+	r.SpaceId = m.SpaceId
+	r.ProtocolId = m.ProtocolId
+	r.Services = protobuf_go_lite.CloneSlice(m.Services)
+	r.OsHost = protobuf_go_lite.CloneVTValue(m.OsHost)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *AccessOSServicesResponse) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
 func (this *DevicePlatform) EqualVT(that *DevicePlatform) bool {
 	if this == that {
 		return true
@@ -2053,11 +2296,52 @@ func (this *DeviceCapability) EqualVT(that *DeviceCapability) bool {
 	if !protobuf_go_lite.IsEqualVT(this.WorkerDeclaration, that.WorkerDeclaration) {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.OsHost, that.OsHost) {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *DeviceCapability) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*DeviceCapability)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *DeviceOSHostCapability) EqualVT(that *DeviceOSHostCapability) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Services, that.Services) {
+		return false
+	}
+	if this.AuthoringReady != that.AuthoringReady {
+		return false
+	}
+	if this.SourcesReady != that.SourcesReady {
+		return false
+	}
+	if this.BuildReady != that.BuildReady {
+		return false
+	}
+	if this.BwrapAvailable != that.BwrapAvailable {
+		return false
+	}
+	if this.ReadinessDetail != that.ReadinessDetail {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *DeviceOSHostCapability) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*DeviceOSHostCapability)
 	if !ok {
 		return false
 	}
@@ -2556,6 +2840,64 @@ func (this *AccessCheckoutRootResponse) EqualVT(that *AccessCheckoutRootResponse
 
 func (this *AccessCheckoutRootResponse) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*AccessCheckoutRootResponse)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AccessOSServicesRequest) EqualVT(that *AccessOSServicesRequest) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ExpectedSpaceId != that.ExpectedSpaceId {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AccessOSServicesRequest) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AccessOSServicesRequest)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *AccessOSServicesResponse) EqualVT(that *AccessOSServicesResponse) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ResourceId != that.ResourceId {
+		return false
+	}
+	if this.CapabilityId != that.CapabilityId {
+		return false
+	}
+	if this.PeerId != that.PeerId {
+		return false
+	}
+	if this.SpaceId != that.SpaceId {
+		return false
+	}
+	if this.ProtocolId != that.ProtocolId {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.Services, that.Services) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.OsHost, that.OsHost) {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *AccessOSServicesResponse) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*AccessOSServicesResponse)
 	if !ok {
 		return false
 	}
@@ -3213,6 +3555,11 @@ func (x *DeviceCapability) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("workerDeclaration")
 		x.WorkerDeclaration.MarshalProtoJSON(s.WithField("workerDeclaration"))
 	}
+	if x.OsHost != nil || s.HasField("osHost") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("osHost")
+		x.OsHost.MarshalProtoJSON(s.WithField("osHost"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -3273,12 +3620,113 @@ func (x *DeviceCapability) UnmarshalProtoJSON(s *json.UnmarshalState) {
 			}
 			x.WorkerDeclaration = &ForgeWorkerDeclaration{}
 			x.WorkerDeclaration.UnmarshalProtoJSON(s.WithField("worker_declaration", true))
+		case "os_host", "osHost":
+			if s.ReadNil() {
+				x.OsHost = nil
+				return
+			}
+			x.OsHost = &DeviceOSHostCapability{}
+			x.OsHost.UnmarshalProtoJSON(s.WithField("os_host", true))
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the DeviceCapability from JSON.
 func (x *DeviceCapability) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the DeviceOSHostCapability message to JSON.
+func (x *DeviceOSHostCapability) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	if len(x.Services) > 0 || s.HasField("services") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("services")
+		s.WriteStringArray(x.Services)
+	}
+	if x.AuthoringReady || s.HasField("authoringReady") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("authoringReady")
+		s.WriteBool(x.AuthoringReady)
+	}
+	if x.SourcesReady || s.HasField("sourcesReady") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("sourcesReady")
+		s.WriteBool(x.SourcesReady)
+	}
+	if x.BuildReady || s.HasField("buildReady") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("buildReady")
+		s.WriteBool(x.BuildReady)
+	}
+	if x.BwrapAvailable || s.HasField("bwrapAvailable") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bwrapAvailable")
+		s.WriteBool(x.BwrapAvailable)
+	}
+	if x.ReadinessDetail != "" || s.HasField("readinessDetail") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("readinessDetail")
+		s.WriteString(x.ReadinessDetail)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the DeviceOSHostCapability to JSON.
+func (x *DeviceOSHostCapability) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the DeviceOSHostCapability message from JSON.
+func (x *DeviceOSHostCapability) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		case "services":
+			s.AddField("services")
+			if s.ReadNil() {
+				x.Services = nil
+				return
+			}
+			x.Services = s.ReadStringArray()
+		case "authoring_ready", "authoringReady":
+			s.AddField("authoring_ready")
+			x.AuthoringReady = s.ReadBool()
+		case "sources_ready", "sourcesReady":
+			s.AddField("sources_ready")
+			x.SourcesReady = s.ReadBool()
+		case "build_ready", "buildReady":
+			s.AddField("build_ready")
+			x.BuildReady = s.ReadBool()
+		case "bwrap_available", "bwrapAvailable":
+			s.AddField("bwrap_available")
+			x.BwrapAvailable = s.ReadBool()
+		case "readiness_detail", "readinessDetail":
+			s.AddField("readiness_detail")
+			x.ReadinessDetail = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the DeviceOSHostCapability from JSON.
+func (x *DeviceOSHostCapability) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -4586,6 +5034,146 @@ func (x *AccessCheckoutRootResponse) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
+// MarshalProtoJSON marshals the AccessOSServicesRequest message to JSON.
+func (x *AccessOSServicesRequest) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ExpectedSpaceId != "" || s.HasField("expectedSpaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedSpaceId")
+		s.WriteString(x.ExpectedSpaceId)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AccessOSServicesRequest to JSON.
+func (x *AccessOSServicesRequest) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AccessOSServicesRequest message from JSON.
+func (x *AccessOSServicesRequest) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "expected_space_id", "expectedSpaceId":
+			s.AddField("expected_space_id")
+			x.ExpectedSpaceId = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AccessOSServicesRequest from JSON.
+func (x *AccessOSServicesRequest) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the AccessOSServicesResponse message to JSON.
+func (x *AccessOSServicesResponse) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ResourceId != 0 || s.HasField("resourceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("resourceId")
+		s.WriteUint32(x.ResourceId)
+	}
+	if x.CapabilityId != "" || s.HasField("capabilityId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("capabilityId")
+		s.WriteString(x.CapabilityId)
+	}
+	if x.PeerId != "" || s.HasField("peerId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("peerId")
+		s.WriteString(x.PeerId)
+	}
+	if x.SpaceId != "" || s.HasField("spaceId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("spaceId")
+		s.WriteString(x.SpaceId)
+	}
+	if x.ProtocolId != "" || s.HasField("protocolId") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("protocolId")
+		s.WriteString(x.ProtocolId)
+	}
+	if len(x.Services) > 0 || s.HasField("services") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("services")
+		s.WriteStringArray(x.Services)
+	}
+	if x.OsHost != nil || s.HasField("osHost") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("osHost")
+		x.OsHost.MarshalProtoJSON(s.WithField("osHost"))
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the AccessOSServicesResponse to JSON.
+func (x *AccessOSServicesResponse) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the AccessOSServicesResponse message from JSON.
+func (x *AccessOSServicesResponse) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "resource_id", "resourceId":
+			s.AddField("resource_id")
+			x.ResourceId = s.ReadUint32()
+		case "capability_id", "capabilityId":
+			s.AddField("capability_id")
+			x.CapabilityId = s.ReadString()
+		case "peer_id", "peerId":
+			s.AddField("peer_id")
+			x.PeerId = s.ReadString()
+		case "space_id", "spaceId":
+			s.AddField("space_id")
+			x.SpaceId = s.ReadString()
+		case "protocol_id", "protocolId":
+			s.AddField("protocol_id")
+			x.ProtocolId = s.ReadString()
+		case "services":
+			s.AddField("services")
+			if s.ReadNil() {
+				x.Services = nil
+				return
+			}
+			x.Services = s.ReadStringArray()
+		case "os_host", "osHost":
+			if s.ReadNil() {
+				x.OsHost = nil
+				return
+			}
+			x.OsHost = &DeviceOSHostCapability{}
+			x.OsHost.UnmarshalProtoJSON(s.WithField("os_host", true))
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the AccessOSServicesResponse from JSON.
+func (x *AccessOSServicesResponse) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
 func (m *DevicePlatform) MarshalVT() (dAtA []byte, err error) {
 	if m == nil {
 		return nil, nil
@@ -4776,6 +5364,16 @@ func (m *DeviceCapability) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.OsHost != nil {
+		size, err := m.OsHost.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x52
+	}
 	if m.WorkerDeclaration != nil {
 		size, err := m.WorkerDeclaration.MarshalToSizedBufferVT(dAtA[:i])
 		if err != nil {
@@ -4838,6 +5436,75 @@ func (m *DeviceCapability) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	}
 	if len(m.Id) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.Id)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *DeviceOSHostCapability) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *DeviceOSHostCapability) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *DeviceOSHostCapability) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ReadinessDetail) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ReadinessDetail)
+		i--
+		dAtA[i] = 0x3a
+	}
+	if m.BwrapAvailable {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.BwrapAvailable)
+		i--
+		dAtA[i] = 0x30
+	}
+	if m.BuildReady {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.BuildReady)
+		i--
+		dAtA[i] = 0x28
+	}
+	if m.SourcesReady {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.SourcesReady)
+		i--
+		dAtA[i] = 0x20
+	}
+	if m.AuthoringReady {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.AuthoringReady)
+		i--
+		dAtA[i] = 0x18
+	}
+	if len(m.Services) > 0 {
+		for iNdEx := len(m.Services) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Services[iNdEx])
+			i--
+			dAtA[i] = 0x12
+		}
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
 		i--
 		dAtA[i] = 0xa
 	}
@@ -5840,6 +6507,117 @@ func (m *AccessCheckoutRootResponse) MarshalToSizedBufferVT(dAtA []byte) (int, e
 	return len(dAtA) - i, nil
 }
 
+func (m *AccessOSServicesRequest) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AccessOSServicesRequest) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AccessOSServicesRequest) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ExpectedSpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ExpectedSpaceId)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *AccessOSServicesResponse) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *AccessOSServicesResponse) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *AccessOSServicesResponse) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.OsHost != nil {
+		size, err := m.OsHost.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x3a
+	}
+	if len(m.Services) > 0 {
+		for iNdEx := len(m.Services) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.Services[iNdEx])
+			i--
+			dAtA[i] = 0x32
+		}
+	}
+	if len(m.ProtocolId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProtocolId)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.SpaceId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SpaceId)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.PeerId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PeerId)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.CapabilityId) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.CapabilityId)
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.ResourceId != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.ResourceId))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *DevicePlatform) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -5914,6 +6692,27 @@ func (m *DeviceCapability) SizeVT() (n int) {
 		l = m.WorkerDeclaration.SizeVT()
 		n += protobuf_go_lite.SizeMessage(1, l)
 	}
+	if m.OsHost != nil {
+		l = m.OsHost.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *DeviceOSHostCapability) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Services)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.AuthoringReady)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.SourcesReady)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.BuildReady)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.BwrapAvailable)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ReadinessDetail)
 	n += len(m.unknownFields)
 	return n
 }
@@ -6215,6 +7014,37 @@ func (m *AccessCheckoutRootResponse) SizeVT() (n int) {
 	return n
 }
 
+func (m *AccessOSServicesRequest) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ExpectedSpaceId)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *AccessOSServicesResponse) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.ResourceId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.CapabilityId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PeerId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SpaceId)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProtocolId)
+	n += protobuf_go_lite.SizeStringSlice(1, m.Services)
+	if m.OsHost != nil {
+		l = m.OsHost.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += len(m.unknownFields)
+	return n
+}
+
 func (x DeviceSetupState) MarshalProtoText() string {
 	return x.String()
 }
@@ -6380,10 +7210,59 @@ func (x *DeviceCapability) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "worker_declaration")
 		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.WorkerDeclaration)
 	}
+	if x.OsHost != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "os_host")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.OsHost)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *DeviceCapability) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *DeviceOSHostCapability) MarshalProtoText() string {
+	if x == nil {
+		return "DeviceOSHostCapability {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "DeviceOSHostCapability")
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	if len(x.Services) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "services")
+		for i, v := range x.Services {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.AuthoringReady != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "authoring_ready")
+		protobuf_go_lite.TextWriteBool(&sb, x.AuthoringReady)
+	}
+	if x.SourcesReady != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "sources_ready")
+		protobuf_go_lite.TextWriteBool(&sb, x.SourcesReady)
+	}
+	if x.BuildReady != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "build_ready")
+		protobuf_go_lite.TextWriteBool(&sb, x.BuildReady)
+	}
+	if x.BwrapAvailable != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "bwrap_available")
+		protobuf_go_lite.TextWriteBool(&sb, x.BwrapAvailable)
+	}
+	if x.ReadinessDetail != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "readiness_detail")
+		protobuf_go_lite.TextWriteString(&sb, x.ReadinessDetail)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *DeviceOSHostCapability) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -6937,6 +7816,68 @@ func (x *AccessCheckoutRootResponse) String() string {
 	return x.MarshalProtoText()
 }
 
+func (x *AccessOSServicesRequest) MarshalProtoText() string {
+	if x == nil {
+		return "AccessOSServicesRequest {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AccessOSServicesRequest")
+	if x.ExpectedSpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ExpectedSpaceId)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AccessOSServicesRequest) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *AccessOSServicesResponse) MarshalProtoText() string {
+	if x == nil {
+		return "AccessOSServicesResponse {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "AccessOSServicesResponse")
+	if x.ResourceId != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "resource_id")
+		protobuf_go_lite.TextWriteUint(&sb, x.ResourceId)
+	}
+	if x.CapabilityId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "capability_id")
+		protobuf_go_lite.TextWriteString(&sb, x.CapabilityId)
+	}
+	if x.PeerId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "peer_id")
+		protobuf_go_lite.TextWriteString(&sb, x.PeerId)
+	}
+	if x.SpaceId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "space_id")
+		protobuf_go_lite.TextWriteString(&sb, x.SpaceId)
+	}
+	if x.ProtocolId != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "protocol_id")
+		protobuf_go_lite.TextWriteString(&sb, x.ProtocolId)
+	}
+	if len(x.Services) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "services")
+		for i, v := range x.Services {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.OsHost != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "os_host")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.OsHost)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *AccessOSServicesResponse) String() string {
+	return x.MarshalProtoText()
+}
+
 func (m *DevicePlatform) UnmarshalVT(dAtA []byte) error {
 	l := len(dAtA)
 	iNdEx := 0
@@ -7316,6 +8257,134 @@ func (m *DeviceCapability) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			iNdEx = postIndex
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OsHost", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.OsHost == nil {
+				m.OsHost = &DeviceOSHostCapability{}
+			}
+			if err := m.OsHost.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *DeviceOSHostCapability) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: DeviceOSHostCapability: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: DeviceOSHostCapability: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Services", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Services = append(m.Services, v)
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field AuthoringReady", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.AuthoringReady = bool(v)
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SourcesReady", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SourcesReady = bool(v)
+		case 5:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BuildReady", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BuildReady = bool(v)
+		case 6:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BwrapAvailable", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BwrapAvailable = bool(v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ReadinessDetail", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ReadinessDetail = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
@@ -8841,6 +9910,176 @@ func (m *AccessCheckoutRootResponse) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.WriteEnabled = bool(v)
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AccessOSServicesRequest) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AccessOSServicesRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AccessOSServicesRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedSpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ExpectedSpaceId = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *AccessOSServicesResponse) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: AccessOSServicesResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: AccessOSServicesResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ResourceId", wireType)
+			}
+			m.ResourceId = 0
+			m.ResourceId, iNdEx, err = protobuf_go_lite.DecodeVarintUint32(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CapabilityId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.CapabilityId = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PeerId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PeerId = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SpaceId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SpaceId = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProtocolId", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ProtocolId = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Services", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Services = append(m.Services, v)
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OsHost", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.OsHost == nil {
+				m.OsHost = &DeviceOSHostCapability{}
+			}
+			if err := m.OsHost.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

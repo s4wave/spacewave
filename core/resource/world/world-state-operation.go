@@ -56,6 +56,10 @@ type mountOptions struct {
 	engineID string
 	// engineIDBound prevents incoming caller context from changing registry scope.
 	engineIDBound bool
+	// spaceID is the Space shared object ID selected by the granting mount.
+	spaceID string
+	// spaceIDBound prevents caller context from replacing the mounted Space ID.
+	spaceIDBound bool
 	// sessionPeerID is the authenticated peer selected by the granting mount.
 	sessionPeerID peer.ID
 	// sessionPeerIDBound prevents request context from replacing the mount peer.
@@ -102,6 +106,15 @@ func WithEngineID(engineID string) WorldStateResourceOption {
 	return func(r *mountOptions) {
 		r.engineID = engineID
 		r.engineIDBound = true
+	}
+}
+
+// WithSpaceID binds typed access to the Space shared object ID selected by the
+// granting mount. Callers cannot override a trusted binding.
+func WithSpaceID(spaceID string) WorldStateResourceOption {
+	return func(r *mountOptions) {
+		r.spaceID = spaceID
+		r.spaceIDBound = true
 	}
 }
 

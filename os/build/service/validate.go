@@ -65,13 +65,15 @@ func ValidateWorldObjectKey(raw string) (string, error) {
 
 // ValidateApprovedDevice looks up deviceKey in parentWS, enforces Device setup
 // readiness, non-revocation, selectable forge-worker capability, policy
-// approval, Bubblewrap backend support, and local DevicePolicy sandbox consent.
+// approval, Bubblewrap backend support, local DevicePolicy sandbox consent,
+// and self-peer binding when expectedHostPeerID is non-empty.
 func ValidateApprovedDevice(
 	ctx context.Context,
 	parentWS world.WorldState,
 	deviceKey string,
 	consent forge_sandbox.PolicyConsent,
 	parentSpaceID string,
+	expectedHostPeerID string,
 ) (*ApprovedDevice, error) {
 	// Validate the Device object key before touching the Space World.
 	if parentWS == nil {
@@ -108,6 +110,10 @@ func ValidateApprovedDevice(
 	if dev.GetRevokedAt().SizeVT() != 0 {
 		return nil, errors.Wrapf(ErrDeviceNotApproved, "device %q is revoked", cleanKey)
 	}
+	devPeerID := strings.TrimSpace(dev.GetPeerId())
+	if hostPeer := strings.TrimSpace(expectedHostPeerID); hostPeer != "" && devPeerID != hostPeer {
+		return nil, errors.Wrapf(ErrDeviceNotApproved, "device %q peer %q does not match executing host peer %q", cleanKey, devPeerID, hostPeer)
+	}
 
 	// Find a selectable, policy-approved forge-worker capability supporting bwrap.
 	workerCap := selectApprovedBwrapWorker(dev)
@@ -139,7 +145,7 @@ func ValidateApprovedDevice(
 
 	return &ApprovedDevice{
 		DeviceKey:    cleanKey,
-		DevicePeerID: strings.TrimSpace(dev.GetPeerId()),
+		DevicePeerID: devPeerID,
 		WorkerKey:    workerKey,
 		Backends:     slices.Clone(decl.GetBackends()),
 		MilliCPU:     decl.GetMilliCpu(),

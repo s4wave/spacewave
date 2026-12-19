@@ -441,7 +441,7 @@ func (s *Service) StageAndAssembleHandoff(
 	}
 
 	// Verify approved Device consent and load the saved workspace with optional staleness check.
-	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID)
+	approvedDev, err := ValidateApprovedDevice(ctx, s.parentWS, req.GetDeviceKey(), s.consent, s.parentSpaceID, s.hostPeerID())
 	if err != nil {
 		return nil, err
 	}
@@ -856,6 +856,15 @@ func (s *Service) requireCaller(ctx context.Context) error {
 		return errors.Wrap(ErrAccessDenied, err.Error())
 	}
 	return nil
+}
+
+// hostPeerID returns the executing host's Space session peer ID for self-peer
+// Device validation, or empty when no authorizer peer is configured.
+func (s *Service) hostPeerID() string {
+	if s.authorizer == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.authorizer.WriterPeerID().String())
 }
 
 // requireWriter enforces Space caller binding and writer/owner role authority,

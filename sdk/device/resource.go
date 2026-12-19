@@ -33,13 +33,29 @@ type DeviceResource struct {
 	ws world.WorldState
 	// objKey identifies this Device in the World.
 	objKey string
+	// spaceID is the mounted Space shared object ID, when bound by the World mount.
+	spaceID string
 	// mux dispatches Device resource methods.
 	mux srpc.Mux
 }
 
 // NewDeviceResource creates a new DeviceResource.
 func NewDeviceResource(le *logrus.Entry, b bus.Bus, sessionPeerID peer.ID, engine world.Engine, ws world.WorldState, objKey string) *DeviceResource {
-	// Retain the World grant and observing Session for Device methods.
+	return NewDeviceResourceWithSpaceID(le, b, sessionPeerID, engine, ws, objKey, "")
+}
+
+// NewDeviceResourceWithSpaceID creates a DeviceResource bound to spaceID for
+// Space-scoped Device capabilities such as AccessOSServices.
+func NewDeviceResourceWithSpaceID(
+	le *logrus.Entry,
+	b bus.Bus,
+	sessionPeerID peer.ID,
+	engine world.Engine,
+	ws world.WorldState,
+	objKey string,
+	spaceID string,
+) *DeviceResource {
+	// Retain the World grant, Space scope, and observing Session for Device methods.
 	r := &DeviceResource{
 		bus:           b,
 		sessionPeerID: sessionPeerID,
@@ -47,6 +63,7 @@ func NewDeviceResource(le *logrus.Entry, b bus.Bus, sessionPeerID peer.ID, engin
 		engine:        engine,
 		ws:            ws,
 		objKey:        objKey,
+		spaceID:       strings.TrimSpace(spaceID),
 	}
 
 	// Register the Device service on its resource mux.
@@ -147,7 +164,13 @@ func (r *DeviceResource) AccessCheckoutRoot(ctx context.Context, req *AccessChec
 }
 
 // openWorldCheckoutRoot publishes a cursor attached to the linked World object.
-func (r *DeviceResource) openWorldCheckoutRoot(ctx context.Context, resourceCtx resource_server.ResourceClientContext, stateWS world.WorldState, key string, write bool) (uint32, error) {
+func (r *DeviceResource) openWorldCheckoutRoot(
+	ctx context.Context,
+	resourceCtx resource_server.ResourceClientContext,
+	stateWS world.WorldState,
+	key string,
+	write bool,
+) (uint32, error) {
 	// Open the World object with the requested access, preserving the World's write grant.
 	accessWS := stateWS
 	if write && accessWS.GetReadOnly() {
