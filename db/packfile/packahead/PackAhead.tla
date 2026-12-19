@@ -370,8 +370,8 @@ Spec == Init /\ [][Next]_vars
 Holds ==
   LET local == {q \in Packs : file[q] \in {"open", "final"}} \ noindex
       listed == (remote \cap entries \cap reg) \ noindex
-  IN UNION {{log[p][i] : i \in 1..synced[p]} : p \in local}
-     \cup UNION {{log[p][i] : i \in DOMAIN log[p]} : p \in listed}
+  IN (UNION {{log[p][i] : i \in 1..synced[p]} : p \in local})
+     \cup (UNION {{log[p][i] : i \in DOMAIN log[p]} : p \in listed})
 
 \* ReceiptedHeld: every receipted block is held by a durable copy.
 ReceiptedHeld == up => rows \subseteq Holds

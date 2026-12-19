@@ -186,7 +186,7 @@ Fenced == Deletes /\ pc \notin {"idle"} \cup Ends
 
 Init ==
   /\ mode \in Modes
-  /\ picked \in SUBSET Spaces \ {{}}
+  /\ picked \in (SUBSET Spaces) \ {{}}
   /\ pc = "idle"
   /\ entries = {}
   /\ cur = "none"
@@ -486,7 +486,7 @@ Fault ==
   /\ pc \notin Ends \cup {"idle"} /\ faults < MaxFaults
   /\ Stop("idle")
   /\ mode' \in Modes
-  /\ picked' \in SUBSET Spaces \ {{}}
+  /\ picked' \in (SUBSET Spaces) \ {{}}
   /\ faults' = faults + 1
   /\ UNCHANGED <<target, source, runs>>
 
@@ -566,7 +566,7 @@ NewRun ==
   /\ pc \in Ends /\ sessions # {} /\ runs < MaxRuns
   /\ Stop("idle")
   /\ mode' \in Modes
-  /\ picked' \in SUBSET Spaces \ {{}}
+  /\ picked' \in (SUBSET Spaces) \ {{}}
   /\ runs' = runs + 1
   /\ UNCHANGED <<target, source, faults>>
 

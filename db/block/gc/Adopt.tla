@@ -200,7 +200,7 @@ Ignored(x, A) ==
 \* NoLiveIgnored reads.
 RECURSIVE ReachFrom(_)
 ReachFrom(S) ==
-  LET N == UNION {Kids(p) : p \in S \cap listed} \ S IN
+  LET N == (UNION {Kids(p) : p \in S \cap listed}) \ S IN
   IF N = {} THEN S ELSE ReachFrom(S \cup N)
 Reach == ReachFrom({roots[n] : n \in RootNames} \ {None})
 
@@ -241,7 +241,7 @@ Land ==
         edges == UNION {{<<p, k>> : k \in Kids(p) \ born} : p \in born}
         tUp == move /\ t # None /\ t \notin born
         lacks(q, k) == ~Adopting \/ Counted(q, k)
-        gained == UNION {{<<p, k>> : k \in Kids(p)} : p \in refill}
+        gained == (UNION {{<<p, k>> : k \in Kids(p)} : p \in refill})
                     \cup {e \in cut : e[1] \in batch \cap listed}
         gainUps == {e \in gained : lacks(e[1], e[2])}
         ups == [i \in 1..Cardinality(edges) |-> SeqOf(edges)[i][2]]
