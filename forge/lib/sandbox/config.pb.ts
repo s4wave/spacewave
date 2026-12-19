@@ -23,7 +23,7 @@ export interface Config {
   spaceId?: string
   /**
    * OutputDir is the sandbox directory where the workload writes declared
-   * outputs. Required when Outputs is non-empty.
+   * outputs. Required for both files and trees.
    */
   outputDir?: string
   /**
@@ -41,6 +41,11 @@ export interface Config {
    * to a host temporary directory.
    */
   rootInput?: string
+  /**
+   * OutputTrees lists directories under OutputDir to publish as UnixFS trees.
+   * Each name must be distinct from file outputs and the exit_code result.
+   */
+  outputTrees?: string[]
 }
 
 export const Config: MessageType<Config> =
@@ -51,4 +56,5 @@ export const Config: MessageType<Config> =
     [4, 'outputs', 9, 1],
     [5, 'input_mounts', 9, 584],
     [6, 'root_input', 9],
+    [7, 'output_trees', 9, 1],
   ])

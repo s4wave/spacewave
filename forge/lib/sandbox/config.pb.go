@@ -24,7 +24,7 @@ type Config struct {
 	// evaluation.
 	SpaceId string `protobuf:"bytes,2,opt,name=space_id,json=spaceId,proto3" json:"spaceId,omitempty"`
 	// OutputDir is the sandbox directory where the workload writes declared
-	// outputs. Required when Outputs is non-empty.
+	// outputs. Required for both files and trees.
 	OutputDir string `protobuf:"bytes,3,opt,name=output_dir,json=outputDir,proto3" json:"outputDir,omitempty"`
 	// Outputs lists the output names the workload may write under OutputDir.
 	Outputs []string `protobuf:"bytes,4,rep,name=outputs,proto3" json:"outputs,omitempty"`
@@ -35,6 +35,9 @@ type Config struct {
 	// passed directly to the backend as StartRequest.RootCursor without copying
 	// to a host temporary directory.
 	RootInput string `protobuf:"bytes,6,opt,name=root_input,json=rootInput,proto3" json:"rootInput,omitempty"`
+	// OutputTrees lists directories under OutputDir to publish as UnixFS trees.
+	// Each name must be distinct from file outputs and the exit_code result.
+	OutputTrees []string `protobuf:"bytes,7,rep,name=output_trees,json=outputTrees,proto3" json:"outputTrees,omitempty"`
 }
 
 func (x *Config) Reset() {
@@ -85,6 +88,13 @@ func (x *Config) GetRootInput() string {
 	return ""
 }
 
+func (x *Config) GetOutputTrees() []string {
+	if x != nil {
+		return x.OutputTrees
+	}
+	return nil
+}
+
 type Config_InputMountsEntry struct {
 	unknownFields []byte
 	Key           string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -122,6 +132,7 @@ func (m *Config) CloneVT() *Config {
 	r.Spec = protobuf_go_lite.CloneVTValue(m.Spec)
 	r.Outputs = protobuf_go_lite.CloneSlice(m.Outputs)
 	r.InputMounts = protobuf_go_lite.CloneMap(m.InputMounts)
+	r.OutputTrees = protobuf_go_lite.CloneSlice(m.OutputTrees)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -154,6 +165,9 @@ func (this *Config) EqualVT(that *Config) bool {
 		return false
 	}
 	if this.RootInput != that.RootInput {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.OutputTrees, that.OutputTrees) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -263,6 +277,11 @@ func (x *Config) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("rootInput")
 		s.WriteString(x.RootInput)
 	}
+	if len(x.OutputTrees) > 0 || s.HasField("outputTrees") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("outputTrees")
+		s.WriteStringArray(x.OutputTrees)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -313,6 +332,13 @@ func (x *Config) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "root_input", "rootInput":
 			s.AddField("root_input")
 			x.RootInput = s.ReadString()
+		case "output_trees", "outputTrees":
+			s.AddField("output_trees")
+			if s.ReadNil() {
+				x.OutputTrees = nil
+				return
+			}
+			x.OutputTrees = s.ReadStringArray()
 		}
 	})
 }
@@ -350,6 +376,13 @@ func (m *Config) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	_ = l
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.OutputTrees) > 0 {
+		for iNdEx := len(m.OutputTrees) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.OutputTrees[iNdEx])
+			i--
+			dAtA[i] = 0x3a
+		}
 	}
 	if len(m.RootInput) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.RootInput)
@@ -421,6 +454,7 @@ func (m *Config) SizeVT() (n int) {
 		n += protobuf_go_lite.SizeMessage(1, mapEntrySize)
 	}
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.RootInput)
+	n += protobuf_go_lite.SizeStringSlice(1, m.OutputTrees)
 	n += len(m.unknownFields)
 	return n
 }
@@ -486,6 +520,14 @@ func (x *Config) MarshalProtoText() string {
 	if x.RootInput != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "root_input")
 		protobuf_go_lite.TextWriteString(&sb, x.RootInput)
+	}
+	if len(x.OutputTrees) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "output_trees")
+		for i, v := range x.OutputTrees {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -611,6 +653,16 @@ func (m *Config) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.RootInput = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field OutputTrees", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.OutputTrees = append(m.OutputTrees, v)
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

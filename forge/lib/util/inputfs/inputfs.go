@@ -4,6 +4,7 @@ package forge_lib_util_inputfs
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,12 +107,54 @@ func StoreDir(ctx context.Context, handle forge_target.ExecControllerHandle, dir
 		return nil, errors.Wrap(err, dir)
 	}
 
+	return storeTree(ctx, handle, os.DirFS(dir))
+}
+
+// StoreOutputTree streams a completed sandbox output into UnixFS. Reject
+// unsupported entries instead of silently publishing a partial artifact.
+// The caller owns the directory and must stop all writers before capture.
+func StoreOutputTree(ctx context.Context, handle forge_target.ExecControllerHandle, dir string) (*block.BlockRef, error) {
+	// Refuse a top-level link before opening a confined filesystem.
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.Errorf("%s is not a directory", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return storeTree(ctx, handle, outputFS{FS: root.FS()})
+}
+
+// outputFS validates each directory in the importer's existing traversal.
+type outputFS struct{ fs.FS }
+
+// ReadDir refuses links and special files the regular importer would skip.
+func (o outputFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(o.FS, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && !entry.Type().IsRegular() {
+			return nil, errors.Errorf("unsupported sandbox output entry %s/%s", name, entry.Name())
+		}
+	}
+	return entries, nil
+}
+
+// storeTree writes one UnixFS root into the execution stage.
+func storeTree(ctx context.Context, handle forge_target.ExecControllerHandle, src fs.FS) (*block.BlockRef, error) {
 	// Build the tree under the Execution's World stage and write it.
 	var root *block.BlockRef
 	err := handle.AccessStorage(ctx, nil, func(cs *bucket_lookup.Cursor) error {
 		// Import the directory, then write its blocks and keep the root.
 		btx, bcs := cs.BuildTransactionAtRef(nil, nil)
-		if err := unixfs_block.CreateFromFS(ctx, bcs, os.DirFS(dir), handle.GetTimestamp()); err != nil {
+		if err := unixfs_block.CreateFromFS(ctx, bcs, src, handle.GetTimestamp()); err != nil {
 			return err
 		}
 		var err error

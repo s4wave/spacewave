@@ -11,7 +11,7 @@ message Config {
   // evaluation.
   string space_id = 2;
   // OutputDir is the sandbox directory where the workload writes declared
-  // outputs. Required when Outputs is non-empty.
+  // outputs. Required for both files and trees.
   string output_dir = 3;
   // Outputs lists the output names the workload may write under OutputDir.
   repeated string outputs = 4;
@@ -22,4 +22,7 @@ message Config {
   // passed directly to the backend as StartRequest.RootCursor without copying
   // to a host temporary directory.
   string root_input = 6;
+  // OutputTrees lists directories under OutputDir to publish as UnixFS trees.
+  // Each name must be distinct from file outputs and the exit_code result.
+  repeated string output_trees = 7;
 }

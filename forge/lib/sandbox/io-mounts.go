@@ -21,8 +21,8 @@ import (
 func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.SandboxSpec, string, func(), error) {
 	// Return the original spec unchanged when neither input mounts nor outputs are declared.
 	inputMounts := c.conf.GetInputMounts()
-	outputs := c.conf.GetOutputs()
-	if len(inputMounts) == 0 && len(outputs) == 0 {
+	hasOutputs := len(c.conf.GetOutputs()) != 0 || len(c.conf.GetOutputTrees()) != 0
+	if len(inputMounts) == 0 && !hasOutputs {
 		return c.conf.GetSpec(), "", func() {}, nil
 	}
 	spec := c.conf.GetSpec().CloneVT()
@@ -57,7 +57,7 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.Sandbo
 
 	// Allocate a writable output staging directory when declared outputs are requested.
 	var outDir string
-	if len(outputs) > 0 {
+	if hasOutputs {
 		var err error
 		outDir, err = os.MkdirTemp("", "forge-sandbox-out-*")
 		if err != nil {
@@ -75,12 +75,13 @@ func (c *Controller) prepareIOMounts(ctx context.Context) (*forge_sandbox.Sandbo
 	return spec, outDir, cleanup, nil
 }
 
-// publishDeclaredOutputs stores each declared regular file written under outDir plus a
+// publishDeclaredOutputs stores declared files and directory trees written under outDir plus a
 // structured exit_code value into the Forge Execution's output set.
 func (c *Controller) publishDeclaredOutputs(ctx context.Context, outDir string, exitCode int) error {
 	// Skip when no outputs were declared or no output directory was staged.
 	names := c.conf.GetOutputs()
-	if len(names) == 0 || outDir == "" {
+	trees := c.conf.GetOutputTrees()
+	if (len(names) == 0 && len(trees) == 0) || outDir == "" {
 		return nil
 	}
 
@@ -112,8 +113,23 @@ func (c *Controller) publishDeclaredOutputs(ctx context.Context, outDir string, 
 		files["exit_code"] = []byte(strconv.Itoa(exitCode))
 	}
 
-	// Store every output blob in one storage access and publish them via SetOutputs.
+	// Capture each tree after the runtime has exited. Keep partial results
+	// private until every required tree and file has been staged.
 	var outVals forge_value.ValueSlice
+	if exitCode != 0 {
+		// A failed command may leave a partial tree. Only publish diagnostics.
+		trees = nil
+	}
+	for _, name := range slices.Sorted(slices.Values(trees)) {
+		dir := filepath.Join(outDir, name)
+		ref, err := forge_lib_util_inputfs.StoreOutputTree(ctx, c.handle, dir)
+		if err != nil {
+			return errors.Wrapf(err, "store sandbox output tree %q", name)
+		}
+		outVals = append(outVals, forge_value.NewValueWithBlockRef(name, ref))
+	}
+
+	// Batch small scalar outputs in one storage access.
 	if err := c.handle.AccessStorage(ctx, nil, func(cs *bucket_lookup.Cursor) error {
 		// Store each output file in sorted key order so output slices stay deterministic.
 		for _, name := range slices.Sorted(maps.Keys(files)) {

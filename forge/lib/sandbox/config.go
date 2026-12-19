@@ -1,6 +1,7 @@
 package forge_lib_sandbox
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/aperturerobotics/controllerbus/config"
@@ -39,14 +40,18 @@ func (c *Config) Validate() error {
 	}
 
 	// Validate declared output directory and output names.
-	if len(c.GetOutputs()) == 0 {
+	if len(c.GetOutputs()) == 0 && len(c.GetOutputTrees()) == 0 {
 		return nil
 	}
 	if !strings.HasPrefix(c.GetOutputDir(), "/") {
 		return errors.New("output_dir must be an absolute path when outputs are declared")
 	}
-	seen := make(map[string]struct{}, len(c.GetOutputs()))
-	for _, name := range c.GetOutputs() {
+	if slices.Contains(c.GetOutputTrees(), "exit_code") {
+		return errors.New("output tree name exit_code is reserved")
+	}
+	names := slices.Concat(c.GetOutputs(), c.GetOutputTrees())
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
 			return errors.Errorf("output name %q must be a plain file name", name)
 		}

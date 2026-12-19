@@ -193,18 +193,26 @@ func (c *Controller) executeWithRoot(
 
 	// Release through forge/runtime's StopAndRelease as the sole stop-and-credit
 	// path, failing closed whenever CleanupReceipt does not confirm stopped.
-	defer func() {
+	release := func() error {
 		receipt, relErr := grant.Release(context.WithoutCancel(ctx))
 		if relErr != nil {
+			return errors.Wrap(relErr, "release sandbox capacity")
+		}
+		if receipt == nil || !receipt.GetRuntimeStopped() {
+			return errors.New("sandbox cleanup did not confirm runtime stopped")
+		}
+		return nil
+	}
+	defer func() {
+		if grant == nil {
+			return
+		}
+		if relErr := release(); relErr != nil {
 			if retErr == nil {
-				retErr = errors.Wrap(relErr, "release sandbox capacity")
+				retErr = relErr
 			} else if c.le != nil {
 				c.le.WithError(relErr).Warn("release sandbox capacity")
 			}
-			return
-		}
-		if receipt != nil && !receipt.GetRuntimeStopped() && retErr == nil {
-			retErr = errors.New("sandbox cleanup did not confirm runtime stopped")
 		}
 	}()
 	if err != nil {
@@ -219,6 +227,19 @@ func (c *Controller) executeWithRoot(
 	if output != "" {
 		if err := c.handle.WriteLog(ctx, "info", output); err != nil {
 			return errors.Wrap(err, "retain sandbox output")
+		}
+	}
+
+	// Only traverse an output tree once the runtime has confirmed that
+	// no workload can replace an entry while the importer is reading it.
+	if outDir != "" {
+		stopErr := release()
+		grant = nil
+		if stopErr != nil {
+			return stopErr
+		}
+		if waitErr != nil && exitCode <= 0 {
+			return waitErr
 		}
 	}
 	if outErr := c.publishDeclaredOutputs(ctx, outDir, exitCode); outErr != nil {

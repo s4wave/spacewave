@@ -35,8 +35,8 @@ func (h *fakeHandle) GetExecutionClaimEpoch() uint64 { return 0 }
 // GetPeerId returns an empty peer ID for standalone tests.
 func (h *fakeHandle) GetPeerId() peer.ID { return "" }
 
-// GetTimestamp returns an empty timestamp for standalone tests.
-func (h *fakeHandle) GetTimestamp() *timestamp.Timestamp { return &timestamp.Timestamp{} }
+// GetTimestamp returns a fixed, valid execution timestamp for artifact creation.
+func (h *fakeHandle) GetTimestamp() *timestamp.Timestamp { return &timestamp.Timestamp{Seconds: 1} }
 
 // AccessStorage invokes accessStorage when configured, or returns nil.
 func (h *fakeHandle) AccessStorage(ctx context.Context, ref *bucket.ObjectRef, cb func(*bucket_lookup.Cursor) error) error {
