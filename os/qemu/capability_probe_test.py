@@ -81,7 +81,16 @@ class CapabilityProbeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             krel = os.uname().release
-            mod_dir = root / "lib" / "modules" / krel / "kernel" / "drivers" / "net" / "wireguard"
+            mod_dir = (
+                root
+                / "lib"
+                / "modules"
+                / krel
+                / "kernel"
+                / "drivers"
+                / "net"
+                / "wireguard"
+            )
             mod_dir.mkdir(parents=True)
             # Even a wireguard.ko with valid ELF magic bytes MUST fail when it
             # is not loaded in the live kernel (no sysfs/netlink/modprobe/insmod).
@@ -89,10 +98,9 @@ class CapabilityProbeTest(unittest.TestCase):
             static_ko.write_bytes(b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 56)
 
             sys_wg = root / "sys" / "module" / "wireguard"
-            scoped_cmd = (
-                WIREGUARD_PROBE_CMD.replace("/sys/module/wireguard", str(sys_wg))
-                .replace("/lib/modules", str(root / "lib" / "modules"))
-            )
+            scoped_cmd = WIREGUARD_PROBE_CMD.replace(
+                "/sys/module/wireguard", str(sys_wg)
+            ).replace("/lib/modules", str(root / "lib" / "modules"))
             env = {"PATH": "/usr/bin:/bin"}
             res = subprocess.run(
                 ["/bin/sh", "-c", scoped_cmd],
