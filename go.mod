@@ -28,7 +28,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/aperturerobotics/bbolt v0.0.0-20261216124838-d54c350402b8 // master
 	github.com/aperturerobotics/bldr-saucer v0.4.4
-	github.com/aperturerobotics/cayley v0.15.1-0.20261110080746-0ca7434b350d
+	github.com/aperturerobotics/cayley v0.15.1-0.20261219230129-f1e8d3cef2fe
 	github.com/aperturerobotics/cli v1.1.1-0.20261120062312-a99f7a253ca1 // master
 	github.com/aperturerobotics/common v0.38.5-0.20261204201402-7a830351f5b5
 	github.com/aperturerobotics/controllerbus v0.53.6-0.20261202125528-f4bbbe4e91c1 // master
