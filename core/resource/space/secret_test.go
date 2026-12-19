@@ -234,7 +234,7 @@ func setupSecretSpaceResourceTest(
 
 	// Open the provider account and create the parent Space SharedObject.
 	accountID := "test-account-" + sobject.NewSOOperationLocalID()
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
+	provAcc, provAccRef, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
 	if err != nil {
 		provCtrlRef.Release()
 		tb.Release()
@@ -242,14 +242,14 @@ func setupSecretSpaceResourceTest(
 	}
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)
 	if err != nil {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 		t.Fatal(err)
 	}
 	spaceMeta, err := space.NewSharedObjectMeta("Secret Test Space")
 	if err != nil {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func setupSecretSpaceResourceTest(
 	// Create the parent Space SharedObject under the provider account.
 	spaceRef, err := soProvider.CreateSharedObject(ctx, "space-"+sobject.NewSOOperationLocalID(), spaceMeta, "", "")
 	if err != nil {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func setupSecretSpaceResourceTest(
 		sessionPeerID: tb.Volume.GetPeerID().String(),
 	}
 	return tb, resource, func() {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 	}
@@ -511,11 +511,11 @@ func TestSpaceResourceDeleteSecretIgnoresOtherSessions(t *testing.T) {
 		ProviderId:        "local",
 		ProviderAccountId: "other-account-" + sobject.NewSOOperationLocalID(),
 	}
-	otherAcc, otherAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, otherRef.GetProviderId(), otherRef.GetProviderAccountId(), false, nil)
+	otherAcc, otherAccRef, err := provider.ExCreateProviderAccount(ctx, tb.Bus, otherRef.GetProviderId(), otherRef.GetProviderAccountId(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer otherAccRef.Release()
+	defer otherAccRef()
 	otherProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, otherAcc)
 	if err != nil {
 		t.Fatal(err)

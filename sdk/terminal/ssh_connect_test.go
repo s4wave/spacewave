@@ -431,7 +431,7 @@ func setupTerminalSecretTest(
 
 	// Access the local provider account and its SharedObject feature.
 	accountID := "terminal-test-" + sobject.NewSOOperationLocalID()
-	provAcc, provAccRef, err := provider.ExAccessProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
+	provAcc, provAccRef, err := provider.ExCreateProviderAccount(ctx, tb.Bus, providerID, accountID, false, nil)
 	if err != nil {
 		provCtrlRef.Release()
 		tb.Release()
@@ -439,13 +439,13 @@ func setupTerminalSecretTest(
 	}
 	soProvider, err := sobject.GetSharedObjectProviderAccountFeature(ctx, provAcc)
 	if err != nil {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 		t.Fatal(err)
 	}
 	return tb, soProvider, func() {
-		provAccRef.Release()
+		provAccRef()
 		provCtrlRef.Release()
 		tb.Release()
 	}
