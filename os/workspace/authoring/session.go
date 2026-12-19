@@ -21,6 +21,8 @@ type workspaceSession struct {
 	linuxSourceDir string
 	// linuxTarballDir optionally points to a read-only Buildroot dl/linux directory.
 	linuxTarballDir string
+	// buildrootHostDir optionally points to a trusted worker-local read-only Buildroot host/ sysroot.
+	buildrootHostDir string
 	// project holds the loaded read-only SkiffOS project metadata.
 	project *os_kconfig.SkiffOSProject
 	// baseWorkspace holds the committed workspace snapshot at committedRevision.

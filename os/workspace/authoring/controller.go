@@ -45,6 +45,8 @@ type AuthoringController struct {
 	linuxSourceDir string
 	// linuxTarballDir optionally points to a read-only Linux tarball cache.
 	linuxTarballDir string
+	// buildrootHostDir optionally points to a trusted worker-local read-only Buildroot host/ sysroot.
+	buildrootHostDir string
 	// now supplies deterministic timestamps in tests and wall-clock time in production.
 	now func() time.Time
 
@@ -70,15 +72,16 @@ func NewAuthoringController(
 		nowFn = time.Now
 	}
 	return &AuthoringController{
-		le:              le,
-		engine:          engine,
-		worldState:      opts.WorldState,
-		sender:          opts.Sender,
-		scratchRoot:     opts.ScratchRoot,
-		linuxSourceDir:  opts.LinuxSourceDir,
-		linuxTarballDir: opts.LinuxTarballDir,
-		now:             nowFn,
-		sessions:        make(map[string]*workspaceSession),
+		le:               le,
+		engine:           engine,
+		worldState:       opts.WorldState,
+		sender:           opts.Sender,
+		scratchRoot:      opts.ScratchRoot,
+		linuxSourceDir:   opts.LinuxSourceDir,
+		linuxTarballDir:  opts.LinuxTarballDir,
+		buildrootHostDir: opts.BuildrootHostDir,
+		now:              nowFn,
+		sessions:         make(map[string]*workspaceSession),
 	}
 }
 
@@ -171,6 +174,7 @@ func (c *AuthoringController) ImportProject(
 			extraConfigRoots:    slices.Clone(req.GetExtraConfigRoots()),
 			linuxSourceDir:      c.linuxSourceDir,
 			linuxTarballDir:     c.linuxTarballDir,
+			buildrootHostDir:    c.buildrootHostDir,
 			project:             project,
 			baseWorkspace:       baseWS.CloneVT(),
 			draftWorkspace:      draftWS.CloneVT(),
@@ -243,16 +247,17 @@ func (c *AuthoringController) GetCatalog(
 
 	// Read cached catalog and session identity under the broadcast lock.
 	var (
-		sessionID       uint64
-		cached          *os_kconfig.DomainCatalog
-		cachedBrCat     *os_kconfig.DomainCatalog
-		cachedBrDigest  string
-		cachedDomDigest string
-		project         *os_kconfig.SkiffOSProject
-		draftWS         *os_workspace.SkiffOSWorkspace
-		sourceRoot      string
-		linuxSrc        string
-		linuxTar        string
+		sessionID        uint64
+		cached           *os_kconfig.DomainCatalog
+		cachedBrCat      *os_kconfig.DomainCatalog
+		cachedBrDigest   string
+		cachedDomDigest  string
+		project          *os_kconfig.SkiffOSProject
+		draftWS          *os_workspace.SkiffOSWorkspace
+		sourceRoot       string
+		linuxSrc         string
+		linuxTar         string
+		buildrootHostDir string
 	)
 	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
 		if sess, ok := c.sessions[req.GetWorkspaceKey()]; ok {
@@ -266,6 +271,7 @@ func (c *AuthoringController) GetCatalog(
 			sourceRoot = sess.sourceRoot
 			linuxSrc = sess.linuxSourceDir
 			linuxTar = sess.linuxTarballDir
+			buildrootHostDir = sess.buildrootHostDir
 		}
 	})
 
@@ -313,7 +319,7 @@ func (c *AuthoringController) GetCatalog(
 	}
 
 	// Invoke the Kconfig engine outside the broadcast lock.
-	evalReq := buildEvaluateRequest(domain, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, 0, nil)
+	evalReq := buildEvaluateRequest(domain, sourceRoot, opScratch, linuxSrc, linuxTar, buildrootHostDir, draftWS, plan, 0, nil)
 	catalog, err := c.engine.Catalog(ctx, evalReq)
 	if err != nil {
 		return nil, err
@@ -358,21 +364,22 @@ func (c *AuthoringController) ResolveDraft(
 	draftRev := req.GetDraftRevision()
 	payloadDigest := computeDraftPayloadDigest(req.GetWorkspace(), req.GetEdits())
 	var (
-		sessionID       uint64
-		attemptID       uint64
-		project         *os_kconfig.SkiffOSProject
-		sourceRoot      string
-		linuxSrc        string
-		linuxTar        string
-		committedRev    uint64
-		activeRev       uint64
-		priorPlan       *os_workspace.LayerPlan
-		priorResolved   *os_workspace.SolveResolved
-		priorResolvedAt uint64
-		draftWS         *os_workspace.SkiffOSWorkspace
-		found           bool
-		staleReason     string
-		baseMismatch    bool
+		sessionID        uint64
+		attemptID        uint64
+		project          *os_kconfig.SkiffOSProject
+		sourceRoot       string
+		linuxSrc         string
+		linuxTar         string
+		buildrootHostDir string
+		committedRev     uint64
+		activeRev        uint64
+		priorPlan        *os_workspace.LayerPlan
+		priorResolved    *os_workspace.SolveResolved
+		priorResolvedAt  uint64
+		draftWS          *os_workspace.SkiffOSWorkspace
+		found            bool
+		staleReason      string
+		baseMismatch     bool
 	)
 	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		// Look up the workspace session and capture any previous resolved snapshot.
@@ -418,6 +425,7 @@ func (c *AuthoringController) ResolveDraft(
 		sourceRoot = sess.sourceRoot
 		linuxSrc = sess.linuxSourceDir
 		linuxTar = sess.linuxTarballDir
+		buildrootHostDir = sess.buildrootHostDir
 
 		// Record the incoming draft revision, payload digest, and pending edits.
 		if req.GetWorkspace().SizeVT() != 0 {
@@ -588,7 +596,7 @@ func (c *AuthoringController) ResolveDraft(
 			}
 		}
 		domainEdits := filterEditsForDomain(req.GetEdits(), domain)
-		evalReq := buildEvaluateRequest(domain, sourceRoot, opScratch, linuxSrc, linuxTar, draftWS, plan, draftRev, domainEdits)
+		evalReq := buildEvaluateRequest(domain, sourceRoot, opScratch, linuxSrc, linuxTar, buildrootHostDir, draftWS, plan, draftRev, domainEdits)
 		res, evalErr := c.engine.Evaluate(ctx, evalReq)
 		if evalErr != nil {
 			if errors.Is(evalErr, os_kconfig.ErrNativeToolUnavailable) {
@@ -876,6 +884,7 @@ func (c *AuthoringController) ReopenAndVerify(
 		opScratch,
 		c.linuxSourceDir,
 		c.linuxTarballDir,
+		c.buildrootHostDir,
 		stored,
 		plan,
 		stored.GetDraftRevision(),
@@ -897,6 +906,7 @@ func (c *AuthoringController) ReopenAndVerify(
 		opScratch,
 		c.linuxSourceDir,
 		c.linuxTarballDir,
+		c.buildrootHostDir,
 		reopenWS,
 		plan,
 		stored.GetDraftRevision(),
@@ -1158,6 +1168,7 @@ func buildEvaluateRequest(
 	scratchDir string,
 	linuxSrc string,
 	linuxTar string,
+	buildrootHostDir string,
 	ws *os_workspace.SkiffOSWorkspace,
 	plan *os_kconfig.ResolvedSkiffPlan,
 	draftRev uint64,
@@ -1188,7 +1199,9 @@ func buildEvaluateRequest(
 		Arch:                     pin.Arch,
 		LinuxSourceDir:           linuxSrc,
 		LinuxTarballDir:          linuxTar,
+		BuildrootHostDir:         buildrootHostDir,
 		Layers:                   plan.BuildFragmentLayers(domain),
+		BuildrootLayers:          plan.BuildFragmentLayers(os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT),
 		BuildrootExternalDirs:    plan.BuildrootExternalDirs(),
 		BuildrootPatchesDirs:     plan.BuildrootPatchesDirs(),
 		KernelPatchesDirs:        plan.KernelPatchesDirs(),
@@ -1266,6 +1279,7 @@ func (c *AuthoringController) deriveBuildrootLinuxVersion(
 		opScratch,
 		linuxSrc,
 		linuxTar,
+		c.buildrootHostDir,
 		ws,
 		plan,
 		0,

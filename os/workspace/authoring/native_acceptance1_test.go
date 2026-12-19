@@ -66,16 +66,18 @@ func TestNativeAcceptance1OnSkiffOS(t *testing.T) {
 	if scratchRoot == "" {
 		scratchRoot = filepath.Join(t.TempDir(), "scratch")
 	}
+	buildrootHostDir := strings.TrimSpace(os.Getenv("SPACEWAVE_NATIVE_KCONFIG_BUILDROOT_HOST_DIR"))
 	ctrl := os_workspace_authoring.NewAuthoringController(
 		le,
 		os_kconfig_native.NewNativeEngine(),
 		os_workspace_authoring.ControllerOptions{
-			WorldState:      tb.WorldState,
-			Sender:          peer.ID("thumper-a1-verifier"),
-			ScratchRoot:     scratchRoot,
-			LinuxSourceDir:  linuxSrcDir,
-			LinuxTarballDir: linuxTarballDir,
-			Now:             func() time.Time { return time.Unix(1_800_000_000, 0) },
+			WorldState:       tb.WorldState,
+			Sender:           peer.ID("thumper-a1-verifier"),
+			ScratchRoot:      scratchRoot,
+			LinuxSourceDir:   linuxSrcDir,
+			LinuxTarballDir:  linuxTarballDir,
+			BuildrootHostDir: buildrootHostDir,
+			Now:              func() time.Time { return time.Unix(1_800_000_000, 0) },
 		},
 	)
 
@@ -170,6 +172,13 @@ func TestNativeAcceptance1OnSkiffOS(t *testing.T) {
 	}
 	if lxCat.GetCatalog().GetSourcePin().GetRevision() != wantLinuxVer {
 		t.Fatalf("expected Linux catalog pinned to Buildroot version %q, got %q", wantLinuxVer, lxCat.GetCatalog().GetSourcePin().GetRevision())
+	}
+	wantLinuxSourceID := "linux-preview"
+	if buildrootHostDir != "" {
+		wantLinuxSourceID = "linux"
+	}
+	if lxCat.GetCatalog().GetSourcePin().GetSourceId() != wantLinuxSourceID {
+		t.Fatalf("expected Linux catalog source_id=%q, got %q", wantLinuxSourceID, lxCat.GetCatalog().GetSourcePin().GetSourceId())
 	}
 	var wireless, blockedSample *os_kconfig.SymbolEntry
 	for _, sym := range lxCat.GetCatalog().GetSymbols() {
@@ -281,12 +290,13 @@ func TestNativeAcceptance1OnSkiffOS(t *testing.T) {
 		le,
 		os_kconfig_native.NewNativeEngine(),
 		os_workspace_authoring.ControllerOptions{
-			WorldState:      tb.WorldState,
-			Sender:          peer.ID("thumper-a1-reopen"),
-			ScratchRoot:     filepath.Join(t.TempDir(), "distinct-reopen-scratch"),
-			LinuxSourceDir:  linuxSrcDir,
-			LinuxTarballDir: linuxTarballDir,
-			Now:             func() time.Time { return time.Unix(1_800_000_000, 0) },
+			WorldState:       tb.WorldState,
+			Sender:           peer.ID("thumper-a1-reopen"),
+			ScratchRoot:      filepath.Join(t.TempDir(), "distinct-reopen-scratch"),
+			LinuxSourceDir:   linuxSrcDir,
+			LinuxTarballDir:  linuxTarballDir,
+			BuildrootHostDir: buildrootHostDir,
+			Now:              func() time.Time { return time.Unix(1_800_000_000, 0) },
 		},
 	)
 	reopened, err := reopenCtrl.ReopenAndVerify(ctx, wsKey, skiffDir, nil)
