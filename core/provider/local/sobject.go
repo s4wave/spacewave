@@ -904,6 +904,11 @@ func (a *ProviderAccount) createSharedObject(
 			return err
 		}
 		defer relMtx()
+		done, err := a.beginListWrite()
+		if err != nil {
+			return err
+		}
+		defer done()
 		entry, err = a.createSharedObjectLocked(ctx, id, meta, steps...)
 		return err
 	})

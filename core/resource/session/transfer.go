@@ -27,6 +27,25 @@ type transferManager struct {
 	transfer *provider_transfer.Transfer
 	rc       *routine.RoutineContainer
 	running  bool
+	// finish releases rc's source fence and clears running once rc's routine
+	// has exited. Idempotent.
+	finish func()
+}
+
+// stopTransfer stops the transfer routine rc and runs finish once the
+// routine has exited, which may outlast the call: a routine stopped this way
+// runs no exit callback. The returned channel closes after finish.
+func stopTransfer(rc *routine.RoutineContainer, finish func()) <-chan struct{} {
+	done := make(chan struct{})
+	exited, _ := rc.SetRoutine(nil)
+	go func() {
+		if exited != nil {
+			<-exited
+		}
+		finish()
+		close(done)
+	}()
+	return done
 }
 
 // GetActiveTransfer returns the currently active transfer, or nil if none.
@@ -128,13 +147,28 @@ func (r *SessionResource) StartTransfer(
 		return nil, errors.New("source and target sessions must be different")
 	}
 
-	// Check for an existing active transfer.
+	// Claim the transfer slot, so a concurrent start is refused. The previous
+	// routine is dropped from the manager, so its late finish cannot clear
+	// the claim. A start that returns before its routine runs gives the slot
+	// back.
 	r.transferMgr.mtx.Lock()
 	if r.transferMgr.running {
 		r.transferMgr.mtx.Unlock()
 		return nil, errors.New("a transfer is already in progress")
 	}
+	r.transferMgr.running = true
+	r.transferMgr.rc, r.transferMgr.finish = nil, nil
 	r.transferMgr.mtx.Unlock()
+	started := false
+	defer func() {
+		if !started {
+			r.transferMgr.mtx.Lock()
+			if r.transferMgr.rc == nil {
+				r.transferMgr.running = false
+			}
+			r.transferMgr.mtx.Unlock()
+		}
+	}()
 
 	// Look up the session controller.
 	sessionCtrl, sessionCtrlRef, err := session.ExLookupSessionController(ctx, r.b, "", false, nil)
@@ -173,6 +207,24 @@ func (r *SessionResource) StartTransfer(
 	if err != nil {
 		return nil, errors.Wrap(err, "build transfer source")
 	}
+
+	// Fence creates and joins on a source the run deletes, until the run
+	// exits, so the run's Space list is complete. A cloud source needs no
+	// fence: its creates are server RPCs, and its delete keeps the cloud
+	// account's Spaces.
+	releaseFence := func() {}
+	if fencer, ok := cleanup.(provider_transfer.FencedSource); ok && (mode == provider_transfer.TransferMode_TransferMode_MERGE ||
+		mode == provider_transfer.TransferMode_TransferMode_MIGRATE) {
+		releaseFence, err = fencer.FenceSharedObjects(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "fence source shared objects")
+		}
+	}
+	defer func() {
+		if !started {
+			releaseFence()
+		}
+	}()
 	target, err := buildTransferTarget(ctx, r.b, tgtEntry)
 	if err != nil {
 		return nil, errors.Wrap(err, "build transfer target")
@@ -255,28 +307,37 @@ func (r *SessionResource) StartTransfer(
 	)
 
 	// Run the transfer on a routine owned by this resource.
+	// finish releases the fence and marks the transfer stopped once the
+	// routine has exited.
 	var rc *routine.RoutineContainer
+	finish := sync.OnceFunc(func() {
+		releaseFence()
+		r.transferMgr.mtx.Lock()
+		if r.transferMgr.rc == rc {
+			r.transferMgr.running = false
+		}
+		r.transferMgr.mtx.Unlock()
+	})
 	rc = routine.NewRoutineContainerWithLogger(
 		le.WithField("routine", "transfer"),
-		routine.WithExitCb(func(_ error) {
-			r.transferMgr.mtx.Lock()
-			if r.transferMgr.rc == rc {
-				r.transferMgr.running = false
-			}
-			r.transferMgr.mtx.Unlock()
-		}),
+		routine.WithExitCb(func(_ error) { finish() }),
 	)
 	rc.SetRoutine(func(ctx context.Context) error {
 		// Execute the transfer; a failure is in its state.
 		return xfer.Execute(ctx)
 	})
 
-	// Publish the running transfer and wait for its routine to exit.
+	// Publish the running transfer.
 	r.transferMgr.mtx.Lock()
 	r.transferMgr.transfer = xfer
 	r.transferMgr.rc = rc
+	r.transferMgr.finish = finish
 	r.transferMgr.running = true
 	r.transferMgr.mtx.Unlock()
+
+	// Start the routine, which now owns the fence, and wait for it to leave
+	// IDLE.
+	started = true
 	rc.SetContext(r.ctx, false)
 	for {
 		state, ch := xfer.WatchState()
@@ -285,7 +346,7 @@ func (r *SessionResource) StartTransfer(
 		}
 		select {
 		case <-ctx.Done():
-			rc.ClearContext()
+			stopTransfer(rc, finish)
 			return nil, ctx.Err()
 		case <-ch:
 		}
@@ -349,7 +410,7 @@ func (r *SessionResource) CancelTransfer(
 ) (*s4wave_session.CancelTransferResponse, error) {
 	// Read the running transfer routine under the manager lock.
 	r.transferMgr.mtx.Lock()
-	rc := r.transferMgr.rc
+	rc, finish := r.transferMgr.rc, r.transferMgr.finish
 	running := r.transferMgr.running
 	r.transferMgr.mtx.Unlock()
 
@@ -358,20 +419,13 @@ func (r *SessionResource) CancelTransfer(
 		return nil, errors.New("no transfer in progress")
 	}
 
-	// Stop the routine and clear it if it is still current.
-	waitCh, _ := rc.SetRoutine(nil)
-	if waitCh != nil {
-		select {
-		case <-waitCh:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	// Stop the routine, then release its fence and clear it if it is still
+	// current, even when the caller stops waiting.
+	select {
+	case <-stopTransfer(rc, finish):
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	r.transferMgr.mtx.Lock()
-	if r.transferMgr.rc == rc {
-		r.transferMgr.running = false
-	}
-	r.transferMgr.mtx.Unlock()
 
 	return &s4wave_session.CancelTransferResponse{}, nil
 }

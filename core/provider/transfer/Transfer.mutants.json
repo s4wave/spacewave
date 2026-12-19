@@ -255,7 +255,7 @@
     "replace": [
       [
         "  /\\ Stop(\"cleanup\")\n  /\\ UNCHANGED <<mode, picked, target, source, runs, faults>>",
-        "  /\\ Stop(\"cleanup\") /\\ vol' = TRUE\n  /\\ UNCHANGED <<mode, picked, target, src, ver, delOk, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, trk, runs, faults>>"
+        "  /\\ Stop(\"cleanup\") /\\ vol' = TRUE\n  /\\ UNCHANGED <<mode, picked, target, src, ver, delOk, sessions, key, fresh, shared, cloudSrc, alive, keyLost, lst, volGone, trk, late, runs, faults>>"
       ]
     ],
     "expect": "NoVolumeRecreated"
@@ -270,5 +270,27 @@
       ]
     ],
     "expect": "NoVolumeRecreated"
+  },
+  {
+    "name": "a create passes while a run holds the fence",
+    "config": "Transfer-tgt-local-src-local-shared-none.cfg",
+    "replace": [
+      [
+        "  /\\ late = \"none\" /\\ ~cloudSrc /\\ vol /\\ lst = \"active\" /\\ ~Fenced\n",
+        "  /\\ late = \"none\" /\\ ~cloudSrc /\\ vol /\\ lst = \"active\"\n"
+      ]
+    ],
+    "expect": "NoSpaceLost"
+  },
+  {
+    "name": "the fence does not wait for a create past its check",
+    "config": "Transfer-tgt-local-src-local-shared-none.cfg",
+    "replace": [
+      [
+        "  /\\ ~(Deletes /\\ late = \"writing\")\n",
+        ""
+      ]
+    ],
+    "expect": "NoSpaceLost"
   }
 ]

@@ -61,21 +61,12 @@ func (s *LocalTransferSource) LeavesSharedObjects() bool {
 	return true
 }
 
-// GetSharedObjectList returns the list of shared objects on the source account.
+// GetSharedObjectList returns the list of shared objects the source account
+// stores.
 func (s *LocalTransferSource) GetSharedObjectList(ctx context.Context) (*sobject.SharedObjectList, error) {
-	// Open the local provider account's shared-object list.
-	ctr, rel, err := s.account.AccessSharedObjectList(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer rel()
-
-	// Read a stable snapshot of the local shared-object list.
-	val, err := ctr.WaitValue(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	return val.CloneVT(), nil
+	// Read the stored list, which holds every committed create, so a run
+	// whose fence has returned lists every Space the source will have.
+	return s.account.ReadSharedObjectList(ctx)
 }
 
 // ReplaySharedObject returns the World of a Space after its last operation.
@@ -102,9 +93,17 @@ func (s *LocalTransferSource) DeleteSharedObject(ctx context.Context, soID strin
 	return s.account.DeleteSharedObject(ctx, soID)
 }
 
+// FenceSharedObjects refuses creates and joins of shared objects on the
+// source account until release runs. See
+// provider_local.ProviderAccount.FenceSharedObjects.
+func (s *LocalTransferSource) FenceSharedObjects(ctx context.Context) (func(), error) {
+	return s.account.FenceSharedObjects(ctx)
+}
+
 // _ verifies the endpoint contracts.
 var (
 	_ TransferSource                       = (*LocalTransferSource)(nil)
 	_ CleanupSource                        = (*LocalTransferSource)(nil)
+	_ FencedSource                         = (*LocalTransferSource)(nil)
 	_ provider.AccountSessionStoreProvider = (*LocalTransferSource)(nil)
 )

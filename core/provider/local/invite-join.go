@@ -349,6 +349,14 @@ func (a *ProviderAccount) mountEnrolledSO(
 		return "", errors.Wrap(err, "lock account mutex")
 	}
 	listed := a.listedSharedObjectEntry(soID).CloneVT()
+	if listed == nil {
+		// Refuse a new listing a transfer fence would refuse at the write,
+		// before storing anything for it.
+		if err := a.refuseFenced(); err != nil {
+			relMtx()
+			return "", err
+		}
+	}
 	endEnrollment := a.beginEnrollmentLocked(soID)
 	relMtx()
 	defer endEnrollment()
@@ -436,11 +444,20 @@ func (a *ProviderAccount) writeEnrolledSO(
 	// the state merges into the held one. Otherwise it replaces the
 	// placeholder, after finishing any release a delete of an earlier
 	// lifetime left pending, as createSharedObjectLocked does.
+	// A new listing is refused while a transfer fences the account, and
+	// counted until it commits.
 	install := localSO.soHost.InstallInviteSnapshot
 	if listed != nil {
 		install = localSO.soHost.MergeInviteSnapshot
-	} else if err := a.finishPendingReleaseLocked(ctx, soID); err != nil {
-		return "", err
+	} else {
+		done, err := a.beginListWrite()
+		if err != nil {
+			return "", err
+		}
+		defer done()
+		if err := a.finishPendingReleaseLocked(ctx, soID); err != nil {
+			return "", err
+		}
 	}
 	if err := install(ctx, state, lineage); err != nil {
 		return "", errors.Wrap(err, "install owner shared object state")

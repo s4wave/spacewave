@@ -212,6 +212,11 @@ func TestCancelTransfer(t *testing.T) {
 		phase != provider_transfer.TransferPhase_TransferPhase_FAILED {
 		t.Fatalf("expected COMPLETE or FAILED after cancel, got %s", phase)
 	}
+
+	// A canceled run released its fence on the source, which it kept.
+	if phase == provider_transfer.TransferPhase_TransferPhase_FAILED {
+		env.createSpaceOnAccount(ctx, t, srcAcc, "AfterCancel")
+	}
 }
 
 // TestLocalToCloudMigrate verifies MIGRATE mode transfers spaces and cleans

@@ -87,6 +87,9 @@ type Provider struct {
 	// fillBudget bounds the block data queued for fallback fills across
 	// every placed store of the provider.
 	fillBudget fillBudget
+
+	// fences holds the transfer fences on creates and joins per account.
+	fences sobjectFences
 }
 
 // providerBackoff is the default backoff for provider services.

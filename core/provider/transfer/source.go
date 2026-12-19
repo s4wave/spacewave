@@ -42,6 +42,16 @@ type CleanupSource interface {
 	DeleteSharedObject(ctx context.Context, soID string) error
 }
 
+// FencedSource is a CleanupSource whose account can refuse new Spaces while
+// a run that deletes it lists and moves them. A source without it creates
+// Spaces only where the run's delete keeps them.
+type FencedSource interface {
+	// FenceSharedObjects refuses creates and joins of shared objects on the
+	// source account until release runs. When it returns, a list read sees
+	// every Space the account holds until release. On error no fence is held.
+	FenceSharedObjects(ctx context.Context) (release func(), err error)
+}
+
 // replaySharedObject mounts the Space of ref on provider and replays its World.
 func replaySharedObject(
 	ctx context.Context,
