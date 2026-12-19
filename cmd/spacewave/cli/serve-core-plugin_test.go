@@ -57,7 +57,7 @@ func TestNativeCorePluginUsesLocalRegistry(t *testing.T) {
 	}
 	defer coreRef.Release()
 	proxied := rpcstream.NewRpcStreamClient(bldr_plugin.NewSRPCPluginClient(core).PluginRpc, (&bldr_plugin.PluginCaller{PluginId: "gizmo-core", BindingKey: "space-a"}).ComponentID(), false)
-	registerNativeTestType(ctx, t, proxied, "test/plugin-type")
+	registerNativeTestType(ctx, t, proxied, "test/plugin-type", "gizmo-core")
 
 	// A host resolves the qualified core Resource route.
 	invokers, _, ref, err := bifrost_rpc.ExLookupRpcService(ctx, b,
@@ -70,12 +70,13 @@ func TestNativeCorePluginUsesLocalRegistry(t *testing.T) {
 		t.Fatalf("core Resource routes = %d, want 1", len(invokers))
 	}
 	routed := srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(invokers[0])))
-	registerNativeTestType(ctx, t, routed, "test/route-type")
+	registerNativeTestType(ctx, t, routed, "test/route-type", "test-plugin")
 }
 
-// registerNativeTestType registers typeID in the core registry over client and
-// checks that the registry retains it.
-func registerNativeTestType(ctx context.Context, t *testing.T, client srpc.Client, typeID string) {
+// registerNativeTestType registers typeID for pluginID in the core registry
+// over client and checks that the registry retains it. A caller bound to an
+// installation may register only its own plugin family.
+func registerNativeTestType(ctx context.Context, t *testing.T, client srpc.Client, typeID, pluginID string) {
 	// Open the resource client and its root.
 	t.Helper()
 	resClient, err := resource_client.NewClient(ctx, resource.NewSRPCResourceServiceClient(client))
@@ -92,7 +93,7 @@ func registerNativeTestType(ctx context.Context, t *testing.T, client srpc.Clien
 
 	// Register the test type and retain its resource.
 	result, err := sdk_registry.NewSRPCObjectTypeRegistryResourceServiceClient(rootClient).RegisterObjectType(ctx,
-		&sdk_registry.RegisterObjectTypeRequest{TypeId: typeID, PluginId: "test-plugin"})
+		&sdk_registry.RegisterObjectTypeRequest{TypeId: typeID, PluginId: pluginID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestNativeCorePluginRefusesPluginServers(t *testing.T) {
 	if len(invokers) != 1 {
 		t.Fatalf("core Resource routes = %d, want 1", len(invokers))
 	}
-	registerNativeTestType(ctx, t, srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(invokers[0]))), "test/host-type")
+	registerNativeTestType(ctx, t, srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(invokers[0]))), "test/host-type", "test-plugin")
 }
 
 // daemonRootScheduler stands for the daemon's root plugin scheduler, which
