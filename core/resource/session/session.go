@@ -335,6 +335,14 @@ func (r *SessionResource) buildCryptoInfo() *s4wave_session.SessionCryptoInfo {
 	if err == nil {
 		info.PublicKeyPem = string(pemData)
 	}
+
+	// Add the key bundle that a hash-based peer ID is derived from, so callers
+	// can prove the peer ID without the private key.
+	if bpk, ok := r.session.GetPrivKey().(peer.BundlePrivKey); ok {
+		if bundle := bpk.GetKeyBundle(); bundle.SizeVT() != 0 {
+			info.KeyBundle = bundle
+		}
+	}
 	return info
 }
 

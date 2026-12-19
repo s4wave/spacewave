@@ -337,12 +337,17 @@ func buildForgeCreateWorkerCommand(statePath *string, sessionIdx *uint, spaceID 
 					)
 				}
 
-				// Validate the session public key and parse the worker peer.
+				// Validate the session public key and parse the worker peer. A
+				// hash-based peer ID only matches through its key bundle.
 				publicKeyPEM := strings.TrimSpace(info.GetCryptoInfo().GetPublicKeyPem())
 				if publicKeyPEM == "" {
 					return errors.New("mounted Worker session has no public key")
 				}
-				keypair := &identity.Keypair{PeerId: peerID, PubKey: publicKeyPEM}
+				keypair := &identity.Keypair{
+					PeerId:    peerID,
+					PubKey:    publicKeyPEM,
+					KeyBundle: info.GetCryptoInfo().GetKeyBundle(),
+				}
 				if err := keypair.Validate(); err != nil {
 					return errors.Wrap(err, "validate Worker session keypair")
 				}

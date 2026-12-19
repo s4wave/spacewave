@@ -6,6 +6,7 @@ import (
 
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/identity"
 	s4wave_session "github.com/s4wave/spacewave/sdk/session"
 )
 
@@ -47,5 +48,31 @@ func TestGetSessionInfoReportsSigningPeer(t *testing.T) {
 	}
 	if info.GetSigningPeerId() == info.GetPeerId() {
 		t.Fatalf("signing peer %q equals the Session peer", info.GetSigningPeerId())
+	}
+}
+
+// TestGetSessionInfoCryptoInfoValidatesKeypair verifies the crypto info is
+// enough to build a Keypair that proves the Session peer ID, which needs the
+// key bundle when the peer ID is hash-based.
+func TestGetSessionInfoCryptoInfoValidatesKeypair(t *testing.T) {
+	// Start a test environment with an unlocked local Session.
+	ctx := context.Background()
+	env := setupTestEnv(ctx, t)
+	sessRef, _ := env.createSession(ctx, t)
+	resource := env.buildSessionResource(ctx, t, sessRef)
+	info, err := resource.GetSessionInfo(ctx, &s4wave_session.GetSessionInfoRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Build the Keypair the way remote callers do and validate it.
+	crypto := info.GetCryptoInfo()
+	keypair := &identity.Keypair{
+		PeerId:    info.GetPeerId(),
+		PubKey:    crypto.GetPublicKeyPem(),
+		KeyBundle: crypto.GetKeyBundle(),
+	}
+	if err := keypair.Validate(); err != nil {
+		t.Fatalf("validate Session keypair (bundle %d bytes): %v", crypto.GetKeyBundle().SizeVT(), err)
 	}
 }

@@ -16,6 +16,7 @@ import {
   SessionType_Enum,
 } from '../../core/session/session.pb.js'
 import { ProviderCapabilities } from '../../core/provider/provider.pb.js'
+import { PeerKeyBundle } from '../../net/peer/peer.pb.js'
 import { SpaceSoListEntry } from '../../core/space/space.pb.js'
 import type { SOParticipantRole } from '../../core/sobject/sobject.pb.js'
 import {
@@ -719,6 +720,14 @@ export interface SessionCryptoInfo {
    * PublicKeyPem is the session public key in PEM format.
    */
   publicKeyPem?: string
+  /**
+   * KeyBundle is the session peer's self-signed PeerKeyBundle when its peer ID
+   * is hash-based (ML-DSA-65 + X-Wing). A peer ID derived from the public key
+   * leaves it empty. It is filled only while the session is unlocked. Callers
+   * that build an identity Keypair for the session peer need it, because a
+   * hash-based peer ID cannot be checked against public_key_pem alone.
+   */
+  keyBundle?: PeerKeyBundle
 }
 
 export const SessionCryptoInfo: MessageType<SessionCryptoInfo> =
@@ -730,6 +739,7 @@ export const SessionCryptoInfo: MessageType<SessionCryptoInfo> =
       [3, 'space_count', 13],
       [4, 'total_storage_bytes', 4],
       [5, 'public_key_pem', 9],
+      [6, 'key_bundle', 11, 0, PeerKeyBundle.codec],
     ],
   )
 

@@ -24,6 +24,7 @@ import (
 	space "github.com/s4wave/spacewave/core/space"
 	s3 "github.com/s4wave/spacewave/db/block/store/s3"
 	hash "github.com/s4wave/spacewave/net/hash"
+	peer "github.com/s4wave/spacewave/net/peer"
 	approval "github.com/s4wave/spacewave/sdk/plugin/approval"
 	spacewave "github.com/s4wave/spacewave/sdk/provider/spacewave"
 )
@@ -723,6 +724,12 @@ type SessionCryptoInfo struct {
 	TotalStorageBytes uint64 `protobuf:"varint,4,opt,name=total_storage_bytes,json=totalStorageBytes,proto3" json:"totalStorageBytes,omitempty"`
 	// PublicKeyPem is the session public key in PEM format.
 	PublicKeyPem string `protobuf:"bytes,5,opt,name=public_key_pem,json=publicKeyPem,proto3" json:"publicKeyPem,omitempty"`
+	// KeyBundle is the session peer's self-signed PeerKeyBundle when its peer ID
+	// is hash-based (ML-DSA-65 + X-Wing). A peer ID derived from the public key
+	// leaves it empty. It is filled only while the session is unlocked. Callers
+	// that build an identity Keypair for the session peer need it, because a
+	// hash-based peer ID cannot be checked against public_key_pem alone.
+	KeyBundle *peer.PeerKeyBundle `protobuf:"bytes,6,opt,name=key_bundle,json=keyBundle,proto3" json:"keyBundle,omitempty"`
 }
 
 func (x *SessionCryptoInfo) Reset() {
@@ -764,6 +771,13 @@ func (x *SessionCryptoInfo) GetPublicKeyPem() string {
 		return x.PublicKeyPem
 	}
 	return ""
+}
+
+func (x *SessionCryptoInfo) GetKeyBundle() *peer.PeerKeyBundle {
+	if x != nil {
+		return x.KeyBundle
+	}
+	return nil
 }
 
 // WatchResourcesListRequest is the request type for WatchResourcesList.
@@ -5313,6 +5327,7 @@ func (m *SessionCryptoInfo) CloneVT() *SessionCryptoInfo {
 	r.SpaceCount = m.SpaceCount
 	r.TotalStorageBytes = m.TotalStorageBytes
 	r.PublicKeyPem = m.PublicKeyPem
+	r.KeyBundle = protobuf_go_lite.CloneVTValue(m.KeyBundle)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -7879,6 +7894,9 @@ func (this *SessionCryptoInfo) EqualVT(that *SessionCryptoInfo) bool {
 		return false
 	}
 	if this.PublicKeyPem != that.PublicKeyPem {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyBundle, that.KeyBundle) {
 		return false
 	}
 	return string(this.unknownFields) == string(that.unknownFields)
@@ -11887,6 +11905,11 @@ func (x *SessionCryptoInfo) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("publicKeyPem")
 		s.WriteString(x.PublicKeyPem)
 	}
+	if x.KeyBundle != nil || s.HasField("keyBundle") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyBundle")
+		x.KeyBundle.MarshalProtoJSON(s.WithField("keyBundle"))
+	}
 	s.WriteObjectEnd()
 }
 
@@ -11919,6 +11942,13 @@ func (x *SessionCryptoInfo) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "public_key_pem", "publicKeyPem":
 			s.AddField("public_key_pem")
 			x.PublicKeyPem = s.ReadString()
+		case "key_bundle", "keyBundle":
+			if s.ReadNil() {
+				x.KeyBundle = nil
+				return
+			}
+			x.KeyBundle = &peer.PeerKeyBundle{}
+			x.KeyBundle.UnmarshalProtoJSON(s.WithField("key_bundle", true))
 		}
 	})
 }
@@ -19848,6 +19878,16 @@ func (m *SessionCryptoInfo) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if m.KeyBundle != nil {
+		size, err := m.KeyBundle.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x32
+	}
 	if len(m.PublicKeyPem) > 0 {
 		i = protobuf_go_lite.EncodeString(dAtA, i, m.PublicKeyPem)
 		i--
@@ -26451,6 +26491,10 @@ func (m *SessionCryptoInfo) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.SpaceCount)
 	n += protobuf_go_lite.SizeVarintNonZero(1, m.TotalStorageBytes)
 	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PublicKeyPem)
+	if m.KeyBundle != nil {
+		l = m.KeyBundle.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
 	n += len(m.unknownFields)
 	return n
 }
@@ -28489,6 +28533,10 @@ func (x *SessionCryptoInfo) MarshalProtoText() string {
 	if x.PublicKeyPem != "" {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "public_key_pem")
 		protobuf_go_lite.TextWriteString(&sb, x.PublicKeyPem)
+	}
+	if x.KeyBundle != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "key_bundle")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyBundle)
 	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
@@ -32034,6 +32082,21 @@ func (m *SessionCryptoInfo) UnmarshalVT(dAtA []byte) error {
 				return err
 			}
 			m.PublicKeyPem = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyBundle", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyBundle == nil {
+				m.KeyBundle = &peer.PeerKeyBundle{}
+			}
+			if err := m.KeyBundle.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

@@ -10,6 +10,7 @@ from core.space import space_pb2 as _space_pb2
 from db.block.store.s3 import s3_pb2 as _s3_pb2
 from sdk.provider.spacewave import spacewave_pb2 as _spacewave_pb2
 from net.hash import hash_pb2 as _hash_pb2
+from net.peer import peer_pb2 as _peer_pb2
 from sdk.plugin.approval import approval_pb2 as _approval_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from google.protobuf.internal import containers as _containers
@@ -211,18 +212,20 @@ class GetSessionInfoResponse(_message.Message):
     def __init__(self, session_ref: _Optional[_Union[_session_pb2.SessionRef, _Mapping]] = ..., peer_id: _Optional[str] = ..., crypto_info: _Optional[_Union[SessionCryptoInfo, _Mapping]] = ..., username: _Optional[str] = ..., signing_peer_id: _Optional[str] = ..., capabilities: _Optional[_Union[_provider_pb2.ProviderCapabilities, _Mapping]] = ..., nearby_transport: _Optional[_Union[NearbyTransportCapability, _Mapping]] = ...) -> None: ...
 
 class SessionCryptoInfo(_message.Message):
-    __slots__ = ("key_type", "public_key_base58", "space_count", "total_storage_bytes", "public_key_pem")
+    __slots__ = ("key_type", "public_key_base58", "space_count", "total_storage_bytes", "public_key_pem", "key_bundle")
     KEY_TYPE_FIELD_NUMBER: _ClassVar[int]
     PUBLIC_KEY_BASE58_FIELD_NUMBER: _ClassVar[int]
     SPACE_COUNT_FIELD_NUMBER: _ClassVar[int]
     TOTAL_STORAGE_BYTES_FIELD_NUMBER: _ClassVar[int]
     PUBLIC_KEY_PEM_FIELD_NUMBER: _ClassVar[int]
+    KEY_BUNDLE_FIELD_NUMBER: _ClassVar[int]
     key_type: str
     public_key_base58: str
     space_count: int
     total_storage_bytes: int
     public_key_pem: str
-    def __init__(self, key_type: _Optional[str] = ..., public_key_base58: _Optional[str] = ..., space_count: _Optional[int] = ..., total_storage_bytes: _Optional[int] = ..., public_key_pem: _Optional[str] = ...) -> None: ...
+    key_bundle: _peer_pb2.PeerKeyBundle
+    def __init__(self, key_type: _Optional[str] = ..., public_key_base58: _Optional[str] = ..., space_count: _Optional[int] = ..., total_storage_bytes: _Optional[int] = ..., public_key_pem: _Optional[str] = ..., key_bundle: _Optional[_Union[_peer_pb2.PeerKeyBundle, _Mapping]] = ...) -> None: ...
 
 class WatchResourcesListRequest(_message.Message):
     __slots__ = ("include_index_object_types",)
