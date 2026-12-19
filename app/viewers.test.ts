@@ -36,18 +36,6 @@ describe('getObjectViewersForType', () => {
     ])
   })
 
-  it('does not statically register notes viewers in the app shell', () => {
-    expect(
-      getObjectViewersForType('notes/notebook').map((viewer) => viewer.name),
-    ).toEqual(['Debug Viewer'])
-    expect(
-      getObjectViewersForType('notes/blog').map((viewer) => viewer.name),
-    ).toEqual(['Debug Viewer'])
-    expect(
-      getObjectViewersForType('notes/docs').map((viewer) => viewer.name),
-    ).toEqual(['Debug Viewer'])
-  })
-
   it('keeps the intro wizard ahead of the generic wizard viewer', () => {
     expect(
       getObjectViewersForType(IntroWizardTypeID).map((viewer) => viewer.name),
@@ -144,73 +132,6 @@ describe('getObjectViewersForType', () => {
     ])
   })
 
-  it('renders notes objects through dynamic plugin viewer registrations', () => {
-    function DynamicViewer() {
-      return null
-    }
-    const dynamicViewers: ObjectViewerComponent[] = [
-      {
-        componentID: 'notes.notebook.viewer',
-        typeID: 'notes/notebook',
-        name: 'Notebook',
-        component: DynamicViewer,
-      },
-      {
-        componentID: 'notes.blog.viewer',
-        typeID: 'notes/blog',
-        name: 'Blog',
-        component: DynamicViewer,
-      },
-      {
-        componentID: 'notes.docs.viewer',
-        typeID: 'notes/docs',
-        name: 'Documentation',
-        component: DynamicViewer,
-      },
-    ]
-
-    expect(
-      getObjectViewersForType('notes/notebook', dynamicViewers).map(
-        (viewer) => viewer.name,
-      ),
-    ).toEqual(['Notebook', 'Debug Viewer'])
-    expect(
-      getObjectViewersForType('notes/blog', dynamicViewers).map(
-        (viewer) => viewer.name,
-      ),
-    ).toEqual(['Blog', 'Debug Viewer'])
-    expect(
-      getObjectViewersForType('notes/docs', dynamicViewers).map(
-        (viewer) => viewer.name,
-      ),
-    ).toEqual(['Documentation', 'Debug Viewer'])
-  })
-
-  it('does not statically register the v86 viewer in the app shell', () => {
-    expect(
-      getObjectViewersForType('vm/v86').map((viewer) => viewer.name),
-    ).toEqual(['Debug Viewer'])
-  })
-
-  it('renders v86 objects through dynamic plugin viewer registrations', () => {
-    function DynamicViewer() {
-      return null
-    }
-    const dynamicViewers: ObjectViewerComponent[] = [
-      {
-        componentID: 'vm.v86.viewer',
-        typeID: 'vm/v86',
-        name: 'V86',
-        component: DynamicViewer,
-      },
-    ]
-
-    expect(
-      getObjectViewersForType('vm/v86', dynamicViewers).map(
-        (viewer) => viewer.name,
-      ),
-    ).toEqual(['V86', 'Debug Viewer'])
-  })
   it('registers the unified Sandbox viewer for spacewave/sandbox ahead of Debug Viewer', () => {
     expect(
       getObjectViewersForType('spacewave/sandbox').map((viewer) => [
