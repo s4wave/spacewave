@@ -1,0 +1,13 @@
+---
+title: "OS Editor Build view: plan, start, verify, copy"
+---
+stateDiagram-v2
+  s0: Not built
+  s1: Unsaved edits
+  s2: Saving
+  [*] --> s0
+  s0 --> s1: edits
+  s1 --> s0: edits
+  s1 --> s2: Save
+  s2 --> s0: saved
+  s2 --> s1: refused

@@ -58,6 +58,103 @@ func (x SystemSourceMode) String() string {
 	return strconv.Itoa(int(x))
 }
 
+// SystemSourceProviderKind identifies one supported Linux system source provider.
+type SystemSourceProviderKind int32
+
+const (
+	// SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN defaults to SkiffOS for board/root/kernel.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN SystemSourceProviderKind = 0
+	// SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT builds from a Buildroot tree and defconfig.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT SystemSourceProviderKind = 1
+	// SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS composes SkiffOS layers above Buildroot.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS SystemSourceProviderKind = 2
+	// SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN resolves signed Debian APT snapshots and dpkg roots.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN SystemSourceProviderKind = 3
+	// SYSTEM_SOURCE_PROVIDER_KIND_GENTOO resolves pinned Gentoo Portage profiles and binary packages.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_GENTOO SystemSourceProviderKind = 4
+	// SYSTEM_SOURCE_PROVIDER_KIND_ARCH resolves signed Arch Linux pacman databases and packages.
+	SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_ARCH SystemSourceProviderKind = 5
+)
+
+// Enum value maps for SystemSourceProviderKind.
+var (
+	SystemSourceProviderKind_name = map[int32]string{
+		0: "SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN",
+		1: "SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT",
+		2: "SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS",
+		3: "SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN",
+		4: "SYSTEM_SOURCE_PROVIDER_KIND_GENTOO",
+		5: "SYSTEM_SOURCE_PROVIDER_KIND_ARCH",
+	}
+	SystemSourceProviderKind_value = map[string]int32{
+		"SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN":   0,
+		"SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT": 1,
+		"SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS":   2,
+		"SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN":    3,
+		"SYSTEM_SOURCE_PROVIDER_KIND_GENTOO":    4,
+		"SYSTEM_SOURCE_PROVIDER_KIND_ARCH":      5,
+	}
+)
+
+func (x SystemSourceProviderKind) Enum() *SystemSourceProviderKind {
+	p := new(SystemSourceProviderKind)
+	*p = x
+	return p
+}
+
+func (x SystemSourceProviderKind) String() string {
+	name, valid := SystemSourceProviderKind_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
+// KernelConfigMode records whether Linux Kconfig editing is available for the
+// selected kernel provider.
+type KernelConfigMode int32
+
+const (
+	// KERNEL_CONFIG_MODE_UNKNOWN defaults to source Kconfig for SkiffOS/Buildroot kernels.
+	KernelConfigMode_KERNEL_CONFIG_MODE_UNKNOWN KernelConfigMode = 0
+	// KERNEL_CONFIG_MODE_SOURCE_KCONFIG indicates a source-built kernel with editable Linux Kconfig.
+	KernelConfigMode_KERNEL_CONFIG_MODE_SOURCE_KCONFIG KernelConfigMode = 1
+	// KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG indicates a prebuilt kernel with read-only published config.
+	KernelConfigMode_KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG KernelConfigMode = 2
+	// KERNEL_CONFIG_MODE_PREBUILT_OPAQUE indicates a prebuilt kernel without a published config.
+	KernelConfigMode_KERNEL_CONFIG_MODE_PREBUILT_OPAQUE KernelConfigMode = 3
+)
+
+// Enum value maps for KernelConfigMode.
+var (
+	KernelConfigMode_name = map[int32]string{
+		0: "KERNEL_CONFIG_MODE_UNKNOWN",
+		1: "KERNEL_CONFIG_MODE_SOURCE_KCONFIG",
+		2: "KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG",
+		3: "KERNEL_CONFIG_MODE_PREBUILT_OPAQUE",
+	}
+	KernelConfigMode_value = map[string]int32{
+		"KERNEL_CONFIG_MODE_UNKNOWN":                   0,
+		"KERNEL_CONFIG_MODE_SOURCE_KCONFIG":            1,
+		"KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG": 2,
+		"KERNEL_CONFIG_MODE_PREBUILT_OPAQUE":           3,
+	}
+)
+
+func (x KernelConfigMode) Enum() *KernelConfigMode {
+	p := new(KernelConfigMode)
+	*p = x
+	return p
+}
+
+func (x KernelConfigMode) String() string {
+	name, valid := KernelConfigMode_name[int32(x)]
+	if valid {
+		return name
+	}
+	return strconv.Itoa(int(x))
+}
+
 // SkiffOSLayer references one ordered configuration layer inside a Spacewave
 // OS Workspace (matching SkiffOS SKIFF_CONFIG composition).
 type SkiffOSLayer struct {
@@ -207,6 +304,16 @@ type SkiffOSWorkspace struct {
 	LinuxConfigDigest string `protobuf:"bytes,19,opt,name=linux_config_digest,json=linuxConfigDigest,proto3" json:"linuxConfigDigest,omitempty"`
 	// SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile authoring.
 	SourceMode SystemSourceMode `protobuf:"varint,20,opt,name=source_mode,json=sourceMode,proto3" json:"sourceMode,omitempty"`
+	// SystemSources holds independent base_root and kernel provider selections,
+	// pinned board adapter ownership, target compatibility rules, and preserved
+	// provider drafts for SYSTEM_SOURCE_MODE_SPACEWAVE_OS workspaces.
+	SystemSources *SystemSourcesConfig `protobuf:"bytes,21,opt,name=system_sources,json=systemSources,proto3" json:"systemSources,omitempty"`
+	// DownloadsSourceKey names an optional pinned Space World UnixFS tree holding
+	// offline Buildroot download archives mounted read-only at /tmp/in/dl.
+	DownloadsSourceKey string `protobuf:"bytes,22,opt,name=downloads_source_key,json=downloadsSourceKey,proto3" json:"downloadsSourceKey,omitempty"`
+	// DownloadsRevision pins the immutable UnixFS root BlockRef digest for
+	// DownloadsSourceKey (required whenever DownloadsSourceKey is set).
+	DownloadsRevision string `protobuf:"bytes,23,opt,name=downloads_revision,json=downloadsRevision,proto3" json:"downloadsRevision,omitempty"`
 }
 
 func (x *SkiffOSWorkspace) Reset() {
@@ -355,6 +462,379 @@ func (x *SkiffOSWorkspace) GetSourceMode() SystemSourceMode {
 	return SystemSourceMode_SYSTEM_SOURCE_MODE_UNKNOWN
 }
 
+func (x *SkiffOSWorkspace) GetSystemSources() *SystemSourcesConfig {
+	if x != nil {
+		return x.SystemSources
+	}
+	return nil
+}
+
+func (x *SkiffOSWorkspace) GetDownloadsSourceKey() string {
+	if x != nil {
+		return x.DownloadsSourceKey
+	}
+	return ""
+}
+
+func (x *SkiffOSWorkspace) GetDownloadsRevision() string {
+	if x != nil {
+		return x.DownloadsRevision
+	}
+	return ""
+}
+
+// PinnedSpaceInput binds one Space World object (Git Repo, Git Worktree, or
+// UnixFS tree) to an immutable commit SHA or content digest pin. Host paths are
+// forbidden.
+type PinnedSpaceInput struct {
+	unknownFields []byte
+	// ObjectKey names the Space World object supplying this input.
+	ObjectKey string `protobuf:"bytes,1,opt,name=object_key,json=objectKey,proto3" json:"objectKey,omitempty"`
+	// Pin fixes the immutable Git commit SHA (40 hex) or UnixFS root hash/BlockRef.
+	Pin string `protobuf:"bytes,2,opt,name=pin,proto3" json:"pin,omitempty"`
+	// Subpath optionally selects a clean relative path inside ObjectKey.
+	Subpath string `protobuf:"bytes,3,opt,name=subpath,proto3" json:"subpath,omitempty"`
+	// ExpectedSha256 optionally pins the expected SHA-256 hex digest of a file at Subpath.
+	ExpectedSha256 string `protobuf:"bytes,4,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expectedSha256,omitempty"`
+}
+
+func (x *PinnedSpaceInput) Reset() {
+	*x = PinnedSpaceInput{}
+}
+
+func (*PinnedSpaceInput) ProtoMessage() {}
+
+func (x *PinnedSpaceInput) GetObjectKey() string {
+	if x != nil {
+		return x.ObjectKey
+	}
+	return ""
+}
+
+func (x *PinnedSpaceInput) GetPin() string {
+	if x != nil {
+		return x.Pin
+	}
+	return ""
+}
+
+func (x *PinnedSpaceInput) GetSubpath() string {
+	if x != nil {
+		return x.Subpath
+	}
+	return ""
+}
+
+func (x *PinnedSpaceInput) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+// ProviderSourceSelection configures one independent system source provider
+// (used for base_root or kernel+modules in SYSTEM_SOURCE_MODE_SPACEWAVE_OS).
+type ProviderSourceSelection struct {
+	unknownFields []byte
+	// Provider selects Buildroot, SkiffOS, Debian, Gentoo, or Arch.
+	Provider SystemSourceProviderKind `protobuf:"varint,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	// SnapshotInput pins the Space World object containing repository metadata,
+	// signed release/sync index files, and pinned binary packages or source tree.
+	SnapshotInput *PinnedSpaceInput `protobuf:"bytes,2,opt,name=snapshot_input,json=snapshotInput,proto3" json:"snapshotInput,omitempty"`
+	// KeyringInput pins the Space World object containing the trusted Ed25519 or OpenPGP keyring.
+	KeyringInput *PinnedSpaceInput `protobuf:"bytes,3,opt,name=keyring_input,json=keyringInput,proto3" json:"keyringInput,omitempty"`
+	// Suite identifies the distribution suite, channel, or repository name.
+	Suite string `protobuf:"bytes,4,opt,name=suite,proto3" json:"suite,omitempty"`
+	// Component identifies the distribution component or binhost section.
+	Component string `protobuf:"bytes,5,opt,name=component,proto3" json:"component,omitempty"`
+	// SnapshotRevision records the human-readable snapshot timestamp or revision pin.
+	SnapshotRevision string `protobuf:"bytes,6,opt,name=snapshot_revision,json=snapshotRevision,proto3" json:"snapshotRevision,omitempty"`
+	// RequestedPackages lists top-level package names or Gentoo atoms selected from this provider.
+	RequestedPackages []string `protobuf:"bytes,7,rep,name=requested_packages,json=requestedPackages,proto3" json:"requestedPackages,omitempty"`
+	// ProfilePath pins a Gentoo Portage profile path when provider is GENTOO.
+	ProfilePath string `protobuf:"bytes,8,opt,name=profile_path,json=profilePath,proto3" json:"profilePath,omitempty"`
+	// Chost pins the Gentoo CHOST toolchain tuple when provider is GENTOO.
+	Chost string `protobuf:"bytes,9,opt,name=chost,proto3" json:"chost,omitempty"`
+	// UseFlags lists Gentoo USE flags when provider is GENTOO.
+	UseFlags []string `protobuf:"bytes,10,rep,name=use_flags,json=useFlags,proto3" json:"useFlags,omitempty"`
+	// PackagesIndexPath overrides the relative index path inside SnapshotInput.
+	PackagesIndexPath string `protobuf:"bytes,11,opt,name=packages_index_path,json=packagesIndexPath,proto3" json:"packagesIndexPath,omitempty"`
+	// ContainerImageDigest pins the Forge Sandbox staging environment digest when non-empty.
+	ContainerImageDigest string `protobuf:"bytes,12,opt,name=container_image_digest,json=containerImageDigest,proto3" json:"containerImageDigest,omitempty"`
+	// KernelConfigMode records whether the kernel supplied by this selection is source-built or prebuilt.
+	KernelConfigMode KernelConfigMode `protobuf:"varint,13,opt,name=kernel_config_mode,json=kernelConfigMode,proto3" json:"kernelConfigMode,omitempty"`
+	// KernelPackagePrefix optionally identifies kernel packages (for example, "linux-image-").
+	KernelPackagePrefix string `protobuf:"bytes,14,opt,name=kernel_package_prefix,json=kernelPackagePrefix,proto3" json:"kernelPackagePrefix,omitempty"`
+}
+
+func (x *ProviderSourceSelection) Reset() {
+	*x = ProviderSourceSelection{}
+}
+
+func (*ProviderSourceSelection) ProtoMessage() {}
+
+func (x *ProviderSourceSelection) GetProvider() SystemSourceProviderKind {
+	if x != nil {
+		return x.Provider
+	}
+	return SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN
+}
+
+func (x *ProviderSourceSelection) GetSnapshotInput() *PinnedSpaceInput {
+	if x != nil {
+		return x.SnapshotInput
+	}
+	return nil
+}
+
+func (x *ProviderSourceSelection) GetKeyringInput() *PinnedSpaceInput {
+	if x != nil {
+		return x.KeyringInput
+	}
+	return nil
+}
+
+func (x *ProviderSourceSelection) GetSuite() string {
+	if x != nil {
+		return x.Suite
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetSnapshotRevision() string {
+	if x != nil {
+		return x.SnapshotRevision
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetRequestedPackages() []string {
+	if x != nil {
+		return x.RequestedPackages
+	}
+	return nil
+}
+
+func (x *ProviderSourceSelection) GetProfilePath() string {
+	if x != nil {
+		return x.ProfilePath
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetChost() string {
+	if x != nil {
+		return x.Chost
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetUseFlags() []string {
+	if x != nil {
+		return x.UseFlags
+	}
+	return nil
+}
+
+func (x *ProviderSourceSelection) GetPackagesIndexPath() string {
+	if x != nil {
+		return x.PackagesIndexPath
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetContainerImageDigest() string {
+	if x != nil {
+		return x.ContainerImageDigest
+	}
+	return ""
+}
+
+func (x *ProviderSourceSelection) GetKernelConfigMode() KernelConfigMode {
+	if x != nil {
+		return x.KernelConfigMode
+	}
+	return KernelConfigMode_KERNEL_CONFIG_MODE_UNKNOWN
+}
+
+func (x *ProviderSourceSelection) GetKernelPackagePrefix() string {
+	if x != nil {
+		return x.KernelPackagePrefix
+	}
+	return ""
+}
+
+// PreservedProviderDraft retains one provider's previous settings verbatim when
+// switching away to another provider so switching back loses nothing and no
+// distribution-specific flags are silently translated.
+type PreservedProviderDraft struct {
+	unknownFields []byte
+	// Slot identifies which independent slot this draft belonged to ("base_root" or "kernel").
+	Slot string `protobuf:"bytes,1,opt,name=slot,proto3" json:"slot,omitempty"`
+	// Selection stores the complete previous ProviderSourceSelection verbatim.
+	Selection *ProviderSourceSelection `protobuf:"bytes,2,opt,name=selection,proto3" json:"selection,omitempty"`
+	// SavedAtUnix records the UTC Unix timestamp when this draft was preserved.
+	SavedAtUnix int64 `protobuf:"varint,3,opt,name=saved_at_unix,json=savedAtUnix,proto3" json:"savedAtUnix,omitempty"`
+}
+
+func (x *PreservedProviderDraft) Reset() {
+	*x = PreservedProviderDraft{}
+}
+
+func (*PreservedProviderDraft) ProtoMessage() {}
+
+func (x *PreservedProviderDraft) GetSlot() string {
+	if x != nil {
+		return x.Slot
+	}
+	return ""
+}
+
+func (x *PreservedProviderDraft) GetSelection() *ProviderSourceSelection {
+	if x != nil {
+		return x.Selection
+	}
+	return nil
+}
+
+func (x *PreservedProviderDraft) GetSavedAtUnix() int64 {
+	if x != nil {
+		return x.SavedAtUnix
+	}
+	return 0
+}
+
+// SystemSourcesConfig holds the additive Spacewave OS provider configuration on
+// SkiffOSWorkspace: pinned board adapter ownership plus independent base root
+// and kernel/module source selections and preserved provider drafts.
+type SystemSourcesConfig struct {
+	unknownFields []byte
+	// BoardAdapterProvider names the board-capable provider owning bootloader,
+	// firmware, device trees, and initramfs inputs. Defaults to SKIFFOS; root-only
+	// providers (DEBIAN, GENTOO, ARCH) are forbidden here.
+	BoardAdapterProvider SystemSourceProviderKind `protobuf:"varint,1,opt,name=board_adapter_provider,json=boardAdapterProvider,proto3" json:"boardAdapterProvider,omitempty"`
+	// BaseRoot selects the independent provider supplying the immutable base root tree.
+	BaseRoot *ProviderSourceSelection `protobuf:"bytes,2,opt,name=base_root,json=baseRoot,proto3" json:"baseRoot,omitempty"`
+	// Kernel selects the independent provider supplying the Linux kernel and matching modules.
+	Kernel *ProviderSourceSelection `protobuf:"bytes,3,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	// TargetArch pins the canonical target CPU architecture ("amd64", "arm64", "riscv64", "armhf").
+	TargetArch string `protobuf:"bytes,4,opt,name=target_arch,json=targetArch,proto3" json:"targetArch,omitempty"`
+	// TargetAbi pins the target userspace C library ABI ("glibc", "musl", "static").
+	TargetAbi string `protobuf:"bytes,5,opt,name=target_abi,json=targetAbi,proto3" json:"targetAbi,omitempty"`
+	// BootProtocol pins the board boot protocol ("bios_bzimage", "efi", "uboot", "rpi_firmware").
+	BootProtocol string `protobuf:"bytes,6,opt,name=boot_protocol,json=bootProtocol,proto3" json:"bootProtocol,omitempty"`
+	// RequireS4fs enforces that the selected kernel/modules supply s4fs.
+	RequireS4Fs bool `protobuf:"varint,7,opt,name=require_s4fs,json=requireS4fs,proto3" json:"requireS4fs,omitempty"`
+	// RequiredDrivers lists early-storage or board kernel drivers required before handoff succeeds.
+	RequiredDrivers []string `protobuf:"bytes,8,rep,name=required_drivers,json=requiredDrivers,proto3" json:"requiredDrivers,omitempty"`
+	// RequiredFirmware lists board-required firmware relative paths required before handoff succeeds.
+	RequiredFirmware []string `protobuf:"bytes,9,rep,name=required_firmware,json=requiredFirmware,proto3" json:"requiredFirmware,omitempty"`
+	// PreservedDrafts retains prior provider selections per (slot, provider) verbatim
+	// in deterministic sorted order so switching back restores previous settings without loss.
+	PreservedDrafts []*PreservedProviderDraft `protobuf:"bytes,10,rep,name=preserved_drafts,json=preservedDrafts,proto3" json:"preservedDrafts,omitempty"`
+	// LastHandoffDigest records the SHA-256 manifest digest of the last verified handoff, if any.
+	LastHandoffDigest string `protobuf:"bytes,11,opt,name=last_handoff_digest,json=lastHandoffDigest,proto3" json:"lastHandoffDigest,omitempty"`
+	// LastHandoffObjectKey records the promoted parent Space World key of the last verified handoff, if any.
+	LastHandoffObjectKey string `protobuf:"bytes,12,opt,name=last_handoff_object_key,json=lastHandoffObjectKey,proto3" json:"lastHandoffObjectKey,omitempty"`
+}
+
+func (x *SystemSourcesConfig) Reset() {
+	*x = SystemSourcesConfig{}
+}
+
+func (*SystemSourcesConfig) ProtoMessage() {}
+
+func (x *SystemSourcesConfig) GetBoardAdapterProvider() SystemSourceProviderKind {
+	if x != nil {
+		return x.BoardAdapterProvider
+	}
+	return SystemSourceProviderKind_SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN
+}
+
+func (x *SystemSourcesConfig) GetBaseRoot() *ProviderSourceSelection {
+	if x != nil {
+		return x.BaseRoot
+	}
+	return nil
+}
+
+func (x *SystemSourcesConfig) GetKernel() *ProviderSourceSelection {
+	if x != nil {
+		return x.Kernel
+	}
+	return nil
+}
+
+func (x *SystemSourcesConfig) GetTargetArch() string {
+	if x != nil {
+		return x.TargetArch
+	}
+	return ""
+}
+
+func (x *SystemSourcesConfig) GetTargetAbi() string {
+	if x != nil {
+		return x.TargetAbi
+	}
+	return ""
+}
+
+func (x *SystemSourcesConfig) GetBootProtocol() string {
+	if x != nil {
+		return x.BootProtocol
+	}
+	return ""
+}
+
+func (x *SystemSourcesConfig) GetRequireS4Fs() bool {
+	if x != nil {
+		return x.RequireS4Fs
+	}
+	return false
+}
+
+func (x *SystemSourcesConfig) GetRequiredDrivers() []string {
+	if x != nil {
+		return x.RequiredDrivers
+	}
+	return nil
+}
+
+func (x *SystemSourcesConfig) GetRequiredFirmware() []string {
+	if x != nil {
+		return x.RequiredFirmware
+	}
+	return nil
+}
+
+func (x *SystemSourcesConfig) GetPreservedDrafts() []*PreservedProviderDraft {
+	if x != nil {
+		return x.PreservedDrafts
+	}
+	return nil
+}
+
+func (x *SystemSourcesConfig) GetLastHandoffDigest() string {
+	if x != nil {
+		return x.LastHandoffDigest
+	}
+	return ""
+}
+
+func (x *SystemSourcesConfig) GetLastHandoffObjectKey() string {
+	if x != nil {
+		return x.LastHandoffObjectKey
+	}
+	return ""
+}
+
 func (m *SkiffOSLayer) CloneVT() *SkiffOSLayer {
 	if m == nil {
 		return (*SkiffOSLayer)(nil)
@@ -415,9 +895,12 @@ func (m *SkiffOSWorkspace) CloneVT() *SkiffOSWorkspace {
 	r.BuildrootConfigDigest = m.BuildrootConfigDigest
 	r.LinuxConfigDigest = m.LinuxConfigDigest
 	r.SourceMode = m.SourceMode
+	r.DownloadsSourceKey = m.DownloadsSourceKey
+	r.DownloadsRevision = m.DownloadsRevision
 	r.Layers = protobuf_go_lite.CloneVTSlice(m.Layers)
 	r.PackageTrees = protobuf_go_lite.CloneSlice(m.PackageTrees)
 	r.OverrideFragments = protobuf_go_lite.CloneVTSlice(m.OverrideFragments)
+	r.SystemSources = protobuf_go_lite.CloneVTValue(m.SystemSources)
 	if len(m.unknownFields) > 0 {
 		r.unknownFields = slices.Clone(m.unknownFields)
 	}
@@ -425,6 +908,99 @@ func (m *SkiffOSWorkspace) CloneVT() *SkiffOSWorkspace {
 }
 
 func (m *SkiffOSWorkspace) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PinnedSpaceInput) CloneVT() *PinnedSpaceInput {
+	if m == nil {
+		return (*PinnedSpaceInput)(nil)
+	}
+	r := new(PinnedSpaceInput)
+	r.ObjectKey = m.ObjectKey
+	r.Pin = m.Pin
+	r.Subpath = m.Subpath
+	r.ExpectedSha256 = m.ExpectedSha256
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PinnedSpaceInput) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *ProviderSourceSelection) CloneVT() *ProviderSourceSelection {
+	if m == nil {
+		return (*ProviderSourceSelection)(nil)
+	}
+	r := new(ProviderSourceSelection)
+	r.Provider = m.Provider
+	r.Suite = m.Suite
+	r.Component = m.Component
+	r.SnapshotRevision = m.SnapshotRevision
+	r.ProfilePath = m.ProfilePath
+	r.Chost = m.Chost
+	r.PackagesIndexPath = m.PackagesIndexPath
+	r.ContainerImageDigest = m.ContainerImageDigest
+	r.KernelConfigMode = m.KernelConfigMode
+	r.KernelPackagePrefix = m.KernelPackagePrefix
+	r.SnapshotInput = protobuf_go_lite.CloneVTValue(m.SnapshotInput)
+	r.KeyringInput = protobuf_go_lite.CloneVTValue(m.KeyringInput)
+	r.RequestedPackages = protobuf_go_lite.CloneSlice(m.RequestedPackages)
+	r.UseFlags = protobuf_go_lite.CloneSlice(m.UseFlags)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *ProviderSourceSelection) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *PreservedProviderDraft) CloneVT() *PreservedProviderDraft {
+	if m == nil {
+		return (*PreservedProviderDraft)(nil)
+	}
+	r := new(PreservedProviderDraft)
+	r.Slot = m.Slot
+	r.SavedAtUnix = m.SavedAtUnix
+	r.Selection = protobuf_go_lite.CloneVTValue(m.Selection)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *PreservedProviderDraft) CloneMessageVT() protobuf_go_lite.CloneMessage {
+	return m.CloneVT()
+}
+
+func (m *SystemSourcesConfig) CloneVT() *SystemSourcesConfig {
+	if m == nil {
+		return (*SystemSourcesConfig)(nil)
+	}
+	r := new(SystemSourcesConfig)
+	r.BoardAdapterProvider = m.BoardAdapterProvider
+	r.TargetArch = m.TargetArch
+	r.TargetAbi = m.TargetAbi
+	r.BootProtocol = m.BootProtocol
+	r.RequireS4Fs = m.RequireS4Fs
+	r.LastHandoffDigest = m.LastHandoffDigest
+	r.LastHandoffObjectKey = m.LastHandoffObjectKey
+	r.BaseRoot = protobuf_go_lite.CloneVTValue(m.BaseRoot)
+	r.Kernel = protobuf_go_lite.CloneVTValue(m.Kernel)
+	r.RequiredDrivers = protobuf_go_lite.CloneSlice(m.RequiredDrivers)
+	r.RequiredFirmware = protobuf_go_lite.CloneSlice(m.RequiredFirmware)
+	r.PreservedDrafts = protobuf_go_lite.CloneVTSlice(m.PreservedDrafts)
+	if len(m.unknownFields) > 0 {
+		r.unknownFields = slices.Clone(m.unknownFields)
+	}
+	return r
+}
+
+func (m *SystemSourcesConfig) CloneMessageVT() protobuf_go_lite.CloneMessage {
 	return m.CloneVT()
 }
 
@@ -552,11 +1128,187 @@ func (this *SkiffOSWorkspace) EqualVT(that *SkiffOSWorkspace) bool {
 	if this.SourceMode != that.SourceMode {
 		return false
 	}
+	if !protobuf_go_lite.IsEqualVT(this.SystemSources, that.SystemSources) {
+		return false
+	}
+	if this.DownloadsSourceKey != that.DownloadsSourceKey {
+		return false
+	}
+	if this.DownloadsRevision != that.DownloadsRevision {
+		return false
+	}
 	return string(this.unknownFields) == string(that.unknownFields)
 }
 
 func (this *SkiffOSWorkspace) EqualMessageVT(thatMsg any) bool {
 	that, ok := thatMsg.(*SkiffOSWorkspace)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PinnedSpaceInput) EqualVT(that *PinnedSpaceInput) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.ObjectKey != that.ObjectKey {
+		return false
+	}
+	if this.Pin != that.Pin {
+		return false
+	}
+	if this.Subpath != that.Subpath {
+		return false
+	}
+	if this.ExpectedSha256 != that.ExpectedSha256 {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PinnedSpaceInput) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PinnedSpaceInput)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *ProviderSourceSelection) EqualVT(that *ProviderSourceSelection) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Provider != that.Provider {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.SnapshotInput, that.SnapshotInput) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.KeyringInput, that.KeyringInput) {
+		return false
+	}
+	if this.Suite != that.Suite {
+		return false
+	}
+	if this.Component != that.Component {
+		return false
+	}
+	if this.SnapshotRevision != that.SnapshotRevision {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RequestedPackages, that.RequestedPackages) {
+		return false
+	}
+	if this.ProfilePath != that.ProfilePath {
+		return false
+	}
+	if this.Chost != that.Chost {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.UseFlags, that.UseFlags) {
+		return false
+	}
+	if this.PackagesIndexPath != that.PackagesIndexPath {
+		return false
+	}
+	if this.ContainerImageDigest != that.ContainerImageDigest {
+		return false
+	}
+	if this.KernelConfigMode != that.KernelConfigMode {
+		return false
+	}
+	if this.KernelPackagePrefix != that.KernelPackagePrefix {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *ProviderSourceSelection) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*ProviderSourceSelection)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *PreservedProviderDraft) EqualVT(that *PreservedProviderDraft) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.Slot != that.Slot {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Selection, that.Selection) {
+		return false
+	}
+	if this.SavedAtUnix != that.SavedAtUnix {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *PreservedProviderDraft) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*PreservedProviderDraft)
+	if !ok {
+		return false
+	}
+	return this.EqualVT(that)
+}
+
+func (this *SystemSourcesConfig) EqualVT(that *SystemSourcesConfig) bool {
+	if this == that {
+		return true
+	} else if this == nil || that == nil {
+		return false
+	}
+	if this.BoardAdapterProvider != that.BoardAdapterProvider {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.BaseRoot, that.BaseRoot) {
+		return false
+	}
+	if !protobuf_go_lite.IsEqualVT(this.Kernel, that.Kernel) {
+		return false
+	}
+	if this.TargetArch != that.TargetArch {
+		return false
+	}
+	if this.TargetAbi != that.TargetAbi {
+		return false
+	}
+	if this.BootProtocol != that.BootProtocol {
+		return false
+	}
+	if this.RequireS4Fs != that.RequireS4Fs {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RequiredDrivers, that.RequiredDrivers) {
+		return false
+	}
+	if !protobuf_go_lite.EqualSlice(this.RequiredFirmware, that.RequiredFirmware) {
+		return false
+	}
+	if !protobuf_go_lite.EqualVTSliceImplicit(this.PreservedDrafts, that.PreservedDrafts, func() *PreservedProviderDraft { return &PreservedProviderDraft{} }) {
+		return false
+	}
+	if this.LastHandoffDigest != that.LastHandoffDigest {
+		return false
+	}
+	if this.LastHandoffObjectKey != that.LastHandoffObjectKey {
+		return false
+	}
+	return string(this.unknownFields) == string(that.unknownFields)
+}
+
+func (this *SystemSourcesConfig) EqualMessageVT(thatMsg any) bool {
+	that, ok := thatMsg.(*SystemSourcesConfig)
 	if !ok {
 		return false
 	}
@@ -600,6 +1352,86 @@ func (x *SystemSourceMode) UnmarshalText(b []byte) error {
 
 // UnmarshalJSON unmarshals the SystemSourceMode from JSON.
 func (x *SystemSourceMode) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SystemSourceProviderKind to JSON.
+func (x SystemSourceProviderKind) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), SystemSourceProviderKind_name)
+}
+
+// MarshalText marshals the SystemSourceProviderKind to text.
+func (x SystemSourceProviderKind) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), SystemSourceProviderKind_name)), nil
+}
+
+// MarshalJSON marshals the SystemSourceProviderKind to JSON.
+func (x SystemSourceProviderKind) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SystemSourceProviderKind from JSON.
+func (x *SystemSourceProviderKind) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(SystemSourceProviderKind_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read SystemSourceProviderKind enum: %v", err)
+		return
+	}
+	*x = SystemSourceProviderKind(v)
+}
+
+// UnmarshalText unmarshals the SystemSourceProviderKind from text.
+func (x *SystemSourceProviderKind) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), SystemSourceProviderKind_value)
+	if err != nil {
+		return err
+	}
+	*x = SystemSourceProviderKind(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the SystemSourceProviderKind from JSON.
+func (x *SystemSourceProviderKind) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the KernelConfigMode to JSON.
+func (x KernelConfigMode) MarshalProtoJSON(s *json.MarshalState) {
+	s.WriteEnum(int32(x), KernelConfigMode_name)
+}
+
+// MarshalText marshals the KernelConfigMode to text.
+func (x KernelConfigMode) MarshalText() ([]byte, error) {
+	return []byte(json.GetEnumString(int32(x), KernelConfigMode_name)), nil
+}
+
+// MarshalJSON marshals the KernelConfigMode to JSON.
+func (x KernelConfigMode) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the KernelConfigMode from JSON.
+func (x *KernelConfigMode) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	v := s.ReadEnum(KernelConfigMode_value)
+	if err := s.Err(); err != nil {
+		s.SetErrorf("could not read KernelConfigMode enum: %v", err)
+		return
+	}
+	*x = KernelConfigMode(v)
+}
+
+// UnmarshalText unmarshals the KernelConfigMode from text.
+func (x *KernelConfigMode) UnmarshalText(b []byte) error {
+	i, err := json.ParseEnumString(string(b), KernelConfigMode_value)
+	if err != nil {
+		return err
+	}
+	*x = KernelConfigMode(i)
+	return nil
+}
+
+// UnmarshalJSON unmarshals the KernelConfigMode from JSON.
+func (x *KernelConfigMode) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -863,6 +1695,21 @@ func (x *SkiffOSWorkspace) MarshalProtoJSON(s *json.MarshalState) {
 		s.WriteObjectField("sourceMode")
 		x.SourceMode.MarshalProtoJSON(s)
 	}
+	if x.SystemSources != nil || s.HasField("systemSources") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("systemSources")
+		x.SystemSources.MarshalProtoJSON(s.WithField("systemSources"))
+	}
+	if x.DownloadsSourceKey != "" || s.HasField("downloadsSourceKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("downloadsSourceKey")
+		s.WriteString(x.DownloadsSourceKey)
+	}
+	if x.DownloadsRevision != "" || s.HasField("downloadsRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("downloadsRevision")
+		s.WriteString(x.DownloadsRevision)
+	}
 	s.WriteObjectEnd()
 }
 
@@ -974,12 +1821,482 @@ func (x *SkiffOSWorkspace) UnmarshalProtoJSON(s *json.UnmarshalState) {
 		case "source_mode", "sourceMode":
 			s.AddField("source_mode")
 			x.SourceMode.UnmarshalProtoJSON(s)
+		case "system_sources", "systemSources":
+			if s.ReadNil() {
+				x.SystemSources = nil
+				return
+			}
+			x.SystemSources = &SystemSourcesConfig{}
+			x.SystemSources.UnmarshalProtoJSON(s.WithField("system_sources", true))
+		case "downloads_source_key", "downloadsSourceKey":
+			s.AddField("downloads_source_key")
+			x.DownloadsSourceKey = s.ReadString()
+		case "downloads_revision", "downloadsRevision":
+			s.AddField("downloads_revision")
+			x.DownloadsRevision = s.ReadString()
 		}
 	})
 }
 
 // UnmarshalJSON unmarshals the SkiffOSWorkspace from JSON.
 func (x *SkiffOSWorkspace) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PinnedSpaceInput message to JSON.
+func (x *PinnedSpaceInput) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.ObjectKey != "" || s.HasField("objectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("objectKey")
+		s.WriteString(x.ObjectKey)
+	}
+	if x.Pin != "" || s.HasField("pin") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("pin")
+		s.WriteString(x.Pin)
+	}
+	if x.Subpath != "" || s.HasField("subpath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("subpath")
+		s.WriteString(x.Subpath)
+	}
+	if x.ExpectedSha256 != "" || s.HasField("expectedSha256") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("expectedSha256")
+		s.WriteString(x.ExpectedSha256)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PinnedSpaceInput to JSON.
+func (x *PinnedSpaceInput) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PinnedSpaceInput message from JSON.
+func (x *PinnedSpaceInput) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "object_key", "objectKey":
+			s.AddField("object_key")
+			x.ObjectKey = s.ReadString()
+		case "pin":
+			s.AddField("pin")
+			x.Pin = s.ReadString()
+		case "subpath":
+			s.AddField("subpath")
+			x.Subpath = s.ReadString()
+		case "expected_sha256", "expectedSha256":
+			s.AddField("expected_sha256")
+			x.ExpectedSha256 = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PinnedSpaceInput from JSON.
+func (x *PinnedSpaceInput) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the ProviderSourceSelection message to JSON.
+func (x *ProviderSourceSelection) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Provider != 0 || s.HasField("provider") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("provider")
+		x.Provider.MarshalProtoJSON(s)
+	}
+	if x.SnapshotInput != nil || s.HasField("snapshotInput") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("snapshotInput")
+		x.SnapshotInput.MarshalProtoJSON(s.WithField("snapshotInput"))
+	}
+	if x.KeyringInput != nil || s.HasField("keyringInput") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("keyringInput")
+		x.KeyringInput.MarshalProtoJSON(s.WithField("keyringInput"))
+	}
+	if x.Suite != "" || s.HasField("suite") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("suite")
+		s.WriteString(x.Suite)
+	}
+	if x.Component != "" || s.HasField("component") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("component")
+		s.WriteString(x.Component)
+	}
+	if x.SnapshotRevision != "" || s.HasField("snapshotRevision") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("snapshotRevision")
+		s.WriteString(x.SnapshotRevision)
+	}
+	if len(x.RequestedPackages) > 0 || s.HasField("requestedPackages") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requestedPackages")
+		s.WriteStringArray(x.RequestedPackages)
+	}
+	if x.ProfilePath != "" || s.HasField("profilePath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("profilePath")
+		s.WriteString(x.ProfilePath)
+	}
+	if x.Chost != "" || s.HasField("chost") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("chost")
+		s.WriteString(x.Chost)
+	}
+	if len(x.UseFlags) > 0 || s.HasField("useFlags") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("useFlags")
+		s.WriteStringArray(x.UseFlags)
+	}
+	if x.PackagesIndexPath != "" || s.HasField("packagesIndexPath") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("packagesIndexPath")
+		s.WriteString(x.PackagesIndexPath)
+	}
+	if x.ContainerImageDigest != "" || s.HasField("containerImageDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("containerImageDigest")
+		s.WriteString(x.ContainerImageDigest)
+	}
+	if x.KernelConfigMode != 0 || s.HasField("kernelConfigMode") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kernelConfigMode")
+		x.KernelConfigMode.MarshalProtoJSON(s)
+	}
+	if x.KernelPackagePrefix != "" || s.HasField("kernelPackagePrefix") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kernelPackagePrefix")
+		s.WriteString(x.KernelPackagePrefix)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the ProviderSourceSelection to JSON.
+func (x *ProviderSourceSelection) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the ProviderSourceSelection message from JSON.
+func (x *ProviderSourceSelection) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "provider":
+			s.AddField("provider")
+			x.Provider.UnmarshalProtoJSON(s)
+		case "snapshot_input", "snapshotInput":
+			if s.ReadNil() {
+				x.SnapshotInput = nil
+				return
+			}
+			x.SnapshotInput = &PinnedSpaceInput{}
+			x.SnapshotInput.UnmarshalProtoJSON(s.WithField("snapshot_input", true))
+		case "keyring_input", "keyringInput":
+			if s.ReadNil() {
+				x.KeyringInput = nil
+				return
+			}
+			x.KeyringInput = &PinnedSpaceInput{}
+			x.KeyringInput.UnmarshalProtoJSON(s.WithField("keyring_input", true))
+		case "suite":
+			s.AddField("suite")
+			x.Suite = s.ReadString()
+		case "component":
+			s.AddField("component")
+			x.Component = s.ReadString()
+		case "snapshot_revision", "snapshotRevision":
+			s.AddField("snapshot_revision")
+			x.SnapshotRevision = s.ReadString()
+		case "requested_packages", "requestedPackages":
+			s.AddField("requested_packages")
+			if s.ReadNil() {
+				x.RequestedPackages = nil
+				return
+			}
+			x.RequestedPackages = s.ReadStringArray()
+		case "profile_path", "profilePath":
+			s.AddField("profile_path")
+			x.ProfilePath = s.ReadString()
+		case "chost":
+			s.AddField("chost")
+			x.Chost = s.ReadString()
+		case "use_flags", "useFlags":
+			s.AddField("use_flags")
+			if s.ReadNil() {
+				x.UseFlags = nil
+				return
+			}
+			x.UseFlags = s.ReadStringArray()
+		case "packages_index_path", "packagesIndexPath":
+			s.AddField("packages_index_path")
+			x.PackagesIndexPath = s.ReadString()
+		case "container_image_digest", "containerImageDigest":
+			s.AddField("container_image_digest")
+			x.ContainerImageDigest = s.ReadString()
+		case "kernel_config_mode", "kernelConfigMode":
+			s.AddField("kernel_config_mode")
+			x.KernelConfigMode.UnmarshalProtoJSON(s)
+		case "kernel_package_prefix", "kernelPackagePrefix":
+			s.AddField("kernel_package_prefix")
+			x.KernelPackagePrefix = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the ProviderSourceSelection from JSON.
+func (x *ProviderSourceSelection) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the PreservedProviderDraft message to JSON.
+func (x *PreservedProviderDraft) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.Slot != "" || s.HasField("slot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("slot")
+		s.WriteString(x.Slot)
+	}
+	if x.Selection != nil || s.HasField("selection") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("selection")
+		x.Selection.MarshalProtoJSON(s.WithField("selection"))
+	}
+	if x.SavedAtUnix != 0 || s.HasField("savedAtUnix") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("savedAtUnix")
+		s.WriteInt64(x.SavedAtUnix)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the PreservedProviderDraft to JSON.
+func (x *PreservedProviderDraft) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the PreservedProviderDraft message from JSON.
+func (x *PreservedProviderDraft) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "slot":
+			s.AddField("slot")
+			x.Slot = s.ReadString()
+		case "selection":
+			if s.ReadNil() {
+				x.Selection = nil
+				return
+			}
+			x.Selection = &ProviderSourceSelection{}
+			x.Selection.UnmarshalProtoJSON(s.WithField("selection", true))
+		case "saved_at_unix", "savedAtUnix":
+			s.AddField("saved_at_unix")
+			x.SavedAtUnix = s.ReadInt64()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the PreservedProviderDraft from JSON.
+func (x *PreservedProviderDraft) UnmarshalJSON(b []byte) error {
+	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
+}
+
+// MarshalProtoJSON marshals the SystemSourcesConfig message to JSON.
+func (x *SystemSourcesConfig) MarshalProtoJSON(s *json.MarshalState) {
+	if x == nil {
+		s.WriteNil()
+		return
+	}
+	s.WriteObjectStart()
+	var wroteField bool
+	if x.BoardAdapterProvider != 0 || s.HasField("boardAdapterProvider") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("boardAdapterProvider")
+		x.BoardAdapterProvider.MarshalProtoJSON(s)
+	}
+	if x.BaseRoot != nil || s.HasField("baseRoot") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("baseRoot")
+		x.BaseRoot.MarshalProtoJSON(s.WithField("baseRoot"))
+	}
+	if x.Kernel != nil || s.HasField("kernel") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("kernel")
+		x.Kernel.MarshalProtoJSON(s.WithField("kernel"))
+	}
+	if x.TargetArch != "" || s.HasField("targetArch") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetArch")
+		s.WriteString(x.TargetArch)
+	}
+	if x.TargetAbi != "" || s.HasField("targetAbi") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("targetAbi")
+		s.WriteString(x.TargetAbi)
+	}
+	if x.BootProtocol != "" || s.HasField("bootProtocol") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("bootProtocol")
+		s.WriteString(x.BootProtocol)
+	}
+	if x.RequireS4Fs || s.HasField("requireS4fs") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requireS4fs")
+		s.WriteBool(x.RequireS4Fs)
+	}
+	if len(x.RequiredDrivers) > 0 || s.HasField("requiredDrivers") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requiredDrivers")
+		s.WriteStringArray(x.RequiredDrivers)
+	}
+	if len(x.RequiredFirmware) > 0 || s.HasField("requiredFirmware") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("requiredFirmware")
+		s.WriteStringArray(x.RequiredFirmware)
+	}
+	if len(x.PreservedDrafts) > 0 || s.HasField("preservedDrafts") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("preservedDrafts")
+		s.WriteArrayStart()
+		var wroteElement bool
+		for _, element := range x.PreservedDrafts {
+			s.WriteMoreIf(&wroteElement)
+			element.MarshalProtoJSON(s.WithField("preservedDrafts"))
+		}
+		s.WriteArrayEnd()
+	}
+	if x.LastHandoffDigest != "" || s.HasField("lastHandoffDigest") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("lastHandoffDigest")
+		s.WriteString(x.LastHandoffDigest)
+	}
+	if x.LastHandoffObjectKey != "" || s.HasField("lastHandoffObjectKey") {
+		s.WriteMoreIf(&wroteField)
+		s.WriteObjectField("lastHandoffObjectKey")
+		s.WriteString(x.LastHandoffObjectKey)
+	}
+	s.WriteObjectEnd()
+}
+
+// MarshalJSON marshals the SystemSourcesConfig to JSON.
+func (x *SystemSourcesConfig) MarshalJSON() ([]byte, error) {
+	return json.DefaultMarshalerConfig.Marshal(x)
+}
+
+// UnmarshalProtoJSON unmarshals the SystemSourcesConfig message from JSON.
+func (x *SystemSourcesConfig) UnmarshalProtoJSON(s *json.UnmarshalState) {
+	if s.ReadNil() {
+		return
+	}
+	s.ReadObject(func(key string) {
+		switch key {
+		default:
+			s.Skip() // ignore unknown field
+		case "board_adapter_provider", "boardAdapterProvider":
+			s.AddField("board_adapter_provider")
+			x.BoardAdapterProvider.UnmarshalProtoJSON(s)
+		case "base_root", "baseRoot":
+			if s.ReadNil() {
+				x.BaseRoot = nil
+				return
+			}
+			x.BaseRoot = &ProviderSourceSelection{}
+			x.BaseRoot.UnmarshalProtoJSON(s.WithField("base_root", true))
+		case "kernel":
+			if s.ReadNil() {
+				x.Kernel = nil
+				return
+			}
+			x.Kernel = &ProviderSourceSelection{}
+			x.Kernel.UnmarshalProtoJSON(s.WithField("kernel", true))
+		case "target_arch", "targetArch":
+			s.AddField("target_arch")
+			x.TargetArch = s.ReadString()
+		case "target_abi", "targetAbi":
+			s.AddField("target_abi")
+			x.TargetAbi = s.ReadString()
+		case "boot_protocol", "bootProtocol":
+			s.AddField("boot_protocol")
+			x.BootProtocol = s.ReadString()
+		case "require_s4fs", "requireS4fs":
+			s.AddField("require_s4fs")
+			x.RequireS4Fs = s.ReadBool()
+		case "required_drivers", "requiredDrivers":
+			s.AddField("required_drivers")
+			if s.ReadNil() {
+				x.RequiredDrivers = nil
+				return
+			}
+			x.RequiredDrivers = s.ReadStringArray()
+		case "required_firmware", "requiredFirmware":
+			s.AddField("required_firmware")
+			if s.ReadNil() {
+				x.RequiredFirmware = nil
+				return
+			}
+			x.RequiredFirmware = s.ReadStringArray()
+		case "preserved_drafts", "preservedDrafts":
+			s.AddField("preserved_drafts")
+			if s.ReadNil() {
+				x.PreservedDrafts = nil
+				return
+			}
+			s.ReadArray(func() {
+				if s.ReadNil() {
+					x.PreservedDrafts = append(x.PreservedDrafts, nil)
+					return
+				}
+				v := &PreservedProviderDraft{}
+				v.UnmarshalProtoJSON(s.WithField("preserved_drafts", false))
+				if s.Err() != nil {
+					return
+				}
+				x.PreservedDrafts = append(x.PreservedDrafts, v)
+			})
+		case "last_handoff_digest", "lastHandoffDigest":
+			s.AddField("last_handoff_digest")
+			x.LastHandoffDigest = s.ReadString()
+		case "last_handoff_object_key", "lastHandoffObjectKey":
+			s.AddField("last_handoff_object_key")
+			x.LastHandoffObjectKey = s.ReadString()
+		}
+	})
+}
+
+// UnmarshalJSON unmarshals the SystemSourcesConfig from JSON.
+func (x *SystemSourcesConfig) UnmarshalJSON(b []byte) error {
 	return json.DefaultUnmarshalerConfig.Unmarshal(b, x)
 }
 
@@ -1120,6 +2437,32 @@ func (m *SkiffOSWorkspace) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	if m.unknownFields != nil {
 		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
 	}
+	if len(m.DownloadsRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DownloadsRevision)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xba
+	}
+	if len(m.DownloadsSourceKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.DownloadsSourceKey)
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xb2
+	}
+	if m.SystemSources != nil {
+		size, err := m.SystemSources.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1
+		i--
+		dAtA[i] = 0xaa
+	}
 	if m.SourceMode != 0 {
 		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SourceMode))
 		i--
@@ -1249,6 +2592,339 @@ func (m *SkiffOSWorkspace) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *PinnedSpaceInput) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PinnedSpaceInput) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PinnedSpaceInput) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.ExpectedSha256) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ExpectedSha256)
+		i--
+		dAtA[i] = 0x22
+	}
+	if len(m.Subpath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Subpath)
+		i--
+		dAtA[i] = 0x1a
+	}
+	if len(m.Pin) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Pin)
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.ObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ObjectKey)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *ProviderSourceSelection) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *ProviderSourceSelection) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *ProviderSourceSelection) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.KernelPackagePrefix) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.KernelPackagePrefix)
+		i--
+		dAtA[i] = 0x72
+	}
+	if m.KernelConfigMode != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.KernelConfigMode))
+		i--
+		dAtA[i] = 0x68
+	}
+	if len(m.ContainerImageDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ContainerImageDigest)
+		i--
+		dAtA[i] = 0x62
+	}
+	if len(m.PackagesIndexPath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.PackagesIndexPath)
+		i--
+		dAtA[i] = 0x5a
+	}
+	if len(m.UseFlags) > 0 {
+		for iNdEx := len(m.UseFlags) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.UseFlags[iNdEx])
+			i--
+			dAtA[i] = 0x52
+		}
+	}
+	if len(m.Chost) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Chost)
+		i--
+		dAtA[i] = 0x4a
+	}
+	if len(m.ProfilePath) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.ProfilePath)
+		i--
+		dAtA[i] = 0x42
+	}
+	if len(m.RequestedPackages) > 0 {
+		for iNdEx := len(m.RequestedPackages) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RequestedPackages[iNdEx])
+			i--
+			dAtA[i] = 0x3a
+		}
+	}
+	if len(m.SnapshotRevision) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.SnapshotRevision)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.Component) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Component)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.Suite) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Suite)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.KeyringInput != nil {
+		size, err := m.KeyringInput.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.SnapshotInput != nil {
+		size, err := m.SnapshotInput.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.Provider != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.Provider))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *PreservedProviderDraft) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *PreservedProviderDraft) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *PreservedProviderDraft) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if m.SavedAtUnix != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.SavedAtUnix))
+		i--
+		dAtA[i] = 0x18
+	}
+	if m.Selection != nil {
+		size, err := m.Selection.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Slot) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.Slot)
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *SystemSourcesConfig) MarshalVT() (dAtA []byte, err error) {
+	if m == nil {
+		return nil, nil
+	}
+	size := m.SizeVT()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBufferVT(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *SystemSourcesConfig) MarshalToVT(dAtA []byte) (int, error) {
+	size := m.SizeVT()
+	return m.MarshalToSizedBufferVT(dAtA[:size])
+}
+
+func (m *SystemSourcesConfig) MarshalToSizedBufferVT(dAtA []byte) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if m.unknownFields != nil {
+		i = protobuf_go_lite.EncodeRawBytes(dAtA, i, m.unknownFields)
+	}
+	if len(m.LastHandoffObjectKey) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LastHandoffObjectKey)
+		i--
+		dAtA[i] = 0x62
+	}
+	if len(m.LastHandoffDigest) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.LastHandoffDigest)
+		i--
+		dAtA[i] = 0x5a
+	}
+	if len(m.PreservedDrafts) > 0 {
+		for iNdEx := len(m.PreservedDrafts) - 1; iNdEx >= 0; iNdEx-- {
+			size, err := m.PreservedDrafts[iNdEx].MarshalToSizedBufferVT(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+			i--
+			dAtA[i] = 0x52
+		}
+	}
+	if len(m.RequiredFirmware) > 0 {
+		for iNdEx := len(m.RequiredFirmware) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RequiredFirmware[iNdEx])
+			i--
+			dAtA[i] = 0x4a
+		}
+	}
+	if len(m.RequiredDrivers) > 0 {
+		for iNdEx := len(m.RequiredDrivers) - 1; iNdEx >= 0; iNdEx-- {
+			i = protobuf_go_lite.EncodeString(dAtA, i, m.RequiredDrivers[iNdEx])
+			i--
+			dAtA[i] = 0x42
+		}
+	}
+	if m.RequireS4Fs {
+		i = protobuf_go_lite.EncodeBool(dAtA, i, m.RequireS4Fs)
+		i--
+		dAtA[i] = 0x38
+	}
+	if len(m.BootProtocol) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.BootProtocol)
+		i--
+		dAtA[i] = 0x32
+	}
+	if len(m.TargetAbi) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TargetAbi)
+		i--
+		dAtA[i] = 0x2a
+	}
+	if len(m.TargetArch) > 0 {
+		i = protobuf_go_lite.EncodeString(dAtA, i, m.TargetArch)
+		i--
+		dAtA[i] = 0x22
+	}
+	if m.Kernel != nil {
+		size, err := m.Kernel.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x1a
+	}
+	if m.BaseRoot != nil {
+		size, err := m.BaseRoot.MarshalToSizedBufferVT(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
+	}
+	if m.BoardAdapterProvider != 0 {
+		i = protobuf_go_lite.EncodeVarint(dAtA, i, uint64(m.BoardAdapterProvider))
+		i--
+		dAtA[i] = 0x8
+	}
+	return len(dAtA) - i, nil
+}
+
 func (m *SkiffOSLayer) SizeVT() (n int) {
 	if m == nil {
 		return 0
@@ -1309,11 +2985,116 @@ func (m *SkiffOSWorkspace) SizeVT() (n int) {
 	n += protobuf_go_lite.SizeStringNonEmpty(2, m.BuildrootConfigDigest)
 	n += protobuf_go_lite.SizeStringNonEmpty(2, m.LinuxConfigDigest)
 	n += protobuf_go_lite.SizeVarintNonZero(2, m.SourceMode)
+	if m.SystemSources != nil {
+		l = m.SystemSources.SizeVT()
+		n += protobuf_go_lite.SizeMessage(2, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.DownloadsSourceKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(2, m.DownloadsRevision)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PinnedSpaceInput) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ObjectKey)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Pin)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Subpath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ExpectedSha256)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *ProviderSourceSelection) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.Provider)
+	if m.SnapshotInput != nil {
+		l = m.SnapshotInput.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.KeyringInput != nil {
+		l = m.KeyringInput.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Suite)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Component)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.SnapshotRevision)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RequestedPackages)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ProfilePath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Chost)
+	n += protobuf_go_lite.SizeStringSlice(1, m.UseFlags)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.PackagesIndexPath)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.ContainerImageDigest)
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.KernelConfigMode)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.KernelPackagePrefix)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *PreservedProviderDraft) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.Slot)
+	if m.Selection != nil {
+		l = m.Selection.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.SavedAtUnix)
+	n += len(m.unknownFields)
+	return n
+}
+
+func (m *SystemSourcesConfig) SizeVT() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	n += protobuf_go_lite.SizeVarintNonZero(1, m.BoardAdapterProvider)
+	if m.BaseRoot != nil {
+		l = m.BaseRoot.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	if m.Kernel != nil {
+		l = m.Kernel.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TargetArch)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.TargetAbi)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.BootProtocol)
+	n += protobuf_go_lite.SizeBoolNonZero(1, m.RequireS4Fs)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RequiredDrivers)
+	n += protobuf_go_lite.SizeStringSlice(1, m.RequiredFirmware)
+	for _, e := range m.PreservedDrafts {
+		l = e.SizeVT()
+		n += protobuf_go_lite.SizeMessage(1, l)
+	}
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LastHandoffDigest)
+	n += protobuf_go_lite.SizeStringNonEmpty(1, m.LastHandoffObjectKey)
 	n += len(m.unknownFields)
 	return n
 }
 
 func (x SystemSourceMode) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x SystemSourceProviderKind) MarshalProtoText() string {
+	return x.String()
+}
+
+func (x KernelConfigMode) MarshalProtoText() string {
 	return x.String()
 }
 
@@ -1489,10 +3270,230 @@ func (x *SkiffOSWorkspace) MarshalProtoText() string {
 		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "source_mode")
 		protobuf_go_lite.TextWriteStringer(&sb, SystemSourceMode(x.SourceMode))
 	}
+	if x.SystemSources != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "system_sources")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.SystemSources)
+	}
+	if x.DownloadsSourceKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "downloads_source_key")
+		protobuf_go_lite.TextWriteString(&sb, x.DownloadsSourceKey)
+	}
+	if x.DownloadsRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "downloads_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.DownloadsRevision)
+	}
 	return protobuf_go_lite.TextFinishMessage(&sb)
 }
 
 func (x *SkiffOSWorkspace) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PinnedSpaceInput) MarshalProtoText() string {
+	if x == nil {
+		return "PinnedSpaceInput {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PinnedSpaceInput")
+	if x.ObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.ObjectKey)
+	}
+	if x.Pin != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "pin")
+		protobuf_go_lite.TextWriteString(&sb, x.Pin)
+	}
+	if x.Subpath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "subpath")
+		protobuf_go_lite.TextWriteString(&sb, x.Subpath)
+	}
+	if x.ExpectedSha256 != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "expected_sha256")
+		protobuf_go_lite.TextWriteString(&sb, x.ExpectedSha256)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PinnedSpaceInput) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *ProviderSourceSelection) MarshalProtoText() string {
+	if x == nil {
+		return "ProviderSourceSelection {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "ProviderSourceSelection")
+	if x.Provider != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "provider")
+		protobuf_go_lite.TextWriteStringer(&sb, SystemSourceProviderKind(x.Provider))
+	}
+	if x.SnapshotInput != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "snapshot_input")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.SnapshotInput)
+	}
+	if x.KeyringInput != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "keyring_input")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.KeyringInput)
+	}
+	if x.Suite != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "suite")
+		protobuf_go_lite.TextWriteString(&sb, x.Suite)
+	}
+	if x.Component != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "component")
+		protobuf_go_lite.TextWriteString(&sb, x.Component)
+	}
+	if x.SnapshotRevision != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "snapshot_revision")
+		protobuf_go_lite.TextWriteString(&sb, x.SnapshotRevision)
+	}
+	if len(x.RequestedPackages) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "requested_packages")
+		for i, v := range x.RequestedPackages {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.ProfilePath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "profile_path")
+		protobuf_go_lite.TextWriteString(&sb, x.ProfilePath)
+	}
+	if x.Chost != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "chost")
+		protobuf_go_lite.TextWriteString(&sb, x.Chost)
+	}
+	if len(x.UseFlags) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "use_flags")
+		for i, v := range x.UseFlags {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.PackagesIndexPath != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "packages_index_path")
+		protobuf_go_lite.TextWriteString(&sb, x.PackagesIndexPath)
+	}
+	if x.ContainerImageDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "container_image_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.ContainerImageDigest)
+	}
+	if x.KernelConfigMode != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kernel_config_mode")
+		protobuf_go_lite.TextWriteStringer(&sb, KernelConfigMode(x.KernelConfigMode))
+	}
+	if x.KernelPackagePrefix != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kernel_package_prefix")
+		protobuf_go_lite.TextWriteString(&sb, x.KernelPackagePrefix)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *ProviderSourceSelection) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *PreservedProviderDraft) MarshalProtoText() string {
+	if x == nil {
+		return "PreservedProviderDraft {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "PreservedProviderDraft")
+	if x.Slot != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "slot")
+		protobuf_go_lite.TextWriteString(&sb, x.Slot)
+	}
+	if x.Selection != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "selection")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Selection)
+	}
+	if x.SavedAtUnix != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "saved_at_unix")
+		protobuf_go_lite.TextWriteInt(&sb, x.SavedAtUnix)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *PreservedProviderDraft) String() string {
+	return x.MarshalProtoText()
+}
+
+func (x *SystemSourcesConfig) MarshalProtoText() string {
+	if x == nil {
+		return "SystemSourcesConfig {}"
+	}
+	var sb protobuf_go_lite.TextBuilder
+	initialLen := protobuf_go_lite.TextStartMessage(&sb, "SystemSourcesConfig")
+	if x.BoardAdapterProvider != 0 {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "board_adapter_provider")
+		protobuf_go_lite.TextWriteStringer(&sb, SystemSourceProviderKind(x.BoardAdapterProvider))
+	}
+	if x.BaseRoot != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "base_root")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.BaseRoot)
+	}
+	if x.Kernel != nil {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "kernel")
+		protobuf_go_lite.TextWriteTextMarshaler(&sb, x.Kernel)
+	}
+	if x.TargetArch != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_arch")
+		protobuf_go_lite.TextWriteString(&sb, x.TargetArch)
+	}
+	if x.TargetAbi != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "target_abi")
+		protobuf_go_lite.TextWriteString(&sb, x.TargetAbi)
+	}
+	if x.BootProtocol != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "boot_protocol")
+		protobuf_go_lite.TextWriteString(&sb, x.BootProtocol)
+	}
+	if x.RequireS4Fs != false {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "require_s4fs")
+		protobuf_go_lite.TextWriteBool(&sb, x.RequireS4Fs)
+	}
+	if len(x.RequiredDrivers) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "required_drivers")
+		for i, v := range x.RequiredDrivers {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.RequiredFirmware) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "required_firmware")
+		for i, v := range x.RequiredFirmware {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			protobuf_go_lite.TextWriteString(&sb, v)
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if len(x.PreservedDrafts) > 0 {
+		protobuf_go_lite.TextWriteListStart(&sb, initialLen, "preserved_drafts")
+		for i, v := range x.PreservedDrafts {
+			protobuf_go_lite.TextWriteListSeparator(&sb, i)
+			if v == nil {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, &PreservedProviderDraft{})
+			} else {
+				protobuf_go_lite.TextWriteTextMarshaler(&sb, v)
+			}
+		}
+		protobuf_go_lite.TextWriteListEnd(&sb)
+	}
+	if x.LastHandoffDigest != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "last_handoff_digest")
+		protobuf_go_lite.TextWriteString(&sb, x.LastHandoffDigest)
+	}
+	if x.LastHandoffObjectKey != "" {
+		protobuf_go_lite.TextWriteFieldPrefix(&sb, initialLen, "last_handoff_object_key")
+		protobuf_go_lite.TextWriteString(&sb, x.LastHandoffObjectKey)
+	}
+	return protobuf_go_lite.TextFinishMessage(&sb)
+}
+
+func (x *SystemSourcesConfig) String() string {
 	return x.MarshalProtoText()
 }
 
@@ -1888,6 +3889,573 @@ func (m *SkiffOSWorkspace) UnmarshalVT(dAtA []byte) error {
 			if err != nil {
 				return err
 			}
+		case 21:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SystemSources", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.SystemSources == nil {
+				m.SystemSources = &SystemSourcesConfig{}
+			}
+			if err := m.SystemSources.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 22:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DownloadsSourceKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DownloadsSourceKey = v
+		case 23:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field DownloadsRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.DownloadsRevision = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PinnedSpaceInput) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PinnedSpaceInput: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PinnedSpaceInput: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ObjectKey = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Pin", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Pin = v
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Subpath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Subpath = v
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExpectedSha256", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ExpectedSha256 = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *ProviderSourceSelection) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: ProviderSourceSelection: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: ProviderSourceSelection: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Provider", wireType)
+			}
+			m.Provider = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.Provider = SystemSourceProviderKind(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SnapshotInput", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.SnapshotInput == nil {
+				m.SnapshotInput = &PinnedSpaceInput{}
+			}
+			if err := m.SnapshotInput.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KeyringInput", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.KeyringInput == nil {
+				m.KeyringInput = &PinnedSpaceInput{}
+			}
+			if err := m.KeyringInput.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Suite", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Suite = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Component", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Component = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SnapshotRevision", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.SnapshotRevision = v
+		case 7:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequestedPackages", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequestedPackages = append(m.RequestedPackages, v)
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ProfilePath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ProfilePath = v
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Chost", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Chost = v
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UseFlags", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.UseFlags = append(m.UseFlags, v)
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PackagesIndexPath", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PackagesIndexPath = v
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ContainerImageDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.ContainerImageDigest = v
+		case 13:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KernelConfigMode", wireType)
+			}
+			m.KernelConfigMode = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.KernelConfigMode = KernelConfigMode(_v)
+			if err != nil {
+				return err
+			}
+		case 14:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field KernelPackagePrefix", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.KernelPackagePrefix = v
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *PreservedProviderDraft) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: PreservedProviderDraft: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: PreservedProviderDraft: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Slot", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.Slot = v
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Selection", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Selection == nil {
+				m.Selection = &ProviderSourceSelection{}
+			}
+			if err := m.Selection.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field SavedAtUnix", wireType)
+			}
+			m.SavedAtUnix = 0
+			m.SavedAtUnix, iNdEx, err = protobuf_go_lite.DecodeVarintInt64(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+		default:
+			iNdEx = preIndex
+			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return protobuf_go_lite.ErrInvalidLength
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.unknownFields = append(m.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+
+func (m *SystemSourcesConfig) UnmarshalVT(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	var err error
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		wire, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+		if err != nil {
+			return err
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: SystemSourcesConfig: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: SystemSourcesConfig: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BoardAdapterProvider", wireType)
+			}
+			m.BoardAdapterProvider = 0
+			var _v uint64
+			_v, iNdEx, err = protobuf_go_lite.DecodeVarint(dAtA, iNdEx)
+			m.BoardAdapterProvider = SystemSourceProviderKind(_v)
+			if err != nil {
+				return err
+			}
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BaseRoot", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.BaseRoot == nil {
+				m.BaseRoot = &ProviderSourceSelection{}
+			}
+			if err := m.BaseRoot.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Kernel", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			if m.Kernel == nil {
+				m.Kernel = &ProviderSourceSelection{}
+			}
+			if err := m.Kernel.UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 4:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetArch", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TargetArch = v
+		case 5:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field TargetAbi", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.TargetAbi = v
+		case 6:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field BootProtocol", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.BootProtocol = v
+		case 7:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequireS4Fs", wireType)
+			}
+			var v bool
+			v, iNdEx, err = protobuf_go_lite.DecodeVarintBool(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequireS4Fs = bool(v)
+		case 8:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequiredDrivers", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequiredDrivers = append(m.RequiredDrivers, v)
+		case 9:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field RequiredFirmware", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.RequiredFirmware = append(m.RequiredFirmware, v)
+		case 10:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field PreservedDrafts", wireType)
+			}
+			msgStart, postIndex, err := protobuf_go_lite.DecodeLengthDelimited(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.PreservedDrafts = append(m.PreservedDrafts, &PreservedProviderDraft{})
+			if err := m.PreservedDrafts[len(m.PreservedDrafts)-1].UnmarshalVT(dAtA[msgStart:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 11:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LastHandoffDigest", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LastHandoffDigest = v
+		case 12:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field LastHandoffObjectKey", wireType)
+			}
+			var v string
+			v, iNdEx, err = protobuf_go_lite.DecodeString(dAtA, iNdEx)
+			if err != nil {
+				return err
+			}
+			m.LastHandoffObjectKey = v
 		default:
 			iNdEx = preIndex
 			skippy, err := protobuf_go_lite.Skip(dAtA[iNdEx:])

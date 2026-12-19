@@ -23,6 +23,10 @@ export const allowlist: ReadonlyMap<string, string> = new Map([
     'wizard/device/add',
   ],
   ['app/vm/v86-wizard-config.ts#V86_WIZARD_TYPE_ID', 'wizard/vm/v86'],
+  [
+    'app/os/os-workspace-wizard.ts#OSWorkspaceWizardTypeID',
+    'wizard/os/workspace',
+  ],
   ['app/wizard/wizard-types.ts#ForgeJobWizardTypeID', 'wizard/forge/job'],
   ['app/wizard/wizard-types.ts#ForgeTaskWizardTypeID', 'wizard/forge/task'],
   ['app/wizard/wizard-types.ts#GitRepoWizardTypeID', 'wizard/git/repo'],

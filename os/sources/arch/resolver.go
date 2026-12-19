@@ -25,6 +25,15 @@ func CompareVersion(a, b string) int {
 	return compareALPMPart(aRel, bRel)
 }
 
+// archProvider binds a target-compatible package to one declared %PROVIDES%
+// version (empty when the virtual capability is unversioned).
+type archProvider struct {
+	// entry is the target-compatible package providing the capability.
+	entry PackageEntry
+	// providedVer is the optional version from %PROVIDES% (e.g. "8-64").
+	providedVer string
+}
+
 // resolveTransaction resolves a single coherent, atomic Arch pacman
 // transaction checking architecture, dependencies, providers, conflicts, and
 // cycles, returning packages in deterministic topological install order.
@@ -55,7 +64,7 @@ func resolveTransaction(
 		if _, done := selected[name]; done {
 			continue
 		}
-		cand, err := pickArchCandidate(name, op, ver, byName, providers, foreignArch)
+		cand, err := pickArchCandidate(name, op, ver, selected, byName, providers, foreignArch)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -67,7 +76,7 @@ func resolveTransaction(
 		// Resolve every %DEPENDS% constraint of cand.
 		for _, depExpr := range cand.Depends {
 			dName, dOp, dVer := parseArchDep(depExpr)
-			depCand, err := pickArchCandidate(dName, dOp, dVer, byName, providers, foreignArch)
+			depCand, err := pickArchCandidate(dName, dOp, dVer, selected, byName, providers, foreignArch)
 			if err != nil {
 				return nil, nil, errors.Wrapf(err, "package %s (%s)", cand.Name, cand.Version)
 			}
@@ -91,14 +100,15 @@ func resolveTransaction(
 	if err := checkArchConflicts(selected); err != nil {
 		return nil, nil, err
 	}
-	return topoSortArch(selected, depEdges)
+	ordered, edges := topoSortArch(selected, depEdges)
+	return ordered, edges, nil
 }
 
 // indexArchCandidates builds target-compatible and foreign-arch lookup tables.
-func indexArchCandidates(entries []PackageEntry, targetArch string) (map[string][]PackageEntry, map[string][]PackageEntry, map[string]string) {
+func indexArchCandidates(entries []PackageEntry, targetArch string) (map[string][]PackageEntry, map[string][]archProvider, map[string]string) {
 	// Partition sync DB entries into target-compatible vs foreign-arch maps.
 	byName := make(map[string][]PackageEntry)
-	providers := make(map[string][]PackageEntry)
+	providers := make(map[string][]archProvider)
 	foreignArch := make(map[string]string)
 	for _, e := range entries {
 		if e.Arch != targetArch && e.Arch != "any" {
@@ -107,49 +117,78 @@ func indexArchCandidates(entries []PackageEntry, targetArch string) (map[string]
 		}
 		byName[e.Name] = append(byName[e.Name], e)
 		for _, prov := range e.Provides {
-			pName, _, _ := parseArchDep(prov)
+			pName, _, pVer := parseArchDep(prov)
 			if pName != "" {
-				providers[pName] = append(providers[pName], e)
+				providers[pName] = append(providers[pName], archProvider{entry: e, providedVer: pVer})
 			}
 		}
 	}
 
 	// Sort candidate lists descending by ALPM version.
-	sortDesc := func(list []PackageEntry) {
-		slices.SortFunc(list, func(a, b PackageEntry) int {
+	for k := range byName {
+		slices.SortFunc(byName[k], func(a, b PackageEntry) int {
 			return cmp.Or(CompareVersion(b.Version, a.Version), cmp.Compare(a.Name, b.Name))
 		})
 	}
-	for k := range byName {
-		sortDesc(byName[k])
-	}
 	for k := range providers {
-		sortDesc(providers[k])
+		slices.SortFunc(providers[k], func(a, b archProvider) int {
+			return cmp.Or(
+				CompareVersion(b.entry.Version, a.entry.Version),
+				cmp.Compare(a.entry.Name, b.entry.Name),
+				CompareVersion(b.providedVer, a.providedVer),
+			)
+		})
 	}
 	return byName, providers, foreignArch
 }
 
-// pickArchCandidate finds the highest-version concrete or virtual provider.
+// pickArchCandidate finds the highest-version concrete or virtual provider,
+// preferring packages already selected in the current transaction.
 func pickArchCandidate(
 	name, op, ver string,
-	byName, providers map[string][]PackageEntry,
+	selected map[string]PackageEntry,
+	byName map[string][]PackageEntry,
+	providers map[string][]archProvider,
 	foreignArch map[string]string,
 ) (PackageEntry, error) {
+	// Prefer already-selected packages matching by name or virtual %PROVIDES%.
+	if sel, ok := selected[name]; ok && satisfiesArchConstraint(sel.Version, op, ver) {
+		return sel, nil
+	}
+	for _, p := range providers[name] {
+		if sel, ok := selected[p.entry.Name]; ok && sel.Version == p.entry.Version && satisfiesArchProvider(p, op, ver) {
+			return sel, nil
+		}
+	}
+
 	// Search concrete packages, then virtual %PROVIDES%, then foreign-arch errors.
 	for _, c := range byName[name] {
 		if satisfiesArchConstraint(c.Version, op, ver) {
 			return c, nil
 		}
 	}
-	for _, c := range providers[name] {
-		if op == "" || satisfiesArchConstraint(c.Version, op, ver) {
-			return c, nil
+	for _, p := range providers[name] {
+		if satisfiesArchProvider(p, op, ver) {
+			return p.entry, nil
 		}
 	}
 	if badArch, isForeign := foreignArch[name]; isForeign {
 		return PackageEntry{}, errors.Wrapf(os_sources.ErrArchMismatch, "arch package %q only available for foreign arch %q", name, badArch)
 	}
 	return PackageEntry{}, errors.Wrapf(os_sources.ErrUnresolvedDependency, "cannot satisfy arch dependency %s%s%s", name, op, ver)
+}
+
+// satisfiesArchProvider checks a version constraint against a virtual provider,
+// preferring the declared %PROVIDES% version and falling back to entry.Version.
+func satisfiesArchProvider(p archProvider, op, ver string) bool {
+	if op == "" {
+		return true
+	}
+	candVer := p.providedVer
+	if candVer == "" {
+		candVer = p.entry.Version
+	}
+	return satisfiesArchConstraint(candVer, op, ver)
 }
 
 // checkArchConflicts rejects any %CONFLICTS% pair inside selected.
@@ -170,8 +209,9 @@ func checkArchConflicts(selected map[string]PackageEntry) error {
 	return nil
 }
 
-// topoSortArch orders selected packages dependencies-first via Kahn sort.
-func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, map[string][]string, error) {
+// topoSortArch orders selected packages dependencies-first via Kahn sort,
+// breaking any remaining Arch runtime dependency cycles deterministically.
+func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, map[string][]string) {
 	// Compute in-degrees and reverse adjacency lists.
 	inDeg := make(map[string]int, len(selected))
 	rev := make(map[string][]string, len(selected))
@@ -185,7 +225,7 @@ func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string
 		}
 	}
 
-	// Drain zero-in-degree packages in sorted order, failing closed on cycles.
+	// Seed zero-in-degree packages in sorted order.
 	var ready []string
 	for name, deg := range inDeg {
 		if deg == 0 {
@@ -193,23 +233,53 @@ func topoSortArch(selected map[string]PackageEntry, depEdges map[string][]string
 		}
 	}
 	slices.Sort(ready)
+
+	// Drain ready nodes, breaking remaining cycles by lowest in-degree and name.
+	emitted := make(map[string]bool, len(selected))
 	ordered := make([]PackageEntry, 0, len(selected))
-	for len(ready) > 0 {
-		cur := ready[0]
-		ready = ready[1:]
-		ordered = append(ordered, selected[cur])
-		for _, dependent := range rev[cur] {
-			inDeg[dependent]--
-			if inDeg[dependent] == 0 {
-				ready = append(ready, dependent)
-				slices.Sort(ready)
+	for len(ordered) < len(selected) {
+		if len(ready) == 0 {
+			ready = append(ready, pickCycleBreakNode(inDeg, emitted))
+		}
+		for len(ready) > 0 {
+			cur := ready[0]
+			ready = ready[1:]
+			if emitted[cur] {
+				continue
+			}
+			emitted[cur] = true
+			ordered = append(ordered, selected[cur])
+			for _, dependent := range rev[cur] {
+				if emitted[dependent] {
+					continue
+				}
+				inDeg[dependent]--
+				if inDeg[dependent] == 0 {
+					ready = append(ready, dependent)
+					slices.Sort(ready)
+				}
 			}
 		}
 	}
-	if len(ordered) != len(selected) {
-		return nil, nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Arch pacman dependency graph")
+	return ordered, depEdges
+}
+
+// pickCycleBreakNode selects the un-emitted package with minimum in-degree,
+// breaking ties lexicographically by package name.
+func pickCycleBreakNode(inDeg map[string]int, emitted map[string]bool) string {
+	// Scan remaining packages to find the lowest in-degree and lexicographic name.
+	best := ""
+	bestDeg := 0
+	for name, deg := range inDeg {
+		if emitted[name] {
+			continue
+		}
+		if best == "" || deg < bestDeg || (deg == bestDeg && name < best) {
+			best = name
+			bestDeg = deg
+		}
 	}
-	return ordered, depEdges, nil
+	return best
 }
 
 // parseArchDep parses "name>=1.2-1", "name=2.0", or bare "name".

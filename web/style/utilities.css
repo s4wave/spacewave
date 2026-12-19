@@ -381,6 +381,29 @@
   grid-template-columns: minmax(0, 1fr) 3.5rem 1.5rem;
 }
 
+/* kconfig-row lays a Kconfig option out as a truncating name and prompt
+   beside a value column the width of the viewer name column. */
+@utility grid-cols-kconfig-row {
+  grid-template-columns: minmax(0, 1fr) var(--spacing-viewer-name);
+}
+
+/* kconfig-assignment lays an option assignment out as its layer and place
+   beside a 6rem value column. */
+@utility grid-cols-kconfig-assignment {
+  grid-template-columns: minmax(0, 1fr) 6rem;
+}
+
+/* layer-row lays an OS layer out as its order, its name and its role. */
+@utility grid-cols-layer-row {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+}
+
+/* os-domain splits an OS Editor domain into the option editor and the
+   viewer side column for the resolution. */
+@utility grid-cols-os-domain {
+  grid-template-columns: minmax(0, 1fr) var(--spacing-viewer-side);
+}
+
 @utility grid-cols-auto {
   grid-template-columns: auto minmax(0, 1fr);
 }

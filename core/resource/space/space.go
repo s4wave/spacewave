@@ -3,6 +3,7 @@ package resource_space
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/controllerbus/directive"
@@ -46,6 +47,11 @@ type SpaceResource struct {
 	bindingRegistry *process_binding.BindingRegistry
 	// accountPlugins reads the account plugin list, or is nil without an account.
 	accountPlugins AccountPluginSource
+
+	// closeMu guards closed and closeHooks during SpaceResource teardown.
+	closeMu    sync.Mutex
+	closed     bool
+	closeHooks []func()
 }
 
 // AccountPluginSource calls report with the manifest IDs of the plugins the

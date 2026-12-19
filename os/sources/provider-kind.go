@@ -94,6 +94,29 @@ func (r OutputRole) Valid() bool {
 	}
 }
 
+// StepSlug returns the lowercase RFC 1123 DNS-label slug for r, safe for
+// Forge task names (for example, "base-root", "device-trees", "initramfs-inputs").
+func (r OutputRole) StepSlug() string {
+	switch r {
+	case OutputRoleBaseRoot:
+		return "base-root"
+	case OutputRoleKernel:
+		return "kernel"
+	case OutputRoleModules:
+		return "modules"
+	case OutputRoleFirmware:
+		return "firmware"
+	case OutputRoleDeviceTrees:
+		return "device-trees"
+	case OutputRoleBootloader:
+		return "bootloader"
+	case OutputRoleInitramfsInputs:
+		return "initramfs-inputs"
+	default:
+		return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(string(r))), "_", "-")
+	}
+}
+
 // IsBoardAdapterRole reports whether r belongs to the board boot adapter layer
 // that a root-only distribution provider cannot replace.
 func (r OutputRole) IsBoardAdapterRole() bool {

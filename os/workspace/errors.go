@@ -18,4 +18,13 @@ var (
 	ErrWrongObjectType = errors.New("workspace: target World object has a different type")
 	// ErrInvalidObjectKey is returned when SaveWorkspaceOp carries a malformed World object key.
 	ErrInvalidObjectKey = errors.New("workspace: invalid object key")
+	// ErrBoardAdapterForbidden is returned when a root-only distribution provider
+	// attempts to claim board adapter ownership.
+	ErrBoardAdapterForbidden = errors.New("workspace: root-only provider cannot own board adapter")
+	// ErrHostPathDenied is returned when a workspace source reference uses a host
+	// filesystem path instead of a Space World object key.
+	ErrHostPathDenied = errors.New("workspace: host filesystem paths are forbidden")
+	// ErrUnpinnedSource is returned when a Space World source reference omits an
+	// immutable revision or content digest pin.
+	ErrUnpinnedSource = errors.New("workspace: source must include an immutable revision pin")
 )

@@ -1,0 +1,80 @@
+[
+  {
+    "name": "a canceled record follows the service",
+    "replace": [
+      [
+        "    [] rec = \"canceled\" -> \"canceled\"\n",
+        ""
+      ]
+    ],
+    "expect": "CanceledRecordSticks",
+    "config": "BuildRunRecord.cfg"
+  },
+  {
+    "name": "success reads from an unverified run",
+    "replace": [
+      [
+        "[] run = \"succeeded\" -> IF verified THEN \"succeeded\" ELSE \"verifying\"",
+        "[] run = \"succeeded\" -> \"succeeded\""
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "BuildRunRecord.cfg"
+  },
+  {
+    "name": "a reader of the parent Space sees Cancel",
+    "replace": [
+      [
+        "(IF Up(p) /\\ p = \"writer\" /\\ rec = \"ok\"",
+        "(IF Up(p) /\\ rec = \"ok\""
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "BuildRunRecord.cfg"
+  },
+  {
+    "name": "a stranger reaches the parent Space service",
+    "replace": [
+      [
+        "Up(p) == parent = \"up\" /\\ p # \"stranger\" /\\ Shows",
+        "Up(p) == parent = \"up\" /\\ Shows"
+      ]
+    ],
+    "expect": "StrangerOnlyReads",
+    "config": "BuildRunRecord.cfg"
+  },
+  {
+    "name": "the viewer ignores a refused record",
+    "replace": [
+      [
+        "Up(p) == parent = \"up\" /\\ p # \"stranger\" /\\ Shows",
+        "Up(p) == parent = \"up\" /\\ p # \"stranger\""
+      ],
+      [
+        "  CASE ~Shows -> \"none\"\n    [] rec = \"canceled\"",
+        "  CASE rec = \"canceled\""
+      ],
+      [
+        "/\\ Shows /\\ parent = \"pending\" /\\ parent' \\in {\"up\", \"down\"}",
+        "/\\ parent = \"pending\" /\\ parent' \\in {\"up\", \"down\"}"
+      ],
+      [
+        "/\\ parent = \"up\" /\\ watch = \"up\" /\\ Shows\n  /\\ \\/ run = \"unknown\"",
+        "/\\ parent = \"up\" /\\ watch = \"up\"\n  /\\ \\/ run = \"unknown\""
+      ]
+    ],
+    "expect": "SuccessOnlyVerified",
+    "config": "BuildRunRecord.cfg"
+  },
+  {
+    "name": "a closed parent Space keeps the last live phase",
+    "replace": [
+      [
+        "    [] ~Up(p) -> \"unreachable\"\n",
+        ""
+      ]
+    ],
+    "expect": "NoLivePhaseUnwatched",
+    "config": "BuildRunRecord.cfg"
+  }
+]

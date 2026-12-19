@@ -11,6 +11,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/world"
+	world_types "github.com/s4wave/spacewave/db/world/types"
 	"github.com/s4wave/spacewave/net/peer"
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
@@ -54,6 +55,13 @@ type pinnedWorkspaceMeta struct {
 	SavedCommittedRevision uint64
 	// ImportedWorkspace retains the sanitized initial draft workspace from ImportProject.
 	ImportedWorkspace *os_workspace.SkiffOSWorkspace
+	// DraftRevision tracks the highest accepted ResolveDraft revision for the
+	// current SavedCommittedRevision so out-of-order completions cannot regress pins.
+	DraftRevision uint64
+	// DraftDownloadsKey holds the last validated offline downloads World object key.
+	DraftDownloadsKey string
+	// DraftDownloadsRevision holds the last validated canonical UnixFS root pin for DraftDownloadsKey.
+	DraftDownloadsRevision string
 }
 
 // Service implements os_workspace.SRPCWorkspaceAuthoringServiceServer over an
@@ -353,9 +361,25 @@ func (s *Service) ResolveDraft(
 	if forwarded.GetWorkspace().SizeVT() != 0 {
 		applyPinnedMeta(forwarded.Workspace, meta)
 	}
+	dlKey, dlRev, err := s.validateAndNormalizeDownloadsPin(ctx, forwarded.GetWorkspace())
+	if err != nil {
+		return nil, err
+	}
+
+	// Delegate to AuthoringController, cache accepted draft pins, and sanitize output.
 	resp, err := inner.ResolveDraft(ctx, forwarded)
 	if err != nil {
 		return nil, err
+	}
+	if resp.GetSolveState().GetResolved() != nil && resp.GetSolveState().GetDraftRevision() == req.GetDraftRevision() {
+		s.updatePinnedDraftWorkspace(
+			wsKey,
+			req.GetBaseCommittedRevision(),
+			req.GetDraftRevision(),
+			forwarded.GetWorkspace(),
+			dlKey,
+			dlRev,
+		)
 	}
 	sanitizeSolveState(resp.GetSolveState(), meta)
 	return resp, nil
@@ -382,6 +406,20 @@ func (s *Service) SaveDraft(
 		return nil, errors.Wrap(err, "invalid workspace_key")
 	}
 
+	// Re-verify any active offline downloads pin before committing to prevent TOCTOU drift.
+	if meta := s.getPinnedMeta(wsKey); meta != nil {
+		dlKey := strings.TrimSpace(meta.DraftDownloadsKey)
+		dlRev := strings.TrimSpace(meta.DraftDownloadsRevision)
+		if dlKey != "" || dlRev != "" {
+			if dlKey == "" {
+				return nil, errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
+			}
+			if _, _, verr := s.verifyDownloadsObject(ctx, dlKey, dlRev); verr != nil {
+				return nil, verr
+			}
+		}
+	}
+
 	// Delegate to AuthoringController and sanitize the returned authoring state.
 	inner, err := s.getOrInitInner(ctx)
 	if err != nil {
@@ -393,7 +431,7 @@ func (s *Service) SaveDraft(
 	}
 	meta := s.getPinnedMeta(wsKey)
 	if resp.GetSaved() {
-		if updated := s.updatePinnedSavedRevision(wsKey, resp.GetState().GetCommittedRevision()); updated != nil {
+		if updated := s.updatePinnedAfterSave(wsKey, resp.GetState().GetCommittedRevision(), resp.GetState().GetWorkspace()); updated != nil {
 			meta = updated
 		}
 	}
@@ -562,14 +600,16 @@ func (s *Service) ensureHydrated(
 			return inner, meta, nil
 		}
 		if saved.GetDraftRevision() == meta.SavedCommittedRevision {
+			inner.SyncCommittedWorkspace(wsKey, saved)
 			return inner, meta, nil
 		}
 		savedPrimary, savedExtras, serr := extractSavedSourcePins(saved)
 		if serr != nil {
 			return inner, nil, serr
 		}
-		if pinnedMetaMatchesSources(meta, savedPrimary, savedExtras) {
-			if updated := s.updatePinnedSavedRevision(wsKey, saved.GetDraftRevision()); updated != nil {
+		if pinnedMetaMatchesSources(meta, savedPrimary, savedExtras, saved) {
+			inner.SyncCommittedWorkspace(wsKey, saved)
+			if updated := s.updatePinnedAfterSave(wsKey, saved.GetDraftRevision(), saved); updated != nil {
 				meta = updated
 			}
 			return inner, meta, nil
@@ -686,6 +726,8 @@ func (s *Service) stageAndImport(
 		wsCopy := resp.GetState().GetWorkspace().CloneVT()
 		applyPinnedMeta(wsCopy, meta)
 		meta.ImportedWorkspace = wsCopy
+		meta.DraftDownloadsKey = strings.TrimSpace(wsCopy.GetDownloadsSourceKey())
+		meta.DraftDownloadsRevision = strings.TrimSpace(wsCopy.GetDownloadsRevision())
 	}
 	return resp, meta, nil
 }
@@ -704,22 +746,159 @@ func (s *Service) getPinnedMeta(wsKey string) *pinnedWorkspaceMeta {
 	return s.pinned[wsKey]
 }
 
-// updatePinnedSavedRevision replaces the cached immutable metadata entry for
-// wsKey with a shallow copy carrying rev so concurrent readers never race.
-func (s *Service) updatePinnedSavedRevision(wsKey string, rev uint64) *pinnedWorkspaceMeta {
+// updatePinnedAfterSave replaces the cached immutable metadata entry for wsKey
+// with a shallow copy carrying rev and the sanitized saved workspace so
+// subsequent edits-only ResolveDraft calls preserve saved downloads pins.
+func (s *Service) updatePinnedAfterSave(
+	wsKey string,
+	rev uint64,
+	savedWS *os_workspace.SkiffOSWorkspace,
+) *pinnedWorkspaceMeta {
 	// Look up the current immutable metadata entry under initMu.
 	s.initMu.Lock()
 	defer s.initMu.Unlock()
 	cur := s.pinned[wsKey]
-	if cur == nil || cur.SavedCommittedRevision == rev {
-		return cur
+	if cur == nil {
+		return nil
 	}
 
-	// Publish a shallow copy with the updated committed revision.
+	// Publish a shallow copy with the updated committed revision and workspace.
 	next := *cur
 	next.SavedCommittedRevision = rev
+	next.DraftRevision = 0
+	if savedWS != nil && savedWS.SizeVT() != 0 {
+		wsCopy := savedWS.CloneVT()
+		applyPinnedMeta(wsCopy, &next)
+		next.ImportedWorkspace = wsCopy
+		next.DraftDownloadsKey = strings.TrimSpace(wsCopy.GetDownloadsSourceKey())
+		next.DraftDownloadsRevision = strings.TrimSpace(wsCopy.GetDownloadsRevision())
+	}
 	s.pinned[wsKey] = &next
 	return &next
+}
+
+// updatePinnedDraftWorkspace updates the cached workspace snapshot and verified
+// offline downloads pin after ResolveDraft resolves a draft mutation, ignoring
+// stale or out-of-order completions from older draft or committed revisions.
+func (s *Service) updatePinnedDraftWorkspace(
+	wsKey string,
+	baseCommittedRev uint64,
+	draftRev uint64,
+	draftWS *os_workspace.SkiffOSWorkspace,
+	dlKey string,
+	dlRev string,
+) {
+	// Look up the current cached metadata entry under initMu and enforce monotonic order.
+	if draftWS == nil || draftWS.SizeVT() == 0 {
+		return
+	}
+	s.initMu.Lock()
+	defer s.initMu.Unlock()
+	cur := s.pinned[wsKey]
+	if cur == nil {
+		return
+	}
+	if cur.SavedCommittedRevision > baseCommittedRev || draftRev < cur.DraftRevision {
+		return
+	}
+
+	// Publish a shallow copy carrying the accepted draft workspace and downloads pin.
+	next := *cur
+	next.DraftRevision = draftRev
+	next.ImportedWorkspace = draftWS.CloneVT()
+	next.DraftDownloadsKey = dlKey
+	next.DraftDownloadsRevision = dlRev
+	s.pinned[wsKey] = &next
+}
+
+// validateAndNormalizeDownloadsPin enforces the offline downloads pin contract
+// matching os/build/service verifyDownloadsObject. Both fields empty is valid,
+// either field alone fails closed with ErrUnpinnedSource, and a populated pair
+// must name a Space World UnixFS object whose immutable root BlockRef matches
+// downloads_revision.
+func (s *Service) validateAndNormalizeDownloadsPin(
+	ctx context.Context,
+	ws *os_workspace.SkiffOSWorkspace,
+) (string, string, error) {
+	// Allow omitted workspaces or explicitly cleared downloads fields.
+	if ws == nil || ws.SizeVT() == 0 {
+		return "", "", nil
+	}
+	dlKeyRaw := strings.TrimSpace(ws.GetDownloadsSourceKey())
+	dlRevRaw := strings.TrimSpace(ws.GetDownloadsRevision())
+	if dlKeyRaw == "" && dlRevRaw == "" {
+		ws.DownloadsSourceKey = ""
+		ws.DownloadsRevision = ""
+		return "", "", nil
+	}
+	if dlKeyRaw == "" {
+		return "", "", errors.Wrap(ErrUnpinnedSource, "workspace downloads_revision requires downloads_source_key")
+	}
+
+	// Verify the UnixFS downloads object and normalize ws to its canonical key/pin.
+	dlKey, dlRev, err := s.verifyDownloadsObject(ctx, dlKeyRaw, dlRevRaw)
+	if err != nil {
+		return "", "", err
+	}
+	ws.DownloadsSourceKey = dlKey
+	ws.DownloadsRevision = dlRev
+	return dlKey, dlRev, nil
+}
+
+// verifyDownloadsObject verifies that rawKey in this Space World is a UnixFS
+// object whose immutable root BlockRef matches rawPin, matching the planner's
+// os/build/service verifyDownloadsObject contract.
+func (s *Service) verifyDownloadsObject(
+	ctx context.Context,
+	rawKey string,
+	rawPin string,
+) (string, string, error) {
+	// Validate the Space World object key and require a well-formed UnixFS revision pin.
+	if s == nil || s.ws == nil {
+		return "", "", errors.New("authoring bridge: Space World state is required")
+	}
+	dlKey, err := ValidateWorldObjectKey(rawKey)
+	if err != nil {
+		return "", "", errors.Wrap(err, "downloads_source_key")
+	}
+	pin, err := validateBlockRefPin(rawPin)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "downloads source %q", dlKey)
+	}
+
+	// Look up the downloads object and enforce UnixFS object type.
+	obj, exists, err := s.ws.GetObject(ctx, dlKey)
+	defer world.ReleaseObjectState(obj)
+	if err != nil {
+		return "", "", errors.Wrapf(err, "lookup downloads source %q", dlKey)
+	}
+	if !exists || obj == nil {
+		return "", "", errors.Wrapf(ErrSourcePinMismatch, "downloads source %q not found in Space World", dlKey)
+	}
+	objType, typeErr := world_types.GetObjectType(ctx, s.ws, dlKey)
+	if typeErr != nil {
+		return "", "", errors.Wrapf(typeErr, "read downloads source type %q", dlKey)
+	}
+	if !isUnixFSObjectType(objType) {
+		return "", "", errors.Wrapf(ErrSourcePinMismatch, "downloads source %q has non-unixfs type %q", dlKey, objType)
+	}
+
+	// Verify the immutable UnixFS root BlockRef matches pin.
+	rootRef, _, rootErr := obj.GetRootRef(ctx)
+	if rootErr != nil {
+		return "", "", errors.Wrapf(rootErr, "read downloads source root ref %q", dlKey)
+	}
+	canonicalPin, matched := matchBlockRefPin(pin, rootRef.GetRootRef())
+	if !matched {
+		return "", "", errors.Wrapf(
+			ErrSourcePinMismatch,
+			"downloads source %q root %q does not match pin %q",
+			dlKey,
+			rootRef.GetRootRef().MarshalString(),
+			pin,
+		)
+	}
+	return dlKey, canonicalPin, nil
 }
 
 // draftMutatesSaved reports whether draftWS differs from the saved workspace
@@ -774,13 +953,22 @@ func extractSavedSourcePins(saved *os_workspace.SkiffOSWorkspace) (SourceRef, []
 }
 
 // pinnedMetaMatchesSources reports whether meta has the exact same primary
-// source and ordered extra config source references.
-func pinnedMetaMatchesSources(meta *pinnedWorkspaceMeta, primary SourceRef, extras []SourceRef) bool {
+// source, ordered extra config source references, and saved downloads pin.
+func pinnedMetaMatchesSources(
+	meta *pinnedWorkspaceMeta,
+	primary SourceRef,
+	extras []SourceRef,
+	saved *os_workspace.SkiffOSWorkspace,
+) bool {
 	// Compare primary source key/pin and ordered extra source references verbatim.
 	if meta == nil {
 		return false
 	}
 	if meta.SourceKey != primary.ObjectKey || meta.SourceRevision != primary.Pin {
+		return false
+	}
+	if meta.DraftDownloadsKey != strings.TrimSpace(saved.GetDownloadsSourceKey()) ||
+		meta.DraftDownloadsRevision != strings.TrimSpace(saved.GetDownloadsRevision()) {
 		return false
 	}
 	if len(meta.ExtraRefs) != len(extras) {
@@ -884,6 +1072,11 @@ func validateWorkspaceSourceKeys(ws *os_workspace.SkiffOSWorkspace) error {
 	if key := strings.TrimSpace(ws.GetBuildrootSourceKey()); key != "" {
 		if _, err := ValidateWorldObjectKey(key); err != nil {
 			return errors.Wrap(err, "buildroot_source_key")
+		}
+	}
+	if key := strings.TrimSpace(ws.GetDownloadsSourceKey()); key != "" {
+		if _, err := ValidateWorldObjectKey(key); err != nil {
+			return errors.Wrap(err, "downloads_source_key")
 		}
 	}
 

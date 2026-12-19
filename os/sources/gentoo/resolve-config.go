@@ -23,6 +23,13 @@ type ResolveConfig struct {
 	PackagesIndexRaw []byte
 	// PackagesIndexSig holds the detached signature over PackagesIndexRaw.
 	PackagesIndexSig []byte
+	// VerifyGPKGSignatures enables per-archive GLEP 78 OpenPGP signature
+	// verification during staging when the binhost publishes an unsigned
+	// Packages index (for example, official Gentoo 23.0 binhosts).
+	VerifyGPKGSignatures bool
+	// PackagesIndexSHA256 optionally pins the lowercase hex SHA-256 digest of
+	// PackagesIndexRaw when non-empty.
+	PackagesIndexSHA256 string
 	// ManifestRaw holds optional Portage Manifest bytes verified against binaries.
 	ManifestRaw []byte
 	// RequestedAtoms lists top-level Gentoo atoms (for example, "sys-apps/busybox").

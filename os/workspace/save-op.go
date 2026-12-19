@@ -118,9 +118,12 @@ func (o *SaveWorkspaceOp) ApplyWorldOp(
 		))
 	}
 
-	// Write the workspace snapshot with sorted fragments and canonical base_revision_digest.
+	// Write the workspace snapshot with sorted fragments, drafts, and canonical base_revision_digest.
 	next := o.GetWorkspace().CloneVT()
 	next.OverrideFragments = sortedOverrideFragments(next.GetOverrideFragments())
+	if len(next.GetSystemSources().GetPreservedDrafts()) > 0 {
+		next.SystemSources.PreservedDrafts = sortedPreservedDrafts(next.SystemSources.GetPreservedDrafts())
+	}
 	next.BaseRevisionDigest = next.CanonicalDigest()
 	_, _, err = world.AccessWorldObject(
 		ctx,

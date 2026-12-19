@@ -10,11 +10,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	forge_sandbox "github.com/s4wave/spacewave/forge/sandbox"
 	forge_testbed "github.com/s4wave/spacewave/forge/testbed"
+	"github.com/s4wave/spacewave/net/util/labels"
 )
 
 // buildTestELF constructs a minimal valid 64-bit little-endian ELF executable
@@ -522,5 +524,119 @@ func TestStreamingLimitsAndUniqueJobKeys(t *testing.T) {
 			t.Fatalf("duplicate stage job key generated: %q", k)
 		}
 		seen[k] = struct{}{}
+	}
+}
+
+// TestOutputRoleStepSlugAndDNSLabelRegression verifies every OutputRole maps
+// to a valid RFC 1123 DNS label for Forge tasks and BuildStageTarget refuses
+// invalid underscore or uppercase step names.
+func TestOutputRoleStepSlugAndDNSLabelRegression(t *testing.T) {
+	// Confirm every canonical OutputRole and buildroot-<slug> passes RFC 1123.
+	allRoles := []OutputRole{
+		OutputRoleBaseRoot,
+		OutputRoleKernel,
+		OutputRoleModules,
+		OutputRoleFirmware,
+		OutputRoleDeviceTrees,
+		OutputRoleBootloader,
+		OutputRoleInitramfsInputs,
+	}
+	for _, role := range allRoles {
+		slug := role.StepSlug()
+		if err := labels.ValidateDNSLabel(slug); err != nil {
+			t.Fatalf("role %s StepSlug %q is not a valid RFC 1123 label: %v", role, slug, err)
+		}
+		if err := labels.ValidateDNSLabel("buildroot-" + slug); err != nil {
+			t.Fatalf("buildroot-%s is not a valid RFC 1123 label: %v", slug, err)
+		}
+	}
+
+	// Verify BuildStageTarget rejects invalid Forge task step names fail-closed.
+	baseDir := t.TempDir()
+	toolDir := filepath.Join(baseDir, "toolroot")
+	if err := os.MkdirAll(toolDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	toolRoot := &forge_sandbox.SandboxRoot{Source: &forge_sandbox.SandboxRoot_Host{Host: &forge_sandbox.HostRoot{HostPath: toolDir}}}
+	for _, badStep := range []string{"buildroot-initramfs_inputs", "buildroot-base_root", "buildroot-device_trees", "Invalid_Upper"} {
+		if _, err := BuildStageTarget(&SandboxStageRequest{
+			SpaceID:    "test-space",
+			StepName:   badStep,
+			ToolRoot:   toolRoot,
+			Entrypoint: []string{"/bin/sh", "-c", "true"},
+		}); !errors.Is(err, ErrInvalidPin) {
+			t.Fatalf("invalid step name %q: got %v, want ErrInvalidPin", badStep, err)
+		}
+	}
+}
+
+// TestImportRoleTreesFromUnixFSDisjointAndFailClosed verifies single-pass
+// role partitioning produces disjoint UnixFS trees and rejects empty roles.
+func TestImportRoleTreesFromUnixFSDisjointAndFailClosed(t *testing.T) {
+	// Store a combined archive containing userspace, kernel, and module files.
+	ctx := t.Context()
+	tb, err := forge_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Release()
+	combinedTar := buildTestTar(t, map[string][]byte{
+		"usr/bin/hello":                                    []byte("hello-bin"),
+		"usr/lib/modules/6.12.9-arch1-1/vmlinuz":           []byte("vmlinuz-img"),
+		"usr/lib/modules/6.12.9-arch1-1/config":            []byte("CONFIG_S4FS=y\n"),
+		"usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko": []byte("ko-bytes"),
+	}, nil)
+	stageRef, err := StoreBytesMapToUnixFS(ctx, tb.Engine, "os-sources/test/stage-out", map[string][]byte{"rootfs.tar": combinedTar}, time.Unix(1700000000, 0).UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Partition into kernel and modules only, verifying disjoint UnixFS trees.
+	classify := func(clean string) OutputRole {
+		if strings.HasSuffix(clean, "/vmlinuz") || strings.HasSuffix(clean, "/config") {
+			return OutputRoleKernel
+		}
+		if strings.HasPrefix(clean, "usr/lib/modules/") {
+			return OutputRoleModules
+		}
+		return OutputRoleBaseRoot
+	}
+	trees, err := ImportRoleTreesFromUnixFS(ctx, tb.Engine, stageRef, "rootfs.tar", map[OutputRole]string{
+		OutputRoleKernel:  "os-sources/test/role-kernel",
+		OutputRoleModules: "os-sources/test/role-modules",
+	}, classify, TarImportOptions{Provider: ProviderArch, DefaultPackage: "linux"})
+	if err != nil {
+		t.Fatalf("ImportRoleTreesFromUnixFS failed: %v", err)
+	}
+	kTree, mTree := trees[OutputRoleKernel], trees[OutputRoleModules]
+	if kTree.RootRef.MarshalString() == mTree.RootRef.MarshalString() {
+		t.Fatalf("kernel and modules trees must have distinct UnixFS root refs")
+	}
+	if kTree.KernelConfig["CONFIG_S4FS"] != "y" {
+		t.Fatalf("expected Arch usr/lib/modules/<kver>/config parsed, got %+v", kTree.KernelConfig)
+	}
+
+	// Verify each tree carries only its own role files and omits all other roles.
+	if _, err := ReadUnixFSFile(ctx, tb.WorldState, kTree.RootRef, "usr/lib/modules/6.12.9-arch1-1/vmlinuz"); err != nil {
+		t.Fatalf("kernel tree missing vmlinuz: %v", err)
+	}
+	if _, err := ReadUnixFSFile(ctx, tb.WorldState, kTree.RootRef, "usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko"); err == nil {
+		t.Fatalf("kernel tree must not contain modules .ko file")
+	}
+	if _, err := ReadUnixFSFile(ctx, tb.WorldState, mTree.RootRef, "usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko"); err != nil {
+		t.Fatalf("modules tree missing s4fs.ko: %v", err)
+	}
+	if _, err := ReadUnixFSFile(ctx, tb.WorldState, mTree.RootRef, "usr/lib/modules/6.12.9-arch1-1/vmlinuz"); err == nil {
+		t.Fatalf("modules tree must not contain kernel vmlinuz")
+	}
+	if _, err := ReadUnixFSFile(ctx, tb.WorldState, kTree.RootRef, "usr/bin/hello"); err == nil {
+		t.Fatalf("kernel tree must not contain unowned base_root file")
+	}
+
+	// Fail closed when an owned role has zero matching files in the archive.
+	if _, err := ImportRoleTreesFromUnixFS(ctx, tb.Engine, stageRef, "rootfs.tar", map[OutputRole]string{
+		OutputRoleFirmware: "os-sources/test/role-empty-fw",
+	}, classify, TarImportOptions{Provider: ProviderArch, DefaultPackage: "linux"}); !errors.Is(err, ErrMissingRequiredOutput) {
+		t.Fatalf("empty owned role: got %v, want ErrMissingRequiredOutput", err)
 	}
 }

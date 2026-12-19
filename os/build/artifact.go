@@ -14,7 +14,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	timestamp "github.com/aperturerobotics/protobuf-go-lite/types/known/timestamppb"
 	"github.com/pkg/errors"
 	"github.com/s4wave/spacewave/db/block"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
@@ -77,6 +76,7 @@ func InspectUnixFSTree(
 	}
 
 	// Walk and hash every entry under rootRef inside a single storage read scope.
+	policy := symlinkPolicyForArtifact(name)
 	var entries []ArtifactEntry
 	var totalBytes int64
 	err := ws.AccessWorldState(ctx, nil, func(cs *bucket_lookup.Cursor) error {
@@ -90,9 +90,12 @@ func InspectUnixFSTree(
 			return err
 		}
 		defer handle.Release()
-		return walkVerifyTree(ctx, handle, "", &entries, &totalBytes)
+		return walkVerifyTree(ctx, handle, "", policy, &entries, &totalBytes)
 	})
 	if err != nil {
+		if errors.Is(err, ErrSymlinkEscape) || errors.Is(err, ErrUnsupportedEntry) {
+			return nil, errors.Wrapf(err, "read output tree %q", name)
+		}
 		return nil, errors.Wrapf(ErrOutputUnreadable, "read output tree %q: %v", name, err)
 	}
 
@@ -257,7 +260,9 @@ func ValidateRealShowInfo(raw []byte, pins *os_build_showinfo.BuildPins) (*os_bu
 }
 
 // StoreDirAsUnixFS imports a host directory into engine under objKey as an
-// immutable UnixFS tree and returns its stored root BlockRef.
+// immutable UnixFS tree and returns its stored root BlockRef. Safe relative
+// symlinks are preserved; escaping symlinks and unsupported entry types fail
+// closed.
 func StoreDirAsUnixFS(
 	ctx context.Context,
 	engine world.Engine,
@@ -265,7 +270,7 @@ func StoreDirAsUnixFS(
 	dir string,
 	ts time.Time,
 ) (*block.BlockRef, error) {
-	// Confirm dir exists as a directory before opening an fs.FS over it.
+	// Confirm dir exists as a directory before opening a confined os.Root over it.
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
@@ -273,7 +278,14 @@ func StoreDirAsUnixFS(
 	if !info.IsDir() {
 		return nil, errors.Errorf("%s is not a directory", dir)
 	}
-	return storeFSAsWorldObject(ctx, engine, objKey, os.DirFS(dir), ts)
+
+	// Stream the confined directory tree into engine without following symlinks.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return StoreFSAsWorldObject(ctx, engine, objKey, root.FS(), ts)
 }
 
 // StoreBytesMapAsUnixFS stores a deterministic in-memory file map into engine
@@ -294,53 +306,7 @@ func StoreBytesMapAsUnixFS(
 			ModTime: ts,
 		}
 	}
-	return storeFSAsWorldObject(ctx, engine, objKey, mfs, ts)
-}
-
-// storeFSAsWorldObject creates or replaces objKey in engine with the UnixFS
-// tree imported from srcFS.
-func storeFSAsWorldObject(
-	ctx context.Context,
-	engine world.Engine,
-	objKey string,
-	srcFS fs.FS,
-	ts time.Time,
-) (*block.BlockRef, error) {
-	// Write the UnixFS directory block graph inside one World write transaction.
-	var rootRef *block.BlockRef
-	pbTS := timestamp.New(ts)
-	err := world.ExecTransaction(ctx, engine, true, func(ctx context.Context, ws world.WorldState) error {
-		// Create or overwrite the object root with the imported UnixFS tree.
-		existing, exists, err := ws.GetObject(ctx, objKey)
-		world.ReleaseObjectState(existing)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			obj, ref, err := world.CreateWorldObject(ctx, ws, objKey, func(bcs *block.Cursor) error {
-				return unixfs_block.CreateFromFS(ctx, bcs, srcFS, pbTS)
-			})
-			world.ReleaseObjectState(obj)
-			if err != nil {
-				return err
-			}
-			rootRef = ref.GetRootRef()
-			return nil
-		}
-		ref, _, err := world.AccessWorldObject(ctx, ws, objKey, true, func(bcs *block.Cursor) error {
-			bcs.ClearAllRefs()
-			return unixfs_block.CreateFromFS(ctx, bcs, srcFS, pbTS)
-		})
-		if err != nil {
-			return err
-		}
-		rootRef = ref.GetRootRef()
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return rootRef, nil
+	return StoreFSAsWorldObject(ctx, engine, objKey, mfs, ts)
 }
 
 // walkVerifyTree recursively streams every entry beneath dir into out.
@@ -348,6 +314,7 @@ func walkVerifyTree(
 	ctx context.Context,
 	dir *unixfs.FSHandle,
 	prefix string,
+	policy symlinkPolicy,
 	out *[]ArtifactEntry,
 	totalBytes *int64,
 ) error {
@@ -370,7 +337,7 @@ func walkVerifyTree(
 			if err != nil {
 				return err
 			}
-			err = walkVerifyTree(ctx, child, rel, out, totalBytes)
+			err = walkVerifyTree(ctx, child, rel, policy, out, totalBytes)
 			child.Release()
 			if err != nil {
 				return err
@@ -378,18 +345,23 @@ func walkVerifyTree(
 			continue
 		}
 		if ent.GetIsSymlink() {
-			parts, isAbs, targetErr := dir.Readlink(ctx, name)
+			child, err := dir.Lookup(ctx, name)
+			if err != nil {
+				return err
+			}
+			parts, isAbs, targetErr := child.Readlink(ctx, "")
+			child.Release()
 			if targetErr != nil {
 				return targetErr
 			}
-			target := strings.Join(parts, "/")
-			if isAbs {
-				target = "/" + target
+			nodes, outAbs, _, validErr := validateSymlinkPartsWithPolicy(rel, parts, isAbs, policy)
+			if validErr != nil {
+				return validErr
 			}
 			*out = append(*out, ArtifactEntry{
 				Path:          rel,
 				Mode:          fs.ModeSymlink | 0o777,
-				SymlinkTarget: target,
+				SymlinkTarget: formatValidatedSymlinkTarget(nodes, outAbs),
 			})
 			continue
 		}
@@ -416,7 +388,9 @@ func walkVerifyTree(
 				Mode:   stat.Mode(),
 				SHA256: hex.EncodeToString(h.Sum(nil)),
 			})
+			continue
 		}
+		return errors.Wrapf(ErrUnsupportedEntry, "unsupported unixfs entry %q", rel)
 	}
 	return nil
 }

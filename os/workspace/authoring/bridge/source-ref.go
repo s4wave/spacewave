@@ -68,14 +68,47 @@ func ParseSourceRef(raw string, fallbackPin string) (SourceRef, error) {
 		return SourceRef{}, err
 	}
 
-	// Fall back to the saved workspace pin when omitted and reject unpinned sources.
+	// Fall back to the saved workspace pin when omitted and reject unpinned or malformed sources.
 	if pinPart == "" {
 		pinPart = strings.TrimSpace(fallbackPin)
 	}
 	if pinPart == "" {
 		return SourceRef{}, errors.Wrapf(ErrUnpinnedSource, "source %q", key)
 	}
+	if !isCleanPinToken(pinPart) {
+		return SourceRef{}, errors.Wrapf(ErrSourcePinMismatch, "malformed source pin %q for %q", pinPart, key)
+	}
 	return SourceRef{ObjectKey: key, Pin: pinPart}, nil
+}
+
+// isCleanPinToken reports whether s is a non-empty pin token free of
+// whitespace, control characters, path separators, and ref delimiters.
+func isCleanPinToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		b := s[i]
+		if b <= 0x20 || b >= 0x7f || b == '/' || b == '\\' || b == '@' {
+			return false
+		}
+	}
+	return true
+}
+
+// isHexDigestPin reports whether s is an even-length hexadecimal hash digest
+// of at least 32 hex characters (128 bits).
+func isHexDigestPin(s string) bool {
+	if len(s) < 32 || len(s)%2 != 0 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // isASCIIAlpha reports whether b is an ASCII letter.

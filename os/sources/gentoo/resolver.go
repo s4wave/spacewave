@@ -69,8 +69,8 @@ func checkCHOST(chost string, wantArch os_sources.Arch, wantABI os_sources.Users
 }
 
 // resolveGentooPackages evaluates USE-conditional RDEPEND expressions,
-// verifies CHOST/ABI compatibility, rejects blockers and cycles, and returns
-// resolved PackageEntry records in deterministic Kahn topological order.
+// verifies CHOST/ABI compatibility, rejects blockers, breaks runtime cycles
+// deterministically, and returns resolved PackageEntry records in order.
 func resolveGentooPackages(
 	entries []PackageEntry,
 	requested []string,
@@ -101,7 +101,18 @@ func resolveGentooPackages(
 	}
 	for k := range byCatPkg {
 		slices.SortFunc(byCatPkg[k], func(a, b PackageEntry) int {
-			return cmp.Or(CompareVersion(b.Version, a.Version), cmp.Compare(a.CPV, b.CPV))
+			if c := CompareVersion(b.Version, a.Version); c != 0 {
+				return c
+			}
+			aUnreq, aMatch := scoreCandidateUSE(a.USE, useSet)
+			bUnreq, bMatch := scoreCandidateUSE(b.USE, useSet)
+			return cmp.Or(
+				cmp.Compare(aUnreq, bUnreq),
+				cmp.Compare(bMatch, aMatch),
+				cmp.Compare(a.BuildID, b.BuildID),
+				cmp.Compare(a.Path, b.Path),
+				cmp.Compare(a.CPV, b.CPV),
+			)
 		})
 	}
 
@@ -217,13 +228,54 @@ func selectGentooCandidate(atom depAtom, byCatPkg map[string][]PackageEntry) (Pa
 // evalPortageDepend evaluates Portage USE conditionals ("flag? ( ... )",
 // "!flag? ( ... )") and "|| ( ... )" disjunctions into active atom groups.
 func evalPortageDepend(expr string, useSet map[string]struct{}) [][]string {
-	// Tokenize parenthesized groups cleanly with whitespace separation.
-	spaced := strings.ReplaceAll(strings.ReplaceAll(expr, "(", " ( "), ")", " ) ")
-	tokens := strings.Fields(spaced)
+	// Tokenize parenthesized groups while preserving parens inside [...] USE-deps.
+	tokens := tokenizePortageDepend(expr)
 	var groups [][]string
 	idx := 0
 	evalDependTokens(tokens, &idx, true, useSet, &groups)
 	return groups
+}
+
+// tokenizePortageDepend splits a Portage dependency expression into tokens,
+// separating top-level "(" and ")" while keeping USE-dependency defaults such
+// as "dev-libs/libunistring:0/5=[abi_x86_64(-)]" intact as single tokens.
+func tokenizePortageDepend(expr string) []string {
+	// Scan runes tracking [...] bracket depth so (-) or (+) inside USE-deps stay attached.
+	var tokens []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens, cur.String())
+			cur.Reset()
+		}
+	}
+	bracketDepth := 0
+	for i := range len(expr) {
+		ch := expr[i]
+		switch ch {
+		case '[':
+			bracketDepth++
+			cur.WriteByte(ch)
+		case ']':
+			if bracketDepth > 0 {
+				bracketDepth--
+			}
+			cur.WriteByte(ch)
+		case '(', ')':
+			if bracketDepth > 0 {
+				cur.WriteByte(ch)
+				continue
+			}
+			flush()
+			tokens = append(tokens, string(ch))
+		case ' ', '\t', '\n', '\r':
+			flush()
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	flush()
+	return tokens
 }
 
 // evalDependTokens recursively evaluates tokenized Portage dependency syntax.
@@ -237,14 +289,7 @@ func evalDependTokens(tokens []string, idx *int, active bool, useSet map[string]
 		}
 		if tok == "||" && *idx < len(tokens) && tokens[*idx] == "(" {
 			*idx++
-			var alts []string
-			for *idx < len(tokens) && tokens[*idx] != ")" {
-				alts = append(alts, tokens[*idx])
-				*idx++
-			}
-			if *idx < len(tokens) && tokens[*idx] == ")" {
-				*idx++
-			}
+			alts := evalAnyOfTokens(tokens, idx, active, useSet)
 			if active && len(alts) > 0 {
 				*out = append(*out, alts)
 			}
@@ -252,14 +297,7 @@ func evalDependTokens(tokens []string, idx *int, active bool, useSet map[string]
 		}
 		if strings.HasSuffix(tok, "?") && *idx < len(tokens) && tokens[*idx] == "(" {
 			*idx++
-			flag := strings.TrimSuffix(tok, "?")
-			neg := strings.HasPrefix(flag, "!")
-			flag = strings.TrimPrefix(flag, "!")
-			_, enabled := useSet[flag]
-			cond := enabled
-			if neg {
-				cond = !enabled
-			}
+			cond := evalUSECondition(tok, useSet)
 			evalDependTokens(tokens, idx, active && cond, useSet, out)
 			continue
 		}
@@ -271,6 +309,84 @@ func evalDependTokens(tokens []string, idx *int, active bool, useSet map[string]
 			*out = append(*out, []string{tok})
 		}
 	}
+}
+
+// evalAnyOfTokens collects active alternative atoms inside a "|| ( ... )" group,
+// recursively evaluating nested parentheses, nested "|| ( ... )", and USE
+// conditionals while maintaining balanced parenthesis consumption.
+func evalAnyOfTokens(tokens []string, idx *int, active bool, useSet map[string]struct{}) []string {
+	// Consume tokens until the matching closing paren of this disjunction.
+	var alts []string
+	for *idx < len(tokens) {
+		tok := tokens[*idx]
+		*idx++
+		if tok == ")" {
+			return alts
+		}
+		if tok == "||" && *idx < len(tokens) && tokens[*idx] == "(" {
+			*idx++
+			nested := evalAnyOfTokens(tokens, idx, active, useSet)
+			if active {
+				alts = append(alts, nested...)
+			}
+			continue
+		}
+		if strings.HasSuffix(tok, "?") && *idx < len(tokens) && tokens[*idx] == "(" {
+			*idx++
+			cond := evalUSECondition(tok, useSet)
+			var subGroups [][]string
+			evalDependTokens(tokens, idx, active && cond, useSet, &subGroups)
+			if active && cond {
+				for _, g := range subGroups {
+					alts = append(alts, g...)
+				}
+			}
+			continue
+		}
+		if tok == "(" {
+			var subGroups [][]string
+			evalDependTokens(tokens, idx, active, useSet, &subGroups)
+			if active {
+				for _, g := range subGroups {
+					alts = append(alts, g...)
+				}
+			}
+			continue
+		}
+		if active {
+			alts = append(alts, tok)
+		}
+	}
+	return alts
+}
+
+// evalUSECondition evaluates a Portage USE conditional token ("flag?" or "!flag?").
+func evalUSECondition(tok string, useSet map[string]struct{}) bool {
+	// Parse optional leading negation and check flag membership in useSet.
+	flag := strings.TrimSuffix(tok, "?")
+	neg := strings.HasPrefix(flag, "!")
+	flag = strings.TrimPrefix(flag, "!")
+	_, enabled := useSet[flag]
+	if neg {
+		return !enabled
+	}
+	return enabled
+}
+
+// scoreCandidateUSE counts unrequested USE flags (not in useSet) and matching
+// requested USE flags (in useSet) for multi-instance binpkg ranking.
+func scoreCandidateUSE(candUSE []string, useSet map[string]struct{}) (int, int) {
+	// Tally candidate USE flags against the requested USE flag set.
+	unrequested := 0
+	matched := 0
+	for _, f := range candUSE {
+		if _, ok := useSet[f]; ok {
+			matched++
+		} else {
+			unrequested++
+		}
+	}
+	return unrequested, matched
 }
 
 // parseDepAtom parses one Gentoo Portage atom such as ">=sys-libs/glibc-2.38:2.2".
@@ -311,11 +427,23 @@ func parseDepAtom(raw string) (depAtom, error) {
 	return depAtom{blocker: blocker, catPkg: s}, nil
 }
 
-// satisfiesAtomVersion evaluates Gentoo version comparison operators.
+// satisfiesAtomVersion evaluates Gentoo version comparison operators, including
+// trailing "*" version wildcards such as "=sys-libs/glibc-2.41*".
 func satisfiesAtomVersion(ver, op, target string) bool {
 	// Empty operator accepts any package version.
 	if op == "" {
 		return true
+	}
+	if op == "=" && strings.HasSuffix(target, "*") {
+		prefix := strings.TrimSuffix(target, "*")
+		if !strings.HasPrefix(ver, prefix) {
+			return false
+		}
+		if len(ver) == len(prefix) || strings.HasSuffix(prefix, ".") {
+			return true
+		}
+		next := ver[len(prefix)]
+		return next < '0' || next > '9'
 	}
 	if op == "~" {
 		vMain, _ := splitGentooRevision(ver)
@@ -339,7 +467,9 @@ func satisfiesAtomVersion(ver, op, target string) bool {
 	}
 }
 
-// topoSortGentoo orders selected packages dependencies-first via Kahn sort.
+// topoSortGentoo orders selected packages dependencies-first via Kahn sort,
+// breaking remaining legitimate runtime RDEPEND cycles deterministically by
+// minimum in-degree with lexicographic tie-breaking.
 func topoSortGentoo(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, map[string][]string, error) {
 	// Compute in-degrees and reverse edges over selected category/package keys.
 	inDeg := make(map[string]int, len(selected))
@@ -354,7 +484,7 @@ func topoSortGentoo(selected map[string]PackageEntry, depEdges map[string][]stri
 		}
 	}
 
-	// Drain zero-in-degree nodes in sorted lexicographic order.
+	// Collect initially ready zero-in-degree nodes in lexicographic order.
 	var ready []string
 	for k, d := range inDeg {
 		if d == 0 {
@@ -362,21 +492,42 @@ func topoSortGentoo(selected map[string]PackageEntry, depEdges map[string][]stri
 		}
 	}
 	slices.Sort(ready)
+	emitted := make(map[string]bool, len(selected))
 	ordered := make([]PackageEntry, 0, len(selected))
-	for len(ready) > 0 {
+
+	// Drain zero-in-degree nodes first, breaking remaining cycles deterministically.
+	for len(ordered) < len(selected) {
+		if len(ready) == 0 {
+			best := ""
+			bestDeg := 0
+			for k, d := range inDeg {
+				if emitted[k] {
+					continue
+				}
+				if best == "" || d < bestDeg || (d == bestDeg && k < best) {
+					best = k
+					bestDeg = d
+				}
+			}
+			ready = append(ready, best)
+		}
 		cur := ready[0]
 		ready = ready[1:]
+		if emitted[cur] {
+			continue
+		}
+		emitted[cur] = true
 		ordered = append(ordered, selected[cur])
 		for _, depOf := range rev[cur] {
+			if emitted[depOf] {
+				continue
+			}
 			inDeg[depOf]--
 			if inDeg[depOf] == 0 {
 				ready = append(ready, depOf)
 				slices.Sort(ready)
 			}
 		}
-	}
-	if len(ordered) != len(selected) {
-		return nil, nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Gentoo RDEPEND graph")
 	}
 	return ordered, depEdges, nil
 }

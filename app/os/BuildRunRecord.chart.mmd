@@ -1,0 +1,42 @@
+---
+title: "Build run viewer: record, parent Space, run phase"
+---
+stateDiagram-v2
+  s0: Reading run record
+  s1: Build canceled
+  s2: Run record refused
+  s3: Reading build
+  s4: Build unreachable
+  s5: Build ended
+  s6: Build planned
+  s7: Building
+  s8: Verifying outputs
+  s9: Build succeeded
+  s10: Canceling build
+  [*] --> s0
+  s0 --> s1: record read
+  s0 --> s2: record read
+  s0 --> s3: record read
+  s3 --> s1: canceled elsewhere or run canceled
+  s3 --> s4: unreachable or parent Space closed or watch lost
+  s4 --> s1: canceled elsewhere
+  s4 --> s3: parent Space back or Reconnect
+  s3 --> s5: run denied or run failed or run lost or run stale
+  s3 --> s6: run planned
+  s3 --> s7: run running
+  s3 --> s8: run succeeded or run verifying
+  s3 --> s9: run succeeded
+  s6 --> s7: run running
+  s6 --> s5: run stale
+  s7 --> s1: canceled elsewhere or run canceled
+  s7 --> s5: run denied or run failed or run lost
+  s7 --> s8: run verifying
+  s7 --> s4: parent Space closed
+  s7 --> s10: Cancel build
+  s8 --> s1: canceled elsewhere or run canceled
+  s8 --> s9: verified or run succeeded
+  s8 --> s4: parent Space closed
+  s8 --> s5: run failed
+  s8 --> s10: Cancel build
+  s10 --> s7: answered
+  s10 --> s1: answered

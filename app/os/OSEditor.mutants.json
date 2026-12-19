@@ -1,0 +1,71 @@
+[
+  {
+    "name": "save shows before the draft resolves",
+    "replace": [
+      [
+        "Writer(p) /\\ Idle /\\ dirty /\\ solve = \"resolved\" /\\ online /\\ ~Behind",
+        "Writer(p) /\\ Idle /\\ dirty /\\ online /\\ ~Behind"
+      ]
+    ],
+    "expect": "SaveOnlyResolved",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "save shows without a Worker",
+    "replace": [
+      [
+        "solve = \"resolved\" /\\ online /\\ ~Behind",
+        "solve = \"resolved\" /\\ ~Behind"
+      ]
+    ],
+    "expect": "SaveNeedsWorker",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "save shows behind a newer save",
+    "replace": [["online /\\ ~Behind\n", "online\n"]],
+    "expect": "SaveOnlyCurrent",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "a remote save moves a changed draft's fence",
+    "replace": [
+      [
+        "       ELSE UNCHANGED <<basis, base>>",
+        "       ELSE base' = head' /\\ UNCHANGED basis"
+      ]
+    ],
+    "expect": "FencedOnBasis",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "pending access is treated as writer",
+    "replace": [
+      ["Writer(p) == access = \"writer\"", "Writer(p) == access # \"reader\""]
+    ],
+    "expect": "ReaderOnlyReads",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "the catalog stays keyed on the saved source",
+    "replace": [
+      [
+        "  /\\ catalog' = IF catalog = \"none\" THEN \"none\" ELSE \"loading\"\n  /\\ fresh' = FALSE",
+        "  /\\ catalog' = catalog\n  /\\ fresh' = FALSE"
+      ]
+    ],
+    "expect": "CatalogMatchesSource",
+    "config": "OSEditor.cfg"
+  },
+  {
+    "name": "a failed solve hides its retry",
+    "replace": [
+      [
+        "  \\cup (IF Writer(p) /\\ solve = \"failed\" /\\ online THEN {\"retrySolve\"} ELSE {})\n",
+        ""
+      ]
+    ],
+    "expect": "FailureOffersRetry",
+    "config": "OSEditor.cfg"
+  }
+]

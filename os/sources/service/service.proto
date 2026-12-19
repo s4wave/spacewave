@@ -1,0 +1,728 @@
+syntax = "proto3";
+package os.sources.service;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "github.com/s4wave/spacewave/os/workspace/workspace.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/os/sources/service;os_sources_service";
+
+// SourceSlot identifies which independent system-source slot is being
+// previewed or changed on a Spacewave OS workspace.
+enum SourceSlot {
+  // SOURCE_SLOT_UNKNOWN is unset and rejected by preview/apply RPCs.
+  SOURCE_SLOT_UNKNOWN = 0;
+  // SOURCE_SLOT_BASE_ROOT selects the immutable base root filesystem provider.
+  SOURCE_SLOT_BASE_ROOT = 1;
+  // SOURCE_SLOT_KERNEL selects the Linux kernel and matching modules provider.
+  SOURCE_SLOT_KERNEL = 2;
+}
+
+// OutputRole mirrors os/sources.OutputRole on the wire for typed handoff
+// ownership reporting and role-level UnixFS promotion.
+enum OutputRole {
+  // OUTPUT_ROLE_UNKNOWN is unset.
+  OUTPUT_ROLE_UNKNOWN = 0;
+  // OUTPUT_ROLE_BASE_ROOT is the immutable base root filesystem tree.
+  OUTPUT_ROLE_BASE_ROOT = 1;
+  // OUTPUT_ROLE_KERNEL is the Linux kernel image.
+  OUTPUT_ROLE_KERNEL = 2;
+  // OUTPUT_ROLE_MODULES is the matching /lib/modules/<release> tree.
+  OUTPUT_ROLE_MODULES = 3;
+  // OUTPUT_ROLE_FIRMWARE is the board hardware firmware tree.
+  OUTPUT_ROLE_FIRMWARE = 4;
+  // OUTPUT_ROLE_DEVICE_TREES is the board device-tree blobs tree.
+  OUTPUT_ROLE_DEVICE_TREES = 5;
+  // OUTPUT_ROLE_BOOTLOADER is the board bootloader binaries and config tree.
+  OUTPUT_ROLE_BOOTLOADER = 6;
+  // OUTPUT_ROLE_INITRAMFS_INPUTS is the Spacewave initramfs boot inputs tree.
+  OUTPUT_ROLE_INITRAMFS_INPUTS = 7;
+}
+
+// HandoffPhase tracks the lifecycle state of one disposable child-Space
+// source staging and handoff assembly run.
+enum HandoffPhase {
+  // HANDOFF_PHASE_UNKNOWN is unset.
+  HANDOFF_PHASE_UNKNOWN = 0;
+  // HANDOFF_PHASE_STAGING indicates verified pins are staging inside Forge bwrap.
+  HANDOFF_PHASE_STAGING = 1;
+  // HANDOFF_PHASE_ASSEMBLED indicates all outputs verified and assembled cleanly.
+  HANDOFF_PHASE_ASSEMBLED = 2;
+  // HANDOFF_PHASE_FAILED indicates pin, trust, or sandbox staging failed.
+  HANDOFF_PHASE_FAILED = 3;
+  // HANDOFF_PHASE_INCOMPATIBLE indicates target compatibility, s4fs, firmware,
+  // path collision, or immutable-root reconciliation failed closed.
+  HANDOFF_PHASE_INCOMPATIBLE = 4;
+  // HANDOFF_PHASE_ACCESS_DENIED indicates caller, writer, Device, or consent refusal.
+  HANDOFF_PHASE_ACCESS_DENIED = 5;
+  // HANDOFF_PHASE_STALE indicates the saved workspace revision drifted.
+  HANDOFF_PHASE_STALE = 6;
+}
+
+// KeyValueEntry stores one deterministic sorted key/value pair.
+message KeyValueEntry {
+  // Key is the configuration symbol or metadata key.
+  string key = 1;
+  // Value is the corresponding string value.
+  string value = 2;
+}
+
+// RoleOwnerEntry pairs one Spacewave OS OutputRole with its owning provider.
+message RoleOwnerEntry {
+  // Role is the Spacewave OS artifact role.
+  OutputRole role = 1;
+  // Provider is the system source provider owning Role.
+  .os.workspace.SystemSourceProviderKind provider = 2;
+}
+
+// UncarriedSettingEntry records one provider-specific setting that cannot carry
+// over during a provider switch and is never silently translated.
+message UncarriedSettingEntry {
+  // Key is the original setting key (for example, BR2_PACKAGE_JQ or USE flag).
+  string key = 1;
+  // Value is the original setting value.
+  string value = 2;
+  // Reason explains why the setting was not silently translated.
+  string reason = 3;
+}
+
+// PackageSummary summarizes one resolved package in deterministic install order.
+message PackageSummary {
+  // Name is the distribution package name or Gentoo category/package atom.
+  string name = 1;
+  // Version is the pinned package version string.
+  string version = 2;
+  // Arch is the package architecture string.
+  string arch = 3;
+  // Sha256 is the verified SHA-256 hex digest of the package archive.
+  string sha256 = 4;
+  // SizeBytes is the package archive or installed size in bytes.
+  int64 size_bytes = 5;
+  // Role is the OutputRole satisfied by this package.
+  OutputRole role = 6;
+  // License is the declared SPDX or distribution license expression.
+  string license = 7;
+  // Dependencies lists direct package dependencies.
+  repeated string dependencies = 8;
+}
+
+// PackageVersionDiffEntry records a version change for a package present in
+// both baseline and candidate provider outputs.
+message PackageVersionDiffEntry {
+  // Name is the package name.
+  string name = 1;
+  // LeftVersion is the baseline version string.
+  string left_version = 2;
+  // RightVersion is the candidate version string.
+  string right_version = 3;
+}
+
+// ConfigProvenanceEntry records the effective origin of one composed config symbol.
+message ConfigProvenanceEntry {
+  // Symbol is the configuration key (for example, BR2_* or CONFIG_*).
+  string symbol = 1;
+  // Value is the effective composed value.
+  string value = 2;
+  // Layer names the SkiffOS layer or source supplying this assignment.
+  string layer = 3;
+  // FilePath names the relative file within Layer.
+  string file_path = 4;
+}
+
+// LockedPlanSummary summarizes a verified os/sources.LockedPlan.
+message LockedPlanSummary {
+  // Provider is the resolved system source provider.
+  .os.workspace.SystemSourceProviderKind provider = 1;
+  // PlanDigest is the deterministic SHA-256 hex digest of the locked plan.
+  string plan_digest = 2;
+  // TargetArch is the canonical CPU architecture.
+  string target_arch = 3;
+  // TargetAbi is the canonical userspace C library ABI.
+  string target_abi = 4;
+  // BootProtocol is the board boot protocol when boot roles are owned.
+  string boot_protocol = 5;
+  // OwnedRoles lists the OutputRoles this plan will supply.
+  repeated OutputRole owned_roles = 6;
+  // Packages lists resolved packages in deterministic topological order.
+  repeated PackageSummary packages = 7;
+  // KernelRelease holds the resolved Linux kernel release string when applicable.
+  string kernel_release = 8;
+  // KernelConfigMode reports whether Linux Kconfig is editable or prebuilt.
+  .os.workspace.KernelConfigMode kernel_config_mode = 9;
+  // PublishedKernelConfig lists sorted CONFIG_* entries for read-only inspection.
+  repeated KeyValueEntry published_kernel_config = 10;
+  // Reproducible indicates deterministic offline staging.
+  bool reproducible = 11;
+  // TrustVerified is true only after cryptographic signature/digest verification succeeded.
+  bool trust_verified = 12;
+  // TrustVerifier identifies the cryptographic verifier used (for example, ed25519 or gpgv).
+  string trust_verifier = 13;
+  // TrustKeyFingerprint records the pinned verifying key fingerprint.
+  string trust_key_fingerprint = 14;
+  // ReleaseAuthorized is always false; source verification never authorizes a release.
+  bool release_authorized = 15;
+  // Provenance records layer-level config provenance when supplied by SkiffOS.
+  repeated ConfigProvenanceEntry provenance = 16;
+}
+
+// ProviderComparisonSummary summarizes package, size, service, license, and
+// Kconfig visibility differences between baseline and candidate providers.
+message ProviderComparisonSummary {
+  // LeftProvider is the baseline provider.
+  .os.workspace.SystemSourceProviderKind left_provider = 1;
+  // RightProvider is the candidate provider.
+  .os.workspace.SystemSourceProviderKind right_provider = 2;
+  // Role is the compared OutputRole.
+  OutputRole role = 3;
+  // AddedPackages lists packages added by the candidate provider.
+  repeated PackageSummary added_packages = 4;
+  // RemovedPackages lists packages removed relative to the baseline provider.
+  repeated PackageSummary removed_packages = 5;
+  // ChangedVersions lists packages present in both with different versions.
+  repeated PackageVersionDiffEntry changed_versions = 6;
+  // SizeDeltaBytes is candidate bytes minus baseline bytes.
+  int64 size_delta_bytes = 7;
+  // FileCountDelta is candidate file count minus baseline file count.
+  int64 file_count_delta = 8;
+  // AddedServices lists service units added by the candidate provider.
+  repeated string added_services = 9;
+  // RemovedServices lists service units removed relative to baseline.
+  repeated string removed_services = 10;
+  // AddedLicenses lists license expressions added by the candidate provider.
+  repeated string added_licenses = 11;
+  // RemovedLicenses lists license expressions removed relative to baseline.
+  repeated string removed_licenses = 12;
+  // ShowLinuxKconfig is true only when the candidate uses a source-built kernel.
+  bool show_linux_kconfig = 13;
+  // OfferSwitchToSourceKernel is true when the candidate uses a prebuilt kernel.
+  bool offer_switch_to_source_kernel = 14;
+}
+
+// RoleArchiveInput supplies a pinned Space World UnixFS/file archive for one
+// board adapter or pre-built role when assembling a substituted handoff.
+message RoleArchiveInput {
+  // Role is the OutputRole supplied by Input.
+  OutputRole role = 1;
+  // Input pins the Space World object and relative subpath of the staged tar archive.
+  .os.workspace.PinnedSpaceInput input = 2;
+}
+
+// StagedRoleSummary describes one verified UnixFS output staged inside the
+// disposable child Space for a single OutputRole.
+message StagedRoleSummary {
+  // Role is the Spacewave OS OutputRole fulfilled by this artifact.
+  OutputRole role = 1;
+  // Provider is the system source provider that staged this artifact.
+  .os.workspace.SystemSourceProviderKind provider = 2;
+  // CanSupplyBoardAdapter reports whether Provider can own board adapter roles.
+  bool can_supply_board_adapter = 3;
+  // PlanDigest links back to the frozen LockedPlan digest.
+  string plan_digest = 4;
+  // UnixfsObjectKey is the child Space World object key storing this UnixFS tree.
+  string unixfs_object_key = 5;
+  // UnixfsRootRef is the content-addressed UnixFS root BlockRef string.
+  string unixfs_root_ref = 6;
+  // ManifestDigest is the deterministic SHA-256 hex digest of staged files.
+  string manifest_digest = 7;
+  // TotalBytes is the total regular file byte count in this role tree.
+  int64 total_bytes = 8;
+  // FileCount is the number of non-directory entries staged in this role tree.
+  int64 file_count = 9;
+  // DetectedArch is the ELF/kernel-verified CPU architecture.
+  string detected_arch = 10;
+  // DetectedAbi is the ELF-verified userspace C library ABI.
+  string detected_abi = 11;
+  // BootProtocol is the verified board boot protocol when applicable.
+  string boot_protocol = 12;
+  // KernelRelease is the verified Linux kernel/module release string.
+  string kernel_release = 13;
+  // KernelConfigMode reports whether Linux Kconfig is editable or prebuilt.
+  .os.workspace.KernelConfigMode kernel_config_mode = 14;
+  // DetectedDrivers lists verified built-in or module kernel drivers.
+  repeated string detected_drivers = 15;
+  // DetectedFirmware lists verified firmware relative paths.
+  repeated string detected_firmware = 16;
+  // PackageDbFormat identifies the preserved native package DB format.
+  string package_db_format = 17;
+  // PackageDbPath identifies the preserved native package DB root path.
+  string package_db_path = 18;
+  // SandboxIsolated is true only when staged inside Forge bwrap without host /.
+  bool sandbox_isolated = 19;
+  // TrustVerified is true only when signatures and digests verified cleanly.
+  bool trust_verified = 20;
+  // ReleaseAuthorized is always false.
+  bool release_authorized = 21;
+}
+
+// LicenseSummary records one package license entry in an assembled handoff.
+message LicenseSummary {
+  // PackageName is the package carrying this license.
+  string package_name = 1;
+  // Version is the package version.
+  string version = 2;
+  // Expression is the SPDX or distribution license expression.
+  string expression = 3;
+  // LicensePath is the optional path to the license file inside the staged tree.
+  string license_path = 4;
+}
+
+// ServiceUnitSummary records one init service unit discovered during staging.
+message ServiceUnitSummary {
+  // Name is the service unit name.
+  string name = 1;
+  // UnitPath is the staged path of the unit file.
+  string unit_path = 2;
+  // EnabledByDefault reports whether the upstream package enables the unit by default.
+  bool enabled_by_default = 3;
+  // ReconciledAction records how Spacewave immutable-root policy reconciled the unit.
+  string reconciled_action = 4;
+}
+
+// ReconciliationSummary records the Spacewave OS immutable-root reconciliation result.
+message ReconciliationSummary {
+  // Passed is true only when every immutable-root and /data policy check succeeded.
+  bool passed = 1;
+  // InitPolicy describes how PID 1 init ownership is reconciled with spacewave-init.
+  string init_policy = 2;
+  // PackageDbPreserved reports whether the native package DB stays inside the root.
+  bool package_db_preserved = 3;
+  // PackageDbPath is the preserved package DB path inside the root.
+  string package_db_path = 4;
+  // WritablePaths lists explicit runtime writable bind/tmpfs paths.
+  repeated string writable_paths = 5;
+  // DisabledServices lists distribution units disabled by immutable-root policy.
+  repeated string disabled_services = 6;
+  // Violations lists blocking policy violations when Passed is false.
+  repeated string violations = 7;
+}
+
+// FileOwnershipSummary attributes one staged filesystem entry to its provider and package.
+message FileOwnershipSummary {
+  // Path is the clean root-relative path.
+  string path = 1;
+  // Provider is the owning system source provider.
+  .os.workspace.SystemSourceProviderKind provider = 2;
+  // PackageName is the owning package name.
+  string package_name = 3;
+  // Mode is the POSIX file mode bits.
+  uint32 mode = 4;
+  // SizeBytes is the file size in bytes.
+  int64 size_bytes = 5;
+  // Sha256 is the regular file SHA-256 hex digest.
+  string sha256 = 6;
+  // SymlinkTarget is the symlink target when the entry is a symbolic link.
+  string symlink_target = 7;
+  // IsDir is true for directory entries.
+  bool is_dir = 8;
+}
+
+// HandoffOutcomeAssembled reports terminal verified handoff assembly.
+message HandoffOutcomeAssembled {
+  // ManifestDigest is the SHA-256 digest of the assembled HandoffManifest.
+  string manifest_digest = 1;
+}
+
+// HandoffOutcomeFailed reports a pin, trust, or Forge sandbox staging failure.
+message HandoffOutcomeFailed {
+  // Reason describes the failure.
+  string reason = 1;
+  // FailedProvider identifies which provider failed, if known.
+  .os.workspace.SystemSourceProviderKind failed_provider = 2;
+}
+
+// HandoffOutcomeIncompatible reports a fail-closed compatibility or policy refusal.
+message HandoffOutcomeIncompatible {
+  // Reason describes the incompatibility (for example, missing s4fs or path collision).
+  string reason = 1;
+  // Issues lists all detected compatibility errors.
+  repeated string issues = 2;
+}
+
+// HandoffOutcomeAccessDenied reports caller, writer, Device, or policy refusal.
+message HandoffOutcomeAccessDenied {
+  // Reason describes the denial.
+  string reason = 1;
+  // DeniedSubject identifies which gate refused access.
+  string denied_subject = 2;
+}
+
+// HandoffOutcomeStale reports saved workspace revision drift.
+message HandoffOutcomeStale {
+  // Reason describes the staleness mismatch.
+  string reason = 1;
+  // ExpectedRevision is the revision expected by the caller.
+  uint64 expected_revision = 2;
+  // CurrentRevision is the current saved workspace draft_revision.
+  uint64 current_revision = 3;
+}
+
+// HandoffSnapshot captures the complete observable state of a system-sources
+// staging and handoff assembly run.
+message HandoffSnapshot {
+  // HandoffId is the unique ULID identifying this handoff run.
+  string handoff_id = 1;
+  // WorkspaceKey is the parent Space os/workspace object key.
+  string workspace_key = 2;
+  // WorkspaceRevision is the saved workspace draft_revision staged by this run.
+  uint64 workspace_revision = 3;
+  // ParentSpaceId is the parent Space SharedObject ID.
+  string parent_space_id = 4;
+  // ChildSpaceId is the isolated disposable child Space SharedObject ID.
+  string child_space_id = 5;
+  // DeviceKey is the approved parent Space Device object key.
+  string device_key = 6;
+  // WorkerKey is the Forge Worker object key attached to DeviceKey.
+  string worker_key = 7;
+  // ClusterKey is the child Space Forge Cluster key.
+  string cluster_key = 8;
+  // Phase is the current lifecycle phase.
+  HandoffPhase phase = 9;
+  // Verified is true ONLY when Phase is HANDOFF_PHASE_ASSEMBLED and all gates passed.
+  bool verified = 10;
+  // Board is the preserved target board name from the workspace.
+  string board = 11;
+  // BoardAdapterProvider is the board-capable provider owning board adapter roles.
+  .os.workspace.SystemSourceProviderKind board_adapter_provider = 12;
+  // TargetArch is the verified target CPU architecture.
+  string target_arch = 13;
+  // TargetAbi is the verified target userspace ABI.
+  string target_abi = 14;
+  // BootProtocol is the verified board boot protocol.
+  string boot_protocol = 15;
+  // KernelRelease is the verified matching kernel and module release string.
+  string kernel_release = 16;
+  // ManifestDigest is the deterministic SHA-256 hex digest of the assembled handoff.
+  string manifest_digest = 17;
+  // Roles lists all staged role outputs sorted by OutputRole.
+  repeated StagedRoleSummary roles = 18;
+  // Licenses lists aggregated sorted license records across all providers.
+  repeated LicenseSummary licenses = 19;
+  // Services lists discovered init service units across staged outputs.
+  repeated ServiceUnitSummary services = 20;
+  // Reconciliation holds the immutable-root reconciliation report.
+  ReconciliationSummary reconciliation = 21;
+  // PromotedTargets lists parent Space object keys promoted from this handoff.
+  repeated string promoted_targets = 22;
+  // UpdatedAt records the UTC timestamp of this snapshot.
+  google.protobuf.Timestamp updated_at = 23;
+  // Outcome carries typed details for terminal phases.
+  oneof outcome {
+    // Assembled is set when Phase is HANDOFF_PHASE_ASSEMBLED.
+    HandoffOutcomeAssembled assembled = 24;
+    // Failed is set when Phase is HANDOFF_PHASE_FAILED.
+    HandoffOutcomeFailed failed = 25;
+    // Incompatible is set when Phase is HANDOFF_PHASE_INCOMPATIBLE.
+    HandoffOutcomeIncompatible incompatible = 26;
+    // AccessDenied is set when Phase is HANDOFF_PHASE_ACCESS_DENIED.
+    HandoffOutcomeAccessDenied access_denied = 27;
+    // Stale is set when Phase is HANDOFF_PHASE_STALE.
+    HandoffOutcomeStale stale = 28;
+  }
+}
+
+// HandoffRecord persists verified handoff metadata strictly inside the
+// disposable child Space World for crash-safe WatchHandoff and InspectHandoff.
+message HandoffRecord {
+  option (typeid.id) = "os/sources/handoff";
+
+  // Snapshot stores the persisted HandoffSnapshot.
+  HandoffSnapshot snapshot = 1;
+  // FileOwners stores the verified sorted non-colliding file ownership table.
+  repeated FileOwnershipSummary file_owners = 2;
+  // PromoteTargets stores the pre-authorized parent Space object keys.
+  repeated string promote_targets = 3;
+}
+
+// InspectWorkspaceSourcesRequest requests the effective system-source state of
+// a saved SkiffOSWorkspace without mutating the Space.
+message InspectWorkspaceSourcesRequest {
+  // WorkspaceKey names the parent Space os/workspace object key.
+  string workspace_key = 1;
+}
+
+// InspectWorkspaceSourcesResponse returns the workspace's board ownership,
+// independent base_root and kernel selections, Kconfig visibility, and drafts.
+message InspectWorkspaceSourcesResponse {
+  // WorkspaceKey is the validated workspace World object key.
+  string workspace_key = 1;
+  // WorkspaceRevision is the saved draft_revision.
+  uint64 workspace_revision = 2;
+  // SourceMode is the workspace's authoring entry level.
+  .os.workspace.SystemSourceMode source_mode = 3;
+  // Board is the preserved target board name.
+  string board = 4;
+  // BoardAdapterProvider is the board-capable provider owning board adapter roles.
+  .os.workspace.SystemSourceProviderKind board_adapter_provider = 5;
+  // BoardPreserved is true when board adapter ownership and layers remain intact.
+  bool board_preserved = 6;
+  // BaseRoot is the effective base_root provider selection.
+  .os.workspace.ProviderSourceSelection base_root = 7;
+  // Kernel is the effective kernel+modules provider selection.
+  .os.workspace.ProviderSourceSelection kernel = 8;
+  // OutputOwners maps every required Spacewave OS role to its owning provider.
+  repeated RoleOwnerEntry output_owners = 9;
+  // TargetArch is the effective canonical target architecture.
+  string target_arch = 10;
+  // TargetAbi is the effective canonical target ABI.
+  string target_abi = 11;
+  // BootProtocol is the effective board boot protocol.
+  string boot_protocol = 12;
+  // RequireS4fs reports whether the profile requires s4fs kernel support.
+  bool require_s4fs = 13;
+  // RequiredDrivers lists required early-storage and board drivers.
+  repeated string required_drivers = 14;
+  // RequiredFirmware lists required board firmware paths.
+  repeated string required_firmware = 15;
+  // KernelConfigMode reports whether Linux Kconfig is editable or prebuilt.
+  .os.workspace.KernelConfigMode kernel_config_mode = 16;
+  // ShowLinuxKconfig is true only when KernelConfigMode is SOURCE_KCONFIG.
+  bool show_linux_kconfig = 17;
+  // OfferSwitchToSourceKernel is true when KernelConfigMode is prebuilt.
+  bool offer_switch_to_source_kernel = 18;
+  // PreservedDrafts lists preserved provider selections for non-destructive rollback.
+  repeated .os.workspace.PreservedProviderDraft preserved_drafts = 19;
+  // CompatibilityIssues lists any pre-flight missing pins or invalid settings.
+  repeated string compatibility_issues = 20;
+  // LastHandoffDigest records the last verified handoff digest, if any.
+  string last_handoff_digest = 21;
+  // LastHandoffObjectKey records the last promoted handoff Space key, if any.
+  string last_handoff_object_key = 22;
+}
+
+// PreviewProviderChangeRequest previews switching base_root or kernel to a
+// candidate pinned Space provider without mutating the workspace.
+message PreviewProviderChangeRequest {
+  // WorkspaceKey names the parent Space os/workspace object key.
+  string workspace_key = 1;
+  // ExpectedWorkspaceRevision optionally fences against stale workspace revisions.
+  uint64 expected_workspace_revision = 2;
+  // Slot selects SOURCE_SLOT_BASE_ROOT or SOURCE_SLOT_KERNEL.
+  SourceSlot slot = 3;
+  // Candidate supplies the target provider and its pinned Space inputs.
+  .os.workspace.ProviderSourceSelection candidate = 4;
+  // IncludeBaselineComparison requests a package/service/license comparison against
+  // the current provider when both baseline and candidate pins are resolvable.
+  bool include_baseline_comparison = 5;
+}
+
+// PreviewProviderChangeResponse returns uncarried-setting warnings, verified
+// locked plan details, Kconfig visibility, and optional baseline comparison.
+message PreviewProviderChangeResponse {
+  // WorkspaceRevision is the saved draft_revision evaluated.
+  uint64 workspace_revision = 1;
+  // Slot is the previewed slot.
+  SourceSlot slot = 2;
+  // PreviousProvider is the currently configured provider for Slot.
+  .os.workspace.SystemSourceProviderKind previous_provider = 3;
+  // CandidateProvider is the candidate provider being previewed.
+  .os.workspace.SystemSourceProviderKind candidate_provider = 4;
+  // BoardAdapterProvider is the unchanged board-capable provider.
+  .os.workspace.SystemSourceProviderKind board_adapter_provider = 5;
+  // BoardPreserved is always true; switching base_root or kernel preserves board ownership.
+  bool board_preserved = 6;
+  // UncarriedSettings lists every setting from the previous provider that will
+  // not be silently translated.
+  repeated UncarriedSettingEntry uncarried_settings = 7;
+  // PreservedPreviousDraft previews the draft entry that ApplyProviderSelection
+  // will store verbatim so switching back loses no edits.
+  .os.workspace.PreservedProviderDraft preserved_previous_draft = 8;
+  // CandidatePlan holds the cryptographically verified locked plan for Candidate.
+  LockedPlanSummary candidate_plan = 9;
+  // Comparison holds baseline-vs-candidate package/service/license diffs when requested.
+  ProviderComparisonSummary comparison = 10;
+  // KernelConfigMode reports the effective kernel config mode after the change.
+  .os.workspace.KernelConfigMode kernel_config_mode = 11;
+  // ShowLinuxKconfig is true only when the effective kernel is source-built.
+  bool show_linux_kconfig = 12;
+  // OfferSwitchToSourceKernel is true when the effective kernel is prebuilt.
+  bool offer_switch_to_source_kernel = 13;
+  // Warnings lists non-blocking notices (for example, prebuilt kernel hiding Kconfig).
+  repeated string warnings = 14;
+  // BlockingErrors lists compatibility or policy blockers preventing staging.
+  repeated string blocking_errors = 15;
+}
+
+// ApplyProviderSelectionRequest commits a verified independent base_root or
+// kernel provider selection onto SkiffOSWorkspace while preserving board
+// adapter ownership, layers, Kconfig override fragments, and prior provider drafts.
+message ApplyProviderSelectionRequest {
+  // WorkspaceKey names the parent Space os/workspace object key.
+  string workspace_key = 1;
+  // ExpectedWorkspaceRevision enforces optimistic concurrency via SaveWorkspaceOp.
+  uint64 expected_workspace_revision = 2;
+  // Slot selects SOURCE_SLOT_BASE_ROOT or SOURCE_SLOT_KERNEL.
+  SourceSlot slot = 3;
+  // Selection supplies the pinned provider selection to apply.
+  .os.workspace.ProviderSourceSelection selection = 4;
+  // BoardAdapterProvider optionally updates the board-capable adapter provider
+  // (defaults to existing SkiffOS; root-only providers are rejected).
+  .os.workspace.SystemSourceProviderKind board_adapter_provider = 5;
+  // TargetArch optionally overrides the target canonical architecture.
+  string target_arch = 6;
+  // TargetAbi optionally overrides the target userspace ABI.
+  string target_abi = 7;
+  // BootProtocol optionally overrides the target boot protocol.
+  string boot_protocol = 8;
+  // SetRequireS4fs applies RequireS4fs when true; otherwise preserves existing setting.
+  bool set_require_s4fs = 9;
+  // RequireS4fs sets whether s4fs kernel support is required when SetRequireS4fs is true.
+  bool require_s4fs = 10;
+  // RequiredDrivers replaces required drivers when non-empty.
+  repeated string required_drivers = 11;
+  // RequiredFirmware replaces required firmware when non-empty.
+  repeated string required_firmware = 12;
+  // RestorePreservedDraft restores the previously preserved draft for
+  // (Slot, Selection.Provider) verbatim when available.
+  bool restore_preserved_draft = 13;
+}
+
+// ApplyProviderSelectionResponse returns the committed workspace revision,
+// uncarried-setting warnings, and preserved draft list.
+message ApplyProviderSelectionResponse {
+  // WorkspaceKey is the updated parent Space os/workspace object key.
+  string workspace_key = 1;
+  // WorkspaceRevision is the newly committed draft_revision.
+  uint64 workspace_revision = 2;
+  // BaseRevisionDigest is the canonical SHA-256 digest of the committed workspace.
+  string base_revision_digest = 3;
+  // BoardPreserved is always true.
+  bool board_preserved = 4;
+  // BoardAdapterProvider is the committed board-capable provider.
+  .os.workspace.SystemSourceProviderKind board_adapter_provider = 5;
+  // UncarriedSettings lists every setting from the outgoing provider not translated.
+  repeated UncarriedSettingEntry uncarried_settings = 6;
+  // PreservedDrafts lists all retained provider drafts in deterministic order.
+  repeated .os.workspace.PreservedProviderDraft preserved_drafts = 7;
+  // KernelConfigMode is the effective kernel config mode.
+  .os.workspace.KernelConfigMode kernel_config_mode = 8;
+  // ShowLinuxKconfig is true only for a source-built kernel.
+  bool show_linux_kconfig = 9;
+  // OfferSwitchToSourceKernel is true for a prebuilt kernel.
+  bool offer_switch_to_source_kernel = 10;
+}
+
+// StageAndAssembleHandoffRequest stages all active providers for a saved
+// Spacewave OS workspace inside an authorized disposable child Space using
+// Forge Bubblewrap and assembles a verified UnixFS HandoffManifest.
+message StageAndAssembleHandoffRequest {
+  // WorkspaceKey names the parent Space os/workspace object key.
+  string workspace_key = 1;
+  // ExpectedWorkspaceRevision optionally fences against workspace edits.
+  uint64 expected_workspace_revision = 2;
+  // DeviceKey names the approved parent Space sdk/device.Device object key.
+  string device_key = 3;
+  // ClusterKey optionally overrides the child Space Forge Cluster key.
+  string cluster_key = 4;
+  // PromoteTargets lists explicit parent Space World keys pre-authorized for
+  // post-success PromoteHandoff calls (host paths forbidden).
+  repeated string promote_targets = 5;
+  // BoardRoleInputs supplies pinned Space World tar archives for board adapter
+  // roles (bootloader, firmware, device_trees, initramfs_inputs, or SkiffOS roles).
+  repeated RoleArchiveInput board_role_inputs = 6;
+}
+
+// StageAndAssembleHandoffResponse returns the resulting HandoffSnapshot.
+message StageAndAssembleHandoffResponse {
+  // Snapshot holds the terminal verified (or fail-closed) handoff state.
+  HandoffSnapshot snapshot = 1;
+}
+
+// WatchHandoffRequest subscribes to live and terminal HandoffSnapshot updates.
+message WatchHandoffRequest {
+  // HandoffId identifies the handoff run to watch.
+  string handoff_id = 1;
+  // ChildSpaceId optionally enables crash-safe reconnect from a disposable child Space.
+  string child_space_id = 2;
+}
+
+// InspectHandoffRequest retrieves the full verified snapshot and file ownership
+// manifest for a staged handoff run.
+message InspectHandoffRequest {
+  // HandoffId identifies the handoff run to inspect.
+  string handoff_id = 1;
+  // ChildSpaceId optionally enables reconnect from a disposable child Space.
+  string child_space_id = 2;
+  // IncludeFileOwners requests the sorted file ownership table when true.
+  bool include_file_owners = 3;
+}
+
+// InspectHandoffResponse returns the verified handoff snapshot and optional file owners.
+message InspectHandoffResponse {
+  // Snapshot holds the handoff snapshot.
+  HandoffSnapshot snapshot = 1;
+  // FileOwners holds sorted file ownership records when IncludeFileOwners was true.
+  repeated FileOwnershipSummary file_owners = 2;
+}
+
+// RolePromoteTarget maps one staged OutputRole to a pre-authorized parent Space key.
+message RolePromoteTarget {
+  // Role is the OutputRole to promote.
+  OutputRole role = 1;
+  // TargetObjectKey is the pre-authorized parent Space World object key.
+  string target_object_key = 2;
+}
+
+// PromoteHandoffRequest copies verified immutable UnixFS role trees from the
+// disposable child Space into explicitly pre-authorized parent Space keys.
+message PromoteHandoffRequest {
+  // HandoffId identifies the verified assembled handoff run.
+  string handoff_id = 1;
+  // ChildSpaceId optionally enables reconnect from a disposable child Space.
+  string child_space_id = 2;
+  // RoleTargets specifies the parent Space World object key for each role to promote.
+  repeated RolePromoteTarget role_targets = 3;
+  // UpdateWorkspaceRevision optionally updates system_sources.last_handoff_* on
+  // the workspace when non-zero (checked via SaveWorkspaceOp optimistic concurrency).
+  uint64 update_workspace_revision = 4;
+}
+
+// PromotedRoleResult records one successfully promoted parent Space UnixFS tree.
+message PromotedRoleResult {
+  // Role is the promoted OutputRole.
+  OutputRole role = 1;
+  // TargetObjectKey is the parent Space World object key written.
+  string target_object_key = 2;
+  // RootRef is the content-addressed UnixFS root BlockRef string in parent Space.
+  string root_ref = 3;
+  // ManifestDigest is the verified role manifest SHA-256 digest.
+  string manifest_digest = 4;
+}
+
+// PromoteHandoffResponse confirms the promoted parent Space UnixFS references.
+message PromoteHandoffResponse {
+  // HandoffId is the promoted handoff ID.
+  string handoff_id = 1;
+  // ManifestDigest is the verified handoff manifest digest.
+  string manifest_digest = 2;
+  // PromotedRoles lists each promoted role tree and its parent Space root ref.
+  repeated PromotedRoleResult promoted_roles = 3;
+  // Snapshot is the updated HandoffSnapshot including PromotedTargets.
+  HandoffSnapshot snapshot = 4;
+  // WorkspaceRevision is the new workspace draft_revision when UpdateWorkspaceRevision was set.
+  uint64 workspace_revision = 5;
+}
+
+// OSSourcesService exposes Space-scoped system-source inspection, provider
+// change previews, non-destructive provider switching, authorized child-Space
+// Forge Bubblewrap staging, and UnixFS handoff promotion.
+service OSSourcesService {
+  // InspectWorkspaceSources returns the workspace's board ownership, independent
+  // base_root and kernel selections, Kconfig visibility, and preserved drafts.
+  rpc InspectWorkspaceSources(InspectWorkspaceSourcesRequest) returns (InspectWorkspaceSourcesResponse);
+  // PreviewProviderChange verifies candidate Space pins and returns uncarried
+  // setting warnings, locked plan details, and optional baseline comparison.
+  rpc PreviewProviderChange(PreviewProviderChangeRequest) returns (PreviewProviderChangeResponse);
+  // ApplyProviderSelection commits a verified provider selection to the
+  // workspace while preserving board ownership, layers, overrides, and old drafts.
+  rpc ApplyProviderSelection(ApplyProviderSelectionRequest) returns (ApplyProviderSelectionResponse);
+  // StageAndAssembleHandoff stages active providers inside an authorized
+  // disposable child Space via Forge Bubblewrap and assembles a verified handoff.
+  rpc StageAndAssembleHandoff(StageAndAssembleHandoffRequest) returns (StageAndAssembleHandoffResponse);
+  // WatchHandoff streams live and terminal HandoffSnapshot updates without polling.
+  rpc WatchHandoff(WatchHandoffRequest) returns (stream HandoffSnapshot);
+  // InspectHandoff retrieves a verified handoff snapshot and optional file owners.
+  rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse);
+  // PromoteHandoff copies verified immutable UnixFS outputs into pre-authorized
+  // parent Space World keys.
+  rpc PromoteHandoff(PromoteHandoffRequest) returns (PromoteHandoffResponse);
+}

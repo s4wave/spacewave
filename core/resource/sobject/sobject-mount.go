@@ -120,6 +120,7 @@ func (r *SharedObjectResource) MountSharedObjectBody(
 	// releases the resource.
 	releaseOpPlugins := spaceResource.StartOpPluginLoader(ctx)
 	release := func() {
+		spaceResource.Close()
 		releaseOpPlugins()
 		mountedSpaceRef.Release()
 	}

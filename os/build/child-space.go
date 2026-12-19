@@ -2,6 +2,7 @@ package os_build
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/s4wave/spacewave/db/unixfs"
 	unixfs_block "github.com/s4wave/spacewave/db/unixfs/block"
 	unixfs_block_fs "github.com/s4wave/spacewave/db/unixfs/block/fs"
-	unixfs_iofs "github.com/s4wave/spacewave/db/unixfs/iofs"
 	"github.com/s4wave/spacewave/db/world"
 	"github.com/s4wave/spacewave/net/peer"
 )
@@ -77,7 +77,7 @@ func (c *ChildSpace) MaterializePinnedInputs(
 		if err != nil {
 			return nil, errors.Wrapf(err, "resolve parent input %q (%s)", in.Name, in.SourceKey)
 		}
-		childRef, err := copyUnixFSTreeBetweenWorlds(ctx, parentWS, rootRef, c.Engine, childKey, ts)
+		childRef, err := copyUnixFSTreeBetweenWorlds(ctx, parentWS, rootRef, c.Engine, childKey, ts, symlinkPolicyForPinnedInput(in.Name))
 		if err != nil {
 			return nil, errors.Wrapf(err, "materialize input %q into child space", in.Name)
 		}
@@ -109,18 +109,65 @@ func (c *ChildSpace) PromoteVerifiedOutputs(
 		return nil, err
 	}
 
-	// Locate the verified output BlockRef from the snapshot's artifact tasks.
-	var childRef *block.BlockRef
-	for _, tsSnap := range snapshot.Tasks {
-		if ref, ok := tsSnap.OutputRefs[artifactName]; ok && ref != nil && !ref.GetEmpty() {
-			childRef = ref
-			break
-		}
-	}
+	// Locate the verified output BlockRef deterministically, preferring the handoff
+	// step for role:* artifacts and PrimaryOutputStep for board outputs.
+	childRef := selectVerifiedOutputRef(snapshot, artifactName)
 	if childRef == nil {
 		return nil, errors.Wrapf(ErrOutputIncomplete, "verified output %q not found in run %s", artifactName, snapshot.RunID)
 	}
-	return copyUnixFSTreeBetweenWorlds(ctx, c.WorldState, childRef, parentEngine, parentObjectKey, ts)
+	return copyUnixFSTreeBetweenWorlds(ctx, c.WorldState, childRef, parentEngine, parentObjectKey, ts, symlinkPolicyForArtifact(artifactName))
+}
+
+// selectVerifiedOutputRef chooses the authoritative non-empty OutputRef for
+// artifactName in deterministic priority order instead of Go map iteration order.
+func selectVerifiedOutputRef(snapshot *RunSnapshot, artifactName string) *block.BlockRef {
+	// Return nil when no tasks are present on snapshot.
+	if snapshot == nil || len(snapshot.Tasks) == 0 {
+		return nil
+	}
+
+	// Prefer the verified sources-handoff task for role:* artifacts.
+	if strings.HasPrefix(artifactName, "role:") {
+		if ref := lookupTaskOutputRef(snapshot, "sources-handoff", artifactName); !ref.GetEmpty() {
+			return ref
+		}
+	}
+
+	// Prefer the frozen plan's PrimaryOutputStep, then assemble and sources-handoff.
+	for _, preferred := range []string{snapshot.PrimaryOutputStep, "assemble", "sources-handoff"} {
+		if ref := lookupTaskOutputRef(snapshot, preferred, artifactName); !ref.GetEmpty() {
+			return ref
+		}
+	}
+
+	// Fall back to remaining task names in deterministic sorted order.
+	names := make([]string, 0, len(snapshot.Tasks))
+	for name := range snapshot.Tasks {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if ref := lookupTaskOutputRef(snapshot, name, artifactName); !ref.GetEmpty() {
+			return ref
+		}
+	}
+	return nil
+}
+
+// lookupTaskOutputRef returns the non-empty OutputRef named artifactName on stepName.
+func lookupTaskOutputRef(snapshot *RunSnapshot, stepName, artifactName string) *block.BlockRef {
+	// Return nil when stepName is empty or lacks a non-empty artifactName output.
+	if stepName == "" {
+		return nil
+	}
+	tsSnap := snapshot.Tasks[stepName]
+	if tsSnap == nil {
+		return nil
+	}
+	if ref, ok := tsSnap.OutputRefs[artifactName]; ok && !ref.GetEmpty() {
+		return ref
+	}
+	return nil
 }
 
 // resolveParentTreeRef returns the pinned RootRef on in or looks up in.SourceKey
@@ -158,6 +205,7 @@ func copyUnixFSTreeBetweenWorlds(
 	dstEngine world.Engine,
 	dstKey string,
 	ts time.Time,
+	policy symlinkPolicy,
 ) (*block.BlockRef, error) {
 	// Open a read-only UnixFS cursor on the source tree and stream it into dstEngine.
 	var dstRoot *block.BlockRef
@@ -173,9 +221,9 @@ func copyUnixFSTreeBetweenWorlds(
 		}
 		defer handle.Release()
 
-		// Stream the source filesystem into dstEngine under dstKey.
+		// Stream the source UnixFS tree into dstEngine under the requested symlink policy.
 		var copyErr error
-		dstRoot, copyErr = storeFSAsWorldObject(ctx, dstEngine, dstKey, unixfs_iofs.NewFS(ctx, handle), ts)
+		dstRoot, copyErr = storeUnixFSHandleAsWorldObjectWithPolicy(ctx, dstEngine, dstKey, handle, ts, policy)
 		return copyErr
 	})
 	if err != nil {

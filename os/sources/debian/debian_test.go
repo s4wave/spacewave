@@ -1,6 +1,8 @@
 package os_sources_debian
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -323,5 +325,66 @@ func TestDebianFailClosedGates(t *testing.T) {
 	)
 	if _, err := os_sources.AssembleHandoff(profile, outs); !errors.Is(err, os_sources.ErrMissingS4FS) {
 		t.Fatalf("kernel without s4fs: got %v, want ErrMissingS4FS", err)
+	}
+}
+
+// TestDebianDependsCycleVersionedProvidesAndMetapackage verifies real-world
+// Debian archive patterns: libc6 <-> libgcc-s1 Depends cycles resolve cleanly,
+// Pre-Depends cycles still fail closed, versioned Provides honor provided
+// versions, gzip Packages indices stream cleanly, and linux-image-amd64
+// metapackages do not override the concrete kernel release.
+func TestDebianDependsCycleVersionedProvidesAndMetapackage(t *testing.T) {
+	// Compress a real-shaped Packages index containing a Depends cycle, versioned
+	// Provides, and a linux-image-amd64 metapackage.
+	plain := []byte(
+		"Package: gcc-12-base\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nFilename: pool/gcc-12-base.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("g")) + "\n\n" +
+			"Package: libc6\nVersion: 2.36-9+deb12u14\nArchitecture: amd64\nDepends: libgcc-s1\nFilename: pool/libc6.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("c")) + "\n\n" +
+			"Package: libgcc-s1\nVersion: 12.2.0-14+deb12u1\nArchitecture: amd64\nDepends: gcc-12-base (= 12.2.0-14+deb12u1), libc6 (>= 2.35)\nProvides: libgcc1 (= 1:12.2.0-14+deb12u1)\nFilename: pool/libgcc-s1.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("s")) + "\n\n" +
+			"Package: app\nVersion: 1.0-1\nArchitecture: amd64\nPre-Depends: libc6 (>= 2.34)\nDepends: libgcc1 (>= 1:12.0)\nFilename: pool/app.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("a")) + "\n\n" +
+			"Package: linux-image-6.1.0-50-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nFilename: pool/k.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("k")) + "\n\n" +
+			"Package: linux-image-amd64\nVersion: 6.1.176-1\nArchitecture: amd64\nDepends: linux-image-6.1.0-50-amd64 (= 6.1.176-1)\nFilename: pool/km.deb\nSize: 10\nSHA256: " + sha256Hex([]byte("m")) + "\n",
+	)
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	if _, err := gw.Write(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Parse the gzip Packages index and verify resolution handles the Depends cycle.
+	entries, err := ParsePackagesIndex(gzBuf.Bytes())
+	if err != nil {
+		t.Fatalf("ParsePackagesIndex gzip failed: %v", err)
+	}
+	ordered, depEdges, err := resolvePackages(entries, []string{"app", "linux-image-amd64"}, "amd64")
+	if err != nil {
+		t.Fatalf("resolvePackages failed on real-shaped Depends cycle: %v", err)
+	}
+	_, _, krel, err := buildResolvedPackageRecords(ordered, depEdges, nil)
+	if err != nil {
+		t.Fatalf("buildResolvedPackageRecords failed: %v", err)
+	}
+	if krel != "6.1.0-50-amd64" {
+		t.Fatalf("kernel release: got %q, want 6.1.0-50-amd64", krel)
+	}
+
+	// Verify an unsatisfied versioned Provides constraint fails closed.
+	badProvEntries := append(entries, PackageEntry{
+		Package: "too-new", Version: "1.0-1", Architecture: "amd64",
+		Depends: "libgcc1 (>= 2:1.0)", Filename: "pool/n.deb", SHA256: sha256Hex([]byte("n")),
+	})
+	if _, _, err := resolvePackages(badProvEntries, []string{"too-new"}, "amd64"); !errors.Is(err, os_sources.ErrUnresolvedDependency) {
+		t.Fatalf("unsatisfied versioned Provides: got %v, want ErrUnresolvedDependency", err)
+	}
+
+	// Verify Pre-Depends cycles still fail closed with ErrDependencyCycle.
+	preCycle := []PackageEntry{
+		{Package: "a", Version: "1.0", Architecture: "amd64", PreDepends: "b", Filename: "a.deb", SHA256: sha256Hex([]byte("a"))},
+		{Package: "b", Version: "1.0", Architecture: "amd64", PreDepends: "a", Filename: "b.deb", SHA256: sha256Hex([]byte("b"))},
+	}
+	if _, _, err := resolvePackages(preCycle, []string{"a"}, "amd64"); !errors.Is(err, os_sources.ErrDependencyCycle) {
+		t.Fatalf("Pre-Depends cycle: got %v, want ErrDependencyCycle", err)
 	}
 }

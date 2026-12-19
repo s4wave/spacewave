@@ -583,3 +583,223 @@ func TestP03BridgeStaleSaveWithBumpedExpectedRevisionRejected(t *testing.T) {
 		t.Fatalf("Peer B rev 2 was overwritten: exists=%v rev=%d name=%q err=%v", exists, headWS.GetDraftRevision(), headWS.GetName(), err)
 	}
 }
+
+// TestD3ExternalRevisionRefreshDoesNotLockSaves proves D3:
+//  1. When ApplyProviderSelection or a concurrent peer commits rev 2 with
+//     unchanged source pins, bridge.ensureHydrated syncs AuthoringController's
+//     committed head monotonically so stale base-1 resolves are fenced with
+//     SolveConflict(expected=1, actual=2) while base-2 resolves succeed and
+//     SaveDraft commits rev 3 preserving rev 2's system_sources.
+//  2. When an unsaved local draft is already open when rev 4 lands externally,
+//     SyncCommittedWorkspace preserves draft safety so stale SaveDraft attempts
+//     stay fenced, and a "Keep mine" ResolveDraft(base=4) + SaveDraft commits
+//     rev 5 preserving rev 4's system_sources.
+func TestD3ExternalRevisionRefreshDoesNotLockSaves(t *testing.T) {
+	// Seed a primary SkiffOS source and mount the authoring bridge on SpaceResource.
+	ctx := t.Context()
+	tb, err := testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	sender := tb.Volume.GetPeerID()
+
+	skiffDir := writeSkiffOSFixtureTree(t, false)
+	pin := seedUnixFSSource(t, ctx, tb, "os/sources/skiffos", skiffDir)
+	unregister := resource_space.RegisterSpaceServiceRegistrar(NewSpaceServiceRegistrar(SpaceRegistrarConfig{
+		StagingRoot: filepath.Join(t.TempDir(), "stage"),
+		ScratchRoot: filepath.Join(t.TempDir(), "scratch"),
+		EngineFactory: func(string) os_kconfig.Engine {
+			return os_kconfig.NewQEMUAuthoringFixture()
+		},
+	}))
+	t.Cleanup(unregister)
+
+	body := &testSpaceBody{engine: tb.Engine, engineID: tb.EngineID, bucketID: tb.EngineBucketID, spaceID: fixtureSpaceID}
+	res := resource_space.NewSpaceResourceWithSessionPeerID(tb.Logger, tb.Bus, body, sender.String())
+	client := os_workspace.NewSRPCWorkspaceAuthoringServiceClient(
+		srpc.NewClient(srpc.NewServerPipe(srpc.NewServer(res.GetMux()))),
+	)
+
+	// 1. Import, resolve, and save workspace at rev 1.
+	const wsKey = "os/workspace/d3-provider-refresh"
+	imp, err := client.ImportProject(ctx, &os_workspace.ImportProjectRequest{
+		WorkspaceKey: wsKey,
+		SourceRoot:   "os/sources/skiffos@" + pin,
+		SkiffConfig:  []string{"intel/x64", "virt/qemu"},
+	})
+	if err != nil {
+		t.Fatalf("ImportProject: %v", err)
+	}
+	if _, err := client.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:          wsKey,
+		DraftRevision:         1,
+		BaseCommittedRevision: 0,
+		Workspace:             imp.GetState().GetWorkspace(),
+	}); err != nil {
+		t.Fatalf("ResolveDraft rev 1: %v", err)
+	}
+	save1, err := client.SaveDraft(ctx, &os_workspace.SaveDraftRequest{
+		WorkspaceKey:              wsKey,
+		DraftRevision:             1,
+		ExpectedCommittedRevision: 0,
+	})
+	if err != nil || !save1.GetSaved() {
+		t.Fatalf("SaveDraft rev 1: saved=%v err=%v", save1.GetSaved(), err)
+	}
+
+	// 2. Commit rev 2 directly via SaveWorkspaceOp (simulating ApplyProviderSelection with unchanged source pins).
+	rev2 := save1.GetState().GetWorkspace().CloneVT()
+	rev2.SourceMode = os_workspace.SystemSourceMode_SYSTEM_SOURCE_MODE_SPACEWAVE_OS
+	rev2.SystemSources = &os_workspace.SystemSourcesConfig{
+		TargetArch:   "amd64",
+		TargetAbi:    "glibc",
+		BootProtocol: "efi",
+		RequireS4Fs:  true,
+	}
+	rev2.DraftRevision = 2
+	rev2.BaseRevisionDigest = rev2.CanonicalDigest()
+	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, os_workspace.NewSaveWorkspaceOp(wsKey, 1, rev2, time.Now()), sender); err != nil {
+		t.Fatalf("ApplyWorldOp rev 2: %v", err)
+	}
+
+	// 3. Stale client targeting baseCommittedRevision=1 is fenced with SolveConflict(expected=1, actual=2).
+	staleRes, err := client.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:          wsKey,
+		DraftRevision:         2,
+		BaseCommittedRevision: 1,
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT, SymbolName: "BR2_PACKAGE_JQ", Value: "y"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("stale ResolveDraft unexpected error: %v", err)
+	}
+	staleConflict := staleRes.GetSolveState().GetConflict()
+	if staleConflict == nil || staleConflict.GetExpectedBaseRevision() != 1 || staleConflict.GetActualHeadRevision() != 2 {
+		t.Fatalf("expected SolveConflict(base=1, head=2) for stale resolve, got %+v", staleRes.GetSolveState())
+	}
+
+	// 4. Fresh ResolveDraft(baseCommittedRevision=2) with edits only succeeds and SaveDraft commits rev 3 preserving system_sources.
+	freshRes, err := client.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:          wsKey,
+		DraftRevision:         2,
+		BaseCommittedRevision: 2,
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_BUILDROOT, SymbolName: "BR2_PACKAGE_JQ", Value: "y"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResolveDraft rev 2: %v", err)
+	}
+	if freshRes.GetSolveState().GetResolved() == nil || !freshRes.GetSolveState().GetResolved().GetCanSave() {
+		t.Fatalf("expected SolveResolved(CanSave=true) after external rev 2, got %+v", freshRes.GetSolveState())
+	}
+	save3, err := client.SaveDraft(ctx, &os_workspace.SaveDraftRequest{
+		WorkspaceKey:              wsKey,
+		DraftRevision:             2,
+		ExpectedCommittedRevision: 2,
+	})
+	if err != nil || !save3.GetSaved() {
+		t.Fatalf("SaveDraft rev 3: saved=%v err=%v state=%+v", save3.GetSaved(), err, save3.GetState())
+	}
+	head3, exists, err := os_workspace.ReadWorkspace(ctx, tb.WorldState, wsKey)
+	if err != nil || !exists || head3.GetDraftRevision() != 3 {
+		t.Fatalf("expected saved rev 3, got exists=%v rev=%d err=%v", exists, head3.GetDraftRevision(), err)
+	}
+	if head3.GetSourceMode() != os_workspace.SystemSourceMode_SYSTEM_SOURCE_MODE_SPACEWAVE_OS ||
+		head3.GetSystemSources().GetBootProtocol() != "efi" ||
+		!head3.GetSystemSources().GetRequireS4Fs() {
+		t.Fatalf("rev 3 dropped rev 2 system_sources: mode=%v sources=%+v", head3.GetSourceMode(), head3.GetSystemSources())
+	}
+	if !strings.Contains(head3.GetOverrideFragment("buildroot/override"), "BR2_PACKAGE_JQ=y") {
+		t.Fatalf("rev 3 missing BR2_PACKAGE_JQ=y override: %q", head3.GetOverrideFragment("buildroot/override"))
+	}
+
+	// 5. Open an unsaved local draft at base=3, then commit rev 4 externally; verify draft safety and Keep-mine recovery.
+	draft4Res, err := client.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:          wsKey,
+		DraftRevision:         4,
+		BaseCommittedRevision: 3,
+		Workspace:             head3.CloneVT(),
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, SymbolName: "CONFIG_WIREGUARD", Value: "m"},
+		},
+	})
+	if err != nil || draft4Res.GetSolveState().GetResolved() == nil {
+		t.Fatalf("ResolveDraft draft 4 at base 3 failed: err=%v state=%+v", err, draft4Res.GetSolveState())
+	}
+	rev4 := head3.CloneVT()
+	rev4.SystemSources = &os_workspace.SystemSourcesConfig{
+		TargetArch:   "amd64",
+		TargetAbi:    "musl",
+		BootProtocol: "bios_bzimage",
+		RequireS4Fs:  true,
+	}
+	rev4.DraftRevision = 4
+	rev4.BaseRevisionDigest = rev4.CanonicalDigest()
+	if _, _, err := tb.WorldState.ApplyWorldOp(ctx, os_workspace.NewSaveWorkspaceOp(wsKey, 3, rev4, time.Now()), sender); err != nil {
+		t.Fatalf("ApplyWorldOp rev 4: %v", err)
+	}
+
+	// Trigger ensureHydrated while the unsaved draft is open; stale saves must still fail closed.
+	if _, err := client.PreviewLayers(ctx, &os_workspace.PreviewLayersRequest{
+		WorkspaceKey: wsKey,
+		Board:        rev4.GetBoard(),
+		Layers:       rev4.GetLayers(),
+	}); err != nil {
+		t.Fatalf("PreviewLayers during unsaved draft: %v", err)
+	}
+	staleSave3, err := client.SaveDraft(ctx, &os_workspace.SaveDraftRequest{
+		WorkspaceKey:              wsKey,
+		DraftRevision:             4,
+		ExpectedCommittedRevision: 3,
+	})
+	if err != nil || staleSave3.GetSaved() {
+		t.Fatalf("expected stale SaveDraft(base=3) to fail closed, saved=%v err=%v", staleSave3.GetSaved(), err)
+	}
+	if staleSave3.GetState().GetSolveState().GetConflict().GetExpectedBaseRevision() != 3 ||
+		staleSave3.GetState().GetSolveState().GetConflict().GetActualHeadRevision() != 4 {
+		t.Fatalf("expected SolveConflict(base=3, head=4), got %+v", staleSave3.GetState().GetSolveState())
+	}
+	staleSave4, err := client.SaveDraft(ctx, &os_workspace.SaveDraftRequest{
+		WorkspaceKey:              wsKey,
+		DraftRevision:             4,
+		ExpectedCommittedRevision: 4,
+	})
+	if err == nil && staleSave4.GetSaved() {
+		t.Fatalf("expected un-rebased SaveDraft(expected=4) to fail closed, got saved=true")
+	}
+
+	// Recover via Keep-mine ResolveDraft(base=4, draft=5) and commit rev 5 preserving rev 4's system_sources.
+	keepMineRes, err := client.ResolveDraft(ctx, &os_workspace.ResolveDraftRequest{
+		WorkspaceKey:          wsKey,
+		DraftRevision:         5,
+		BaseCommittedRevision: 4,
+		Workspace:             rev4.CloneVT(),
+		Edits: []*os_kconfig.KconfigEdit{
+			{Domain: os_kconfig.KconfigDomain_KCONFIG_DOMAIN_LINUX, SymbolName: "CONFIG_WIREGUARD", Value: "m"},
+		},
+	})
+	if err != nil || keepMineRes.GetSolveState().GetResolved() == nil || !keepMineRes.GetSolveState().GetResolved().GetCanSave() {
+		t.Fatalf("Keep-mine ResolveDraft(base=4) failed: err=%v state=%+v", err, keepMineRes.GetSolveState())
+	}
+	save5, err := client.SaveDraft(ctx, &os_workspace.SaveDraftRequest{
+		WorkspaceKey:              wsKey,
+		DraftRevision:             5,
+		ExpectedCommittedRevision: 4,
+	})
+	if err != nil || !save5.GetSaved() {
+		t.Fatalf("SaveDraft rev 5: saved=%v err=%v state=%+v", save5.GetSaved(), err, save5.GetState())
+	}
+	head5, exists, err := os_workspace.ReadWorkspace(ctx, tb.WorldState, wsKey)
+	if err != nil || !exists || head5.GetDraftRevision() != 5 {
+		t.Fatalf("expected saved rev 5, got exists=%v rev=%d err=%v", exists, head5.GetDraftRevision(), err)
+	}
+	if head5.GetSystemSources().GetBootProtocol() != "bios_bzimage" || head5.GetSystemSources().GetTargetAbi() != "musl" {
+		t.Fatalf("rev 5 dropped rev 4 system_sources: %+v", head5.GetSystemSources())
+	}
+	if !strings.Contains(head5.GetOverrideFragment("kernel/override"), "CONFIG_WIREGUARD=m") {
+		t.Fatalf("rev 5 missing CONFIG_WIREGUARD=m override: %q", head5.GetOverrideFragment("kernel/override"))
+	}
+}

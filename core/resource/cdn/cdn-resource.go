@@ -3,6 +3,7 @@ package resource_cdn
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/aperturerobotics/starpc/srpc"
@@ -10,6 +11,7 @@ import (
 	resource_server "github.com/s4wave/spacewave/bldr/resource/server"
 	cdn_copy "github.com/s4wave/spacewave/core/cdn"
 	resource_space "github.com/s4wave/spacewave/core/resource/space"
+	"github.com/s4wave/spacewave/core/space"
 	space_resolve "github.com/s4wave/spacewave/core/space/resolve"
 	bucket_lookup "github.com/s4wave/spacewave/db/bucket/lookup"
 	"github.com/s4wave/spacewave/db/world"
@@ -30,6 +32,8 @@ type CdnResource struct {
 	instance *CdnInstance
 	// appPluginIDs is the immutable application declaration supplied before publication.
 	appPluginIDs []string
+	// openSpaceBodyFn overrides instance.openSpaceBody in package tests.
+	openSpaceBodyFn func(ctx context.Context) (space.SpaceSharedObjectBody, func(), error)
 }
 
 // NewCdnResource constructs a CdnResource bound to the supplied instance.
@@ -74,20 +78,41 @@ func (r *CdnResource) MountCdnSpace(
 	}
 
 	// Open the current published CDN head for this operation.
-	body, we, err := r.instance.openSpaceBody(ctx, r.le, r.b)
+	body, releaseEngine, err := r.openMountedSpaceBody(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "build cdn world engine")
 	}
 	spaceResource := resource_space.NewSpaceResource(r.le, r.b, body)
 	spaceResource.SetAppPluginIDs(r.appPluginIDs)
 
-	// Transfer engine release to the client resource reference.
-	id, err := resourceCtx.AddResource(spaceResource.GetMux(), we.Release)
+	// Transfer Space service teardown and engine release to the client resource reference.
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			spaceResource.Close()
+			if releaseEngine != nil {
+				releaseEngine()
+			}
+		})
+	}
+	id, err := resourceCtx.AddResource(spaceResource.GetMux(), release)
 	if err != nil {
-		we.Release()
+		release()
 		return nil, errors.Wrap(err, "add cdn space resource")
 	}
 	return &s4wave_cdn.MountCdnSpaceResponse{ResourceId: id}, nil
+}
+
+// openMountedSpaceBody opens the CDN Space body and returns its engine release callback.
+func (r *CdnResource) openMountedSpaceBody(ctx context.Context) (space.SpaceSharedObjectBody, func(), error) {
+	if r.openSpaceBodyFn != nil {
+		return r.openSpaceBodyFn(ctx)
+	}
+	body, we, err := r.instance.openSpaceBody(ctx, r.le, r.b)
+	if err != nil {
+		return nil, nil, err
+	}
+	return body, we.Release, nil
 }
 
 // CopyV86ImageToSpace copies a V86Image from this CDN Space into a user-owned

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/s4wave/spacewave/db/block"
 	"github.com/s4wave/spacewave/db/world"
 	forge_cluster "github.com/s4wave/spacewave/forge/cluster"
 	forge_lib_sandbox "github.com/s4wave/spacewave/forge/lib/sandbox"
@@ -33,6 +34,7 @@ import (
 	peer_controller "github.com/s4wave/spacewave/net/peer/controller"
 	os_sources "github.com/s4wave/spacewave/os/sources"
 	os_sources_arch "github.com/s4wave/spacewave/os/sources/arch"
+	os_sources_buildroot "github.com/s4wave/spacewave/os/sources/buildroot"
 	os_sources_debian "github.com/s4wave/spacewave/os/sources/debian"
 	os_sources_gentoo "github.com/s4wave/spacewave/os/sources/gentoo"
 	os_sources_skiffos "github.com/s4wave/spacewave/os/sources/skiffos"
@@ -585,5 +587,343 @@ func TestRealSkiffOSUpstreamLayersReadOnlyLinux(t *testing.T) {
 	}
 	if len(composed.Provenance) == 0 || composed.BuildrootConfigDigest == "" {
 		t.Fatalf("expected non-empty provenance from real SkiffOS configs")
+	}
+}
+
+// assertUnixFSPathPresence verifies each expected path is readable in rootRef
+// and every forbidden path is absent from that role's disjoint UnixFS tree.
+func assertUnixFSPathPresence(
+	t *testing.T,
+	ctx context.Context,
+	ws world.WorldState,
+	rootRefStr string,
+	wantPresent []string,
+	wantAbsent []string,
+) {
+	// Unmarshal the staged role's UnixFS root ref and probe required/forbidden files.
+	t.Helper()
+	ref, err := block.UnmarshalBlockRefB58(rootRefStr)
+	if err != nil {
+		t.Fatalf("unmarshal UnixFS root ref %q: %v", rootRefStr, err)
+	}
+	for _, rel := range wantPresent {
+		if _, err := os_sources.ReadUnixFSFile(ctx, ws, ref, rel); err != nil {
+			t.Fatalf("expected %q in UnixFS tree %s: %v", rel, rootRefStr, err)
+		}
+	}
+	for _, rel := range wantAbsent {
+		if _, err := os_sources.ReadUnixFSFile(ctx, ws, ref, rel); err == nil {
+			t.Fatalf("unexpected cross-role file %q leaked into UnixFS tree %s", rel, rootRefStr)
+		}
+	}
+}
+
+// TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux verifies direct
+// ForgeSandboxExecutor use (zero StepName wrapper) across Buildroot/SkiffOS
+// initramfs_inputs + device_trees + bootloader, mixed Debian base_root + Arch
+// kernel/modules + SkiffOS board assembly, single-provider multi-role disjoint
+// UnixFS trees, and fail-closed refusal when a role has zero matching files.
+func TestRealForgeBwrapDirectInitramfsMixedAndDisjointRolesLinux(t *testing.T) {
+	// Require Linux bwrap and start a real Forge Cluster + Worker + Guard.
+	if _, err := exec.LookPath("bwrap"); err != nil {
+		t.Skip("requires Linux bwrap")
+	}
+	ctx := t.Context()
+	baseDir, toolDir := buildDisposableToolRoot(t)
+	guard := os_sources.NewTrustedToolRootGuard(baseDir)
+	toolRoot := &forge_sandbox.SandboxRoot{Source: &forge_sandbox.SandboxRoot_Host{Host: &forge_sandbox.HostRoot{HostPath: toolDir}}}
+	tb, execRunner := newRealBwrapForgeExecutor(t, guard)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	amd64Bin := buildELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
+
+	// 1. Direct Buildroot + SkiffOS real Forge staging with initramfs_inputs and device_trees.
+	brRoles := []os_sources.OutputRole{
+		os_sources.OutputRoleBootloader,
+		os_sources.OutputRoleDeviceTrees,
+		os_sources.OutputRoleInitramfsInputs,
+	}
+	bootTar := packTar(t, map[string][]byte{"boot/grub/grub.cfg": []byte("set default=0\n")})
+	dtbTar := packTar(t, map[string][]byte{"boot/dtbs/qemu-x64.dtb": []byte("DTB")})
+	initTar := packTar(t, map[string][]byte{"initramfs/init": amd64Bin})
+	brDef := []byte("BR2_x86_64=y\nBR2_TOOLCHAIN_USES_GLIBC=y\n")
+	brShow := []byte(`{"busybox":{"type":"target","version":"1.36.1","licenses":"GPL-2.0"}}`)
+
+	// Configure a mixed Spacewave OS profile: Debian base, Arch kernel/modules, SkiffOS board.
+	brProfile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderDebian, os_sources.ProviderSkiffOS)
+	brProfile.RequiredOutputs = append(brProfile.RequiredOutputs, os_sources.OutputRoleDeviceTrees)
+	brProfile.OutputOwners[os_sources.OutputRoleDeviceTrees] = os_sources.ProviderSkiffOS
+	brProfile.OutputOwners[os_sources.OutputRoleKernel] = os_sources.ProviderArch
+	brProfile.OutputOwners[os_sources.OutputRoleModules] = os_sources.ProviderArch
+
+	// Run direct SkiffOS provider through real ForgeSandboxExecutor (exercises buildroot-initramfs-inputs & buildroot-device-trees).
+	skiffProv := os_sources_skiffos.NewProvider()
+	skiffPlan, err := skiffProv.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      brProfile,
+		OwnedOutputs: brRoles,
+		Config: &os_sources_skiffos.ResolveConfig{
+			SkiffOSSnapshot: os_sources.RepoSnapshotPin{Name: "skiffos", Revision: "test-rev"},
+			Layers: []os_sources_skiffos.LayerSpec{{
+				Name:               "virt/qemu",
+				Revision:           "test-rev",
+				IsBoardLayer:       true,
+				BootProtocol:       os_sources.BootProtocolBIOSBzImage,
+				BuildrootFragments: map[string][]byte{"00_base": brDef},
+			}},
+			Buildroot: os_sources_buildroot.ResolveConfig{
+				BuildrootSnapshot: os_sources.RepoSnapshotPin{Name: "buildroot", Revision: "2025.02"},
+				ToolchainPin:      "gcc-14.2-glibc-2.40",
+				ShowInfoJSON:      brShow,
+				ShowInfoDigest:    shaHex(brShow),
+				KernelRelease:     "6.12.9-arch1-1",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SkiffOS Resolve failed: %v", err)
+	}
+	boardOuts, err := skiffProv.StagePlan(ctx, skiffPlan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, SpaceID: "os-sources-sandbox-test",
+		Profile: brProfile, SandboxRunner: execRunner,
+		Config: &os_sources_skiffos.StageConfig{
+			Buildroot: os_sources_buildroot.StageConfig{
+				RoleArchives: map[os_sources.OutputRole][]byte{
+					os_sources.OutputRoleBootloader:      bootTar,
+					os_sources.OutputRoleDeviceTrees:     dtbTar,
+					os_sources.OutputRoleInitramfsInputs: initTar,
+				},
+				RoleArchiveDigests: map[os_sources.OutputRole]string{
+					os_sources.OutputRoleBootloader:      shaHex(bootTar),
+					os_sources.OutputRoleDeviceTrees:     shaHex(dtbTar),
+					os_sources.OutputRoleInitramfsInputs: shaHex(initTar),
+				},
+				ToolRoot: toolRoot,
+			},
+		},
+	})
+	if err != nil || len(boardOuts) != 3 {
+		t.Fatalf("SkiffOS real Forge bwrap board staging failed: err=%v outs=%d", err, len(boardOuts))
+	}
+
+	// 2. Stage Debian base_root and Arch kernel/modules independently via real Forge bwrap.
+	debBase, err := os_sources_debian.BuildDebArchive(
+		"Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nMaintainer: Debian <dev@debian.org>\nDescription: shell\n",
+		nil,
+		map[string][]byte{"usr/bin/dash": amd64Bin},
+		map[string]string{"bin/sh": "/usr/bin/dash"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Resolve and stage Debian base_root inside real Forge Bubblewrap.
+	debPkgsRaw := []byte("Package: dash\nVersion: 0.5.12-2\nArchitecture: amd64\nFilename: pool/dash.deb\nSize: " + strconv.Itoa(len(debBase)) + "\nSHA256: " + shaHex(debBase) + "\n")
+	debRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + shaHex(debPkgsRaw) + " " + strconv.Itoa(len(debPkgsRaw)) + " main/binary-amd64/Packages\n")
+	debProv := os_sources_debian.NewProvider()
+	debPlan, err := debProv.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel: os_sources.EntryLevelSpacewaveOS, Profile: brProfile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot},
+		Config: &os_sources_debian.ResolveConfig{
+			Snapshot:          os_sources.RepoSnapshotPin{Name: "deb", Suite: "bookworm", Keyring: []os_sources.KeyringPin{{Format: "ed25519", KeyID: "k", PublicKey: pub}}},
+			InRelease:         os_sources.SignEd25519Envelope(debRel, priv),
+			PackagesIndexPath: "main/binary-amd64/Packages",
+			PackagesIndexRaw:  debPkgsRaw,
+			RequestedPackages: []string{"dash"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Debian base_root Resolve failed: %v", err)
+	}
+	debOuts, err := debProv.StagePlan(ctx, debPlan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, SpaceID: "os-sources-sandbox-test",
+		Profile: brProfile, SandboxRunner: execRunner,
+		Config: &os_sources_debian.StageConfig{
+			DebBlobs: map[string][]byte{"pool/dash.deb": debBase},
+			ToolRoot: toolRoot,
+		},
+	})
+	if err != nil || len(debOuts) != 1 {
+		t.Fatalf("Debian base_root StagePlan failed: err=%v outs=%d", err, len(debOuts))
+	}
+
+	// Stage Arch strictly for independent kernel + modules and verify disjoint UnixFS trees.
+	archKernelPkg, err := os_sources_arch.BuildPkgArchive(
+		"pkgname = linux\npkgver = 6.12.9.arch1-1\narch = x86_64\n",
+		nil,
+		map[string][]byte{
+			"usr/lib/modules/6.12.9-arch1-1/vmlinuz":           []byte("ARCH-VMLINUZ"),
+			"usr/lib/modules/6.12.9-arch1-1/config":            []byte("CONFIG_S4FS=y\nCONFIG_VIRTIO_BLK=y\nCONFIG_EXT4_FS=y\n"),
+			"usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko": []byte("S4FS-KO"),
+			"usr/share/doc/linux/README":                       []byte("unowned-base-doc"),
+		},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archKernelDB, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
+		"linux-6.12.9.arch1-1/desc": []byte("%NAME%\nlinux\n\n%VERSION%\n6.12.9.arch1-1\n\n%FILENAME%\nlinux.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(archKernelPkg) + "\n\n%LICENSE%\nGPL-2.0\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archProv := os_sources_arch.NewProvider()
+	archKernelPlan, err := archProv.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      brProfile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleKernel, os_sources.OutputRoleModules},
+		Config: &os_sources_arch.ResolveConfig{
+			Snapshot:          os_sources.RepoSnapshotPin{Name: "arch", Keyring: []os_sources.KeyringPin{{Format: "ed25519", KeyID: "k", PublicKey: pub}}},
+			SyncDBRaw:         archKernelDB,
+			SyncDBSig:         ed25519.Sign(priv, archKernelDB),
+			RequestedPackages: []string{"linux"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Arch kernel/modules Resolve failed: %v", err)
+	}
+	archOuts, err := archProv.StagePlan(ctx, archKernelPlan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, SpaceID: "os-sources-sandbox-test",
+		Profile: brProfile, SandboxRunner: execRunner,
+		Config: &os_sources_arch.StageConfig{
+			PackageBlobs: map[string][]byte{"linux.pkg.tar.zst": archKernelPkg},
+			ToolRoot:     toolRoot,
+		},
+	})
+	if err != nil || len(archOuts) != 2 {
+		t.Fatalf("Arch kernel/modules StagePlan failed: err=%v outs=%d", err, len(archOuts))
+	}
+
+	// Confirm Arch emitted disjoint kernel and modules trees with zero leaked base_root files.
+	archByRole := indexByRole(archOuts)
+	kOut, mOut := archByRole[os_sources.OutputRoleKernel], archByRole[os_sources.OutputRoleModules]
+	if kOut == nil || mOut == nil || archByRole[os_sources.OutputRoleBaseRoot] != nil {
+		t.Fatalf("expected strictly kernel and modules outputs from Arch, got %+v", archByRole)
+	}
+	if kOut.UnixFSRootRef == mOut.UnixFSRootRef || kOut.UnixFSObjectKey == mOut.UnixFSObjectKey {
+		t.Fatalf("kernel and modules must not share a combined UnixFS root: k=%s m=%s", kOut.UnixFSRootRef, mOut.UnixFSRootRef)
+	}
+	assertUnixFSPathPresence(t, ctx, tb.WorldState, kOut.UnixFSRootRef,
+		[]string{"usr/lib/modules/6.12.9-arch1-1/vmlinuz", "usr/lib/modules/6.12.9-arch1-1/config"},
+		[]string{"usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko", "usr/share/doc/linux/README", "var/lib/pacman/local/linux-6.12.9.arch1-1/desc"},
+	)
+	assertUnixFSPathPresence(t, ctx, tb.WorldState, mOut.UnixFSRootRef,
+		[]string{"usr/lib/modules/6.12.9-arch1-1/kernel/fs/s4fs.ko"},
+		[]string{"usr/lib/modules/6.12.9-arch1-1/vmlinuz", "usr/share/doc/linux/README", "var/lib/pacman/local/linux-6.12.9.arch1-1/desc"},
+	)
+
+	// Assemble mixed Debian base_root + Arch kernel/modules + SkiffOS board handoff.
+	var mixedOuts []*os_sources.StagedOutput
+	mixedOuts = append(mixedOuts, boardOuts...)
+	mixedOuts = append(mixedOuts, debOuts...)
+	mixedOuts = append(mixedOuts, archOuts...)
+	if _, err := os_sources.AssembleHandoff(brProfile, mixedOuts); err != nil {
+		t.Fatalf("mixed real Forge bwrap AssembleHandoff failed: %v", err)
+	}
+
+	// 3. Verify single-provider multi-role Debian stages 3 disjoint UnixFS trees (base_root, kernel, modules).
+	debKernel, err := os_sources_debian.BuildDebArchive(
+		"Package: linux-image-6.12.9\nVersion: 6.12.9-1\nArchitecture: amd64\nMaintainer: Debian <dev@debian.org>\nDescription: kernel\n",
+		nil,
+		map[string][]byte{
+			"boot/vmlinuz-6.12.9":                  []byte("DEB-VMLINUZ"),
+			"boot/config-6.12.9":                   []byte("CONFIG_S4FS=y\nCONFIG_VIRTIO_BLK=y\nCONFIG_EXT4_FS=y\n"),
+			"lib/modules/6.12.9/kernel/fs/s4fs.ko": []byte("DEB-S4FS-KO"),
+		},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	multiPkgsRaw := []byte(string(debPkgsRaw) + "\nPackage: linux-image-6.12.9\nVersion: 6.12.9-1\nArchitecture: amd64\nFilename: pool/linux.deb\nSize: " + strconv.Itoa(len(debKernel)) + "\nSHA256: " + shaHex(debKernel) + "\n")
+	multiRel := []byte("Suite: bookworm\nArchitectures: amd64\nSHA256:\n " + shaHex(multiPkgsRaw) + " " + strconv.Itoa(len(multiPkgsRaw)) + " main/binary-amd64/Packages\n")
+	debMultiPlan, err := debProv.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      brProfile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot, os_sources.OutputRoleKernel, os_sources.OutputRoleModules},
+		Config: &os_sources_debian.ResolveConfig{
+			Snapshot:          os_sources.RepoSnapshotPin{Name: "deb-multi", Suite: "bookworm", Keyring: []os_sources.KeyringPin{{Format: "ed25519", KeyID: "k", PublicKey: pub}}},
+			InRelease:         os_sources.SignEd25519Envelope(multiRel, priv),
+			PackagesIndexPath: "main/binary-amd64/Packages",
+			PackagesIndexRaw:  multiPkgsRaw,
+			RequestedPackages: []string{"dash", "linux-image-6.12.9"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Debian multi-role Resolve failed: %v", err)
+	}
+	debMultiOuts, err := debProv.StagePlan(ctx, debMultiPlan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, SpaceID: "os-sources-sandbox-test",
+		Profile: brProfile, SandboxRunner: execRunner,
+		Config: &os_sources_debian.StageConfig{
+			DebBlobs: map[string][]byte{"pool/dash.deb": debBase, "pool/linux.deb": debKernel},
+			ToolRoot: toolRoot,
+		},
+	})
+	if err != nil || len(debMultiOuts) != 3 {
+		t.Fatalf("Debian multi-role StagePlan failed: err=%v outs=%d", err, len(debMultiOuts))
+	}
+
+	// Confirm all three Debian role trees have distinct refs and zero cross-role leakage.
+	debMultiByRole := indexByRole(debMultiOuts)
+	dBase, dKern, dMods := debMultiByRole[os_sources.OutputRoleBaseRoot], debMultiByRole[os_sources.OutputRoleKernel], debMultiByRole[os_sources.OutputRoleModules]
+	if dBase.UnixFSRootRef == dKern.UnixFSRootRef || dBase.UnixFSRootRef == dMods.UnixFSRootRef || dKern.UnixFSRootRef == dMods.UnixFSRootRef {
+		t.Fatalf("Debian multi-role trees must have distinct UnixFS refs: base=%s kern=%s mods=%s", dBase.UnixFSRootRef, dKern.UnixFSRootRef, dMods.UnixFSRootRef)
+	}
+	assertUnixFSPathPresence(t, ctx, tb.WorldState, dBase.UnixFSRootRef,
+		[]string{"usr/bin/dash", "var/lib/dpkg/status"},
+		[]string{"boot/vmlinuz-6.12.9", "lib/modules/6.12.9/kernel/fs/s4fs.ko"},
+	)
+	assertUnixFSPathPresence(t, ctx, tb.WorldState, dKern.UnixFSRootRef,
+		[]string{"boot/vmlinuz-6.12.9", "boot/config-6.12.9"},
+		[]string{"usr/bin/dash", "var/lib/dpkg/status", "lib/modules/6.12.9/kernel/fs/s4fs.ko"},
+	)
+	assertUnixFSPathPresence(t, ctx, tb.WorldState, dMods.UnixFSRootRef,
+		[]string{"lib/modules/6.12.9/kernel/fs/s4fs.ko"},
+		[]string{"usr/bin/dash", "var/lib/dpkg/status", "boot/vmlinuz-6.12.9"},
+	)
+
+	// 4. Fail closed: userspace-only Arch package requested for kernel role must fail with ErrMissingRequiredOutput.
+	userspaceOnlyPkg, err := os_sources_arch.BuildPkgArchive(
+		"pkgname = bash\npkgver = 5.2.037-1\narch = x86_64\n",
+		nil,
+		map[string][]byte{"usr/bin/bash": amd64Bin},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userspaceDB, err := os_sources_arch.BuildSyncDBTar(map[string][]byte{
+		"bash-5.2.037-1/desc": []byte("%NAME%\nbash\n\n%VERSION%\n5.2.037-1\n\n%FILENAME%\nbash.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(userspaceOnlyPkg) + "\n\n%LICENSE%\nGPL-3.0\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyKernPlan, err := archProv.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      brProfile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleKernel},
+		Config: &os_sources_arch.ResolveConfig{
+			Snapshot:          os_sources.RepoSnapshotPin{Name: "arch-empty", Keyring: []os_sources.KeyringPin{{Format: "ed25519", KeyID: "k", PublicKey: pub}}},
+			SyncDBRaw:         userspaceDB,
+			SyncDBSig:         ed25519.Sign(priv, userspaceDB),
+			RequestedPackages: []string{"bash"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Arch userspace-only Resolve failed: %v", err)
+	}
+	if _, err := archProv.StagePlan(ctx, emptyKernPlan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, SpaceID: "os-sources-sandbox-test",
+		Profile: brProfile, SandboxRunner: execRunner,
+		Config: &os_sources_arch.StageConfig{
+			PackageBlobs: map[string][]byte{"bash.pkg.tar.zst": userspaceOnlyPkg},
+			ToolRoot:     toolRoot,
+		},
+	}); !errors.Is(err, os_sources.ErrMissingRequiredOutput) {
+		t.Fatalf("userspace-only package staged as kernel: got %v, want ErrMissingRequiredOutput", err)
 	}
 }

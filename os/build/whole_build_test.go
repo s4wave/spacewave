@@ -270,7 +270,7 @@ func TestWholeBuildReconnect(t *testing.T) {
 	if _, err := h.runner.Submit(h.ctx, plan, spec.WorkspaceRevision, spec.InputDigest(), ts); err != nil {
 		t.Fatal(err)
 	}
-	reconnectedRunner, err := os_build.NewRunner(h.childTB.Logger, h.child, h.clusterKey, nil)
+	reconnectedRunner, err := os_build.NewRunner(h.childTB.Logger, h.child, h.clusterKey, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,8 @@ func TestWholeBuildWorkerLoss(t *testing.T) {
 	rt := newScriptedSandboxRuntime(newWholeBuildHandler(false))
 	rt.blockCh = make(chan struct{})
 	rt.startedCh = make(chan string, 4)
-	h := newBuildHarness(t, harnessOptions{runtime: rt})
+	lostCh := make(chan struct{})
+	h := newBuildHarness(t, harnessOptions{runtime: rt, workerLostCh: lostCh})
 	ts := time.Unix(1700000000, 0).UTC()
 	spec := seedParentWholeInputs(t, h, ts)
 	matInputs, err := h.child.MaterializePinnedInputs(h.ctx, h.parentTB.WorldState, spec.Inputs, ts)
@@ -438,8 +439,6 @@ func TestWholeBuildWorkerLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lostCh := make(chan struct{})
-	h.runner.SetWorkerLostChannel(lostCh)
 	if _, err := h.runner.Submit(h.ctx, plan, spec.WorkspaceRevision, spec.InputDigest(), ts); err != nil {
 		t.Fatal(err)
 	}

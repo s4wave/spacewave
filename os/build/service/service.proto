@@ -1,0 +1,663 @@
+syntax = "proto3";
+package os.build.service;
+
+import "github.com/aperturerobotics/common/typeid/typeid.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/s4wave/spacewave/os/build/service;os_build_service";
+
+// BuildMode selects whether a build runs as a whole-workspace image pipeline
+// or as a per-package Forge dependency graph synthesized from make show-info.
+enum BuildMode {
+  // BUILD_MODE_UNKNOWN is unset and rejected by PlanBuild.
+  BUILD_MODE_UNKNOWN = 0;
+  // BUILD_MODE_WHOLE runs the 3-step solve -> compile -> assemble sandbox pipeline.
+  BUILD_MODE_WHOLE = 1;
+  // BUILD_MODE_GRAPH runs per-package Forge sandbox Tasks plus ordered assembly.
+  BUILD_MODE_GRAPH = 2;
+}
+
+// RunPhase mirrors os/build's terminal-truth build run state machine.
+enum RunPhase {
+  // RUN_PHASE_UNKNOWN is unset.
+  RUN_PHASE_UNKNOWN = 0;
+  // RUN_PHASE_PLANNED indicates a frozen plan with verified pins awaiting StartBuild.
+  RUN_PHASE_PLANNED = 1;
+  // RUN_PHASE_RUNNING indicates Forge Tasks are scheduled or executing in the child Space.
+  RUN_PHASE_RUNNING = 2;
+  // RUN_PHASE_VERIFYING indicates Forge completed and outputs are being read back and hashed.
+  RUN_PHASE_VERIFYING = 3;
+  // RUN_PHASE_SUCCEEDED indicates terminal completion with every required output verified readable.
+  RUN_PHASE_SUCCEEDED = 4;
+  // RUN_PHASE_FAILED indicates a compile, assembly, or output verification failure.
+  RUN_PHASE_FAILED = 5;
+  // RUN_PHASE_CANCELED indicates the run was canceled and drained.
+  RUN_PHASE_CANCELED = 6;
+  // RUN_PHASE_ACCESS_DENIED indicates caller, writer, device approval, grant, or sandbox consent refusal.
+  RUN_PHASE_ACCESS_DENIED = 7;
+  // RUN_PHASE_WORKER_LOST indicates the assigned Forge Worker stopped before completing the run.
+  RUN_PHASE_WORKER_LOST = 8;
+  // RUN_PHASE_STALE indicates the workspace or pinned inputs changed after the plan froze.
+  RUN_PHASE_STALE = 9;
+}
+
+// PreviewAction classifies whether a package in a BuildPreview will reuse a
+// verified cached output or execute a build Task.
+enum PreviewAction {
+  // PREVIEW_ACTION_UNKNOWN is unset.
+  PREVIEW_ACTION_UNKNOWN = 0;
+  // PREVIEW_ACTION_REUSE means a verified cached artifact matches the full ReuseKey.
+  PREVIEW_ACTION_REUSE = 1;
+  // PREVIEW_ACTION_BUILD means the package must compile in Forge.
+  PREVIEW_ACTION_BUILD = 2;
+}
+
+// InvalidationReason explains why a PreviewNode cannot reuse a cached output.
+enum InvalidationReason {
+  // INVALIDATION_REASON_UNKNOWN is unset.
+  INVALIDATION_REASON_UNKNOWN = 0;
+  // INVALIDATION_REASON_GLOBAL_CONFIG_CHANGED means the merged config digest changed.
+  INVALIDATION_REASON_GLOBAL_CONFIG_CHANGED = 1;
+  // INVALIDATION_REASON_BUILD_ENV_CHANGED means build environment or toolchain pins changed.
+  INVALIDATION_REASON_BUILD_ENV_CHANGED = 2;
+  // INVALIDATION_REASON_PACKAGE_INPUT_CHANGED means package sources, hashes, or config changed.
+  INVALIDATION_REASON_PACKAGE_INPUT_CHANGED = 3;
+  // INVALIDATION_REASON_PATCH_CHANGED means a package patch digest changed.
+  INVALIDATION_REASON_PATCH_CHANGED = 4;
+  // INVALIDATION_REASON_PREDECESSOR_CHANGED means an upstream dependency reuse key changed.
+  INVALIDATION_REASON_PREDECESSOR_CHANGED = 5;
+  // INVALIDATION_REASON_NEW_PACKAGE means the package was absent from the previous graph.
+  INVALIDATION_REASON_NEW_PACKAGE = 6;
+  // INVALIDATION_REASON_NO_CACHE_ENTRY means no verified cached output matched ReuseKey.
+  INVALIDATION_REASON_NO_CACHE_ENTRY = 7;
+}
+
+// DownloadRequirement identifies one source archive declared by a Buildroot package.
+message DownloadRequirement {
+  // PackageName is the Buildroot package requiring this archive.
+  string package_name = 1;
+  // Filename is the archive filename.
+  string filename = 2;
+  // Source is the upstream source archive name.
+  string source = 3;
+  // Uris lists declared upstream download URIs.
+  repeated string uris = 4;
+  // Sha256 holds the pinned SHA-256 hex digest when declared.
+  string sha256 = 5;
+}
+
+// CachedArtifactRef references a verified cached package output eligible for zero-pass reuse.
+message CachedArtifactRef {
+  // ReuseKey is the full-input package reuse key.
+  string reuse_key = 1;
+  // TaskKey is the producing Forge Task key when known.
+  string task_key = 2;
+  // OutputRef is the immutable UnixFS BlockRef string.
+  string output_ref = 3;
+  // OutputDigest is the verified manifest digest of the cached output.
+  string output_digest = 4;
+  // Verified is true only when output readability and digest were confirmed.
+  bool verified = 5;
+}
+
+// DependencyPath is one shortest dependency chain from a requested root to a package.
+message DependencyPath {
+  // Packages lists package names in root-to-target order.
+  repeated string packages = 1;
+}
+
+// PreviewNode summarizes one Buildroot package in a frozen pre-build preview.
+message PreviewNode {
+  // Name is the package identifier from make show-info.
+  string name = 1;
+  // Type is the Buildroot package class (target, host, or rootfs).
+  string type = 2;
+  // Virtual reports whether the package is a Buildroot virtual package.
+  bool virtual = 3;
+  // Version is the declared package version string.
+  string version = 4;
+  // ReuseKey is the deterministic full-input reuse key for this package.
+  string reuse_key = 5;
+  // Action is PREVIEW_ACTION_REUSE or PREVIEW_ACTION_BUILD.
+  PreviewAction action = 6;
+  // Reasons lists deterministic sorted invalidation reasons when Action is BUILD.
+  repeated InvalidationReason reasons = 7;
+  // Cached holds the verified cache entry when Action is REUSE.
+  CachedArtifactRef cached = 8;
+  // DirectPredecessors lists the package's direct dependency names.
+  repeated string direct_predecessors = 9;
+  // Invalidates lists downstream packages invalidated when this package changes.
+  repeated string invalidates = 10;
+  // WhyNeeded lists shortest dependency paths explaining why this package is enabled.
+  repeated DependencyPath why_needed = 11;
+  // Downloads lists source archives declared by this package.
+  repeated DownloadRequirement downloads = 12;
+  // EstimatedDurationKnown is false unless measured duration history exists.
+  bool estimated_duration_known = 13;
+  // EstimatedDurationSeconds is zero when EstimatedDurationKnown is false.
+  int64 estimated_duration_seconds = 14;
+}
+
+// AssemblyStep describes one post-package finalization, rootfs, image, or hook step.
+message AssemblyStep {
+  // Name is the unique step name within the assembly pipeline.
+  string name = 1;
+  // Kind classifies the step (finalize, rootfs, image, or hook).
+  string kind = 2;
+  // InputPackages lists active packages participating in this step (removed packages excluded).
+  repeated string input_packages = 3;
+  // ExternalHook reports whether this step comes from a SkiffOS or external post-build hook.
+  bool external_hook = 4;
+}
+
+// BuildPreview is the frozen pre-compilation plan derived from Buildroot make show-info.
+message BuildPreview {
+  // GraphDigest is the SHA-256 hex digest of the parsed package graph.
+  string graph_digest = 1;
+  // PlanDigest is the deterministic SHA-256 hex digest of the preview plan.
+  string plan_digest = 2;
+  // Nodes lists planned packages in deterministic topological build order.
+  repeated PreviewNode nodes = 3;
+  // RemovedPackages lists sorted packages present in the previous graph but absent now.
+  repeated string removed_packages = 4;
+  // RequiredDownloads lists sorted archives needed by packages scheduled to build.
+  repeated DownloadRequirement required_downloads = 5;
+  // AssemblySteps lists ordered post-package assembly steps.
+  repeated AssemblyStep assembly_steps = 6;
+  // ReuseCount is the number of packages classified as PREVIEW_ACTION_REUSE.
+  uint32 reuse_count = 7;
+  // BuildCount is the number of packages classified as PREVIEW_ACTION_BUILD.
+  uint32 build_count = 8;
+  // EstimatedDurationKnown is false unless measured duration evidence exists.
+  bool estimated_duration_known = 9;
+  // EstimatedDurationSeconds is zero when EstimatedDurationKnown is false.
+  int64 estimated_duration_seconds = 10;
+}
+
+// ArtifactEntry describes one readable file or symlink inside a verified UnixFS tree.
+message ArtifactEntry {
+  // Path is the relative slash-separated path inside the tree.
+  string path = 1;
+  // Size is the file length in bytes (zero for symlinks).
+  int64 size = 2;
+  // Mode is the recorded POSIX file mode bits.
+  uint32 mode = 3;
+  // Sha256 is the hex-encoded SHA-256 digest for regular files.
+  string sha256 = 4;
+  // SymlinkTarget holds the link target when Mode includes a symlink bit.
+  string symlink_target = 5;
+}
+
+// ArtifactTreeManifest summarizes one verified UnixFS output tree.
+message ArtifactTreeManifest {
+  // Name identifies the output tree (for example, "images" or "assemble/images").
+  string name = 1;
+  // RootRef is the marshaled immutable UnixFS root BlockRef.
+  string root_ref = 2;
+  // EntryCount is the number of verified files and symlinks in the tree.
+  uint32 entry_count = 3;
+  // TotalBytes is the sum of file sizes in bytes.
+  int64 total_bytes = 4;
+  // Digest is the deterministic SHA-256 hex digest over sorted entries.
+  string digest = 5;
+  // Entries lists every verified file and symlink in sorted path order.
+  repeated ArtifactEntry entries = 6;
+}
+
+// TaskOutputRef maps one published Forge Task output name to its BlockRef string
+// and optional verified UnixFS tree summary metadata.
+message TaskOutputRef {
+  // Name is the Forge Task output name (for example, "images", "resolved", or "role:base_root").
+  string name = 1;
+  // RootRef is the marshaled BlockRef string.
+  string root_ref = 2;
+  // EntryCount is the verified count of files and symlinks in the UnixFS tree (when recorded).
+  uint32 entry_count = 3;
+  // TotalBytes is the verified sum of regular file sizes in bytes (when recorded).
+  int64 total_bytes = 4;
+  // Digest is the verified SHA-256 hex digest over sorted UnixFS tree entries (when recorded).
+  string digest = 5;
+}
+
+// BuildTaskSnapshot captures the observed World ledger state of one Forge Task.
+message BuildTaskSnapshot {
+  // Name is the step name inside the frozen Plan.
+  string name = 1;
+  // TaskKey is the Forge Task World object key in the isolated child Space.
+  string task_key = 2;
+  // Kind classifies the step (solve, compile, package, or assemble).
+  string kind = 3;
+  // State is the Forge Task state string.
+  string state = 4;
+  // CachedFromTask holds the earlier Task key when this Task hit the reuse cache.
+  string cached_from_task = 5;
+  // PassCount is the number of Forge Passes created for this Task (zero on cache hit).
+  uint32 pass_count = 6;
+  // Complete is true when the Task reached TaskState_COMPLETE.
+  bool complete = 7;
+  // Failed is true when the Task failed with a non-canceled error.
+  bool failed = 8;
+  // Canceled is true when the Task completed with Canceled set.
+  bool canceled = 9;
+  // FailError holds the recorded failure message when Failed or Canceled.
+  string fail_error = 10;
+  // Logs lists execution log lines recovered from the Task's Passes.
+  repeated string logs = 11;
+  // Outputs lists published BlockRef outputs in sorted name order.
+  repeated TaskOutputRef outputs = 12;
+}
+
+// RunOutcomeSucceeded carries terminal verification evidence for RUN_PHASE_SUCCEEDED.
+message RunOutcomeSucceeded {
+  // PrimaryOutputStep names the step producing the primary image tree.
+  string primary_output_step = 1;
+  // PrimaryOutputTree names the verified primary output tree (typically "images").
+  string primary_output_tree = 2;
+  // PrimaryManifestDigest is the verified SHA-256 digest of PrimaryOutputTree.
+  string primary_manifest_digest = 3;
+  // VerifiedArtifactCount is the count of verified UnixFS output trees.
+  uint32 verified_artifact_count = 4;
+  // PromotedTargets lists parent Space object keys promoted from this run.
+  repeated string promoted_targets = 5;
+}
+
+// RunOutcomeFailed carries diagnostic details for RUN_PHASE_FAILED.
+message RunOutcomeFailed {
+  // Reason summarizes the failure.
+  string reason = 1;
+  // FailedTaskName names the first failing step when known.
+  string failed_task_name = 2;
+  // FailedTaskKey holds the failing Forge Task key in the child Space when known.
+  string failed_task_key = 3;
+  // LogTail carries the trailing log lines from the failing Task.
+  repeated string log_tail = 4;
+}
+
+// RunOutcomeCanceled carries cancellation details for RUN_PHASE_CANCELED.
+message RunOutcomeCanceled {
+  // Reason describes why the build run was canceled.
+  string reason = 1;
+}
+
+// RunOutcomeAccessDenied carries refusal details for RUN_PHASE_ACCESS_DENIED.
+message RunOutcomeAccessDenied {
+  // Reason describes which policy, device approval, caller, or grant refused the run.
+  string reason = 1;
+  // DeniedSubject names the refused device, backend, grant, or caller category.
+  string denied_subject = 2;
+}
+
+// RunOutcomeWorkerLost carries custody-loss details for RUN_PHASE_WORKER_LOST.
+message RunOutcomeWorkerLost {
+  // Reason describes the worker disconnect or loss event.
+  string reason = 1;
+  // DeviceKey identifies the assigned Device object key.
+  string device_key = 2;
+  // WorkerKey identifies the assigned Forge Worker object key.
+  string worker_key = 3;
+}
+
+// RunOutcomeStale carries freshness mismatch details for RUN_PHASE_STALE.
+message RunOutcomeStale {
+  // Reason describes why the frozen plan is stale.
+  string reason = 1;
+  // PlannedRevision is the workspace revision frozen at PlanBuild time.
+  uint64 planned_revision = 2;
+  // CurrentRevision is the workspace revision observed at StartBuild time.
+  uint64 current_revision = 3;
+  // PlannedInputDigest is the pinned input digest frozen at PlanBuild time.
+  string planned_input_digest = 4;
+  // CurrentInputDigest is the current pinned input digest observed at StartBuild time.
+  string current_input_digest = 5;
+}
+
+// BuildRunSnapshot is the live or terminal projection of one Spacewave OS build run.
+message BuildRunSnapshot {
+  // RunId uniquely identifies this build run.
+  string run_id = 1;
+  // JobKey is the Forge Job World object key inside ChildSpaceId.
+  string job_key = 2;
+  // ChildSpaceId is the isolated disposable sub-Space created for this run.
+  string child_space_id = 3;
+  // WorkspaceKey is the parent Space os/workspace object key.
+  string workspace_key = 4;
+  // WorkspaceRevision is the saved workspace draft_revision frozen at plan time.
+  uint64 workspace_revision = 5;
+  // Mode records whether this run executes whole-image or per-package graph mode.
+  BuildMode mode = 6;
+  // PlanDigest is the deterministic SHA-256 hex digest of the frozen Plan.
+  string plan_digest = 7;
+  // InputDigest is the deterministic SHA-256 hex digest of all pinned inputs.
+  string input_digest = 8;
+  // Phase is the current terminal-truth lifecycle phase.
+  RunPhase phase = 9;
+  // OutputsVerified is true only after every declared output tree and required path verified readable.
+  bool outputs_verified = 10;
+  // DeviceKey is the approved parent Space Device object key selected for this run.
+  string device_key = 11;
+  // WorkerKey is the Forge Worker object key advertised by DeviceKey.
+  string worker_key = 12;
+  // ClusterKey is the Forge Cluster object key inside ChildSpaceId.
+  string cluster_key = 13;
+  // FailureReason holds a concise summary when Phase is failed, canceled, denied, lost, or stale.
+  string failure_reason = 14;
+  // Preview carries the make show-info BuildPreview when available.
+  BuildPreview preview = 15;
+  // Tasks lists observed Forge Task states in deterministic Plan order.
+  repeated BuildTaskSnapshot tasks = 16;
+  // Artifacts lists verified UnixFS output tree manifests in sorted name order.
+  repeated ArtifactTreeManifest artifacts = 17;
+  // RequiredOutputs lists relative paths required inside the primary output tree.
+  repeated string required_outputs = 18;
+  // UpdatedAt records when this snapshot was produced.
+  .google.protobuf.Timestamp updated_at = 19;
+
+  // Outcome holds typed terminal or refusal evidence matching Phase.
+  oneof outcome {
+    // Succeeded is populated only when Phase is RUN_PHASE_SUCCEEDED and OutputsVerified is true.
+    RunOutcomeSucceeded succeeded = 20;
+    // Failed is populated when Phase is RUN_PHASE_FAILED.
+    RunOutcomeFailed failed = 21;
+    // Canceled is populated when Phase is RUN_PHASE_CANCELED.
+    RunOutcomeCanceled canceled = 22;
+    // AccessDenied is populated when Phase is RUN_PHASE_ACCESS_DENIED.
+    RunOutcomeAccessDenied access_denied = 23;
+    // WorkerLost is populated when Phase is RUN_PHASE_WORKER_LOST.
+    RunOutcomeWorkerLost worker_lost = 24;
+    // Stale is populated when Phase is RUN_PHASE_STALE.
+    RunOutcomeStale stale = 25;
+  }
+
+  // PromoteTargets lists parent Space object keys pre-authorized for post-success
+  // PromoteArtifact on this run, in deterministic sorted order.
+  repeated string promote_targets = 26;
+}
+
+// BuildStepRecord persists one frozen StepPlan inside the disposable child Space World
+// so WatchBuildRun can reconnect after a daemon restart without writing to the parent Space.
+message BuildStepRecord {
+  // Name is the step name inside the Plan.
+  string name = 1;
+  // Kind classifies the step (solve, compile, package, or assemble).
+  string kind = 2;
+  // TaskKey is the Forge Task World object key in the child Space.
+  string task_key = 3;
+  // OutputTrees lists declared UnixFS output_trees for this step.
+  repeated string output_trees = 4;
+  // OutputFiles lists declared diagnostic output files for this step.
+  repeated string output_files = 5;
+}
+
+// ImageRequirementRecord persists one required binary header and minimum size
+// verification rule inside BuildRunRecord so reconnect enforces identical checks.
+message ImageRequirementRecord {
+  // Path is the relative slash-separated path inside the primary output tree.
+  string path = 1;
+  // Format names the os/build ImageFormat ("any", "elf", "bzimage", or "archive").
+  string format = 2;
+  // MinBytes is the minimum acceptable regular file size in bytes.
+  int64 min_bytes = 3;
+}
+
+// ShowInfoPinsRecord persists os/build/showinfo.BuildPins inside BuildRunRecord
+// so reconnect enforces ValidateRealShowInfo with identical pinned inputs.
+message ShowInfoPinsRecord {
+  // GlobalConfigDigest is the digest of the merged Buildroot and SkiffOS config.
+  string global_config_digest = 1;
+  // BuildrootRevision is the pinned Buildroot source revision.
+  string buildroot_revision = 2;
+  // SkiffosRevision is the pinned SkiffOS source revision.
+  string skiffos_revision = 3;
+  // ContainerImageDigest is the pinned build container image digest.
+  string container_image_digest = 4;
+  // BuildEnvDigest is the digest of the build environment and toolchain settings.
+  string build_env_digest = 5;
+  // ResolverVersion identifies the show-info graph resolver version.
+  string resolver_version = 6;
+  // PackageConfigDigests maps package name to its package-specific config digest.
+  map<string, string> package_config_digests = 7;
+  // PatchDigests maps patch path to its content digest.
+  map<string, string> patch_digests = 8;
+  // HashFileDigests maps hash file path to its content digest.
+  map<string, string> hash_file_digests = 9;
+  // SourceDigests maps download source filename to its content digest.
+  map<string, string> source_digests = 10;
+}
+
+// BuildRunRecord persists the immutable plan metadata inside the disposable child
+// Space World under os/build/run/<run_id> for crash-safe reconnect.
+message BuildRunRecord {
+  option (typeid.id) = "os/build/run";
+
+  // RunId uniquely identifies this build run.
+  string run_id = 1;
+  // JobKey is the Forge Job key inside ChildSpaceId.
+  string job_key = 2;
+  // ChildSpaceId is the isolated sub-Space ID.
+  string child_space_id = 3;
+  // ParentSpaceId is the parent Space ID that owns WorkspaceKey.
+  string parent_space_id = 4;
+  // WorkspaceKey is the saved os/workspace key in ParentSpaceId.
+  string workspace_key = 5;
+  // WorkspaceRevision is the saved draft_revision frozen at plan time.
+  uint64 workspace_revision = 6;
+  // Mode records whole or graph mode.
+  BuildMode mode = 7;
+  // PlanDigest is the frozen plan SHA-256 hex digest.
+  string plan_digest = 8;
+  // InputDigest is the frozen pinned input SHA-256 hex digest.
+  string input_digest = 9;
+  // DeviceKey is the approved Device object key.
+  string device_key = 10;
+  // WorkerKey is the approved Forge Worker object key.
+  string worker_key = 11;
+  // ClusterKey is the Forge Cluster key inside ChildSpaceId.
+  string cluster_key = 12;
+  // PrimaryOutputStep names the step producing PrimaryOutputTree.
+  string primary_output_step = 13;
+  // PrimaryOutputTree names the primary downloadable artifact tree.
+  string primary_output_tree = 14;
+  // RequiredOutputs lists relative paths required inside PrimaryOutputTree.
+  repeated string required_outputs = 15;
+  // PromoteTargets lists parent Space object keys explicitly granted for promotion.
+  repeated string promote_targets = 16;
+  // Preview stores the frozen make show-info preview when planned in graph mode.
+  BuildPreview preview = 17;
+  // Steps stores ordered StepPlan metadata for World-ledger reconnect.
+  repeated BuildStepRecord steps = 18;
+  // CreatedAt records when this run record was persisted.
+  .google.protobuf.Timestamp created_at = 19;
+  // HandoffOutputs stores verified post-assembly role output refs (for example role:base_root)
+  // so post-disposal and post-restart InspectArtifactTree and PromoteArtifact work identically.
+  repeated TaskOutputRef handoff_outputs = 20;
+  // HandoffManifestDigest records the verified HandoffManifest digest when assembled.
+  string handoff_manifest_digest = 21;
+  // Canceled records pre-start cancellation persisted inside the disposable child Space.
+  bool canceled = 22;
+  // CancelReason records why a pre-start or mid-assembly run was canceled.
+  string cancel_reason = 23;
+  // RequiresSystemSourcesHandoff records that SPACEWAVE_OS system-sources
+  // assembly must succeed and persist before the run can report SUCCEEDED.
+  bool requires_system_sources_handoff = 24;
+  // HandoffCompleted is true only after AssembleForBuildRun verified and
+  // persisted all required role outputs into handoff_outputs.
+  bool handoff_completed = 25;
+  // Failed records terminal service-level failure (such as system-sources
+  // handoff failure, graph execution audit failure, or interruption) across restarts.
+  bool failed = 26;
+  // FailureReason explains why Failed is true.
+  string failure_reason = 27;
+  // RequiresGraphAudit records that BUILD_MODE_GRAPH execution must pass
+  // os_build.AuditGraphRun before reporting SUCCEEDED.
+  bool requires_graph_audit = 28;
+  // GraphAuditVerified is true once os_build.AuditGraphRun passed.
+  bool graph_audit_verified = 29;
+  // RequiredImages stores binary header and minimum size checks enforced on
+  // PrimaryOutputTree both live and after restart/reconnect.
+  repeated ImageRequirementRecord required_images = 30;
+  // RequireShowInfo records whether InspectRun must validate solve's
+  // show-info.json before reporting SUCCEEDED.
+  bool require_show_info = 31;
+  // ShowInfoPins stores the BuildPins passed to ValidateRealShowInfo when
+  // RequireShowInfo is true.
+  ShowInfoPinsRecord show_info_pins = 32;
+}
+
+// PlanBuildRequest freezes a pinned build plan for a saved SkiffOSWorkspace
+// inside a newly created isolated run sub-Space.
+message PlanBuildRequest {
+  // WorkspaceKey names the saved os/workspace World object in this Space.
+  string workspace_key = 1;
+  // ExpectedWorkspaceRevision optionally fences planning to a specific saved draft_revision.
+  uint64 expected_workspace_revision = 2;
+  // Mode selects BUILD_MODE_WHOLE or BUILD_MODE_GRAPH.
+  BuildMode mode = 3;
+  // DeviceKey names the approved Space Device object executing Forge sandbox Tasks.
+  string device_key = 4;
+  // ClusterKey optionally overrides the Forge Cluster key inside the isolated run Space.
+  string cluster_key = 5;
+  // BuildEnvDigest optionally supplies the pinned build environment/toolchain digest.
+  string build_env_digest = 6;
+  // ContainerImageDigest optionally supplies the pinned build container image digest.
+  string container_image_digest = 7;
+  // RequestedPackages optionally scopes graph WhyNeeded paths and target roots.
+  repeated string requested_packages = 8;
+  // RequiredOutputs lists relative paths required inside the final images tree.
+  repeated string required_outputs = 9;
+  // PreviousRunId optionally names a prior run for BuildPreview invalidation diffing.
+  string previous_run_id = 10;
+  // PromoteTargets lists parent Space object keys pre-authorized for post-success PromoteArtifact.
+  repeated string promote_targets = 11;
+  // DisableReproducible disables reproducible build timestamps when true; default is reproducible.
+  bool disable_reproducible = 12;
+}
+
+// PlanBuildResponse returns the frozen RUN_PHASE_PLANNED snapshot and BuildPreview.
+message PlanBuildResponse {
+  // Snapshot holds the frozen RUN_PHASE_PLANNED state, RunId, ChildSpaceId, PlanDigest, and Preview.
+  BuildRunSnapshot snapshot = 1;
+}
+
+// StartBuildRequest submits a previously frozen Plan to Forge after re-verifying
+// workspace freshness, pinned inputs, approved Device, and sandbox consent.
+message StartBuildRequest {
+  // RunId identifies the frozen run returned by PlanBuild.
+  string run_id = 1;
+  // PlanDigest must match the frozen PlanDigest to prevent silent plan substitution.
+  string plan_digest = 2;
+  // ExpectedWorkspaceRevision optionally fences submission to the UI's observed draft_revision.
+  uint64 expected_workspace_revision = 3;
+}
+
+// StartBuildResponse returns the initial non-terminal RUN_PHASE_RUNNING snapshot.
+message StartBuildResponse {
+  // Snapshot holds the submitted run state (never RUN_PHASE_SUCCEEDED on submission).
+  BuildRunSnapshot snapshot = 1;
+}
+
+// WatchBuildRunRequest subscribes to live state transitions for one build run
+// without polling, or reconnects to an existing run by RunId and optional ChildSpaceId.
+message WatchBuildRunRequest {
+  // RunId identifies the build run to watch or reconnect to.
+  string run_id = 1;
+  // ChildSpaceId optionally identifies the disposable sub-Space when reconnecting after restart.
+  string child_space_id = 2;
+  // JobKey optionally identifies the Forge Job key inside ChildSpaceId for reconnect verification.
+  string job_key = 3;
+}
+
+// CancelBuildRunRequest cancels an in-flight build run and drains its Forge Tasks.
+message CancelBuildRunRequest {
+  // RunId identifies the build run to cancel.
+  string run_id = 1;
+  // Reason optionally records why the caller requested cancellation.
+  string reason = 2;
+  // ChildSpaceId optionally locates the run's isolated sub-Space when canceling after restart.
+  string child_space_id = 3;
+}
+
+// CancelBuildRunResponse returns the canceled run snapshot after drain.
+message CancelBuildRunResponse {
+  // Snapshot holds the post-cancel BuildRunSnapshot.
+  BuildRunSnapshot snapshot = 1;
+}
+
+// InspectArtifactTreeRequest inspects a verified UnixFS output tree inside a run's child Space.
+message InspectArtifactTreeRequest {
+  // RunId identifies the build run.
+  string run_id = 1;
+  // ChildSpaceId optionally locates the run's isolated sub-Space on reconnect.
+  string child_space_id = 2;
+  // ArtifactName selects the output tree name (defaults to the run's primary output tree).
+  string artifact_name = 3;
+  // StepName optionally selects a specific step's output tree instead of the primary artifact.
+  string step_name = 4;
+}
+
+// InspectArtifactTreeResponse returns the verified UnixFS tree manifest.
+message InspectArtifactTreeResponse {
+  // Manifest describes every readable file and symlink with SHA-256 digests.
+  ArtifactTreeManifest manifest = 1;
+  // Verified reports whether the producing run reached verified terminal success.
+  bool verified = 2;
+}
+
+// PromoteArtifactRequest copies a verified immutable output tree from the
+// disposable run sub-Space into an explicitly granted parent Space object key.
+message PromoteArtifactRequest {
+  // RunId identifies the succeeded, verified build run.
+  string run_id = 1;
+  // ArtifactName selects the output tree to promote (defaults to the primary output tree).
+  string artifact_name = 2;
+  // TargetObjectKey is the parent Space World object key granted in PromoteTargets.
+  string target_object_key = 3;
+  // ChildSpaceId optionally locates the run's isolated sub-Space when promoting after restart.
+  string child_space_id = 4;
+}
+
+// PromoteArtifactResponse confirms immutable promotion into the parent Space.
+message PromoteArtifactResponse {
+  // TargetObjectKey is the promoted parent Space World object key.
+  string target_object_key = 1;
+  // RootRef is the marshaled BlockRef written to ParentSpace.
+  string root_ref = 2;
+  // ManifestDigest is the SHA-256 hex digest of the promoted tree manifest.
+  string manifest_digest = 3;
+  // Snapshot is the updated BuildRunSnapshot recording the promoted target.
+  BuildRunSnapshot snapshot = 4;
+}
+
+// ListBuildRunsRequest lists active and known build runs for this Space.
+message ListBuildRunsRequest {
+  // WorkspaceKey optionally filters runs to one os/workspace object key.
+  string workspace_key = 1;
+}
+
+// ListBuildRunsResponse returns known BuildRunSnapshots sorted newest first.
+message ListBuildRunsResponse {
+  // Runs lists known build run snapshots.
+  repeated BuildRunSnapshot runs = 1;
+}
+
+// OSBuildService bridges saved SkiffOSWorkspace objects to isolated Forge
+// Sandbox builds over SpaceResource's authenticated StarPC mux.
+service OSBuildService {
+  // PlanBuild validates pins and approved Device, creates an isolated run sub-Space,
+  // evaluates make show-info when in graph mode, and freezes an immutable Plan.
+  rpc PlanBuild(PlanBuildRequest) returns (PlanBuildResponse);
+  // StartBuild verifies plan freshness and grants, submits real Forge Sandbox Tasks
+  // into the isolated run sub-Space, and returns RUN_PHASE_RUNNING.
+  rpc StartBuild(StartBuildRequest) returns (StartBuildResponse);
+  // WatchBuildRun streams live and terminal BuildRunSnapshot updates without polling
+  // and supports reconnect by RunId / ChildSpaceId.
+  rpc WatchBuildRun(WatchBuildRunRequest) returns (stream BuildRunSnapshot);
+  // CancelBuildRun cancels the active Forge Job and drains Tasks into RUN_PHASE_CANCELED.
+  rpc CancelBuildRun(CancelBuildRunRequest) returns (CancelBuildRunResponse);
+  // InspectArtifactTree reads and hashes every file in a run's UnixFS output tree.
+  rpc InspectArtifactTree(InspectArtifactTreeRequest) returns (InspectArtifactTreeResponse);
+  // PromoteArtifact promotes a verified output tree from the disposable child Space
+  // into an explicitly granted parent Space object key after verified RUN_PHASE_SUCCEEDED.
+  rpc PromoteArtifact(PromoteArtifactRequest) returns (PromoteArtifactResponse);
+  // ListBuildRuns lists known build runs for the Space or a specific workspace.
+  rpc ListBuildRuns(ListBuildRunsRequest) returns (ListBuildRunsResponse);
+}

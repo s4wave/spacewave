@@ -26,9 +26,19 @@ type depAlt struct {
 	version string
 }
 
+// debProvider pairs a providing PackageEntry with its optional versioned
+// Provides value (for example, "libgcc1 (= 1:12.2.0-14+deb12u1)").
+type debProvider struct {
+	// entry is the concrete Debian package declaring the Provides entry.
+	entry PackageEntry
+	// providedVersion holds the explicit version from "Provides: virt (= ver)".
+	providedVersion string
+}
+
 // resolvePackages performs deterministic Debian APT dependency resolution,
-// checking architecture compatibility, version constraints, virtual Provides,
-// Conflicts/Breaks, dependency cycles, and topological install ordering.
+// checking architecture compatibility, version constraints, versioned virtual
+// Provides, Conflicts/Breaks, Pre-Depends cycles, and deterministic topological
+// ordering (breaking legitimate Debian Depends cycles per Policy 7.2).
 func resolvePackages(
 	entries []PackageEntry,
 	requested []string,
@@ -42,6 +52,8 @@ func resolvePackages(
 
 	// Expand requested packages transitively following Pre-Depends and Depends.
 	selected := make(map[string]PackageEntry)
+	preDepEdges := make(map[string][]string)
+	preDepSeen := make(map[string]map[string]struct{})
 	depEdges := make(map[string][]string)
 	depSeen := make(map[string]map[string]struct{})
 	queue := slices.Clone(requested)
@@ -64,26 +76,16 @@ func resolvePackages(
 		}
 		selected[cand.Package] = cand
 
-		// Resolve all Pre-Depends and Depends clauses for cand.
-		clauses := append(parseDepClauses(cand.PreDepends), parseDepClauses(cand.Depends)...)
-		for _, cl := range clauses {
-			depCand, err := pickFromClause(cl, selected, byName, providers, foreignArch)
-			if err != nil {
-				return nil, nil, errors.Wrapf(err, "package %s (%s)", cand.Package, cand.Version)
-			}
-			if depCand.Package == cand.Package {
-				continue
-			}
-			if depSeen[cand.Package] == nil {
-				depSeen[cand.Package] = make(map[string]struct{})
-			}
-			if _, exists := depSeen[cand.Package][depCand.Package]; !exists {
-				depSeen[cand.Package][depCand.Package] = struct{}{}
-				depEdges[cand.Package] = append(depEdges[cand.Package], depCand.Package)
-			}
-			if _, already := selected[depCand.Package]; !already {
-				queue = append(queue, depCand.Package)
-			}
+		// Resolve Pre-Depends first (strict acyclic requirement per Debian Policy 7.2).
+		preClauses := parseDepClauses(cand.PreDepends)
+		if err := expandClauses(cand, preClauses, true, selected, byName, providers, foreignArch, preDepEdges, preDepSeen, depEdges, depSeen, &queue); err != nil {
+			return nil, nil, err
+		}
+
+		// Resolve Depends clauses (cycles allowed and broken deterministically below).
+		depClauses := parseDepClauses(cand.Depends)
+		if err := expandClauses(cand, depClauses, false, selected, byName, providers, foreignArch, preDepEdges, preDepSeen, depEdges, depSeen, &queue); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -92,20 +94,68 @@ func resolvePackages(
 		return nil, nil, err
 	}
 
-	// Produce deterministic topological install order (dependencies before dependents).
-	ordered, err := topoSortPackages(selected, depEdges)
+	// Produce deterministic install order enforcing acyclic Pre-Depends.
+	ordered, err := topoSortPackages(selected, preDepEdges, depEdges)
 	if err != nil {
 		return nil, nil, err
 	}
 	return ordered, depEdges, nil
 }
 
+// recordDepEdge adds dst to edges[src] once using seen for deduplication.
+func recordDepEdge(src, dst string, edges map[string][]string, seen map[string]map[string]struct{}) {
+	// Initialize the per-source set on first edge and append unseen targets.
+	if seen[src] == nil {
+		seen[src] = make(map[string]struct{})
+	}
+	if _, exists := seen[src][dst]; !exists {
+		seen[src][dst] = struct{}{}
+		edges[src] = append(edges[src], dst)
+	}
+}
+
+// expandClauses resolves each dependency clause for cand, recording Pre-Depends
+// and combined dependency edges and queueing newly discovered packages.
+func expandClauses(
+	cand PackageEntry,
+	clauses []depClause,
+	isPreDep bool,
+	selected map[string]PackageEntry,
+	byName map[string][]PackageEntry,
+	providers map[string][]debProvider,
+	foreignArch map[string]string,
+	preDepEdges map[string][]string,
+	preDepSeen map[string]map[string]struct{},
+	depEdges map[string][]string,
+	depSeen map[string]map[string]struct{},
+	queue *[]string,
+) error {
+	// Resolve each clause and append unique edges to the dependency graphs.
+	for _, cl := range clauses {
+		depCand, err := pickFromClause(cl, selected, byName, providers, foreignArch)
+		if err != nil {
+			return errors.Wrapf(err, "package %s (%s)", cand.Package, cand.Version)
+		}
+		if depCand.Package == cand.Package {
+			continue
+		}
+		if isPreDep {
+			recordDepEdge(cand.Package, depCand.Package, preDepEdges, preDepSeen)
+		}
+		recordDepEdge(cand.Package, depCand.Package, depEdges, depSeen)
+		if _, already := selected[depCand.Package]; !already {
+			*queue = append(*queue, depCand.Package)
+		}
+	}
+	return nil
+}
+
 // indexCandidates groups compatible packages by name (highest version first)
 // and tracks foreign-arch packages so arch mismatches report ErrArchMismatch.
-func indexCandidates(entries []PackageEntry, targetDebArch string) (map[string][]PackageEntry, map[string][]PackageEntry, map[string]string) {
+func indexCandidates(entries []PackageEntry, targetDebArch string) (map[string][]PackageEntry, map[string][]debProvider, map[string]string) {
 	// Partition entries into target-compatible vs foreign-architecture maps.
 	byName := make(map[string][]PackageEntry)
-	providers := make(map[string][]PackageEntry)
+	providers := make(map[string][]debProvider)
 	foreignArch := make(map[string]string)
 	for _, e := range entries {
 		if e.Architecture != targetDebArch && e.Architecture != "all" {
@@ -113,25 +163,33 @@ func indexCandidates(entries []PackageEntry, targetDebArch string) (map[string][
 			continue
 		}
 		byName[e.Package] = append(byName[e.Package], e)
-		for _, prov := range parseProvidesNames(e.Provides) {
-			providers[prov] = append(providers[prov], e)
+		for _, prov := range parseProvidesEntries(e.Provides) {
+			providers[prov.name] = append(providers[prov.name], debProvider{
+				entry:           e,
+				providedVersion: prov.version,
+			})
 		}
 	}
 
 	// Sort each candidate list descending by Debian version for deterministic selection.
-	sortDesc := func(list []PackageEntry) {
-		slices.SortFunc(list, func(a, b PackageEntry) int {
+	for k := range byName {
+		slices.SortFunc(byName[k], func(a, b PackageEntry) int {
 			if c := CompareVersion(b.Version, a.Version); c != 0 {
 				return c
 			}
 			return cmp.Compare(a.Package, b.Package)
 		})
 	}
-	for k := range byName {
-		sortDesc(byName[k])
-	}
 	for k := range providers {
-		sortDesc(providers[k])
+		slices.SortFunc(providers[k], func(a, b debProvider) int {
+			if c := CompareVersion(b.providedVersion, a.providedVersion); a.providedVersion != "" && b.providedVersion != "" && c != 0 {
+				return c
+			}
+			if c := CompareVersion(b.entry.Version, a.entry.Version); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.entry.Package, b.entry.Package)
+		})
 	}
 	return byName, providers, foreignArch
 }
@@ -142,13 +200,18 @@ func pickFromClause(
 	cl depClause,
 	selected map[string]PackageEntry,
 	byName map[string][]PackageEntry,
-	providers map[string][]PackageEntry,
+	providers map[string][]debProvider,
 	foreignArch map[string]string,
 ) (PackageEntry, error) {
-	// Prefer an already-selected alternative before introducing a new package.
+	// Prefer an already-selected concrete package or virtual provider first.
 	for _, alt := range cl.alts {
 		if cur, ok := selected[alt.name]; ok && SatisfiesConstraint(cur.Version, alt.op, alt.version) {
 			return cur, nil
+		}
+		for _, prov := range providers[alt.name] {
+			if cur, ok := selected[prov.entry.Package]; ok && cur.Version == prov.entry.Version && satisfiesProvidedVersion(prov, alt.op, alt.version) {
+				return cur, nil
+			}
 		}
 	}
 	var lastErr error
@@ -169,7 +232,7 @@ func pickCandidate(
 	op string,
 	ver string,
 	byName map[string][]PackageEntry,
-	providers map[string][]PackageEntry,
+	providers map[string][]debProvider,
 	foreignArch map[string]string,
 ) (PackageEntry, error) {
 	// Check concrete packages first, then virtual Provides, then foreign arch errors.
@@ -178,9 +241,9 @@ func pickCandidate(
 			return cand, nil
 		}
 	}
-	for _, cand := range providers[name] {
-		if op == "" || SatisfiesConstraint(cand.Version, op, ver) {
-			return cand, nil
+	for _, prov := range providers[name] {
+		if satisfiesProvidedVersion(prov, op, ver) {
+			return prov.entry, nil
 		}
 	}
 	if badArch, isForeign := foreignArch[name]; isForeign {
@@ -189,27 +252,64 @@ func pickCandidate(
 	return PackageEntry{}, errors.Wrapf(os_sources.ErrUnresolvedDependency, "cannot satisfy %s %s %s", name, op, ver)
 }
 
+// satisfiesProvidedVersion checks whether a virtual Provides entry satisfies
+// an optional version constraint per Debian Policy 7.5.
+func satisfiesProvidedVersion(prov debProvider, op, ver string) bool {
+	if op == "" {
+		return true
+	}
+	if prov.providedVersion != "" {
+		return SatisfiesConstraint(prov.providedVersion, op, ver)
+	}
+	return false
+}
+
 // checkConflicts fails closed if any selected package Conflicts with or Breaks
-// another selected package.
+// another selected package (concrete or virtual Provides).
 func checkConflicts(selected map[string]PackageEntry) error {
+	// Index virtual Provides of selected packages for conflict detection.
+	selectedProvs := make(map[string][]debProvider)
+	for _, pkg := range selected {
+		for _, prov := range parseProvidesEntries(pkg.Provides) {
+			selectedProvs[prov.name] = append(selectedProvs[prov.name], debProvider{
+				entry:           pkg,
+				providedVersion: prov.version,
+			})
+		}
+	}
+
 	// Check every selected package's Conflicts and Breaks clauses against selected.
 	for _, pkg := range selected {
 		clauses := append(parseDepClauses(pkg.Conflicts), parseDepClauses(pkg.Breaks)...)
 		for _, cl := range clauses {
 			for _, alt := range cl.alts {
-				other, ok := selected[alt.name]
-				if !ok || other.Package == pkg.Package {
-					continue
+				if other, ok := selected[alt.name]; ok && other.Package != pkg.Package {
+					if SatisfiesConstraint(other.Version, alt.op, alt.version) {
+						return errors.Wrapf(
+							os_sources.ErrPackageConflict,
+							"package %s (%s) conflicts with %s (%s)",
+							pkg.Package,
+							pkg.Version,
+							other.Package,
+							other.Version,
+						)
+					}
 				}
-				if SatisfiesConstraint(other.Version, alt.op, alt.version) {
-					return errors.Wrapf(
-						os_sources.ErrPackageConflict,
-						"package %s (%s) conflicts with %s (%s)",
-						pkg.Package,
-						pkg.Version,
-						other.Package,
-						other.Version,
-					)
+				for _, prov := range selectedProvs[alt.name] {
+					if prov.entry.Package == pkg.Package {
+						continue
+					}
+					if satisfiesProvidedVersion(prov, alt.op, alt.version) {
+						return errors.Wrapf(
+							os_sources.ErrPackageConflict,
+							"package %s (%s) conflicts with virtual %s provided by %s (%s)",
+							pkg.Package,
+							pkg.Version,
+							alt.name,
+							prov.entry.Package,
+							prov.entry.Version,
+						)
+					}
 				}
 			}
 		}
@@ -218,13 +318,28 @@ func checkConflicts(selected map[string]PackageEntry) error {
 }
 
 // topoSortPackages orders selected packages with dependencies first using
-// deterministic Kahn topological sort, failing closed on cycles.
-func topoSortPackages(selected map[string]PackageEntry, depEdges map[string][]string) ([]PackageEntry, error) {
-	// Build in-degree table and reverse adjacency list (dep -> dependents).
+// deterministic Kahn sort. Pre-Depends cycles fail closed per Debian Policy
+// 7.2, while legitimate Debian Depends cycles (such as libc6 <-> libgcc-s1)
+// are broken deterministically after honoring all Pre-Depends edges.
+func topoSortPackages(
+	selected map[string]PackageEntry,
+	preDepEdges map[string][]string,
+	depEdges map[string][]string,
+) ([]PackageEntry, error) {
+	// Build in-degree tables and reverse adjacency lists for Pre-Depends and Depends.
+	preInDeg := make(map[string]int, len(selected))
+	preRev := make(map[string][]string, len(selected))
 	inDeg := make(map[string]int, len(selected))
 	rev := make(map[string][]string, len(selected))
 	for name := range selected {
+		preInDeg[name] = 0
 		inDeg[name] = 0
+	}
+	for pkg, deps := range preDepEdges {
+		for _, dep := range deps {
+			preInDeg[pkg]++
+			preRev[dep] = append(preRev[dep], pkg)
+		}
 	}
 	for pkg, deps := range depEdges {
 		for _, dep := range deps {
@@ -233,31 +348,50 @@ func topoSortPackages(selected map[string]PackageEntry, depEdges map[string][]st
 		}
 	}
 
-	// Process ready packages in sorted lexicographic order for determinism.
-	var ready []string
-	for name, deg := range inDeg {
-		if deg == 0 {
-			ready = append(ready, name)
-		}
-	}
-	slices.Sort(ready)
+	// Drain zero-in-degree nodes in sorted order, breaking Depends-only cycles
+	// deterministically while failing closed on any Pre-Depends cycle.
+	emitted := make(map[string]bool, len(selected))
 	ordered := make([]PackageEntry, 0, len(selected))
-	for len(ready) > 0 {
-		cur := ready[0]
-		ready = ready[1:]
-		ordered = append(ordered, selected[cur])
-		for _, dependent := range rev[cur] {
-			inDeg[dependent]--
-			if inDeg[dependent] == 0 {
-				ready = append(ready, dependent)
-				slices.Sort(ready)
-			}
+	for len(ordered) < len(selected) {
+		next, ok := pickNextTopoPackage(selected, emitted, preInDeg, inDeg)
+		if !ok {
+			return nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Debian Pre-Depends detected")
 		}
-	}
-	if len(ordered) != len(selected) {
-		return nil, errors.Wrap(os_sources.ErrDependencyCycle, "cyclic Debian package dependencies detected")
+		emitted[next] = true
+		ordered = append(ordered, selected[next])
+		for _, dependent := range preRev[next] {
+			preInDeg[dependent]--
+		}
+		for _, dependent := range rev[next] {
+			inDeg[dependent]--
+		}
 	}
 	return ordered, nil
+}
+
+// pickNextTopoPackage selects the lexicographically smallest unemitted package
+// with zero total in-degree, falling back to the lowest-in-degree package with
+// zero unsatisfied Pre-Depends when breaking a Debian Depends cycle.
+func pickNextTopoPackage(
+	selected map[string]PackageEntry,
+	emitted map[string]bool,
+	preInDeg map[string]int,
+	inDeg map[string]int,
+) (string, bool) {
+	// Collect remaining packages whose Pre-Depends are already satisfied.
+	best := ""
+	bestDeg := -1
+	for name := range selected {
+		if emitted[name] || preInDeg[name] > 0 {
+			continue
+		}
+		deg := inDeg[name]
+		if best == "" || deg < bestDeg || (deg == bestDeg && name < best) {
+			best = name
+			bestDeg = deg
+		}
+	}
+	return best, best != ""
 }
 
 // parseDepClauses parses a Debian Depends/Pre-Depends/Conflicts field.
@@ -312,13 +446,22 @@ func parseDepAlt(raw string) (depAlt, bool) {
 	return depAlt{name: namePart, op: op, version: ver}, true
 }
 
+// parseProvidesEntries extracts virtual package entries (with optional "="
+// versions) from a Debian Provides header.
+func parseProvidesEntries(expr string) []depAlt {
+	var out []depAlt
+	for _, cl := range parseDepClauses(expr) {
+		out = append(out, cl.alts...)
+	}
+	return out
+}
+
 // parseProvidesNames extracts virtual package names from a Provides header.
 func parseProvidesNames(expr string) []string {
-	var names []string
-	for _, cl := range parseDepClauses(expr) {
-		for _, alt := range cl.alts {
-			names = append(names, alt.name)
-		}
+	entries := parseProvidesEntries(expr)
+	names := make([]string, 0, len(entries))
+	for _, alt := range entries {
+		names = append(names, alt.name)
 	}
 	return names
 }

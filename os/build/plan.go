@@ -34,11 +34,20 @@ const (
 	StepKindAssemble StepKind = "assemble"
 )
 
-// defaultMilliCPU is the fallback CPU reservation when BuildSpec omits MilliCPU.
-const defaultMilliCPU = 1000
+// defaultWholeMilliCPU is the fallback CPU reservation per build job for whole builds.
+const defaultWholeMilliCPU = 1000
 
-// defaultMemoryBytes is the fallback memory reservation when BuildSpec omits MemoryBytes.
-const defaultMemoryBytes = 512 << 20
+// defaultWholeMemoryBytes is the fallback memory reservation (4 GiB) when a
+// whole-image BuildSpec omits MemoryBytes.
+const defaultWholeMemoryBytes = 4 << 30
+
+// defaultGraphMilliCPU is the fallback CPU reservation when a graph BuildSpec
+// omits MilliCPU.
+const defaultGraphMilliCPU = 2000
+
+// defaultGraphMemoryBytes is the fallback memory reservation (2 GiB) when a
+// graph BuildSpec omits MemoryBytes.
+const defaultGraphMemoryBytes = 2 << 30
 
 // defaultBuildJobs caps Buildroot make parallelism when BuildSpec omits BuildJobs.
 const defaultBuildJobs = 4
@@ -120,11 +129,24 @@ func PlanWholeBuild(
 	childSpaceID string,
 	materializedInputs map[string]*block.BlockRef,
 ) (*Plan, error) {
-	// Validate spec, verify the declared ToolRoot digest on disk, and check IDs.
+	return PlanWholeBuildWithVerifier(spec, runID, childSpaceID, materializedInputs, nil)
+}
+
+// PlanWholeBuildWithVerifier freezes a 3-step whole-image Forge Sandbox plan
+// like PlanWholeBuild, verifying spec.ToolRoot through verifier when non-nil
+// to reuse validated Lstat metadata fingerprints across repeated plans.
+func PlanWholeBuildWithVerifier(
+	spec *BuildSpec,
+	runID string,
+	childSpaceID string,
+	materializedInputs map[string]*block.BlockRef,
+	verifier *ToolRootVerifier,
+) (*Plan, error) {
+	// Validate spec, verify the declared ToolRoot digest via verifier, and check IDs.
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
-	if err := spec.ToolRoot.Verify(); err != nil {
+	if err := verifier.Verify(spec.ToolRoot); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(runID) == "" {
@@ -323,11 +345,23 @@ func buildSandboxTarget(spec *BuildSpec, p sandboxStepParams) (*forge_target.Tar
 	}
 	milliCPU := spec.MilliCPU
 	if milliCPU == 0 {
-		milliCPU = defaultMilliCPU
+		if spec.Mode == BuildModeWhole {
+			jobs := effectiveBuildJobs(spec)
+			if jobs < 1 {
+				jobs = defaultBuildJobs
+			}
+			milliCPU = uint64(jobs) * defaultWholeMilliCPU
+		} else {
+			milliCPU = defaultGraphMilliCPU
+		}
 	}
 	memBytes := spec.MemoryBytes
 	if memBytes == 0 {
-		memBytes = defaultMemoryBytes
+		if spec.Mode == BuildModeWhole {
+			memBytes = defaultWholeMemoryBytes
+		} else {
+			memBytes = defaultGraphMemoryBytes
+		}
 	}
 
 	// Build deterministic environment without leaking host variables.
@@ -336,6 +370,10 @@ func buildSandboxTarget(spec *BuildSpec, p sandboxStepParams) (*forge_target.Tar
 		"LC_ALL":            "C",
 		"SOURCE_DATE_EPOCH": "1700000000",
 		"TMPDIR":            "/tmp/work",
+		"HOME":              "/tmp/work/home",
+		"USER":              "spacewave",
+		"TERM":              "dumb",
+		"BR2_CCACHE_DIR":    "/tmp/work/ccache",
 	}
 	for k, v := range spec.Env {
 		env[k] = v
@@ -345,7 +383,9 @@ func buildSandboxTarget(spec *BuildSpec, p sandboxStepParams) (*forge_target.Tar
 	}
 
 	// Bind the declared non-root ToolRoot explicitly (never nil / host "/") and
-	// leave BwrapPath empty so only the Worker's trusted bwrap executes.
+	// leave BwrapPath empty so only the Worker's trusted bwrap executes. Mount
+	// private empty tmpfs at /tmp and /run so host runtime state is never exposed
+	// while tools such as mdadm check_rundir see an empty /run directory.
 	sandboxSpec := &forge_sandbox.SandboxSpec{
 		Root: &forge_sandbox.SandboxRoot{
 			Source: &forge_sandbox.SandboxRoot_Host{
@@ -358,6 +398,7 @@ func buildSandboxTarget(spec *BuildSpec, p sandboxStepParams) (*forge_target.Tar
 		NetworkMode:    forge_sandbox.NetworkMode_NETWORK_MODE_NONE,
 		Mounts: []*forge_sandbox.Mount{
 			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/tmp"},
+			{Kind: forge_sandbox.MountKind_MOUNT_KIND_TMPFS, Target: "/run"},
 		},
 		Entrypoint:  slices.Clone(p.entrypoint[:1]),
 		Args:        slices.Clone(p.entrypoint[1:]),
@@ -550,14 +591,22 @@ func computePlanDigest(p *Plan) string {
 
 // nativeWholeSolveScript invokes Buildroot's real make olddefconfig and make
 // show-info against the pinned read-only Buildroot/SkiffOS source and config.
-// Diagnostics are always written to declared output /tmp/out/solve.log and
-// echoed to stderr on non-zero exit so failures never lose command logs.
+// It mirrors read-only /tmp/in/dl into writable /tmp/work/dl via symlinks so
+// Buildroot flock locks succeed, preserves multi-layer BR2_EXTERNAL and
+// SW_TARGET_OPT, distinguishes full /tmp/in/cfg/linux.config from SkiffOS
+// /tmp/in/cfg/linux.fragment (preserving defconfig for fragments), respects
+// BR2_REPRODUCIBLE from the saved .config without forcing it, and flushes a
+// 1 MiB bounded /tmp/out/solve.log under db/block.MaxBlockSize.
 const nativeWholeSolveScript = `set -eu
-mkdir -p /tmp/work/out /tmp/work/dl /tmp/out/resolved
-: > /tmp/out/solve.log
+mkdir -p /tmp/work/out /tmp/work/dl /tmp/work/home /tmp/work/ccache /tmp/out/resolved
+: > /tmp/work/solve.log
+flush_log() {
+  tail -c 1048576 /tmp/work/solve.log > /tmp/out/solve.log 2>/dev/null || : > /tmp/out/solve.log
+}
+trap flush_log EXIT
 fail() {
-  printf '%s\n' "$1" >> /tmp/out/solve.log
-  cat /tmp/out/solve.log >&2
+  printf '%s\n' "$1" >> /tmp/work/solve.log
+  tail -n 200 /tmp/work/solve.log >&2
   exit 2
 }
 BR_DIR=""
@@ -577,26 +626,76 @@ elif [ -f /tmp/in/cfg/.config ]; then
 else
   fail "missing pinned Buildroot config under /tmp/in/cfg"
 fi
+if [ -d /tmp/in/dl ]; then
+  if ! cp -as /tmp/in/dl/. /tmp/work/dl/ 2>/dev/null; then
+    (
+      cd /tmp/in/dl
+      find . -type d -exec mkdir -p "/tmp/work/dl/{}" \;
+      find . -type f -exec sh -c 'for f; do ln -sfn "/tmp/in/dl/$f" "/tmp/work/dl/$f"; done' _ {} +
+    )
+  fi
+fi
 set --
+EXT_TREES=""
+if [ -n "${SW_BR2_EXTERNAL:-}" ]; then
+  EXT_TREES="$SW_BR2_EXTERNAL"
+elif [ -n "${BR2_EXTERNAL:-}" ]; then
+  EXT_TREES="$BR2_EXTERNAL"
+else
+  for cand in /tmp/in/cfg/external /tmp/in/skiffos/configs-base/pre/buildroot_ext; do
+    if [ -f "$cand/external.desc" ]; then
+      if [ -n "$EXT_TREES" ]; then
+        EXT_TREES="${EXT_TREES}:${cand}"
+      else
+        EXT_TREES="$cand"
+      fi
+    fi
+  done
+fi
+if [ -n "$EXT_TREES" ]; then
+  set -- "$@" "BR2_EXTERNAL=${EXT_TREES}"
+fi
+if [ -n "${SW_TARGET_OPT:-}" ]; then
+  set -- "$@" "BR2_TARGET_OPTIMIZATION=${SW_TARGET_OPT}"
+fi
 if [ -f /tmp/in/cfg/linux.config ]; then
   cp /tmp/in/cfg/linux.config /tmp/work/linux.config
   cp /tmp/in/cfg/linux.config /tmp/out/resolved/linux.config
-  set -- \
+  sed -i \
+    -e '/^BR2_LINUX_KERNEL_USE_DEFCONFIG=/d' \
+    -e '/^BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG=/d' \
+    -e '/^BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=/d' \
+    -e '/^BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/d' \
+    /tmp/work/out/.config
+  {
+    printf '# BR2_LINUX_KERNEL_USE_DEFCONFIG is not set\n'
+    printf '# BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG is not set\n'
+    printf 'BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y\n'
+    printf 'BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="/tmp/work/linux.config"\n'
+  } >> /tmp/work/out/.config
+  set -- "$@" \
     BR2_LINUX_KERNEL_USE_DEFCONFIG= \
     BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG= \
     BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y \
     BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config
 fi
-DL_DIR="/tmp/work/dl"
-if [ -d /tmp/in/dl ]; then
-  DL_DIR="/tmp/in/dl"
+if [ -f /tmp/in/cfg/linux.fragment ]; then
+  cp /tmp/in/cfg/linux.fragment /tmp/work/linux.fragment
+  cp /tmp/in/cfg/linux.fragment /tmp/out/resolved/linux.fragment
+  CUR_FRAGS=$(sed -n 's/^BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="\(.*\)"$/\1/p' /tmp/work/out/.config | tail -n 1)
+  case " $CUR_FRAGS " in
+    *" /tmp/work/linux.fragment "*) NEW_FRAGS="$CUR_FRAGS" ;;
+    *) NEW_FRAGS="${CUR_FRAGS:+${CUR_FRAGS} }/tmp/work/linux.fragment" ;;
+  esac
+  sed -i '/^BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=/d' /tmp/work/out/.config
+  printf 'BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="%s"\n' "$NEW_FRAGS" >> /tmp/work/out/.config
 fi
-if ! make -C "$BR_DIR" O=/tmp/work/out BR2_DL_DIR="$DL_DIR" KCONFIG_NOTIMESTAMP=1 "$@" olddefconfig >> /tmp/out/solve.log 2>&1; then
-  cat /tmp/out/solve.log >&2
+if ! make -C "$BR_DIR" O=/tmp/work/out BR2_DL_DIR=/tmp/work/dl KCONFIG_NOTIMESTAMP=1 "$@" olddefconfig >> /tmp/work/solve.log 2>&1; then
+  tail -n 200 /tmp/work/solve.log >&2
   exit 2
 fi
-if ! make -C "$BR_DIR" O=/tmp/work/out BR2_DL_DIR="$DL_DIR" --no-print-directory "$@" show-info > /tmp/out/show-info.json 2>> /tmp/out/solve.log; then
-  cat /tmp/out/solve.log >&2
+if ! make -C "$BR_DIR" O=/tmp/work/out BR2_DL_DIR=/tmp/work/dl --no-print-directory "$@" show-info > /tmp/out/show-info.json 2>> /tmp/work/solve.log; then
+  tail -n 200 /tmp/work/solve.log >&2
   exit 2
 fi
 if [ ! -s /tmp/out/show-info.json ]; then
@@ -607,14 +706,27 @@ cp /tmp/out/show-info.json /tmp/out/resolved/show-info.json
 `
 
 // nativeWholeCompileScript runs real offline Buildroot make against the pinned
-// source, resolved .config, pinned linux.config (when present), and read-only
-// download cache, then stages built image files into /tmp/out/built.
+// source, resolved .config, optional full linux.config or linux.fragment, and
+// symlink-mirrored writable download cache. It compiles inside the Worker's
+// private disk-backed /tmp/out/.work scratch cleaned on EXIT (preventing tmpfs
+// OOM without exposing host paths or polluting cache keys), preserves
+// multi-layer BR2_EXTERNAL and SW_TARGET_OPT, respects BR2_REPRODUCIBLE from
+// the resolved .config without forcing it, and publishes a 1 MiB bounded
+// /tmp/out/build.log under db/block.MaxBlockSize.
 const nativeWholeCompileScript = `set -eu
-mkdir -p /tmp/work/out /tmp/out/built
-: > /tmp/out/build.log
+WORK_ROOT="/tmp/out/.work"
+mkdir -p "$WORK_ROOT/out" "$WORK_ROOT/dl" "$WORK_ROOT/home" "$WORK_ROOT/ccache" /tmp/work/home /tmp/work/ccache /tmp/out/built
+export HOME="$WORK_ROOT/home"
+export TMPDIR="$WORK_ROOT"
+: > "$WORK_ROOT/build.log"
+cleanup() {
+  tail -c 1048576 "$WORK_ROOT/build.log" > /tmp/out/build.log 2>/dev/null || : > /tmp/out/build.log
+  rm -rf "$WORK_ROOT"
+}
+trap cleanup EXIT
 fail() {
-  printf '%s\n' "$1" >> /tmp/out/build.log
-  cat /tmp/out/build.log >&2
+  printf '%s\n' "$1" >> "$WORK_ROOT/build.log"
+  tail -n 200 "$WORK_ROOT/build.log" >&2
   exit 2
 }
 BR_DIR=""
@@ -630,45 +742,84 @@ fi
 if [ ! -f /tmp/in/resolved/.config ]; then
   fail "missing resolved Buildroot config under /tmp/in/resolved/.config"
 fi
-cp /tmp/in/resolved/.config /tmp/work/out/.config
+cp /tmp/in/resolved/.config "$WORK_ROOT/out/.config"
+if [ -d /tmp/in/dl ]; then
+  if ! cp -as /tmp/in/dl/. "$WORK_ROOT/dl/" 2>/dev/null; then
+    (
+      cd /tmp/in/dl
+      find . -type d -exec mkdir -p "$WORK_ROOT/dl/{}" \;
+      find . -type f -exec sh -c 'dst="$1"; shift; for f; do ln -sfn "/tmp/in/dl/$f" "$dst/$f"; done' _ "$WORK_ROOT/dl" {} +
+    )
+  fi
+fi
 set --
+EXT_TREES=""
+if [ -n "${SW_BR2_EXTERNAL:-}" ]; then
+  EXT_TREES="$SW_BR2_EXTERNAL"
+elif [ -n "${BR2_EXTERNAL:-}" ]; then
+  EXT_TREES="$BR2_EXTERNAL"
+else
+  for cand in /tmp/in/cfg/external /tmp/in/skiffos/configs-base/pre/buildroot_ext; do
+    if [ -f "$cand/external.desc" ]; then
+      if [ -n "$EXT_TREES" ]; then
+        EXT_TREES="${EXT_TREES}:${cand}"
+      else
+        EXT_TREES="$cand"
+      fi
+    fi
+  done
+fi
+if [ -n "$EXT_TREES" ]; then
+  set -- "$@" "BR2_EXTERNAL=${EXT_TREES}"
+fi
+if [ -n "${SW_TARGET_OPT:-}" ]; then
+  set -- "$@" "BR2_TARGET_OPTIMIZATION=${SW_TARGET_OPT}"
+fi
 if [ -f /tmp/in/resolved/linux.config ]; then
   cp /tmp/in/resolved/linux.config /tmp/work/linux.config
-  set -- \
+  set -- "$@" \
     BR2_LINUX_KERNEL_USE_DEFCONFIG= \
     BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG= \
     BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y \
     BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config
 elif [ -f /tmp/in/cfg/linux.config ]; then
   cp /tmp/in/cfg/linux.config /tmp/work/linux.config
-  set -- \
+  set -- "$@" \
     BR2_LINUX_KERNEL_USE_DEFCONFIG= \
     BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG= \
     BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y \
     BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE=/tmp/work/linux.config
 fi
-DL_DIR="/tmp/work/dl"
-mkdir -p "$DL_DIR"
-if [ -d /tmp/in/dl ]; then
-  DL_DIR="/tmp/in/dl"
+if [ -f /tmp/in/resolved/linux.fragment ]; then
+  cp /tmp/in/resolved/linux.fragment /tmp/work/linux.fragment
+elif [ -f /tmp/in/cfg/linux.fragment ]; then
+  cp /tmp/in/cfg/linux.fragment /tmp/work/linux.fragment
+fi
+if [ -f /tmp/work/linux.fragment ]; then
+  CUR_FRAGS=$(sed -n 's/^BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="\(.*\)"$/\1/p' "$WORK_ROOT/out/.config" | tail -n 1)
+  case " $CUR_FRAGS " in
+    *" /tmp/work/linux.fragment "*) NEW_FRAGS="$CUR_FRAGS" ;;
+    *) NEW_FRAGS="${CUR_FRAGS:+${CUR_FRAGS} }/tmp/work/linux.fragment" ;;
+  esac
+  sed -i '/^BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=/d' "$WORK_ROOT/out/.config"
+  printf 'BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="%s"\n' "$NEW_FRAGS" >> "$WORK_ROOT/out/.config"
 fi
 TARGET="${SW_MAKE_TARGET:-all}"
 JLEVEL="${SW_JLEVEL:-4}"
-if ! make -C "$BR_DIR" O=/tmp/work/out \
-  BR2_DL_DIR="$DL_DIR" \
+if ! make -C "$BR_DIR" O="$WORK_ROOT/out" \
+  BR2_DL_DIR="$WORK_ROOT/dl" \
   BR2_JLEVEL="$JLEVEL" \
-  BR2_REPRODUCIBLE=y \
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1700000000}" \
   "$@" \
-  "$TARGET" >> /tmp/out/build.log 2>&1; then
-  cat /tmp/out/build.log >&2
+  "$TARGET" >> "$WORK_ROOT/build.log" 2>&1; then
+  tail -n 200 "$WORK_ROOT/build.log" >&2
   exit 2
 fi
-if [ ! -d /tmp/work/out/images ]; then
+if [ ! -d "$WORK_ROOT/out/images" ]; then
   fail "native make $TARGET produced no images directory"
 fi
 copied=0
-for f in /tmp/work/out/images/*; do
+for f in "$WORK_ROOT/out/images"/*; do
   if [ -f "$f" ] && [ ! -L "$f" ]; then
     cp "$f" /tmp/out/built/
     copied=$((copied + 1))
@@ -677,16 +828,41 @@ done
 if [ "$copied" -eq 0 ]; then
   fail "native make $TARGET produced no regular image files"
 fi
+# Export actual post-build Kbuild outputs (never falling back to /tmp/in/cfg/*).
+for kdir in "$WORK_ROOT/out/build/linux" "$WORK_ROOT/out/build/linux-"*; do
+  [ -d "$kdir" ] || continue
+  kbase=$(basename "$kdir")
+  case "$kbase" in
+    linux-headers|linux-headers-*|linux-firmware|linux-firmware-*) continue ;;
+    linux-pam|linux-pam-*|linux-tools|linux-tools-*) continue ;;
+    linux-backports|linux-backports-*|linux-serial-test|linux-serial-test-*) continue ;;
+  esac
+  if [ -f "$kdir/.config" ] && [ ! -L "$kdir/.config" ] && [ -s "$kdir/.config" ]; then
+    cp "$kdir/.config" /tmp/out/built/linux.config
+  fi
+  krel="$kdir/include/config/kernel.release"
+  if [ -f "$krel" ] && [ ! -L "$krel" ] && [ -s "$krel" ]; then
+    cp "$krel" /tmp/out/built/kernel.release
+  fi
+  if [ -f /tmp/out/built/linux.config ] || [ -f /tmp/out/built/kernel.release ]; then
+    break
+  fi
+done
 `
 
 // nativeWholeAssembleScript stages verified compiled image artifacts into
-// /tmp/out/images, computes SHA-256 digests, and fails closed if empty.
+// /tmp/out/images, computes SHA-256 digests, bounds assemble.log under
+// db/block.MaxBlockSize, and fails closed if empty.
 const nativeWholeAssembleScript = `set -eu
 mkdir -p /tmp/work /tmp/out/images
-: > /tmp/out/assemble.log
+: > /tmp/work/assemble.log
+flush_log() {
+  tail -c 1048576 /tmp/work/assemble.log > /tmp/out/assemble.log 2>/dev/null || : > /tmp/out/assemble.log
+}
+trap flush_log EXIT
 fail() {
-  printf '%s\n' "$1" >> /tmp/out/assemble.log
-  cat /tmp/out/assemble.log >&2
+  printf '%s\n' "$1" >> /tmp/work/assemble.log
+  tail -n 200 /tmp/work/assemble.log >&2
   exit 2
 }
 copied=0
@@ -703,5 +879,5 @@ fi
 cp /tmp/work/sha256sums.txt /tmp/out/images/SHA256SUMS
 printf '{"board":"%s","artifact_count":%d}\n' "$SW_BOARD" "$copied" > /tmp/out/images/manifest.json
 cp /tmp/out/images/manifest.json /tmp/out/manifest.json
-printf 'assembled %d image artifacts\n' "$copied" >> /tmp/out/assemble.log
+printf 'assembled %d image artifacts\n' "$copied" >> /tmp/work/assemble.log
 `

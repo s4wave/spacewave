@@ -461,7 +461,7 @@ func runBuildrootSandboxPass(
 		"tar --sort=name --mtime='@1700000000' --owner=0 --group=0 --numeric-owner -cf /tmp/out/staged/role.tar -C /tmp/stage-root .\n"
 	return sctx.SandboxRunner.RunStage(ctx, &os_sources.SandboxStageRequest{
 		SpaceID:     sctx.SpaceID,
-		StepName:    "buildroot-" + string(role),
+		StepName:    "buildroot-" + role.StepSlug(),
 		ToolRoot:    cfg.ToolRoot,
 		InputRefs:   map[string]*block.BlockRef{"br": inRef},
 		Entrypoint:  []string{"/bin/sh", "-ec", script},

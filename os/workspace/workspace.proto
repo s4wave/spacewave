@@ -95,4 +95,136 @@ message SkiffOSWorkspace {
   string linux_config_digest = 19;
   // SourceMode selects SkiffOS, standalone Buildroot, or Spacewave OS profile authoring.
   SystemSourceMode source_mode = 20;
+  // SystemSources holds independent base_root and kernel provider selections,
+  // pinned board adapter ownership, target compatibility rules, and preserved
+  // provider drafts for SYSTEM_SOURCE_MODE_SPACEWAVE_OS workspaces.
+  SystemSourcesConfig system_sources = 21;
+  // DownloadsSourceKey names an optional pinned Space World UnixFS tree holding
+  // offline Buildroot download archives mounted read-only at /tmp/in/dl.
+  string downloads_source_key = 22;
+  // DownloadsRevision pins the immutable UnixFS root BlockRef digest for
+  // DownloadsSourceKey (required whenever DownloadsSourceKey is set).
+  string downloads_revision = 23;
+}
+
+// SystemSourceProviderKind identifies one supported Linux system source provider.
+enum SystemSourceProviderKind {
+  // SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN defaults to SkiffOS for board/root/kernel.
+  SYSTEM_SOURCE_PROVIDER_KIND_UNKNOWN = 0;
+  // SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT builds from a Buildroot tree and defconfig.
+  SYSTEM_SOURCE_PROVIDER_KIND_BUILDROOT = 1;
+  // SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS composes SkiffOS layers above Buildroot.
+  SYSTEM_SOURCE_PROVIDER_KIND_SKIFFOS = 2;
+  // SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN resolves signed Debian APT snapshots and dpkg roots.
+  SYSTEM_SOURCE_PROVIDER_KIND_DEBIAN = 3;
+  // SYSTEM_SOURCE_PROVIDER_KIND_GENTOO resolves pinned Gentoo Portage profiles and binary packages.
+  SYSTEM_SOURCE_PROVIDER_KIND_GENTOO = 4;
+  // SYSTEM_SOURCE_PROVIDER_KIND_ARCH resolves signed Arch Linux pacman databases and packages.
+  SYSTEM_SOURCE_PROVIDER_KIND_ARCH = 5;
+}
+
+// KernelConfigMode records whether Linux Kconfig editing is available for the
+// selected kernel provider.
+enum KernelConfigMode {
+  // KERNEL_CONFIG_MODE_UNKNOWN defaults to source Kconfig for SkiffOS/Buildroot kernels.
+  KERNEL_CONFIG_MODE_UNKNOWN = 0;
+  // KERNEL_CONFIG_MODE_SOURCE_KCONFIG indicates a source-built kernel with editable Linux Kconfig.
+  KERNEL_CONFIG_MODE_SOURCE_KCONFIG = 1;
+  // KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG indicates a prebuilt kernel with read-only published config.
+  KERNEL_CONFIG_MODE_PREBUILT_PUBLISHED_CONFIG = 2;
+  // KERNEL_CONFIG_MODE_PREBUILT_OPAQUE indicates a prebuilt kernel without a published config.
+  KERNEL_CONFIG_MODE_PREBUILT_OPAQUE = 3;
+}
+
+// PinnedSpaceInput binds one Space World object (Git Repo, Git Worktree, or
+// UnixFS tree) to an immutable commit SHA or content digest pin. Host paths are
+// forbidden.
+message PinnedSpaceInput {
+  // ObjectKey names the Space World object supplying this input.
+  string object_key = 1;
+  // Pin fixes the immutable Git commit SHA (40 hex) or UnixFS root hash/BlockRef.
+  string pin = 2;
+  // Subpath optionally selects a clean relative path inside ObjectKey.
+  string subpath = 3;
+  // ExpectedSha256 optionally pins the expected SHA-256 hex digest of a file at Subpath.
+  string expected_sha256 = 4;
+}
+
+// ProviderSourceSelection configures one independent system source provider
+// (used for base_root or kernel+modules in SYSTEM_SOURCE_MODE_SPACEWAVE_OS).
+message ProviderSourceSelection {
+  // Provider selects Buildroot, SkiffOS, Debian, Gentoo, or Arch.
+  SystemSourceProviderKind provider = 1;
+  // SnapshotInput pins the Space World object containing repository metadata,
+  // signed release/sync index files, and pinned binary packages or source tree.
+  PinnedSpaceInput snapshot_input = 2;
+  // KeyringInput pins the Space World object containing the trusted Ed25519 or OpenPGP keyring.
+  PinnedSpaceInput keyring_input = 3;
+  // Suite identifies the distribution suite, channel, or repository name.
+  string suite = 4;
+  // Component identifies the distribution component or binhost section.
+  string component = 5;
+  // SnapshotRevision records the human-readable snapshot timestamp or revision pin.
+  string snapshot_revision = 6;
+  // RequestedPackages lists top-level package names or Gentoo atoms selected from this provider.
+  repeated string requested_packages = 7;
+  // ProfilePath pins a Gentoo Portage profile path when provider is GENTOO.
+  string profile_path = 8;
+  // Chost pins the Gentoo CHOST toolchain tuple when provider is GENTOO.
+  string chost = 9;
+  // UseFlags lists Gentoo USE flags when provider is GENTOO.
+  repeated string use_flags = 10;
+  // PackagesIndexPath overrides the relative index path inside SnapshotInput.
+  string packages_index_path = 11;
+  // ContainerImageDigest pins the Forge Sandbox staging environment digest when non-empty.
+  string container_image_digest = 12;
+  // KernelConfigMode records whether the kernel supplied by this selection is source-built or prebuilt.
+  KernelConfigMode kernel_config_mode = 13;
+  // KernelPackagePrefix optionally identifies kernel packages (for example, "linux-image-").
+  string kernel_package_prefix = 14;
+}
+
+// PreservedProviderDraft retains one provider's previous settings verbatim when
+// switching away to another provider so switching back loses nothing and no
+// distribution-specific flags are silently translated.
+message PreservedProviderDraft {
+  // Slot identifies which independent slot this draft belonged to ("base_root" or "kernel").
+  string slot = 1;
+  // Selection stores the complete previous ProviderSourceSelection verbatim.
+  ProviderSourceSelection selection = 2;
+  // SavedAtUnix records the UTC Unix timestamp when this draft was preserved.
+  int64 saved_at_unix = 3;
+}
+
+// SystemSourcesConfig holds the additive Spacewave OS provider configuration on
+// SkiffOSWorkspace: pinned board adapter ownership plus independent base root
+// and kernel/module source selections and preserved provider drafts.
+message SystemSourcesConfig {
+  // BoardAdapterProvider names the board-capable provider owning bootloader,
+  // firmware, device trees, and initramfs inputs. Defaults to SKIFFOS; root-only
+  // providers (DEBIAN, GENTOO, ARCH) are forbidden here.
+  SystemSourceProviderKind board_adapter_provider = 1;
+  // BaseRoot selects the independent provider supplying the immutable base root tree.
+  ProviderSourceSelection base_root = 2;
+  // Kernel selects the independent provider supplying the Linux kernel and matching modules.
+  ProviderSourceSelection kernel = 3;
+  // TargetArch pins the canonical target CPU architecture ("amd64", "arm64", "riscv64", "armhf").
+  string target_arch = 4;
+  // TargetAbi pins the target userspace C library ABI ("glibc", "musl", "static").
+  string target_abi = 5;
+  // BootProtocol pins the board boot protocol ("bios_bzimage", "efi", "uboot", "rpi_firmware").
+  string boot_protocol = 6;
+  // RequireS4fs enforces that the selected kernel/modules supply s4fs.
+  bool require_s4fs = 7;
+  // RequiredDrivers lists early-storage or board kernel drivers required before handoff succeeds.
+  repeated string required_drivers = 8;
+  // RequiredFirmware lists board-required firmware relative paths required before handoff succeeds.
+  repeated string required_firmware = 9;
+  // PreservedDrafts retains prior provider selections per (slot, provider) verbatim
+  // in deterministic sorted order so switching back restores previous settings without loss.
+  repeated PreservedProviderDraft preserved_drafts = 10;
+  // LastHandoffDigest records the SHA-256 manifest digest of the last verified handoff, if any.
+  string last_handoff_digest = 11;
+  // LastHandoffObjectKey records the promoted parent Space World key of the last verified handoff, if any.
+  string last_handoff_object_key = 12;
 }

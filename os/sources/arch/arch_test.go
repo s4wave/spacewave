@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"debug/elf"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,5 +197,227 @@ func TestArchSyncDBCoherentTransactionAndHandoff(t *testing.T) {
 		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot}, Config: rcfg,
 	}); !errors.Is(err, os_sources.ErrArchMismatch) {
 		t.Fatalf("foreign arch: got %v, want ErrArchMismatch", err)
+	}
+}
+
+// TestArchVersionedSonameProvidesAndCycleBreak verifies versioned soname
+// %PROVIDES% matching, already-selected provider preference, deterministic
+// cycle breaking, and sandbox tar flags.
+func TestArchVersionedSonameProvidesAndCycleBreak(t *testing.T) {
+	// Resolve versioned sonames (libreadline.so=8-64, libncursesw.so=6-64) and unversioned sh.
+	entries := []PackageEntry{
+		{Name: "ncurses", Version: "6.5-3", Arch: "x86_64", SHA256: "a", Provides: []string{"libncursesw.so=6-64"}},
+		{Name: "readline", Version: "8.2.013-1", Arch: "x86_64", SHA256: "b", Depends: []string{"libncursesw.so=6-64"}, Provides: []string{"libreadline.so=8-64"}},
+		{Name: "bash", Version: "5.2.037-1", Arch: "x86_64", SHA256: "c", Depends: []string{"libreadline.so=8-64", "libncursesw.so=6-64"}, Provides: []string{"sh"}},
+		{Name: "dash", Version: "0.5.12-1", Arch: "x86_64", SHA256: "d", Provides: []string{"sh"}},
+		{Name: "app", Version: "1.0-1", Arch: "x86_64", SHA256: "e", Depends: []string{"bash", "sh"}},
+	}
+	ordered, _, err := resolveTransaction(entries, []string{"app"}, "x86_64")
+	if err != nil {
+		t.Fatalf("resolveTransaction soname provides failed: %v", err)
+	}
+	names := make([]string, 0, len(ordered))
+	for _, e := range ordered {
+		names = append(names, e.Name)
+	}
+	wantNames := []string{"ncurses", "readline", "bash", "app"}
+	if !slices.Equal(names, wantNames) {
+		t.Fatalf("soname transaction order: got %v, want %v", names, wantNames)
+	}
+
+	// Reject a mismatched soname version constraint.
+	badSoname := append(slices.Clone(entries), PackageEntry{
+		Name: "needs-old-rl", Version: "1.0-1", Arch: "x86_64", SHA256: "f",
+		Depends: []string{"libreadline.so=7-64"},
+	})
+	if _, _, err := resolveTransaction(badSoname, []string{"needs-old-rl"}, "x86_64"); !errors.Is(err, os_sources.ErrUnresolvedDependency) {
+		t.Fatalf("mismatched soname: got %v, want ErrUnresolvedDependency", err)
+	}
+
+	// Break a real Arch runtime cycle deterministically after draining zero-indegree roots.
+	cyclic := []PackageEntry{
+		{Name: "tzdata", Version: "2025a-1", Arch: "any", SHA256: "1"},
+		{Name: "glibc", Version: "2.40-1", Arch: "x86_64", SHA256: "2", Depends: []string{"tzdata", "libxcrypt"}},
+		{Name: "libxcrypt", Version: "4.4.38-1", Arch: "x86_64", SHA256: "3", Depends: []string{"glibc"}},
+		{Name: "coreutils", Version: "9.5-1", Arch: "x86_64", SHA256: "4", Depends: []string{"glibc", "libxcrypt"}},
+	}
+	cycOrdered, _, err := resolveTransaction(cyclic, []string{"coreutils"}, "x86_64")
+	if err != nil {
+		t.Fatalf("resolveTransaction cycle failed: %v", err)
+	}
+	cycNames := make([]string, 0, len(cycOrdered))
+	for _, e := range cycOrdered {
+		cycNames = append(cycNames, e.Name)
+	}
+	wantCyc := []string{"tzdata", "glibc", "libxcrypt", "coreutils"}
+	if !slices.Equal(cycNames, wantCyc) {
+		t.Fatalf("cycle-broken order: got %v, want %v", cycNames, wantCyc)
+	}
+
+	// Verify sandbox script preserves directory symlinks and dereferences hardlinks.
+	script := buildArchSandboxScript(true)
+	if !strings.Contains(script, "--keep-directory-symlink") || !strings.Contains(script, "--hard-dereference") {
+		t.Fatalf("sandbox script missing required tar flags: %s", script)
+	}
+}
+
+// TestArchUnsignedSyncDBWithSignedPackages verifies AllowUnsignedSyncDBWithSignedPackages
+// pass and fail-closed paths (flag false, missing %PGPSIG%, tampered sig, bad SHA-256).
+func TestArchUnsignedSyncDBWithSignedPackages(t *testing.T) {
+	// Build signed Arch packages and an unsigned sync DB carrying base64 %PGPSIG%.
+	ctx := t.Context()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elfBin := makeELF(elf.EM_X86_64, "/usr/lib64/ld-linux-x86-64.so.2")
+	glibcPkg, err := BuildPkgArchive(
+		"pkgname = glibc\npkgver = 2.40-1\narch = x86_64\nlicense = GPL-2.0-or-later\n",
+		nil,
+		map[string][]byte{"usr/lib/libc.so.6": elfBin},
+		map[string]string{"lib64": "usr/lib"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linuxPkg, err := BuildPkgArchive(
+		"pkgname = linux\npkgver = 7.3.9.arch1-1\narch = x86_64\nlicense = GPL-2.0-only\n",
+		nil,
+		map[string][]byte{"usr/lib/modules/7.3.9-arch1-1/vmlinuz": []byte("VMLINUZ")},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	glibcSigB64 := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, glibcPkg))
+	linuxSigB64 := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, linuxPkg))
+	syncDB, err := BuildSyncDBTar(map[string][]byte{
+		"glibc-2.40-1/desc": []byte(
+			"%NAME%\nglibc\n\n%VERSION%\n2.40-1\n\n%FILENAME%\nglibc-2.40-1-x86_64.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(glibcPkg) + "\n\n%PGPSIG%\n" + glibcSigB64 + "\n",
+		),
+		"linux-7.3.9.arch1-1/desc": []byte(
+			"%NAME%\nlinux\n\n%VERSION%\n7.3.9.arch1-1\n\n%FILENAME%\nlinux-7.3.9.arch1-1-x86_64.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(linuxPkg) + "\n\n%PGPSIG%\n" + linuxSigB64 + "\n\n%DEPENDS%\nglibc\n",
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail closed when SyncDBSig is empty and AllowUnsignedSyncDBWithSignedPackages is false.
+	prov := NewProvider()
+	profile := os_sources.DefaultQEMUX64Profile(os_sources.ProviderArch, os_sources.ProviderArch)
+	snap := os_sources.RepoSnapshotPin{
+		Name:     "arch-core",
+		Suite:    "core",
+		Revision: "2026-12-19",
+		Keyring:  []os_sources.KeyringPin{{Format: "ed25519", KeyID: "arch-pkg-key", PublicKey: pub}},
+	}
+	if _, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      profile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot, os_sources.OutputRoleKernel},
+		Config: &ResolveConfig{
+			Snapshot:          snap,
+			SyncDBRaw:         syncDB,
+			RequestedPackages: []string{"linux"},
+		},
+	}); !errors.Is(err, os_sources.ErrUntrustedSignature) {
+		t.Fatalf("unsigned sync DB with flag false: got %v, want ErrUntrustedSignature", err)
+	}
+
+	// Fail closed when SyncDBSHA256 pin mismatches.
+	if _, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      profile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot},
+		Config: &ResolveConfig{
+			Snapshot:                              snap,
+			SyncDBRaw:                             syncDB,
+			AllowUnsignedSyncDBWithSignedPackages: true,
+			SyncDBSHA256:                          strings.Repeat("0", 64),
+			RequestedPackages:                     []string{"glibc"},
+		},
+	}); !errors.Is(err, os_sources.ErrDigestMismatch) {
+		t.Fatalf("bad SyncDBSHA256: got %v, want ErrDigestMismatch", err)
+	}
+
+	// Fail closed when any resolved package lacks %PGPSIG%.
+	missingSigDB, err := BuildSyncDBTar(map[string][]byte{
+		"glibc-2.40-1/desc": []byte(
+			"%NAME%\nglibc\n\n%VERSION%\n2.40-1\n\n%FILENAME%\nglibc-2.40-1-x86_64.pkg.tar.zst\n\n%ARCH%\nx86_64\n\n%SHA256SUM%\n" + shaHex(glibcPkg) + "\n",
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      profile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot},
+		Config: &ResolveConfig{
+			Snapshot:                              snap,
+			SyncDBRaw:                             missingSigDB,
+			AllowUnsignedSyncDBWithSignedPackages: true,
+			RequestedPackages:                     []string{"glibc"},
+		},
+	}); !errors.Is(err, os_sources.ErrUntrustedSignature) {
+		t.Fatalf("missing PGPSIG: got %v, want ErrUntrustedSignature", err)
+	}
+
+	// Resolve and stage cleanly using %PGPSIG% from sync DB, checking kernelRel normalization.
+	plan, err := prov.Resolve(ctx, &os_sources.ResolveRequest{
+		EntryLevel:   os_sources.EntryLevelSpacewaveOS,
+		Profile:      profile,
+		OwnedOutputs: []os_sources.OutputRole{os_sources.OutputRoleBaseRoot, os_sources.OutputRoleKernel},
+		Now:          time.Unix(1700000000, 0).UTC(),
+		Config: &ResolveConfig{
+			Snapshot:                              snap,
+			SyncDBRaw:                             syncDB,
+			AllowUnsignedSyncDBWithSignedPackages: true,
+			SyncDBSHA256:                          shaHex(syncDB),
+			RequestedPackages:                     []string{"linux"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unsigned sync DB Resolve failed: %v", err)
+	}
+	if plan.Trust.Scheme != schemeArchPackageOpenPGP || !slices.Equal(plan.Trust.KeyIDs, []string{"arch-pkg-key"}) {
+		t.Fatalf("unexpected trust evidence: %+v", plan.Trust)
+	}
+	if plan.KernelRelease != "7.3.9-arch1-1" {
+		t.Fatalf("unexpected KernelRelease: got %q, want %q", plan.KernelRelease, "7.3.9-arch1-1")
+	}
+	if plan.Trust.MetadataDigests["pgpsig:glibc"] != glibcSigB64 || plan.Trust.MetadataDigests["pgpsig:linux"] != linuxSigB64 {
+		t.Fatalf("missing pgpsig entries in MetadataDigests: %+v", plan.Trust.MetadataDigests)
+	}
+
+	// Stage using plan MetadataDigests fallback signatures, then reject a tampered signature.
+	tb, err := forge_testbed.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tb.Release)
+	blobs := map[string][]byte{
+		"glibc-2.40-1-x86_64.pkg.tar.zst":        glibcPkg,
+		"linux-7.3.9.arch1-1-x86_64.pkg.tar.zst": linuxPkg,
+	}
+	if _, err := prov.StagePlan(ctx, plan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, Profile: profile,
+		Mode:   os_sources.StageModeFixtureOnly,
+		Config: &StageConfig{PackageBlobs: blobs},
+	}); err != nil {
+		t.Fatalf("StagePlan with PGPSIG fallback failed: %v", err)
+	}
+	badSig := ed25519.Sign(priv, glibcPkg)
+	badSig[0] ^= 0xff
+	if _, err := prov.StagePlan(ctx, plan, &os_sources.StageContext{
+		Engine: tb.Engine, WorldState: tb.WorldState, Profile: profile,
+		Mode: os_sources.StageModeFixtureOnly,
+		Config: &StageConfig{
+			PackageBlobs: blobs,
+			PackageSigs:  map[string][]byte{"glibc-2.40-1-x86_64.pkg.tar.zst": badSig},
+		},
+	}); !errors.Is(err, os_sources.ErrUntrustedSignature) {
+		t.Fatalf("tampered package sig: got %v, want ErrUntrustedSignature", err)
 	}
 }

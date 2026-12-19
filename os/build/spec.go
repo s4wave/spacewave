@@ -59,7 +59,9 @@ type BuildSpec struct {
 	BuildEnvDigest string
 	// ResolverVersion identifies the configuration and graph resolver version.
 	ResolverVersion string
-	// Reproducible enables deterministic Buildroot timestamps and reproducible outputs.
+	// Reproducible records whether the saved configuration requests reproducible
+	// Buildroot outputs; native solve and compile scripts respect BR2_REPRODUCIBLE
+	// from the saved .config so planned and compiled package graphs always agree.
 	Reproducible bool
 	// MakeTarget selects the native Buildroot make target for whole builds
 	// (defaults to "all" when empty).
@@ -86,9 +88,11 @@ type BuildSpec struct {
 	PackageEntrypoint []string
 	// IsolationFloor sets the minimum sandbox isolation floor; defaults to bwrap.
 	IsolationFloor forge_sandbox.IsolationFloor
-	// MilliCPU sets the CPU reservation in thousandths of a core; defaults to 1000.
+	// MilliCPU sets the CPU reservation in thousandths of a core; defaults to
+	// BuildJobs*1000 for whole builds and 2000 for graph builds.
 	MilliCPU uint64
-	// MemoryBytes sets the memory reservation in bytes; defaults to 512 MiB.
+	// MemoryBytes sets the memory reservation in bytes; defaults to 4 GiB for
+	// whole builds and 2 GiB for graph builds.
 	MemoryBytes uint64
 }
 

@@ -1,0 +1,133 @@
+[
+  {
+    "name": "a late start answer revives an ended run",
+    "replace": [["\\/ run' = Keep(\"running\")", "\\/ run' = \"running\""]],
+    "expect": "TerminalSticks",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "a late planned snapshot reopens Start on a started run",
+    "replace": [
+      [
+        "Rank(s) < Rank(run) /\\ run' = Keep(s)",
+        "Rank(s) < Rank(run) /\\ run' = s"
+      ]
+    ],
+    "expect": "PhasesOnlyAdvance",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "images are offered before verification",
+    "replace": [
+      [
+        "Live(p) /\\ Verified /\\ art \\in Granted /\\ promo \\in {\"none\", \"failed\"}",
+        "Live(p) /\\ run = \"succeeded\" /\\ art \\in Granted /\\ promo \\in {\"none\", \"failed\"}"
+      ],
+      [
+        "[] b = \"promote\" -> Live(p) /\\ Verified",
+        "[] b = \"promote\" -> Live(p) /\\ run = \"succeeded\""
+      ]
+    ],
+    "expect": "PromoteOnlyVerified",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "start runs a plan of an older saved revision",
+    "replace": [
+      [
+        "/\\ run = \"planned\" /\\ fresh THEN {\"start\"}",
+        "/\\ run = \"planned\" THEN {\"start\"}"
+      ],
+      [
+        "[] b = \"start\" -> Gate(p) /\\ req = \"none\" /\\ run = \"planned\" /\\ fresh",
+        "[] b = \"start\" -> Gate(p) /\\ req = \"none\" /\\ run = \"planned\""
+      ]
+    ],
+    "expect": "StartOnlyFresh",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "plan builds an unsaved draft",
+    "replace": [
+      [
+        "Gate(p) == RunApi /\\ Writer(p) /\\ ~dirty /\\ ~saving",
+        "Gate(p) == RunApi /\\ Writer(p)"
+      ]
+    ],
+    "expect": "BuildOnlySaved",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "a reader can cancel",
+    "replace": [
+      ["Live(p) == RunApi /\\ Writer(p) /\\ req", "Live(p) == RunApi /\\ req"]
+    ],
+    "expect": "ReaderOnlyReads",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "plan ignores the missing build service",
+    "replace": [["Gate(p) == RunApi /\\ Writer(p)", "Gate(p) == Writer(p)"]],
+    "expect": "BuildNeedsRunApi",
+    "config": "BuildRun-no-run-api.cfg"
+  },
+  {
+    "name": "cancel shows for a success still verifying",
+    "replace": [
+      [
+        "Live(p) /\\ run \\in {\"running\", \"verifying\"} THEN {\"cancel\"}",
+        "Live(p) /\\ (run \\in {\"running\", \"verifying\"} \\/ (run = \"succeeded\" /\\ ~verified)) THEN {\"cancel\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "BuildRun-run-api.cfg"
+  },
+  {
+    "name": "choosing another output keeps the last copy result",
+    "replace": [
+      [
+        "/\\ promo' = \"none\"\n  /\\ UNCHANGED <<dirty, saving, run, verified, fresh, req, pa>>",
+        "/\\ promo' = promo\n  /\\ UNCHANGED <<dirty, saving, run, verified, fresh, req, pa>>"
+      ]
+    ],
+    "expect": "CopyDescribesShown",
+    "config": "BuildRun-roles.cfg"
+  },
+  {
+    "name": "a copy forgets which tree it copies",
+    "replace": [
+      [
+        "promo' = \"promoting\" /\\ pa' = art",
+        "promo' = \"promoting\" /\\ pa' = pa"
+      ]
+    ],
+    "expect": "CopyDescribesShown",
+    "config": "BuildRun-roles.cfg"
+  },
+  {
+    "name": "copy is offered for a tree the plan did not grant",
+    "replace": [
+      [
+        "Live(p) /\\ Verified /\\ art \\in Granted /\\ promo \\in {\"none\", \"failed\"}",
+        "Live(p) /\\ Verified /\\ promo \\in {\"none\", \"failed\"}"
+      ],
+      [
+        "[] b = \"promote\" -> Live(p) /\\ Verified /\\ art \\in Granted",
+        "[] b = \"promote\" -> Live(p) /\\ Verified"
+      ]
+    ],
+    "expect": "PromoteOnlyGranted",
+    "config": "BuildRun-ungranted.cfg"
+  },
+  {
+    "name": "copy press ignores the grant the service checks",
+    "replace": [
+      [
+        "Live(p) /\\ Verified /\\ art \\in Granted /\\ promo \\in {\"none\", \"failed\"}",
+        "Live(p) /\\ Verified /\\ promo \\in {\"none\", \"failed\"}"
+      ]
+    ],
+    "expect": "EveryShownActionWorks",
+    "config": "BuildRun-ungranted.cfg"
+  }
+]

@@ -781,6 +781,7 @@ func (c *AuthoringController) SaveDraft(
 		// Replace draftWorkspace only when no successor draft superseded this attempt.
 		if sess.activeAttemptID == attemptID && sess.activeDraftRevision == draftRev {
 			sess.draftWorkspace = candidate.CloneVT()
+			sess.pendingEdits = nil
 			if sess.activeDraftRevision < candidate.GetDraftRevision() {
 				sess.activeDraftRevision = candidate.GetDraftRevision()
 			}
@@ -795,6 +796,90 @@ func (c *AuthoringController) SaveDraft(
 		Saved: true,
 		State: snap,
 	}, nil
+}
+
+// SyncCommittedWorkspace advances an existing session's committed World head
+// monotonically when an external writer (such as ApplyProviderSelection or a
+// remote peer) commits a newer revision with unchanged source pins. Active
+// unsaved drafts and in-flight solves stay intact so stale edits remain fenced
+// while subsequent resolves against the new committed head succeed.
+func (c *AuthoringController) SyncCommittedWorkspace(
+	wsKey string,
+	saved *os_workspace.SkiffOSWorkspace,
+) bool {
+	// Require a valid controller, workspace key, and positive committed revision.
+	if c == nil || saved == nil {
+		return false
+	}
+	cleanKey := strings.TrimSpace(wsKey)
+	newRev := saved.GetDraftRevision()
+	if cleanKey == "" || newRev == 0 {
+		return false
+	}
+
+	// Snapshot the immutable project handle when the session trails newRev.
+	var (
+		sessionID uint64
+		project   *os_kconfig.SkiffOSProject
+		needsSync bool
+	)
+	c.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		// Check whether the session exists and lags behind newRev.
+		sess, ok := c.sessions[cleanKey]
+		if !ok || newRev <= sess.committedRevision {
+			return
+		}
+		sessionID = sess.sessionID
+		project = sess.project
+		needsSync = true
+	})
+	if !needsSync {
+		return false
+	}
+
+	// Recompute the layer plan outside the lock from the immutable project catalog.
+	var protoPlan *os_workspace.LayerPlan
+	if project != nil {
+		if plan, err := resolveProjectLayers(project, saved); err == nil {
+			protoPlan = convertLayerPlan(plan)
+		}
+	}
+
+	// Advance committed metadata monotonically while preserving any active draft.
+	synced := false
+	c.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
+		// Re-verify session identity and detect any active local draft or in-flight solve.
+		sess, ok := c.sessions[cleanKey]
+		if !ok || sess.sessionID != sessionID || newRev <= sess.committedRevision {
+			return
+		}
+		inFlight := sess.solveState != nil && sess.solveState.GetRunning() != nil
+		hasUnsavedDraft := inFlight ||
+			len(sess.pendingEdits) > 0 ||
+			(sess.baseWorkspace != nil && sess.draftWorkspace != nil &&
+				sess.draftWorkspace.CanonicalDigest() != sess.baseWorkspace.CanonicalDigest())
+
+		// Advance committed head and refresh clean sessions without touching active drafts.
+		sess.baseWorkspace = saved.CloneVT()
+		sess.committedRevision = newRev
+		if !hasUnsavedDraft {
+			sess.draftWorkspace = saved.CloneVT()
+			if protoPlan != nil {
+				sess.layerPlan = protoPlan.CloneVT()
+			}
+			sess.activeAttemptID = 0
+			sess.activeDraftDigest = ""
+			sess.pendingEdits = nil
+			sess.solveState = &os_workspace.SolveState{
+				DraftRevision: sess.activeDraftRevision,
+				State:         &os_workspace.SolveState_Idle{Idle: &os_workspace.SolveIdle{}},
+			}
+		}
+		sess.version++
+		synced = true
+		broadcast()
+	})
+	return synced
 }
 
 // WatchAuthoringState streams WorkspaceAuthoringState snapshots whenever the
@@ -1053,6 +1138,9 @@ func (c *AuthoringController) reportSaveConflict(
 			return
 		}
 		if actualRev > sess.committedRevision {
+			if headWS != nil {
+				sess.baseWorkspace = headWS.CloneVT()
+			}
 			sess.committedRevision = actualRev
 		}
 		if sess.activeAttemptID == attemptID && sess.activeDraftRevision == draftRev {

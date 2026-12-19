@@ -1,5 +1,6 @@
 import { lazy } from 'react'
 
+import { BuildRunRecordTypeID } from '@go/github.com/s4wave/spacewave/os/build/service/service_typeid.pb.js'
 import type { ObjectViewerComponent } from '@s4wave/web/object/object.js'
 import { getBaseObjectViewers } from '@s4wave/web/sdk/app/base-viewers.js'
 import { createViewerCatalog } from '@s4wave/web/sdk/app/viewer-catalog.js'
@@ -10,6 +11,7 @@ import {
   ForgeTaskWizardTypeID,
   GitRepoWizardTypeID,
 } from './wizard/wizard-types.js'
+import { OSWorkspaceWizardTypeID } from './os/os-workspace-wizard.js'
 
 const loadDriveViewer = () => import('@s4wave/app/unixfs/DriveViewer.js')
 const loadGitRepoViewer = () => import('@s4wave/app/git/GitRepoViewer.js')
@@ -499,6 +501,18 @@ const productObjectViewers: ObjectViewerComponent[] = [
     ),
   },
   {
+    componentID: 'spacewave.wizard.os.workspace',
+    typeID: OSWorkspaceWizardTypeID,
+    name: 'OS Config Wizard',
+    category: 'OS',
+    requiresObjectState: false,
+    component: lazy(() =>
+      import('@s4wave/app/os/OSWorkspaceWizardViewer.js').then((module) => ({
+        default: module.OSWorkspaceWizardViewer,
+      })),
+    ),
+  },
+  {
     componentID: 'spacewave.os.workspace',
     typeID: 'os/workspace',
     name: 'OS Editor',
@@ -507,6 +521,18 @@ const productObjectViewers: ObjectViewerComponent[] = [
     component: lazy(() =>
       import('@s4wave/app/os/OSWorkspaceViewer.js').then((module) => ({
         default: module.OSWorkspaceViewer,
+      })),
+    ),
+  },
+  {
+    componentID: 'spacewave.os.build.run',
+    typeID: BuildRunRecordTypeID,
+    name: 'Build run',
+    category: 'OS',
+    requiresObjectState: false,
+    component: lazy(() =>
+      import('@s4wave/app/os/BuildRunRecordViewer.js').then((module) => ({
+        default: module.BuildRunRecordViewer,
       })),
     ),
   },
