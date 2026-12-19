@@ -11,6 +11,8 @@ import {
   type DeviceAvailability,
   type AccessCheckoutRootRequest,
   type AccessCheckoutRootResponse,
+  type AccessOSServicesRequest,
+  type AccessOSServicesResponse,
   type DeviceCapability,
   type DeviceCheckoutRootCapability,
   type WatchDeviceStateResponse,
@@ -25,6 +27,31 @@ export const DeviceCapabilityKindCamera = 'camera'
 
 /** DeviceCapabilityKindDisplay identifies a display track with input. */
 export const DeviceCapabilityKindDisplay = 'display'
+
+/** DeviceCapabilityKindOSHost identifies a Space-scoped Linux OS services host. */
+export const DeviceCapabilityKindOSHost = 'os-host'
+
+/** OSServicesProtocolPrefix is the Bifrost protocol prefix for remote OS RPCs. */
+export const OSServicesProtocolPrefix = 'spacewave/os-services/1/'
+
+/** OSWorkspaceAuthoringServiceID is the StarPC service ID for WorkspaceAuthoringService. */
+export const OSWorkspaceAuthoringServiceID =
+  'os.workspace.WorkspaceAuthoringService'
+
+/** OSSourcesServiceID is the StarPC service ID for OSSourcesService. */
+export const OSSourcesServiceID = 'os.sources.service.OSSourcesService'
+
+/** OSBuildServiceID is the StarPC service ID for OSBuildService. */
+export const OSBuildServiceID = 'os.build.service.OSBuildService'
+
+/** buildOSServicesProtocolId returns the Bifrost protocol ID for a Space's OS services. */
+export function buildOSServicesProtocolId(spaceId: string): string {
+  const clean = spaceId.trim()
+  if (!clean || /[/\\\s]/.test(clean)) {
+    return ''
+  }
+  return OSServicesProtocolPrefix + clean
+}
 
 // isDeviceSelectable reports whether a Device can be presented as a target by
 // Forge or a workflow builder.
@@ -173,6 +200,85 @@ export function findSelectableDeviceForgeWorker(
   })
 }
 
+/** isDeviceOSHostCapabilitySelectable reports whether a capability is a ready os-host for spaceId. */
+export function isDeviceOSHostCapabilitySelectable(
+  capability: DeviceCapability | null | undefined,
+  spaceId?: string,
+): boolean {
+  if ((capability?.kind ?? '').trim() !== DeviceCapabilityKindOSHost) {
+    return false
+  }
+  if (!isDeviceCapabilitySelectable(capability)) return false
+  if (
+    capability?.policy?.localState === DeviceCapabilityLocalState.DISABLED ||
+    capability?.policy?.grantState === DeviceCapabilityGrantState.BLOCKED
+  ) {
+    return false
+  }
+  const osHost = capability?.osHost
+  if (
+    !osHost ||
+    !(osHost.bwrapAvailable ?? false) ||
+    !(osHost.authoringReady ?? false) ||
+    !(osHost.sourcesReady ?? false) ||
+    !(osHost.buildReady ?? false)
+  ) {
+    return false
+  }
+  const capSpaceId = (osHost.spaceId ?? '').trim()
+  if (!capSpaceId) return false
+  const wantSpaceId = (spaceId ?? '').trim()
+  if (wantSpaceId && capSpaceId !== wantSpaceId) return false
+  const wantProto = buildOSServicesProtocolId(capSpaceId)
+  if (!wantProto) return false
+  return (capability?.link?.protocolId ?? '').trim() === wantProto
+}
+
+/** findSelectableDeviceOSHost returns the first selectable os-host capability for spaceId. */
+export function findSelectableDeviceOSHost(
+  device: Device | null | undefined,
+  spaceId?: string,
+): DeviceCapability | undefined {
+  if (!isDeviceSelectable(device) || device?.revokedAt) {
+    return undefined
+  }
+  return (device?.capabilities ?? []).find((capability) =>
+    isDeviceOSHostCapabilitySelectable(capability, spaceId),
+  )
+}
+
+/** hasSelectableDeviceOSHost reports whether device advertises a ready os-host for spaceId. */
+export function hasSelectableDeviceOSHost(
+  device: Device | null | undefined,
+  spaceId?: string,
+): boolean {
+  return !!findSelectableDeviceOSHost(device, spaceId)
+}
+
+/** AccessOSServicesOptions configures Space-scoped remote OS service attachment. */
+export interface AccessOSServicesOptions {
+  expectedSpaceId?: string
+  abortSignal?: AbortSignal
+}
+
+/** DeviceOSServicesHandle owns the child resource forwarding the three OS services to one Device. */
+export class DeviceOSServicesHandle extends Resource {
+  public readonly response: AccessOSServicesResponse
+
+  constructor(
+    resourceRef: ClientResourceRef,
+    response: AccessOSServicesResponse,
+  ) {
+    super(resourceRef)
+    this.response = response
+  }
+
+  /** client returns the StarPC client forwarding only the three OS services. */
+  public get client() {
+    return this.resourceRef.client
+  }
+}
+
 /** AccessCheckoutRootOptions selects the root and the requested access mode. */
 export interface AccessCheckoutRootOptions {
   name?: string
@@ -195,6 +301,15 @@ export interface IDeviceHandle {
     nameOrOptions?: string | AccessCheckoutRootOptions,
     abortSignal?: AbortSignal,
   ): Promise<{ handle: FSHandle; response: AccessCheckoutRootResponse }>
+
+  // accessOSServices opens a Space-scoped proxy resource for the three OS services on this Device.
+  accessOSServices(
+    options?: AccessOSServicesOptions,
+    abortSignal?: AbortSignal,
+  ): Promise<{
+    handle: DeviceOSServicesHandle
+    response: AccessOSServicesResponse
+  }>
 
   // release releases the resource.
   release(): void
@@ -252,6 +367,26 @@ export class DeviceHandle extends Resource implements IDeviceHandle {
         FSHandle,
         { path: '' },
       ),
+      response,
+    }
+  }
+
+  // accessOSServices opens a Space-scoped proxy resource for the three OS services on this Device.
+  public async accessOSServices(
+    options?: AccessOSServicesOptions,
+    abortSignal?: AbortSignal,
+  ): Promise<{
+    handle: DeviceOSServicesHandle
+    response: AccessOSServicesResponse
+  }> {
+    const request: AccessOSServicesRequest = {
+      expectedSpaceId: options?.expectedSpaceId ?? '',
+    }
+    const signal = options?.abortSignal ?? abortSignal
+    const response = await this.service.AccessOSServices(request, signal)
+    const ref = this.resourceRef.createRef(response.resourceId ?? 0)
+    return {
+      handle: new DeviceOSServicesHandle(ref, response),
       response,
     }
   }

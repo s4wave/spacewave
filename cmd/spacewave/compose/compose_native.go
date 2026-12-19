@@ -18,6 +18,7 @@ import (
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
 	"github.com/s4wave/spacewave/core/display"
 	display_virtual "github.com/s4wave/spacewave/core/display/virtual"
+	"github.com/s4wave/spacewave/core/oshost"
 	core_poserecorder "github.com/s4wave/spacewave/core/poserecorder"
 	provider_local "github.com/s4wave/spacewave/core/provider/local"
 	provider_spacewave "github.com/s4wave/spacewave/core/provider/spacewave"
@@ -101,10 +102,11 @@ func composeNative(composition *compose.Composition) {
 		func(_ bus.Bus) controller.Factory { return os_release_publish.NewFactory() },
 	)}
 	composition.Factories = append(composition.Factories, func(b bus.Bus) []controller.Factory {
-		// Register os/system on each Session bus while publishing Stager on the root bus.
+		// Register os/system and os-host on each Session bus with root bus access.
 		sessionOpts := append(append([]transport.SessionTransportOption(nil), transportOptions...),
 			transport.WithChildFactories(
 				func(_ bus.Bus) controller.Factory { return os_system_controller.NewFactory(b) },
+				func(sb bus.Bus) controller.Factory { return oshost.NewFactory(sb, b, devicePolicy) },
 			),
 		)
 		return []controller.Factory{

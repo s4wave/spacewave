@@ -5,6 +5,8 @@
 import {
   AccessCheckoutRootRequest,
   AccessCheckoutRootResponse,
+  AccessOSServicesRequest,
+  AccessOSServicesResponse,
   DeviceAvailability,
   ReportDeviceStatusRequest,
   ReportDeviceStatusResponse,
@@ -62,6 +64,15 @@ export const DeviceResourceServiceDefinition = {
       O: AccessCheckoutRootResponse,
       kind: MethodKind.Unary,
     },
+    /**
+     * @generated from rpc s4wave.device.DeviceResourceService.AccessOSServices
+     */
+    AccessOSServices: {
+      name: 'AccessOSServices',
+      I: AccessOSServicesRequest,
+      O: AccessOSServicesResponse,
+      kind: MethodKind.Unary,
+    },
   },
 } as const
 
@@ -100,6 +111,14 @@ export interface DeviceResourceService {
     request: AccessCheckoutRootRequest,
     abortSignal?: AbortSignal,
   ): Promise<AccessCheckoutRootResponse>
+
+  /**
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessOSServices
+   */
+  AccessOSServices(
+    request: AccessOSServicesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<AccessOSServicesResponse>
 }
 
 /**
@@ -141,6 +160,15 @@ export interface DeviceResourceServiceHandler {
     abortSignal: AbortSignal,
     context: ServerContext,
   ): Promise<AccessCheckoutRootResponse>
+
+  /**
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessOSServices
+   */
+  AccessOSServices(
+    request: AccessOSServicesRequest,
+    abortSignal: AbortSignal,
+    context: ServerContext,
+  ): Promise<AccessOSServicesResponse>
 }
 
 export const DeviceResourceServiceServiceName =
@@ -156,6 +184,7 @@ export class DeviceResourceServiceClient implements DeviceResourceService {
     this.WatchDeviceAvailability = this.WatchDeviceAvailability.bind(this)
     this.ReportDeviceStatus = this.ReportDeviceStatus.bind(this)
     this.AccessCheckoutRoot = this.AccessCheckoutRoot.bind(this)
+    this.AccessOSServices = this.AccessOSServices.bind(this)
   }
   /**
    * @generated from rpc s4wave.device.DeviceResourceService.WatchDeviceState
@@ -223,5 +252,22 @@ export class DeviceResourceServiceClient implements DeviceResourceService {
       abortSignal || undefined,
     )
     return AccessCheckoutRootResponse.fromBinary(result)
+  }
+
+  /**
+   * @generated from rpc s4wave.device.DeviceResourceService.AccessOSServices
+   */
+  async AccessOSServices(
+    request: AccessOSServicesRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<AccessOSServicesResponse> {
+    const requestMsg = AccessOSServicesRequest.create(request)
+    const result = await this.rpc.request(
+      this.service,
+      DeviceResourceServiceDefinition.methods.AccessOSServices.name,
+      AccessOSServicesRequest.toBinary(requestMsg),
+      abortSignal || undefined,
+    )
+    return AccessOSServicesResponse.fromBinary(result)
   }
 }

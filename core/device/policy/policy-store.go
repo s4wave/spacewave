@@ -16,10 +16,11 @@ import (
 // flags, so the controllers it composes and the serve command share it. Serve
 // loads it before it starts the bus.
 type PolicyStore struct {
-	// bcast guards stateRoot and policy and wakes watchers after every load.
+	// bcast guards stateRoot, policy and revision and wakes watchers on every change.
 	bcast     broadcast.Broadcast
 	stateRoot string
 	policy    *DevicePolicy
+	revision  uint64
 }
 
 // NewPolicyStore constructs a PolicyStore by loading the policy file once.
@@ -41,6 +42,7 @@ func (s *PolicyStore) Load(stateRoot string) error {
 	s.bcast.HoldLock(func(broadcast func(), _ func() <-chan struct{}) {
 		s.stateRoot = stateRoot
 		s.policy = policy
+		s.revision++
 		broadcast()
 	})
 	return nil
@@ -70,6 +72,19 @@ func (s *PolicyStore) PermitsSecretPlugin(spaceID, pluginID string) bool {
 		permits = s.policy.PermitsSecretPlugin(spaceID, pluginID)
 	})
 	return permits
+}
+
+// PermitsNodeInSpace checks both grants against one policy revision. A setup
+// record alone never grants permission to execute a remote service.
+func (s *PolicyStore) PermitsNodeInSpace(typeID, spaceID string) bool {
+	if s == nil || spaceID == "" {
+		return false
+	}
+	var allowed bool
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		allowed = s.policy != nil && s.policy.PermitsNodeType(typeID) && s.policy.ServesSpace(spaceID)
+	})
+	return allowed
 }
 
 // PermitsSessionGatewayPlugin reports whether the current policy lets pluginID
@@ -107,6 +122,44 @@ func (s *PolicyStore) current() *DevicePolicy {
 		return &DevicePolicy{}
 	}
 	return s.policy.CloneVT()
+}
+
+// Revision returns the monotonic change revision for policy loads.
+func (s *PolicyStore) Revision() uint64 {
+	// Read revision under the broadcast lock.
+	if s == nil {
+		return 0
+	}
+	var rev uint64
+	s.bcast.HoldLock(func(_ func(), _ func() <-chan struct{}) {
+		rev = s.revision
+	})
+	return rev
+}
+
+// WaitRevision blocks until the store's revision differs from lastRev or ctx ends.
+func (s *PolicyStore) WaitRevision(ctx context.Context, lastRev uint64) (uint64, error) {
+	// Return immediately on nil store or whenever revision advances past lastRev.
+	if s == nil {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	for {
+		var rev uint64
+		var waitCh <-chan struct{}
+		s.bcast.HoldLock(func(_ func(), getWaitCh func() <-chan struct{}) {
+			rev = s.revision
+			waitCh = getWaitCh()
+		})
+		if rev != lastRev {
+			return rev, nil
+		}
+		select {
+		case <-ctx.Done():
+			return rev, ctx.Err()
+		case <-waitCh:
+		}
+	}
 }
 
 // WaitChange returns the current policy when it differs from last.

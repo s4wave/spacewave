@@ -44,6 +44,10 @@ type TypedObjectResource struct {
 	engineID string
 	// engineIDBound prevents caller context from replacing the mount registry scope.
 	engineIDBound bool
+	// spaceID is the Space shared object ID selected by the granting mount.
+	spaceID string
+	// spaceIDBound prevents caller context from replacing the mounted Space ID.
+	spaceIDBound bool
 	// lifecycleCtx retains the parent mount lifecycle for typed factories.
 	lifecycleCtx context.Context
 	// lifecycleCancel records mount retirement before withdrawing typed demand.
@@ -75,6 +79,7 @@ func NewTypedObjectResourceWithContext(
 		retirementCause: errors.WithStack(s4wave_world.ErrTypedObjectGrantRetired),
 		sessionPeerID:   access.sessionPeerID, sessionPeerIDBound: access.sessionPeerIDBound,
 		engineID: access.engineID, engineIDBound: access.engineIDBound,
+		spaceID: access.spaceID, spaceIDBound: access.spaceIDBound,
 		participantLookup: access.participantLookup,
 	}
 
@@ -135,16 +140,25 @@ func (r *TypedObjectResource) WatchTypedObject(
 		return err
 	}
 
-	// Require an object key and preserve the trusted factory scope.
+	// Require an object key before binding the trusted factory scope.
 	objectKey := req.GetObjectKey()
 	if objectKey == "" {
 		return world.ErrEmptyObjectKey
 	}
+
+	// Bind trusted engine, Space, and session peer identity onto ctx.
 	engineID := objecttype.EngineIDFromContext(ctx)
 	if r.engineIDBound {
 		engineID = r.engineID
 	}
 	ctx = objecttype.WithEngineID(ctx, engineID)
+	spaceID := objecttype.SpaceIDFromContext(ctx)
+	if r.spaceIDBound {
+		spaceID = r.spaceID
+	}
+	ctx = objecttype.WithSpaceID(ctx, spaceID)
+
+	// Attach session peer and caller participant identity for the typed factory.
 	if r.sessionPeerIDBound {
 		ctx = objecttype.WithSessionPeerID(ctx, r.sessionPeerID)
 	}
@@ -219,12 +233,17 @@ func (r *TypedObjectResource) AccessTypedObject(ctx context.Context, req *s4wave
 	if r.engineIDBound {
 		engineID = r.engineID
 	}
+	spaceID := objecttype.SpaceIDFromContext(ctx)
+	if r.spaceIDBound {
+		spaceID = r.spaceID
+	}
 	key := typedObjectResourceKey{
 		typeID:        typeID,
 		objectKey:     objectKey,
 		readOnly:      ws.GetReadOnly(),
 		sessionPeerID: sessionPeerID,
 		engineID:      engineID,
+		spaceID:       spaceID,
 	}
 
 	// Acquire a shared typed-object handle.
@@ -276,6 +295,8 @@ type typedObjectResourceKey struct {
 	sessionPeerID peer.ID
 	// engineID is the registry scope selected by the granting mount.
 	engineID string
+	// spaceID is the Space shared object ID selected by the granting mount.
+	spaceID string
 }
 
 // String describes the typed handle identity for lifecycle logging.
@@ -372,6 +393,9 @@ func (r *TypedObjectResource) buildTypedObjectHandle(key typedObjectResourceKey)
 		ctx = objecttype.WithSessionPeerID(ctx, key.sessionPeerID)
 	}
 	ctx = objecttype.WithEngineID(ctx, key.engineID)
+	if key.spaceID != "" {
+		ctx = objecttype.WithSpaceID(ctx, key.spaceID)
+	}
 	ctx, err := r.bindCaller(ctx)
 	if err != nil {
 		return nil, &typedObjectHandle{err: err}

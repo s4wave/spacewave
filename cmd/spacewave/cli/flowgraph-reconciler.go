@@ -17,8 +17,12 @@ import (
 	"github.com/pkg/errors"
 	device_flowgraph "github.com/s4wave/spacewave/core/device/flowgraph"
 	device_policy "github.com/s4wave/spacewave/core/device/policy"
+	resource_space "github.com/s4wave/spacewave/core/resource/space"
 	core_session "github.com/s4wave/spacewave/core/session"
+	"github.com/s4wave/spacewave/core/sobject"
+	"github.com/s4wave/spacewave/core/space"
 	"github.com/s4wave/spacewave/db/world"
+	s4wave_mount "github.com/s4wave/spacewave/sdk/mount"
 	s4wave_space "github.com/s4wave/spacewave/sdk/space"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
@@ -441,8 +445,47 @@ func mountServedWorld(ctx context.Context, le *logrus.Entry, b bus.Bus, client *
 		release()
 		return nil, err
 	}
+
+	// Resolve the already mounted body by its exact session reference. The
+	// reconciler owns publication even when short-lived clients come and go.
+	releaseOS, err := resource_space.RegisterServedOSServices(b, target.spaceID, info.GetPeerId(),
+		func(ctx context.Context, released func()) (*resource_space.SpaceResource, func(), error) {
+			spaces, err := s4wave_mount.ListSpaces(ctx, sess)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, entry := range spaces {
+				ref := entry.GetEntry().GetRef()
+				if ref.GetProviderResourceRef().GetId() != target.spaceID || space.SpaceEngineId(ref) != engineID {
+					continue
+				}
+				mounted, hold, err := sobject.ExMountSharedObjectBody[space.SpaceSharedObjectBody](ctx, b, ref, space.SpaceBodyType, nil, true, released)
+				if err != nil {
+					return nil, nil, err
+				}
+				if mounted == nil {
+					break
+				}
+				body := mounted.GetSharedObjectBody()
+				if body.GetWorldEngineID() != engineID || resource_space.MountedBodySessionPeerID(body, info.GetPeerId()) == "" {
+					hold.Release()
+					break
+				}
+				res := resource_space.NewSpaceResourceWithSessionPeerID(le, b, body, info.GetPeerId())
+				return res, func() { res.Close(); hold.Release() }, nil
+			}
+			return nil, nil, errors.New("os services: served Space unavailable")
+		})
+	if err != nil {
+		releaseLoader()
+		release()
+		return nil, err
+	}
+
+	// Unpublish the host before releasing the session.
 	releaseWorld := release
 	release = func() {
+		releaseOS()
 		releaseLoader()
 		releaseWorld()
 	}

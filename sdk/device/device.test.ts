@@ -12,6 +12,11 @@ import {
 import {
   DeviceCapabilityKindFilesystem,
   DeviceCapabilityKindForgeWorker,
+  DeviceCapabilityKindOSHost,
+  buildOSServicesProtocolId,
+  findSelectableDeviceOSHost,
+  hasSelectableDeviceOSHost,
+  isDeviceOSHostCapabilitySelectable,
   deviceCheckoutRootCanRead,
   deviceCheckoutRootCanWrite,
   findDeviceCapabilityByKind,
@@ -429,5 +434,64 @@ describe('Device selection helpers', () => {
     expect(
       findReadableDeviceCheckoutRoot(trimmed, ' skiffos ')?.link?.objectKey,
     ).toBe('unixfs/skiffos-checkout')
+  })
+
+  it('selects only ready, unrevoked os-host Devices matching Space and protocol ID', () => {
+    const spaceId = '01ma72avpxsrv258dne8q9nbqb'
+    const protoId = buildOSServicesProtocolId(spaceId)
+    expect(protoId).toBe('spacewave/os-services/1/01ma72avpxsrv258dne8q9nbqb')
+    expect(buildOSServicesProtocolId('bad/space')).toBe('')
+
+    const readyDevice: Device = {
+      peerId: '12D3KooWLinuxHost',
+      label: 'linux-os-host',
+      setupState: DeviceSetupState.DEVICE_SESSION_READY,
+      capabilities: [
+        {
+          id: 'os-host-cap',
+          kind: DeviceCapabilityKindOSHost,
+          label: 'OS Host',
+          state: DeviceCapabilityState.AVAILABLE,
+          link: { protocolId: protoId },
+          policy: {
+            localState: DeviceCapabilityLocalState.ENABLED,
+            grantState: DeviceCapabilityGrantState.ALLOWED,
+          },
+          osHost: {
+            spaceId,
+            bwrapAvailable: true,
+            authoringReady: true,
+            sourcesReady: true,
+            buildReady: true,
+          },
+        },
+      ],
+    }
+
+    expect(hasSelectableDeviceOSHost(readyDevice, spaceId)).toBe(true)
+    expect(findSelectableDeviceOSHost(readyDevice, spaceId)?.id).toBe(
+      'os-host-cap',
+    )
+    expect(hasSelectableDeviceOSHost(readyDevice, 'other-space')).toBe(false)
+
+    // Missing bwrap or toolroot fails closed.
+    const unreadyCap = {
+      ...readyDevice.capabilities![0],
+      osHost: {
+        spaceId,
+        bwrapAvailable: false,
+        authoringReady: true,
+        sourcesReady: true,
+        buildReady: true,
+      },
+    }
+    expect(isDeviceOSHostCapabilitySelectable(unreadyCap, spaceId)).toBe(false)
+
+    // Revoked Device fails closed even with ready capability.
+    const revokedDevice: Device = {
+      ...readyDevice,
+      revokedAt: new Date(1700000000 * 1000),
+    }
+    expect(hasSelectableDeviceOSHost(revokedDevice, spaceId)).toBe(false)
   })
 })

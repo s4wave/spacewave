@@ -16,8 +16,26 @@ import (
 	os_kconfig "github.com/s4wave/spacewave/os/kconfig"
 	os_workspace "github.com/s4wave/spacewave/os/workspace"
 	os_workspace_authoring "github.com/s4wave/spacewave/os/workspace/authoring"
+	"github.com/s4wave/spacewave/sdk/world/objecttype"
 	"github.com/sirupsen/logrus"
 )
+
+// pinnedSessionKey scopes cached pinned workspace metadata to one authenticated
+// caller peer and workspace object key. Empty callerPeerID preserves local behavior.
+type pinnedSessionKey struct {
+	// callerPeerID is the authenticated remote caller peer, or empty locally.
+	callerPeerID string
+	// wsKey is the trimmed Space World workspace object key.
+	wsKey string
+}
+
+// pinnedKeyFromContext builds the caller-scoped pinned metadata map key.
+func pinnedKeyFromContext(ctx context.Context, wsKey string) pinnedSessionKey {
+	return pinnedSessionKey{
+		callerPeerID: strings.TrimSpace(objecttype.CallerFromContext(ctx).PeerID),
+		wsKey:        strings.TrimSpace(wsKey),
+	}
+}
 
 // Authorizer enforces Space-scoped caller binding and read/write authority on
 // every WorkspaceAuthoringService RPC.
@@ -91,8 +109,8 @@ type Service struct {
 	initMu sync.Mutex
 	// inner delegates layer planning, fencing, conflict detection, and saves.
 	inner *os_workspace_authoring.AuthoringController
-	// pinned maps workspace object keys to their verified Space World source pins.
-	pinned map[string]*pinnedWorkspaceMeta
+	// pinned maps caller-scoped workspace keys to their verified Space World source pins.
+	pinned map[pinnedSessionKey]*pinnedWorkspaceMeta
 }
 
 // NewService constructs a Space-scoped WorkspaceAuthoringService bridge.
@@ -129,7 +147,7 @@ func NewService(opts Options) *Service {
 		linuxSourceRef:  strings.TrimSpace(opts.LinuxSourceRef),
 		linuxTarballRef: strings.TrimSpace(opts.LinuxTarballRef),
 		now:             opts.Now,
-		pinned:          make(map[string]*pinnedWorkspaceMeta),
+		pinned:          make(map[pinnedSessionKey]*pinnedWorkspaceMeta),
 	}
 }
 
@@ -198,7 +216,7 @@ func (s *Service) ImportProject(
 	if exists && saved != nil {
 		meta.SavedCommittedRevision = saved.GetDraftRevision()
 	}
-	s.setPinnedMeta(wsKey, meta)
+	s.setPinnedMetaFor(ctx, wsKey, meta)
 	sanitizeState(resp.GetState(), meta)
 	sanitizeLayers(resp.GetAvailableLayers(), meta)
 	return resp, nil
@@ -372,7 +390,8 @@ func (s *Service) ResolveDraft(
 		return nil, err
 	}
 	if resp.GetSolveState().GetResolved() != nil && resp.GetSolveState().GetDraftRevision() == req.GetDraftRevision() {
-		s.updatePinnedDraftWorkspace(
+		s.updatePinnedDraftWorkspaceFor(
+			ctx,
 			wsKey,
 			req.GetBaseCommittedRevision(),
 			req.GetDraftRevision(),
@@ -407,7 +426,7 @@ func (s *Service) SaveDraft(
 	}
 
 	// Re-verify any active offline downloads pin before committing to prevent TOCTOU drift.
-	if meta := s.getPinnedMeta(wsKey); meta != nil {
+	if meta := s.getPinnedMetaFor(ctx, wsKey); meta != nil {
 		dlKey := strings.TrimSpace(meta.DraftDownloadsKey)
 		dlRev := strings.TrimSpace(meta.DraftDownloadsRevision)
 		if dlKey != "" || dlRev != "" {
@@ -429,9 +448,9 @@ func (s *Service) SaveDraft(
 	if err != nil {
 		return nil, err
 	}
-	meta := s.getPinnedMeta(wsKey)
+	meta := s.getPinnedMetaFor(ctx, wsKey)
 	if resp.GetSaved() {
-		if updated := s.updatePinnedAfterSave(wsKey, resp.GetState().GetCommittedRevision(), resp.GetState().GetWorkspace()); updated != nil {
+		if updated := s.updatePinnedAfterSaveFor(ctx, wsKey, resp.GetState().GetCommittedRevision(), resp.GetState().GetWorkspace()); updated != nil {
 			meta = updated
 		}
 	}
@@ -488,7 +507,7 @@ type sanitizingWatchStream struct {
 // Send sanitizes msg before forwarding it on the underlying StarPC stream.
 func (w *sanitizingWatchStream) Send(msg *os_workspace.WorkspaceAuthoringState) error {
 	clone := msg.CloneVT()
-	sanitizeState(clone, w.svc.getPinnedMeta(w.wsKey))
+	sanitizeState(clone, w.svc.getPinnedMetaFor(w.Context(), w.wsKey))
 	return w.SRPCWorkspaceAuthoringService_WatchAuthoringStateStream.Send(clone)
 }
 
@@ -595,12 +614,12 @@ func (s *Service) ensureHydrated(
 	}
 
 	// Revalidate any cached session against remote World source pin changes (P1-5).
-	if meta := s.getPinnedMeta(wsKey); meta != nil {
+	if meta := s.getPinnedMetaFor(ctx, wsKey); meta != nil {
 		if !exists || saved == nil {
 			return inner, meta, nil
 		}
 		if saved.GetDraftRevision() == meta.SavedCommittedRevision {
-			inner.SyncCommittedWorkspace(wsKey, saved)
+			inner.SyncCommittedWorkspaceFor(ctx, wsKey, saved)
 			return inner, meta, nil
 		}
 		savedPrimary, savedExtras, serr := extractSavedSourcePins(saved)
@@ -608,8 +627,8 @@ func (s *Service) ensureHydrated(
 			return inner, nil, serr
 		}
 		if pinnedMetaMatchesSources(meta, savedPrimary, savedExtras, saved) {
-			inner.SyncCommittedWorkspace(wsKey, saved)
-			if updated := s.updatePinnedAfterSave(wsKey, saved.GetDraftRevision(), saved); updated != nil {
+			inner.SyncCommittedWorkspaceFor(ctx, wsKey, saved)
+			if updated := s.updatePinnedAfterSaveFor(ctx, wsKey, saved.GetDraftRevision(), saved); updated != nil {
 				meta = updated
 			}
 			return inner, meta, nil
@@ -656,7 +675,7 @@ func (s *Service) rehydrateFromSaved(
 		return inner, nil, err
 	}
 	meta.SavedCommittedRevision = saved.GetDraftRevision()
-	s.setPinnedMeta(wsKey, meta)
+	s.setPinnedMetaFor(ctx, wsKey, meta)
 	return inner, meta, nil
 }
 
@@ -732,32 +751,44 @@ func (s *Service) stageAndImport(
 	return resp, meta, nil
 }
 
-// setPinnedMeta stores the verified Space World source metadata for wsKey.
+// setPinnedMeta stores the verified Space World source metadata for local wsKey.
 func (s *Service) setPinnedMeta(wsKey string, meta *pinnedWorkspaceMeta) {
-	s.initMu.Lock()
-	defer s.initMu.Unlock()
-	s.pinned[wsKey] = meta
+	s.setPinnedMetaFor(context.Background(), wsKey, meta)
 }
 
-// getPinnedMeta retrieves the verified Space World source metadata for wsKey.
+// setPinnedMetaFor stores the verified Space World source metadata scoped to ctx and wsKey.
+func (s *Service) setPinnedMetaFor(ctx context.Context, wsKey string, meta *pinnedWorkspaceMeta) {
+	s.initMu.Lock()
+	defer s.initMu.Unlock()
+	s.pinned[pinnedKeyFromContext(ctx, wsKey)] = meta
+}
+
+// getPinnedMeta retrieves the verified Space World source metadata for local wsKey.
 func (s *Service) getPinnedMeta(wsKey string) *pinnedWorkspaceMeta {
-	s.initMu.Lock()
-	defer s.initMu.Unlock()
-	return s.pinned[wsKey]
+	return s.getPinnedMetaFor(context.Background(), wsKey)
 }
 
-// updatePinnedAfterSave replaces the cached immutable metadata entry for wsKey
-// with a shallow copy carrying rev and the sanitized saved workspace so
+// getPinnedMetaFor retrieves the verified Space World source metadata scoped to ctx and wsKey.
+func (s *Service) getPinnedMetaFor(ctx context.Context, wsKey string) *pinnedWorkspaceMeta {
+	s.initMu.Lock()
+	defer s.initMu.Unlock()
+	return s.pinned[pinnedKeyFromContext(ctx, wsKey)]
+}
+
+// updatePinnedAfterSaveFor replaces the caller-scoped cached immutable metadata
+// entry with a shallow copy carrying rev and the sanitized saved workspace so
 // subsequent edits-only ResolveDraft calls preserve saved downloads pins.
-func (s *Service) updatePinnedAfterSave(
+func (s *Service) updatePinnedAfterSaveFor(
+	ctx context.Context,
 	wsKey string,
 	rev uint64,
 	savedWS *os_workspace.SkiffOSWorkspace,
 ) *pinnedWorkspaceMeta {
 	// Look up the current immutable metadata entry under initMu.
+	key := pinnedKeyFromContext(ctx, wsKey)
 	s.initMu.Lock()
 	defer s.initMu.Unlock()
-	cur := s.pinned[wsKey]
+	cur := s.pinned[key]
 	if cur == nil {
 		return nil
 	}
@@ -773,14 +804,15 @@ func (s *Service) updatePinnedAfterSave(
 		next.DraftDownloadsKey = strings.TrimSpace(wsCopy.GetDownloadsSourceKey())
 		next.DraftDownloadsRevision = strings.TrimSpace(wsCopy.GetDownloadsRevision())
 	}
-	s.pinned[wsKey] = &next
+	s.pinned[key] = &next
 	return &next
 }
 
-// updatePinnedDraftWorkspace updates the cached workspace snapshot and verified
-// offline downloads pin after ResolveDraft resolves a draft mutation, ignoring
-// stale or out-of-order completions from older draft or committed revisions.
-func (s *Service) updatePinnedDraftWorkspace(
+// updatePinnedDraftWorkspaceFor updates the caller-scoped cached workspace
+// snapshot and verified offline downloads pin after ResolveDraft resolves a
+// draft mutation, ignoring stale or out-of-order completions.
+func (s *Service) updatePinnedDraftWorkspaceFor(
+	ctx context.Context,
 	wsKey string,
 	baseCommittedRev uint64,
 	draftRev uint64,
@@ -792,9 +824,10 @@ func (s *Service) updatePinnedDraftWorkspace(
 	if draftWS == nil || draftWS.SizeVT() == 0 {
 		return
 	}
+	key := pinnedKeyFromContext(ctx, wsKey)
 	s.initMu.Lock()
 	defer s.initMu.Unlock()
-	cur := s.pinned[wsKey]
+	cur := s.pinned[key]
 	if cur == nil {
 		return
 	}
@@ -808,7 +841,7 @@ func (s *Service) updatePinnedDraftWorkspace(
 	next.ImportedWorkspace = draftWS.CloneVT()
 	next.DraftDownloadsKey = dlKey
 	next.DraftDownloadsRevision = dlRev
-	s.pinned[wsKey] = &next
+	s.pinned[key] = &next
 }
 
 // validateAndNormalizeDownloadsPin enforces the offline downloads pin contract

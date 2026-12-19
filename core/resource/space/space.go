@@ -636,6 +636,7 @@ func (r *SpaceResource) NewWorldEngineResource(opts ...resource_world.WorldState
 	}
 	sessionOpts := append([]resource_world.WorldStateResourceOption{
 		resource_world.WithSessionPeerID(sessionPeerID),
+		resource_world.WithSpaceID(r.GetSpaceID()),
 		resource_world.WithCallerParticipantLookup(func(ctx context.Context, caller peer.ID) (*sobject.SOParticipantConfig, error) {
 			// Resolve caller identity from the mounted SharedObject's accepted
 			// config. The mounting session acts through the SharedObject's

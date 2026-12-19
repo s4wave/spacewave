@@ -163,6 +163,27 @@ message DeviceCapability {
   DeviceCheckoutRootCapability checkout_root = 8;
   // WorkerDeclaration records the declared capacity for forge-worker capabilities.
   ForgeWorkerDeclaration worker_declaration = 9;
+  // OsHost records readiness metadata for os-host capabilities.
+  DeviceOSHostCapability os_host = 10;
+}
+
+// DeviceOSHostCapability records readiness metadata for a Space-scoped Linux
+// OS services host capability.
+message DeviceOSHostCapability {
+  // SpaceId is the Space whose OS services this Device serves.
+  string space_id = 1;
+  // Services lists the whitelisted StarPC service IDs served by this host.
+  repeated string services = 2;
+  // AuthoringReady reports whether the Kconfig authoring toolroot is ready.
+  bool authoring_ready = 3;
+  // SourcesReady reports whether the OS sources staging toolroot is ready.
+  bool sources_ready = 4;
+  // BuildReady reports whether the OS build toolroot and digest are ready.
+  bool build_ready = 5;
+  // BwrapAvailable reports whether Linux Bubblewrap is available on the host.
+  bool bwrap_available = 6;
+  // ReadinessDetail summarizes any missing toolroot, policy, or runtime requirement.
+  string readiness_detail = 7;
 }
 
 // DeviceCapabilityLink points at the capability execution owner.
@@ -327,6 +348,7 @@ service DeviceResourceService {
   rpc WatchDeviceAvailability(WatchDeviceAvailabilityRequest) returns (stream DeviceAvailability);
   rpc ReportDeviceStatus(ReportDeviceStatusRequest) returns (ReportDeviceStatusResponse);
   rpc AccessCheckoutRoot(AccessCheckoutRootRequest) returns (AccessCheckoutRootResponse);
+  rpc AccessOSServices(AccessOSServicesRequest) returns (AccessOSServicesResponse);
 }
 
 // DeviceAvailabilityState describes reachability over the authenticated transport.
@@ -427,4 +449,32 @@ message AccessCheckoutRootResponse {
   bool write_available = 6;
   // WriteEnabled reports whether this mounted handle was opened for writes.
   bool write_enabled = 7;
+}
+
+// AccessOSServicesRequest opens a Space-scoped OS services proxy resource
+// routed to this Device over the viewer's authenticated Session transport.
+message AccessOSServicesRequest {
+  // ExpectedSpaceId optionally verifies that the Device's os-host capability
+  // targets the caller's mounted Space. Required when the Device resource is
+  // not already bound to a Space ID.
+  string expected_space_id = 1;
+}
+
+// AccessOSServicesResponse contains the mounted OS services child resource.
+message AccessOSServicesResponse {
+  // ResourceId is the child resource id whose mux forwards strictly the three
+  // whitelisted OS StarPC services to the target Device.
+  uint32 resource_id = 1;
+  // CapabilityId is the selected Device capability id.
+  string capability_id = 2;
+  // PeerId is the target Device peer ID.
+  string peer_id = 3;
+  // SpaceId is the Space ID bound to the remote OS services endpoint.
+  string space_id = 4;
+  // ProtocolId is the Bifrost protocol ID dialed on the target Device.
+  string protocol_id = 5;
+  // Services lists the whitelisted StarPC service IDs forwarded by resource_id.
+  repeated string services = 6;
+  // OsHost is a copy of the selected capability's readiness metadata.
+  DeviceOSHostCapability os_host = 7;
 }

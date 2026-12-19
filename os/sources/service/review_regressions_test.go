@@ -302,15 +302,17 @@ func TestReviewF1CrossSpaceReconnectBypassBlocked(t *testing.T) {
 	attachWorkspaceOps(t, ctx, tbA)
 	attachWorkspaceOps(t, ctx, tbB)
 
-	// Seed approved Device, SkiffOS board, and Debian snapshot on Space A.
+	// Seed the approved Device and signing key on Space A.
 	ts := time.Unix(1_800_000_000, 0).UTC()
 	wsKey := "os/workspace/f1-space-a"
 	devKey := "forge/device/f1-dev"
-	seedApprovedBwrapDevice(t, ctx, tbA.Engine, devKey, "forge/worker/f1-w", true, false)
+	seedApprovedBwrapDeviceWithPeer(t, ctx, tbA.Engine, devKey, "forge/worker/f1-w", peer.ID("writer-a").String(), true, false)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// Seed the SkiffOS board, Debian snapshot, keyring, and initial workspace on Space A.
 	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tbA.Engine, "sources/skiffos/f1", elfBin)
 	debPin := seedDebianBaseRootSnapshot(t, ctx, tbA.Engine, "sources/debian/f1-snap", priv, elfBin)
@@ -1336,10 +1338,12 @@ func TestB5SpaceResourceCloseReleasesMountedSourcesHandoff(t *testing.T) {
 	}
 	t.Cleanup(tb.Release)
 	attachWorkspaceOps(t, ctx, tb)
+
+	// Seed the approved Device, SkiffOS board snapshot, and initial workspace.
 	ts := time.Unix(1_800_000_200, 0).UTC()
 	wsKey := "os/workspace/b5-sources"
 	devKey := "forge/device/b5-dev"
-	seedApprovedBwrapDevice(t, ctx, tb.Engine, devKey, "forge/worker/b5-w", true, false)
+	seedApprovedBwrapDeviceWithPeer(t, ctx, tb.Engine, devKey, "forge/worker/b5-w", tb.Volume.GetPeerID().String(), true, false)
 	elfBin := buildTestELF(elf.EM_X86_64, "/lib64/ld-linux-x86-64.so.2")
 	skiffPin := seedSkiffOSBoardSnapshot(t, ctx, tb.Engine, "sources/skiffos/b5", elfBin)
 	saveInitialReviewWorkspace(t, ctx, tb.WorldState, wsKey, "sources/skiffos/b5", skiffPin, ts)
