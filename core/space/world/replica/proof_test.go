@@ -3,6 +3,7 @@ package space_world_replica
 import (
 	"testing"
 
+	"github.com/s4wave/spacewave/net/crypto"
 	"github.com/s4wave/spacewave/net/peer"
 )
 
@@ -56,4 +57,46 @@ func TestReplicaProof(t *testing.T) {
 	if _, err := bare.Verify("so", b, b); err != peer.ErrEmptyPeerID {
 		t.Fatalf("keyless proof: %v", err)
 	}
+}
+
+// TestReplicaProofPQ checks that the owner accepts a proof from a desired
+// owner with a post-quantum identity, whose peer ID hashes its key bundle
+// rather than its signing key.
+func TestReplicaProofPQ(t *testing.T) {
+	// The desired owner signs a proof with its post-quantum key, which a
+	// Session holds wrapped with its bundle.
+	b, key := testPQPeer(t)
+	signed, err := SignReplicaProof(key, &SOReplicaProof{SharedObjectId: "so", PeerId: b, Seqno: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := signed.Verify("so", b, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proof.GetSeqno() != 3 {
+		t.Fatalf("seqno %d", proof.GetSeqno())
+	}
+
+	// Another post-quantum peer's proof is refused for b.
+	c, keyC := testPQPeer(t)
+	other, err := SignReplicaProof(keyC, &SOReplicaProof{SharedObjectId: "so", PeerId: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Verify("so", b, b); err == nil {
+		t.Fatal("accepted a proof signed by another post-quantum peer")
+	}
+}
+
+// testPQPeer returns a post-quantum peer ID and its private key wrapped with
+// its key bundle.
+func testPQPeer(t *testing.T) (string, crypto.PrivKey) {
+	// Generate the identity and wrap its signing key with the bundle.
+	t.Helper()
+	priv, kemPriv, bundle, id, err := peer.GeneratePQIdentity(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id.String(), peer.WrapBundlePrivKey(priv, kemPriv, bundle)
 }

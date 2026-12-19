@@ -47,29 +47,15 @@ func (s *SignedSOReplicaProof) Verify(sharedObjectID, desiredOwner, streamPeer s
 		return nil, errors.New("replica proof arrived from another peer")
 	}
 
-	// Check that the signature carries the desired owner's key.
-	key, err := s.GetSignature().ParsePubKey()
-	if err != nil {
-		return nil, err
-	}
-	if key == nil {
-		return nil, peer.ErrEmptyPeerID
-	}
-	signer, err := peer.IDFromPublicKey(key)
+	// Check the signature and that its signer is the desired owner. Verify
+	// derives a post-quantum signer from the key bundle the signature carries,
+	// since such a peer ID hashes the bundle, not the signing key.
+	signer, err := s.GetSignature().Verify(proofSignContext, s.GetProof())
 	if err != nil {
 		return nil, err
 	}
 	if signer.String() != desiredOwner {
 		return nil, errors.New("replica proof is signed by another peer")
-	}
-
-	// Check the signature of the encoded proof.
-	valid, err := s.GetSignature().VerifyWithPublic(proofSignContext, key, s.GetProof())
-	if err != nil {
-		return nil, err
-	}
-	if !valid {
-		return nil, errors.New("replica proof signature is invalid")
 	}
 
 	// Check that the proof identifies the object and the signer.
