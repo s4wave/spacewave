@@ -8,7 +8,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"time"
 
+	cbackoff "github.com/aperturerobotics/util/backoff/cbackoff"
 	"github.com/pkg/errors"
 	devtool_status "github.com/s4wave/spacewave/bldr/devtool/status"
 	frontend "github.com/s4wave/spacewave/bldr/frontend"
@@ -265,34 +267,111 @@ func (d *DevtoolBus) waitForDesktop(desktopErr <-chan error) error {
 	}
 }
 
-// openDesktopWindow asks the web plugin to open the main window once it loads.
+// desktopReopenBackoff returns the bounded retry backoff used when reopening
+// the desktop window on a replacement web plugin while the outgoing Electron
+// process releases its single-instance lock. Tests may override it.
+var desktopReopenBackoff = func() cbackoff.BackOff {
+	// Configure bounded exponential backoff for post-swap single-instance lock contention.
+	bo := cbackoff.NewExponentialBackOff()
+	bo.InitialInterval = 100 * time.Millisecond
+	bo.MaxInterval = 500 * time.Millisecond
+	bo.MaxElapsedTime = 5 * time.Second
+	bo.Reset()
+	return bo
+}
+
+// openDesktopWindow asks the web plugin to open the main window once it loads,
+// and reopens it whenever bldr swaps the web plugin to a new instance.
 // Electron starts only on demand, so the devtool supplies the demand and holds
-// the web plugin reference until ctx ends. openDesktopWindow returns nil when
-// ctx ends and an error when the web plugin cannot load or open the window.
+// a LoadPlugin("web") reference until ctx ends. openDesktopWindow returns nil
+// when ctx ends and an error when the web plugin cannot load or open the window.
 func (d *DevtoolBus) openDesktopWindow(ctx context.Context) error {
-	// Wait for the web plugin to load and hold its client reference.
-	client, ref, err := bldr_plugin.ExPluginLoadWaitClient(ctx, d.b, "web", nil)
+	// Keep one LoadPlugin("web") reference across swaps so the plugin stays
+	// scheduled while we re-acquire each replacement generation.
+	_, holdRef, err := d.b.AddDirective(ctx, bldr_plugin.NewLoadPlugin("web"), nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
-		return errors.Wrap(err, "load web plugin to open desktop window")
+		return errors.Wrap(err, "hold web plugin reference")
 	}
-	defer ref.Release()
+	defer holdRef.Release()
 
-	// Ask the web plugin to open or focus the desktop window.
-	_, err = bldr_web_plugin.NewSRPCWebPluginClient(client).
-		OpenOrFocusDesktop(ctx, &bldr_web_plugin.OpenOrFocusDesktopRequest{})
-	if err != nil {
+	// Open the window on the initial web plugin and again on each replacement.
+	isReplacement := false
+	for {
+		// Wait for the current web plugin generation and cancel genCtx if it swaps.
+		genCtx, cancelGen := context.WithCancel(ctx)
+		client, ref, err := bldr_plugin.ExPluginLoadWaitClient(ctx, d.b, "web", cancelGen)
+		if err != nil {
+			cancelGen()
+			if ctx.Err() != nil {
+				return nil
+			}
+			return errors.Wrap(err, "load web plugin to open desktop window")
+		}
+
+		// Ask the web plugin to open or focus the desktop window. On a swap,
+		// retry briefly while the outgoing Electron releases its userData lock.
+		webClient := bldr_web_plugin.NewSRPCWebPluginClient(client)
+		err = openDesktopOnGeneration(genCtx, webClient, isReplacement)
+		if err != nil {
+			ref.Release()
+			cancelGen()
+			if ctx.Err() != nil {
+				return nil
+			}
+			if genCtx.Err() != nil {
+				isReplacement = true
+				continue
+			}
+			return errors.Wrap(err, "open desktop window")
+		}
+
+		// Hold this generation's reference until the web plugin swaps or ctx ends.
+		<-genCtx.Done()
+		ref.Release()
+		cancelGen()
 		if ctx.Err() != nil {
 			return nil
 		}
-		return errors.Wrap(err, "open desktop window")
+		isReplacement = true
+	}
+}
+
+// openDesktopOnGeneration calls OpenOrFocusDesktop on one web plugin instance.
+// When isReplacement is true, transient failures while the previous Electron
+// process exits and releases its single-instance lock are retried with bounded
+// backoff until genCtx cancels or the backoff expires.
+func openDesktopOnGeneration(
+	genCtx context.Context,
+	client bldr_web_plugin.SRPCWebPluginClient,
+	isReplacement bool,
+) error {
+	// Enable bounded backoff only when reopening on a replacement web plugin.
+	var bo cbackoff.BackOff
+	if isReplacement {
+		bo = desktopReopenBackoff()
 	}
 
-	// Hold the reference until the context ends.
-	<-ctx.Done()
-	return nil
+	// Open the desktop window, retrying transient lock errors on replacement.
+	for {
+		_, err := client.OpenOrFocusDesktop(genCtx, &bldr_web_plugin.OpenOrFocusDesktopRequest{})
+		if err == nil || bo == nil || genCtx.Err() != nil {
+			return err
+		}
+		delay := bo.NextBackOff()
+		if delay == cbackoff.Stop {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-genCtx.Done():
+			timer.Stop()
+			return genCtx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 // nativeDesktopQuickJSPluginIDs returns the QuickJS plugin ids needed by a
