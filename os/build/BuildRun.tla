@@ -166,10 +166,15 @@ Promote == /\ phase = "succeeded" /\ outputsVerified /\ hasParentGrant
                           hasParentGrant, cacheHit, phase, jobState, passCount,
                           outputsPublished, outputsVerified, hostFallbackUsed>>
 
+\* A successful run may end without promotion. Rejected, canceled and
+\* failed runs cannot publish. Stale plans still require an explicit replan.
+Done == /\ phase \in {"succeeded", "failed", "canceled", "access_denied", "worker_lost"}
+        /\ UNCHANGED vars
+
 Next == EditWorkspace \/ Replan \/ RejectStale \/ RejectDenied \/ Submit
      \/ CompleteCached \/ StartPass \/ CompileSuccess \/ CompileFail
      \/ WorkerLost \/ CancelRun \/ VerifyOutputsOK \/ VerifyOutputsFail
-     \/ Promote
+     \/ Promote \/ Done
 
 Spec == Init /\ [][Next]_vars
 
