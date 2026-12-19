@@ -131,14 +131,15 @@ export function Landing() {
         </div>
       )}
 
-      <CornerText
-        show={
-          visibility.cornerTextScroll &&
-          visibility.cornerTextWidth &&
-          !isGridMode &&
-          isTabActive
-        }
-      />
+      {isTabActive && (
+        <CornerText
+          show={
+            visibility.cornerTextScroll &&
+            visibility.cornerTextWidth &&
+            !isGridMode
+          }
+        />
+      )}
 
       <GetStartedSection
         homeRef={homeRef}

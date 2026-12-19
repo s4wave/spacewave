@@ -14,9 +14,10 @@ interface CornerTextProps {
 
 // CornerText renders corner text for the landing page. A touch screen hides it:
 // the page footer carries the same links at touch size.
-// Desktop: uses fixed positioning via portal (for window chrome integration)
+// Desktop: uses fixed positioning via portal (for window chrome integration).
 // Browser: uses fixed positioning to stay in viewport corners.
 export function CornerText({ show }: CornerTextProps) {
+  // Resolve static links, build metadata, and visibility classes.
   const isStatic = useIsStaticMode()
   const dmcaHref = useStaticHref('/dmca')
   const buildInfo = useAppBuildInfo()
@@ -24,6 +25,8 @@ export function CornerText({ show }: CornerTextProps) {
   const baseClasses =
     'text-foreground-alt pointer-events-none z-50 micro-ten transition-opacity duration-300 select-none narrow:hidden [@media(pointer:coarse)]:hidden'
   const opacityClass = show ? 'opacity-30' : 'opacity-0'
+  const interactiveClass = show ? 'pointer-events-auto' : 'pointer-events-none'
+  const hiddenAttrs = show ? {} : { tabIndex: -1, 'aria-hidden': true as const }
 
   // Desktop offsets account for window chrome: left hint clears the macOS
   // traffic lights (cluster ends ~66px in), right hint mirrors its top edge so
@@ -31,15 +34,21 @@ export function CornerText({ show }: CornerTextProps) {
   const topLeftPos = isDesktop && isMac ? 'top-1.75 left-18.25' : 'top-2 left-4'
   const topRightPos = isDesktop && isMac ? 'top-1.75' : 'top-2'
 
+  // Build the four fixed corner items; hidden links stay non-interactive so
+  // portaled desktop overlays cannot capture clicks over window controls.
   const content = (
     <>
       {showTabHint && (
-        <span className={cn(baseClasses, 'fixed', topLeftPos, opacityClass)}>
+        <span
+          aria-hidden={!show || undefined}
+          className={cn(baseClasses, 'fixed', topLeftPos, opacityClass)}
+        >
           press tab to navigate
         </span>
       )}
 
       <div
+        aria-hidden={!show || undefined}
         className={cn(baseClasses, 'fixed right-4', topRightPos, opacityClass)}
       >
         {buildInfo.cornerLabel}
@@ -47,9 +56,11 @@ export function CornerText({ show }: CornerTextProps) {
 
       <ExternalLink
         href="https://aperture.us"
+        {...hiddenAttrs}
         className={cn(
           baseClasses,
-          'hover:text-foreground pointer-events-auto fixed bottom-2 left-4',
+          'hover:text-foreground fixed bottom-2 left-4',
+          interactiveClass,
           opacityClass,
         )}
       >
@@ -59,9 +70,11 @@ export function CornerText({ show }: CornerTextProps) {
 
       <a
         href={dmcaHref}
+        {...hiddenAttrs}
         className={cn(
           baseClasses,
-          'hover:text-foreground pointer-events-auto fixed right-4 bottom-2',
+          'hover:text-foreground fixed right-4 bottom-2',
+          interactiveClass,
           opacityClass,
         )}
       >
@@ -70,7 +83,7 @@ export function CornerText({ show }: CornerTextProps) {
     </>
   )
 
-  // Desktop: portal to body for window chrome integration
+  // Desktop portals to body for window chrome integration.
   if (isDesktop) {
     return createPortal(content, document.body)
   }
