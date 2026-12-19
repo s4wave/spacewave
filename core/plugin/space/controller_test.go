@@ -636,6 +636,8 @@ func TestRevokeWhilePendingNamesTheAwaitedRoot(t *testing.T) {
 		refs:   make(map[string]pluginReference),
 		pinned: make(map[string]pinnedManifests),
 		gate:   newAdmissionGate(tb.Bus, "peer", func() { woken <- struct{}{} }),
+		// catalog resolves no catalog refs: these loads pin their manifests.
+		catalog: &catalogManifestResolver{},
 	}
 	defer loads.gate.release()
 	pin := func(refs ...*bldr_manifest.ManifestRef) {
@@ -755,6 +757,8 @@ func TestPendingRootLoadNamesPeer(t *testing.T) {
 		refs:   make(map[string]pluginReference),
 		pinned: map[string]pinnedManifests{pluginID: {keys: []string{"install"}, refs: []*bldr_manifest.ManifestRef{ref}}},
 		gate:   newAdmissionGate(tb.Bus, c.GetConfig().GetSessionPeerId(), func() {}),
+		// catalog resolves no catalog refs: these loads pin their manifests.
+		catalog: &catalogManifestResolver{},
 	}
 	defer loads.gate.release()
 
