@@ -2,6 +2,8 @@ package resource_world
 
 import (
 	"context"
+	"sync"
+	"time"
 
 	"github.com/aperturerobotics/controllerbus/bus"
 	"github.com/s4wave/spacewave/db/blocktype"
@@ -14,12 +16,18 @@ import (
 // declareFunc reads what root bodies of one type declare, in body order.
 type declareFunc func(ctx context.Context, bodies [][]byte) ([]*s4wave_world.ObjectDeclaration, error)
 
+// typeTraitPluginTTL bounds how long plugin and unknown type traits stay cached
+// across RPC calls so newly loaded plugins become visible promptly.
+const typeTraitPluginTTL = 5 * time.Second
+
 // typeTraits is what a World type's bodies declare about their objects.
 type typeTraits struct {
 	// traits are the type's declared traits (nil when nobody declares any).
 	traits *s4wave_objecttype_registry.ObjectTypeTraits
 	// internal reports a type of bookkeeping objects browsers hide.
 	internal bool
+	// immutable reports a host block type whose traits never change in this process.
+	immutable bool
 	// declare reads bodies' declarations (nil when traits declare nothing).
 	declare declareFunc
 }
@@ -51,9 +59,11 @@ func lookupTypeTraits(ctx context.Context, b bus.Bus, typeID string) (typeTraits
 	}
 	if btv != nil {
 		bt := btv.GetValue()
-		return newTypeTraits(s4wave_objecttype_registry.BlockTypeMetadata(bt), func(_ context.Context, bodies [][]byte) ([]*s4wave_world.ObjectDeclaration, error) {
+		tr := newTypeTraits(s4wave_objecttype_registry.BlockTypeMetadata(bt), func(_ context.Context, bodies [][]byte) ([]*s4wave_world.ObjectDeclaration, error) {
 			return s4wave_world.DeclareBodies(bt, bodies), nil
-		}), nil
+		})
+		tr.immutable = true
+		return tr, nil
 	}
 
 	// Otherwise read the registering plugin's metadata from the registry.
@@ -101,30 +111,47 @@ func declarePluginBodies(ctx context.Context, b bus.Bus, typeID string, bodies [
 	return s4wave_objecttype_registry.EmptyDeclarations(len(bodies)), nil
 }
 
-// typeTraitCache resolves each type once for one call or watch.
+// cachedTypeTrait holds one resolved typeTraits entry and its expiry time.
+type cachedTypeTrait struct {
+	tr      typeTraits
+	expires time.Time
+}
+
+// typeTraitCache resolves each type once and reuses it across calls or watches.
 type typeTraitCache struct {
-	b bus.Bus
-	m map[string]typeTraits
+	b   bus.Bus
+	mtx sync.RWMutex
+	m   map[string]cachedTypeTrait
 }
 
 // newTypeTraitCache builds an empty cache over the bus.
 func newTypeTraitCache(b bus.Bus) *typeTraitCache {
-	return &typeTraitCache{b: b, m: make(map[string]typeTraits)}
+	return &typeTraitCache{b: b, m: make(map[string]cachedTypeTrait)}
 }
 
-// get returns the traits of typeID, resolving it on first use.
+// get returns the traits of typeID, resolving it on first use or after expiry.
 func (c *typeTraitCache) get(ctx context.Context, typeID string) (typeTraits, error) {
-	// Reuse a type resolved earlier in this call or watch.
-	if tr, ok := c.m[typeID]; ok {
-		return tr, nil
+	// Reuse a live cached entry under a shared read lock.
+	now := time.Now()
+	c.mtx.RLock()
+	entry, ok := c.m[typeID]
+	c.mtx.RUnlock()
+	if ok && (entry.tr.immutable || now.Before(entry.expires)) {
+		return entry.tr, nil
 	}
 
-	// Resolve the type once and remember it.
+	// Resolve the type outside the lock and store it with its retention window.
 	tr, err := lookupTypeTraits(ctx, c.b, typeID)
 	if err != nil {
 		return typeTraits{}, err
 	}
-	c.m[typeID] = tr
+	var expires time.Time
+	if !tr.immutable {
+		expires = now.Add(typeTraitPluginTTL)
+	}
+	c.mtx.Lock()
+	c.m[typeID] = cachedTypeTrait{tr: tr, expires: expires}
+	c.mtx.Unlock()
 	return tr, nil
 }
 
@@ -142,12 +169,12 @@ func (c *typeTraitCache) entries(ctx context.Context, counts []*world.TypeCount)
 }
 
 // listTypeCountEntries returns the type counts of ws with their traits.
-func listTypeCountEntries(ctx context.Context, b bus.Bus, ws world.WorldState) ([]*s4wave_world.TypeCountEntry, error) {
+func listTypeCountEntries(ctx context.Context, traits *typeTraitCache, ws world.WorldState) ([]*s4wave_world.TypeCountEntry, error) {
 	counts, err := ws.ListTypeCounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return newTypeTraitCache(b).entries(ctx, counts)
+	return traits.entries(ctx, counts)
 }
 
 // watchTypeCountEntries sends every type count of ws with its traits, then the

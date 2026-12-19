@@ -45,6 +45,8 @@ type WorldStateResource struct {
 	mountOptions
 	// mountEngine registers a descendant Engine under the same mount policy.
 	mountEngine func(resource_server.ResourceClientContext, world.Engine, ...WorldStateResourceOption) (uint32, error)
+	// traits caches resolved type metadata across ListTypeCounts RPCs on this mount.
+	traits *typeTraitCache
 }
 
 // newWorldStateResource binds snapshot RPCs to a supplied mux and trusted options.
@@ -64,6 +66,7 @@ func newWorldStateResource(
 	wsResource := &WorldStateResource{
 		le: le, b: b, lookupOp: lookupOp, storage: world.WorldStorage(ws),
 		mountOptions: access, mountEngine: mountEngine,
+		traits: newTypeTraitCache(b),
 	}
 	wsResource.ws = world.GuardWorldState(ws, wsResource.writeGuard)
 	if engine != nil {
@@ -718,7 +721,12 @@ func (r *WorldStateResource) SearchObjectsWithType(
 
 // ListTypeCounts returns the number of objects of each type.
 func (r *WorldStateResource) ListTypeCounts(ctx context.Context, req *s4wave_world.ListTypeCountsRequest) (*s4wave_world.ListTypeCountsResponse, error) {
-	entries, err := listTypeCountEntries(ctx, r.b, r.ws)
+	// Resolve type counts using the mount's shared type-trait cache.
+	traits := r.traits
+	if traits == nil {
+		traits = newTypeTraitCache(r.b)
+	}
+	entries, err := listTypeCountEntries(ctx, traits, r.ws)
 	if err != nil {
 		return nil, err
 	}
