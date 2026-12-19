@@ -194,10 +194,6 @@ var heldHook atomic.Pointer[func(ordered bool) error]
 // on a SharedObject that does not report ordering its block store's writes.
 var forceOrderedHolds atomic.Bool
 
-// forceDeferredMoves, set only by tests, queues the admission root moves of an
-// Adapter opened while it is set, as DeferredRootMoveEnv does.
-var forceDeferredMoves atomic.Bool
-
 // match finds the pending admission of this exact signed operation. Neither
 // identical WorldOp bytes nor a reused local ID proves replay attribution.
 func (a *Adapter) match(op *sobject.OrderedOperation) *spaceAdmission {

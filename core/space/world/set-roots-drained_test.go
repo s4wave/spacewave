@@ -26,7 +26,7 @@ import (
 func TestSetRootDeferredDrained(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
-	defer space_world.ForceDeferredMoves()()
+	t.Setenv(space_world.DeferredRootMoveEnv, "on")
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()

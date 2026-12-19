@@ -286,7 +286,7 @@ func TestSetRootNeverDurableUnheld(t *testing.T) {
 func testSetRootDeferred(t *testing.T, crash bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	defer space_world.ForceDeferredMoves()()
+	t.Setenv(space_world.DeferredRootMoveEnv, "on")
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, maxPending: 4096, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer func() { engRef.Release() }()
@@ -447,7 +447,7 @@ func testSetRootDeferredBorrowed(t *testing.T, expectWrite string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	t.Setenv(space_world.ExpectWriteEnv, expectWrite)
-	defer space_world.ForceDeferredMoves()()
+	t.Setenv(space_world.DeferredRootMoveEnv, "on")
 	f := newAdapterFixtureOn(t, fixtureOpts{frees: true, opTypes: &space_world.OpTypes{Lookup: optypes.LookupWorldOp}})
 	eng, engRef := f.start(t)
 	defer engRef.Release()

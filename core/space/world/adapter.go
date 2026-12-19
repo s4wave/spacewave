@@ -156,7 +156,7 @@ func NewAdapter(le *logrus.Entry, so sobject.SharedObject, opts AdapterOptions) 
 			payloads:         rootSet{name: RootReplayPayloads},
 			retained:         newRetainedHold(),
 		},
-		deferMoves:      !opts.transient && (os.Getenv(DeferredRootMoveEnv) == "on" || forceDeferredMoves.Load()),
+		deferMoves:      !opts.transient && os.Getenv(DeferredRootMoveEnv) == "on",
 		fences:          make(map[string]*spaceFence),
 		payloadVersions: make(map[string]uint32),
 		replayState:     newReplayOpening(),
